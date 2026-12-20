@@ -40,6 +40,8 @@ import {
   reportKey,
   type StoredPackJobReport,
   LAST_CHOICE,
+  MAX_ROOTS_DELTA,
+  rootsDigest,
   SEARCH_MAX_SEGMENTS,
 } from "./engine.ts";
 import type {
@@ -57,6 +59,8 @@ import type {
   CoverResult,
   RepackResult,
   RewriteResult,
+  JobRoots,
+  RootsRead,
   Split,
   ScanResult,
   SearchSegment,
@@ -80,10 +84,12 @@ import {
   withLimit,
 } from "./engine-size.ts";
 import { commandList, nativeHead } from "./framing.ts";
+import { rootsBody } from "./roots-body.ts";
 import { BUSY_WAITS_MS, drained, restartAt, staleStop } from "./restart.ts";
 import { Ingest } from "./ingest.ts";
 import {
   deadlineOf,
+  jobFaultKey,
   jobKey,
   type JobRecord,
   LAUNCH_MS,
@@ -307,6 +313,50 @@ function jobOf(raw: unknown, v: Verified): Job {
       ? key
       : bad("rootsKey isn't a job's roots in this repository");
   };
+  // A scan's, rewrite's or check's roots (engine.ts JobRoots): `roots`, the object and the change
+  // from it, from a Repo that sends them so; `rootsKey`, the whole list, from one before it.
+  const jobRoots = (): JobRoots => {
+    const r = get("roots");
+    if (r === undefined) return { key: rootsKey() };
+    if (get("rootsKey") !== undefined)
+      return bad("A job names its roots once: roots or rootsKey");
+    if (typeof r !== "object" || r === null)
+      return bad("A job's roots are an object");
+    const key: unknown = Reflect.get(r, "key");
+    const count: unknown = Reflect.get(r, "count");
+    const d: unknown = Reflect.get(r, "delta");
+    if (
+      typeof key !== "string" ||
+      !validRootsKey(key) ||
+      !key.startsWith(`${v.claim.repo}/`)
+    )
+      return bad("A job's roots key isn't a job's roots in this repository");
+    if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
+      return bad("A job's roots carry their count");
+    if (d === undefined) return { key, count };
+    const ids = (x: unknown): x is string[] =>
+      Array.isArray(x) && x.every((o) => typeof o === "string" && OID.test(o));
+    if (typeof d !== "object" || d === null)
+      return bad("A job's delta is an object");
+    const base: unknown = Reflect.get(d, "base");
+    const visible: unknown = Reflect.get(d, "visible");
+    const kept: unknown = Reflect.get(d, "kept");
+    const removed: unknown = Reflect.get(d, "removed");
+    if (
+      typeof base !== "number" ||
+      !Number.isSafeInteger(base) ||
+      base < 0 ||
+      !ids(visible) ||
+      !ids(kept) ||
+      !ids(removed)
+    )
+      return bad("A job's delta is a count and three lists of object ids");
+    if (visible.length + kept.length + removed.length > MAX_ROOTS_DELTA)
+      return bad(
+        `A job's delta carries at most ${String(MAX_ROOTS_DELTA)} ids`,
+      );
+    return { key, count, delta: { base, visible, kept, removed } };
+  };
   // A reclaim job's split (engine.ts Split): a count of roots, and hidden packs among the live.
   const split = (): Split => {
     const visible = get("visible");
@@ -351,13 +401,13 @@ function jobOf(raw: unknown, v: Verified): Job {
         return bad("A scan's reach is a set of this repository");
       return {
         kind,
-        rootsKey: rootsKey(),
+        roots: jobRoots(),
         ...split(),
         ...(reach === undefined ? {} : { reach }),
       };
     }
     case "check":
-      return { kind, rootsKey: rootsKey(), ...split() };
+      return { kind, roots: jobRoots(), ...split() };
     case "reaches": {
       const commit = get("commit");
       const files = get("files");
@@ -462,14 +512,22 @@ function jobOf(raw: unknown, v: Verified): Job {
       }
       const more = extraKept === undefined ? {} : { extraKept };
       if (get("kept") === undefined)
-        return { kind, pack, rootsKey: rootsKey(), key, extra, ...more, ...s };
+        return {
+          kind,
+          pack,
+          roots: jobRoots(),
+          key,
+          extra,
+          ...more,
+          ...s,
+        };
       const kept = newKey("kept");
       if (kept === key || kept === extra || s.visible === undefined)
         return bad("A rewrite's kept key is a third, with visible roots");
       return {
         kind,
         pack,
-        rootsKey: rootsKey(),
+        roots: jobRoots(),
         key,
         extra,
         kept,
@@ -578,46 +636,42 @@ const isObject = (v: unknown): v is object =>
 
 /**
  * The engine's JSON body for a reclaim job: `body`'s fields and `roots`, the object ids stored at
- * `rootsKey`, streamed from R2 into the body a line at a time, so this object never holds the list.
- * A line that isn't an object id fails the body, and with it the job.
+ * `roots.key` with its delta applied and its count checked (roots-body.ts), streamed from R2 into
+ * the body a line at a time. A check that fails cuts the body short, and the engine then says only
+ * that its JSON ended early, at once or when the job is polled: `fault` is told why it was cut.
  */
 async function withRoots(
   packs: R2Bucket,
   body: Record<string, unknown>,
-  rootsKey: string,
+  roots: JobRoots,
+  fault: (e: Error) => void,
 ): Promise<ReadableStream<Uint8Array>> {
-  const stored = await packs.get(packKey(rootsKey));
+  const stored = await packs.get(packKey(roots.key));
   if (stored === null)
-    throw new Error(`The job's roots aren't stored (${rootsKey})`);
-  const encoder = new TextEncoder();
-  const decoder = new TextDecoder();
-  const head = JSON.stringify(body);
-  let partial = "";
-  let first = true;
-  const roots = new TransformStream<Uint8Array, Uint8Array>({
-    start(c) {
-      c.enqueue(encoder.encode(head.slice(0, -1) + ',"roots":['));
-    },
-    transform(chunk, c) {
-      const lines = (partial + decoder.decode(chunk, { stream: true })).split(
-        "\n",
-      );
-      partial = lines.pop() ?? "";
-      let out = "";
-      for (const line of lines) {
-        if (!OID.test(line)) throw new Error(`Not an object id in ${rootsKey}`);
-        out += (first ? '"' : ',"') + line + '"';
-        first = false;
+    throw new Error(`The job's roots aren't stored (${roots.key})`);
+  const reader = rootsBody(
+    stored.body,
+    body,
+    roots.key,
+    roots.delta,
+    roots.count,
+  ).getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(c) {
+      try {
+        const r = await reader.read();
+        if (r.done) c.close();
+        else c.enqueue(r.value);
+      } catch (e) {
+        const why = e instanceof Error ? e : new Error(String(e));
+        fault(why);
+        c.error(why);
       }
-      if (out !== "") c.enqueue(encoder.encode(out));
     },
-    flush(c) {
-      if (partial + decoder.decode() !== "")
-        throw new Error(`${rootsKey} ends inside a line`);
-      c.enqueue(encoder.encode("]}"));
+    cancel(why) {
+      return reader.cancel(why);
     },
   });
-  return stored.body.pipeThrough(roots);
 }
 
 /** A job's split as the engine's body reads it (reclaim.rs Split). */
@@ -1383,7 +1437,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
                     ? { reach: job.reach }
                     : {}),
                 },
-                rootsKey: job.rootsKey,
+                roots: job.roots,
               }
             : job.kind === "reaches"
               ? {
@@ -1429,7 +1483,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
                         ...splitBody(job),
                         wait: true,
                       },
-                      rootsKey: job.rootsKey,
+                      roots: job.roots,
                     };
     const kv = this.ctx.storage.kv;
     // A start repeated (repo's lost answer): the job runs once, and is answered the same.
@@ -1450,6 +1504,16 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         launched: false,
         polls: 0,
         due: now + LAUNCH_MS,
+        // What its report says it was given, so the Repo can hold it to what it sent (RootsRead).
+        ...("roots" in native
+          ? {
+              roots: {
+                key: native.roots.key,
+                count: native.roots.count ?? null,
+                digest: await rootsDigest(native.roots),
+              } satisfies RootsRead,
+            }
+          : {}),
       };
       kv.put(jobKey(jobId), record);
       await this.armAt(record.due);
@@ -1474,20 +1538,27 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     native: {
       body: Record<string, unknown>;
       rootsKey?: string | undefined;
+      roots?: JobRoots | undefined;
       mirror?: Extract<Job, { kind: "mirror" }> | undefined;
     },
   ): Promise<void> {
     const { kind } = record;
+    // Kept beside the job until it ends, which reports it in place of what the engine said.
+    const fault = (e: Error): void =>
+      this.ctx.storage.kv.put(jobFaultKey(record.jobId), e.message);
     try {
+      const roots =
+        native.roots ??
+        (native.rootsKey === undefined ? undefined : { key: native.rootsKey });
       const body =
         native.mirror !== undefined
           ? JSON.stringify({
               ...native.body,
               ...(await this.armMirror(record, native.mirror)),
             })
-          : native.rootsKey === undefined
-            ? JSON.stringify(native.body)
-            : await withRoots(this.env.packs, native.body, native.rootsKey);
+          : roots !== undefined
+            ? await withRoots(this.env.packs, native.body, roots, fault)
+            : JSON.stringify(native.body);
       // The index build is the engine's search route (search.rs), the others its own.
       const path = kind === "index" ? "/search/index" : `/${kind}`;
       headers.set("x-githost-job", record.jobId);
@@ -1677,11 +1748,19 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     record: JobRecord,
     result: PackJobReport["result"],
   ): Promise<void> {
+    const recorded = this.ctx.storage.kv.get<JobRecord>(jobKey(record.jobId));
+    const roots = recorded?.roots ?? record.roots;
+    // Its body cut short by its roots' check (withRoots): the check's reason, not the engine's.
+    const fault = this.ctx.storage.kv.get<string>(jobFaultKey(record.jobId));
     const report: PackJobReport = {
       repo: record.repo,
       job_id: record.jobId,
       kind: record.kind,
-      result,
+      ...(roots === undefined ? {} : { roots }),
+      result:
+        fault !== undefined && !result.ok
+          ? { ok: false, error: fault }
+          : result,
     };
     // The record as stored, which says whether a door was opened for it.
     const door =
@@ -1706,6 +1785,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       await this.env.PackJobQueue.send(pointer);
     }
     this.ctx.storage.kv.delete(jobKey(record.jobId));
+    this.ctx.storage.kv.delete(jobFaultKey(record.jobId));
     // The last job ended: a restart held for it goes now.
     if (this.jobRecords().length === 0 && this.restartHeld !== null) {
       clearTimeout(this.restartHeld);
@@ -2295,7 +2375,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     // the platform refuses is a 503 with Retry-After.
     await readyOrRefused(this.starts, c, this.plan(c));
     // The secret the running Container was started with: derived from the key that was first in the
-    // ring then, which after a rotation's switch is still there, second (scripts/selfhost/rotate-key.ts).
+    // ring then, if the ring still has it.
     headers.set("x-githost-secret", await this.inbound());
     this.quiesce.begin();
     let res: Response;

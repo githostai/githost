@@ -145,47 +145,6 @@ describe("the instance's line for a site administrator (/api/admin/instance)", (
     });
   });
 
-  it("passes a deploy's record on as it came, and refuses one without a stated length under 4 KB", async () => {
-    const asked: Sent[] = [];
-    const w = fakeWorld({
-      engine: (s) => {
-        asked.push(s);
-        return {
-          status: 201,
-          body: { version: "17f0fb9baddb", outcome: "held", why: null, at: 5 },
-        };
-      },
-    });
-    const auth = "Bearer " + w.accounts.admin.token;
-    const record = JSON.stringify({
-      version: "17f0fb9baddb",
-      outcome: "held",
-      why: null,
-    });
-    const r = await call(w, "POST", "/api/admin/instance/deploy", {
-      auth,
-      raw: record,
-      headers: { "content-length": String(record.length) },
-    });
-    expect(r.status).toBe(201);
-    expect(asked.map((s) => [s.method, s.path, s.body])).toEqual([
-      ["POST", "/instance/deploy", JSON.parse(record)],
-    ]);
-    const big = JSON.stringify({ why: "x".repeat(5000) });
-    for (const headers of [
-      {},
-      { "content-length": String(big.length) },
-    ] as const) {
-      const refused = await call(w, "POST", "/api/admin/instance/deploy", {
-        auth,
-        raw: big,
-        headers,
-      });
-      expect(refused.status).toBe(413);
-    }
-    expect(asked).toHaveLength(1);
-  });
-
   it("refuses anyone not a site administrator before asking the engine", async () => {
     const w = fakeWorld({
       engine: () => ({ status: 200, body: INSTANCE }),
@@ -194,13 +153,43 @@ describe("the instance's line for a site administrator (/api/admin/instance)", (
       auth: "Bearer " + w.accounts.person.token,
     });
     expect(r.status).toBe(403);
-    const record = '{"version":"a","outcome":"held","why":null}';
-    const d = await call(w, "POST", "/api/admin/instance/deploy", {
-      auth: "Bearer " + w.accounts.agent.token,
-      raw: record,
-      headers: { "content-length": String(record.length) },
-    });
-    expect(d.status).toBe(403);
     expect(w.sent.some((s) => s.to === "engine")).toBe(false);
+  });
+});
+
+describe("when the newest good backup was made, for anyone (/api/instance/backup)", () => {
+  const NEWEST = "/api/instance/backup";
+
+  it("answers the time alone, whatever else the engine says", async () => {
+    const asked: Sent[] = [];
+    const w = fakeWorld({
+      engine: (s) => {
+        asked.push(s);
+        return {
+          status: 200,
+          body: { at: 1_797_503_000_000, repositories: 9 },
+        };
+      },
+    });
+    const r = await call(w, "GET", NEWEST);
+    expect([r.status, r.body]).toEqual([200, { at: 1_797_503_000_000 }]);
+    expect(w.sent.map((s) => [s.to, s.path])).toEqual([
+      ["engine", "/backup/newest"],
+    ]);
+    const to = asked[0];
+    if (to === undefined) throw new Error("no call");
+    expect(await claimAt(to, "engine")).toEqual({
+      iss: "api",
+      purpose: "backup.newest",
+      acting: "anonymous",
+    });
+  });
+
+  it("answers null when none has read back whole, and refuses a write", async () => {
+    const w = fakeWorld({
+      engine: () => ({ status: 200, body: { at: null } }),
+    });
+    expect((await call(w, "GET", NEWEST)).body).toEqual({ at: null });
+    expect((await call(w, "POST", NEWEST)).status).toBe(405);
   });
 });

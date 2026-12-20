@@ -2,7 +2,6 @@
 // the parent, GitHub's limits (one parent, no loop, depth, no pull request, no issue file), triage,
 // and the timeline and Repo events on both ends.
 import { describe, expect, it } from "vitest";
-import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSubs from "../src/issues/issues-subs.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -74,7 +73,7 @@ describe("sub-issues", () => {
         );
       const one = promote("one");
       const under = order(access, p);
-      const parentOf = IssuesOps.mustIssue(access, one.number ?? 0).parent;
+      const parentOf = IssuesOps.mustIssue(access, one.number).parent;
       // Up to the most an issue has, then one more.
       for (let i = under.length; i < Issues.MAX_SUB_ISSUES; i += 1)
         add(access, p, open(access, "filler " + String(i)));
@@ -87,13 +86,11 @@ describe("sub-issues", () => {
         two,
         full: order(access, p).length,
         body: IssuesOps.mustIssue(access, p).body,
-        opened: IssuesOps.mustIssue(access, two.number ?? 0),
+        opened: IssuesOps.mustIssue(access, two.number),
       };
     });
     expect(out.one).toEqual({
       number: 3,
-      path: null,
-      commit: null,
       parentRefused: null,
     });
     expect(out.under).toEqual([2, 3]);
@@ -156,7 +153,9 @@ describe("sub-issues", () => {
         state: "open",
         stateReason: null,
       },
+      parentElsewhere: null,
       subIssues: [],
+      subIssueOrder: [],
       blockedBy: [],
       blocking: [],
       away: { blockedBy: [], blocking: [] },
@@ -231,7 +230,7 @@ describe("sub-issues", () => {
     expect(out.missing).toBe(404);
   });
 
-  it("refuses a loop, itself, nesting past GitHub's depth, a pull request, an issue file, and a reader", async () => {
+  it("refuses a loop, itself, nesting past GitHub's depth, a pull request, and a reader", async () => {
     const out = await withCollab((access) => {
       const chain = Array.from({ length: Issues.MAX_SUB_DEPTH + 1 }, (_, i) =>
         open(access, "level " + String(i)),
@@ -241,17 +240,10 @@ describe("sub-issues", () => {
       const top = chain[0] ?? 0;
       const deepest = chain[Issues.MAX_SUB_DEPTH - 1] ?? 0;
       const spare = chain[Issues.MAX_SUB_DEPTH] ?? 0;
-      const file = IssuesSql.allocateNumber(
-        access.context.sql,
-        "file",
-        "issues/x.md",
-        T0,
-      );
       return {
         loop: thrown(() => add(access, deepest, top)).status,
         self: thrown(() => add(access, top, top)).status,
         deep: thrown(() => add(access, deepest, spare)).status,
-        file: thrown(() => add(access, top, file)).status,
         reader: thrown(() =>
           IssuesSubs.addSubIssue(
             access,
@@ -267,13 +259,12 @@ describe("sub-issues", () => {
       loop: 422,
       self: 422,
       deep: 422,
-      file: 422,
       reader: 403,
     });
   });
 });
 
-describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)", () => {
+describe("the counts kept on the issue row (migrations/issues)", () => {
   /** Every issue whose kept counts differ from a count of its rows: none, after any write. */
   const drift = (access: Repo.ContextAccess): unknown[] =>
     access.context.sql
@@ -367,7 +358,7 @@ describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)",
         T0 + 1,
       );
       const keys1 = IssuesSql.selectSubKeys(access.context.sql, p);
-      // GraphQL's subIssues and subIssuesSummary count the family read: this repository's own only.
+      // GraphQL's subIssuesSummary counts the family's own; its subIssues reads the rest by their keys.
       const family = IssuesSql.selectFamily(access.context.sql, me, p);
       IssuesSubs.moveSubIssue(
         access,
@@ -483,6 +474,7 @@ describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)",
     // a count that did would tell a public parent's readers a private issue exists, and whether it's closed.
     expect(out.again.subIssues).toEqual({ total: 1, completed: 0 });
     expect(out.family.subIssues.map((h) => h.number)).toEqual([out.a]);
+    expect(out.family.subIssueOrder).toEqual(out.keys1);
     expect(out.tooDeep).toMatch(/at most 8 levels/);
     expect(out.byReader).toBe(403);
     expect(out.took).toEqual({ below: 1 });
@@ -511,39 +503,5 @@ describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)",
         from: { repoId: out.me, number: out.p },
       },
     ]);
-  });
-
-  it("are backfilled by their migration on an object made before it", async () => {
-    const out = await withCollab((access) => {
-      const { sql } = access.context;
-      const p = open(access, "parent");
-      const a = open(access, "a");
-      add(access, p, a);
-      IssuesOps.editIssue(
-        access,
-        owner,
-        { number: a, patch: { state: "closed" }, mentions: [] },
-        T0 + 2,
-      );
-      IssuesOps.commentOn(
-        access,
-        owner,
-        { number: a, body: "hi", mentions: [] },
-        T0 + 3,
-      );
-      // As an object made before issue-counts holds it: no columns, and the migration not recorded.
-      for (const c of ["comments", "sub_total", "sub_closed"])
-        sql.exec("ALTER TABLE issues DROP COLUMN " + c);
-      sql.exec("DELETE FROM _migrations WHERE aspect = 'issue-counts'");
-      applyAspectMigrations(access.context.storage, IssuesSql.migrations);
-      return {
-        drift: drift(access),
-        p: IssuesOps.mustIssue(access, p),
-        a: IssuesOps.mustIssue(access, a),
-      };
-    });
-    expect(out.drift).toEqual([]);
-    expect(out.p.subIssues).toEqual({ total: 1, completed: 1 });
-    expect(out.a.comments).toBe(1);
   });
 });

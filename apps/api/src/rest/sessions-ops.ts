@@ -370,13 +370,13 @@ function budgetOut(b: Budget.State) {
 
 /**
  * `goal`: undefined when left out, null to clear, else an issue, with words too if it has them, or
- * words alone (auth's readNewGoal; 422).
+ * words alone (auth's readGoal; 422).
  */
 function goalOf(b: Record<string, unknown>): Session.Goal | null | undefined {
   if (!("goal" in b)) return undefined;
   const v = b["goal"];
   if (v === null) return null;
-  const goal = Session.readNewGoal(v);
+  const goal = Session.readGoal(v);
   if (goal !== undefined) return goal;
   throw fail(
     422,
@@ -1140,7 +1140,7 @@ async function fundBudget(call: RestCall, login: string): Promise<Response> {
     throw fail(422, "amount_usd is the US dollars to add, more than 0");
   const amount = Math.round(dollars * 1_000_000);
   if (amount < 1) throw fail(422, "amount_usd is too small to add");
-  // A retry with the same Idempotency-Key applies once and answers as the first did.
+  // A retry with the same Idempotency-Key applies once, then answers with the budget as it stands.
   const key = call.request.headers.get("idempotency-key") ?? undefined;
   if (key !== undefined && !Budget.IDEMPOTENCY_KEY.test(key))
     throw fail(422, "Idempotency-Key is 1 to 255 printable ASCII characters");
@@ -1266,8 +1266,8 @@ async function usageRoute(call: RestCall, agent: string): Promise<Response> {
 }
 
 /**
- * What the agent spent on each goal its sessions were set on, as `owner/name#12` or
- * `owner/name:path`, the top `per_page` (10, at most 50), the rest summed, and what it spent with no
+ * What the agent spent on each goal its sessions were set on, as `owner/name#12`,
+ * the top `per_page` (10, at most 50), the rest summed, and what it spent with no
  * goal (`not_said_usd`): auth's GET /usage/goals (1), which decides who may read.
  */
 async function usageGoalsRoute(

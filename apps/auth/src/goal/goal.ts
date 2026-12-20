@@ -18,10 +18,11 @@ const MAX_LEAD = 280;
 const MAX_HISTORY = 100;
 const HISTORY_PAGE = 30;
 
-/** The issue, or the issue file, that carries the work. */
-type GoalIssue =
-  | { readonly repository: string; readonly number: number }
-  | { readonly repository: string; readonly path: string };
+/** The issue that carries the work. */
+interface GoalIssue {
+  readonly repository: string;
+  readonly number: number;
+}
 
 /** A goal's words, as whoever sets it gives them. */
 interface GoalWords {
@@ -152,7 +153,7 @@ interface GoalTurn {
 /** POST /goal/rest: it rests, its goal unmet. */
 interface GoalRestBody extends Pick<
   Session.Rest,
-  "as" | "on" | "personOnly" | "wakeAt"
+  "as" | "on" | "personOnly" | "wakeAt" | "lookAt"
 > {
   /** The goal's version it rested on. */
   readonly version: number;
@@ -199,11 +200,8 @@ function toSession(words: GoalWords): Session.Goal {
 }
 
 function ofSession(goal: Session.Goal, message: string | null): GoalWords {
-  const issue: GoalIssue | null = !("repo" in goal)
-    ? null
-    : "number" in goal
-      ? { repository: goal.repo, number: goal.number }
-      : { repository: goal.repo, path: goal.path };
+  const issue: GoalIssue | null =
+    "repo" in goal ? { repository: goal.repo, number: goal.number } : null;
   return {
     sentence: goal.text ?? Session.goalKey(goal),
     body: message ?? "",

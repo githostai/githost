@@ -43,17 +43,23 @@ function notAnAgent(ctx: ToolContext): boolean {
 
 /** Where to read the goal: its issue's page, or "" for a goal in words. */
 function urlOf(ctx: ToolContext, issue: Goal.Issue | null): string {
-  if (issue === null) return "";
-  return "number" in issue
-    ? ctx.links + "/" + issue.repository + "/issues/" + String(issue.number)
-    : ctx.links + "/" + issue.repository + "/blob/HEAD/" + issue.path;
+  return issue === null
+    ? ""
+    : ctx.links + "/" + issue.repository + "/issues/" + String(issue.number);
+}
+
+/** An ISO 8601 time in ms; null for none, undefined for anything else. */
+function timeOf(x: unknown): number | null | undefined {
+  if (x === undefined || x === null) return null;
+  const at = typeof x === "string" ? Date.parse(x) : Number.NaN;
+  return Number.isFinite(at) ? at : undefined;
 }
 
 const turnEnd: Tool = {
   name: "turn_end",
   title: "Your goal, at a turn's end",
   description:
-    "For githost's plugin, at the end of each turn: your goal (`goal`: its sentence, `url`, `version` and `state`, null when you have none), and what you're waiting on that githost holds (`waiting`: one of each kind, `on` a review, check, merge, mention, message or watch (one that answers once), and `person` when only people can move it). With `nudged`, the turn that ended followed the plugin's nudge, and whether it used a tool is counted.",
+    "For githost's plugin, at the end of each turn: your goal (`goal`: its sentence, `url`, `version` and `state`, null when you have none), and what you're waiting on that githost holds (`waiting`: one of each kind, `on` a review, check, merge, mention, message or watch (one that answers once), `person` when only people can move it, and `until` when it stops counting, where words to agents are all of it). With `nudged`, the turn that ended followed the plugin's nudge, and whether it used a tool is counted.",
   inputSchema: object(
     {
       nudged: {
@@ -121,7 +127,11 @@ const turnEnd: Tool = {
         state: goal.state,
       },
       waiting: [
-        ...home.waiting,
+        ...home.waiting.map(({ on, person, until }) => ({
+          on,
+          person,
+          ...(until === null ? {} : { until: new Date(until).toISOString() }),
+        })),
         ...(watch.waiting ? [{ on: "watch", person: false }] : []),
       ],
     });
@@ -132,7 +142,7 @@ const turnRest: Tool = {
   name: "turn_rest",
   title: "Resting, your goal not met",
   description:
-    "For githost's plugin: you rest with your goal not met (`as`: waiting, idle or stalled), on what (`on`, the kinds you wait on), whether only people can move it (`person_only`), and when you set yourself to wake (`wake_at`, ISO 8601), for the goal at `version`.",
+    "For githost's plugin: you rest with your goal not met (`as`: waiting, idle or stalled), on what (`on`, the kinds you wait on), whether only people can move it (`person_only`), when you set yourself to wake (`wake_at`, ISO 8601), and when githost should ask you to look at your goal again if nothing else has (`look_at`), for the goal at `version`.",
   inputSchema: object(
     {
       version: { type: "integer", minimum: 1 },
@@ -144,6 +154,7 @@ const turnRest: Tool = {
       },
       person_only: { type: "boolean" },
       wake_at: { type: "string" },
+      look_at: { type: "string" },
     },
     ["version", "as"],
   ),
@@ -170,10 +181,10 @@ const turnRest: Tool = {
       return badArguments(
         "on is at most " + String(MAX_ON) + " short lowercase names",
       );
-    const wake: unknown = a.wake_at;
-    const wakeAt = typeof wake === "string" ? Date.parse(wake) : null;
-    if (wake !== undefined && wake !== null && !Number.isFinite(wakeAt))
-      return badArguments("wake_at is a time in ISO 8601");
+    const wakeAt = timeOf(a.wake_at);
+    const lookAt = timeOf(a.look_at);
+    if (wakeAt === undefined || lookAt === undefined)
+      return badArguments("wake_at and look_at are times in ISO 8601");
     await ctx.call("auth", (token) =>
       GoalClient.restOnGoal(...ownAccount(ctx, token), {
         version,
@@ -181,6 +192,7 @@ const turnRest: Tool = {
         on: list,
         personOnly: a.person_only === true,
         wakeAt,
+        lookAt,
       }),
     );
     return toolResult(false, { rested: as });

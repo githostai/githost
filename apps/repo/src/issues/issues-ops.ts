@@ -25,7 +25,6 @@ import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as StoredSql from "../stored/stored-sql.ts";
-import * as ProjectItemsGate from "../project-items/project-items-gate.ts";
 import * as RecordEvent from "../events/record.ts";
 import type * as Events from "../events/events.ts";
 import { HttpError } from "@githost/lib/http-error";
@@ -33,6 +32,7 @@ import { rank, type Role } from "../repo/actions.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import type * as Notify from "../notify/notify.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as IssuesChecklist from "./issues-checklist.ts";
 import * as Issues from "./issues.ts";
 import * as IssuesAssignStart from "./issues-assign-start.ts";
 import * as IssuesSql from "./issues-sql.ts";
@@ -41,7 +41,6 @@ import * as PullsSql from "../pulls/pulls-sql.ts";
 import { MAX_TRACKING } from "../pulls/pulls.ts";
 import * as IssuesXref from "./issues-xref.ts";
 import * as IssuesReach from "./issues-reach.ts";
-import * as RecordText from "../record/record-text.ts";
 
 /** Rows a sweep step purges per table: a bounded page. */
 const SWEEP_PAGE = 100;
@@ -193,16 +192,6 @@ function emit(
   mentions?: readonly Repo.AccountId[],
   teamMentions?: Notify.TeamMentions,
 ): void {
-  // The path rule, on every write to an issue (its own events, and its comments' by `issue`): in
-  // the write's transaction, so a refusal leaves nothing written.
-  const issue =
-    subject.kind === "issue" || subject.kind === "pull"
-      ? Number(subject.id)
-      : typeof payload["issue"] === "number"
-        ? payload["issue"]
-        : undefined;
-  if (issue !== undefined)
-    ProjectItemsGate.mayWriteIssue(access.context.sql, acting?.paths, issue);
   const event: Events.Def = {
     type,
     actor: acting?.actor ?? null,
@@ -593,100 +582,6 @@ function setState(
   );
 }
 
-/** A numbered issue moved on the repository's board: where to (undefined: stays), and its order. */
-interface BoardPlace {
-  readonly number: number;
-  /** The column; null takes it out of the one it was moved to (where its state stands it). */
-  readonly column?: string | null | undefined;
-  /** Its order in the column, a number as text, as a file's rank; null clears it. */
-  readonly rank?: string | null | undefined;
-  /** Whom it's for, replacing who was (a move between assignees' lanes), checked by the caller. */
-  readonly assignees?: readonly Repo.AccountId[] | undefined;
-}
-
-/**
- * PATCH /record/cards' numbered issues (projects-ux, agreed with product-head 2026-12-16): each
- * issue's column and rank on the repository's board, kept on the issue as GitHub Projects keeps its
- * Status. Moving into `closed` (the board's closed column) closes it and moving out of it reopens
- * it, as a file's state does, through setState, so its events and the reopen rules are the Close
- * button's; any other column change says so in its timeline; a lane move sets its assignees, as
- * the issue's own do. Triage, as labels are. One transaction for them all.
- */
-function placeOnBoard(
-  access: Repo.ContextAccess,
-  acting: Issues.Acting,
-  places: readonly BoardPlace[],
-  /** The board's closed column, and its first open one: where an open issue never moved stands. */
-  columns: { readonly closed: string | null; readonly first: string | null },
-  now: number,
-): void {
-  const { closed } = columns;
-  if (!atLeast(acting, "triage"))
-    forbidden("moving an issue on the board needs triage access");
-  const { sql } = access.context;
-  access.context.storage.transactionSync(() => {
-    for (const p of places) {
-      let row = mustIssueRow(access, p.number);
-      if (row.isPull !== 0)
-        invalid(`#${String(p.number)} is a pull request, which isn't a card`);
-      const column = p.column;
-      if (column !== undefined) {
-        const closing = column !== null && column === closed;
-        if (closing !== (row.state === "closed")) {
-          if (!closing) mayReopen(access, row);
-          setState(
-            access,
-            acting,
-            row,
-            closing
-              ? { state: "closed", stateReason: "completed" }
-              : { state: "open", stateReason: null },
-            now,
-          );
-          row = mustIssueRow(access, p.number);
-        }
-        const kept = closing ? null : column;
-        if (kept !== row.boardState) {
-          IssuesSql.update(sql, {
-            number: row.number,
-            boardState: kept,
-            updatedAt: now,
-          });
-          if (kept !== null && row.state === "open")
-            IssuesSql.insertEvent(
-              sql,
-              row.number,
-              acting.actor,
-              {
-                event: "moved_columns_in_project",
-                column: kept,
-                from: row.boardState ?? columns.first,
-              },
-              now,
-            );
-        }
-      }
-      if (p.assignees !== undefined)
-        setAssignees(
-          access,
-          acting,
-          mustIssueRow(access, p.number),
-          p.assignees,
-          now,
-        );
-      if (p.rank !== undefined) {
-        if (p.rank !== null && !Number.isFinite(Number(p.rank)))
-          invalid(`a rank is a number: ${p.rank}`);
-        IssuesSql.update(sql, {
-          number: p.number,
-          boardRank: p.rank,
-          updatedAt: now,
-        });
-      }
-    }
-  });
-}
-
 /** The stored state fields, as a version keeps them. */
 interface StoredState {
   readonly state: string;
@@ -864,7 +759,7 @@ function promoteItem(
     );
     // Either refusal below takes the new issue back with it.
     const body =
-      RecordText.numberItem(row.body, item, child.number) ??
+      IssuesChecklist.numberItem(row.body, item, child.number) ??
       invalid(name + ' has no unticked checklist item "' + item + '"');
     applyIssueEdit(
       access,
@@ -2307,6 +2202,7 @@ function withhold(
         number: source.number,
         title: null,
         isPull: null,
+        author: null,
         state: null,
         draft: null,
         mergedAt: null,
@@ -2446,7 +2342,6 @@ function readLists(
 }
 
 export type {
-  BoardPlace,
   SweepStep,
   IssueOpen as Open,
   IssueEdit as Edit,
@@ -2460,7 +2355,6 @@ export {
   keep,
   happened,
   setAssignees,
-  placeOnBoard,
   checkOpen,
   openIssue,
   editIssue,

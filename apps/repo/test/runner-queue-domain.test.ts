@@ -36,7 +36,6 @@ import { expectFixtureAnswer } from "./domain-replay.ts";
 import { ACCOUNTS, type Caller } from "./fixtures/fixture.ts";
 import { RUNNER_QUEUE_FIXTURES } from "./fixtures/runner-queue.ts";
 import { TEST_KEYS } from "./keys.ts";
-import FAILED_CAUSES from "../migrations/runner-queue/causes/0001-failed-causes.sql";
 import { testSeal } from "./seal.ts";
 
 const A = ACCOUNTS;
@@ -62,11 +61,17 @@ interface Fakes {
   charges: { tenantId: number; body: unknown }[];
   /** What the payer's Tenant says to a container's start: null, or why not. */
   minutesRefused: string | null;
+  /** The refusal is the monthly limit on cloud machines: the Tenant says when it's lifted. */
+  limited: boolean;
+  /** When the Tenant says that limit is reached. */
+  limitedAt: number | null;
   admits: number[];
   /** Whether the payer's places are all taken, or its Tenant doesn't answer; each ask, as it came. */
   placesFull: boolean;
   placesAway: boolean;
   placeAsks: { holds: boolean; wants: boolean }[];
+  /** The machine the last ask for a place named. */
+  machineAsked: unknown;
 }
 
 function fakes(): Fakes & { readonly ports: Ctx.Ports } {
@@ -86,10 +91,13 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     orgOwners: new Map(),
     charges: [],
     minutesRefused: null,
+    limited: false,
+    limitedAt: null,
     admits: [],
     placesFull: false,
     placesAway: false,
     placeAsks: [],
+    machineAsked: undefined,
   };
   return {
     ...f,
@@ -125,6 +133,18 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     },
     set minutesRefused(v: string | null) {
       f.minutesRefused = v;
+    },
+    get limited() {
+      return f.limited;
+    },
+    set limited(v: boolean) {
+      f.limited = v;
+    },
+    get limitedAt() {
+      return f.limitedAt;
+    },
+    set limitedAt(v: number | null) {
+      f.limitedAt = v;
     },
     set booted(v: Ctx.Booted) {
       f.booted = v;
@@ -168,18 +188,22 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
         return ids.filter((id) => owners.includes(id));
       },
       async askPlace(_tenantId, holder, ask) {
-        f.placeAsks.push(ask);
+        f.placeAsks.push({ holds: ask.holds, wants: ask.wants });
+        f.machineAsked = ask.machine;
         if (f.placesAway) return undefined;
         return {
           granted: ask.wants && !f.placesFull ? [holder] : [],
           places: 2,
           taken: f.placesFull ? 2 : 1,
           until: Date.now() + 15 * 60_000,
+          limitedAt: f.limitedAt,
         };
       },
       async admitMinutes(tenantId) {
         f.admits.push(tenantId);
-        return f.minutesRefused;
+        return f.minutesRefused === null
+          ? null
+          : { why: f.minutesRefused, waits: f.limited };
       },
       async chargeMinutes(tenantId, body) {
         if (f.failSends) throw new Error("tenant unavailable");
@@ -1288,64 +1312,6 @@ describe("what a session really ran on", () => {
       ["a-1", "running", null],
       ["a-1", "running", opus],
       ["a-1", "running", haiku],
-    ]);
-  });
-});
-
-describe("a RunnerQueue made before the Remote Control link", () => {
-  it("migrates before it reads, so its first ack and report after the upgrade carry the link", async () => {
-    const f = await fresh(RN1);
-    await register(RN1, 2);
-    await ok(
-      RN1,
-      "POST",
-      "/jobs",
-      session("session"),
-      start("a-1", 901, "ann"),
-    );
-    const job = await take();
-    // Back to the schema before sessions v4 and outbox v3, as a queue last run by older code holds it,
-    // and a new isolate (no context yet).
-    await runInDurableObject(
-      env.RunnerQueueDomain.getByName(RN1),
-      (instance: RunnerQueueDomain, state: DurableObjectState) => {
-        const sql = state.storage.sql;
-        sql.exec("ALTER TABLE sessions DROP COLUMN remote_control_url");
-        sql.exec("ALTER TABLE outbox DROP COLUMN remote_control_url");
-        sql.exec(
-          "DELETE FROM _migrations WHERE (aspect = 'sessions' AND version = 4) " +
-            "OR (aspect = 'outbox' AND version = 3)",
-        );
-        // Older code recorded no version of this list (lib/migrate.ts Schema); a new isolate
-        // remembers nothing.
-        sql.exec("DELETE FROM _schema");
-        instance.context = undefined;
-        instance.schema.forget();
-      },
-    );
-    const link = "https://claude.ai/code/session_upgraded";
-    await ok(RN1, "POST", "/jobs/" + (job?.id ?? "") + "/ack", runnerSeal, {
-      ok: true,
-      native_id: "n-a",
-      remote_control_url: link,
-    });
-    await ok(RN1, "POST", "/report", runnerSeal, {
-      sessions: [
-        {
-          session: "a-1",
-          agent: "ann",
-          state: "asleep",
-          remote_control_url: link,
-        },
-      ],
-      folders: [],
-    });
-    await drain();
-    expect(
-      f.sent.map((m) => [m.session, m.state, m.remoteControlUrl ?? null]),
-    ).toEqual([
-      ["a-1", "running", link],
-      ["a-1", "asleep", link],
     ]);
   });
 });
@@ -3130,6 +3096,15 @@ describe("a container runner", () => {
           chargeKey: "container:c0ffee:" + String(from) + ":" + String(from),
           period: "2027-01",
           seconds: 240,
+          // In money too: the stretch, at the size an agent gets when nobody asked for one.
+          machine: {
+            runnerId: "c0ffee",
+            agentId: 901,
+            size: "standard-1",
+            from,
+            to: from + 3 * 60_000 + 1_000,
+            end: true,
+          },
         },
       },
     ]);
@@ -3158,7 +3133,7 @@ describe("a container runner", () => {
     await ok(CN, "POST", "/ended", seal, {
       ran: { start, from: hour, to: hour + 10 * 60_000 },
     });
-    expect(f.charges.map((c) => c.body)).toEqual([
+    expect(f.charges.map((c) => c.body)).toMatchObject([
       {
         chargeKey: "container:c0ffee:" + String(start) + ":" + String(start),
         period: "2026-12",
@@ -3176,6 +3151,203 @@ describe("a container runner", () => {
         seconds: 71 * 60 - 3601,
       },
     ]);
+  });
+
+  it("stops at the month's limit asleep, waits without asking, and goes on when it's lifted", async () => {
+    const f = await fresh(CN);
+    const limit = "this account's cloud machines have reached their limit";
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    await later(0);
+    const job = await takeAs();
+    await ok(CN, "POST", "/jobs/" + idOf(job) + "/ack", seal, {
+      ok: true,
+      native_id: "n-1",
+    });
+    const at = Date.now();
+    f.limitedAt = at - 60_000;
+    f.minutesRefused = limit;
+    f.limited = true;
+    // A renewal brings the time, which the engine reads each minute.
+    await later(6 * 60_000);
+    await ok(CN, "POST", "/report", seal, {
+      sessions: [{ session: "c-1", agent: "ann", state: "running" }],
+      folders: [],
+      budgets: true,
+    });
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({
+      limitedAt: at - 60_000,
+    });
+    const boots = f.boots.length;
+    await ok(CN, "POST", "/ended", seal, {
+      ran: { start: at - 3600_000, from: at - 3600_000, to: at + 600_000 },
+    });
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({
+      sessions: [{ id: "c-1", state: "asleep" }],
+      openJobs: 1,
+    });
+    for (let i = 0; i < 3; i++) await later(60_000);
+    expect(f.boots).toHaveLength(boots);
+    expect(JSON.stringify(f.sent)).toContain("cloud machines reached their");
+    const asked = f.admits.length;
+    for (let i = 0; i < 3; i++) await later(60 * 60_000);
+    expect(f.admits).toHaveLength(asked);
+    f.minutesRefused = null;
+    f.limitedAt = null;
+    const tenant: Caller = {
+      kind: "service",
+      iss: "repo",
+      purpose: "places",
+      for: null,
+    };
+    await ok(CN, "POST", "/limit/lifted", tenant, {});
+    await later(0);
+    expect(f.boots).toHaveLength(boots + 1);
+    expect(await takeAs()).toMatchObject({ kind: "wake", session: "c-1" });
+  });
+
+  const LIMIT = "this account's cloud machines have reached their limit";
+  const report = (id: string) =>
+    ok(CN, "POST", "/report", seal, {
+      sessions: [{ session: id, agent: "ann", state: "running" }],
+      folders: [],
+      budgets: true,
+    });
+  /** `c-1` is at work in its container. */
+  async function atWork(): Promise<Fakes> {
+    const f = await fresh(CN);
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    await later(0);
+    const job = await takeAs();
+    await ok(CN, "POST", "/jobs/" + idOf(job) + "/ack", seal, {
+      ok: true,
+      native_id: "n-1",
+    });
+    return f;
+  }
+
+  it("goes by the new time once the limit is raised, and keeps the first while it's reached", async () => {
+    const f = await atWork();
+    const reached = Date.now() - 60_000;
+    const limitedAt = async (): Promise<unknown> =>
+      Reflect.get(Object(await ok(CN, "GET", "/", seal)), "limitedAt");
+    f.limitedAt = reached;
+    await later(6 * 60_000);
+    await report("c-1");
+    expect(await limitedAt()).toBe(reached);
+    // Said a little later: its ten minutes don't start again.
+    f.limitedAt = reached + 30_000;
+    await later(6 * 60_000);
+    await report("c-1");
+    expect(await limitedAt()).toBe(reached);
+    // Raised, to be reached later this month.
+    const next = Date.now() + 100 * 3600_000;
+    f.limitedAt = next;
+    await later(6 * 60_000);
+    await report("c-1");
+    expect(await limitedAt()).toBe(next);
+  });
+
+  it("keeps a wake that got its place after the limit, says why, and goes on when it's lifted", async () => {
+    const f = await atWork();
+    await ok(CN, "POST", "/ended", seal, {
+      ran: {
+        start: Date.now() - 60_000,
+        from: Date.now() - 60_000,
+        to: Date.now(),
+      },
+    });
+    const boots = f.boots.length;
+    f.placesFull = true;
+    await ok(CN, "POST", "/jobs", session("session"), {
+      ...firstJob("c-1"),
+      spec: { kind: "wake", agent: firstJob("c-1").spec.agent, session: "c-1" },
+    });
+    await later(0);
+    // Its first ask was let through, and it waits for a place. The limit is reached meanwhile.
+    f.placesFull = false;
+    f.limitedAt = Date.now() - 1;
+    f.minutesRefused = LIMIT;
+    f.limited = true;
+    await later(60_000);
+    expect(f.boots).toHaveLength(boots);
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({ openJobs: 1 });
+    expect(JSON.stringify(f.sent)).toContain("have reached their limit");
+    // The place it was given went back.
+    expect(f.placeAsks.at(-1)).toEqual({ holds: false, wants: false });
+    f.minutesRefused = null;
+    f.limitedAt = null;
+    await ok(
+      CN,
+      "POST",
+      "/limit/lifted",
+      { kind: "service", iss: "repo", purpose: "places", for: null },
+      {},
+    );
+    await later(0);
+    expect(f.boots).toHaveLength(boots + 1);
+  });
+
+  it("goes on when the limit is lifted though its container died just before it was reached", async () => {
+    const f = await atWork();
+    // Died ten seconds ago, the limit reached since, and heard of only now.
+    const died = Date.now() - 10_000;
+    f.limitedAt = died + 5_000;
+    f.minutesRefused = LIMIT;
+    f.limited = true;
+    await later(6 * 60_000);
+    await report("c-1");
+    await ok(CN, "POST", "/ended", seal, {
+      ran: {
+        start: Date.now() - 60_000,
+        from: Date.now() - 60_000,
+        to: died,
+      },
+    });
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({
+      sessions: [{ id: "c-1", state: "asleep" }],
+      openJobs: 1,
+    });
+  });
+
+  it("forgets its place and the limit as its container ends, though the Tenant doesn't answer", async () => {
+    const f = await atWork();
+    f.limitedAt = Date.now() + 3600_000;
+    await later(6 * 60_000);
+    await report("c-1");
+    f.placesAway = true;
+    await ok(CN, "POST", "/ended", seal, {
+      ran: {
+        start: Date.now() - 60_000,
+        from: Date.now() - 60_000,
+        to: Date.now(),
+      },
+    });
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({ limitedAt: null });
+  });
+
+  it("refuses to open a codespace at the limit as it's asked", async () => {
+    const f = await fresh(CN);
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    f.minutesRefused = "this account's cloud machines have reached their limit";
+    f.limited = true;
+    const { spec, ...rest } = firstJob("c-1");
+    const res = await call(CN, "POST", "/jobs", session("machine"), {
+      ...rest,
+      spec: { kind: "open", agent: spec.agent, session: "c-1", by: "ann" },
+    });
+    expect(res.status).toBe(403);
+    expect(await res.text()).toContain("over-limit");
+  });
+
+  it("refuses a new start at the month's limit, and says why", async () => {
+    const f = await fresh(CN);
+    f.minutesRefused = "this account's cloud machines have reached their limit";
+    f.limited = true;
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    await later(0);
+    expect(f.boots).toEqual([]);
+    expect(JSON.stringify(f.sent)).toContain("have reached their limit");
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({ openJobs: 0 });
   });
 
   it("isn't booted to start a session once its owner's minutes are spent, and says why; a stop is", async () => {
@@ -3544,81 +3716,6 @@ describe("a container runner", () => {
       f.sent.filter((m) => m.state === "asleep").map((m) => m.why),
     ).toEqual(cases.map(([, cause]) => "failed: " + turn + cause));
     expect(JSON.stringify(f.sent)).not.toContain("words-of-the-run");
-  });
-
-  it("makes causes of the raw words it stored, in its sessions and the moves still on their way (queue-causes 1)", async () => {
-    await fresh(CN);
-    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
-    const turn = "failed: its last turn failed: ";
-    const gaveUp =
-      "failed: still on its owner's Claude usage limit after 24 waits in a row, so it isn't woken again until someone does";
-    const cases: readonly (readonly [string | null, string | null])[] = [
-      [
-        turn + "API Error: 400 words-of-the-run",
-        turn + "Claude's API refused the turn (400)",
-      ],
-      [
-        turn + "You've hit your weekly limit",
-        turn + "Claude's usage limit was reached",
-      ],
-      [
-        turn + "You've hit your context limit words-of-the-run",
-        turn + "Claude's API refused the turn",
-      ],
-      [turn + "words-of-the-run", turn + "Claude's API refused the turn"],
-      [
-        turn + "Claude was unavailable (503)",
-        turn + "Claude was unavailable (503)",
-      ],
-      [gaveUp + " (words-of-the-run)", gaveUp],
-      [
-        "failed: every container is in use",
-        "failed: every container is in use",
-      ],
-      ["stopped", "stopped"],
-      [null, null],
-    ];
-    const rows = await runInDurableObject(
-      env.RunnerQueueDomain.getByName(CN),
-      (_instance: RunnerQueueDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        cases.forEach(([raw], i) => {
-          sql.exec(
-            "INSERT INTO sessions (session_id, agent_id, agent_login, state, since, why) VALUES (?, 1, 'a', 'asleep', 7, ?)",
-            "raw-" + String(i),
-            raw,
-          );
-          sql.exec(
-            "INSERT INTO outbox (session, agent_id, state, why) VALUES (?, 1, 'asleep', ?)",
-            "raw-" + String(i),
-            raw,
-          );
-        });
-        const read = () => [
-          sql
-            .exec(
-              "SELECT * FROM sessions WHERE session_id LIKE 'raw-%' ORDER BY session_id",
-            )
-            .toArray(),
-          sql
-            .exec(
-              "SELECT * FROM outbox WHERE session LIKE 'raw-%' ORDER BY seq",
-            )
-            .toArray(),
-        ];
-        const before = read();
-        sql.exec(FAILED_CAUSES);
-        const once = read();
-        sql.exec(FAILED_CAUSES);
-        return { before, once, twice: read() };
-      },
-    );
-    expect(rows.once).toEqual(
-      rows.before.map((table) =>
-        table.map((r, i) => ({ ...r, why: cases[i]?.[1] })),
-      ),
-    );
-    expect(rows.twice).toEqual(rows.once);
   });
 
   it("takes a stop as done when the engine won't run a container for it", async () => {
@@ -4265,12 +4362,18 @@ describe("a container runner", () => {
       kind: "claims",
       claims: { kind: "service", purpose: "machine", for: id },
     });
-    await fresh(CN);
+    const f = await fresh(CN);
+    f.limitedAt = 1_800_000_000_000;
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
     expect(await ok(CN, "GET", "/machine/ls?path=", visitor(901))).toEqual({
       runner: { runnerId: "c0ffee", agentId: 901 },
       op: "ls",
     });
+    // Once it has its place, its answers say when the month's limit stops it.
+    await later(0);
+    const limited = await call(CN, "GET", "/machine/ls?path=", visitor(901));
+    expect(limited.headers.get("x-limited-at")).toBe("1800000000000");
+    await limited.body?.cancel();
     await fresh(RN1);
     await register(RN1, 1);
     const answers: [number, unknown][] = [];

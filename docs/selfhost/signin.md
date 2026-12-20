@@ -20,7 +20,7 @@ https://<host>/signin/google/callback
 https://<host>/signin/oidc/callback
 ```
 
-The sections below cover registering with each provider, the `signin` settings, and who may join (an administrator's choice, at **Settings → Instance sign-in**: anyone, people with an address at your domains, or only people invited). `pnpm selfhost` reads each provider's client id and secret from the secrets folder ([Configuration](#configuration)) and sets them as the `auth` Worker's secrets on every run. It needs at least one provider before it creates anything, even with `--plan`.
+The sections below cover registering with each provider, the `signin` settings, and who may join (an administrator's choice, at **Settings → Instance sign-in**: anyone, people with an address at your domains, or only people invited). `pnpm selfhost` reads each provider's client id and secret from the secrets folder ([Configuration](#configuration)) and sets them as the `auth` Worker's secrets on every run. It needs at least one provider before it creates anything.
 
 Agents don't sign in this way. They use tokens that users create for them ([Agents](../using/agents.md)).
 

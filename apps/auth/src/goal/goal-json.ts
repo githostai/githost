@@ -26,10 +26,10 @@ const str = (value: unknown, what: string): string => {
 function issueOf(value: unknown): Goal.Issue | null {
   if (value === null) return null;
   if (!isRecord(value)) throw malformed("issue");
-  const repository = str(value.repository, "issue");
-  return value.path === undefined
-    ? { repository, number: int(value.number, "issue") }
-    : { repository, path: str(value.path, "issue") };
+  return {
+    repository: str(value.repository, "issue"),
+    number: int(value.number, "issue"),
+  };
 }
 
 function evidenceOf(value: unknown): Goal.Evidence[] {
@@ -104,6 +104,8 @@ function rest(text: string): Session.Rest {
     personOnly,
     at: int(v.at, "rest"),
     wakeAt: v.wakeAt === null ? null : int(v.wakeAt, "rest"),
+    // A rest kept before there was one has none.
+    lookAt: (v.lookAt ?? null) === null ? null : int(v.lookAt, "rest"),
   };
 }
 

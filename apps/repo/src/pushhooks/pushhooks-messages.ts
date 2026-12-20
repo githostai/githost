@@ -153,9 +153,9 @@ function run(v: unknown, at: string): Run {
   };
 }
 
-/** `hooks`: the verdict, or null (absent from an older RepoService, or nothing judged). */
+/** `hooks`: the verdict, or null (nothing judged). */
 function parseVerdict(v: unknown): Verdict | null {
-  if (v === undefined || v === null) return null;
+  if (v === null) return null;
   if (!isRecord(v)) return contract("hooks must be an object or null");
   const by = v.judgedBy;
   return {

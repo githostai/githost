@@ -55,12 +55,10 @@ export interface WhereChoice {
   readonly value: string;
   readonly label: string;
   readonly detail: string;
-  /** It could start there now. */
-  readonly on: boolean;
   readonly spend: string;
 }
 
-/** What a form offers, computers first. */
+/** What a form offers: any of several computers, githost, the one and then the other, then each computer, one that's on first. */
 export function whereChoices(of: {
   readonly runners: readonly WhereRunner[];
   /** Whether it could run on githost; null where the viewer can't read that. */
@@ -69,8 +67,11 @@ export function whereChoices(of: {
   readonly maySet: boolean;
   /** "your", or "ada’s". */
   readonly whose: string;
+  /** For a start: what an offline computer means for it, and what's missing is set on the same form. */
+  readonly starting: boolean;
 }): readonly WhereChoice[] {
-  const { claude, whose } = of;
+  const { claude, whose, starting } = of;
+  const below = starting ? ", below" : "";
   const computers = of.runners
     .filter((r) => r.kind !== "container")
     .sort((x, y) => Number(y.online) - Number(x.online));
@@ -90,15 +91,6 @@ export function whereChoices(of: {
   const one = computers.length === 1 ? computers[0] : undefined;
   const on = one?.name ?? `any of ${whose} computers`;
   return [
-    ...computers.map((r) => ({
-      value: r.id,
-      label: `On ${r.name}`,
-      detail: r.online
-        ? `With the Claude Code signed in there. Connected now, up to ${r.capacity} at once.`
-        : `Offline. It starts if ${r.name} connects within 15 minutes.`,
-      on: r.online,
-      spend: signedIn(r.name),
-    })),
     ...(computers.length > 1
       ? [
           {
@@ -106,7 +98,6 @@ export function whereChoices(of: {
             label: `On any of ${whose} computers`,
             detail:
               "The one its last conversation is on, else one that’s connected and has room. With the Claude Code signed in there.",
-            on: computers.some((r) => r.online),
             spend:
               "At Anthropic’s prices, billed to whoever that computer’s Claude is signed in as. It stops there with its work saved, and you can give it more.",
           },
@@ -119,9 +110,8 @@ export function whereChoices(of: {
             label: "On githost",
             detail:
               missing === null
-                ? `On ${whose} Claude credential. Nothing to keep running.`
-                : `Once ${missing}, below. Nothing to keep running.`,
-            on: true,
+                ? `Billed to ${whose} saved Claude credential. No computer to keep on.`
+                : `Once ${missing}${below}. Billed to it. No computer to keep on.`,
             spend: credit,
           },
         ]
@@ -131,12 +121,21 @@ export function whereChoices(of: {
           {
             value: one === undefined ? EITHER : `${EITHER}:${one.id}`,
             label: `On ${on}, or on githost when ${one === undefined ? "they’re" : "it’s"} off or full`,
-            detail: `Decided at each start. A start on githost is a new conversation, and spends ${whose} Claude credential${missing === null ? "" : `, once ${missing}, below`}.`,
-            on: true,
+            detail: `Decided at each start. A start on githost is a new conversation, billed to ${whose} saved Claude credential${missing === null ? "" : `, once ${missing}${below}`}.`,
             spend: `On ${on}, billed to whoever Claude is signed in as there. On githost, at Anthropic’s prices to ${whose} Claude credential. It stops there with its work saved, and you can give it more.`,
           },
         ]
       : []),
+    ...computers.map((r) => ({
+      value: r.id,
+      label: `On ${r.name}`,
+      detail: r.online
+        ? `With the Claude Code signed in there. Connected now, up to ${r.capacity} at once.`
+        : starting
+          ? `Offline. It starts if ${r.name} connects within 15 minutes.`
+          : "Offline now.",
+      spend: signedIn(r.name),
+    })),
   ];
 }
 
@@ -156,6 +155,24 @@ export function heldIn(
     choices.find((c) => choiceOf(c.value)?.place === held.place);
   return line?.value ?? null;
 }
+
+/**
+ * The line both forms mark: where its next start goes, as its owner's account says it (Place.nextOf), chosen or not. Null
+ * where the viewer can't read that, it runs on a computer and there's none, or the form has no such line: the form then asks.
+ */
+export const markedIn = (
+  choices: readonly WhereChoice[],
+  view: Place.View | null,
+): string | null =>
+  view === null || view.next === "no-computer"
+    ? null
+    : heldIn(choices, view.next);
+
+/** Said where it runs on a computer and its owner has none now: only a person sends it to githost. */
+export const noComputerWords = (view: Place.View): string =>
+  view.holds === null
+    ? "The computer it ran on was removed."
+    : "It runs on a computer, and there are none now.";
 
 /** Where it runs, after "Runs". */
 export function placeWords(

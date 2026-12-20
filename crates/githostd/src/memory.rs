@@ -826,7 +826,7 @@ impl Memory {
             .map_err(|e| format!("the saved memory's manifest: {e}"))?;
         if m.version != VERSION {
             return Err(format!(
-                "the saved memory is version {}, and this githostd reads {VERSION}",
+                "the saved memory is version {}, and this githost-runner reads {VERSION}",
                 m.version
             ));
         }
@@ -1047,7 +1047,7 @@ impl Memory {
                     if crate::clones::pack_unpushed(&p).is_err() {
                         // Not its path or why: both are the agent's (githostd's stderr counts as
                         // published). The clone is kept, and its wake says what's wrong.
-                        eprintln!("githostd: a clone waiting for its objects kept as last saved");
+                        eprintln!("githost-runner: a clone waiting for its objects kept as last saved");
                     }
                     for n in ["objects", "objects.waking", "githost-waking"] {
                         lean.push(p.join(n));
@@ -1243,7 +1243,7 @@ impl Memory {
                 Some((there, tag)) if there == z => tag.map_or(Expect::Any, Expect::At),
                 _ => {
                     return Err(
-                        "another githostd saved this agent's memory since this one read it: \
+                        "another githost-runner saved this agent's memory since this one read it: \
                          not saved, and nothing deleted"
                             .into(),
                     );
@@ -1265,7 +1265,7 @@ impl Memory {
         if std::mem::take(&mut self.sweep)
             && let Err(e) = self.sweep_store()
         {
-            eprintln!("githostd: not swept: {e}");
+            eprintln!("githost-runner: not swept: {e}");
         }
         Ok(saved)
     }
@@ -1293,7 +1293,7 @@ impl Memory {
             self.store.delete(n)?;
         }
         if !gone.is_empty() {
-            eprintln!("githostd: swept {} packs no save uses", gone.len());
+            eprintln!("githost-runner: swept {} packs no save uses", gone.len());
         }
         Ok(gone.len())
     }
@@ -1570,7 +1570,7 @@ mod tests {
         new.save().unwrap();
         fs::write(a.join("notes"), b"three, from the old one").unwrap();
         let e = old.save().unwrap_err();
-        assert!(e.contains("another githostd"), "{e}");
+        assert!(e.contains("another githost-runner"), "{e}");
         // The new container's save stands, whole: the old one deleted none of its packs.
         assert!(mem(&c, &store).restore().unwrap());
         assert_eq!(

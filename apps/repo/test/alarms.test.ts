@@ -5,7 +5,7 @@ import { maxCost } from "@githost/lib/queue-ops";
 import { ALARM_BUDGETS } from "../src/routes.ts";
 import * as InboxActor from "../src/inbox/inbox-actor.ts";
 import * as RepoMessages from "../src/repo/repo-messages.ts";
-import * as OutboxActor from "../src/runner-queue/outbox/outbox-actor.ts";
+import { POLICIES as RUNNER_QUEUE_POLICIES } from "../src/runner-queue/runner-queue-domain.ts";
 import * as TenantMessages from "../src/tenant/tenant-messages.ts";
 
 describe("each Domain's alarm budget", () => {
@@ -16,7 +16,7 @@ describe("each Domain's alarm budget", () => {
     expect(maxCost(TenantMessages.policies)).toBeLessThanOrEqual(
       ALARM_BUDGETS.TenantDomain,
     );
-    expect(maxCost(OutboxActor.policies)).toBeLessThanOrEqual(
+    expect(maxCost(RUNNER_QUEUE_POLICIES)).toBeLessThanOrEqual(
       ALARM_BUDGETS.RunnerQueueDomain,
     );
     expect(maxCost(InboxActor.policies)).toBeLessThanOrEqual(

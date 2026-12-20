@@ -41,6 +41,7 @@ const handoffPolicy: Queue.TypePolicy = {
     "heir ignores what it already has.",
   // Who stands in, who sent a message, and the heir's Inbox.
   cost: 3,
+  rows: { read: 30, written: 7 },
 };
 
 /** Hand on what's unheard, soon. Call inside the transaction that retires the agent. */

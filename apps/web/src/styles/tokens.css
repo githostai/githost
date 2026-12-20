@@ -246,30 +246,6 @@
   --gap-section: var(--space-6); /* between sections */
   /* A reading measure for documents (Markdown files): about 68 characters. */
   --measure: 68ch;
-
-  /* ---- Legacy names, kept so page-scoped styles written before the token split keep working.
-     New code uses the names above. */
-  --bg: var(--bg-canvas);
-  --surface: var(--bg-canvas);
-  --surface-2: var(--bg-subtle);
-  --border: var(--border-default);
-  --border-strong: var(--border-control);
-  --text: var(--fg-default);
-  --muted: var(--fg-muted);
-  --accent: var(--fg-accent);
-  --accent-text: var(--fg-on-emphasis);
-  --ok: var(--fg-success);
-  --bad: var(--fg-danger);
-  --merged: var(--fg-done);
-  --warn: var(--fg-attention);
-  --add-bg: var(--diff-add-bg);
-  --del-bg: var(--diff-del-bg);
-  --focus: var(--focus-color);
-  --font: var(--font-sans);
-  --mono: var(--font-mono);
-  --radius: var(--radius-md);
-  --gap: var(--space-4);
-  --wide: var(--page-max);
 }
 
 @media (max-width: 47.99rem) {

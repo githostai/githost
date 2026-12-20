@@ -82,6 +82,7 @@ import type * as PullsClient from "@githost/repo/pulls-client";
 import type {
   Feed,
   Listing,
+  MachineTime,
   Places,
   Reach,
   Status,
@@ -895,6 +896,28 @@ async function fakeAuth(
     return await fakeSignInSettings(s);
   if (s.method === "GET" && s.path === "/service/site-admin")
     return await fakeSiteAdmin(s);
+  if (s.method === "POST" && s.path === "/service/restore-seal") {
+    const opened = await claimsOr(s, "auth", {
+      iss: ["api"],
+      purpose: "instance-restore",
+    });
+    if (isAnswer(opened)) return opened;
+    const mona = accounts.find((a) => a.principal.id === 101);
+    if (mona === undefined) return { status: 403, body: {} };
+    const restore = String(field(s.body, "restore"));
+    return {
+      status: 200,
+      body: {
+        seal: await sealFor(
+          {
+            ...mona.principal,
+            credential: { kind: "instance-restore", restore },
+          },
+          ["api", "auth", "repo"],
+        ),
+      },
+    };
+  }
   if (
     s.method === "POST" &&
     /^\/service\/signin\/accounts\/[^/]+\/identities$/.test(s.path)
@@ -928,6 +951,7 @@ const SIGN_IN_INFO = {
   join: "invite",
   providers: [{ id: "github", name: "GitHub" }],
   claimOpen: false,
+  machines: false,
   plans: null,
   billing: false,
 } satisfies Service.SignInInfo;
@@ -1238,6 +1262,8 @@ function fakeAccount(s: Sent): Answer {
             stop: null,
             changedAt: 0,
             readyForYou: false,
+            spendWithheld: false,
+            budgetSpentAt: null,
             path: "",
             depth: 0,
             created: 0,
@@ -1908,6 +1934,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       ownerId: 1,
       ownerLogin: "acceptance",
       visibility: "public",
+      archived: false,
       createdAt: 1,
       description: "The pin",
       defaultBranch: "main",
@@ -2464,6 +2491,7 @@ async function fakeTenant(
             saidAt: 0,
             readyForYou: false,
             statusWithheld: true,
+            budgetSpentAt: null,
             goalWithheld: false,
             mayCall: false,
             creatorLeft: false,
@@ -2952,7 +2980,6 @@ const REPO_VIEW: Repo.View = {
   openPulls: 0,
   inside: false,
   record: false,
-  issueFiles: false,
   usage: null,
 };
 
@@ -3017,7 +3044,6 @@ const RECORD_SUMMARY: RecordPage.Summary = {
     include: [],
     exclude: [],
     branch: "project/{name}",
-    issues: "issues",
   },
   ref: "refs/heads/main",
   builtFrom: "a".repeat(40),
@@ -3048,7 +3074,6 @@ const RECORD_SUMMARY: RecordPage.Summary = {
   projectActivity: [],
   activityMore: false,
   workers: [],
-  issues: null,
 };
 
 /** The Repo's projects list: the root and one project below it, a page with more past it. */
@@ -3068,6 +3093,20 @@ const CHECKED: Omit<Extract<CheckState, { objects: number }>, "id"> = {
 const PLACES_STATE: Places.State = {
   job: { places: 20, taken: 3, waiting: 1 },
   session: { places: 20, taken: 0, waiting: 0 },
+};
+/** What a payer's cloud machines cost, as its Tenant answers it. */
+const MACHINES_STATE: MachineTime.State = {
+  period: "2026-12",
+  endsAt: Date.UTC(2027, 0, 1),
+  limitMicros: 50_000_000,
+  usedMicros: 12_340_000,
+  running: 2,
+  rates: {
+    "standard-1": 100_000,
+    "standard-2": 200_000,
+    "standard-3": 300_000,
+    "standard-4": 400_000,
+  },
 };
 const RECLAIM_STATE: ReclaimState = {
   packs: [
@@ -3143,6 +3182,19 @@ async function fakeRepo(
     return { status: 200, body: editedRepo(s.body) };
   if (s.method === "DELETE" && s.path === "/")
     return { status: 204, body: null };
+  // Its code index built again: nothing held until then (search-http.ts).
+  if (s.method === "POST" && s.path === "/code/index/rebuild")
+    return {
+      status: 202,
+      body: {
+        indexed: null,
+        updatedAt: null,
+        segments: 0,
+        documents: 0,
+        bytes: 0,
+        stats: null,
+      } satisfies CodeAnswer<"searchIndex">["value"],
+    };
   // Watching it: nobody does until they ask to.
   if (s.path === "/subscription") {
     if (s.method === "DELETE") return { status: 204, body: null };
@@ -3246,42 +3298,6 @@ async function fakeRepo(
     (s.path === "/record/projects" || s.path.startsWith("/record/projects?"))
   )
     return { status: 200, body: RECORD_PROJECTS };
-  // A project's schema and counts, as the Repo answers them; an unknown project's 404.
-  if (s.method === "GET" && s.path.startsWith("/record/schema"))
-    return s.path.includes("project=nowhere")
-      ? NOT_FOUND
-      : {
-          status: 200,
-          body: {
-            project: "",
-            source: "issues/schema.yaml",
-            text: "",
-            writeTo: "issues",
-            state: {
-              key: "state",
-              values: ["open", "closed"],
-              closed: "closed",
-            },
-            rank: "rank",
-            parent: "parent",
-            due: "due",
-            start: "start",
-            sums: [],
-            warnings: [],
-          } satisfies RecordPage.Schema,
-        };
-  if (s.method === "GET" && s.path.startsWith("/record/counts"))
-    return {
-      status: 200,
-      body: {
-        project: "web",
-        issues: 1,
-        keys: [],
-        keys_complete: true,
-        issues_complete: true,
-        pending: false,
-      } satisfies RecordPage.ValueCounts,
-    };
   if (s.method === "POST" && s.path === "/pulls")
     return { status: 201, body: COLLAB_FIXTURES.anAgentOpensAPull.answer };
   // An administrator's read of reclaim's state: what repo's route answers.
@@ -4495,9 +4511,7 @@ function fakeIssues(s: Sent): Answer | undefined {
       status: 201,
       body: {
         ...issue,
-        kept: "no-files",
-        refused: null,
-      } satisfies Issues.Opened,
+      } satisfies Issues.Val,
     };
   if (/^\/issues\/\d+$/.test(s.path))
     return {
@@ -4705,6 +4719,7 @@ function fakeIssues(s: Sent): Answer | undefined {
                 number: 4,
                 title: "Fix it",
                 isPull: i === 0,
+                author: null,
                 state: i === 0 ? "closed" : null,
                 draft: null,
                 mergedAt: i === 0 ? 1_700_000_000_000 : null,
@@ -4868,7 +4883,6 @@ const FAKE_PROJECT_ROW = {
   public: 1,
   closed: 0,
   template: 0,
-  folder: null,
   short_description: null,
   readme: null,
   items: 2,
@@ -5309,10 +5323,7 @@ interface FakeOptions {
 interface FakeReach {
   readonly session: {
     readonly state: "starting" | "running" | "asleep" | "stopping";
-    readonly goal:
-      | { readonly repo: string; readonly number: number }
-      | { readonly repo: string; readonly path: string }
-      | null;
+    readonly goal: { readonly repo: string; readonly number: number } | null;
     readonly machine: boolean;
   } | null;
   readonly exhausted: boolean;
@@ -5587,17 +5598,19 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
               options.tenant?.(s) ??
               (s.path === "/places"
                 ? { status: 200, body: PLACES_STATE }
-                : s.path === "/reach/roles"
-                  ? await fakeTenantRoles(s, options.reach ?? REACH_DEFAULT)
-                  : s.path.startsWith("/reach/mentioned?")
-                    ? await fakeTenantMentioned(
-                        s,
-                        options.reach ?? REACH_DEFAULT,
-                      )
-                    : ((options.orgReads === true
-                        ? await fakeOrgReach(s)
-                        : undefined) ??
-                      (await fakeTenant(s, grantFailures, options.granted)))),
+                : s.path === "/usage/machines"
+                  ? { status: 200, body: MACHINES_STATE }
+                  : s.path === "/reach/roles"
+                    ? await fakeTenantRoles(s, options.reach ?? REACH_DEFAULT)
+                    : s.path.startsWith("/reach/mentioned?")
+                      ? await fakeTenantMentioned(
+                          s,
+                          options.reach ?? REACH_DEFAULT,
+                        )
+                      : ((options.orgReads === true
+                          ? await fakeOrgReach(s)
+                          : undefined) ??
+                        (await fakeTenant(s, grantFailures, options.granted)))),
           ),
       },
       RepoDomain: {

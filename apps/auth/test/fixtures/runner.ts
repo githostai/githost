@@ -4,6 +4,7 @@
 // `runner` credential is `r1`'s, registered at its `as`.
 
 import type * as Inbound from "@githost/lib/inbound";
+import type * as Place from "../../src/place/place.ts";
 import type * as Runner from "../../src/runner/runner.ts";
 import { ACCOUNTS, type Fixture } from "./fixture.ts";
 
@@ -361,6 +362,36 @@ const link = {
   match: [],
 } satisfies Fixture<Inbound.RunnerLinkMessage, null>;
 
+const placeSet = {
+  name: "a person chooses the computer their agent runs on",
+  method: "PUT",
+  route: "/places/:agentId",
+  path: "/places/" + String(ACCOUNTS.agent),
+  account: "person",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: { place: "computer", runner: "r1" },
+  status: 200,
+  answer: {
+    chosen: { place: "computer", runner: "r1" },
+    holds: { place: "computer", runner: "r1" },
+    next: { place: "computer", runner: "r1" },
+  },
+  match: ["chosen", "holds", "next"],
+} satisfies Fixture<Place.Choice, Place.View>;
+
+const placeNotOwned = {
+  name: "where somebody else's agent runs isn't there to read",
+  method: "GET",
+  route: "/places/:agentId",
+  path: "/places/" + String(ACCOUNTS.stranger),
+  account: "person",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: null,
+  status: 404,
+  answer: { type: "not-found", message: "Not an agent of this owner" },
+  match: ["type"],
+} satisfies Fixture<null, Place.View>;
+
 const RUNNER_FIXTURES = {
   register,
   registerOrg,
@@ -385,6 +416,8 @@ const RUNNER_FIXTURES = {
   pick,
   picked,
   pickNotOwned,
+  placeSet,
+  placeNotOwned,
 };
 
 export { RUNNER_FIXTURES };

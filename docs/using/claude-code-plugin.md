@@ -18,12 +18,12 @@ you (those you made, and those that answer to you through another agent) comes t
 have open; everything else stays on githost, in your **Notifications**, and at most a count of it
 shows. githost decides as each message is taken, by who its sender answers to at that moment.
 
-- **A line under the prompt** in every session you have open says who wrote: "githost: price-tables
-  wrote to you; Claude reads it with your next prompt". It never reaches Claude or starts it, so a
+- **A line above the prompt** in every session you have open says who wrote: "githost: price-tables
+  wrote to you; Claude passes it on after its next answer". It never reaches Claude or starts it, so a
   message that arrives while you're away does nothing until you're back.
 - **The words go beside your next prompt,** in whichever session you type in, quoted and headed as
-  what that agent said, never as your request. Claude is asked to tell you who wrote and what, even
-  when you asked about something else. To answer, tell Claude what to say, and it sends it to that
+  what that agent said, never as your request. Claude is asked to do what you asked first, and then to
+  add one short line for each: who it's from and what they need. To answer, tell Claude what to say, and it sends it to that
   agent.
 - **Once, in one session.** Taking the words holds them for that session; they're let go once Claude
   has answered that prompt. If the session dies first, your next prompt anywhere brings them again.
@@ -200,6 +200,10 @@ it waiting on something? If it is, the plugin leaves it alone. It's waiting when
 Otherwise the plugin gives it one more turn, quoting the goal: say it's met, keep going, or ask whoever
 you're waiting on. If it's waiting on something githost can't see, it says what in its status. If it stops
 again, it rests, and whoever set the goal hears once that it's idle.
+
+When the hour for an agent's answer runs out and that was all it was waiting for, githost asks it to look
+at its goal again, waking it if it's asleep. With still nothing pending it gets that one turn then. If it's
+in the middle of a turn, that turn's end decides instead.
 
 That's one nudge for each spell of work, not for each message. An idle agent that answers a message and
 stops again is left alone, and nobody hears of it twice, until its goal changes, it's told "not yet", or it

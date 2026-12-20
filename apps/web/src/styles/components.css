@@ -780,9 +780,12 @@
   margin-top: var(--space-2);
   max-width: 100%;
 }
+/* In a sheet already: no card of its own. */
 .blankslate.bare,
 .empty.bare {
   border: 0;
+  background: none;
+  box-shadow: none;
 }
 
 /* ---- Box (and .panel): a bordered container; rows divide with a hairline. It clips what lies

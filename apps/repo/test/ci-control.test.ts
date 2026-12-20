@@ -464,6 +464,12 @@ describe("runs of code that isn't the repository's own", () => {
     expect(await jobsOf(w)).toEqual({
       [CiDispatchOps.APPROVAL_JOB]: ["completed", "action_required"],
     });
+    // Held isn't failed: its head's checks are pending, with nothing failing.
+    const { headOid } = await runNow(w);
+    const [held] = await withAccess(w, (a) =>
+      CiSql.commitStates(a.context.sql, [headOid]),
+    );
+    expect(held).toMatchObject({ state: "pending", failing: 0, pending: 1 });
     // A re-run isn't the way in, and the author can't approve their own run.
     expect(await rerun(w, runId, { kind: "all" })).toBe(409);
     await expect(approve(w, runId, STRANGER)).rejects.toMatchObject({

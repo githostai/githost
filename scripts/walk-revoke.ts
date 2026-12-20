@@ -100,6 +100,7 @@ export default async function walk(w: Walk): Promise<void> {
   await four("agents-confirm");
   await page.getByRole("button", { name: "Revoke ines and 3 agents" }).click();
   await page.waitForLoadState();
+  await says("counts them again", "ines is revoked, with 3 agents");
   await says("names what's next", "quarry has no owner now. Name one here.");
   await four("agents-next");
 

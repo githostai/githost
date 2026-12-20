@@ -10,7 +10,6 @@ import * as PushHooksSchedule from "./pushhooks-schedule.ts";
 import * as PushHooksStart from "./pushhooks-start.ts";
 
 type PushHooksMessage =
-  | PushHooksEffects.CommentFileMessage
   | PushHooksEffects.EffectsMessage
   | PushHooksEvents.EventMessage
   | PushHooksSchedule.ScheduleMessage
@@ -31,8 +30,6 @@ function receivePushHooksMessage(
       return PushHooksEvents.receiveEvent(access, message);
     case "pushhooks/effects":
       return PushHooksEffects.receiveEffects(access, message);
-    case "pushhooks/comment-file":
-      return PushHooksEffects.receiveCommentFile(access, message);
     case "pushhooks/start":
       return PushHooksStart.receiveStart(access, message);
     case "pushhooks/tick":

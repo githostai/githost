@@ -3,41 +3,28 @@ import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/merge/0001-merge.sql";
-import migration0002 from "../../migrations/merge/0002-auto-merge-decision.sql";
-import migration0003 from "../../migrations/merge/0003-merge-base.sql";
-import compute0001 from "../../migrations/merge-compute/0001-dropped.sql";
+import migration0003 from "../../migrations/merge/0003-tables.sql";
 import ownersAsked0001 from "../../migrations/owners-asked/0001-owners-asked.sql";
-import decisions0001 from "../../migrations/merge-decisions/0001-dropped.sql";
-import * as ProvenanceSql from "../provenance/provenance-sql.ts";
+import issueCommits0001 from "../../migrations/issue-commits/0001-dropped.sql";
 import type * as Pulls from "../pulls/pulls.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Merge from "./merge.ts";
 import { MAX_CONFLICT_PATHS } from "./merge.ts";
 
 const mergeMigrations: readonly Migration[] = [
-  { aspect: "merge", version: 1, name: "merge", sql: migration0001 },
-  {
-    aspect: "merge",
-    version: 2,
-    name: "auto-merge-decision",
-    sql: migration0002,
-  },
-  { aspect: "merge", version: 3, name: "merge-base", sql: migration0003 },
-  // Drops a table of this aspect's, as an aspect of its own.
-  { aspect: "merge-compute", version: 1, name: "dropped", sql: compute0001 },
+  { aspect: "merge", version: 3, name: "tables", sql: migration0003 },
   {
     aspect: "owners-asked",
     version: 1,
     name: "owners-asked",
     sql: ownersAsked0001,
   },
-  // Drops a column of this aspect's table: an aspect of its own, after the table it changes.
+  // After refs', pulls' and merge's own: it drops a column from each.
   {
-    aspect: "merge-decisions",
+    aspect: "issue-commits",
     version: 1,
     name: "dropped",
-    sql: decisions0001,
+    sql: issueCommits0001,
   },
 ];
 
@@ -54,12 +41,11 @@ function selectCheck(sql: SqlStorage, number: number): Merge.Check | undefined {
     .exec<{
       head: string;
       tip: string;
-      base: string | null;
       methods: string;
       owners: string | null;
       at: number;
     }>(
-      "SELECT head_oid AS head, tip_oid AS tip, base_oid AS base, methods, owners, at FROM merge_checks WHERE number = ?",
+      "SELECT head_oid AS head, tip_oid AS tip, methods, owners, at FROM merge_checks WHERE number = ?",
       number,
     )
     .toArray()[0];
@@ -69,7 +55,6 @@ function selectCheck(sql: SqlStorage, number: number): Merge.Check | undefined {
   return {
     head: row.head,
     tip: row.tip,
-    base: row.base,
     methods,
     owners,
     at: row.at,
@@ -196,13 +181,12 @@ const numberOr = (v: unknown, or: number): number =>
 
 function putCheck(sql: SqlStorage, number: number, check: Merge.Check): void {
   sql.exec(
-    "INSERT INTO merge_checks (number, head_oid, tip_oid, base_oid, methods, owners, at) VALUES (?, ?, ?, ?, ?, ?, ?) " +
-      "ON CONFLICT (number) DO UPDATE SET head_oid = excluded.head_oid, tip_oid = excluded.tip_oid, base_oid = excluded.base_oid, " +
+    "INSERT INTO merge_checks (number, head_oid, tip_oid, methods, owners, at) VALUES (?, ?, ?, ?, ?, ?) " +
+      "ON CONFLICT (number) DO UPDATE SET head_oid = excluded.head_oid, tip_oid = excluded.tip_oid, " +
       "methods = excluded.methods, owners = excluded.owners, at = excluded.at",
     number,
     check.head,
     check.tip,
-    check.base ?? null,
     JSON.stringify(check.methods),
     check.owners === null ? null : JSON.stringify(check.owners),
     check.at,
@@ -350,8 +334,8 @@ function selectAutoMergeAtHead(
     .exec<{ number: number }>(
       "SELECT a.number FROM auto_merge a JOIN pulls p ON p.number = a.number " +
         "JOIN issues i ON i.number = a.number " +
-        "WHERE p.code_oid = ? AND p.merged_at IS NULL AND i.state = 'open' ORDER BY a.number LIMIT ?",
-      ProvenanceSql.codeOf(sql, oid),
+        "WHERE p.head_oid = ? AND p.merged_at IS NULL AND i.state = 'open' ORDER BY a.number LIMIT ?",
+      oid,
       limit,
     )
     .toArray()

@@ -12,7 +12,7 @@
 //! - `POST /repos/<repo>/search/index`  [`IndexReq`] → [`IndexRes`]
 //! - `POST /repos/<repo>/search/query`  see [`crate::search_query`]
 //!
-//! Segment format, version 2 (version 1 differs only in u32 dictionary offsets), little-endian:
+//! Segment format, version 3, little-endian:
 //! ```text
 //! header (64 bytes): magic "GHSEG\0\0\0", u32 version, u32 docs, u32 deleted, u32 trigrams,
 //!                    u64 docs_off, u64 content_off, u64 dict_off, u64 post_off, u64 end
@@ -21,7 +21,8 @@
 //! content:  the text documents' bytes, concatenated
 //! dict:     per trigram, ascending: u32 trigram (3 ASCII-lowercased bytes, big-endian in the
 //!           low 24 bits), u64 offset of its postings relative to post_off
-//! postings: per trigram, ascending doc ids as delta varints (first delta from 0)
+//! postings: per trigram, ascending doc ids as delta varints (first delta from 0); ends at `end`
+//! sum:      u32 CRC-32 of everything before it
 //! ```
 //! Positions aren't stored: candidates are verified against content. Segments are written
 //! and merged in bounded memory ([`SegmentWriter`], [`merge_to`]) and read through mmap.
@@ -48,9 +49,14 @@ const SNIFF: usize = 8 << 10;
 /// Average line length above which a file counts as minified (path only).
 const MAX_AVG_LINE: usize = 4096;
 const MAGIC: &[u8; 8] = b"GHSEG\0\0\0";
-/// Version 2: dictionary entries carry u64 postings offsets (v1: u32). Both are read.
-const VERSION: u32 = 2;
+/// Version 3 ends with a checksum. No other version is read: such a segment is [`Broken`], and the
+/// index is built again.
+const VERSION: u32 = 3;
 const HEADER: usize = 64;
+/// Bytes per dictionary entry: u32 trigram, u64 offset.
+const ENTRY: usize = 12;
+/// Bytes of the checksum at a segment's end.
+const SUM: usize = 4;
 /// (trigram, doc) pairs held in memory while building; past this they're sorted and spilled
 /// to a run file (32 MiB of pairs), and the runs are merged when the segment is finished.
 pub const RUN_PAIRS: usize = 4 << 20;
@@ -72,6 +78,36 @@ pub struct DocMeta {
     pub text: bool,
     start: usize,
     len: usize,
+}
+
+/// A segment that will never open: its object is gone, or its bytes aren't the ones written. Only
+/// this sends a repository's index back to a build from nothing; a read that failed any other way
+/// (a timeout, a 5xx, a disk error) is tried again by whoever asked.
+#[derive(Debug)]
+pub struct Broken(String);
+
+impl std::fmt::Display for Broken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for Broken {}
+
+/// Passes writes on to `out`, summing them.
+struct Summed<W: Write> {
+    out: W,
+    sum: crc32fast::Hasher,
+}
+
+impl<W: Write> Write for Summed<W> {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        let n = self.out.write(b)?;
+        self.sum.update(&b[..n]);
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.out.flush()
+    }
 }
 
 /// A segment's bytes: mapped from its file (the engine) or owned (tests).
@@ -99,8 +135,6 @@ pub struct Segment {
     pub docs: Vec<DocMeta>,
     pub deleted: Vec<String>,
     ntri: usize,
-    /// Bytes per dictionary entry: 8 (v1) or 12 (v2).
-    entry: usize,
     dict_off: usize,
     post_off: usize,
     end: usize,
@@ -301,7 +335,7 @@ impl SegmentWriter {
         self.assemble(po, out)
     }
 
-    /// Concatenate header, docs table, content, dictionary and postings into `out`.
+    /// Concatenate header, docs table, content, dictionary, postings and their checksum into `out`.
     fn assemble(mut self, mut po: PostingsOut, out: &Path) -> Res<u64> {
         let deleted = std::mem::take(&mut self.deleted);
         for p in &deleted {
@@ -319,7 +353,7 @@ impl SegmentWriter {
         let post_off = dict_off + len("dict")?;
         let end = post_off + po.post_len;
         let tmp = out.with_extension(format!("part-{}", super::unique_id()));
-        let mut w = BufWriter::with_capacity(IO_BUF, File::create(&tmp)?);
+        let mut w = Summed { out: BufWriter::with_capacity(IO_BUF, File::create(&tmp)?), sum: crc32fast::Hasher::new() };
         w.write_all(MAGIC)?;
         for v in [VERSION, self.docs, deleted.len() as u32, po.ntri] {
             w.write_all(&v.to_le_bytes())?;
@@ -330,10 +364,12 @@ impl SegmentWriter {
         for n in ["meta", "content", "dict", "post"] {
             std::io::copy(&mut File::open(self.dir.join(n))?, &mut w)?;
         }
-        w.flush()?;
-        drop(w);
+        let Summed { out: mut file, sum } = w;
+        file.write_all(&sum.finalize().to_le_bytes())?;
+        file.flush()?;
+        drop(file);
         std::fs::rename(&tmp, out)?;
-        Ok(end)
+        Ok(end + SUM as u64)
     }
 }
 
@@ -369,22 +405,29 @@ impl Segment {
         Self::from_bytes(Bytes::Mem(data))
     }
 
+    /// The segment `data` holds, or [`Broken`].
     fn from_bytes(data: Bytes) -> Res<Segment> {
-        if data.len() < HEADER || &data[..8] != MAGIC {
+        Self::checked(data).map_err(|e| Broken(e.to_string()).into())
+    }
+
+    fn checked(data: Bytes) -> Res<Segment> {
+        if data.len() < HEADER + SUM || &data[..8] != MAGIC {
             return Err("not a search segment".into());
         }
-        let entry = match u32_at(&data, 8)? {
-            1 => 8,
-            2 => 12,
-            _ => return Err("unsupported search segment version".into()),
-        };
+        if u32_at(&data, 8)? != VERSION {
+            return Err("unsupported search segment version".into());
+        }
+        let summed = data.len() - SUM;
+        if crc32fast::hash(&data[..summed]) != u32_at(&data, summed)? {
+            return Err("search segment checksum mismatch".into());
+        }
         let (ndocs, ndel, ntri) = (u32_at(&data, 12)? as usize, u32_at(&data, 16)? as usize, u32_at(&data, 20)? as usize);
         let (docs_off, content_off, dict_off, post_off, end) =
             (u64_at(&data, 24)?, u64_at(&data, 32)?, u64_at(&data, 40)?, u64_at(&data, 48)?, u64_at(&data, 56)?);
-        if end != data.len() || !(docs_off <= content_off && content_off <= dict_off && dict_off <= post_off && post_off <= end) {
+        if end != summed || !(docs_off <= content_off && content_off <= dict_off && dict_off <= post_off && post_off <= end) {
             return Err("corrupt search segment".into());
         }
-        if dict_off + ntri * entry != post_off {
+        if dict_off + ntri * ENTRY != post_off {
             return Err("corrupt search segment dictionary".into());
         }
         let mut at = docs_off;
@@ -411,7 +454,7 @@ impl Segment {
         for _ in 0..ndel {
             deleted.push(path(&mut at)?);
         }
-        Ok(Segment { data, docs, deleted, ntri, entry, dict_off, post_off, end })
+        Ok(Segment { data, docs, deleted, ntri, dict_off, post_off, end })
     }
 
     pub fn bytes(&self) -> usize {
@@ -425,18 +468,12 @@ impl Segment {
 
     /// Dictionary entry `i`: its trigram and the byte range of its postings.
     fn entry_at(&self, i: usize) -> (u32, std::ops::Range<usize>) {
-        let e = self.dict_off + i * self.entry;
+        let e = self.dict_off + i * ENTRY;
         let d = &self.data;
         let tri = u32::from_le_bytes(d[e..e + 4].try_into().unwrap());
-        let off = |e: usize| -> usize {
-            if self.entry == 8 {
-                u32::from_le_bytes(d[e + 4..e + 8].try_into().unwrap()) as usize
-            } else {
-                u64::from_le_bytes(d[e + 4..e + 12].try_into().unwrap()) as usize
-            }
-        };
+        let off = |e: usize| -> usize { u64::from_le_bytes(d[e + 4..e + ENTRY].try_into().unwrap()) as usize };
         let start = self.post_off + off(e);
-        let end = if i + 1 < self.ntri { self.post_off + off(e + self.entry) } else { self.end };
+        let end = if i + 1 < self.ntri { self.post_off + off(e + ENTRY) } else { self.end };
         (tri, start..end)
     }
 
@@ -805,33 +842,58 @@ fn keep_only(cfg: &Cfg, repo: &str, live: &[SegRef]) {
     }
 }
 
-/// The segment stored under `key`: mapped already, on disk, or downloaded (one internal GET,
-/// streamed to disk).
+/// The segment stored under `key`: mapped already, on disk, or downloaded. A copy that doesn't
+/// open is deleted and downloaded once more, since the fault may be the copy's; after that, or
+/// with no object there, it's [`Broken`].
 pub fn load(cfg: &Cfg, repo: &str, key: &str) -> Res<Arc<Segment>> {
     let name = key_name(key, repo).ok_or_else(|| format!("invalid segment key {key}"))?;
     if let Some(s) = mem().lock().unwrap_or_else(|e| e.into_inner()).map.get(key) {
         return Ok(s.clone());
     }
     let path = cache_path(cfg, repo, name);
-    if !path.exists() {
-        let resp = super::internal_get(cfg, &format!("{}/internal/{key}", cfg.gateway), key).call()?;
-        std::fs::create_dir_all(path.parent().ok_or("bad path")?)?;
-        let tmp = path.with_extension(format!("tmp-{}", super::unique_id()));
-        let res = (|| -> Res<()> {
-            let mut f = BufWriter::with_capacity(IO_BUF, File::create(&tmp)?);
-            std::io::copy(&mut resp.into_body().into_with_config().limit(u64::MAX).reader(), &mut f)?;
-            f.flush()?;
-            Ok(())
-        })();
-        if let Err(e) = res {
-            std::fs::remove_file(&tmp).ok();
-            return Err(e);
+    let mut retried = false;
+    loop {
+        if !path.exists() {
+            download(cfg, key, &path)?;
         }
-        std::fs::rename(&tmp, &path)?;
+        match Segment::open(&path) {
+            Ok(s) => {
+                let s = Arc::new(s);
+                remember(key, s.clone());
+                return Ok(s);
+            }
+            Err(e) if e.is::<Broken>() => {
+                std::fs::remove_file(&path).ok();
+                if retried {
+                    return Err(Broken(format!("{key}: {e}")).into());
+                }
+                retried = true;
+            }
+            Err(e) => return Err(e),
+        }
     }
-    let s = Arc::new(Segment::open(&path)?);
-    remember(key, s.clone());
-    Ok(s)
+}
+
+/// Download the segment under `key` to `path`: one internal GET, streamed to disk.
+fn download(cfg: &Cfg, key: &str, path: &Path) -> Res<()> {
+    let resp = match super::internal_get(cfg, &format!("{}/internal/{key}", cfg.gateway), key).call() {
+        // The egress answers 404 only when R2 has no such object.
+        Err(ureq::Error::StatusCode(404)) => return Err(Broken(format!("{key} is missing")).into()),
+        r => r?,
+    };
+    std::fs::create_dir_all(path.parent().ok_or("bad path")?)?;
+    let tmp = path.with_extension(format!("tmp-{}", super::unique_id()));
+    let res = (|| -> Res<()> {
+        let mut f = BufWriter::with_capacity(IO_BUF, File::create(&tmp)?);
+        std::io::copy(&mut resp.into_body().into_with_config().limit(u64::MAX).reader(), &mut f)?;
+        f.flush()?;
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+    if res.is_err() {
+        std::fs::remove_file(&tmp).ok();
+    }
+    res
 }
 
 /// Store a new segment from the file at `file`: moved into the disk cache, uploaded to R2
@@ -904,6 +966,8 @@ impl Drop for IndexFlight {
     }
 }
 
+/// A build's or a query's answer. One that meets a [`Broken`] segment is a 410 whose `error` starts
+/// "index broken", which the Repo takes as the word to build the index again from nothing.
 pub fn handle(cfg: &Cfg, repo: &str, op: &str, body: &[u8]) -> (u16, Value) {
     let r = match op {
         "index" => {
@@ -932,6 +996,9 @@ pub fn handle(cfg: &Cfg, repo: &str, op: &str, body: &[u8]) -> (u16, Value) {
         Ok(v) => (200, v),
         Err(e) => {
             eprintln!("search {op} {repo}: {e}");
+            if e.is::<Broken>() {
+                return (410, json!({"error": format!("index broken: {e}"), "message": "This repository's code index is broken"}));
+            }
             (500, json!({"error": e.to_string()}))
         }
     }
@@ -998,14 +1065,21 @@ impl Drop for GitOp {
     }
 }
 
-/// The calling thread gives way to every other from here on.
-pub(crate) fn lower_thread_priority() {
+/// The calling thread's nice value from here on, 0 to 19 (Linux's, which has one a thread).
+#[cfg(target_os = "linux")]
+pub(crate) fn nice_thread(nice: i32) {
     // SAFETY: plain syscalls on the calling thread.
-    #[cfg(target_os = "linux")]
     unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t, 19);
+        libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t, nice);
     }
+}
+
+/// The calling thread gives way to every other from here on.
+fn lower_thread_priority() {
+    #[cfg(target_os = "linux")]
+    nice_thread(19);
     #[cfg(target_os = "macos")]
+    // SAFETY: a plain syscall on the calling thread.
     unsafe {
         libc::setpriority(libc::PRIO_DARWIN_THREAD, 0, libc::PRIO_DARWIN_BG);
     }
@@ -1193,32 +1267,80 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn opens_mapped_and_reads_v1() {
-        let data = write_segment(&[doc("a", "needle")], &[]);
+    fn opens_mapped() {
         let p = std::env::temp_dir().join(format!("m-{}.seg", crate::unique_id()));
-        std::fs::write(&p, &data).unwrap();
+        std::fs::write(&p, write_segment(&[doc("a", "needle")], &[])).unwrap();
         let s = Segment::open(&p).unwrap();
         assert_eq!(s.postings(trigram(b"eed")).collect::<Vec<_>>(), vec![0]);
         std::fs::remove_file(&p).ok();
-        // A v1 segment (u32 dictionary offsets), as the first build wrote them.
-        let mut v1 = data[..HEADER].to_vec();
-        v1[8..12].copy_from_slice(&1u32.to_le_bytes());
-        let (dict_off, post_off) = (u64_at(&data, 40).unwrap(), u64_at(&data, 48).unwrap());
-        let ntri = (post_off - dict_off) / 12;
-        v1.extend_from_slice(&data[HEADER..dict_off]);
-        for i in 0..ntri {
-            let e = dict_off + i * 12;
-            v1.extend_from_slice(&data[e..e + 4]);
-            v1.extend_from_slice(&(u64_at(&data, e + 4).unwrap() as u32).to_le_bytes());
+        let gone = Segment::open(&p).err().unwrap();
+        assert!(!gone.is::<Broken>(), "a file that can't be read says nothing of its bytes");
+    }
+
+    /// Any byte changed, and any end cut off, is Broken: never a panic, never a search that looks complete.
+    #[test]
+    fn a_changed_or_cut_segment_is_broken() {
+        let data = write_segment(&[doc("a.rs", "needle"), doc("b.rs", "hay")], &["gone".into()]);
+        assert!(Segment::parse(data.clone()).is_ok());
+        for i in 0..data.len() {
+            let mut d = data.clone();
+            d[i] ^= 1;
+            assert!(Segment::parse(d).is_err_and(|e| e.is::<Broken>()), "byte {i}");
+            assert!(Segment::parse(data[..i].to_vec()).is_err_and(|e| e.is::<Broken>()), "cut at {i}");
         }
-        let shrink = (ntri * 4) as u64;
-        v1.extend_from_slice(&data[post_off..]);
-        for at in [48, 56] {
-            let v = u64_at(&data, at).unwrap() as u64 - shrink;
-            v1[at..at + 8].copy_from_slice(&v.to_le_bytes());
-        }
-        let s = Segment::parse(v1).unwrap();
-        assert_eq!(s.postings(trigram(b"eed")).collect::<Vec<_>>(), vec![0]);
+        let mut old = data.clone();
+        old[8..12].copy_from_slice(&2u32.to_le_bytes());
+        assert!(Segment::parse(old).is_err_and(|e| e.is::<Broken>()), "an earlier version");
+    }
+
+    /// What a search of one segment answers when storage has it, lost it, changed it, or failed.
+    #[test]
+    fn a_lost_or_changed_segment_is_a_410_and_a_failed_read_is_not() {
+        use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+        let good = write_segment(&[doc("a.rs", "needle")], &[]);
+        let mut bad = good.clone();
+        *bad.last_mut().unwrap() ^= 1;
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.server_addr().to_ip().unwrap());
+        let gets = Arc::new(AtomicUsize::new(0));
+        let (served, n) = ((good.clone(), bad.clone()), gets.clone());
+        std::thread::spawn(move || {
+            for req in server.incoming_requests() {
+                n.fetch_add(1, Relaxed);
+                let (status, body) = match req.url().rsplit('/').next().unwrap() {
+                    "good.seg" | "copy.seg" => (200, served.0.clone()),
+                    "bad.seg" => (200, served.1.clone()),
+                    "down.seg" => (500, Vec::new()),
+                    _ => (404, Vec::new()),
+                };
+                req.respond(tiny_http::Response::from_data(body).with_status_code(status)).ok();
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("githost-search-broken-{}", crate::unique_id()));
+        let cfg = Cfg { data: dir.clone(), ..crate::upload_tests::cfg(&url) };
+        let search = |name: &str| {
+            let body = json!({"repos": [{"repo": "r-broken", "commit": "0", "segments": [format!("search/r-broken/{name}.seg")]}], "q": "needle"});
+            let before = gets.load(Relaxed);
+            let (status, v) = handle(&cfg, "r-broken", "query", body.to_string().as_bytes());
+            (status, v, gets.load(Relaxed) - before)
+        };
+        let broken = |v: &Value| v["error"].as_str().is_some_and(|e| e.starts_with("index broken: "));
+
+        let (status, v, _) = search("good");
+        assert_eq!((status, &v["total_count"]), (200, &json!(1)), "{v}");
+        let (status, v, _) = search("lost");
+        assert!(status == 410 && broken(&v), "{status} {v}");
+        // Downloaded twice before it's given up, and not kept on disk.
+        let (status, v, asked) = search("bad");
+        assert!(status == 410 && broken(&v) && asked == 2, "{status} {v} {asked}");
+        assert!(!cache_path(&cfg, "r-broken", "bad").exists());
+        let (status, v, _) = search("down");
+        assert!(status == 500 && !broken(&v), "{status} {v}");
+        // Only the copy on disk was bad: fetched again, and the search answers.
+        std::fs::write(cache_path(&cfg, "r-broken", "copy"), &bad).unwrap();
+        let (status, v, asked) = search("copy");
+        assert!(status == 200 && asked == 1, "{status} {v} {asked}");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
