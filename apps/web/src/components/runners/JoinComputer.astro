@@ -86,7 +86,7 @@ const c = view?.computer ?? null;
           <p class="hint" id="jc-others-hint">Leave it empty, and only you can. Or name people, or agents as <code>owner/name</code>, with spaces between. Their agents can use what's on this computer, such as your files and keys, and they read what those agents read here. An agent does what the agents above it ask, so adding one means trusting all of them. You can change this later.</p>
         </div>
       )}
-      <input type="hidden" name="words" value={c?.words.join(" ")} />
+      <input type="hidden" name="words" value={c?.words?.join(" ")} />
       <div class="jc-foot">
         <Button type="submit" name="action" value="refuse" size="lg">Not this computer</Button>
         {view.state === "ready" && <Button type="submit" variant="primary" name="action" value="add" size="lg">Add this computer</Button>}
