@@ -1104,8 +1104,11 @@ export function pullQueueEntry(p: Pulls.Val, who: People): QueueEntry | null {
     : queueEntryOf(p.queueEntry, p.base.ref, who);
 }
 
+/** What headRepoIds reads of a pull: its repository, and its head's. */
+type HeadOf = Pick<Pulls.Stored, "repoId" | "head">;
+
 /** The other repository a pull's head is in, when it isn't this one's and isn't deleted: its id, else none. */
-export const headRepoIds = (p: Pulls.Val): number[] =>
+export const headRepoIds = (p: HeadOf): number[] =>
   p.head.repoId === p.repoId || p.head.goneAt !== null ? [] : [p.head.repoId];
 
 /**
@@ -1115,7 +1118,7 @@ export const headRepoIds = (p: Pulls.Val): number[] =>
  */
 export async function headOwners(
   s: Services,
-  p: Pulls.Val,
+  p: HeadOf,
 ): Promise<ReadonlyMap<number, string>> {
   const ids = headRepoIds(p);
   if (ids.length === 0) return new Map();
@@ -1127,7 +1130,7 @@ export async function headOwners(
 /** The pull with its fork's owner (headOwners), where its row was found. */
 export function withHeadOwner(
   pull: Pull,
-  p: Pulls.Val,
+  p: HeadOf,
   owners: ReadonlyMap<number, string>,
 ): Pull {
   const owner = headRepoIds(p).map((id) => owners.get(id))[0];
