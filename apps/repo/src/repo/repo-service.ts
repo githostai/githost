@@ -236,6 +236,7 @@ async function claimAndReserve(
       bytes: 0,
       use: "push",
       repo: true,
+      restored: create.making.restorer !== undefined ? true : undefined,
       creator: create.making.creator,
       agent: create.making.agent,
     });

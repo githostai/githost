@@ -43,7 +43,7 @@ export interface WokenFrom {
 }
 
 /** Why an asleep session isn't between turns (@githost/auth/ending): a refused turn, a limit, no funds. */
-export type AsleepWhy = Pick<Ending.Ending, "why" | "until" | "next">;
+export type AsleepWhy = Pick<Ending.Ending, "cause" | "why" | "until" | "next">;
 
 export interface AgentSession {
   id: string;

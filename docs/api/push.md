@@ -116,7 +116,7 @@ or subjects; a backlog drains over the following turns. A device whose push serv
 or 410 is removed. A push refused with 429 or 5xx is tried again after the service's
 `Retry-After` (or a minute), up to five times.
 
-## How much reaches someone: `GET /api/v3/admin/users/:login/notification-stats?hours=24`
+## How much reaches someone: `GET /api/admin/users/:login/notification-stats?hours=24`
 
 Site administrators only. A principal's Inbox counts, by the hour, what reached it, and keeps a
 week (`hours` is 1 to 168; default 24). Only hours that counted something are listed, oldest

@@ -3,6 +3,7 @@
 // D1 and the two limiters. Each records the calls it receives, so a test counts subrequests and reads
 // what was sent. Every fake callee opens the claim it was sent with lib's committed test keys and
 // refuses one its real route wouldn't take, so the claims api signs are the ones production carries.
+import type * as WaitingBackup from "@githost/repo/waiting-backup";
 import { env } from "cloudflare:workers";
 import type * as Account from "@githost/auth/account";
 import type * as Agents from "@githost/auth/agents";
@@ -2482,7 +2483,7 @@ async function fakeTenant(
         filling: false,
       },
     };
-  // The owner's listing rows (MECHANISMS.md §1): scout, made by mona, nothing known of its run yet.
+  // The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads): scout, made by mona, nothing known of its run yet.
   if (s.method === "GET" && s.path.startsWith("/agents/listing?"))
     return {
       status: 200,
@@ -2735,6 +2736,38 @@ async function fakeTenant(
       };
     return { status: 204, body: null };
   }
+  // Who was invited, to an organization or a repository, and who made the repository, for a backup:
+  // scout by mona, and one the directory doesn't name; a restore's put back.
+  if (/^\/reach\/waiting(\?.*)?$/.test(s.path))
+    return s.method === "POST"
+      ? {
+          status: 200,
+          body: { restored: 1 } satisfies WaitingBackup.WaitingRestored,
+        }
+      : {
+          status: 200,
+          body: {
+            invitations: [SCOUT_ID, 9999].map((inviteeId) => ({
+              inviteeId,
+              role: "write",
+              refs: null,
+              paths: ["docs/"],
+              invitedBy: 101,
+              createdAt: 1,
+              expiresAt: 2,
+            })),
+            next: null,
+          } satisfies WaitingBackup.WaitingPage,
+        };
+  if (/^\/reach\/repos\/\d+\/makers$/.test(s.path))
+    return s.method === "POST"
+      ? { status: 204, body: null }
+      : {
+          status: 200,
+          body: {
+            agentIds: [SCOUT_ID, 2 ** 40 + 999_999],
+          } satisfies WaitingBackup.Makers,
+        };
   // The agents shut out of a repository, for its export: scout and one the directory doesn't name.
   if (
     s.method === "GET" &&
@@ -3010,6 +3043,7 @@ const REPO_VIEW: Repo.View = {
     state: "live",
     generation: 0,
     parentId: null,
+    archivedAt: null,
     wikiOf: null,
     wikiId: null,
     settings: {
@@ -3149,6 +3183,11 @@ const CHECKED: Omit<Extract<CheckState, { objects: number }>, "id"> = {
 const PLACES_STATE: Places.State = {
   job: { places: 20, taken: 3, waiting: 1 },
   session: { places: 20, taken: 0, waiting: 0 },
+};
+/** What someone set at an account's home, as its Tenant answers a backup. */
+export const SETTINGS = {
+  issueTypes: null,
+  limits: { jobs: 40, sessions: null, machineMicros: null },
 };
 /** What a payer's cloud machines cost, as its Tenant answers it. */
 const MACHINES_STATE: MachineTime.State = {
@@ -5090,6 +5129,8 @@ interface FakeRepoRow {
   readonly name: string;
   /** Its parent's id, for a repository's wiki. */
   readonly wiki_of?: number | undefined;
+  /** When it was deleted, for one that can still be undeleted: only a backup's queries find it. */
+  readonly deleted_at?: number | undefined;
 }
 
 function directoryRows(
@@ -5098,7 +5139,10 @@ function directoryRows(
   extra: readonly FakeRepoRow[] = [],
   siteAdmins: readonly number[] = [...SITE_ADMINS],
 ): unknown[] {
-  const repos: readonly FakeRepoRow[] = [...DIRECTORY.repos, ...extra];
+  const repos = [...DIRECTORY.repos, ...extra].filter(
+    (r: FakeRepoRow) =>
+      r.deleted_at === undefined || sql.includes("IN ('ready', 'deleted')"),
+  ) as readonly FakeRepoRow[];
   const lc = (x: unknown) => (typeof x === "string" ? x.toLowerCase() : "");
   // Every agent's block is the acceptance owner's (501).
   if (sql.includes("FROM id_blocks WHERE b IN"))
@@ -5253,6 +5297,7 @@ function directoryRows(
         owner: DIRECTORY.accounts.find((a) => a.id === r.owner_id)?.login ?? "",
         name: r.name,
         created_at: 1,
+        deleted_at: r.deleted_at ?? null,
       }));
   }
   // Organizations with no owner who can act (org-owners.ts): one, while another hasn't told its owners.
@@ -5674,21 +5719,27 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
             sent,
             async (s) =>
               options.tenant?.(s) ??
-              (s.path === "/places"
-                ? { status: 200, body: PLACES_STATE }
-                : s.path === "/usage/machines"
-                  ? { status: 200, body: MACHINES_STATE }
-                  : s.path === "/reach/roles"
-                    ? await fakeTenantRoles(s, options.reach ?? REACH_DEFAULT)
-                    : s.path.startsWith("/reach/mentioned?")
-                      ? await fakeTenantMentioned(
-                          s,
-                          options.reach ?? REACH_DEFAULT,
-                        )
-                      : ((options.orgReads === true
-                          ? await fakeOrgReach(s)
-                          : undefined) ??
-                        (await fakeTenant(s, grantFailures, options.granted)))),
+              (s.path === "/settings/backup"
+                ? { status: 200, body: SETTINGS }
+                : s.path === "/places"
+                  ? { status: 200, body: PLACES_STATE }
+                  : s.path === "/usage/machines"
+                    ? { status: 200, body: MACHINES_STATE }
+                    : s.path === "/reach/roles"
+                      ? await fakeTenantRoles(s, options.reach ?? REACH_DEFAULT)
+                      : s.path.startsWith("/reach/mentioned?")
+                        ? await fakeTenantMentioned(
+                            s,
+                            options.reach ?? REACH_DEFAULT,
+                          )
+                        : ((options.orgReads === true
+                            ? await fakeOrgReach(s)
+                            : undefined) ??
+                          (await fakeTenant(
+                            s,
+                            grantFailures,
+                            options.granted,
+                          )))),
           ),
       },
       RepoDomain: {

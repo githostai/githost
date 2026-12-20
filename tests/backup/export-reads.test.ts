@@ -91,8 +91,8 @@ function answer(
       return json({ login: "acme", type: "Organization" });
     case "/api/admin/accounts/mona%2Fscout":
       return json({ login: "mona/scout", type: "Bot" });
-    case "/api/v3/admin/accounts/mona/plan":
-    case "/api/v3/admin/accounts/acme/plan":
+    case "/api/admin/accounts/mona/plan":
+    case "/api/admin/accounts/acme/plan":
       return json({ assignment: { plan: "free" } });
     // scout holds all of mona's repositories, given by itself (its own tree's first agent).
     case "/api/admin/accounts/mona/agents-all":
@@ -141,6 +141,11 @@ function answer(
       return json({ teams: [], next: null });
     case `${at}/shut-out`:
       return json({ agents: [], unnamed: [], next: null });
+    case "/api/admin/orgs/acme/invitations":
+    case `${at}/invitations`:
+      return json({ invitations: [], unnamed: [], next: null });
+    case `${at}/makers`:
+      return json({ agents: [], unnamed: [] });
     case `${at}/keys/keys`:
       return json({ keys: [] });
     case `${at}/keys/users`:
@@ -199,6 +204,7 @@ void test("every request a whole backup makes is one the scheduled backup's seal
       done: ["acme/pin"],
       failed: [],
       gone: ["acme/gone"],
+      deleted: [],
       projects: ["mona/1"],
       statuses: { owners: 1, statuses: 1 },
       // The fake's pack isn't one git wrote.
@@ -229,6 +235,9 @@ void test("every request a whole backup makes is one the scheduled backup's seal
     for (const want of [
       "GET /api/instance",
       "GET /api/admin/orgs/acme/teams/core/members",
+      "GET /api/admin/orgs/acme/invitations",
+      `GET ${REPO}/export/${EXPORT_ID}/invitations`,
+      `GET ${REPO}/export/${EXPORT_ID}/makers`,
       `GET ${REPO}/export/${EXPORT_ID}/keys/used`,
       `GET ${REPO}/export/${EXPORT_ID}/keys/secrets`,
       `DELETE ${REPO}/export/${EXPORT_ID}`,

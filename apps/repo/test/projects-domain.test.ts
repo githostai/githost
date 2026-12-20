@@ -1090,15 +1090,21 @@ describe("a Project", () => {
     expect((await standing(await through(await sealOf(OWNER)))).standing).toBe(
       "owner",
     );
-    // Another purpose of mcp's, or another service's, is a stranger's, even on the owner's seal.
+    // Another purpose of mcp's, or another service's, is refused, even on the owner's seal.
     for (const claim of [
       await through(await sealOf(OWNER), "mcp", "session"),
       await through(await sealOf(OWNER), "api"),
     ]) {
       expect([await read(own.id, claim), await draft(own.id, claim)]).toEqual([
-        404, 401,
+        401, 401,
       ]);
-      expect((await standing(claim)).standing).toBe("outside");
+      expect(
+        (
+          await call(tenantOf(OWNER), claim, "POST", "/projects/standing", {
+            repos: [],
+          })
+        ).status,
+      ).toBe(401);
     }
   });
 
@@ -3043,6 +3049,69 @@ describe("its items follow their issues", () => {
     expect(fields.written).toBe(0);
   });
 
+  it("costs what its route declares to be offered an issue: added with its Status, had already, or not one its filter takes", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Offered");
+    const repo = await makeRepo(OWNER);
+    const [P, R] = [projectOf(p.id), repoOf(repo.id)];
+    await ok(
+      call(P, owner, "POST", "/workflows/auto-add", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        filter: "is:issue launch",
+        enabled: true,
+      }),
+    );
+    await ok(call(P, owner, "PATCH", "/workflows/1", { enabled: true }));
+    const opened = async (title: string): Promise<object> => {
+      const { number } = await ok(
+        call<{ number: number }>(R, owner, "POST", "/issues", {
+          title,
+          body: "",
+        }),
+      );
+      return ok(call<object>(R, owner, "GET", "/issues/" + String(number)));
+    };
+    const [launch, other] = [await opened("Launch"), await opened("Other")];
+    const repoSeal = await testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "project-facts", anonymous: true },
+    });
+    const offer = (issue: object) =>
+      ok(
+        call<Projects.OfferAnswer>(P, repoSeal, "PUT", "/items/offer", {
+          repoId: repo.id,
+          repo: repo.name,
+          extras: {
+            parentTitle: null,
+            draft: false,
+            linkedPulls: [],
+            reviewers: [],
+          },
+          issue,
+        }),
+      );
+    let answers: Projects.OfferAnswer[] = [];
+    const told = async (issue: object) => {
+      answers = [...answers, await offer(issue)];
+    };
+    const added = await rowsOf(P, () => told(launch));
+    const had = await rowsOf(P, () => told(launch));
+    const left = await rowsOf(P, () => told(other));
+    expect(answers[0]?.status?.name).toBe("Todo");
+    expect(answers[1]).toEqual(answers[0]);
+    expect(answers[2]?.itemId).toBeNull();
+    const most = declared(PROJECTS_ROUTES, "PUT", "/items/offer");
+    for (const used of [added, had, left]) {
+      expect(used.read).toBeLessThanOrEqual(most.read);
+      expect(used.written).toBeLessThanOrEqual(most.written);
+    }
+    expect(added.written).toBeGreaterThan(0);
+    expect([had.written, left.written]).toEqual([0, 0]);
+  });
+
   it("adds a repository's issues in one batch, each with the column's Status, and says which were here or unread", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Batch");
@@ -4965,7 +5034,7 @@ describe("its items follow their issues", () => {
     const read = (q = "") =>
       ok(call<Projects.Burnup>(P, owner, "GET", "/insights/burnup" + q));
     const today = await read();
-    expect([today.range, today.step, today.points.length]).toEqual([
+    expect([today.chart.range, today.step, today.points.length]).toEqual([
       "2w",
       "day",
       15,
@@ -5300,6 +5369,7 @@ describe("its items follow their issues", () => {
     const made = await ok(
       call<{ number: number }>(P, owner, "POST", "/charts", {
         name: "Points by size",
+        kind: "field",
         layout: "stacked_column",
         xField: status?.fieldId,
         groupField: size.fieldId,
@@ -5308,22 +5378,30 @@ describe("its items follow their issues", () => {
       }),
     );
     expect(made.number).toBe(1);
-    await ok(
-      call(P, owner, "PATCH", "/charts/1", {
-        layout: "stacked_bar",
-        groupField: null,
-      }),
-    );
+    const changed = {
+      kind: "field",
+      layout: "stacked_bar",
+      xField: status?.fieldId,
+      groupField: null,
+      sumField: points.fieldId,
+      filter: null,
+    };
+    await ok(call(P, owner, "PATCH", "/charts/1", changed));
     const saved = await ok(
       call<Projects.Insights>(P, owner, "GET", "/insights?chart=1"),
     );
-    expect(saved.charts.map((c) => [c.number, c.name, c.layout])).toEqual([
-      [1, "Points by size", "stacked_bar"],
+    expect(saved.charts).toEqual([
+      { number: 1, name: "Points by size", ...changed },
     ]);
     expect(saved.groups.map((h) => h.name)).toEqual(["Sum of Points"]);
     expect(saved.values).toEqual([[3], [3], [0], [5]]);
     // A saved filter holds until the query gives another; an empty one takes it off.
-    await ok(call(P, owner, "PATCH", "/charts/1", { filter: "-status:Done" }));
+    await ok(
+      call(P, owner, "PATCH", "/charts/1", {
+        ...changed,
+        filter: "-status:Done",
+      }),
+    );
     const filterOf = async (q: string): Promise<string | null> =>
       (await ok(call<Projects.Insights>(P, owner, "GET", "/insights" + q)))
         .chart.filter;
@@ -5332,12 +5410,13 @@ describe("its items follow their issues", () => {
       await filterOf("?chart=1&filter=status:Done"),
       await filterOf("?chart=1&filter="),
     ]).toEqual(["-status:Done", "status:Done", null]);
-    await ok(call(P, owner, "PATCH", "/charts/1", { filter: null }));
+    await ok(call(P, owner, "PATCH", "/charts/1", changed));
     const title = fields.find((f) => f.dataType === "TITLE");
     expect(
       (
         await call(P, owner, "POST", "/charts", {
           name: "x",
+          kind: "field",
           layout: "bar",
           xField: title?.fieldId,
           groupField: null,
@@ -5347,8 +5426,12 @@ describe("its items follow their issues", () => {
       ).status,
     ).toBe(422);
     expect(
-      (await call(P, owner, "PATCH", "/charts/1", { sumField: size.fieldId }))
-        .status,
+      (
+        await call(P, owner, "PATCH", "/charts/1", {
+          ...changed,
+          sumField: size.fieldId,
+        })
+      ).status,
     ).toBe(422);
     // A deleted field falls back as the chart is read.
     await ok(call(P, owner, "DELETE", "/fields/" + String(points.fieldId)));
@@ -5363,6 +5446,7 @@ describe("its items follow their issues", () => {
       (
         await call(P, await sealOf(STRANGER), "POST", "/charts", {
           name: "theirs",
+          kind: "field",
           layout: "bar",
           xField: status?.fieldId,
           groupField: null,
@@ -5371,6 +5455,193 @@ describe("its items follow their issues", () => {
         })
       ).status,
     ).toBe(404);
+  });
+
+  it("saves charts over time: items or a number by state, with their range and filter, and Time or a field along X by turns", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Over time");
+    const P = projectOf(p.id);
+    const { fields } = await ok(
+      call<Projects.Framed>(P, owner, "GET", "/fields"),
+    );
+    const status = fields.find((f) => f.name === "Status");
+    const { field: points } = await ok(
+      call<Projects.FramedField>(P, owner, "POST", "/fields", {
+        name: "Points",
+        dataType: "NUMBER",
+      }),
+    );
+    const DAY = 86_400_000;
+    const now = Date.now();
+    const add = async (title: string, n: number | null) => {
+      const { item } = await ok(
+        call<Projects.FramedItem>(P, owner, "POST", "/drafts", { title }),
+      );
+      if (n !== null)
+        await ok(
+          call(P, owner, "PATCH", "/items/" + String(item.itemId), {
+            values: [{ fieldId: points.fieldId, value: { number: n } }],
+          }),
+        );
+      return item.itemId;
+    };
+    // Added ten days ago, and one three days ago: 0.1 and 0.2, then one of 5 and one with none.
+    const early = [await add("one", 0.1), await add("two", 0.2)];
+    await add("later", 5);
+    await add("unsized", null);
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      const sql = state.storage.sql;
+      sql.exec("UPDATE item_states SET at = ?", now - 3 * DAY);
+      for (const id of early)
+        sql.exec(
+          "UPDATE item_states SET at = ? WHERE item_id = ?",
+          now - 10 * DAY,
+          id,
+        );
+    });
+
+    const overTime = {
+      kind: "time",
+      range: "1m",
+      from: null,
+      to: null,
+      sumField: points.fieldId,
+      filter: null,
+    };
+    const save = (body: Record<string, unknown>) =>
+      call<{ number: number }>(P, owner, "POST", "/charts", body);
+    expect((await ok(save({ name: "Points done", ...overTime }))).number).toBe(
+      1,
+    );
+    const read = (query: string) =>
+      ok(call<Projects.Burnup>(P, owner, "GET", "/insights" + query));
+
+    // Opened as it was saved, through the same address as any saved chart.
+    const opened = await read("?chart=1");
+    expect(opened.chart).toEqual({
+      number: 1,
+      name: "Points done",
+      ...overTime,
+    });
+    expect(opened.charts).toEqual([opened.chart]);
+    expect(opened.points.length).toBe(31);
+    const openOn = (b: Projects.Burnup, ago: number) =>
+      b.points.at(-1 - ago)?.open;
+    expect([openOn(opened, 12), openOn(opened, 5), openOn(opened, 0)]).toEqual([
+      0, 0.3, 5.3,
+    ]);
+
+    // The query changes it without saving: its range, what's summed, its filter.
+    const asked = await read(
+      "/burnup?chart=1&range=2w&sumField=&filter=" +
+        encodeURIComponent("no:points"),
+    );
+    expect(asked.chart).toEqual({
+      ...opened.chart,
+      range: "2w",
+      sumField: null,
+      filter: "no:points",
+    });
+    expect([asked.points.length, openOn(asked, 0)]).toEqual([15, 1]);
+    expect((await read("?chart=1")).chart).toEqual(opened.chart);
+    // The Project's own Burn up is there whatever is saved.
+    expect((await read("/burnup")).chart).toMatchObject({
+      number: 0,
+      name: "Burn up",
+      range: "2w",
+      sumField: null,
+    });
+
+    // A custom range keeps its moments, either one left open.
+    const custom = { ...overTime, range: "custom", from: now - 5 * DAY };
+    await ok(call(P, owner, "PATCH", "/charts/1", custom));
+    const since = await read("?chart=1");
+    expect(since.chart).toMatchObject({ name: "Points done", ...custom });
+    expect([since.from, openOn(since, 5)]).toEqual([now - 5 * DAY, 0.3]);
+    await ok(call(P, owner, "PATCH", "/charts/1", { name: "Since launch" }));
+    expect((await read("?chart=1")).chart).toMatchObject({
+      name: "Since launch",
+      ...custom,
+    });
+
+    // A custom range with neither day is everything, and kept as Max.
+    await ok(call(P, owner, "PATCH", "/charts/1", { ...custom, from: null }));
+    expect((await read("?chart=1")).chart).toMatchObject({
+      range: "max",
+      from: null,
+      to: null,
+    });
+    await ok(call(P, owner, "PATCH", "/charts/1", custom));
+    // A field put in Time's place draws its items by that field, and Time in a field's the other way.
+    const byStatus = await ok(
+      call<Projects.Insights>(
+        P,
+        owner,
+        "GET",
+        "/insights?chart=1&xField=" + String(status?.fieldId),
+      ),
+    );
+    expect(byStatus.chart).toMatchObject({
+      number: 1,
+      kind: "field",
+      layout: "column",
+      sumField: points.fieldId,
+    });
+    expect(byStatus.total).toBeCloseTo(5.3);
+    const field = {
+      kind: "field",
+      layout: "bar",
+      xField: status?.fieldId,
+      groupField: null,
+      sumField: null,
+      filter: "is:draft",
+    };
+    await ok(save({ name: "By status", ...field }));
+    expect((await read("/burnup?chart=2")).chart).toEqual({
+      number: 2,
+      name: "By status",
+      ...overTime,
+      range: "2w",
+      sumField: null,
+      filter: "is:draft",
+    });
+    // With no chart named, the current chart is the first of a field, not one over time.
+    expect((await read("")).chart).toMatchObject({ number: 2, ...field });
+    // Saved from one kind to the other, nothing of the first is left.
+    await ok(call(P, owner, "PATCH", "/charts/2", overTime));
+    expect((await read("?chart=2")).chart).toMatchObject(overTime);
+    await ok(call(P, owner, "PATCH", "/charts/2", field));
+    expect((await read("?chart=2")).chart).toEqual({
+      number: 2,
+      name: "By status",
+      ...field,
+    });
+
+    for (const [want, no] of [
+      [422, { ...overTime, sumField: status?.fieldId }],
+      [400, { ...overTime, range: "1y" }],
+      [400, { ...overTime, from: now }],
+      [400, { ...overTime, range: "custom", from: now, to: now - DAY }],
+      [400, { ...overTime, range: "custom", from: "yesterday" }],
+      [400, { ...overTime, kind: "both" }],
+      [422, { ...overTime, name: " " }],
+    ] as const)
+      expect([no, (await save({ name: "x", ...no })).status]).toEqual([
+        no,
+        want,
+      ]);
+    expect(
+      (await call(P, owner, "GET", "/insights/burnup?chart=9")).status,
+    ).toBe(404);
+    // Its field deleted, it counts items.
+    await ok(call(P, owner, "DELETE", "/fields/" + String(points.fieldId)));
+    const fell = await read("?chart=1");
+    expect([fell.chart.sumField, openOn(fell, 0)]).toEqual([null, 4]);
+
+    const used = await rowsOf(P, () => read("?chart=1"));
+    expect(used.read).toBeLessThanOrEqual(
+      declared(PROJECTS_ROUTES, "GET", "/insights/burnup").read,
+    );
   });
 
   it("runs its workflows as set: Item added, closed and reopened set Status, or nothing when off", async () => {
@@ -7246,18 +7517,21 @@ describe("a Project's admins (githost#133)", () => {
     // Copied to the owner's Tenant, where the organization's audit log reads it.
     await runDurableObjectAlarm(projectOf(made.id));
     const log = await ok(
-      call<{ entries: { entry: { on: { kind: string; id: number } } }[] }>(
-        tenantOf(ORG),
-        await sealOf(OWNER),
-        "GET",
-        "/audit?what=role",
-      ),
+      call<{
+        entries: {
+          entry: { on: { kind: string; id: number } };
+          projects: { id: number; name: string }[];
+        }[];
+      }>(tenantOf(ORG), await sealOf(OWNER), "GET", "/audit?what=role"),
     );
+    const onIt = log.entries.filter(
+      (l) => l.entry.on.kind === "project" && l.entry.on.id === made.id,
+    );
+    expect(onIt.length).toBe(2);
+    // Each names the Project by its title as now (renamed above), read in the page's one directory read.
     expect(
-      log.entries.filter(
-        (l) => l.entry.on.kind === "project" && l.entry.on.id === made.id,
-      ).length,
-    ).toBe(2);
+      onIt.map((l) => l.projects.map((n) => [n.id, /^Renamed /.test(n.name)])),
+    ).toEqual([[[made.id, true]], [[made.id, true]]]);
     // Stopped, its admin acts are refused like any write of a stopped agent.
     const stopped = await seal({ at: Date.now(), by: "p4801" });
     expect(await rename(made.id, stopped)).toBe(403);

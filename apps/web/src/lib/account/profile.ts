@@ -34,6 +34,7 @@ import type { ModelChoice } from "@githost/lib/agent-model";
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
+import { alreadyFound } from "../already-found";
 import type { GitEvent } from "../api";
 import {
   eventIds,
@@ -56,6 +57,7 @@ import type {
   Goal,
   GoalSpend,
   LedgerEntry,
+  Role,
   Runner,
   Usage,
   Budget as WebBudget,
@@ -558,6 +560,8 @@ export interface AgentProfile {
    * (lib/said-to.ts), newest first; null when the read failed.
    */
   readonly saidTo: readonly SaidTo[] | null;
+  /** The role its newest session is in; null with none, or where the viewer can't read its repository. */
+  readonly role: Role | null;
   /** What its statuses, and those of the agents it made, point to (lib/status-links.ts). */
   readonly links: RefsNow;
   /** Its pull requests the viewer reads, newest updated first (agent-pulls.ts); null off the overview. */
@@ -857,8 +861,22 @@ export async function agentProfile(
   login: string,
   tab: ProfileTab,
   at: string | null,
+  signedIn: boolean,
 ): Promise<AgentProfile> {
   const agent = await agentNamed(s, login, "retired-too");
+  // Found: a read that fails from here on is an error to try again, never "Not found".
+  return alreadyFound(signedIn, "This agent's profile", () =>
+    profileOf(s, agent, tab, at),
+  );
+}
+
+/** agentProfile, of the agent found. */
+async function profileOf(
+  s: Services,
+  agent: DirectoryAgent,
+  tab: ProfileTab,
+  at: string | null,
+): Promise<AgentProfile> {
   const ref = { accountId: agent.id };
   const home = { tenantId: agent.ownerId };
   const feedAt = tab === "activity" ? at : null;
@@ -1188,6 +1206,9 @@ export async function agentProfile(
     tab === "overview" && saidWhere !== null && halted === null
       ? readSaidTo(s, agent.id, saidWhere)
       : Promise.resolve([]);
+  const shownSessions = sessions.map((d) =>
+    sessionFrom(d, agent.login, loginOf),
+  );
   const mayDoNames = mayDoRepos(mayDoRead).flatMap((id) => repo(id) ?? []);
   // What its statuses and its goal name, each with its title and state: 1. Which of them the viewer sees is that
   // read's own to say.
@@ -1201,6 +1222,8 @@ export async function agentProfile(
     ...saidOn.map((st) => ({ text: st.text, issue: namedOn(st.issue) })),
   ]);
   const readable = await readableOf(s, [
+    // First, so a long list never cuts it: the role's line is shown only where this one is read.
+    ...shownSessions.slice(0, 1).flatMap((x) => x.role?.program ?? []),
     ...restRepos(goalView?.rest ?? null).flatMap((id) => {
       const name = repo(id);
       return name === undefined ? [] : [name];
@@ -1219,6 +1242,7 @@ export async function agentProfile(
     }),
   ]);
   const [saidToIt, links] = await Promise.all([saidToRead, linksRead]);
+  const roleNow = shownSessions[0]?.role ?? null;
   const reads = (n: string) => readable.has(n.toLowerCase());
   const shownRepos = repoRows.filter((r) => reads(r.name));
   const statusOf = (
@@ -1259,9 +1283,6 @@ export async function agentProfile(
     };
   };
   const current = sessions.find(isCurrent);
-  const shownSessions = sessions.map((d) =>
-    sessionFrom(d, agent.login, loginOf),
-  );
   return {
     agent,
     name: shownName(account.name, agent.login),
@@ -1317,6 +1338,7 @@ export async function agentProfile(
                 ? null
                 : loginOf(tree.creatorId),
           },
+    role: roleNow !== null && reads(roleNow.program) ? roleNow : null,
     resting: restShown(goalView?.rest ?? null, loginOf, (id) => {
       const name = repo(id);
       return name !== undefined && reads(name) ? name : undefined;
@@ -1544,14 +1566,25 @@ interface FeedRead {
 }
 
 /**
- * Sign the person `login` out everywhere, as an administrator (or the person): auth ends their
+ * Sign the person `accountId` out everywhere, as themselves or an administrator: their tokens, web
+ * sessions (the one that asks too, when it's theirs) and connected apps end, and their agents keep
+ * working. Each stops within a minute. One subrequest, at their Account.
+ */
+export async function signOutEverywhere(
+  s: Services,
+  accountId: number,
+): Promise<void> {
+  await onAccount(s, "auth end credentials", (x) =>
+    CredentialClient.endCredentials(x, { accountId }),
+  );
+}
+
+/**
+ * Sign the person `login` out everywhere, as an administrator: auth ends their
  * tokens, web sessions and connected apps; their agents keep working. auth's refusal throws
  * (HttpError). Bounds, in subrequests: 2 (the directory's login, then their Account).
  */
-export async function personCutOff(
-  s: Services,
-  login: string,
-): Promise<number> {
+export async function personCutOff(s: Services, login: string): Promise<void> {
   s.budget.spend("directory account by login");
   const a = await accountByLogin(await s.directory(), login);
   if (a === undefined || a.type !== "User")
@@ -1560,10 +1593,7 @@ export async function personCutOff(
       type: "not-found",
       message: "no such person",
     });
-  const r = await onAccount(s, "auth end credentials", (x) =>
-    CredentialClient.endCredentials(x, { accountId: a.id }),
-  );
-  return r.ended;
+  await signOutEverywhere(s, a.id);
 }
 
 /** What the agent's page asks of it, each one call at its Account. */
@@ -1577,6 +1607,14 @@ export type AgentAct =
       /** Chosen in the form; null chooses nothing, undefined leaves each as it is. */
       readonly model: string | null | undefined;
       readonly effort: string | null | undefined;
+      /** The role it starts in, from its program's repository; null for none, undefined for the one it had. */
+      readonly role?:
+        | {
+            readonly program: string;
+            readonly role: string;
+          }
+        | null
+        | undefined;
     }
   | {
       readonly kind: "goal";
@@ -1750,7 +1788,7 @@ export async function agentAct(
           message: act.message,
           model: act.model,
           effort: act.effort,
-          role: null,
+          ...(act.kind === "start" ? { role: act.role } : {}),
           // A renew ends its live session and starts afresh in its folder, on its runner.
           fresh: act.kind === "renew",
           // Starting a stopped agent goes on from where it was.

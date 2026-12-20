@@ -458,7 +458,7 @@ function forStart(
  * The key door's ask for one use of a held-back secret by one start: its box and place while it still applies
  * to that start by the start's own rule (forStart's) and is still held back. A secret deleted, deselected for
  * the repository or the agent, or no longer held back, is refused from that moment: the door's cache is the
- * only delay (MECHANISMS.md §9, "revoked within seconds").
+ * only delay (the wiki's How-an-agent-uses-a-key-it-never-sees).
  */
 function useFor(
   context: Context,

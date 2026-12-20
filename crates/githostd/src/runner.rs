@@ -624,8 +624,8 @@ pub struct Runner {
     answering: Mutex<()>,
     /// Jobs whose answers are owed, and not to be given until a save has them (`owe`).
     unsaved_answers: Mutex<BTreeSet<String>>,
-    /// The last report's body as sent: the next is sent only when it differs (MECHANISMS.md rule
-    /// 3), or when a keepalive is due.
+    /// The last report's body as sent: the next is sent only when it differs (the wiki's What-githost-may-cost,
+    /// rule 3), or when a keepalive is due.
     last_sent: Mutex<Option<serde_json::Value>>,
     /// The sessions someone has open, as githost last said (`ReportAnswer::watched`): None until
     /// it says, and then every session counts as watched.
@@ -5091,7 +5091,7 @@ impl Runner {
     /// Report when what it says has changed since the last report (a session's state, link or
     /// devcontainer, the machine's state or idle timeout, a warning, a session lost), or when the
     /// keepalive (`report_secs`) is due. A report that says nothing new is never sent between
-    /// keepalives (MECHANISMS.md rule 3: nothing writes when nothing changed, and an idle agent
+    /// keepalives (the wiki's What-githost-may-cost, rule 3: nothing writes when nothing changed, and an idle agent
     /// costs nothing).
     fn report_if_changed(&self) {
         self.recheck_trust();
@@ -5333,7 +5333,7 @@ impl Runner {
     }
 
     /// Send githost what it hasn't got of the transcript, by offset, in pieces of at most 4 MiB,
-    /// when a turn has ended (MECHANISMS.md §7): the harness says the session isn't in a turn
+    /// when a turn has ended (docs/contributing/runners.md): the harness says the session isn't in a turn
     /// (`in_turn` false) and the file has stopped growing since the last tick, so the turn's last
     /// records are in. During a long turn, only while someone watches (`LIVE_TAIL_SECS`). Sleep
     /// and end send at once, whole. A quiet
@@ -5687,8 +5687,8 @@ impl Runner {
         }
         eprintln!(
             "githost-runner: this computer was removed from githost, so it stopped{}. The agents' \
-             folders are still under {}. To add it again, make a new code under Settings › Where \
-             agents run; to take githost-runner off, run `githost-runner leave`.",
+             folders are still under {}. To add it again, make a new code under Settings › \
+             Runners; to take githost-runner off, run `githost-runner leave`.",
             if stopped.is_empty() {
                 String::new()
             } else {

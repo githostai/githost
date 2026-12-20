@@ -84,6 +84,8 @@ Whoever may write can change a branch's files from its pages:
   its name there renames or moves it.
 - **Add:** **Add file** beside a folder's files makes a new one, or uploads ones you choose or drop.
   A file with the same name as one there replaces it, and the page says so first.
+- **Start:** an empty repository offers **Add a README** on its front page. It's the first commit, so there's
+  nothing to clone or set up first.
 
 Each change is one commit by you, on the branch or on a new one for a pull request. A protected
 branch takes only the second. An edit in the editor is at most 1 MB. An upload is at most 100 files

@@ -13,6 +13,7 @@ import migration0021 from "../../migrations/packs/0021-roots-log.sql";
 import migration0022 from "../../migrations/packs/0022-roots-by-index.sql";
 import migration0023 from "../../migrations/packs/0023-receives-by-expiry.sql";
 import migration0024 from "../../migrations/packs/0024-receives-one-row.sql";
+import migration0025 from "../../migrations/packs/0025-cover-heads-by-part.sql";
 import rootsLog0001 from "../../migrations/roots-log/0001-roots-log.sql";
 import type { ReclaimPack } from "./packs.ts";
 import type { PackLive } from "./plan.ts";
@@ -32,6 +33,12 @@ const packsMigrations: readonly Migration[] = [
     version: 24,
     name: "receives-one-row",
     sql: migration0024,
+  },
+  {
+    aspect: "packs",
+    version: 25,
+    name: "cover-heads-by-part",
+    sql: migration0025,
   },
 ];
 
@@ -227,6 +234,28 @@ function insertPack(
   overlap: Overlap,
   now: number,
 ): void {
+  writePack(sql, pack, overlap, unseenBeside(sql, overlap), now);
+}
+
+/**
+ * insertPack for several packs, each counted against `against` and named in it: what's listed is
+ * read once for them all, since each one inserted is among those the next was counted against. A
+ * fork's page of its parent's packs lists up to MAX_LENT_PACKS at once.
+ */
+function insertPacks(
+  sql: SqlStorage,
+  packs: readonly (PackDef & { readonly duplicates: number })[],
+  against: readonly string[],
+  now: number,
+): void {
+  if (packs.length === 0) return;
+  const unseen = unseenBeside(sql, { kind: "counted", duplicates: 0, against });
+  for (const { duplicates, ...pack } of packs)
+    writePack(sql, pack, { kind: "counted", duplicates, against }, unseen, now);
+}
+
+/** Whether a listed pack, not hidden, may share objects with one counted as `overlap` says. */
+function unseenBeside(sql: SqlStorage, overlap: Overlap): boolean {
   const seen = new Set(overlap.kind === "counted" ? overlap.against : []);
   // A hidden pack is never streamed beside this one, so sharing objects with it is no overlap.
   const others = sql
@@ -234,11 +263,20 @@ function insertPack(
       "SELECT key, merged FROM packs WHERE hidden = 0",
     )
     .toArray();
-  const unseen = others.some(
+  return others.some(
     (p) =>
       !seen.has(p.key) &&
       (p.merged === null || !split(p.merged).every((k) => seen.has(k))),
   );
+}
+
+function writePack(
+  sql: SqlStorage,
+  pack: PackDef,
+  overlap: Overlap,
+  unseen: boolean,
+  now: number,
+): void {
   const counted = overlap.kind === "counted" ? overlap.duplicates : 0;
   const duplicates = unseen ? Math.max(counted, 1) : counted;
   const cut = duplicates === 0 ? pack.cut : null;
@@ -518,6 +556,9 @@ function setCount(sql: SqlStorage, name: string, n: number): void {
  */
 const receiveId = (exp: number): string =>
   `r${String(exp)}-${crypto.randomUUID()}`;
+
+/** What receiveId makes, for a route or a body that names a receive (a staged file's id). */
+const RECEIVE_ID = /^r\d{13}-[0-9a-f-]{36}$/;
 
 function insertReceive(sql: SqlStorage, r: ReceiveVal): void {
   sql.exec(
@@ -2436,12 +2477,14 @@ export {
   selectPacks as select,
   UNCOUNTED,
   insertPack as insert,
+  insertPacks,
   insertGarbage,
   insertReceive,
   receiveKey,
   receiveReserved,
   receiveSeal,
   takeReceive,
+  RECEIVE_ID,
   receiveId,
   selectExpiredReceives,
   setStagedBlob,

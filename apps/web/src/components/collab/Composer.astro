@@ -7,8 +7,10 @@
  *
  * @example <Composer noun="issue" state={issue.state} can={can} />
  */
+import MarkdownBox from "../MarkdownBox.astro";
 import type { Abilities } from "../../lib/collab";
 import Button from "../Button.astro";
+import IdentityMark from "../IdentityMark.astro";
 import SignInTo from "../SignInTo.astro";
 import Reach from "./Reach.astro";
 import type { ReachHere } from "../../lib/reach";
@@ -22,11 +24,20 @@ interface Props {
   quiet?: boolean;
   /** The issue or pull request this box is on: with it, the reach line shows under the box (Reach). */
   here?: ReachHere | undefined;
+  /**
+   * In the conversation's gutter, beside the viewer's own mark. Signed out too, with no mark, so the
+   * rail ends at the last comment rather than running past it. False where what holds it has one.
+   */
+  gutter?: boolean;
 }
-const { noun, state, merged = false, can, quiet = false } = Astro.props;
+const { noun, state, merged = false, can, quiet = false, gutter = true } = Astro.props;
 const issue = noun === "issue";
+const { me } = Astro.locals;
+const Wrap = gutter ? "div" : Fragment;
 ---
-{Astro.locals.me === null ? (
+<Wrap {...(gutter ? { class: "gutter-item", id: "new-comment" } : {})}>
+{gutter && <span class="gutter-mark" aria-hidden={me === null ? "true" : undefined}>{me !== null && <IdentityMark name={me.name} kind={me.kind} size={32} />}</span>}
+{me === null ? (
   <section class="composer signed-out" aria-label="Comment">
     <SignInTo what="comment" />
   </section>
@@ -38,7 +49,7 @@ const issue = noun === "issue";
       <slot />
       <div class="field">
         <label for="comment-body" class="sr-only">Comment</label>
-        <textarea id="comment-body" name="body" data-keep="comment" rows="5" aria-describedby="comment-hint" placeholder="Leave a comment"></textarea>
+        <MarkdownBox><textarea id="comment-body" name="body" data-keep="comment" rows="5" aria-describedby="comment-hint" placeholder="Leave a comment"></textarea></MarkdownBox>
         <span class="hint" id="comment-hint">Markdown; @name notifies a user or an agent.</span>
       </div>
       {Astro.props.here !== undefined && <Reach repo={Astro.props.here.repo} here={Astro.props.here} />}
@@ -61,6 +72,7 @@ const issue = noun === "issue";
   {can.can_comment.ok && !can.can_close.ok && !merged && <p class="hint">{can.can_close.why}</p>}
 </section>
 )}
+</Wrap>
 <style>
   .composer { display: flex; flex-direction: column; gap: var(--space-parts); padding: var(--gap-rows) var(--pad-inline) var(--pad-inline); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
   .composer-h { font-size: var(--text-md); font-weight: var(--fw-semibold); margin: 0; }

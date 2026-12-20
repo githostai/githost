@@ -632,6 +632,7 @@ function dropOfRun(
 function expireArtifacts(context: Repo.Context, now: number): boolean {
   return context.storage.transactionSync(() => {
     const due = ArtifactsSql.selectDue(context.sql, now, EXPIRE_BATCH);
+    countItems(due.length);
     for (const a of due) {
       ArtifactsSql.setState(
         context.sql,
@@ -670,6 +671,7 @@ function receiveExpiry(context: Repo.Context, now: number): Promise<void> {
 export type { AbandonArtifactMessage, ExpireArtifactsMessage };
 export {
   ABANDON_MS,
+  EXPIRE_BATCH,
   receiveAbandon,
   runnerArtifacts,
   runnerZip,

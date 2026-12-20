@@ -26,7 +26,7 @@ import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
 import { repoActivityPath, refName, repoParam, short } from "../../../lib/format";
 import { formText } from "../../../lib/form";
-import { load, flash } from "../../../lib/page";
+import { flash, loadFound } from "../../../lib/page";
 import { people } from "../../../lib/repo/collab";
 import { removeKeptTip, repoRestore } from "../../../lib/repo/kept";
 import { repoPage } from "../../../lib/repo/page";
@@ -72,7 +72,7 @@ if (Astro.request.method === "POST") {
   refusal = r.refusal;
 }
 
-const read = await load(Astro, async () => {
+const read = await loadFound(Astro, "This repository's activity", async () => {
   const page = await readLogPage(s, found.repoId, { limit: PAGE, before, ...(ref !== null ? { ref } : { work: !all }) });
   const who = await people(s, logIds(page.items));
   return { log: page.items.map((u) => logEntryOf(u, who)), next: page.next };
@@ -105,7 +105,7 @@ const b = ref ? refName(ref) : null;
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
     {refusal && !refusal.field && <Flash variant="danger" title="Not restored." focus={refusal.offer === undefined}>{refusal.text}</Flash>}
     {removing && removing.archived && (
-      <Confirm title={`Remove ${short(removing.old)} for good?`} action={here} value="remove" confirm="Yes, remove it" cancel={here} level={2} id="remove">
+      <Confirm title={`Remove ${short(removing.old)} for good?`} action={here} value="remove" confirm={`Remove ${short(removing.old)}`} cancel={here} level={2} id="remove">
         {refName(removing.ref)} pointed here before it was {/^0+$/.test(removing.new ?? "") ? "deleted" : "replaced"}. Nobody can restore it afterwards, and its commits stop being served and leave new clones, except those another branch, tag, kept tip or pull request still reaches. If they held a secret, change it too: anyone may have copied it.{removing.old && <> To remove it from pull requests and other kept tips too, <a href={`${removalsPath(name)}?commit=${removing.old}`}>remove the commit</a> instead.</>}
         <Fragment slot="fields"><input type="hidden" name="archive" value={removing.archived} /></Fragment>
       </Confirm>

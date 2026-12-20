@@ -13,6 +13,7 @@ import * as CollectOps from "../packs/collect-ops.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
 import { can, subjectOf, type Subject } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as RepoSql from "../repo/repo-sql.ts";
 import type * as ExportActor from "./export-actor.ts";
 import { migrateUnderExport } from "./export-migrate.ts";
 import { MIGRATIONS } from "../repo/repo-domain.ts";
@@ -26,6 +27,7 @@ import {
   HOLD_MS,
   PEOPLE,
   PEOPLE_PAGE,
+  isBackup,
   isRepositoryManifest,
   requireRestoreClaims,
   type Manifest,
@@ -83,20 +85,38 @@ function restorer(access: Repo.ContextAccess): Subject {
 /** A pack's R2 key under packs/ with its storage key as `{key}`: a fork's lie under its network's. */
 const packPath = (key: string): string => key.replace(/^[^/]+\//, "{key}/");
 
+/** Deleted for good, or being: nothing of it is anyone's to copy any more. */
+const noSuchRepository = (): never => {
+  throw new HttpError({ status: 404, type: "not-found", message: "Not Found" });
+};
+
 /** Snapshot the repository and describe it; replaces any snapshot open. */
 async function start(access: Repo.ContextAccess): Promise<Manifest> {
   await admin(access);
   const { context } = access;
   // The operator's copy holds whatever is there (admin(): a site administrator's claim).
   const o = opened(access);
-  const carry =
-    o?.claims.kind === "service" && o.claims.purpose === API_ADMIN.purpose;
+  const carry = isBackup(o);
   const repo = context.entity;
-  const owner =
-    (await context.ports.directory.logins([repo.ownerId])).get(repo.ownerId) ??
-    String(repo.ownerId);
+  const asked = RepoSql.selectDeletion(context.sql)?.byId ?? null;
+  const logins = await context.ports.directory.logins([
+    repo.ownerId,
+    ...(asked === null ? [] : [asked]),
+  ]);
+  const owner = logins.get(repo.ownerId) ?? String(repo.ownerId);
   const now = Date.now();
   return context.storage.transactionSync(() => {
+    // After the await: it may have been deleted, undeleted or purged meanwhile.
+    const { state } = RepoSql.select(context.sql) ?? noSuchRepository();
+    if (state === "deleting") return noSuchRepository();
+    const deletion =
+      state === "live" ? undefined : RepoSql.selectDeletion(context.sql);
+    if (deletion !== undefined && deletion.byId !== asked)
+      throw new HttpError({
+        status: 503,
+        type: "busy",
+        message: "the repository was just deleted: try again",
+      });
     const { tables, tops, unlisted } = ExportSql.snapshot(context.sql, carry);
     const m: Manifest = {
       format: EXPORT_FORMAT,
@@ -107,6 +127,18 @@ async function start(access: Repo.ContextAccess): Promise<Manifest> {
         visibility: context.entity.visibility,
         default_branch: context.entity.defaultBranch,
       },
+      deleted:
+        deletion === undefined
+          ? null
+          : {
+              at: new Date(deletion.startedAt).toISOString(),
+              by:
+                deletion.byId === null
+                  ? null
+                  : (logins.get(deletion.byId) ?? null),
+              by_id: deletion.byId,
+              left_ms: Math.max(0, deletion.restorableUntil - now),
+            },
       exported_at: new Date(now).toISOString(),
       migrations: migrationKeys(MIGRATIONS),
       tables,
