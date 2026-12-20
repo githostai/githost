@@ -3773,7 +3773,7 @@ void describe("server rendering", () => {
     const watched = await get("refs/heads/main");
     const page = await watched.text();
     assert.match(page, /name="action" value="unwatch"/);
-    assert.match(page, /aria-pressed="true"[\s\S]{0,800}?>Watching</);
+    assert.match(page, /aria-pressed="true"[\s\S]{0,800}?>Watching file</);
     // identify, the unread count, the repository (2), its refs (2), the file, its latest commit,
     // its preview, and the viewer's watches here.
     assert.equal(watched.headers.get("x-githost-web-subrequests"), "10");
