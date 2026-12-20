@@ -1036,6 +1036,14 @@ describe("a table the classification doesn't name", () => {
   });
 });
 
+/** How many of `type` wait in a repository's queue. */
+const queued = (repoId: number, type: string): Promise<number> =>
+  sql(
+    repoId,
+    (s) =>
+      s.exec("SELECT 1 FROM actor_queue WHERE type = ?", type).toArray().length,
+  );
+
 describe("restore", () => {
   /** Inboxes no account has, so what's sent to one is held: the target's item, and the source's. */
   const OWED_TO = 990_001;
@@ -1304,6 +1312,9 @@ describe("restore", () => {
     // A scan due at once: no reachable set came with it, so reads by id wait on the first one here.
     const due = await sql(dst.repoId, (s) => PacksSql.selectWork(s, "reclaim"));
     expect(due).toBeLessThanOrEqual(Date.now());
+    // Its issues and pulls are told to its owner's lists, which have nothing of them, from the queue.
+    expect(await queued(dst.repoId, "replication/retell")).toBe(1);
+    expect(await queued(dst.repoId, "wiki/index")).toBe(0);
     // The bytes it stored, reserved at the payer before the rows went live.
     expect(reserved).toEqual([4]);
     expect(
@@ -1666,6 +1677,9 @@ describe("restore", () => {
         );
     }
     await body(await at(`/${id}/commit`));
+    // Its pages are told by its index, which nothing else would start before its first search.
+    expect(await queued(made.wikiId, "wiki/index")).toBe(1);
+    expect(await queued(made.wikiId, "replication/retell")).toBe(0);
     // Its next request, whoever's, finds what its repository is.
     const asked = await post(made.wikiId, "/wiki/pages", forAdmin);
     expect(asked.status).toBe(401);

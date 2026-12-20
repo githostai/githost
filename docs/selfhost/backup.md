@@ -96,7 +96,7 @@ The restored repository has everything the export had, with these differences:
 - **Automatic merges don't come back.** A pull request that was set to merge when ready waits for someone to ask again.
 - **Release assets that were still uploading** at the export don't come back. Upload them again.
 - **A backup taken before a commit was removed still has it**, and restoring it brings the commit back: remove it again afterwards ([Removing a commit](../api/archived-refs.md#removing-a-commit)).
-- Search and the cross-repository lists catch up on their own, from the restored repository's state: issue and comment text is searchable at once, code and commits once the search queue has walked the restored git data.
+- **Search and the lists across repositories catch up on their own.** In the restored repository itself, issues and comments are there and searchable at once. Its owner's lists and search across repositories are told of every label, issue and pull request after that, a page at a time, so a large repository's fill in over the minutes after the restore says it's done. Nobody is notified again, and no webhook or workflow runs for them. Code and commits are searchable once the search queue has walked the restored git data.
 
 ## Back up every repository
 
@@ -215,6 +215,27 @@ Account by account:
 
 Account ids are the new instance's own. Names are what carries over (see "Authorship is kept as text", above).
 
+### In place of a damaged instance
+
+A restore never mends the instance it runs on: it passes over every account that's already there and every repository that holds anything. So when an instance's data is damaged, restore onto a second one, in the same Cloudflare account, and leave the first as it is until you've seen what came back.
+
+1. **Have people stop working in the damaged instance.** Nothing done after the backup comes across.
+2. **Choose the backup,** one made before the damage. `<host>/index.json` in the `githost-backups` bucket lists them. Each folder is named for when it was made and the commit it ran: `backups/20261219T041200Z-85d5f77732ab` was made by `85d5f77732ab`.
+3. **Deploy a second instance from that commit** ([Installing](index.md)), with a `--host`, `--prefix`, `--secrets-dir` and `--namespace` of its own. Its sign-in providers need its own callback URLs. Claim it with the login you had in the backup.
+4. **Restore onto it,** with `host` set to the damaged instance's name and `dir` to the backup you chose. Always name `dir`: the default is the newest verified backup, which may have been made after the damage.
+
+   ```sh
+   curl -X POST -H "Authorization: Bearer $GITHOST_TOKEN" https://git2.example.com/api/admin/restore \
+     -d '{"host": "git.example.com", "dir": "backups/20261219T041200Z-85d5f77732ab"}'
+   ```
+
+5. **Look at what came back.** `GET /api/admin/restore` names what failed, and [`pnpm backup compare`](#what-to-rehearse-on-your-instance) checks the rest, in a version that has it.
+6. **Move people to the new address.** [A brand-new instance](#a-brand-new-instance) says what each account needs. Clones need the new URL (`git remote set-url`), webhooks elsewhere that point at the old address need changing, and people turn notifications on again on their devices.
+
+**Missing: giving the second instance the first one's address** ([#465](https://githost.ai/githost/githost/issues/465)). `pnpm selfhost` refuses it, and nobody has done it another way.
+
+**Saved keys and repositories' Codespaces secrets may not open there.** They're sealed to the first instance's `KEYS_PRIVATE_KEYS`, and the second makes its own. Nobody has tried carrying the first one's over, so expect to set them again.
+
 ### Make repositories public again
 
 Every repository comes back private. When the restore ends, `GET /api/admin/restore` lists in `wasPublic` the ones the backup had public that came back whole. Publish each by name:
@@ -247,7 +268,7 @@ After a restore only people with an invitation can join, whatever the backup's p
 
 In order, from the least to the most drastic:
 
-1. **A bad upgrade.** Don't roll back the Workers: older code would serve data the newer release has already changed, and nothing promises it can read it. The way back is a backup taken before the upgrade, restored onto the release that wrote it.
+1. **A bad upgrade.** Don't roll back the Workers: older code would serve data the newer release has already changed, and nothing promises it can read it. The way back is a backup taken before the upgrade, restored onto a fresh instance of the version that wrote it: [In place of a damaged instance](#in-place-of-a-damaged-instance).
 2. **A branch or tag force-pushed or deleted by mistake.** Nothing is lost for 90 days. githost keeps every tip a force push or a deletion replaces. Anyone who can write to the repository can list them, and anyone who may push the ref can put one back, as a new branch or over the old one ([Archived refs](../api/archived-refs.md)):
 
    ```sh
@@ -306,8 +327,16 @@ In order, from the least to the most drastic:
 
      Source: Cloudflare, _SQLite-backed Durable Object Storage_, point-in-time recovery.
 
-   - **The D1 databases** ([Where the data lives](#where-the-data-lives)), each on its own: `npx wrangler d1 time-travel restore <prefix>-directory --timestamp=<unix time>`, then the same for `<prefix>-facts` and `<prefix>-signin`. Retention is 30 days on Workers Paid, 7 on Free. The restore overwrites the database in place and prints a bookmark that undoes it. Restore it to the same moment as the objects you recover, so names and ids agree. Source: Cloudflare, _D1 Time Travel_.
-6. **Older than 30 days, or the account is gone.** Set up a new instance ([Installing](index.md)) on the version the latest backup records, and restore it from that backup ([A brand-new instance](#a-brand-new-instance)). If the account itself is gone, the new instance is in the account that holds the copy, which restores from its own bucket the same way.
+   - **The D1 databases** ([Where the data lives](#where-the-data-lives)), each on its own: `<prefix>-directory`, `<prefix>-facts` and `<prefix>-signin`. The command takes a database's id, which the list shows:
+
+     ```sh
+     export CLOUDFLARE_AUTH_PROFILE=githost
+     pnpm exec cf d1 list
+     pnpm exec cf d1 time-travel restore <database id> --timestamp 2026-12-10T09:00:00Z
+     ```
+
+     Retention is 30 days on Workers Paid, 7 on Free. The restore overwrites the database in place and prints a bookmark that undoes it. Restore it to the same moment as the objects you recover, so names and ids agree. Source: Cloudflare, _D1 Time Travel_.
+6. **Older than 30 days, or the account is gone.** Set up a new instance ([Installing](index.md)) on the version the backup you choose records, and restore it from that backup ([A brand-new instance](#a-brand-new-instance)). If the account itself is gone, the new instance is in the account that holds the copy, which restores from its own bucket the same way.
 
 ## What to rehearse on your instance
 
