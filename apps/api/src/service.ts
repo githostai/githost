@@ -319,20 +319,20 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       ? await AdminAccounts.postAccountRevoke(call, s[1])
       : notAllowed();
   const method = routing.request.method;
-  const [what, account, of, then] = s;
-  // The events an account's Tenant refused, read and applied again (admin/admin-refused.ts).
-  if (what === "accounts" && account !== undefined && of === "refused") {
+  const [what, named, of, then] = s;
+  // The events an named's Tenant refused, read and applied again (admin/admin-refused.ts).
+  if (what === "accounts" && named !== undefined && of === "refused") {
     if (s.length === 3)
-      return get ? await AdminRefused.getRefused(call, account) : notAllowed();
+      return get ? await AdminRefused.getRefused(call, named) : notAllowed();
     if (s.length === 4 && then === "replay")
       return method === "POST"
-        ? await AdminRefused.postReplay(call, account)
+        ? await AdminRefused.postReplay(call, named)
         : notAllowed();
     return notFound();
   }
-  // An account's caps (admin-caps.ts), plan (admin-account-backup.ts), places and machines: each a
+  // An named's caps (admin-caps.ts), plan (admin-named-backup.ts), places and machines: each a
   // GET and a PUT.
-  if (s.length === 3 && what === "accounts" && account !== undefined) {
+  if (s.length === 3 && what === "accounts" && named !== undefined) {
     const pair =
       of === "caps"
         ? ([AdminCaps.getAdminCaps, AdminCaps.putAdminCaps] as const)
@@ -354,23 +354,23 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
               : undefined;
     if (pair !== undefined)
       return get
-        ? await pair[0](call, account)
+        ? await pair[0](call, named)
         : method === "PUT"
-          ? await pair[1](call, account)
+          ? await pair[1](call, named)
           : notAllowed();
   }
   if (
     s.length === 3 &&
     what === "users" &&
-    account !== undefined &&
+    named !== undefined &&
     of === "rate_limit"
   )
     return method === "PATCH"
-      ? await AdminAccountBackup.patchRateLimit(call, account)
+      ? await AdminAccountBackup.patchRateLimit(call, named)
       : notAllowed();
   // How much reached someone: an agent's `owner/name` as one segment or two.
   if (what === "users" && s.at(-1) === "notification-stats") {
-    return s.length === 3 || (s.length === 4 && !(account ?? "").includes("/"))
+    return s.length === 3 || (s.length === 4 && !(named ?? "").includes("/"))
       ? get
         ? await AdminNotifyStats.getNotificationStats(
             call,
