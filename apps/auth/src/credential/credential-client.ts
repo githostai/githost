@@ -2,6 +2,7 @@
 // One function per route in routes.ts, each one subrequest. The caller passes the credential the
 // route accepts as `access.token`: a seal it minted, or a raw credential on the exchange routes.
 
+import type * as Agents from "../agents/agents.ts";
 import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
@@ -198,15 +199,24 @@ async function createFullToken(
   return response.json<Credential.TokenCreated>();
 }
 
-/** `POST /tokens/made-by`: end the tokens `memberId` made here (`S(auth, member-left)`). */
+/**
+ * `POST /tokens/made-by` for someone who left the organization, or `/tokens/owner-demoted` for a former
+ * owner of it: end the tokens `memberId` made here by `at` (`S(auth, member-left)`). {more} while there may
+ * be others, so it's to be asked again; undefined: there are none.
+ */
 async function revokeTokensMadeBy(
   access: Client.AccountAccess,
   ref: Account.Ref,
-  memberId: number,
-): Promise<void> {
-  await Client.callAccount(access, ref, "POST", "/tokens/made-by", {
-    json: { memberId },
+  lost: Agents.StandingLost,
+  body: Agents.MemberLeftBody,
+): Promise<Credential.MadeByMore | undefined> {
+  const path = lost === "left" ? "/tokens/made-by" : "/tokens/owner-demoted";
+  const response = await Client.callAccount(access, ref, "POST", path, {
+    json: body,
   });
+  return response.status === 204
+    ? undefined
+    : await response.json<Credential.MadeByMore>();
 }
 
 /**
