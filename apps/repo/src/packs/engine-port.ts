@@ -1,5 +1,5 @@
 // The engine calls repo's service scope makes (engine.ts's EngineDomainClient and
-// EngineServiceClient), as a port: RepoService takes the Worker's own, plat-pack's typed clients
+// EngineServiceClient), as a port: RepoService takes the Worker's own, the engine's typed clients
 // (@githost/engine/client), and a test gives fakes that replay apps/engine/test/fixtures.
 import type {
   EngineDomainClient,

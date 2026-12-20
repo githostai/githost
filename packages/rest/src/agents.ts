@@ -1,4 +1,4 @@
-// The caller's own agents at main's /user/agents (docs/api/agents.md; the gateway's api/agents.ts):
+// The caller's own agents, at /user/agents (docs/api/agents.md):
 // a person's list of the agents they own, with what each reaches and when it last acted; an agent's
 // list of the agents it made; and a person revoking and restoring one of theirs. The agents are its
 // owner's Account's (auth's agents aspect), which decides who may; what each reaches and did is the

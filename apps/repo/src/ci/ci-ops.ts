@@ -35,7 +35,7 @@ const MAX_STATUSES_PER_COMMIT = 1000;
 
 /** Annotations one write adds, at most (GitHub's 50 a request). */
 const MAX_ANNOTATIONS_PER_WRITE = 50;
-/** An annotation's path, at most (main's). */
+/** An annotation's path, at most. */
 const MAX_ANNOTATION_PATH = 1024;
 /** An annotation's title, at most (GitHub's). */
 const MAX_ANNOTATION_TITLE = 255;

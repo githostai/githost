@@ -1,6 +1,6 @@
 // Spend (V9; docs/contributing/agents.md): what reported tokens cost, in notional USD at
 // Anthropic's list prices. Notional: githost bills nobody for it. Amounts are integer micro-dollars
-// (1 USD = 1_000_000), so sums never drift. Ported from the gateway's src/runners/prices.ts.
+// (1 USD = 1_000_000), so sums never drift.
 import type * as Session from "../session/session.ts";
 
 /** One USD in micro-dollars. */

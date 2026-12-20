@@ -1,12 +1,11 @@
-// The agents aspect's service scope (backend-service): POST /service/acceptance/agents, api's
-// POST /acceptance/agents after it checked ACCEPTANCE_TOKEN. The acceptance interface's agents are
-// held by a person nobody signs in as, `acceptance-agents`, who owns no repository: repo's reach
-// gives an owner's agents the owner's standing, so agents of the acceptance org (which owns the
-// battery's repositories) would reach every one of them, and an outsider must reach none
-// (plat-git). The holder's Account makes the agent; the directory names the holder (1) and the
-// holder makes the agent (1). On first use the holder has no directory row (claimed here, 1, and
-// read again on a race, 1) and no Account: an answer of 404 constructs it and the acceptance org
-// (whose Tenant holds the repositories), then asks again (3). At most 7.
+// The agents aspect's service scope (backend-service): POST /service/acceptance/agents, api's POST /acceptance/agents
+// after it checked ACCEPTANCE_TOKEN. The acceptance interface's agents are held by a person nobody signs in as,
+// `acceptance-agents`, who owns no repository: repo's reach gives an owner's agents the owner's standing, so agents
+// of the acceptance org (which owns the battery's repositories) would reach every one of them, and an outsider must
+// reach none. The holder's Account makes the agent; the directory names the holder (1) and the holder makes the agent
+// (1). On first use the holder has no directory row (claimed here, 1, and read again on a race, 1) and no Account: an
+// answer of 404 constructs it and the acceptance org (whose Tenant holds the repositories), then asks again (3). At
+// most 7.
 import { Conflict, type Reads } from "@githost/directory/d1";
 import { createAccount } from "@githost/directory/accounts";
 import { accountByLogin } from "@githost/directory/read";

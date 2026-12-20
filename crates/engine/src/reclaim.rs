@@ -1107,7 +1107,7 @@ pub(crate) mod tests {
         let body = serde_json::json!({"packs": [k("old")], "roots": [a], "visible": 1, "reach": set});
         let s = scan(&cfg, repo, &serde_json::to_vec(&body).unwrap()).unwrap();
         assert_eq!(s["reach"], serde_json::json!(set), "{s}");
-        let put = seen.lock().unwrap().iter().find(|(m, p, _)| m == "PUT" && p.ends_with(&set)).map(|c| c.2.clone()).expect("the set went to R2");
+        let put = seen.lock().unwrap().iter().find(|(m, p, _)| m == "POST" && p.ends_with(&set)).map(|c| c.2.clone()).expect("the set went to R2");
         assert_eq!(put.len(), 3 * 20, "a, its tree and its blob, 20 bytes each");
         assert!(put.as_chunks::<20>().0.is_sorted(), "sorted, for the binary search");
 

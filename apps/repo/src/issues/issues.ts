@@ -23,7 +23,7 @@ type IssueReaction = (typeof REACTIONS)[number];
 /** GitHub's own caps: labels and assignees on one issue. They keep every write bounded. */
 const MAX_LABELS = 100;
 const MAX_ASSIGNEES = 10;
-/** Longest title (the gateway's 1024) and body (GitHub's 65536), in characters. */
+/** Longest title and body (GitHub's 65536), in characters. */
 const MAX_TITLE = 1024;
 const MAX_BODY = 65_536;
 /** Possible duplicates: how many open issues, newest first, are looked through, and how many answered. */
@@ -830,7 +830,7 @@ function parseTimelineCursor(text: string): IssueTimelineCursor | undefined {
 }
 
 /**
- * A page's view of a long timeline (plat-web's window): its head, its tail, and optionally a middle
+ * A page's view of a long timeline: its head, its tail, and optionally a middle
  * slice (Load more). Offsets count items from the start, in time order; `head` holds items
  * [0, head.length), `tail` items [tailFrom, total), and they never overlap.
  */
@@ -839,7 +839,7 @@ interface IssueTimelineWindow {
   readonly head: readonly IssueTimelineItem[];
   /** Where a slice after the head starts (`timelineAfter`); null when the head reaches the tail. */
   readonly headNext: string | null;
-  /** null unless the read asked for a slice (`timelineAfter`, or the older `timelineFrom`). */
+  /** null unless the read asked for a slice (`timelineAfter`, or `timelineFrom`). */
   readonly middle: {
     readonly from: number;
     readonly items: readonly IssueTimelineItem[];

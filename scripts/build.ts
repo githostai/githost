@@ -1,6 +1,6 @@
-// Build the native engine and CI runner, the wire crate for wasm (staged at
-// apps/gateway/build/wire.wasm), the web UI (apps/web, Astro, into apps/web/.cloudflare/output), and the MCP views
-// (apps/gateway/src/mcp/views/*.html, each one self-contained page).
+// Build the native engine and CI runner, the crates the Workers run as wasm (scripts/wasm.ts says where each is
+// staged), the web UI (apps/web, Astro, into apps/web/.cloudflare/output), and the MCP views (apps/mcp/src/views,
+// each one self-contained page).
 //
 // The four are independent and run in parallel. The wasm build has its own target directory
 // (<target>/wasm): cargo holds a lock on a build directory for a whole invocation, so sharing

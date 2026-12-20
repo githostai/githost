@@ -3,8 +3,7 @@
 // so every message carries what lets its receiver drop a stale one: a wake or a take its time, a
 // session's move RunnerQueue's outbox seq.
 //
-// Copied from apps/auth/src/inbound/inbound.ts as it stood, so producer and consumer share one copy
-// (plat-retire removes auth's when auth imports this one). Pure: no Env and no I/O.
+// Producer and consumer share this copy. Pure: no Env and no I/O.
 //
 // The producers' contract: repo's Inbox puts `WakeMessage` and `TookMessage` on `githost-wake`,
 // repo's RunnerQueue puts `SessionMovedMessage` and its machine's messages (`runner/…`) on `githost-session-moved`, and repo's Tenant puts

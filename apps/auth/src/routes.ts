@@ -1675,8 +1675,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 7,
     summary:
-      "The agent itself reports its turns' usage on a session, its own or, late, one of its sessions that has ended: each turn once (a retry counts once), priced, and written to the budget it spends from: its own, or one above it (POST /budget/below/spend, 1, and 1 for each it's passed on to), 503 when that can't be reached, so the same report is sent again. Answers how that budget stands. Who hears that it's spent or running low hears it from the budget's queue. What an agent in githost's own container used is counted at its door instead (POST /usage/claude). A report that records turns marks the owner's list to hear it (session/listed, from the agent's queue afterwards).",
-    rows: { read: 30, written: 32 },
+      "The agent itself reports its turns' usage on a session, its own or, late, one of its sessions that has ended: each turn once, however late it's told again (its writer's mark, 1 read and 1 write; 410 too-late a week after its session ended), priced, and written to the budget it spends from: its own, or one above it (POST /budget/below/spend, 1, and 1 for each it's passed on to), 503 when that can't be reached, so the same report is sent again. Answers how that budget stands. Who hears that it's spent or running low hears it from the budget's queue. What an agent in githost's own container used is counted at its door instead (POST /usage/claude). A report that records turns marks the owner's list to hear it (session/listed, from the agent's queue afterwards).",
+    rows: { read: 31, written: 33 },
   },
   {
     aspect: "usage",

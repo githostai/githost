@@ -1,5 +1,5 @@
 // The sessions aspect's ops: how a session moves, what the runner says of its sessions, and its
-// reconcile (the gateway's runner-queue-sql.ts, rekeyed to account ids).
+// reconcile.
 // Every move the runner made, rather than one githost asked for, is told to the agent's Account
 // through the outbox.
 import type { RanOn } from "@githost/lib/agent-model";

@@ -7,7 +7,7 @@ import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 // The views' pages (src/views/*.html) are generated, never committed, and the Worker imports them
 // (src/ui/ui.ts): built here, a fraction of a second, so every `cf build` of mcp (serve's,
-// check:workers', a deploy's) has them, as the gateway's build step and vitest config did.
+// check:workers', a deploy's) has them.
 for (const v of VIEWS) await buildView(v);
 
 export default defineConfig(({ mode }) =>

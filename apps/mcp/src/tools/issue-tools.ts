@@ -6,8 +6,7 @@
 // Repo call; a read names the people in its answer with one more batch. The Repo takes and answers
 // account ids, and decides who may be named, assigned or mentioned.
 //
-// The answers are compact, for a model: logins for ids, ISO times, the page's URL. They become
-// rest's shared shapes when rest's issues area lands.
+// The answers are compact, for a model: logins for ids, ISO times, the page's URL.
 import { failureOf } from "../failure.ts";
 import {
   IMAGES_SCHEMA,

@@ -78,7 +78,7 @@ const saveWikiPage: Tool = {
       );
     const message = str(a, "message");
     // A name is found wherever its file is, by the wiki's own rules (apps/repo wiki-links.ts); a path
-    // names the file exactly (product-head on #395: pages by name, folders only organize files).
+    // names the file exactly: pages go by name, and folders only organize files.
     const names = await resolve(ctx, r.owner, r.name, []);
     if (isResult(names)) return names;
     const made = await ctx.call("repo", (token) =>

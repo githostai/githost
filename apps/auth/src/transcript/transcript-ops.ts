@@ -1,5 +1,4 @@
-// The transcript aspect's ops (ported from the gateway's Account transcriptCheck, transcriptAppend
-// and transcriptPage, and src/runners/runner-api.ts's append). At an agent's own object.
+// The transcript aspect's ops. At an agent's own object.
 //
 // The session's runner appends by offset, so a retry repeats nothing: PUT asks where a part would
 // start (no calls), POST puts its bytes in R2 under a key of their own (1) and records them, checked
@@ -10,7 +9,7 @@
 // pass after its session ends; its parts' keys, and those of parts dropped past MAX_BYTES, are
 // deleted from R2 after GONE_GRACE_MS by the transcript/retention message (one batched delete).
 //
-// Merging (the gateway's, on the actor queue): an append that leaves MERGE_AT small parts at a
+// Merging, on the actor queue: an append that leaves MERGE_AT small parts at a
 // transcript's end marks it due, and queues the one transcript/merge message. A merge folds the
 // run's first MERGE_PARTS parts into one object: their bytes read from R2 (≤ MERGE_PARTS gets), the
 // merged object put (1), then, in one transaction, their rows become its row and their keys go to

@@ -1,11 +1,11 @@
-// Astro's generated types (apps/web/.astro, gitignored): what `getCollection` returns for each
-// content collection, and the Cloudflare adapter's Workers types (integrations/_astrojs_cloudflare).
-// Without them a collection's entries are `any`, which tsc accepts and type-aware lint refuses
-// (no-unsafe-*), and code apps/web reaches in the gateway misses its Workers types. `pnpm lint` and
-// `pnpm typecheck` run this first: it runs `astro sync` (about 10 s) when the types are missing or
-// were generated from other inputs than now, and otherwise does nothing. The inputs are the content
-// config, the Astro config, web's cloudflare.config.ts and the lockfile (which pins Astro and the adapter):
-// a stamp of their hash, kept beside the types, says which ones they were made from.
+// Astro's generated types (apps/web/.astro, gitignored): what `getCollection` returns for each content
+// collection, and the Cloudflare adapter's Workers types (integrations/_astrojs_cloudflare). Without them a
+// collection's entries are `any`, which tsc accepts and type-aware lint refuses (no-unsafe-*), and code
+// apps/web reaches in other packages misses its Workers types. `pnpm lint` and `pnpm typecheck` run this
+// first: it runs `astro sync` (about 10 s) when the types are missing or were generated from other inputs
+// than now, and otherwise does nothing. The inputs are the content config, the Astro config, web's
+// cloudflare.config.ts and the lockfile (which pins Astro and the adapter): a stamp of their hash, kept
+// beside the types, says which ones they were made from.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";

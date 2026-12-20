@@ -45,9 +45,8 @@ const MORE_TO_SHOW = 2;
 /**
  * Each page's ceiling, by its file under apps/web/src/pages. A page not listed fails.
  *
- * Measured again on 2026-12-15, on serve:system: web asks the directory, the Repo, the Tenant and
- * the Account itself, where one gateway call used to answer, so a page counts one to eight more. The
- * notes beside the numbers say what a page asks for, and some of their sums are the gateway's.
+ * Measured on serve:system: web asks the directory, the Repo, the Tenant and the Account itself. The notes beside the
+ * numbers say what a page asks for, and some of their sums are out of date.
  */
 export const CEILINGS: Record<string, number> = {
   // A person's public profile, for a stranger: the page-view limit, the account, its public view and

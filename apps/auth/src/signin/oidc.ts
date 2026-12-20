@@ -1,5 +1,5 @@
 // The provider's side of a sign-in: OpenID Connect (Core 1.0, Discovery 1.0) for Google and a
-// generic OIDC provider, and GitHub's OAuth, on Web Crypto. Copied from the gateway's, typed.
+// generic OIDC provider, and GitHub's OAuth, on Web Crypto.
 // A start makes at most 1 fetch (OIDC discovery, when this isolate hasn't cached it). A callback
 // makes at most 4: GitHub's token, user and emails; or OIDC's token, discovery and the JWKS, which
 // an unknown key id refreshes once.

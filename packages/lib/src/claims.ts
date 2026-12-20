@@ -169,9 +169,7 @@ interface ClaimsKindKeys {
 /** A seal's life: the request that signed it, and no longer. Principal, runner and service claims. */
 const CLAIMS_MS = 60_000;
 /**
- * A job's claims live for the job, not a request: at most as long as job tokens live today (the
- * gateway's MAX_JOB_TOKEN_MS, which every job's GITHUB_TOKEN is minted for, whatever its timeout).
- * plat-d1 sets the job's own timeout with the move of job tokens to repo's key.
+ * A job's claims live for the job, not a request: at most this long, whatever its timeout.
  */
 const MAX_JOB_CLAIMS_MS = 24 * 3600_000;
 /**
@@ -1937,7 +1935,7 @@ function requireReportFor(
  *   it drops its cached seal (claims-cache.ts `forget`) and asks auth for a fresh one, once.
  * - newer: 503 `grant-pending`, with Retry-After. auth has narrowed (or widened) the grant but the Tenant
  *   hasn't received it yet, so the Tenant's grant may be the wider one. Fail closed until delivery
- *   catches up (platform-lead, 2026-12-14): the agent waits; it never keeps reach that was taken away.
+ *   catches up: the agent waits; it never keeps reach that was taken away.
  * A service claim acting `on` a seal is checked by that seal; everything else (people, connectors,
  * runners, jobs, nested or not, anonymous and `for` work) has no grant, and passes.
  */

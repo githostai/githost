@@ -105,7 +105,7 @@ function standingHeld(
     const level = orgProjects(access, p);
     if (level === "write")
       return TenantAuth.ownsAsAgent(access, p) ? "owner" : "member";
-    // The org's own agents read its Projects by default, as its members do (product-head): they're
+    // The org's own agents read its Projects by default, as its members do: they're
     // part of the org. Write stays explicit, and so does a person's agent working inside it.
     if (level === "read" || p.owner === access.context.entity.tenantId)
       return "reader";

@@ -1,6 +1,5 @@
 // Notifications (docs/api/v3.md): GitHub's `/notifications`, `/notifications/threads/:id`, its
-// subscription, and `/repos/:owner/:repo/notifications`, ported from the gateway's
-// events/notifications.ts and api/v3-mutes.ts. Each is the caller's own Inbox (repo's Inbox
+// subscription, and `/repos/:owner/:repo/notifications`. Each is the caller's own Inbox (repo's Inbox
 // Domain), which answers ids; a page's repositories and people resolve in one directory batch.
 // An anonymous caller has no Inbox: 401, before any call.
 
@@ -66,7 +65,7 @@ export const BOUNDS = {
   readSubject: 2,
 };
 
-/** GitHub's default page of notifications (the gateway's too), not the usual 30. */
+/** GitHub's default page of notifications, not the usual 30. */
 export const NOTIFICATIONS_LIMIT = 50;
 
 /** The Inbox's longest mute label. */
@@ -325,7 +324,7 @@ export async function markThreadRead(
 }
 
 /**
- * `DELETE /notifications/threads/:id` (api answers 204): done. As the gateway, a thread already
+ * `DELETE /notifications/threads/:id` (api answers 204): done. A thread already
  * gone is done too, so the Inbox's 404 is swallowed. Calls: Inbox done (1).
  */
 export async function markThreadDone(

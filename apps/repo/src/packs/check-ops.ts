@@ -1,7 +1,7 @@
-// The connectivity check (the gateway's checkObjects, ported as a Container job): for an
-// administrator, every object the repository's roots reach that no listed pack holds, each named
-// with the root it hangs from (engine reclaim.rs `check`). A lost object at scale is otherwise
-// undiagnosable: a fetch fails on it, and nothing says which ids to push back or from where.
+// The connectivity check, a Container job: for an administrator, every object the repository's
+// roots reach that no listed pack holds, each named with the root it hangs from (engine reclaim.rs
+// `check`). A lost object at scale is otherwise undiagnosable: a fetch fails on it, and nothing
+// says which ids to push back or from where.
 //
 // 1. POST /packs/check (api's `check` seal) records the job, one at a time with the other pack
 //    jobs, and answers its id at once; packs/check starts it.
@@ -179,8 +179,7 @@ function state(sql: SqlStorage, id: string): Packs.CheckState | undefined {
   if (job.state === "running" || job.state === "reported")
     return { id, running: true };
   if (job.state === "refused") return { id, error: job.lastError ?? "refused" };
-  // Checked when its report was recorded (jobs-routes parseReport), and answered as it was then: a
-  // job's row is never deleted, and an older check counted less (no `set_apart`, no `names`).
+  // Checked when its report was recorded (jobs-routes parseReport), and answered as it was then.
   const result = JSON.parse(job.result ?? "null") as
     | PackJobReport["result"]
     | null;

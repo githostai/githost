@@ -1,8 +1,8 @@
 // The acceptance interface (the charter's, "Acceptance"): three endpoints whose paths, bodies and
-// status codes are fixed, as the gateway answers them and tests/api/acceptance.ts pins them.
+// status codes are fixed: tests/api/acceptance.ts pins them.
 // - `POST /acceptance/agents {name}` → 201 `{name, token}`;
-// - `POST /acceptance/repos {name, writers, readers, admins?}` → 201 `{url}`; admins is this
-//   system's addition (the gateway ignores it), for what only an admin may do, such as branch
+// - `POST /acceptance/repos {name, writers, readers, admins?}` → 201 `{url}`; admins is
+//   githost's addition, for what only an admin may do, such as branch
 //   protection, done through the REST API as that agent;
 // - `GET /acceptance/repos/<name>/log` → 200 `[{agent, ref, old, new}]`, every ref update, oldest
 //   first, with the agent that made it.
@@ -79,7 +79,7 @@ function isRecord(v: unknown): v is Readonly<Record<string, unknown>> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-/** The request's body as a JSON object; undefined when it isn't one (the gateway's readJson). */
+/** The request's body as a JSON object; undefined when it isn't one. */
 async function readObject(
   request: Request,
 ): Promise<Readonly<Record<string, unknown>> | undefined> {
@@ -91,7 +91,7 @@ async function readObject(
   }
 }
 
-/** A repository's name, as the gateway's validRepoName took it (repo's own rule is wider). */
+/** A repository's name here (repo's own rule is wider). */
 function validRepoName(name: string): boolean {
   return (
     /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$/.test(name) && !name.endsWith(".git")

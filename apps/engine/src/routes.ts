@@ -1,8 +1,8 @@
 // The engine Worker's route table (lib's route-table.ts): what one invocation of each of its
 // entries makes at most. EngineService (index.ts, service.ts) serves repo's streams and storage;
 // EngineDomain (engine-domain.ts) fronts each repository's Container; EngineEgress (egress.ts) is
-// the Container's way out, one R2 call per request. config's `limits.subrequests` for the engine is
-// the most of these (resources.ts). Plain data: config reads it, and the code takes its caps from
+// the Container's way out, at most three calls per request. config's `limits.subrequests` for the
+// engine is the most of these (resources.ts). Plain data: config reads it, and the code takes its caps from
 // here, so a bound can't drift from what the code does.
 //
 // Each call to the Container may start it first and ask /health until it answers: HEALTH_TRIES
@@ -405,32 +405,38 @@ const CONTAINER_EGRESS_ROUTES: readonly Route[] = CONTAINER_EGRESS_PATHS.map(
   }),
 );
 
-/** EngineEgress: the Container's calls out, each its own invocation and one R2 call. */
 /**
- * Its paths, `/internal/<space>/<key>[/uploads…]`: a key has slashes of its own (`r1/<id>.pack`), and
- * every request makes one R2 call whatever its path, so one route per method holds them all. A
- * multipart upload's start and completion (POST) and its abort (DELETE) also tell the repository's
- * EngineDomain, which owns the upload until it ends (uploads.ts): one call more.
+ * EngineEgress, the Container's calls out, each its own invocation. Its paths,
+ * `/internal/<space>/<key>[/uploads…]`: a key has slashes of its own (`r1/<id>.pack`), and a request
+ * makes a fixed few calls whatever its path, so one route per method holds them all. A multipart
+ * upload's start and completion (POST) and its abort (DELETE) also tell the repository's
+ * EngineDomain, which owns the upload until it ends (uploads.ts). A completion never makes both the
+ * head and the delete: what the head finds is taken only with the ETag it should have.
  */
-const EGRESS_PATHS: readonly (readonly [Method, string])[] = [
-  ["GET", "/internal/*"],
-  ["PUT", "/internal/*"],
-  ["POST", "/internal/*"],
-  ["DELETE", "/internal/*"],
+const EGRESS_METHODS: readonly (readonly [Method, number, string])[] = [
+  ["GET", 1, "One R2 get, under the call's egress token."],
+  ["PUT", 1, "One R2 put, under the call's egress token."],
+  [
+    "POST",
+    3,
+    "Under the call's egress token, a body stored, checked against its hashes: the put, and its delete if R2 holds something else. Or a multipart upload's start (the start, its owner EngineDomain told, its abort if that fails), or its completion (the completion; a head if it was refused, or a delete if R2 made something else; its owner told).",
+  ],
+  [
+    "DELETE",
+    2,
+    "One R2 delete, under the call's egress token; or a multipart upload's abort and its owner, EngineDomain, told.",
+  ],
 ];
-const EGRESS_ROUTES: readonly Route[] = EGRESS_PATHS.map(
-  ([method, path]): Route => ({
+const EGRESS_ROUTES: readonly Route[] = EGRESS_METHODS.map(
+  ([method, subrequests, summary]): Route => ({
     aspect: "egress",
     method,
-    path,
+    path: "/internal/*",
     // The Container's egress token, minted by EngineDomain for the call it serves (egress-auth.ts):
     // no platform caller reaches it.
     accepts: [],
-    subrequests: method === "POST" || method === "DELETE" ? 2 : 1,
-    summary:
-      method === "POST" || method === "DELETE"
-        ? "One R2 call, under the call's egress token, and for a multipart upload's start, completion or abort, one to its owner, EngineDomain."
-        : "One R2 call, under the call's egress token.",
+    subrequests,
+    summary,
   }),
 );
 

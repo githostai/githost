@@ -44,9 +44,9 @@ export function versionNotices(v: RunnerVersions): VersionNotice[] {
     v.runnerInstalledVersion !== v.runnerVersion
   )
     notices.push({
-      lead: `githost-runner ${v.runnerInstalledVersion} is installed on this computer, but ${v.runnerVersion} is still running. It goes on as the new one once no job is under way. If this stays, run`,
-      command: "githost-runner start",
-      tail: "there.",
+      lead: `githost-runner ${v.runnerInstalledVersion} is installed on this computer, but ${v.runnerVersion} is still running. It goes on as the new one once no job is under way. If this stays, stop githost-runner there (Ctrl-C) and run`,
+      command: "githost-runner run",
+      tail: "again.",
     });
   if (
     v.claudeCodeVersion !== null &&

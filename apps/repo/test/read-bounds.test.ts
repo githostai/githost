@@ -1,4 +1,4 @@
-// Reads with a hard cap and a true total or a way on (plat-limits2's read-bounds audit): a commit's
+// Reads with a hard cap and a true total or a way on: a commit's
 // combined status past MAX_COMBINED contexts, and a subject's reactions page by page in the order
 // they were left, through an index walk rather than a sort of them all.
 import { runInDurableObject } from "cloudflare:test";

@@ -825,15 +825,13 @@ function grantWhole(
 }
 
 /**
- * A repository here was just made by an owned agent (`makers`: the agent, then its chain, creator
- * first, up to the person): the maker becomes its admin (an organization's own agent, what its grant
- * gives: AccessSetOps.madeRole), in the transaction that lists it (ingest's
- * `repo/made`, right behind `repo/created`), when it's this account's own agent, since ownership
- * gives an agent no role. It alone: a chain answers for an agent, it doesn't own what the agent
- * makes (product-head). The agents above it reach the repository only through their own roles and
- * grants; in the lowest-over-chain rule they neither raise nor lower the maker's rank there
- * (ReachSql's linkRank, made below). Part of the act that made the repository (`cause`), with its
- * maker and chain as `makers` says.
+ * A repository here was just made by an owned agent (`makers`: the agent, then its chain, creator first, up to the
+ * person): the maker becomes its admin (an organization's own agent, what its grant gives: AccessSetOps.madeRole), in
+ * the transaction that lists it (ingest's `repo/made`, right behind `repo/created`), when it's this account's own
+ * agent, since ownership gives an agent no role. It alone: a chain answers for an agent, it doesn't own what the
+ * agent makes. The agents above it reach the repository only through their own roles and grants; in the
+ * lowest-over-chain rule they neither raise nor lower the maker's rank there (ReachSql's linkRank, made below). Part
+ * of the act that made the repository (`cause`), with its maker and chain as `makers` says.
  */
 function made(
   context: Tenant.Context,
@@ -948,11 +946,10 @@ const NOT_A_MEMBER =
   "Only a person or an agent can be an organization's member";
 
 /**
- * An agent made a member, at once, as main did for one the organization or the inviter owns: its
- * owner is the one asking, so there's no one to invite. It holds what a member holds (the base role,
- * and its teams'), capped as ever by its chain and its own grant. Never an owner: an organization
- * comes back to a person, and an agent that could remove its people or be its last owner wouldn't.
- * Another account's agent is refused: its owner isn't here to agree.
+ * An agent made a member, at once: the organization or the inviter owns it, so its owner is the one asking, so
+ * there's no one to invite. It holds what a member holds (the base role, and its teams'), capped as ever by its chain
+ * and its own grant. Never an owner: an organization comes back to a person, and an agent that could remove its
+ * people or be its last owner wouldn't. Another account's agent is refused: its owner isn't here to agree.
  */
 async function putAgentMember(
   access: Tenant.ContextAccess,
@@ -1585,15 +1582,13 @@ function removeTeamGrant(
 // ---- direct grants ----
 
 /**
- * `PUT /reach/access/:repoId/:accountId`: a direct grant, written at once. A person gains access
- * only by accepting, as on GitHub: a grant to a person who holds no direct grant here yet and isn't
- * a member of the owning org is refused (422 `invite-them`), so it goes through an invitation.
- * Changing a person's existing grant and granting an org member stay direct. An agent is granted
- * directly only when its owner is the caller or the repository's owner (main's rule, threat review
- * H6): anyone else's agent is invited, and its owner answers for it, so nobody's agent is put to
- * work in a repository its owner didn't agree to. A token that manages this organization's agents
- * gives roles by requireAgentsRole instead of a repository admin's authority. A limit the change
- * leaves out stays as it is. Answers the grant in force.
+ * `PUT /reach/access/:repoId/:accountId`: a direct grant, written at once. A person gains access only by accepting,
+ * as on GitHub: a grant to a person who holds no direct grant here yet and isn't a member of the owning org is
+ * refused (422 `invite-them`), so it goes through an invitation. Changing a person's existing grant and granting an
+ * org member stay direct. An agent is granted directly only when its owner is the caller or the repository's owner:
+ * anyone else's agent is invited, and its owner answers for it, so nobody's agent is put to work in a repository its
+ * owner didn't agree to. A token that manages this organization's agents gives roles by requireAgentsRole instead of
+ * a repository admin's authority. A limit the change leaves out stays as it is. Answers the grant in force.
  */
 async function putAccess(
   access: Tenant.ContextAccess,
@@ -2995,10 +2990,9 @@ function assignable(
 }
 
 /**
- * Whether `accountId` may create (or fork) a repository owned by this Tenant's account: the
- * account itself, or an org's owner. Main's rule, which reports members_can_create_repositories
- * false: a member or the org's agent asks an owner. A person's agent
- * creates under its own account, never another's.
+ * Whether `accountId` may create (or fork) a repository owned by this Tenant's account: the account itself, or an
+ * org's owner. GitHub's members_can_create_repositories reads false: a member or the org's agent asks an owner. A
+ * person's agent creates under its own account, never another's.
  */
 function mayCreate(context: Tenant.Context, accountId: number): boolean {
   if (accountId === context.entity.tenantId) return true;

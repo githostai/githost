@@ -1,4 +1,4 @@
-// An agent's sessions over REST (the gateway's runners/sessions-routes.ts; docs/api/runners.md):
+// An agent's sessions over REST (docs/api/runners.md):
 //
 //   GET   /api/v3/users/:agent/sessions                 its state and sessions, newest first
 //   POST  /api/v3/users/:agent/sessions                 start it {runner?, goal?, message?, role?, program?, repos?, fresh?, size?, image?, remote_control?, model?, effort?}

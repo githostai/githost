@@ -72,8 +72,8 @@ export async function run(t: Helpers): Promise<void> {
   await check(
     "path grants: a grant's paths are shown, and malformed ones refused",
     async () => {
-      // What the grants say is read back by what they do (the checks below): the system has no
-      // route that lists a repository's grants with their paths (old GET /api/repos/R).
+      // What the grants say is read back by what they do (the checks below): no route lists a repository's grants
+      // with their paths.
       const bad = await call("PUT", grantOf(rd.name), {
         body: { role: "write", paths: ["src/*.ts"] },
       });

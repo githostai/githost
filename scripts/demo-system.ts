@@ -1,12 +1,11 @@
-// `pnpm demo:system <workdir>`: the split system, seeded, for UI review. tests/signin's mock IdP
-// stands in for the instance's sign-in provider (tests/signin/claim.ts claimIdp); serve:system
-// starts with it and a fresh claim code; scripts/seed-system.ts claims the instance as ines (its
-// first administrator) and seeds the story into <workdir>. Then it serves until stopped (TERM or
-// Ctrl-C). Sign in as ines with Orbit SSO; the story's other people are made by her, with no
-// identity to sign in with. Between the seed and serving, serve stops while scripts/seed-team-clock.ts moves
-// what the host recorded onto the story's days (the seed's `clock`), and starts again on the same state.
-// Where <workdir> has a seed.json already (an earlier run's, on the same GITHOST_STATE_DIR), it serves that
-// story again instead of seeding.
+// `pnpm demo:system <workdir>`: githost, seeded, for UI review. tests/signin's mock IdP stands in for the
+// instance's sign-in provider (tests/signin/claim.ts claimIdp); serve:system starts with it and a fresh
+// claim code; scripts/seed-system.ts claims the instance as ines (its first administrator) and seeds the
+// story into <workdir>. Then it serves until stopped (TERM or Ctrl-C). Sign in as ines with Orbit SSO; the
+// story's other people are made by her, with no identity to sign in with. Between the seed and serving,
+// serve stops while scripts/seed-team-clock.ts moves what the host recorded onto the story's days (the
+// seed's `clock`), and starts again on the same state. Where <workdir> has a seed.json already (an earlier
+// run's, on the same GITHOST_STATE_DIR), it serves that story again instead of seeding.
 //
 // Environment: PORT (default 8787), GITHOST_STATE_DIR (as serve's).
 import { type ChildProcess, spawn } from "node:child_process";

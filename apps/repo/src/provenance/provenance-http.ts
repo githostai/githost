@@ -79,7 +79,7 @@ async function routeProvenance(
       req.commits,
       req.session,
     );
-    // Open pulls whose head is one of the commits keep the session (the gateway's attach): the
+    // Open pulls whose head is one of the commits keep the session: the
     // first page here, the rest queued, so every one gets it however many there are.
     if (r.ok && actor !== null)
       ProvenanceActor.pullSessionsPage(context.sql, context.entity.repoId, {
@@ -89,7 +89,7 @@ async function routeProvenance(
         at: now,
         after: 0,
       });
-    // The gateway's `provenance` event: who attached which session to which commits.
+    // The `provenance` event: who attached which session to which commits.
     if (r.ok)
       RecordEvent.event(
         context,

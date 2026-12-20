@@ -1,8 +1,7 @@
 // The Inbox Domain's contract: one per principal,
 // named `i<accountId>`, holding its notification threads, the slots that settle them, the wake,
-// watches, involvement search, mutes and push devices. The shapes are the
-// gateway's (apps/gateway/src/events/inbox.ts, slots.ts, emit.ts), keyed by account and
-// repository ids instead of logins. A front shows names by resolving the ids in one directory read.
+// watches, involvement search, mutes and push devices. The shapes are
+// keyed by account and repository ids. A front shows names by resolving the ids in one directory read.
 
 import type * as Shapes from "@githost/github-shapes/notifications";
 import type { Principal as ClaimsPrincipal } from "@githost/lib/claims";
@@ -532,7 +531,7 @@ interface Subscription {
   readonly keys: { readonly p256dh: string; readonly auth: string };
 }
 
-/** At most this many push devices per account (the gateway's cap). */
+/** At most this many push devices per account. */
 const MAX_DEVICES = 10;
 
 /** 422 `full`: the sentence the PUT answers past MAX_DEVICES. */

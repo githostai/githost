@@ -1,12 +1,9 @@
-// /api/graphql (docs/api/graphql.md, "GraphQL"): gh 2.107.0's operations end to end, in GitHub's shapes,
-// as writers, a reader and an outsider, and the plan audit. Every executed GraphQL answer must
-// carry the plan's worst case (x-githost-graphql-plan), at most the system's bound (PLAN_BOUND) at
-// the worst cases driven here (a full page of 100 issues with labels, 100 comments, 40 check runs
-// and 20 status contexts on a head, 20 reviews). The gateway's per-operation ceilings and its
-// measured count (x-githost-subrequests) are retired: the system plans each query statically
-// against one bound (apps/api/src/graphql/graphql-plan.ts), and tests/system/subrequests.ts counts
-// what a request really makes. The texts are gh's (tests/gh/catalog.json
-// records them from the wire).
+// /api/graphql (docs/api/graphql.md, "GraphQL"): gh 2.107.0's operations end to end, in GitHub's shapes, as writers,
+// a reader and an outsider, and the plan audit. Every executed GraphQL answer must carry the plan's worst case
+// (x-githost-graphql-plan), at most PLAN_BOUND at the worst cases driven here (a full page of 100 issues with labels,
+// 100 comments, 40 check runs and 20 status contexts on a head, 20 reviews). githost plans each query statically
+// against that one bound (apps/api/src/graphql/graphql-plan.ts), and tests/system/subrequests.ts counts what a
+// request really makes. The texts are gh's (tests/gh/catalog.json records them from the wire).
 import { unthrottle } from "./unthrottle.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -142,7 +139,7 @@ export async function graphqlChecks(t: Helpers) {
   });
   const v3 = (p: string) => `/api/v3/repos/acceptance/${G}${p}`;
   const token = (a: { token: string }) => `token ${a.token}`;
-  // Auto-merge is off by default on the system (GitHub's allow_auto_merge setting).
+  // Auto-merge is off by default (GitHub's allow_auto_merge setting).
   await ok("PATCH", v3(""), {
     auth: bearer(admin),
     body: { allow_auto_merge: true },
@@ -509,8 +506,8 @@ export async function graphqlChecks(t: Helpers) {
         [[bob.name, "via gql"]],
         "REST comment",
       );
-      // Two identical mutations are two changes (writes aren't memoized). The old check sent both
-      // in one request; here they go as two, each with its own plan (graphql-plan.ts MAX_PLAN).
+      // Two identical mutations are two changes (writes aren't memoized). They go as two requests, each with its own
+      // plan (graphql-plan.ts MAX_PLAN).
       for (const i of [1, 2])
         data(
           await gql(bob, Q.comment, {
@@ -1369,14 +1366,13 @@ export async function graphqlChecks(t: Helpers) {
           rest.check_runs.length > 0,
         ],
         [101, 1, true],
-        // The gateway's ?offset=100 is retired: the system Link-pages this route.
         "the rollup route",
       );
     },
   );
 
   await check(
-    "graphql: every executed operation plans within the system's bound (and says so)",
+    "graphql: every executed operation plans within the bound (and says so)",
     async () => {
       const rows = Object.entries(measured).sort(defaultOrder);
       const bad = [

@@ -4370,7 +4370,7 @@ void describe("server rendering", () => {
     assert.match(one, /<dt[^>]*>Claude Code<\/dt><dd[^>]*>2\.1\.300<\/dd>/);
     assert.match(
       one,
-      /githost-runner 0\.2\.0 is installed on this computer, but 0\.1\.0 is still running\. It goes on as the new one once no job is under way\. If this stays, run <code[^>]*>githost-runner start<\/code> there\./,
+      /githost-runner 0\.2\.0 is installed on this computer, but 0\.1\.0 is still running\. It goes on as the new one once no job is under way\. If this stays, stop githost-runner there \(Ctrl-C\) and run <code[^>]*>githost-runner run<\/code> again\./,
     );
     assert.match(
       one,

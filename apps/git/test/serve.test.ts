@@ -393,7 +393,7 @@ describe("a token of an agent that ended", () => {
   });
 });
 
-describe("shedding (platform-lead: only a credential that verifies earns its own bucket)", () => {
+describe("shedding (only a credential that verifies earns its own bucket)", () => {
   it("a fresh random password per request is charged to the IP's verify key every time, and shed there", async () => {
     const { deps, asked } = world({
       verify: () => ({ refused: "credential" }),

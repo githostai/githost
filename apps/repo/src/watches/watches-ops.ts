@@ -1,4 +1,4 @@
-// The watches aspect's ops (program notebooks/watches.md; the gateway's watches/store.ts):
+// The watches aspect's ops:
 //
 // - A watch is ≤ WATCH_GLOBS globs on one ref (the default branch unless named), by the principal
 //   who set it, indexed by each glob's literal directory prefix. Its prior row is kept as a version

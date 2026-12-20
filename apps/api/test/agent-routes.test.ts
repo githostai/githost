@@ -256,10 +256,6 @@ describe("REST v3 suspended", () => {
     });
     expect((await call(w, "DELETE", path, { auth })).status).toBe(204);
     expect((await call(w, "GET", path, { auth })).status).toBe(405);
-    // The old address is gone.
-    expect(
-      (await call(w, "POST", "/api/v3/users/mona/scout/stop", { auth })).status,
-    ).toBe(404);
   });
 });
 

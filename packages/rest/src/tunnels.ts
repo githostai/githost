@@ -31,7 +31,7 @@ export interface TunnelDeps {
   readonly origin: string;
 }
 
-/** The path gh's relay socket opens on: plat-codespaces' relay, by the agent's name. */
+/** The path gh's relay socket opens on, by the agent's name. */
 const RELAY_PATH = "/-/machine/tunnel";
 
 /** Longest port body read: a port's settings are a few fields. */

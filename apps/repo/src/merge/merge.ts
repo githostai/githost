@@ -1,7 +1,6 @@
 // The merge aspect's types: what stands between a pull request and its merge (the gate), the
 // mergeability and code owners the engine computes for a (head, base tip), and auto-merge.
-// Ported from the gateway's pulls/gate.ts, owners.ts and automerge.ts, with people as account ids
-// and teams as team ids. The merge itself is plat-actors' MergePath (engine, hooks, ref update),
+// People are account ids and teams are team ids. The merge itself is MergePath (engine, hooks, ref update),
 // which runs this aspect's gate first and PullsOps.recordMerged after.
 import type { PlanLimit } from "@githost/lib/http-error";
 import type * as Issues from "../issues/issues.ts";

@@ -1,6 +1,5 @@
-// A Container's start, once however many calls ask for it at the same time (EngineDomain; copied
-// from the gateway's container-start.ts, its waits a list so the asks are bounded: routes.ts
-// HEALTH_WAITS_MS).
+// A Container's start, once however many calls ask for it at the same time (EngineDomain).
+// Its waits are a list, so the asks are bounded (routes.ts HEALTH_WAITS_MS).
 //
 // A start yields before it calls `start()` (the egress to intercept, the keys to derive), and the
 // Container doesn't report `running` until then. So a second call arriving meanwhile, such as a

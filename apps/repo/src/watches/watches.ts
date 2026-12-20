@@ -12,7 +12,7 @@ const REPO_GLOBS = 1000;
 const RING_PAGE = 50;
 /** Matched paths one notification names; the rest are counted. */
 const NAMED_PATHS = 5;
-/** Changed paths an update carries at most (plat-actors' cap); past it the set is `truncated`. */
+/** Changed paths an update carries at most; past it the set is `truncated`. */
 const CHANGED_MAX = 1000;
 /** A watch's id, as the caller names it in the URL (the Inbox's own pattern). */
 const WATCH_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;

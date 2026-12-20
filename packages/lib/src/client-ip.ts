@@ -1,4 +1,4 @@
-// A client's address as the fronts' anonymous limit counts it (platform-lead's shed rule: a
+// A client's address as the fronts' anonymous limit counts it (shed.ts: a
 // request whose credential hasn't verified is charged to its address). IPv4 counts whole; IPv6
 // counts by its /64, since one subscriber is routinely handed a whole /64 and would otherwise get
 // 2^64 buckets. Every front keys the one AnonLimiter namespace this way, so an address is counted

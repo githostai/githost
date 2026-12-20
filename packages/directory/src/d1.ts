@@ -237,7 +237,7 @@ export function classify(e: unknown): unknown {
   const m = message(e);
   const r = /CHECK constraint failed: refused_(\w+)/.exec(m);
   if (r?.[1] !== undefined) return new Refused(r[1]);
-  // No d1_migrations at all: the schema predates every file this code knows.
+  // No d1_migrations at all: none of the database's migration files has run.
   if (/no such table: (d1_migrations|refusals)/i.test(m))
     return new Refused("upgrading");
   const u = /UNIQUE constraint failed: ([\w.]+(?:, [\w.]+)*)/.exec(m);

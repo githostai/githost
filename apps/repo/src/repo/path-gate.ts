@@ -1,5 +1,4 @@
-// Path grants on a write, ported from the gateway's
-// auth/can.ts (pathsAllowed, pathsWritable, pathGate). can() answers the caller's PathGate; a write
+// Path grants on a write. can() answers the caller's PathGate; a write
 // whose changed paths it reads (a merge's, a server-side commit's, a push's) checks them with it.
 // Pure: no I/O.
 import { inside } from "./paths.ts";

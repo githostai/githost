@@ -1,4 +1,4 @@
-// Fine-grained tokens over REST (the gateway's api/tokens.ts; docs/api/auth.md). GitHub has no REST
+// Fine-grained tokens over REST (docs/api/auth.md). GitHub has no REST
 // API for these, so the paths are ours:
 //
 //   GET    /api/v3/user/tokens               the caller's tokens (never the secrets)

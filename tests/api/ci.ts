@@ -899,8 +899,8 @@ export async function ciChecks(t: Helpers) {
         { ref: "main", inputs: { level: "2" } },
         204,
       );
-      // The system plans the run itself (the old runner registered it): the runner is sent each
-      // job as it's ready, build first, with the secrets it names.
+      // githost plans the run itself: the runner is sent each job as it's ready, build first, with
+      // the secrets it names.
       const j = await jobWhere(
         (x) =>
           x.repo === `acceptance/${R}` &&
@@ -1652,7 +1652,7 @@ export async function ciChecks(t: Helpers) {
       "commit states",
     );
     // Ours: one commit's rollup, counted over all of its checks, and a page of its contexts
-    // (docs/api/ci.md:86: per_page and a Link to the next page; the old gateway's offset is gone).
+    // (docs/api/ci.md:86: per_page and a Link to the next page).
     const rolled = await api<{
       check_runs_total: number;
       statuses_total: number;
@@ -1697,7 +1697,7 @@ export async function ciChecks(t: Helpers) {
       undefined,
       422,
     );
-    // Anonymous: the private repository isn't found, as on GitHub (the old gateway said 401).
+    // Anonymous: the private repository isn't found, as on GitHub.
     await api<CommitStates>(
       "GET",
       `/actions/commit-states?sha=${c1}`,
@@ -2201,9 +2201,8 @@ export async function ciChecks(t: Helpers) {
         ),
         "attempt 1's test job",
       );
-      // The first attempt's test job is over (it failed): its report claims open nothing now. The
-      // old gateway answered {cancel: true}; the system refuses a job that isn't running at all
-      // (apps/repo/src/ci/ci-http.ts:308-326 runningJob), so the old attempt still can't move the run.
+      // The first attempt's test job is over (it failed): its report claims open nothing now. githost refuses a job
+      // that isn't running (apps/repo/src/ci/ci-http.ts runningJob), so an earlier attempt can't move the run.
       const old = await reportCall(BASE, t1, "POST", "", {
         status: "in_progress",
         steps: [],
@@ -2295,8 +2294,8 @@ export async function ciChecks(t: Helpers) {
   );
 
   await check("ci: runner's read-only git door", async () => {
-    // The old runner's own git door is gone: a job checks out with its GITHUB_TOKEN, which reads
-    // its repository and (contents: read, the default) can't push.
+    // A job checks out with its GITHUB_TOKEN, which reads its repository and (contents: read, the
+    // default) can't push.
     const j = must(b3, "a running job (the cancel check's re-run)");
     const h = `http.extraHeader=Authorization: Bearer ${j.githubToken}`;
     const url = `${BASE}/acceptance/${R}.git`;
@@ -2386,7 +2385,7 @@ export async function ciChecks(t: Helpers) {
         await counted(byActor),
         await counted(`${byActor}&branch=main&event=workflow_dispatch`),
       ];
-      // The repository's events (the feed; the gateway's /actions/events is gone): CI's are there.
+      // The repository's events (the feed): CI's are there.
       const types = new Set<string>();
       let cursor = "";
       for (let n = 0; n < 20; n++) {
@@ -2902,8 +2901,8 @@ export async function ciChecks(t: Helpers) {
         undefined,
         201,
       );
-      // Approving twice is refused: 409, the run is already approved (apps/repo/src/ci/
-      // ci-control-ops.ts:329; docs/api/ci.md:34 still says 403, as the old gateway did).
+      // Approving twice is refused: 409, the run is already approved and waiting to start
+      // (apps/repo/src/ci/ci-control-ops.ts).
       await api(
         "POST",
         `/actions/runs/${held.id}/approve`,
@@ -2946,9 +2945,9 @@ export async function ciChecks(t: Helpers) {
           200,
         )
       ).json.check_runs;
-      // The PR's checks once the approved run passed: its build alone, as the old gateway and
-      // GitHub show it. Asserted last: on the system the first attempt's stand-in "Approval required"
-      // check (ci-dispatch-ops.ts holdRun) stays the newest of its name on the head (ci_check_latest).
+      // The PR's checks once the approved run passed: its build alone, as GitHub shows it. Asserted last: the first
+      // attempt's stand-in "Approval required" check (ci-dispatch-ops.ts holdRun) stays the newest of its name on the
+      // head (ci_check_latest).
       const doneChecks = done
         .filter((c) => c.name !== "overlaps")
         .map((c) => [c.name, c.conclusion]);
@@ -3481,7 +3480,7 @@ export async function ciChecks(t: Helpers) {
     async () => {
       // The worst cases, driven through the routes anyone uses, each answering as it should. What
       // each invocation costs is counted on a counting serve by tests/system/subrequests.ts (every
-      // route held to its declared bound); the gateway's per-response header is gone.
+      // route held to its declared bound).
       await api(
         "POST",
         "/actions/workflows/big.yml/dispatches",
@@ -3671,8 +3670,7 @@ export async function ciChecks(t: Helpers) {
         undefined,
         200,
       );
-      // The Actions pages over it, as a signed-in human reader (on GitHub against the gateway, the
-      // Actions page answered 500 here).
+      // The Actions pages over it, as a signed-in human reader.
       const hu = await mk("ci-hu", "user");
       await ok(
         "PUT",
@@ -3742,10 +3740,9 @@ export async function ciChecks(t: Helpers) {
         "cancelled",
         "cancelled",
       );
-      // The run's logs as one ZIP, never a failure: the system builds it whatever the number of
-      // jobs, on the first download (202 while it builds; 302 to it, or the ZIP itself: api
-      // routes.ts GET …/actions/runs/:run_id/logs). docs/api/ci.md:38 still says 422 past 8 jobs,
-      // the old gateway's bound. One job here has a whole log, so there is a ZIP to make.
+      // The run's logs as one ZIP, never a failure: it's built whatever the number of jobs, on the first download
+      // (202 while it builds; 302 to it, or the ZIP itself: api routes.ts GET …/actions/runs/:run_id/logs). One
+      // job here has a whole log, so there is a ZIP to make.
       const zip = await call("GET", `${V3}/actions/runs/${bigRun}/logs`, {
         auth: bearer(rita),
       });
@@ -3780,8 +3777,8 @@ export async function ciChecks(t: Helpers) {
   await check(
     "ci: concurrency groups: one running, one pending, newer pending replaces older, cancel-in-progress, job groups, deadlock",
     async () => {
-      // The system keeps concurrency itself, from the workflow file (the old runner asked a route):
-      // a run or job waiting for its group is never sent; one cancelled in progress is told.
+      // githost keeps concurrency itself, from the workflow file: a run or job waiting for its
+      // group is never sent; one cancelled in progress is told.
       const C = `cc${stamp}`;
       await t.mkRepo(C, { writers: [alice.name], readers: [rita.name] });
       const VC = `/api/v3/repos/acceptance/${C}`;
@@ -4177,8 +4174,7 @@ export async function ciChecks(t: Helpers) {
         (x) => x.repo === `acceptance/${T}` && x.job === "b",
         "job b",
       );
-      // The token is in the job the runner is sent (the old gateway handed it out in the report's
-      // answer): signed claims, never stored, refused once the job is over.
+      // The token is in the job the runner is sent: signed claims, never stored, refused once the job is over.
       eq(
         (await report(ja, { status: "in_progress", steps: [] })).cancel,
         false,
@@ -4329,7 +4325,7 @@ export async function ciChecks(t: Helpers) {
       s = await st(tw, "GET", `${A}/commits/${sha}/check-runs`);
       want(s === 200, `checks: read: ${s}`);
       // Not an account: GitHub answers an installation's token at /user 403 ("Resource not
-      // accessible by integration"), as the system does; the old gateway said 401.
+      // accessible by integration"), as githost does.
       s = await st(tw, "GET", "/api/v3/user");
       want(s === 403, `not an account: /user → ${s}`);
       await git(w, "switch", "-q", "-c", "bot");
@@ -4500,9 +4496,10 @@ async function realRunnerChecks(
       // Explicit: where no sandbox works (an agent's session), only this runs the jobs.
       env: {
         ...process.env,
-        INTERNAL_SECRET: undefined,
-        GITHOST_INTERNAL_SECRET: undefined,
         GITHOST_RUNNER_SECRET: runner.secret,
+        // The engine's secret, made up: a runner is never given it. Here so the check that a job finds
+        // nothing of githost's own has something to find.
+        GITHOST_ENGINE_SECRET: "planted-".repeat(5),
         GITHOST_RUNNER_ALLOW_UNISOLATED: "1",
         // Where bubblewrap works, a job's network is its own and empty: these jobs call githost.
         GITHOST_RUNNER_NETWORK: "1",
@@ -4572,8 +4569,7 @@ async function realRunnerChecks(
           0,
           "no runs",
         );
-        // What the planner read at the commit (the old runner door's workflows read is gone: the
-        // Repo reads them itself), as the API lists them: none.
+        // What the planner read at the commit, as the API lists them: none.
         eq(
           (
             await ok<{ total_count: number }>(
@@ -4797,6 +4793,7 @@ async function realRunnerChecks(
           "done",
           "grep -E '^GITHOST_[A-Z_]+=' \"$found\" | sort -u > vals || true",
           "echo \"probe:envnames:$(sed 's/=.*//' vals | tr '\\n' ',')\"",
+          "echo \"probe:ownenv:$(env | sed 's/=.*//' | grep -E '^GITHOST_.*SECRET$' | tr '\\n' ',')\"",
           "echo \"probe:fds:$(ls /dev/fd | tr '\\n' ',')\"",
           `echo "probe:runner:$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{}' http://RUNNER_ADDR/job)"`,
           "for v in \"$T\" $(sed 's/^[^=]*=//' vals); do",
@@ -4896,11 +4893,10 @@ async function realRunnerChecks(
           !log.includes(runner.secret),
           "RUNNER_SECRET is never in a job's log",
         );
-        expect(
-          !must(probes("envnames")[0], "probe:envnames").includes(
-            "GITHOST_INTERNAL_SECRET",
-          ),
-          `the runner holds no secret of githost's own: ${probes("envnames").join(",")}`,
+        eq(
+          probes("ownenv"),
+          [""],
+          "a step's environment holds none of the runner's secrets",
         );
         // What the same listing shows from a fresh shell on this machine (stdio, and ls's own
         // handles, which differ by platform), plus the shell's script (bash may hold it at 255).
@@ -4936,6 +4932,12 @@ async function realRunnerChecks(
           [true, sandbox.startsWith("NONE")],
           `the job's log says whether it ran isolated (${sandbox})`,
         );
+        if (!sandbox.startsWith("NONE"))
+          eq(
+            probes("envnames"),
+            [""],
+            "an isolated job finds nothing of the runner's environment",
+          );
         // Last: the administrator's routes answer a job's seal 422, not 401 (auth refuses any
         // credential past 256 characters as a malformed body: apps/auth/src/credential/credential-ops.ts:228-239,
         // passed on by apps/api/src/caller/caller-ops.ts:127-135). Nothing opens, but it isn't a refusal.
@@ -5331,8 +5333,8 @@ async function realRunnerChecks(
         );
 
         // Alice opens a pull request; bob pushes a commit to it; that run fails: bob, who pushed, hears;
-        // alice, the author, doesn't (docs/using/ci.md, plat-actors on githost#7: GitHub tells the
-        // triggering actor only). The title names the head branch.
+        // alice, the author, doesn't (docs/using/ci.md; GitHub tells the triggering actor only). The
+        // title names the head branch.
         await git(w, "checkout", "-q", "-b", "topic");
         writeFileSync(join(w, "a.txt"), "a\n");
         await git(w, "add", ".");

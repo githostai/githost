@@ -273,13 +273,12 @@ class LineLog extends Log {
 }
 
 /**
- * gh's local hosts (scripts/gh-local.ts) as a Worker of a serve's own, never deployed: Miniflare
- * routes github.localhost and api.github.localhost to it, and it rewrites their paths to the ones
- * production serves. `GATEWAY` names the Worker that takes the rest; `API`, where given, the one
- * that takes /api/* (the split system's api, which Miniflare's routes reach only from its entry,
- * not from a service binding). `AUTH`, where given, takes auth's apex paths (`patterns`, its
- * PUBLIC_PATTERNS: gh's device flow at /login/device/code and /login/oauth/access_token), for the
- * same reason. Give it after the Worker that takes the port's other requests.
+ * gh's local hosts (scripts/gh-local.ts) as a Worker of a serve's own, never deployed: Miniflare routes
+ * github.localhost and api.github.localhost to it, and it rewrites their paths to the ones production serves.
+ * `GATEWAY` names the Worker that takes the rest; `API`, where given, the one that takes /api/* (api, which
+ * Miniflare's routes reach only from its entry, not from a service binding). `AUTH`, where given, takes auth's apex
+ * paths (`patterns`, its PUBLIC_PATTERNS: gh's device flow at /login/device/code and /login/oauth/access_token), for
+ * the same reason. Give it after the Worker that takes the port's other requests.
  */
 export function ghLocalWorker(services: {
   GATEWAY: string;

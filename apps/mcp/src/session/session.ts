@@ -1,6 +1,6 @@
 // The session aspect's contract: one Durable Object per MCP
-// session, named by the random id initialize returns in Mcp-Session-Id. It replaces the gateway's
-// AUTH_SECRET-sealed id. A session never authenticates anything: every request still presents its
+// session, named by the random id initialize returns in Mcp-Session-Id.
+// A session never authenticates anything: every request still presents its
 // bearer, and the session answers only a request whose seal names the principal that opened it.
 import type {
   DurableObjectState,
@@ -65,7 +65,7 @@ interface SessionDomainAccess {
 
 /** A session id's form: 32 random bytes as base64url. Anything else names no session. */
 const SESSION_ID = /^[A-Za-z0-9_-]{43}$/;
-/** A client's name, cut to this many characters (as the gateway's sealed id did). */
+/** A client's name, cut to this many characters. */
 const MAX_CLIENT_NAME = 100;
 /** How long a session lives unused: the connector's tokens last as long. */
 const SESSION_IDLE_MS = 30 * 86_400_000;
