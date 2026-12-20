@@ -624,6 +624,8 @@ interface SessionJobAgent {
   /** What its session runs on, in its harness's own words; absent: the runner's own setting. */
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
+  /** The model its harness's own small calls go to, where its session's limit leaves out the usual one. */
+  readonly small_model?: string | undefined;
 }
 
 /** POST /session/wake-check's answer. */

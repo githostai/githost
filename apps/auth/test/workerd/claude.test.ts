@@ -9,10 +9,12 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AccountSql from "../../src/account/account-sql.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import * as Money from "./money.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
+import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS, type Account as Named } from "../fixtures/fixture.ts";
@@ -772,31 +774,62 @@ describe("the engine's claim for a container", () => {
     const opus = { call: "c1", model: "claude-opus-5-5", effort: "max" };
     // With no session of its own here, nothing limits it.
     expect(await asks(opus)).toMatchObject({ may: true });
-    // Started by an agent whose grant names two models, up to high effort.
-    await runInDurableObject(stubOf("agent"), (_i, state) => {
-      SessionSql.insert(
-        state.storage.sql,
-        {
-          accountId: ACCOUNTS.agent,
-          id: "s-limited",
-          runner: "r1",
-          runnerOwnerId: ACCOUNTS.person,
-          startedBy: ACCOUNTS.person,
-          goal: null,
-          message: null,
-          renews: null,
-          resumes: null,
-          place: "codespace",
-          metered: true,
-          chosen: { model: "claude-sonnet-5-5", effort: "high" },
-          limit: {
-            models: ["claude-sonnet-5-5", "claude-haiku-5-5"],
-            effort: "high",
+    // Nor does a session that keeps no limit: one started before limits were kept, or by a person.
+    const session = (
+      id: string,
+      limit?: { models: string[]; effort: string },
+    ) =>
+      runInDurableObject(stubOf("agent"), (_i, state) => {
+        state.storage.sql.exec("UPDATE Session SET state = 'ended'");
+        SessionSql.insert(
+          state.storage.sql,
+          {
+            accountId: ACCOUNTS.agent,
+            id,
+            runner: "r1",
+            runnerOwnerId: ACCOUNTS.person,
+            startedBy: ACCOUNTS.person,
+            goal: null,
+            message: null,
+            renews: null,
+            resumes: null,
+            place: "codespace",
+            metered: true,
+            chosen: { model: "claude-sonnet-5-5", effort: "high" },
+            ...(limit === undefined ? {} : { limit }),
           },
-        },
-        Date.now(),
-      );
+          Date.now(),
+        );
+      });
+    // Where its harness's own small calls go, as its job tells the runner.
+    const small = (): Promise<unknown> =>
+      runInDurableObject(stubOf("agent"), (instance) => {
+        if (
+          !(instance instanceof AccountDomain) ||
+          instance.context === undefined
+        )
+          throw new Error("not an Account that has woken");
+        const { context } = instance;
+        return SessionOps.smallModelOf(
+          context,
+          SessionSql.selectLive(context.sql, ACCOUNTS.agent),
+        );
+      });
+    await session("s-unlimited");
+    expect(await asks(opus)).toMatchObject({ may: true });
+    expect(await small()).toEqual({});
+    // Started by an agent whose grant names two models, up to high effort.
+    // Held to models without Claude Code's small one, its small calls go to its own model.
+    await session("s-opus-only", {
+      models: ["claude-sonnet-5-5"],
+      effort: "high",
     });
+    expect(await small()).toEqual({ small_model: "claude-sonnet-5-5" });
+    await session("s-limited", {
+      models: ["claude-sonnet-5-5", "claude-haiku-5-5"],
+      effort: "high",
+    });
+    expect(await small()).toEqual({});
     const refused = (said: RegExp): object => ({
       may: false,
       why: "model",

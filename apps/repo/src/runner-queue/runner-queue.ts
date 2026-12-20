@@ -123,6 +123,8 @@ interface JobAgent {
   /** The model its session runs on and its effort, in its harness's own words. Absent: the runner's own setting. */
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
+  /** The model its harness's own small calls go to, where its session's limit leaves out the usual one. */
+  readonly small_model?: string | undefined;
 }
 
 /** One repository's work at a session's end, as the runner kept it (or couldn't). */

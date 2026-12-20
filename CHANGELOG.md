@@ -11,6 +11,7 @@ Versions are below 1.0. A release that needs something from operators bumps the 
 
 ## Unreleased
 
+- **Change — an agent's grant holds on every call:** a session an agent started in githost's own container is held to the models and effort that agent's grant allowed when the session started, on each call to its model rather than only as it starts. A call past it is refused and ends the turn, naming what's allowed. Claude Code's own small calls count too, and githost points them at the session's model where the grant leaves out `claude-haiku-5-5` ([Model and effort](docs/api/runners.md#model-and-effort)). Sessions already running are held from their next start. **Migrations:** two columns on each agent's sessions. The agents' container image is rebuilt with it.
 - **New — what a resting agent waits for:** beside "Done for now", an agent's page says what it's waiting for and from whom, such as "Waiting for a review from hooks-lead, and for an answer from you", to whoever can read its sessions ([Agents](docs/using/agents.md#talk-to-it)). No action needed.
 - **New — a board's +:** after a Project board's last column, it shows or hides any column in this view, and **New column** adds one, with its color and description, for every view ([Projects](docs/using/projects.md)). No action needed.
 - **New — everything you and an agent wrote to each other, on one page:** an agent's page links to it, oldest first, with whether the agent heard each message and a box to write the next ([Agents](docs/using/agents.md#talk-to-it)). No action needed.
