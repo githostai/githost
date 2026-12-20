@@ -320,7 +320,7 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       : notAllowed();
   const method = routing.request.method;
   const [what, named, of, then] = s;
-  // The events an named's Tenant refused, read and applied again (admin/admin-refused.ts).
+  // The events an account's Tenant refused, read and applied again (admin/admin-refused.ts).
   if (what === "accounts" && named !== undefined && of === "refused") {
     if (s.length === 3)
       return get ? await AdminRefused.getRefused(call, named) : notAllowed();
@@ -330,7 +330,7 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
         : notAllowed();
     return notFound();
   }
-  // An named's caps (admin-caps.ts), plan (admin-named-backup.ts), places and machines: each a
+  // An account's caps (admin-caps.ts), plan (admin-account-backup.ts), places and machines: each a
   // GET and a PUT.
   if (s.length === 3 && what === "accounts" && named !== undefined) {
     const pair =
