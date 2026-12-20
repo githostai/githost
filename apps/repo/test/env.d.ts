@@ -5,6 +5,9 @@ import type { Env as RepoEnv } from "../src/cloudflare.ts";
 
 declare module "@cloudflare/workers-types" {
   namespace Cloudflare {
-    interface Env extends RepoEnv {}
+    interface Env extends RepoEnv {
+      /** "1" runs export.test.ts's restore scale test at githost/githost's full size (vitest.config.ts). */
+      RESTORE_SCALE?: string;
+    }
   }
 }

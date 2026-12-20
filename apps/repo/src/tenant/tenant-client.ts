@@ -1480,6 +1480,8 @@ async function pullTenantFeed(
           kind: q.kind,
           cursor: q.cursor,
           limit: q.limit,
+          sort: q.order?.sort ?? null,
+          direction: q.order?.direction ?? null,
           filter: q.filter,
           state: q.state,
           after: q.after,

@@ -194,13 +194,14 @@ function optionalSearch(url: URL): string | null {
     : contract("q is at most " + String(MAX_QUERY) + " characters");
 }
 
-/** `sort`: name (the default), or updated or pushed, newest first. */
-function optionalSort(url: URL): "name" | "updated" | "pushed" {
-  const v = url.searchParams.get("sort");
-  if (v === null || v === "" || v === "name") return "name";
-  return v === "updated" || v === "pushed"
-    ? v
-    : contract("sort must be name, updated or pushed");
+/** `sort` (name when absent) and `direction` (the sort's own when absent: name ascending, a time newest first). */
+function repoOrderOf(url: URL): Feed.RepoOrder {
+  const sort = oneOf(url, "sort", ["name", "created", "updated", "pushed"]);
+  const direction = oneOf(url, "direction", [
+    sort === "name" ? "asc" : "desc",
+    sort === "name" ? "desc" : "asc",
+  ]);
+  return { sort, direction };
 }
 
 function optionalReviewKind(url: URL): Reviews.Query["kind"] {
@@ -274,20 +275,18 @@ interface Kind<T, R> {
   } | null;
 }
 
-const REPOS_KIND: Kind<Directory.RepoEntry, Directory.RepoEntry> = {
-  pick: (p) => p.repos,
-  merge: (pages, before, limit) =>
-    Merge.mergePages(Merge.REPOS, pages, before, limit),
-  sourceCursor: (p) => p,
-  list: { sort: "name", direction: "asc" },
-};
-
-const RECENT_KIND: Kind<Directory.RepoEntry, Directory.RepoEntry> = {
-  pick: (p) => p.repos,
-  merge: (pages, before, limit) =>
-    Merge.mergePages(Merge.RECENT, pages, before, limit),
-  sourceCursor: (p) => p,
-  list: { sort: "updated", direction: "desc" },
+/** Repositories in `order`. */
+const reposKind = (
+  order: Feed.RepoOrder,
+): Kind<Directory.RepoEntry, Directory.RepoEntry> => {
+  const merge = Merge.repoOrder(order);
+  return {
+    pick: (p) => p.repos,
+    merge: (pages, before, limit) =>
+      Merge.mergePages(merge, pages, before, limit),
+    sourceCursor: (p) => p,
+    list: order,
+  };
 };
 
 const REVIEWS_KIND: Kind<Reviews.Listed, Reviews.Listed> = {
@@ -304,14 +303,6 @@ const WAITING_KIND: Kind<Reviews.Listed, Reviews.Listed> = {
     Merge.mergePages(Merge.WAITING, pages, before, limit),
   sourceCursor: (p) => p,
   list: null,
-};
-
-const PUSHED_KIND: Kind<Directory.RepoEntry, Directory.RepoEntry> = {
-  pick: (p) => p.repos,
-  merge: (pages, before, limit) =>
-    Merge.mergePages(Merge.PUSHED, pages, before, limit),
-  sourceCursor: (p) => p,
-  list: { sort: "pushed", direction: "desc" },
 };
 
 const searchKind = (
@@ -354,6 +345,7 @@ async function mergedPage<T, R>(
     readonly kind: Feed.PullKind;
     readonly cursor: string | null;
     readonly limit: number;
+    readonly order?: Feed.RepoOrder | undefined;
     readonly filter: Reviews.Query["filter"] | null;
     readonly state: Reviews.Query["state"] | null;
     readonly q: string | null;
@@ -379,6 +371,8 @@ async function mergedPage<T, R>(
   readonly missed: boolean;
   /** withheldOf over the sources that answered. */
   readonly withheld: Withheld;
+  /** Whether a source's list stopped at its cap (Reviews.ReviewsAnswer's `incomplete`). */
+  readonly incomplete: boolean;
 }> {
   const before = Merge.decodeCursor(q.cursor);
   const { ids, omitted, sigs } = await sourcesOf(env, reader);
@@ -401,6 +395,7 @@ async function mergedPage<T, R>(
       omitted,
       missed: false,
       withheld: {},
+      incomplete: false,
     };
   const answer = await ReadsClient.sources(
     { RepoService: ports.self, token: await onSeal(env, reader, "sources") },
@@ -408,6 +403,7 @@ async function mergedPage<T, R>(
       mode: "page",
       kind: q.kind,
       limit: q.limit,
+      ...(q.order === undefined ? {} : { order: q.order }),
       filter: q.filter,
       state: q.state,
       q: q.q,
@@ -477,6 +473,7 @@ async function mergedPage<T, R>(
     omitted,
     missed: answer.pages.some((p) => p.page === null),
     withheld: withheldOf(answer.pages.map((p) => p.page)),
+    incomplete: answer.pages.some((p) => p.page?.incomplete === true),
   };
 }
 
@@ -519,6 +516,8 @@ async function repoPage<T, R>(
   /** The Tenant's head, on a first page it answered with one. */
   readonly tail: string | null;
   readonly withheld: Withheld;
+  /** Whether its list stopped at its cap (Reviews.ReviewsAnswer's `incomplete`). */
+  readonly incomplete: boolean;
 } | null> {
   const before = Merge.decodeCursor(q.cursor);
   const tenantId = await repoTenantOf(env, q.repoId);
@@ -565,6 +564,7 @@ async function repoPage<T, R>(
         ? Merge.encodeCursor(new Map([[tenantId, String(page.head)]]))
         : null,
     withheld: withheldOf([page]),
+    incomplete: page.incomplete === true,
   };
 }
 
@@ -584,6 +584,7 @@ async function repoReviewsPage(
     cursor: page?.cursor ?? null,
     ...(counting ? { total: page?.total ?? { count: 0, capped: false } } : {}),
     ...page?.withheld,
+    ...(page?.incomplete === true ? { incomplete: true } : {}),
   };
 }
 
@@ -1223,6 +1224,7 @@ async function childPages(
                 kind: body.kind,
                 cursor: s.cursor,
                 limit: body.limit,
+                ...(body.order === undefined ? {} : { order: body.order }),
                 filter: body.filter,
                 state: body.state,
                 after: null,
@@ -1271,16 +1273,12 @@ function sourcesBodyOf(v: unknown): Reads.SourcesBody {
     return contract("mode must be page or probe");
   if (
     kind !== "repos" &&
-    kind !== "recent" &&
-    kind !== "pushed" &&
     kind !== "reviews" &&
     kind !== "waiting" &&
     kind !== "events" &&
     kind !== "search"
   )
-    return contract(
-      "kind must be repos, recent, pushed, reviews, waiting, events or search",
-    );
+    return contract("kind must be repos, reviews, waiting, events or search");
   const q: unknown = Reflect.get(v, "q");
   if (!(q === null || (typeof q === "string" && q.length <= MAX_QUERY)))
     return contract(
@@ -1288,7 +1286,7 @@ function sourcesBodyOf(v: unknown): Reads.SourcesBody {
     );
   // A numbered page of repositories reads what it passes over as well (numberedRepos).
   const most =
-    kind === "repos" || kind === "recent" || kind === "pushed"
+    kind === "repos"
       ? PAGE_LIMIT + MAX_MERGED_SKIP
       : kind === "events" && mode === "page"
         ? Feed.EVENTS_PAGE_DEEP
@@ -1362,10 +1360,14 @@ function sourcesBodyOf(v: unknown): Reads.SourcesBody {
     kind !== "search"
   )
     return contract("narrow narrows reviews and search only");
+  const order = bodyOrderOf(Reflect.get(v, "order"));
+  if (order !== undefined && kind !== "repos")
+    return contract("order orders repositories only");
   return {
     mode,
     kind,
     limit,
+    ...(order === undefined ? {} : { order }),
     filter,
     state,
     q,
@@ -1375,6 +1377,23 @@ function sourcesBodyOf(v: unknown): Reads.SourcesBody {
     narrow,
     sources: refs,
   };
+}
+
+/** A sources body's repository order, or undefined when absent. */
+function bodyOrderOf(v: unknown): Feed.RepoOrder | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "object") return contract("order must be {sort, direction}");
+  const sort: unknown = Reflect.get(v, "sort");
+  const direction: unknown = Reflect.get(v, "direction");
+  return (sort === "name" ||
+    sort === "created" ||
+    sort === "updated" ||
+    sort === "pushed") &&
+    (direction === "asc" || direction === "desc")
+    ? { sort, direction }
+    : contract(
+        "order is {sort: name, created, updated or pushed, direction: asc or desc}",
+      );
 }
 
 /** The reader's own matches a ranked search rescores: one page of their Tenants' tier order. */
@@ -1588,7 +1607,7 @@ async function routeReadsService(
   switch (segment) {
     case "repos": {
       const reader = readerOf(opened, FRONTS, "reads");
-      const sort = optionalSort(url);
+      const order = repoOrderOf(url);
       const skip = skipParam(url);
       if (skip > MAX_MERGED_SKIP)
         return contract("skip must be 0 to " + String(MAX_MERGED_SKIP));
@@ -1600,13 +1619,9 @@ async function routeReadsService(
         ports,
         reader,
         {
-          kind:
-            sort === "updated"
-              ? "recent"
-              : sort === "pushed"
-                ? "pushed"
-                : "repos",
+          kind: "repos",
           cursor: url.searchParams.get("cursor"),
+          order,
           limit: skip + limit,
           filter: null,
           state: null,
@@ -1616,11 +1631,7 @@ async function routeReadsService(
           actorId: null,
           narrow: null,
         },
-        sort === "updated"
-          ? RECENT_KIND
-          : sort === "pushed"
-            ? PUSHED_KIND
-            : REPOS_KIND,
+        reposKind(order),
       );
       if (skip > 0 && page.missed)
         throw new HttpError({
@@ -1685,6 +1696,7 @@ async function routeReadsService(
         ...(page.total === undefined ? {} : { total: page.total }),
         ...page.withheld,
         ...omittedOf(page.omitted),
+        ...(page.incomplete ? { incomplete: true } : {}),
       };
       return json(answer);
     }

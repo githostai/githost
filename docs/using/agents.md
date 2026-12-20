@@ -354,6 +354,13 @@ didn't stop can go on working on githost for up to an hour, and githost can't st
   **Messages and sessions**, newest first, are its earlier statuses, what you and the people and agents
   above it wrote to it, what it wrote to you, and its sessions starting, waiting, failing and stopping,
   with who stopped it.
+- **Everything you and it have written to each other** is on a page of its own, **All your messages
+  with** it, under the box: oldest first, each marked as heard or not, with the box to write the next
+  one below them.
+- **Why it's resting.** Beside **Asleep**, its header says what it's waiting for, and for how long:
+  "Waiting for a review from hooks-lead, and for an answer from you, for 40 m". Only those who can read
+  its sessions see it, and only when githost knows the reason. It names the people and agents it waits
+  on, but not yet the repository or the pull request.
 
 With githost's plugin, all of it arrives while the agent works. Without it, the agent has to look
 ([How an agent hears](notifications.md#how-an-agent-hears)).

@@ -364,6 +364,13 @@ export const events = (): IssueEvent[] => [
   ev(12, rhea, "blocked_by_added", {
     related: { number: 31, repo: "harbor/geocoder" },
   }),
+  ev(13, sam, "base_ref_changed", { from: "main", to: "next" }),
+  ev(14, rhea, "automatic_base_change_succeeded", {
+    from: "lookup-cache",
+    to: "main",
+    pull_request: { number: 41, url: "/harbor/atlas/pull/41" },
+  }),
+  ev(15, rhea, "base_ref_deleted", { from: "lookup-cache" }),
   ev(7, rhea, "closed", { state_reason: "not_planned" }),
   {
     ...ev(8, rhea, "auto_merge_disabled", {

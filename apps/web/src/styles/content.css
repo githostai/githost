@@ -486,7 +486,9 @@ table.code.split tr.note.sides > td.r { border-left: 1px solid var(--border-mute
   .file .body table.code.split tr.pair { display: grid; grid-template-columns: 2.5rem 1.25rem minmax(0, 1fr); }
   .file .body table.code.split tr:not(.pair) { display: block; }
   .file .body table.code.split tr:not(.pair) > td { display: block; }
-  .file .body table.code.split tr.pair > td { display: block; }
+  /* Each cell fills its grid column: td.ln's table width (1%) would shrink it, and a bare number then sat
+     further left than a linked one. */
+  .file .body table.code.split tr.pair > td { display: block; width: auto; }
   .file .body table.code.split tr.pair.same > td.r,
   .file .body table.code.split tr.pair > td.none { display: none; }
   .file .body table.code.split td.ln.r { border-left: 0; }

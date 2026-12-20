@@ -1385,8 +1385,8 @@ function pullEdited(
   change: {
     readonly state?: "open" | "closed" | undefined;
     readonly draft?: boolean | undefined;
-    /** Who gave it another base, when it got one. */
-    readonly baseBy?: Repo.AccountId | undefined;
+    /** Who gave it another base, when it got one; null when nobody known did. */
+    readonly baseBy?: Repo.AccountId | null | undefined;
   },
   baseRef: string,
   now: number,

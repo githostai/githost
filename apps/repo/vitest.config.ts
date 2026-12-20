@@ -95,6 +95,9 @@ export default defineConfig({
           PUSH_ORIGINS: "https://push.example.test",
           VAPID_KEYS: "",
           VAPID_SUBJECT: "",
+          // The restore's commit measured at githost/githost's size (export.test.ts, "a commit in
+          // steps"): 1 for the whole of it, else a twentieth.
+          RESTORE_SCALE: process.env["RESTORE_SCALE"] ?? "",
         },
       },
     }),

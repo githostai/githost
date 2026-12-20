@@ -234,6 +234,16 @@ function cursorParam(url: URL): string | null {
   return v === null || v === "" ? null : v;
 }
 
+/** A repository list's order: `sort` (name when absent) and `direction` (its default when absent). */
+function repoOrderOf(url: URL): Feed.RepoOrder {
+  const sort = oneOf(url, "sort", ["name", "created", "updated", "pushed"]);
+  const direction = oneOf(url, "direction", [
+    sort === "name" ? "asc" : "desc",
+    sort === "name" ? "desc" : "asc",
+  ]);
+  return { sort, direction };
+}
+
 /** An optional review kind in the query (`issue` or `pull`); null when absent. */
 function optionalKind(url: URL, name: string): "issue" | "pull" | null {
   const v = url.searchParams.get(name);
@@ -2095,8 +2105,6 @@ class TenantDomain extends DurableObject<Env> {
         const kind = oneOf(url, "kind", [
           "events",
           "repos",
-          "recent",
-          "pushed",
           "reviews",
           "waiting",
           "search",
@@ -2111,9 +2119,10 @@ class TenantDomain extends DurableObject<Env> {
             {
               kind,
               cursor: cursorParam(url),
+              ...(kind === "repos" ? { order: repoOrderOf(url) } : {}),
               limit: limitParam(
                 url,
-                kind === "repos" || kind === "recent" || kind === "pushed"
+                kind === "repos"
                   ? PAGE_LIMIT + MAX_MERGED_SKIP
                   : kind === "events"
                     ? Feed.EVENTS_PAGE_DEEP
