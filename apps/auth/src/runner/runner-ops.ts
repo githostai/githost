@@ -1,4 +1,4 @@
-// The runner aspect's ops (the wiki's How-a-persons-computer-runs-agents and Where-an-agent-runs;
+// The runner aspect's ops (docs/contributing/runners.md;
 // ported from the gateway's runners-sql.ts and Account's runner methods). At an owner's object, a
 // person's or an organization's: its runners and their credentials, a credential to a runner's seal,
 // and the runner an agent's session goes to.
