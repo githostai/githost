@@ -59,64 +59,65 @@ const dates = (u: StatusUpdateVal) =>
         <div class="psu-acts"><button class="btn btn-primary" type="submit">Post update</button></div>
       </form>
     )}
-    {updates.length === 0 ? (
-      p.at.cursor !== undefined ? (
-        <Blankslate level={2} icon="target" title="Nothing more here"><a href={p.path}>Back to the newest</a>.</Blankslate>
+    <Pagination label="Status update pages" newest={paging.newest} newer={paging.newer} older={paging.older}>
+      {updates.length === 0 ? (
+        p.at.cursor !== undefined ? (
+          <Blankslate level={2} icon="target" title="Nothing more here"><a href={p.path}>Back to the newest</a>.</Blankslate>
+        ) : (
+          <Blankslate level={2} icon="target" title="No status updates yet">{can ? "Say where this Project stands: a status, the dates it's working to, and a note." : `When someone working on ${project.title} says where it stands, it shows here.`}</Blankslate>
+        )
       ) : (
-        <Blankslate level={2} icon="target" title="No status updates yet">{can ? "Say where this Project stands: a status, the dates it's working to, and a note." : `When someone working on ${project.title} says where it stands, it shows here.`}</Blankslate>
-      )
-    ) : (
-      <section aria-labelledby="psu-h" class="psu-list">
-        <h2 id="psu-h" class="psu-count">{counted}</h2>
-        <ol class="psu-rows">
-          {updates.map((u) => {
-            const mine = mayChange(u, role, viewer);
-            const html = readmeHtml(u.body);
-            const span = dates(u);
-            return (
-              <li id={`update-${String(u.id)}`} class="psu-sheet psu-row">
-                {p.editing?.id === u.id ? (
-                  <form method="post" action={here} class="psu-form">
-                    <h3 class="psu-form-h">Edit this update</h3>
-                    <input type="hidden" name="op" value="status-edit" />
-                    <input type="hidden" name="id" value={u.id} />
-                    <StatusFields u={u} />
-                    <div class="psu-acts"><a class="btn" href={`${here}#update-${String(u.id)}`}>Cancel</a><button class="btn btn-primary" type="submit">Save update</button></div>
-                  </form>
-                ) : (
-                  <article aria-label={`${statusWords(u.status) ?? "Status update"} by ${u.creator.login}`}>
-                    <header class="psu-row-h">
-                      {u.status !== null && <StatusBadge status={u.status} />}
-                      {span !== undefined && <span class="psu-dates"><Icon name="calendar" />{span}</span>}
+        <section aria-labelledby="psu-h" class="psu-list">
+          <h2 id="psu-h" class="psu-count">{counted}</h2>
+          <ol class="psu-rows">
+            {updates.map((u) => {
+              const mine = mayChange(u, role, viewer);
+              const html = readmeHtml(u.body);
+              const span = dates(u);
+              return (
+                <li id={`update-${String(u.id)}`} class="psu-sheet psu-row">
+                  {p.editing?.id === u.id ? (
+                    <form method="post" action={here} class="psu-form">
+                      <h3 class="psu-form-h">Edit this update</h3>
+                      <input type="hidden" name="op" value="status-edit" />
+                      <input type="hidden" name="id" value={u.id} />
+                      <StatusFields u={u} />
+                      <div class="psu-acts"><a class="btn" href={`${here}#update-${String(u.id)}`}>Cancel</a><button class="btn btn-primary" type="submit">Save update</button></div>
+                    </form>
+                  ) : (
+                    <article aria-label={`${statusWords(u.status) ?? "Status update"} by ${u.creator.login}`}>
+                      <header class="psu-row-h">
+                        {u.status !== null && <StatusBadge status={u.status} />}
+                        {span !== undefined && <span class="psu-dates"><Icon name="calendar" />{span}</span>}
+                        {mine && (
+                          <span class="psu-own">
+                            <a class="btn btn-sm btn-invisible" href={editHref(u.id)}><Icon name="pencil" />Edit<span class="sr-only"> this update</span></a>
+                            <button type="button" class="btn btn-sm btn-invisible psu-del" popovertarget={`psu-del-${String(u.id)}`} style={`anchor-name: --psu-del-${String(u.id)}`}><Icon name="trash" />Delete<span class="sr-only"> this update</span></button>
+                          </span>
+                        )}
+                      </header>
+                      {html !== undefined && <div class="markdown psu-body" set:html={html} />}
+                      <p class="small muted psu-by"><IdentityMark name={u.creator.login} kind={u.creator.type} size={16} /><a href={profilePath(u.creator.login)}>{u.creator.login}</a> posted <Time at={u.createdAt} />{u.updatedAt > u.createdAt && <> · edited <Time at={u.updatedAt} /></>}</p>
                       {mine && (
-                        <span class="psu-own">
-                          <a class="btn btn-sm btn-invisible" href={editHref(u.id)}><Icon name="pencil" />Edit<span class="sr-only"> this update</span></a>
-                          <button type="button" class="btn btn-sm btn-invisible psu-del" popovertarget={`psu-del-${String(u.id)}`} style={`anchor-name: --psu-del-${String(u.id)}`}><Icon name="trash" />Delete<span class="sr-only"> this update</span></button>
-                        </span>
+                        <div id={`psu-del-${String(u.id)}`} class="pop-panel psu-ask align-end" popover="auto" role="dialog" aria-labelledby={`psu-del-h-${String(u.id)}`} style={`position-anchor: --psu-del-${String(u.id)}`}>
+                          <form method="post" action={here}>
+                            <input type="hidden" name="op" value="status-delete" />
+                            <input type="hidden" name="id" value={u.id} />
+                            <p class="psu-ask-h" id={`psu-del-h-${String(u.id)}`}>Delete this status update?</p>
+                            <p class="small muted">It's gone for everyone, and can't be brought back.</p>
+                            <div class="psu-acts"><button class="btn btn-sm btn-danger" type="submit" data-focus-on-open>Delete update</button></div>
+                          </form>
+                        </div>
                       )}
-                    </header>
-                    {html !== undefined && <div class="markdown psu-body" set:html={html} />}
-                    <p class="small muted psu-by"><IdentityMark name={u.creator.login} kind={u.creator.type} size={16} /><a href={profilePath(u.creator.login)}>{u.creator.login}</a> posted <Time at={u.createdAt} />{u.updatedAt > u.createdAt && <> · edited <Time at={u.updatedAt} /></>}</p>
-                    {mine && (
-                      <div id={`psu-del-${String(u.id)}`} class="pop-panel psu-ask align-end" popover="auto" role="dialog" aria-labelledby={`psu-del-h-${String(u.id)}`} style={`position-anchor: --psu-del-${String(u.id)}`}>
-                        <form method="post" action={here}>
-                          <input type="hidden" name="op" value="status-delete" />
-                          <input type="hidden" name="id" value={u.id} />
-                          <p class="psu-ask-h" id={`psu-del-h-${String(u.id)}`}>Delete this status update?</p>
-                          <p class="small muted">It's gone for everyone, and can't be brought back.</p>
-                          <div class="psu-acts"><button class="btn btn-sm btn-danger" type="submit" data-focus-on-open>Delete update</button></div>
-                        </form>
-                      </div>
-                    )}
-                  </article>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      </section>
-    )}
-    <Pagination label="Status update pages" newest={paging.newest} newer={paging.newer} older={paging.older} />
+                    </article>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
+    </Pagination>
   </div>
 </Layout>
 
