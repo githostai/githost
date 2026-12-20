@@ -2562,6 +2562,7 @@ describe("links to issues in other repositories", () => {
                 ownerLogin: "acceptance",
                 visibility: "private",
                 createdAt: 1,
+                archived: false,
                 description: null,
                 defaultBranch: "main",
                 parentId: null,
@@ -3073,6 +3074,20 @@ describe("gh issue status", () => {
       ),
     ).toEqual([["101"], ["101"], ["101"]]);
     expect(asked.map((q) => q.get("state"))).toEqual(["open", "open", "open"]);
+  });
+
+  it("takes an agent by the login gh prints for it, an app's (`gh issue list -A app/owner/name`)", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      '{ repository(owner:"acceptance",name:"pin"){ issues(first:10,filterBy:{createdBy:"app/acceptance-agents/w"}){ totalCount } } }',
+    );
+    expect(answerOf(r).errors).toEqual([]);
+    bounded(r);
+    const asked = w.sent
+      .filter((s) => s.path.startsWith("/issues?"))
+      .map((s) => new URLSearchParams(s.path.slice("/issues?".length)));
+    expect(asked.map((q) => q.get("author"))).toEqual([String(2 ** 40 + 1)]);
   });
 
   it("answers no issues for a login nobody has, and asks for none", async () => {

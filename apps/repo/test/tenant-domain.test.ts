@@ -3538,12 +3538,25 @@ describe("lists", () => {
       { role: "write", ids: [A.member], next: null },
       { role: "read", ids: [A.stranger], next: null },
     ]);
+    // A first read of everyone counts each group, shown whole or not; a page after a cursor doesn't.
+    const totals = (a: unknown) =>
+      (a as Reach.PeopleByRoleAnswer).groups.map((g) => g.total);
+    expect(totals(await byRole("member"))).toEqual([2, 1, 1]);
+    expect(totals(await byRole("member", "&role=admin&limit=1"))).toEqual([2]);
     // One group alone, a page at a time.
     expect(groups(await byRole("member", "&role=admin&limit=1"))).toMatchObject(
       [{ role: "admin", ids: [A.person] }],
     );
     const firstAdmin = groups(await byRole("member", "&role=admin&limit=1"))[0];
     const after = String(Reflect.get(Object(firstAdmin), "next"));
+    expect(
+      totals(
+        await byRole(
+          "member",
+          "&role=admin&limit=1&after=" + encodeURIComponent(after),
+        ),
+      ),
+    ).toEqual([null]);
     expect(
       groups(
         await byRole(
