@@ -7159,6 +7159,49 @@ describe("what's ready (GET /ready)", () => {
     expect(kinds(await ready(name))).toEqual([]);
   });
 
+  it("offers a review only while it's their move, and tells them nothing when that changes", async () => {
+    const name = await fresh("person");
+    const ask = (v: number) =>
+      on(
+        REPOS.personRepo,
+        1,
+        v,
+        "review_requested",
+        { review: "1" },
+        { review: "0" },
+      );
+    const turn = (v: number, value: string, n = 1): Inbox.Delivery => ({
+      ...on(REPOS.personRepo, n, v, "subscribed", { turn: value }),
+      reason: null,
+      actor: null,
+      quiet: true,
+    });
+    await deliver(name, ask(10));
+    await settle(name);
+    const before = await threadsOf(name, "person", "?all=true");
+    await deliver(name, turn(11, "0"));
+    expect(kinds(await ready(name))).toEqual([]);
+    await deliver(name, turn(12, "1"));
+    expect(kinds(await ready(name))).toEqual(["review:1"]);
+    // One that arrives late changes nothing; two with no event between them, the later holds.
+    await deliver(name, turn(11, "0"));
+    expect(kinds(await ready(name))).toEqual(["review:1"]);
+    await deliver(name, turn(12, "0"));
+    expect(kinds(await ready(name))).toEqual([]);
+    await settle(name);
+    expect(await threadsOf(name, "person", "?all=true")).toEqual(before);
+    // Asked again, whose move it was for the last request says nothing of this one.
+    await deliver(name, ask(20));
+    expect(kinds(await ready(name))).toEqual(["review:1"]);
+    await deliver(name, turn(20, "0"));
+    expect(kinds(await ready(name))).toEqual([]);
+    // Nothing is kept of a pull request they hold nothing about.
+    await deliver(name, turn(30, "1", 2));
+    expect((await threadsOf(name, "person", "?all=true")).threads).toHaveLength(
+      1,
+    );
+  });
+
   it("holds 3 of a kind in one repository and 20 in all, reading what it shows however many wait", async () => {
     const name = await fresh("person");
     // 30 review requests in one repository, and one mention in each of 30 others.

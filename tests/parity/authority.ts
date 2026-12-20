@@ -378,7 +378,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1706",
       check:
         "Resolving a thread or applying a suggestion on a locked conversation is refused below the locked-conversation role.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1531",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1567",
       anchor: 'forbidden("this conversation is locked");',
       status: "same",
       how: "",
@@ -438,7 +438,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1381",
       check:
         "A pull's approvers are capped at MAX_REVIEWERS, and a review names the current head.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1616",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1652",
       anchor: "PullsSql.verdictsFull(",
       status: "different",
       how: "The cap is the same: a new verdict-giver past MAX_VERDICTS is refused (422) and told to comment. A review naming an older head is kept, as GitHub keeps it, and counts at that head's revision, so it never decides the current one (collab-lead's call).",
@@ -3111,7 +3111,7 @@ export const area: Area = {
       main: "apps/gateway/src/events/messages.ts:113",
       check:
         "POST /users/:login/messages: the recipient must share the sender's root (the same person's tree of agents, rootOf :29-39); anyone else is 404.",
-      system: "apps/repo/src/inbox/threads/threads-ops.ts:175",
+      system: "apps/repo/src/inbox/threads/threads-ops.ts:180",
       anchor: "async function requireMessageable(",
       status: "different",
       how: "Where it differs: main had only the person at the top of both chains; here anyone may message anyone (githost#105), a person or an agent, whoever owns it and whether or not they share a repository, or their own login, as a handover to their next session, and the message wakes the recipient. The directory says only whether the recipient can hear (packages/directory/src/read.ts messageEnds): an organization or a revoked agent is 404.",
@@ -3134,7 +3134,7 @@ export const area: Area = {
       kind: "size",
       main: "apps/gateway/src/events/messages.ts:97",
       check: "POST /users/:login/messages: text is 1 to 16384 bytes.",
-      system: "apps/repo/src/inbox/threads/threads-ops.ts:143",
+      system: "apps/repo/src/inbox/threads/threads-ops.ts:148",
       anchor:
         "function messageOf(body: Readonly<Record<string, unknown>>): Inbox.MessageBody {",
       status: "same",
@@ -3146,7 +3146,7 @@ export const area: Area = {
       kind: "validation",
       main: "apps/gateway/src/events/messages.ts:105",
       check: "POST /users/:login/messages: a message to oneself is refused.",
-      system: "apps/repo/src/inbox/threads/threads-ops.ts:283",
+      system: "apps/repo/src/inbox/threads/threads-ops.ts:288",
       anchor: "if (sender.id === context.entity.accountId)",
       status: "same",
       how: "",
@@ -3313,7 +3313,7 @@ export const area: Area = {
       main: "apps/gateway/src/tenant.ts:2468",
       check:
         "readersOf (notify consumer, inbox, forks): notification recipients are filtered to those who read the repository (public: all; else rank > 0 or site admin).",
-      system: "apps/repo/src/inbox/slots/slots-ops.ts:1327",
+      system: "apps/repo/src/inbox/slots/slots-ops.ts:1355",
       anchor:
         "const answer = await context.ports.tenant.roles(turn.tenantId, {",
       status: "different",
@@ -5094,7 +5094,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1372",
       check:
         "A verdict (approve/request changes) is refused (422) when the reviewer is the pull's author OR a Bot the author owns or whose chain includes the author (canDecide/isAuthorish), on every review path including pending submit.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1610",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1646",
       anchor:
         'if (state !== "COMMENTED" && isAuthor(acting, authorOf(sql, issue, row)))',
       status: "different",
@@ -5154,7 +5154,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1539",
       check:
         "Only APPROVED or CHANGES_REQUESTED reviews can be dismissed (422 otherwise).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:2037",
+      system: "apps/repo/src/pulls/pulls-ops.ts:2073",
       anchor: 'invalid("only approvals and change requests can be dismissed");',
       status: "same",
       how: "",
@@ -5166,7 +5166,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1514",
       check:
         "PUT /pulls/:n/reviews/:id edits a submitted review only for its author (403); a pending one only for its owner (pendingReview by actor).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1985",
+      system: "apps/repo/src/pulls/pulls-ops.ts:2021",
       anchor: 'forbidden("only the review\'s author can edit it");',
       status: "same",
       how: "",
@@ -5190,7 +5190,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/pending.ts:194",
       check:
         "A pending review holds at most MAX_PENDING_COMMENTS (100) comments, at start (pending.ts:261) and on each add.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1777",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1813",
       anchor:
         "PullsSql.selectPendingCommentIds(context.sql, p.reviewId).length +",
       status: "same",
@@ -5225,7 +5225,7 @@ export const area: Area = {
       kind: "validation",
       main: "apps/gateway/src/pulls/store.ts:431",
       check: "The pull's author cannot be requested as a reviewer (422).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1119",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1148",
       anchor:
         'invalid("review cannot be requested from the pull request\'s author");',
       status: "same",
@@ -5238,7 +5238,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:443",
       check:
         "A pull holds at most MAX_REVIEW_REQUESTS (100) requested reviewers (422 past it); a request names at most 100 logins of ≤100 chars (strList, issues/http.ts:282).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1164",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1194",
       anchor:
         "PullsSql.countReviewers(sql, change.number) > Pulls.MAX_REQUESTED",
       status: "same",
@@ -5251,7 +5251,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/routes.ts:733",
       check:
         "PATCH /pulls/:n (title, body, state, base, draft) is allowed only to the pull's author or pulls:triage (403).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:715",
+      system: "apps/repo/src/pulls/pulls-ops.ts:744",
       anchor:
         'forbidden("only the author or someone with write access can change this");',
       status: "same",
@@ -5264,7 +5264,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1191",
       check:
         "PATCH /pulls/:n base must be an existing branch of this repository (its tip read from the repo's refs; 422 when absent).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:732",
+      system: "apps/repo/src/pulls/pulls-ops.ts:761",
       anchor: '? invalid("base must be a branch of this repository")',
       status: "same",
       how: "",
@@ -5276,7 +5276,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1142",
       check:
         "The draft state (store.ts:1142) and the base (store.ts:1189) of a closed or merged pull cannot be changed (422).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:726",
+      system: "apps/repo/src/pulls/pulls-ops.ts:755",
       anchor: 'invalid("this pull request is closed: reopen it first");',
       status: "same",
       how: "",
@@ -5288,7 +5288,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/routes.ts:1171",
       check:
         "POST /pulls: title non-blank ≤1024; head branch must exist (422); base branch must exist (422); head ≠ base tip ('No commits between'); head ≠ base branch.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:350",
+      system: "apps/repo/src/pulls/pulls-ops.ts:377",
       anchor: "const title = IssuesOps.checkTitle(create.title);",
       status: "same",
       how: "",
@@ -5300,7 +5300,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:796",
       check:
         "POST /pulls refuses a second open pull for the same head and base (422).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:371",
+      system: "apps/repo/src/pulls/pulls-ops.ts:398",
       anchor: 'invalid("a pull request already exists for " + head.ref);',
       status: "same",
       how: "",
@@ -5312,7 +5312,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/store.ts:1092",
       check:
         "At most MAX_TRACKING (100) open pulls track one head branch; opening (store.ts:800) or reopening one past it is refused (422).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:372",
+      system: "apps/repo/src/pulls/pulls-ops.ts:399",
       anchor: "if (tracking.length >= Pulls.MAX_TRACKING)",
       status: "same",
       how: "",
@@ -5347,7 +5347,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/routes.ts:1057",
       check:
         "PATCH/DELETE /pulls/comments/:id on a submitted review comment: only its author or pulls:triage (403).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:2241",
+      system: "apps/repo/src/pulls/pulls-ops.ts:2277",
       anchor:
         'forbidden("only the comment\'s author or someone with triage access");',
       status: "same",
@@ -5360,7 +5360,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/routes.ts:1081",
       check:
         "Reactions on /pulls/comments/:id require the id to be an existing review (line) comment (404 otherwise).",
-      system: "apps/repo/src/pulls/pulls-ops.ts:2120",
+      system: "apps/repo/src/pulls/pulls-ops.ts:2156",
       anchor: "function mustReviewComment(",
       status: "same",
       how: "",
@@ -5383,7 +5383,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/store.ts:1591",
       check:
         "A reply's in_reply_to must name a review comment on the same pull (404 otherwise); replies anchor to the thread root.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1380",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1416",
       anchor: 'invalid("in_reply_to names no comment on this pull request");',
       status: "same",
       how: "",
@@ -5395,7 +5395,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/threads.ts:110",
       check:
         "PUT/DELETE /pulls/:n/threads/:id/resolution: only the pull's author, the thread's author, or pulls:triage; on a locked conversation only pulls:triage.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:1530",
+      system: "apps/repo/src/pulls/pulls-ops.ts:1566",
       anchor: 'if (issue.locked !== 0 && !IssuesOps.atLeast(acting, "write"))',
       status: "different",
       how: "On a locked conversation resolving needs write, not main's triage; otherwise the pull's author or a writer resolves, where main also let a thread's author and triage. collab-lead kept the port's rule for the unlocked case.",
@@ -5535,7 +5535,7 @@ export const area: Area = {
       main: "apps/gateway/src/pulls/routes.ts:1261",
       check:
         "GET /pulls/:n/page includes the base's required checks only when the caller has checks:read.",
-      system: "apps/repo/src/pulls/pulls-ops.ts:2982",
+      system: "apps/repo/src/pulls/pulls-ops.ts:3018",
       anchor:
         "* GET /pulls/:n/page: the pull, what the caller may do, the issue part's timeline window with the",
       status: "different",

@@ -1784,7 +1784,10 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       await this.env.PackJobQueue.send(pointer);
     }
     this.ctx.storage.kv.delete(jobKey(record.jobId));
-    this.ctx.storage.kv.delete(jobFaultKey(record.jobId));
+    // Few jobs have one, and deleting a key that isn't there is billed as a write. Read again: the
+    // roots' check may have failed while the report was sent.
+    if (this.ctx.storage.kv.get(jobFaultKey(record.jobId)) !== undefined)
+      this.ctx.storage.kv.delete(jobFaultKey(record.jobId));
     // The last job ended: a restart held for it goes now.
     if (this.jobRecords().length === 0 && this.restartHeld !== null) {
       clearTimeout(this.restartHeld);

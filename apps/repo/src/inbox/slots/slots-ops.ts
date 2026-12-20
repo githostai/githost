@@ -639,6 +639,34 @@ function rewriteSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   AsksSql.forget(sql, key);
 }
 
+/**
+ * Facets that are so and are no news (`quiet`): held as seen, so nothing settles or rings for them, and
+ * what's ready follows (1 row read and 1 written, and slots_ask's entry where the ask comes or goes).
+ * Nothing on a subject this Inbox has no slot for, and an older one arriving late changes nothing.
+ */
+function quietSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
+  const sql = context.sql;
+  const key = keyOf(d);
+  const row = SlotsSql.select(sql, key);
+  if (row === undefined) return;
+  const st = stateOf(d);
+  const seen = SlotsSql.heldOf(row.seen);
+  const now = SlotsSql.heldOf(row.now);
+  let moved = false;
+  for (const [k, value] of Object.entries(st.now)) {
+    const n0 = now[k];
+    if (
+      n0 !== undefined &&
+      (n0[1] > st.v || (n0[1] === st.v && n0[0] === value))
+    )
+      continue;
+    seen[k] = [value, st.v, "r"];
+    now[k] = [value, st.v, row.reason];
+    moved = true;
+  }
+  if (moved) SlotsSql.quiet(sql, key, seen, now, rowAsk(row, seen, now), t);
+}
+
 /** The pushes waiting for an unread line say what it says now. */
 function pushAsItStands(context: Ctx.Context, key: string): void {
   const thread = ThreadsSql.getByKey(context.sql, key);
@@ -2035,6 +2063,7 @@ export {
   ack,
   deliverSlot as deliver,
   differing,
+  quietSlot as quiet,
   lookSlot as look,
   mayWait,
   messageState,

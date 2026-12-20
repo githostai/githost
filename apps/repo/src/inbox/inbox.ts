@@ -263,6 +263,11 @@ interface Delivery {
    * anything: a facet that isn't held is left alone, and nothing rings.
    */
   readonly rewrite?: boolean | undefined;
+  /**
+   * Each facet in `state.now` is so, and it's no news: held as seen already, on a slot this Inbox has.
+   * It tells nobody anything, and only what's ready follows it (slots/asks.ts: whose move a review is).
+   */
+  readonly quiet?: boolean | undefined;
   /** The recipient reads the repository as a site administrator. */
   readonly admin: boolean;
   /** How the comment that mentions the recipient asked to be heard; absent or null: no choice. */

@@ -1116,6 +1116,8 @@ function swapScan(
   now: number,
 ): void {
   const packs = PacksSql.select(sql);
+  // Each pack the report names is an item: its counts read, and written where they changed (replaceLive).
+  countItems(value.packs.length);
   const listed = new Set(packs.map((p) => p.key));
   const hidden = new Set(packs.filter((p) => p.hidden).map((p) => p.key));
   // An engine from before the split says nothing of what's hidden: a hidden pack is then taken to
