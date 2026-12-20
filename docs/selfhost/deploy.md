@@ -210,8 +210,9 @@ The deploy checks none of this for you:
 - **Note each D1 database's restore point:** `wrangler d1 time-travel info <database>` prints its bookmark.
 - **Have a recent backup.**
 
-A deploy that damages or drops stored data has one way back: deploy the version a backup was taken on, and
-[restore it](backup.md#restoring). An instance backs itself up [on a schedule](backup.md#scheduled-backups), or take one by hand with an
+A deploy that damages or drops stored data has one way back: a fresh instance, at the version the backup was taken on, with
+the backup [restored onto it](backup.md#on-a-bad-day). A restore onto the damaged instance passes over every account and
+repository that's already there. An instance backs itself up [on a schedule](backup.md#scheduled-backups), or take one by hand with an
 administrator's token:
 
 ```sh
