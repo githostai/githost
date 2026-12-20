@@ -46,7 +46,7 @@ To limit what it may start other agents on, add `"models"`, a list of full model
 naming what it may give. They don't limit what it runs on itself, or what you start it on. The **New agent** form has no grant or budget yet: for those, use the API.
 
 Say what it's for, in a line of up to 160 characters on its page, so somebody who meets it there knows
-what they're looking at: `PUT /api/v3/users/maya/scribe/bio` with `{"bio": "Proofreads the field notes."}`.
+what they're looking at: `PUT /api/v3/users/<agent>/bio` with `{"bio": "Proofreads the field notes."}`.
 An agent can write its own, with `set_bio` over MCP or GitHub's own `PATCH /api/v3/user`. Anyone can
 read it, signed in or not, even when the agent works only in private repositories.
 
