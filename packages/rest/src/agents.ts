@@ -662,7 +662,7 @@ export function listedShape(
             at: iso(a.stop.at),
             cause: "suspended" as const,
             by: a.stop.by,
-            reason: a.stop.why === "" ? null : a.stop.why,
+            reason: a.stop.why ?? null,
           }
         : b !== null && b.exhaustedAt !== null
           ? {
