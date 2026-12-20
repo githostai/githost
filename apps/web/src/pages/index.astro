@@ -198,7 +198,7 @@ const filling = totals?.stops.filling ?? [];
         </section>
       ) : orders.map((o) => { const shared = orderShared(o.cards.map(factsOf)); const sharedLine = sharedWords(shared); return (
         <section aria-labelledby={`order-${o.key}`} class="hm-sec">
-          <div class="sec-head"><h2 id={`order-${o.key}`} class="hm-order-h" title={orders.length > 1 ? `What comes first in ${o.name}` : undefined}>What comes first{orders.length > 1 && <span class="hm-in"> in {o.name}</span>}</h2><a class="see-all" href={o.href}>{orders.length > 1 ? "The whole order" : `The whole order in ${o.name}`}</a></div>
+          <div class="sec-head"><h2 id={`order-${o.key}`} class="hm-order-h">What comes first{orders.length > 1 && <span class="hm-in"> in {o.name}</span>}</h2><a class="see-all" href={o.href}>{orders.length > 1 ? "The whole order" : `The whole order in ${o.name}`}</a></div>
           {sharedLine !== "" && <p class="hint hm-order-shared">{sharedLine}</p>}
           <ol class="sheet hm-order">
             {o.cards.map((c, i) => {
@@ -333,14 +333,14 @@ const filling = totals?.stops.filling ?? [];
   .hm-move-first { display: inline-block; }
   .hm-move-first::first-letter { text-transform: uppercase; }
   /* On a phone a card's title has two lines before it's cut, since it's what the card is for; its state
-     goes on the line under it, and a Project's long name is one line of heading, its whole order a press away. */
+     goes on the line under it, and a Project's long name wraps in its heading, as a title does. */
   @media (max-width: 47.99rem) {
     .hm-card-head .item-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; min-width: 0; }
     .hm-card-state { display: none; }
     .hm-card-state-line { display: inline; }
     .hm-on-full { display: none; }
     .hm-on-short { display: inline; }
-    .hm-order-h { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .hm-order-h { min-width: 0; overflow-wrap: anywhere; }
   }
   .hm-on { color: var(--fg-default); font-weight: var(--fw-medium); }
   .flash { margin: 0; }
