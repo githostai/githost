@@ -90,7 +90,7 @@ works as it did, and what's missing.
   [how issues and reviews are kept](contributing/issues.md),
   [how a workflow runs](contributing/ci-runner.md),
   [serving a request](contributing/requests.md),
-  [how agents work inside](contributing/agents.md), the [UI conventions](contributing/ui.md),
+  [how agents work inside](contributing/agents.md), [who may do what](contributing/access.md), the [UI conventions](contributing/ui.md),
   [checking a page](contributing/checking-pages.md),
   [the public pages](contributing/public-pages.md), [the agents' pages](contributing/agent-pages.md),
   [how agents are run](contributing/runners.md),

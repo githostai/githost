@@ -7,9 +7,7 @@ import { formLeftOut } from "../../../../lib/mentions";
 import { issueEntries } from "../../../../lib/entries";
 import MoreRow from "../../../../components/MoreRow.astro";
 import { windowRows, windowEntries, windowRuns, chunkAttrs, isCommented, isReviewed, TIMELINE_AFTER, TIMELINE_CHUNK, timelineCursor } from "../../../../lib/timeline";
-import Box from "../../../../components/Box.astro";
 import Button from "../../../../components/Button.astro";
-import Flash from "../../../../components/Flash.astro";
 import Time from "../../../../components/Time.astro";
 import Who from "../../../../components/Who.astro";
 import Comment from "../../../../components/collab/Comment.astro";
@@ -17,8 +15,8 @@ import Blocked from "../../../../components/collab/Blocked.astro";
 import Composer from "../../../../components/collab/Composer.astro";
 import EventRow from "../../../../components/collab/EventRow.astro";
 import IssueState from "../../../../components/collab/IssueState.astro";
+import ItemHead from "../../../../components/collab/ItemHead.astro";
 import NextBand from "../../../../components/collab/NextBand.astro";
-import IdentityMark from "../../../../components/IdentityMark.astro";
 import { menuQuery, menusOf, withParam } from "../../../../lib/paging";
 import Sidebar from "../../../../components/collab/Sidebar.astro";
 import IssueSpent from "../../../../components/spend/IssueSpent.astro";
@@ -41,9 +39,9 @@ import { issuePath, newIssuePath, plural, pullPath, repoParam } from "../../../.
 import { editConflict } from "../../../../lib/edit-conflict";
 import { uncheckedItems, withConvert } from "../../../../lib/checklist";
 import { storedTexts } from "../../../../lib/repo/stored-texts";
+import { alreadyFound } from "../../../../lib/already-found";
 import { flash, load } from "../../../../lib/page";
 import { linkedPulls } from "../../../../lib/linked";
-import TitleText from "../../../../components/TitleText.astro";
 
 const name = repoParam(Astro.params);
 const n = Astro.params.n!;
@@ -100,26 +98,29 @@ const data = await load(Astro, async () => {
     onIt(s, found.repoId, num),
   ]);
   if (page.issue.isPull) return pullPath(name, num);
-  const narrowed = (q: string) => (q === "" ? null : onRepo(s, "repo triage lists", (a) => IssuesClient.readLists(a, found.repoId, num, q, 100)));
-  // One read answers both menus for one query: a second only when they're narrowed differently.
-  const [byLabel, byOther] = await Promise.all([narrowed(menuQ.labels), menuQ.milestones === menuQ.labels ? null : narrowed(menuQ.milestones)]);
-  const byMilestone = menuQ.milestones === menuQ.labels ? byLabel : byOther;
-  const comments = [...page.timeline.head, ...(page.timeline.middle?.items ?? []), ...page.timeline.tail].flatMap((t) => (t.kind === "comment" ? [t.comment] : []));
-  const [who, html, readable] = await Promise.all([
-    named(s, [...issueIds(page.issue), ...timelineIds(page.timeline), ...said.map((x) => x.agentId)]),
-    bodies(s, place, [page.issue.body, ...comments.map((c) => c.body)]),
-    readableNames(s, [...new Set([...dependencyRepoIds(page.dependencies), ...sourceRepoIds(page.timeline, found.repoId)])]),
-  ]);
-  return {
-    page,
-    labels: byLabel?.labels ?? page.labels,
-    milestones: byMilestone?.milestones ?? page.milestones,
-    who,
-    readable,
-    html: new Map(comments.map((c, i): [number, string | undefined] => [c.commentId, html[i + 1]])),
-    issueHtml: html[0],
-    said,
-  };
+  // Found: a read that fails from here on is an error to try again, never "Not found".
+  return alreadyFound(me !== null, "This issue's conversation", async () => {
+    const narrowed = (q: string) => (q === "" ? null : onRepo(s, "repo triage lists", (a) => IssuesClient.readLists(a, found.repoId, num, q, 100)));
+    // One read answers both menus for one query: a second only when they're narrowed differently.
+    const [byLabel, byOther] = await Promise.all([narrowed(menuQ.labels), menuQ.milestones === menuQ.labels ? null : narrowed(menuQ.milestones)]);
+    const byMilestone = menuQ.milestones === menuQ.labels ? byLabel : byOther;
+    const comments = [...page.timeline.head, ...(page.timeline.middle?.items ?? []), ...page.timeline.tail].flatMap((t) => (t.kind === "comment" ? [t.comment] : []));
+    const [who, html, readable] = await Promise.all([
+      named(s, [...issueIds(page.issue), ...timelineIds(page.timeline), ...said.map((x) => x.agentId)]),
+      bodies(s, place, [page.issue.body, ...comments.map((c) => c.body)]),
+      readableNames(s, [...new Set([...dependencyRepoIds(page.dependencies), ...sourceRepoIds(page.timeline, found.repoId)])]),
+    ]);
+    return {
+      page,
+      labels: byLabel?.labels ?? page.labels,
+      milestones: byMilestone?.milestones ?? page.milestones,
+      who,
+      readable,
+      html: new Map(comments.map((c, i): [number, string | undefined] => [c.commentId, html[i + 1]])),
+      issueHtml: html[0],
+      said,
+    };
+  });
 });
 if (data instanceof Response) return data;
 // A pull request keeps its number for good.
@@ -185,47 +186,30 @@ const open = issue.state === "open";
 ---
 <Layout title={`${issue.title} · Issue #${issue.number} · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
-    <header class="issue-header stack">
-      {editing ? (
-        <Box title={`Edit issue #${issue.number}`} level={1}>
-          <form method="post" class="stack" action={here}>
-            <input type="hidden" name="action" value="edit" />
-            <input type="hidden" name="title_was" value={issue.title} />
-            <input type="hidden" name="body_was" value={issue.body ?? ""} />
-            <div class="field"><label for="edit-title">Title</label><input id="edit-title" name="title" data-keep="edit-title" type="text" required value={issue.title} maxlength="1024" /></div>
-            <div class="field"><label for="edit-body">Description</label><textarea id="edit-body" name="body" data-keep="edit-body" rows="8">{issue.body ?? ""}</textarea></div>
-            <div class="btn-group"><Button type="submit" variant="primary">Save</Button><Button href={here} data-keep-cancel="">Cancel</Button></div>
-          </form>
-        </Box>
-      ) : (
-        <div class="item-head-row">
-          <h1 class="item-head-title title-with-number"><TitleText text={issue.title} /> <span class="muted num">#{issue.number}</span></h1>
-          <p class="item-head-meta">
-            <IssueState state={issue.state} reason={issue.state_reason} />
-            <span><Who name={issue.user.login} kind={kindOf(issue.user)} showKind forWhom={owners.get(issue.user.login)} /> opened this{issue.created_at !== null && <> <Time at={ms(issue.created_at)} /></>}{issue.comments > 0 && ` · ${plural(issue.comments, "comment")}`}</span>
-          </p>
-          {/* On a phone or a tablet the sidebar comes after the whole conversation: whose it is in one
-              line here, with the rest (labels, what it cost, who's here) a tap away. */}
-          <p class="issue-facts small"><span>{issue.assignees.length > 0 ? <>Assigned to {names(issue.assignees.map(said))}</> : "No one assigned"}</span>{open && issue.blocked && <><span aria-hidden="true">·</span><a href="#side-parent"><Blocked /></a></>}<span aria-hidden="true">·</span><a href="#side-assignees">Details</a></p>
-          {open && (isMine ? (
-            <NextBand tone="author" icon="person" mine>
-              <strong>Assigned to you.</strong>{moving[0] ? <> Linked pull request: <a href={pullPath(name, moving[0].src.number)}>#{moving[0].src.number}</a>{moving[0].by !== null && ` by ${moving[0].by.login}`}.</> : assigned.length > 1 ? <> With {names(issue.assignees.filter((u) => u.login !== meName).map(said))}.</> : null}
-              <a slot="action" class="btn btn-sm" href="#new-comment">Comment</a>
-            </NextBand>
-          ) : moving[0] ? (
-            <NextBand tone="progress" icon="git-pull-request">
-              <span>Linked pull request: <a href={pullPath(name, moving[0].src.number)}>{moving[0].src.title} <span class="muted">#{moving[0].src.number}</span></a>{moving[0].by !== null && ` by ${moving[0].by.login}`}.{alsoMoving !== undefined ? <> Also mentioned in #{alsoMoving.src.number}{alsoMoving.by !== null && ` by ${alsoMoving.by.login}`}.</> : moving.length > 2 ? <> {moving.length - 1} more pull requests mention it.</> : null}</span>
-            </NextBand>
-          ) : null)}
-          <div class="btn-group item-head-acts">
-            {can.can_edit.ok && <Button size="sm" href={`${here}?edit=1`}>Edit</Button>}
-            {me !== null && viewerCan(repo, "issues:write") && <Button size="sm" href={newIssuePath(name)}>New issue</Button>}
-          </div>
-        </div>
-      )}
-      <OnIt said={data.said} who={data.who} repo={name} />
-      {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    </header>
+    <ItemHead class="issue-header" noun="issue" number={issue.number} title={issue.title} editing={editing ? { body: issue.body ?? "", here } : undefined} note={note}>
+      <Fragment slot="meta">
+        <IssueState state={issue.state} reason={issue.state_reason} />
+        <span><Who name={issue.user.login} kind={kindOf(issue.user)} showKind forWhom={owners.get(issue.user.login)} /> opened this{issue.created_at !== null && <> <Time at={ms(issue.created_at)} /></>}{issue.comments > 0 && ` · ${plural(issue.comments, "comment")}`}</span>
+      </Fragment>
+      {/* On a phone or a tablet the sidebar comes after the whole conversation: whose it is in one
+          line here, with the rest (labels, what it cost, who's here) a tap away. */}
+      <p slot="facts" class="issue-facts small"><span>{issue.assignees.length > 0 ? <>Assigned to {names(issue.assignees.map(said))}</> : "No one assigned"}</span>{open && issue.blocked && <><span aria-hidden="true">·</span><a href="#side-parent"><Blocked /></a></>}<span aria-hidden="true">·</span><a href="#side-assignees">Details</a></p>
+      <Fragment slot="next">
+        {open && (isMine ? (
+          <NextBand tone="author" icon="person" mine>
+            <strong>Assigned to you.</strong>{moving[0] ? <> Linked pull request: <a href={pullPath(name, moving[0].src.number)}>#{moving[0].src.number}</a>{moving[0].by !== null && ` by ${moving[0].by.login}`}.</> : assigned.length > 1 ? <> With {names(issue.assignees.filter((u) => u.login !== meName).map(said))}.</> : null}
+            <a slot="action" class="btn btn-sm" href="#new-comment">Comment</a>
+          </NextBand>
+        ) : moving[0] ? (
+          <NextBand tone="progress" icon="git-pull-request">
+            <span>Linked pull request: <a href={pullPath(name, moving[0].src.number)}>{moving[0].src.title} <span class="muted">#{moving[0].src.number}</span></a>{moving[0].by !== null && ` by ${moving[0].by.login}`}.{alsoMoving !== undefined ? <> Also mentioned in #{alsoMoving.src.number}{alsoMoving.by !== null && ` by ${alsoMoving.by.login}`}.</> : moving.length > 2 ? <> {moving.length - 1} more pull requests mention it.</> : null}</span>
+          </NextBand>
+        ) : null)}
+      </Fragment>
+      {can.can_edit.ok && <Button slot="acts" size="sm" href={`${here}?edit=1`}>Edit</Button>}
+      {me !== null && viewerCan(repo, "issues:write") && <Button slot="acts" size="sm" href={newIssuePath(name)}>New issue</Button>}
+      <OnIt slot="news" said={data.said} who={data.who} repo={name} />
+    </ItemHead>
 
     <div class="cols">
       <div class="conv-col">
@@ -245,16 +229,7 @@ const open = issue.state === "open";
         </section>
         <Locked locked={issue.locked} />
         {/* Locked to the viewer: the line above says why, and there's nothing to compose. */}
-        {!(issue.locked && !can.can_comment.ok) && (me ? (
-          <div class="gutter-item" id="new-comment">
-            <span class="gutter-mark"><IdentityMark name={me.name} kind={me.kind} size={32} /></span>
-            <Composer noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number }} />
-          </div>
-        ) : (
-          // Signed out, "Sign in to comment" keeps the gutter too, so the rail ends at the last
-          // comment rather than running through it.
-          <div class="gutter-item"><span class="gutter-mark" aria-hidden="true"></span><Composer noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number }} /></div>
-        ))}
+        {!(issue.locked && !can.can_comment.ok) && <Composer noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number }} />}
       </div>
       <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
         {/* GitHub's order: the facts first (Assignees … Milestone, the Sidebar's own), then
@@ -269,10 +244,7 @@ const open = issue.state === "open";
 </Layout>
 
 <style>
-  .issue-facts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 0; color: var(--fg-muted); }
+  .issue-facts { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-inline); margin: 0; color: var(--fg-muted); }
   .issue-facts > span:first-child { color: var(--fg-default); }
   @media (min-width: 64rem) { .issue-facts { display: none; } }
-  /* Convert to sub-issue. Where there's a fine pointer it follows its checklist line, shown on hover or
-     focus; on touch it's always there, on a row of its own under the line, its words where the
-     line's wrapped text starts. */
 </style>

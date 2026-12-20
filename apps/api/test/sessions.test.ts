@@ -97,7 +97,6 @@ describe("REST v3 agent sessions", () => {
       runner: null,
       goal: { repo: "acceptance/pin", number: 3 },
       message: "hi",
-      role: null,
       fresh: false,
       resume: true,
     });

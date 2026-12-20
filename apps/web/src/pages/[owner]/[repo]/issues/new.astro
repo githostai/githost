@@ -16,7 +16,7 @@ import { abilities } from "../../../../lib/collab";
 import { failure } from "../../../../lib/collab-forms";
 import { issuePath, repoIssuesPath, repoParam, repoPath } from "../../../../lib/format";
 import { ASSIGNABLE_LISTED, assignable } from "../../../../lib/repo/assignable";
-import { load } from "../../../../lib/page";
+import { loadFound } from "../../../../lib/page";
 import { labelOf, milestoneOf, onRepo } from "../../../../lib/repo/collab";
 import { openIssue } from "../../../../lib/repo/collab-writes";
 import { repoPage } from "../../../../lib/repo/page";
@@ -59,7 +59,7 @@ if (Astro.request.method === "POST") {
 }
 
 // The first 100 labels, open milestones and people who can be assigned (3, in parallel).
-const data = await load(Astro, () =>
+const data = await loadFound(Astro, "This repository's labels and milestones", () =>
   Promise.all([
     onRepo(s, "repo labels", (a) => IssuesClient.listLabels(a, found.repoId, { limit: 100 })),
     onRepo(s, "repo milestones", (a) => IssuesClient.pickMilestones(a, found.repoId, "", 100, "open")),
@@ -143,8 +143,8 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
 </Layout>
 <style>
   .narrow-form { max-width: 48rem; }
-  .triage { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--space-4); }
+  .triage { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--gap-rows); }
   /* The island's hint, under the title; empty (and taking no room) when there's nothing like it. */
-  .field :global(.similar-h) { margin: var(--space-1) 0 0; } /* global: an island's markup, which carries no scope (SimilarIssues) */
-  .field :global(.similar-list) { list-style: none; margin: var(--space-1) 0 0; padding: 0; display: grid; gap: var(--space-1); } /* global: an island's markup, which carries no scope (SimilarIssues) */
+  .field :global(.similar-h) { margin: var(--space-pair) 0 0; } /* global: an island's markup, which carries no scope (SimilarIssues) */
+  .field :global(.similar-list) { list-style: none; margin: var(--space-pair) 0 0; padding: 0; display: grid; gap: var(--space-pair); } /* global: an island's markup, which carries no scope (SimilarIssues) */
 </style>

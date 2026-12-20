@@ -49,6 +49,8 @@ interface Props {
   /** A wake was asked for and not yet taken: stored as asleep until its runner starts it, it's said as
    *  starting (lib/account/woken-from.ts wokenWhen), and a poll's "asleep" doesn't undo that. */
   waking?: boolean;
+  /** It's up and between turns (lib/account/agent-state.ts restingSince). */
+  resting: boolean;
   /** Opened for its latest words (`?latest=1`): it goes to its end. */
   latest?: boolean;
   /** The first chunk, read and rendered on the server. */
@@ -107,7 +109,7 @@ const STATE_WORDS: Record<string, string> = {
   unheard: "Live, but unreachable: nothing has taken its messages lately.",
   // Out of budget: said once, in the page's pill, with Fund beside it; nothing here.
   exhausted: "",
-  asleep: "Asleep: the conversation goes on when it wakes.",
+  asleep: "Done for now: it goes on when something reaches it.",
   stopping: "Stopping: its last words arrive as its computer ends it.",
 };
 
@@ -568,6 +570,7 @@ export default function Transcript(p: Props) {
   const [rows, setRows] = useState<Row[]>(p.first.rows);
   const [acts, setActs] = useState<ActRow[]>(p.acts);
   const [state, setState] = useState(p.state);
+  const [resting, setResting] = useState(p.resting);
   const [complete, setComplete] = useState(
     p.first.final && p.first.next === null,
   );
@@ -710,6 +713,7 @@ export default function Transcript(p: Props) {
                   ? "starting"
                   : got.state,
               );
+              setResting(got.resting);
               ended = got.state === "ended";
               const now = sessionActs([...got.events], {
                 id: p.session,
@@ -756,24 +760,27 @@ export default function Transcript(p: Props) {
 
   // The page names the state too, server-rendered: the agent's header for its current session
   // (#ah-state, in the agent's own words), the session's head for any other (#ss-state). Keep it true.
-  const firstState = useRef(p.state);
+  const shown = useRef({ state: p.state, resting: p.resting });
   useEffect(() => {
-    if (state === firstState.current) return;
-    firstState.current = state;
+    if (state === shown.current.state && resting === shown.current.resting)
+      return;
+    shown.current = { state, resting };
     const own = document.getElementById("ss-state");
     const label = own ?? document.getElementById("ah-state");
     if (label === null) return;
-    const said = own !== null ? { state } : agentWord(state);
+    const said = own !== null ? { state } : agentWord(state, resting);
     const l = lookOf(said.state, "session");
     label.className = label.className.replace(/label-\w+/, `label-${l.v}`);
     label.innerHTML = `<svg class="octicon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">${ICONS[l.icon]}</svg>${said.label ?? l.word ?? state}`;
     if (own !== null) return;
-    // What the header said beside the old state (since when, on what, Wake) was that state's.
+    // What the header said beside the old state (since when, on what, why it rests, Wake) was that state's.
     for (const x of label.closest(".ah-state")?.children ?? [])
       if (!x.contains(label)) (x as HTMLElement).hidden = true;
+    const why = document.querySelector<HTMLElement>(".ah-names .resting");
+    if (why !== null) why.hidden = true;
     const wake = document.querySelector<HTMLElement>(".ah-wake");
     if (wake !== null) wake.hidden = state !== "asleep";
-  }, [state]);
+  }, [state, resting]);
 
   // Where the page after this one starts, and when this one's last row was: an act between the two
   // pages' rows shows on that one.
@@ -953,7 +960,7 @@ export default function Transcript(p: Props) {
           {status}
         </span>
       </p>
-      {hydrated && away && (
+      {hydrated && away && rows.length > 0 && (
         <div className="jump-latest">
           <button type="button" className="btn btn-sm" onClick={jump}>
             {live ? "Jump to latest" : "Jump to the end"}

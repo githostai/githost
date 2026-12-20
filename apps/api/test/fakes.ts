@@ -2747,6 +2747,20 @@ async function fakeTenant(
         next: null,
       } satisfies Reach.ShutOutAnswer,
     };
+  // The owner's agents holding all of its repositories, for a backup: scout (its own tree gave it), the
+  // retired gone, and one the directory doesn't name.
+  if (s.method === "GET" && /^\/reach\/agents\/all(\?.*)?$/.test(s.path))
+    return {
+      status: 200,
+      body: {
+        agents: [
+          { accountId: SCOUT_ID, role: "write", giverRoot: SCOUT_ID },
+          { accountId: 2 ** 40 + 1026, role: "read", giverRoot: null },
+          { accountId: 2 ** 40 + 999_999, role: "read", giverRoot: null },
+        ],
+        next: null,
+      } satisfies Reach.AgentsAllAnswer,
+    };
   // A repository's direct grants for its export: scout and one the directory doesn't name, then mona.
   const direct = /^\/reach\/repos\/\d+\/grants(\?.*)?$/.exec(s.path);
   if (s.method === "GET" && direct !== null)
@@ -2996,6 +3010,7 @@ const REPO_VIEW: Repo.View = {
     state: "live",
     generation: 0,
     parentId: null,
+    archivedAt: null,
     wikiOf: null,
     wikiId: null,
     settings: {
@@ -5383,6 +5398,8 @@ interface FakeOptions {
 
 /** The reach read's answers: scout's live session, whether it's spent, and roles on acceptance/pin. */
 interface FakeReach {
+  /** The agents above scout, its maker first; none when a person made it. */
+  readonly above?: readonly number[] | undefined;
   readonly session: {
     readonly state: "starting" | "running" | "asleep" | "stopping";
     readonly goal: { readonly repo: string; readonly number: number } | null;
@@ -5433,8 +5450,8 @@ async function fakeAccountReach(s: Sent, reach: FakeReach): Promise<Answer> {
     status: 200,
     body: {
       ownerId: 101,
-      creatorId: 101,
-      chain: [101],
+      creatorId: reach.above?.[0] ?? 101,
+      chain: [...(reach.above ?? []), 101],
       grant: reach.grant ?? null,
       session: reach.session,
       exhausted: reach.exhausted,

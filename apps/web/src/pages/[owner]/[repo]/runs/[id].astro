@@ -34,7 +34,7 @@ const s = Astro.locals.services;
 const after = Astro.url.searchParams.get("after");
 const read = async () => {
   try {
-    return await checkPage(s, { repoId: found.repoId, full: name }, checkId, after);
+    return await checkPage(s, { repoId: found.repoId, full: name }, checkId, after, Astro.locals.me !== null);
   } catch (e) {
     if (after !== null && e instanceof HttpError && e.status === 400) return null;
     throw e;
@@ -110,9 +110,9 @@ const nextHref = page.next !== null ? `${Astro.url.pathname}?${new URLSearchPara
   </div>
 </Layout>
 <style>
-  .sum { padding: var(--space-4) var(--card-pad); }
+  .sum { padding: var(--pad-sheet); }
   /* What the tool wrote: a wide table or long line scrolls inside its panel, not the page. */
-  .check-said { padding: var(--space-4) var(--card-pad); overflow-x: auto; }
+  .check-said { padding: var(--pad-sheet); overflow-x: auto; }
   .check-annotations { padding: 0; margin: 0; }
   .check-host { overflow-wrap: anywhere; }
   .back a { color: var(--fg-muted); text-decoration: none; }

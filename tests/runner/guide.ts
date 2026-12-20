@@ -363,7 +363,7 @@ const REASONS: readonly { why: string; of: RegExp }[] = [
   },
   {
     why: "the Mac's own services, on any day",
-    of: /^(Library\/(Application Support\/(AddressBook|networkserviceproxy)|CoreFollowUp|Developer\/CoreSimulator|DoNotDisturb|HomeKit|Logs\/(CoreSimulator|CrashReporter|com\.apple\.[^/]+))|Pictures\/Photos Library\.photoslibrary\/(private\/com\.apple\.photoanalysisd|resources\/caches))(\/|$)/,
+    of: /^(Library\/(Application Support\/(AddressBook|networkserviceproxy)|AppleMediaServices|CoreFollowUp|Developer\/CoreSimulator|DoNotDisturb|HomeKit|Logs\/(CoreSimulator|CrashReporter|com\.apple\.[^/]+))|Pictures\/Photos Library\.photoslibrary\/(private\/com\.apple\.photoanalysisd|resources\/caches)|Movies\/TV\/TV Library\.tvlibrary)(\/|$)/,
   },
   {
     why: "Homebrew's downloads and logs",
@@ -800,6 +800,12 @@ async function walk(
   await types("Claude Code's folders, before `leave`", theirs);
   r = await types("leave", says("githost-runner leave"));
   await types("Claude Code's folders, after `leave`", theirs);
+  // What the agent's session said of githost's server, as `leave` ended it: whether it was refused,
+  // and what it did then.
+  await types(
+    "the agent's session's log of githost's server",
+    `for f in $(ls -t ${mac ? "~/Library/Caches" : "~/.cache"}/claude-cli-nodejs/*/mcp-logs-githost/* 2>/dev/null | head -2); do echo "== $f"; tail -c 4000 "$f"; echo; done`,
+  );
   check("leave", r.code === 0, r.said);
   const listed = await ask<{ runners: unknown[] }>(
     "GET",

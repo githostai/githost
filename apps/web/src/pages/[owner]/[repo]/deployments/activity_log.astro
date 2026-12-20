@@ -14,7 +14,7 @@ import Time from "../../../../components/Time.astro";
 import Who from "../../../../components/Who.astro";
 import Layout from "../../../../layouts/Layout.astro";
 import { commitPath, deploymentsPath, environmentPath, repoParam } from "../../../../lib/format";
-import { load } from "../../../../lib/page";
+import { loadFound } from "../../../../lib/page";
 import { readActivity, servedAt, webLink } from "../../../../lib/repo/deployments";
 import { repoPage } from "../../../../lib/repo/page";
 
@@ -24,7 +24,7 @@ const environment = filter !== null && filter !== "" ? filter : undefined;
 const before = Astro.url.searchParams.get("before");
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
-const data = await load(Astro, () => readActivity(Astro.locals.services, found, environment, before));
+const data = await loadFound(Astro, "This repository's deployments", () => readActivity(Astro.locals.services, found, environment, before));
 if (data instanceof Response) return data;
 const { items, next } = data;
 const here = environment === undefined ? `${deploymentsPath(name)}/activity_log` : environmentPath(name, environment);
@@ -68,7 +68,7 @@ const title = environment === undefined ? "All deployments" : environment;
 </Layout>
 <style>
   th { font-weight: normal; }
-  .status-text { margin-inline-start: var(--space-2); overflow-wrap: anywhere; }
-  .desc { display: block; margin-bottom: var(--space-1); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+  .status-text { margin-inline-start: var(--space-inline); overflow-wrap: anywhere; }
+  .desc { display: block; margin-bottom: var(--space-pair); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
   .how { display: block; }
 </style>

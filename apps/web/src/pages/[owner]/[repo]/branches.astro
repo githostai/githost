@@ -29,7 +29,7 @@ import Who from "../../../components/Who.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { branchesPath, cloneUrl, commitPath, commitsPath, comparePath, plural, pullPath, repoActivityPath, refName, repoParam, treePath } from "../../../lib/format";
 import { viewerCan } from "../../../lib/can";
-import { flash, load } from "../../../lib/page";
+import { flash, loadFound } from "../../../lib/page";
 import { keptTip, restoreAction, RESTORE_WINDOW_DAYS, type Refusal } from "../../../lib/restore";
 import { readDeleted, repoRestore } from "../../../lib/repo/kept";
 import { createBranch, deleteBranch } from "../../../lib/repo/branch-writes";
@@ -47,7 +47,7 @@ const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
 const code = await Astro.locals.services.code();
-const list = await load(Astro, () => code.branches(name, { page: pageNo, q: filter !== "" ? filter : undefined }));
+const list = await loadFound(Astro, "This repository's branches", () => code.branches(name, { page: pageNo, q: filter !== "" ? filter : undefined }));
 if (list instanceof Response) return list;
 const canWrite = viewerCan(repo, "contents:write");
 const here = (extra: Record<string, string> = {}) => {
@@ -101,7 +101,7 @@ if (Astro.request.method === "POST") {
   }
 }
 // Who can write sees what was deleted: a deletion may be someone taking something back.
-const deleted = canWrite ? await load(Astro, () => readDeleted(Astro.locals.services, found.repoId, deletedBefore)) : { items: [], next: null };
+const deleted = canWrite ? await loadFound(Astro, "Its deleted branches", () => readDeleted(Astro.locals.services, found.repoId, deletedBefore)) : { items: [], next: null };
 if (deleted instanceof Response) return deleted;
 const kindOf = (a: ArchivedRef): Kind => (a.archived_by?.type === "Bot" ? "agent" : "user");
 const now = Date.now();
@@ -288,23 +288,23 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
 </Layout>
 <style>
   /* Home's section rhythm (.ov-sec): the head, its line, then the sheet, 12px apart. */
-  .deleted { margin-block-start: var(--gap-section); display: flex; flex-direction: column; gap: var(--space-3); }
+  .deleted { margin-block-start: var(--gap-section); display: flex; flex-direction: column; gap: var(--space-parts); }
   /* The meta line's parts wrap whole; each "·" belongs to the part after it and is clipped where that
      part starts a line (CommitWho's pattern: clip-path, never overflow, for Safari's baseline). */
-  .dmeta { --dm-gap: calc(var(--space-2) * 2 + 0.35em); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dm-gap); clip-path: inset(-3px); }
+  .dmeta { --dm-gap: calc(var(--space-2) * 2 + 0.35em); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dm-gap); clip-path: inset(-3px); } /* spacing: the separator's own measure, shared with its dot */
   .dmeta > * { position: relative; }
   .dmeta > *::before { content: "·"; position: absolute; right: 100%; width: var(--dm-gap); text-align: center; color: var(--fg-subtle); }
   .ref-title { align-self: start; }
   .ab { font-variant-numeric: tabular-nums; }
   /* The tip, its author and age on one line: a long author name ends in an ellipsis, the age stays. */
-  .last { display: inline-flex; align-items: baseline; vertical-align: baseline; gap: var(--space-2, 0.5rem); min-width: 0; max-width: 100%; }
+  .last { display: inline-flex; align-items: baseline; vertical-align: baseline; gap: var(--space-inline); min-width: 0; max-width: 100%; }
   .last > .by { display: flex; min-width: 0; flex: 0 1 auto; }
   .last > .when, .last > :not(.by) { flex: none; white-space: nowrap; }
   /* The name links to its files; default and protected are said beside it, only where true. */
-  .name { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); min-width: 0; max-width: 100%; }
+  .name { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-inline); min-width: 0; max-width: 100%; }
   /* History and compare: quiet icon buttons at the row's end, as GitHub ends a branch row. */
   td.tools { width: 1%; white-space: nowrap; padding-block: 0; vertical-align: middle; }
-  .tools-in { display: inline-flex; gap: var(--space-1); }
+  .tools-in { display: inline-flex; gap: var(--space-pair); }
   /* On a phone's card they sit at its top right (DataTable's `corner`). */
   @media (max-width: 40rem) {
     /* A finger's wider button, as one icon: the row holds three, and the card is 358px. */
@@ -312,20 +312,20 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
     /* Room for both, so History stays in one column where a card has no Compare (the default). */
     .tools-in { inline-size: calc(2 * var(--control-sm) + var(--space-1)); }
     .writes .tools-in { inline-size: calc(3 * var(--control-sm) + 2 * var(--space-1)); }
-    tr:has(.writes) { --corner-room: calc(3 * var(--control-sm) + 3 * var(--space-1)); }
+    tr:has(.writes) { --corner-room: calc(3 * var(--control-sm) + 3 * var(--space-pair)); }
     /* A long name wraps on a card, rather than ending in an ellipsis nobody can hover. */
     .name .ref { max-inline-size: 100%; }
     .name .ref-t { white-space: normal; overflow-wrap: anywhere; }
   }
-  .br-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+  .br-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--space-parts); }
   .br-tools > .br-filter { flex: 1 1 14rem; }
   .br-tools > :global(.br-new) { margin-inline-start: auto; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (the New branch button) */
   .br-del { display: contents; }
   .nb-error { color: var(--fg-danger); font-size: var(--text-sm); }
   /* Search branches: a field the width of a short name, the search glyph inside its start. */
-  .br-filter { position: relative; display: flex; gap: var(--space-2); align-items: center; max-inline-size: 28rem; }
+  .br-filter { position: relative; display: flex; gap: var(--space-inline); align-items: center; max-inline-size: 28rem; }
   .br-filter > :global(svg) { position: absolute; inset-inline-start: var(--space-2); color: var(--fg-muted); pointer-events: none; } /* global: an icon this page draws (Icon's svg carries no scope) */
-  .br-filter > input { flex: 1; min-inline-size: 0; padding-inline-start: calc(var(--space-2) * 2 + 16px); }
+  .br-filter > input { flex: 1; min-inline-size: 0; padding-inline-start: calc(var(--space-inline) * 2 + 16px); } /* spacing: room for the icon set over it */
   /* The name column takes what the others leave and never more: a long name ends in an ellipsis
      (its title has it whole) rather than pushing the table past the page's edge. */
   @media (min-width: 40.01rem) {
@@ -339,7 +339,7 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
     .last > .by :global(.who-name) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* global: Who's name, hidden here as .sr-only hides it: this page's choice at this width */
   }
   /* The pull's state and number are one link: the number alone was a target a finger misses. */
-  .pr { display: inline-flex; align-items: baseline; gap: var(--space-1, 0.25rem); text-decoration: none; }
+  .pr { display: inline-flex; align-items: baseline; gap: var(--space-pair); text-decoration: none; }
   /* A finger's height on a phone's card; on a desktop row it would make the rows with a pull taller. */
   @media (max-width: 40rem) { .pr { min-block-size: 1.5rem; } }
   .pr > span:last-child { text-decoration: underline; text-underline-offset: 0.15em; }

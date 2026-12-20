@@ -43,7 +43,7 @@ const note = flash(Astro.url);
 ---
 <SettingsLayout title="Organizations with no owner" current="instance-organizations">
   <PageHeader title="Organizations with no owner">
-    <Fragment slot="description">These organizations have no owner who can sign in, so nobody can change who belongs to them or their settings. Name someone to run each one.</Fragment>
+    {list.organizations.length > 0 && <Fragment slot="description">These organizations have no owner who can sign in, so nobody can change who belongs to them or their settings. Name someone to run each one.</Fragment>}
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
@@ -83,7 +83,7 @@ const note = flash(Astro.url);
   </div>
 </SettingsLayout>
 <style>
-  .name-owner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
+  .name-owner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); margin: 0; }
   .name-owner input[type="text"] { width: 12rem; max-width: 100%; }
   .owner-note { margin: 0; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
 </style>

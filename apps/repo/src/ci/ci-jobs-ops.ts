@@ -521,16 +521,18 @@ function putJob(
 /**
  * Run `run` stands as its jobs do, in its caller's transaction: its rollup and, when that moved, its
  * events. It reads every job of the attempt, so a caller that writes several settles once, after them.
+ * How many jobs it read.
  */
 function settleRun(
   access: Repo.ContextAccess,
   run: Ci.RunVal,
   now: number,
-): void {
+): number {
   const { context } = access;
   const { sql } = context;
   const { runId } = run;
-  const state = rollup(CiRunsSql.selectJobStates(sql, runId, run.attempt));
+  const states = CiRunsSql.selectJobStates(sql, runId, run.attempt);
+  const state = rollup(states);
   if (state.status !== run.status || state.conclusion !== run.conclusion) {
     CiRunsSql.updateRunState(sql, runId, state, now);
     if (state.status !== run.status && state.status !== "queued") {
@@ -575,6 +577,7 @@ function settleRun(
         );
     }
   }
+  return states.length;
 }
 
 /** A job's new state (putJob) and its run's (settleRun), in its caller's transaction. */

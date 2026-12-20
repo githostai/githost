@@ -619,6 +619,7 @@ function goalAnswer(s: Sent): Goal.View {
             claim: null,
           },
     lastCall: null,
+    met: null,
     mayCall: false,
   };
 }
@@ -694,6 +695,7 @@ function accountAnswer(s: Sent): Answer {
         accountId: SCOUT,
         creatorId: SCOUT + 1,
         chain: [SCOUT + 1],
+        tokens: [{ name: "first", madeBy: SCOUT + 1, expiresAt: null }],
       } satisfies Agents.Adopted,
     };
   if (s.path.startsWith("/agents?"))
@@ -5059,7 +5061,6 @@ describe("the supervisor tools", () => {
         runner: null,
         goal: null,
         message: null,
-        role: null,
         fresh: false,
         resume: false,
       },
@@ -5067,7 +5068,6 @@ describe("the supervisor tools", () => {
         runner: null,
         goal: null,
         message: "again",
-        role: null,
         fresh: true,
         resume: false,
         model: null,
@@ -5234,7 +5234,6 @@ describe("the supervisor tools", () => {
         runner: null,
         goal: null,
         message: "go on",
-        role: null,
         fresh: false,
         resume: false,
       },
