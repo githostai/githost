@@ -698,7 +698,18 @@ describe("a Project", () => {
     ).toBe(422);
     expect((await post(writer, { status: "FINE" })).status).toBe(400);
     expect((await post(writer, { startDate: "2027-02-30" })).status).toBe(400);
+    // The directory's row, which every list of Projects reads, holds what the newest says.
+    const listed = async () => {
+      const row = await projectByNumber(
+        reads(env.directory),
+        "p4801",
+        p.number,
+      );
+      return [row?.status, row?.targetDate];
+    };
+    expect(await listed()).toEqual(["AT_RISK", "2027-01-15"]);
     const second = await ok(post(owner, { status: "ON_TRACK" }));
+    expect(await listed()).toEqual(["ON_TRACK", undefined]);
     // Newest first, a page at a time, for anyone who reads the Project.
     const page1 = await ok(
       call<Projects.FramedStatusUpdates>(
@@ -739,6 +750,8 @@ describe("a Project", () => {
       changed.targetDate,
       changed.body,
     ]).toEqual(["OFF_TRACK", "2026-12-01", null, "The ferry slip is late."]);
+    // An older one changed leaves the list as it was.
+    expect(await listed()).toEqual(["ON_TRACK", undefined]);
     const theirs = "/status-updates/" + String(second.id);
     expect(
       (await call(P, writer, "PATCH", theirs, { status: "COMPLETE" })).status,
@@ -750,6 +763,12 @@ describe("a Project", () => {
     // An id is never given out twice.
     const third = await ok(post(owner, { body: "Back on course." }));
     expect(third.id).toBeGreaterThan(second.id);
+    // One that's only a note gives the list no status; with it deleted, the one before shows again.
+    expect(await listed()).toEqual([undefined, undefined]);
+    await call(P, owner, "DELETE", "/status-updates/" + String(third.id));
+    expect(await listed()).toEqual(["ON_TRACK", undefined]);
+    await call(P, owner, "DELETE", theirs);
+    expect(await listed()).toEqual([undefined, undefined]);
     // Someone a private Project isn't shared with finds none.
     const other = await makeProject(OWNER, "p4801", OWNER, "Not shared");
     expect(
