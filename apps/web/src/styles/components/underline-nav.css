@@ -1,0 +1,168 @@
+/* ---- UnderlineNav (tabs between pages) */
+.underline-nav {
+  overflow-x: auto;
+  position: relative; /* contains its absolutely placed sr-only text, so that can't widen the page */
+  scrollbar-width: none;
+}
+/* When the tabs overflow (narrow screens), the hidden side fades out so it reads as "more this way":
+   a long fade, clear for its last 2.5rem (past the chevron button over it, --control-sm wide), so a
+   tab cut by the edge dissolves instead of showing a sharp half word, or a sliver of one beside the
+   chevron. The Layout script sets data-more and scrolls the current tab into view. */
+.underline-nav[data-more="end"] {
+  mask-image: linear-gradient(
+    to right,
+    #000 calc(100% - 5.5rem),
+    transparent calc(100% - 2.5rem)
+  );
+}
+.underline-nav[data-more="start"] {
+  mask-image: linear-gradient(
+    to left,
+    #000 calc(100% - 5.5rem),
+    transparent calc(100% - 2.5rem)
+  );
+}
+.underline-nav[data-more="both"] {
+  mask-image: linear-gradient(
+    to right,
+    transparent 2.5rem,
+    #000 5.5rem,
+    #000 calc(100% - 5.5rem),
+    transparent calc(100% - 2.5rem)
+  );
+}
+.underline-nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: var(--space-2);
+}
+.underline-nav a {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-height: 3rem;
+  padding: 0 var(--space-2);
+  color: var(--fg-default);
+  white-space: nowrap;
+  /* A tall target with its words on one baseline: the padding puts their line in its middle.
+     No wrapping: a phone keeps the icon, words and count on one line. */
+  padding-block: max(0px, calc((3rem - 1lh) / 2));
+}
+.underline-nav a > :where(svg) {
+  align-self: baseline;
+  position: relative;
+  top: calc((16px - 1cap) / 2);
+  margin-block-start: calc(1cap - 16px);
+  flex-shrink: 0;
+} /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
+.underline-nav a .octicon {
+  color: var(--fg-muted);
+}
+/* The current-item bar, one rule for every selected tab: .underline-nav (repository, profile and
+   org tabs) and the header's sections (shell.css places theirs on the header's bottom border).
+   A flat 2px line along the bottom edge, drawn as the ::after's border (not an inset box-shadow
+   on the rounded box, which follows the corners and tapers at both ends; not a background, which
+   forced-colors mode drops: a border stays, in the system's text color). Only on straight edges
+   with no fill: never a bar on a rounded box. */
+.underline-nav a::after,
+.sections a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0;
+  border-bottom: 2px solid transparent;
+  /* Square ends: a selection bar is never rounded (tests/ui gate). */
+  border-radius: 0;
+  pointer-events: none;
+}
+/* The header's: on the header's 1px bottom border, the item's full width. */
+.sections a::after {
+  bottom: -1px;
+}
+.underline-nav a[aria-current="page"]::after,
+.sections a[aria-current="page"]::after {
+  border-bottom-color: var(--border-current);
+}
+.sections a:not([aria-current="page"]):hover::after {
+  border-bottom-color: var(--border-default);
+}
+.underline-nav a:hover {
+  text-decoration: none;
+}
+.underline-nav a:not([aria-current="page"]):hover::after {
+  border-bottom-color: var(--border-default);
+}
+.underline-nav a[aria-current="page"] {
+  font-weight: var(--fw-medium);
+}
+.underline-nav a[aria-current="page"] .octicon {
+  color: var(--fg-default);
+}
+.underline-nav a .counter {
+  margin-left: 0;
+  /* A tint of the ink, not --bg-neutral: the tabs sit on the header's band, which in light is
+     --bg-neutral's own shade, and the pill vanished there. The same pill in both schemes. */
+  background: color-mix(in oklab, var(--fg-default) 10%, transparent);
+}
+/* A square focus ring: the tab carries a bar, and a bar never sits on a rounded box (tests/ui gate). */
+.underline-nav a:focus-visible {
+  outline-offset: -2px;
+  border-radius: 0;
+  /* The strip scrolls, so it clips anything outside a tab: the halo goes inside, under the ring. */
+  box-shadow: inset 0 0 0 calc(var(--focus-width) + 5px)
+    color-mix(in oklab, var(--focus-color) 22%, transparent);
+}
+/* A strip that doesn't fit: a chevron button over each faded side with more (UnderlineNav), so a
+   tab cut by the edge reads as "more this way", never as the strip's end. It scrolls the strip. */
+.tabstrip {
+  position: relative;
+  min-width: 0;
+}
+.tabstrip-more {
+  display: none;
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-sm);
+  height: var(--control-sm);
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: 50%;
+  background: var(--bg-canvas);
+  color: var(--fg-default);
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+}
+.tabstrip-more:hover {
+  background: var(--bg-hover);
+}
+.tabstrip-more[data-dir="start"] {
+  left: 0;
+}
+.tabstrip-more[data-dir="end"] {
+  right: 0;
+}
+.tabstrip:has(> .underline-nav:is([data-more="end"], [data-more="both"]))
+  > .tabstrip-more[data-dir="end"],
+.tabstrip:has(> .underline-nav:is([data-more="start"], [data-more="both"]))
+  > .tabstrip-more[data-dir="start"] {
+  display: inline-flex;
+}
+/* Reserve the bold width so the row doesn't shift when the current tab changes. */
+.underline-nav-label {
+  display: inline-grid;
+}
+.underline-nav-label::after {
+  content: attr(data-text);
+  font-weight: var(--fw-medium);
+  height: 0;
+  visibility: hidden;
+  overflow: hidden;
+}

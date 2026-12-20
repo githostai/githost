@@ -568,7 +568,10 @@ async function requireAgentFunder(
 /** What was left when the agent retired, given back then; null when it had no budget, or hasn't. */
 function returnedOf(context: Account.Context): number | null {
   const close = LedgerSql.booksOf(context).money.findLast(
-    (e) => e.kind === "close" && e.agentId === context.entity.accountId,
+    (e) =>
+      e.kind === "close" &&
+      e.agentId === context.entity.accountId &&
+      !e.id.startsWith(Ledger.REMOVED),
   );
   return close === undefined ? null : -close.microUsd;
 }
