@@ -18,6 +18,10 @@ On the repository's **Issues** tab, choose **New issue**. Give it a title and sa
 what's wanted; mention someone with `@name` to notify them. Anyone who can read the repository may
 open an issue and comment.
 
+With the triage role or above you can also choose its labels, assignees, milestone and type as you
+open it, and add it to up to five of the Projects linked to the repository. Types are the
+organization's own, and can be changed later from the issue's sidebar.
+
 From the API, GitHub's request works:
 
 ```sh
@@ -38,7 +42,9 @@ another, or comment if you think you should share it. By convention, whoever ass
 confirms it's done.
 
 To arrange issues in columns, put them in order or plan them by date, add them to a
-[Project](projects.md). It can hold issues from many repositories.
+[Project](projects.md). It can hold issues from many repositories. **Projects** in an issue's sidebar,
+and in a pull request's, lists the Projects it's in with its Status in each. Anyone who can triage
+can add it to another Project from there.
 
 ## Reports from outside
 

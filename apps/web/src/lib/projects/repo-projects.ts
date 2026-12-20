@@ -12,12 +12,15 @@ import type { AstroGlobal } from "astro";
 import {
   linkChoices,
   listedProjects,
+  projectsByIds,
+  MAX_PROJECTS_PAGE,
   ownerTemplates,
   type DirectoryProject,
   type LinkChoice,
   type ListPage,
 } from "@githost/directory/project-reads";
 import { HttpError } from "@githost/lib/http-error";
+import * as ProjectItemsClient from "@githost/repo/project-items-client";
 import * as ProjectsClient from "@githost/repo/projects-client";
 import * as TenantClient from "@githost/repo/tenant";
 import { viewerCan } from "../can";
@@ -28,6 +31,7 @@ import { repoPage, type FoundRepo } from "../repo/page";
 import { projectsPath } from "../format";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
+import { onRepo } from "../repo/collab";
 import {
   cursorOf,
   field,
@@ -98,6 +102,116 @@ export async function seenBy(
     );
   });
   return { viewerId, insideOf: standing === "outside" ? undefined : ownerId };
+}
+
+/** The most Projects New issue adds an issue to: each is a call of its own. */
+export const MAX_ADDED_TO = 5;
+
+/**
+ * The open Projects linked to a repository that the viewer can see, newest change first, for New
+ * issue to offer (at most 2 subrequests: the viewer's standing with its owner, then one batch).
+ * Whether they may add to one is the Project's to say, when the issue is added (addOpened).
+ */
+export async function linkedOpen(
+  s: Services,
+  repo: { readonly repoId: number; readonly ownerId: number },
+  known?: { viewerId: number | undefined; insideOf: number | undefined },
+): Promise<readonly DirectoryProject[]> {
+  const [dir, seen] = await Promise.all([
+    s.directory(),
+    known ?? seenBy(s, repo.ownerId),
+  ]);
+  s.budget.spend("directory repo projects");
+  const page = await listedProjects(dir, { repo: repo.repoId }, seen, {
+    query: "",
+    closed: false,
+    first: MAX_PROJECTS_PAGE,
+    after: undefined,
+  });
+  return page.projects;
+}
+
+/**
+ * Add an issue just opened to the Projects chosen with it (1 subrequest each, MAX_ADDED_TO at
+ * most). The issue is open whatever they answer: why each that refused did, in words.
+ */
+export async function addOpened(
+  s: Services,
+  projectIds: readonly number[],
+  issue: {
+    readonly repoId: number;
+    readonly full: string;
+    readonly number: number;
+  },
+): Promise<readonly string[]> {
+  const at = issue.full.indexOf("/");
+  const answers = await Promise.allSettled(
+    projectIds.map((id) =>
+      onProject(s, "project item add", (a) =>
+        ProjectsClient.addItem(a, id, {
+          repoId: issue.repoId,
+          owner: issue.full.slice(0, at),
+          repo: issue.full.slice(at + 1),
+          number: issue.number,
+        }),
+      ),
+    ),
+  );
+  return answers.flatMap((r) =>
+    r.status === "rejected" ? [failure(r.reason)] : [],
+  );
+}
+
+/** The most Projects an issue's sidebar lists: GitHub's issue page shows a handful. */
+const IN_LISTED = 25;
+
+/**
+ * An issue's Projects for its sidebar (components/collab/SideProjects): those it's in that the viewer
+ * can see, each with its Status there, and for who may add it, the repository's open linked ones it
+ * isn't in. At most 4 subrequests: the Repo's memberships (1) beside the viewer's standing with the
+ * owner (1, signed in and not the owner), then the directory's names (1) beside the linked ones (1).
+ * Another owner's private Project shows to that owner alone, as the API's issueProjectItems does.
+ */
+export async function inOrLinked(
+  s: Services,
+  repo: { readonly repoId: number; readonly ownerId: number },
+  number: number,
+  canAdd: boolean,
+): Promise<{
+  readonly inIt: readonly {
+    readonly row: DirectoryProject;
+    readonly status: ProjectItemsClient.Listed["status"];
+  }[];
+  readonly could: readonly DirectoryProject[];
+}> {
+  const [page, seen] = await Promise.all([
+    onRepo(s, "repo issue projects", (a) =>
+      ProjectItemsClient.list(a, repo.repoId, number, {
+        first: IN_LISTED,
+        after: 0,
+      }),
+    ),
+    seenBy(s, repo.ownerId),
+  ]);
+  const dir = await s.directory();
+  if (page.rows.length > 0) s.budget.spend("directory projects by id");
+  const [rows, linked] = await Promise.all([
+    projectsByIds(
+      dir,
+      page.rows.map((x) => x.projectId),
+    ),
+    canAdd ? linkedOpen(s, repo, seen) : [],
+  ]);
+  const sees = (p: DirectoryProject): boolean =>
+    p.public ||
+    (seen.viewerId !== undefined && p.ownerId === seen.viewerId) ||
+    (seen.insideOf !== undefined && p.ownerId === seen.insideOf);
+  const inIt = page.rows.flatMap((x) => {
+    const row = rows.get(x.projectId);
+    return row !== undefined && sees(row) ? [{ row, status: x.status }] : [];
+  });
+  const held = new Set(page.rows.map((x) => x.projectId));
+  return { inIt, could: linked.filter((p) => !held.has(p.id)) };
 }
 
 /** Link a project's post: the Project linked to this repository, or unlinked (one write), then back here. */

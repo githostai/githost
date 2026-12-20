@@ -518,6 +518,10 @@ async function routeCi(
         100,
       );
       const page = Math.max(Parse.queryInt(url, "page") ?? 1, 1);
+      const before = Parse.queryInt(url, "cursor");
+      const total = Parse.queryInt(url, "total");
+      if ((before === undefined) !== (total === undefined))
+        return Parse.contract("cursor and total come together");
       return json(
         CiArtifactsOps.listArtifacts(
           access,
@@ -527,6 +531,9 @@ async function routeCi(
           },
           perPage,
           page,
+          before === undefined || total === undefined
+            ? undefined
+            : { before, total },
         ),
       );
     }

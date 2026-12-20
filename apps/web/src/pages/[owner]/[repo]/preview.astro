@@ -1,0 +1,43 @@
+---
+/**
+ * What somebody is writing, as the page will show it once it's posted: `POST …/preview` with the
+ * text as `text` answers a comment's own body (components/collab/Body), for lib/markdown-box.ts to
+ * put in the box. `original` holds the lines a suggestion would replace, on a line's comment.
+ *
+ * Calls: the repository (2), and rendering (at most 3).
+ */
+import { HttpError } from "@githost/lib/http-error";
+import Body from "../../../components/collab/Body.astro";
+import { formText } from "../../../lib/form";
+import { repoParam } from "../../../lib/format";
+import { bodies } from "../../../lib/repo/collab";
+import { readRepo } from "../../../lib/repo/read";
+
+export const partial = true;
+
+/** The longest text an issue, a pull request or a comment may have (repo's MAX_BODY). */
+const LONGEST = 65_536;
+
+const says = (status: number, words: string): Response =>
+  new Response(words, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+
+if (Astro.request.method !== "POST") return says(405, "Send the text to preview as a form.");
+if (Astro.locals.me === null) return says(401, "Sign in to preview.");
+const form = await Astro.request.formData();
+const text = formText(form, "text").replace(/\r\n?/g, "\n");
+const original = form.has("original") ? formText(form, "original").replace(/\r\n?/g, "\n").split("\n") : null;
+if (text.length > LONGEST) return says(422, `It's longer than ${LONGEST.toLocaleString("en")} characters, the most it can be.`);
+
+const s = Astro.locals.services;
+let html: string | undefined;
+try {
+  const repo = await readRepo(s, repoParam(Astro.params));
+  if (repo.moved) return says(404, "This repository has moved. Reload the page.");
+  html = (await bodies(s, { repoId: repo.repoId, full: repo.detail.name }, [text]))[0];
+} catch (e) {
+  if (e instanceof HttpError && e.status < 500) return says(e.status, e.message);
+  throw e;
+}
+Astro.response.headers.set("cache-control", "no-store");
+---
+<Body text={text} html={html} original={original} empty="Nothing to preview." />

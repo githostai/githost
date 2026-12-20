@@ -1260,7 +1260,8 @@ describe("what a push to the default branch writes of its workflows", () => {
 
     expect(same.written).toBeLessThanOrEqual(5);
     expect(first.written).toBeGreaterThan(same.written);
-    expect(one.written).toBeLessThanOrEqual(same.written + 2);
+    // Its row, its listener, and its place among the workflows that ask for something.
+    expect(one.written).toBeLessThanOrEqual(same.written + 3);
   });
 });
 

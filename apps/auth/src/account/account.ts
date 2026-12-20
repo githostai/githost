@@ -101,6 +101,8 @@ type AccountCreateBody =
       readonly name: string;
       /** The profile's bio from the start (a site administrator's, a restore's); "" when absent. */
       readonly bio?: string | undefined;
+      /** When it was made, an instance restore's (the backup's): never ahead. Absent: now. */
+      readonly createdAt?: number | undefined;
     }
   | {
       readonly accountId: number;
@@ -115,6 +117,8 @@ type AccountCreateBody =
        * restore's, whose owners come back after it). auth decides; only auth constructs.
        */
       readonly firstOwner: number | null;
+      /** When it was made, an instance restore's (the backup's): never ahead. Absent: now. */
+      readonly createdAt?: number | undefined;
     }
   | {
       readonly accountId: number;
@@ -138,6 +142,8 @@ type AccountCreateBody =
       readonly placeholder?: AccountPlaceholder | undefined;
       /** A restore's: the stop that stood on it, made with it, before its first grant reaches its home. */
       readonly stop?: Stop.Mark | undefined;
+      /** When it was made, an instance restore's (the backup's): never ahead. Absent: now. */
+      readonly createdAt?: number | undefined;
     };
 
 /** How a placeholder is made: the identity's own time, shown, and who really made it, recorded. */

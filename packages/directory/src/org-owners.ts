@@ -173,7 +173,7 @@ export interface AgentsOf {
   readonly n: number;
 }
 
-/** The furthest agentsBelow goes down: past the longest chain a seal carries. */
+/** The furthest agentsBelow and madeBelow go down: past the longest chain a seal carries. */
 const MAX_DOWN = 64;
 
 /**
@@ -206,4 +206,90 @@ export async function agentsBelow(
 ): Promise<readonly AgentsOf[]> {
   const [rows] = await primary(r, [agentsBelowQuery(personId)] as const);
   return rows.map(({ owner, type, n }) => ({ owner, type, n }));
+}
+
+/** Where a page of madeBelow ended: its last agent's time (0 where none is kept) and id. */
+export interface MadeAt {
+  readonly at: number;
+  readonly id: number;
+}
+
+/** An agent below a person, as the administrators' list of those names it. */
+export interface MadeBelow {
+  readonly id: number;
+  /** `owner/name`. */
+  readonly login: string;
+  /** Null for one from before the directory kept it. */
+  readonly createdAt: number | null;
+  readonly revoked: boolean;
+}
+
+/**
+ * A page of the agents agentsBelow counts, and those already revoked, newest first, past `before`
+ * (null: from the newest). By when each was made, then by id, since ids go out in blocks by owner
+ * and don't follow time; one whose time isn't kept comes last. One more than `limit`, to say whether
+ * there's another.
+ */
+export function madeBelowQuery(
+  personId: number,
+  before: MadeAt | null,
+  limit: number,
+): Query<
+  {
+    id: number;
+    owner: string;
+    name: string;
+    created_at: number | null;
+    revoked: number;
+  }[]
+> {
+  return {
+    sql:
+      "WITH RECURSIVE down (id, depth) AS (" +
+      "SELECT id, 1 FROM agents WHERE maker_id = ?1 " +
+      "UNION ALL SELECT id, 1 FROM agents WHERE owner_id = ?1 AND maker_id IS NULL " +
+      "UNION ALL SELECT g.id, down.depth + 1 FROM down JOIN agents g ON g.maker_id = down.id " +
+      "WHERE down.depth < ?2) " +
+      "SELECT g.id, o.login AS owner, g.name, g.created_at, g.revoked FROM down CROSS JOIN agents g ON g.id = down.id " +
+      "CROSS JOIN accounts o ON o.id = g.owner_id " +
+      "WHERE g.retired_at IS NULL AND g.placeholder = 0 AND (?3 IS NULL OR (coalesce(g.created_at, 0), g.id) < (?3, ?4)) " +
+      "ORDER BY coalesce(g.created_at, 0) DESC, g.id DESC LIMIT ?5",
+    params: [
+      personId,
+      MAX_DOWN,
+      before?.at ?? null,
+      before?.id ?? null,
+      Math.min(limit, MAX_LOOKUP) + 1,
+    ],
+  };
+}
+
+/** madeBelowQuery's page. One subrequest, on the primary: an agent made a moment ago is on it. */
+export async function madeBelow(
+  r: Reads,
+  personId: number,
+  before: MadeAt | null,
+  limit: number,
+): Promise<{
+  readonly agents: readonly MadeBelow[];
+  readonly next: MadeAt | null;
+}> {
+  const n = Math.min(limit, MAX_LOOKUP);
+  const [rows] = await primary(r, [
+    madeBelowQuery(personId, before, n),
+  ] as const);
+  const agents = rows.slice(0, n).map((a) => ({
+    id: a.id,
+    login: `${a.owner}/${a.name}`,
+    createdAt: a.created_at,
+    revoked: a.revoked === 1,
+  }));
+  const last = agents.at(-1);
+  return {
+    agents,
+    next:
+      rows.length > n && last !== undefined
+        ? { at: last.createdAt ?? 0, id: last.id }
+        : null,
+  };
 }

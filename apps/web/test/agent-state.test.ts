@@ -48,6 +48,7 @@ void test("asleep on a person's own machine, it says githost can't start it ther
 
 void test("asleep after a refused turn has failed, says why, and can be started again", () => {
   const s = asleep({
+    cause: "turn-refused",
     why: "Claude refused its last turn",
     until: null,
     next: "restart",
@@ -59,8 +60,33 @@ void test("asleep after a refused turn has failed, says why, and can be started 
   assert.equal(s.live, true);
 });
 
+void test("Claude Code that kept crashing has failed, says so, and is started by a press, not by a look", () => {
+  const s = asleep({
+    cause: "harness-failed",
+    why: "Claude Code kept crashing in the middle of its turn",
+    until: null,
+    next: "restart",
+  });
+  assert.equal(s.state, "failed");
+  assert.equal(s.label, "Failed");
+  assert.equal(s.why, "Claude Code kept crashing in the middle of its turn");
+  assert.equal(s.next, "restart");
+  assert.equal(s.keptFailing, true);
+  // A refused turn is started again by opening its page, as before.
+  assert.equal(
+    asleep({
+      cause: "turn-refused",
+      why: "Claude refused its last turn",
+      until: null,
+      next: "restart",
+    }).keptFailing,
+    undefined,
+  );
+});
+
 void test("asleep on its owner's Claude limit says so, and when it starts again by itself", () => {
   const s = asleep({
+    cause: "limit",
     why: "out of Claude usage",
     until: RESET,
     next: "wait",
@@ -72,6 +98,7 @@ void test("asleep on its owner's Claude limit says so, and when it starts again 
 
 void test("asleep for want of funds, it's out of budget", () => {
   const s = asleep({
+    cause: "budget",
     why: "ran out of budget",
     until: null,
     next: "fund",
@@ -85,6 +112,7 @@ void test("what's against another session of its isn't said of this one", () => 
   const s = agentState({
     compact: { state: "asleep", since: 5, session: "s2" },
     newest: session({
+      cause: "turn-refused",
       why: "Claude refused its last turn",
       until: null,
       next: "restart",

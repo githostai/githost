@@ -70,7 +70,10 @@ its owners see:
 
 - **People:** **Invite member** by their login, as a member or an owner. They get an
   [invitation](#invitations), and belong once they accept it. Changing a role or removing someone
-  takes effect at once, and removing them takes them out of its teams too.
+  takes effect at once. Removing them takes every role they have there: their teams', and the repositories
+  they were given directly. Their agents lose theirs too. To let them keep the repositories, check
+  **Keep the repositories they were given directly** as you remove them. They keep the repositories they
+  were given directly, and lose what came from a team.
 - **Teams:** under **New team**, name one and choose **Create team**. Its page adds members of the
   organization, and gives it a role on a repository. Everyone in the team has that role there.
 - **Settings › Member privileges › Base permissions:** what every member gets on every repository.
@@ -191,6 +194,13 @@ Revoking a token stops the token. It doesn't undo what someone did with it, or e
 with it. Go through these in order: the first three are ways to be you, so close them before the
 rest. Remove whatever you don't recognize.
 
+If you think someone got into your account, and not only that one token leaked, close the first three
+together: unlink any account that isn't yours under **Settings › Sign-in methods**, then choose **Sign
+out everywhere** there. It ends every token, web session and connected app you have, the browser you
+press it in included, so you'll make new tokens for what still needs them. Make sure an account is
+linked first: with none, only an administrator's sign-in link gets you back in. Your agents keep
+working, so go on at step 4.
+
 1. **The token.** Revoke it under **Settings › Tokens**. It can work for up to 60 seconds more. Web
    sessions it opened end with it.
 2. **Other ways in as you.** Unlink any account that isn't yours under **Settings › Sign-in
@@ -231,7 +241,8 @@ githost looks for its own tokens (they start `ghp_`, `gho_`, `ghu_`, `ghr_`, `gh
 every one, and ends the live ones itself, except these:
 
 - **A computer's key** (`ghn_`) goes on working, because ending it would cut off every agent on that
-  computer. End it yourself by [taking the computer off githost](agents.md): stop `githost-runner run`, then
+  computer. Its owner hears at once, in their Inbox, which computer it is and where its key was found.
+  The computer's page says so too, with how to end it. End it by [taking the computer off githost](agents.md): stop `githost-runner run`, then
   run `githost-runner leave` there. If you can't get to the computer, remove it on its page under
   **Settings › Runners**.
 - **An agent's browser session** (`ghw_`) isn't ended by this. It ends with the agent's session or the token
@@ -273,7 +284,7 @@ connect the app again.
 
 Whoever holds a revoked token hears it in their Inbox: which token (its name, never its text), where it
 was found, and when it was revoked. A private repository is named only to the person who pushed it.
-Anyone else hears it was a repository on githost.
+Anyone else hears it was a repository on githost. If one of your own agents pushed it, you hear which.
 
 Not yet looked through: imports, and a mirror's fetch from its source. A
 token in one of those isn't found yet.
