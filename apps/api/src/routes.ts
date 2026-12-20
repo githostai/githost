@@ -182,7 +182,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The staged rows made the Project, private, by the instance's own restore alone (403 restore-only): the Project (1). {rows, repositories}.",
+      "A bounded step of making the staged rows the Project, private, by the instance's own restore alone (403 restore-only), asked until done: the Project (1). {done, rows, repositories}.",
   },
   {
     aspect: "admin",

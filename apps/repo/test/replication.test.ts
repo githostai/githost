@@ -24,6 +24,7 @@ import * as EventsSql from "../src/events/events-sql.ts";
 import type * as Events from "../src/events/events.ts";
 import * as RecordEvent from "../src/events/record.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
+import * as SubscriptionsSql from "../src/subscriptions/subscriptions-sql.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as ProjectItemsSql from "../src/project-items/project-items-sql.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
@@ -101,6 +102,7 @@ async function withRepo<T>(
         ...SecretScanningSql.migrations,
         ...WebhooksSql.migrations,
         ...IssuesSql.migrations,
+        ...SubscriptionsSql.migrations,
         ...ProjectItemsSql.migrations,
         ...PullsSql.migrations,
         ...RefsSql.migrations,
