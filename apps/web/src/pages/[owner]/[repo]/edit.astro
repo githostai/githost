@@ -1,8 +1,8 @@
 ---
 /**
  * Edit a file (GitHub's pencil, `?ref=<branch>&path=<file>`), or with `?new=1` create one in the
- * folder `path` ("Add file" › "Create new file"), as the signed-in person. The text in an editor,
- * its name in a field (changing it renames the file), and the commit box: on the branch, or on a
+ * folder `path` ("Add file" › "Create new file"), named `filename` if the link says, as the signed-in
+ * person. The text in an editor, its name in a field (changing it renames the file), and the commit box: on the branch, or on a
  * new branch from it, which goes on to Compare to open the pull request. Writers only; a tag or a
  * commit has no branch to commit to, so the page says to pick one.
  *
@@ -55,7 +55,8 @@ const code = await s.code();
 
 let fields = freshFields(me.name, offer.direct);
 let content = "";
-let fileName = was;
+// A link may name the new file ("Add a README"); it's a field like any other from there.
+let fileName = creating ? (q.get("filename") ?? "") : was;
 // The blob that was opened ("" for a new file, or one deleted since, which a commit creates again) and its line ending, carried by the form: what was
 // opened is what a save is compared with, never the file as it is by then.
 let base = "";

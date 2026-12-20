@@ -5,13 +5,15 @@
  * description, a quiet Clone, who has access, recent ref updates). Empty, it shows the way to a first
  * push. Code's front page is /tree.
  *
- * Subrequests, at most 15: the repository (2); then side by side, on a fork, its parent and how it
+ * Subrequests, at most 17: the repository (2); then side by side, on a fork, its parent and how it
  * stands (3, lib/repo/forks.ts), the refs (2, and their totals 1 when a page of them is capped), the
  * ref log (1), the open pull requests (1), who is added directly (1) and the README (1, not in an
- * empty repository); then the people they name (1). "Starts agents here" is a server island with its
- * own (RulesHere.astro).
+ * empty repository); then the people they name (1), and with no README the files in its place and
+ * each one's last commit (2). "Starts agents here" is a server island with its own (RulesHere.astro).
  */
 import Layout from "../../../layouts/Layout.astro";
+import Button from "../../../components/Button.astro";
+import FileList from "../../../components/FileList.astro";
 import Flash from "../../../components/Flash.astro";
 import RecentPushes from "../../../components/collab/RecentPushes.astro";
 import ForkStanding from "../../../components/repo/ForkStanding.astro";
@@ -21,9 +23,9 @@ import RepoSide from "../../../components/repo/RepoSide.astro";
 import RepoStart from "../../../components/repo/RepoStart.astro";
 import RulesHere from "../../../components/repo/RulesHere.astro";
 import { viewerCan } from "../../../lib/can";
-import { missingDefault, sideIds, sideOf, sideReads } from "../../../lib/code-home";
+import { missingDefault, newestOf, sideIds, sideOf, sideReads } from "../../../lib/code-home";
 import NoDefault from "../../../components/repo/NoDefault.astro";
-import { cloneUrl, refName, repoParam, treePath } from "../../../lib/format";
+import { addFilePath, cloneUrl, refName, repoParam } from "../../../lib/format";
 import { flash, loadFound } from "../../../lib/page";
 import { recentPushes } from "../../../lib/propose";
 import { people } from "../../../lib/repo/collab";
@@ -52,18 +54,30 @@ if (reads instanceof Response) return reads;
 const [sideRead, readme, fork] = reads;
 const header = fork === null ? repo : { ...repo, forked_from: fork.parent };
 const back = Astro.url.pathname + Astro.url.search;
-const who = await people(s, sideIds(sideRead));
-const data = sideOf(sideRead, who);
 const url = cloneUrl(repo.url, Astro.url.origin);
 // Nothing pushed yet: no branch.
-const noBranch = empty || !data.refs.some((r) => r.name.startsWith("refs/heads/"));
+const noBranch = empty || !sideRead.refs.some((r) => r.name.startsWith("refs/heads/"));
 const ref = repo.defaultBranch ?? "";
 // The default branch isn't there (others are): the page says so where its README would be, and
 // shows no README read from whichever branch stood in for it.
-const missing = noBranch ? undefined : missingDefault(repo.defaultBranch, data.refs, data.capped);
+const missing = noBranch ? undefined : missingDefault(repo.defaultBranch, sideRead.refs, sideRead.capped);
+// No README: the files stand in its place, so the page still says what's here. Beside the people's names.
+const bare = !noBranch && missing === undefined && readme === null;
+const rest = await loadFound(Astro, "This repository's front page", () =>
+  Promise.all([
+    people(s, sideIds(sideRead)),
+    bare ? code.tree(name, {}) : null,
+    // The list shows sizes instead where this read fails.
+    bare ? code.treeCommits(name, {}).catch(() => null) : null,
+  ]),
+);
+if (rest instanceof Response) return rest;
+const [who, tree, entryCommits] = rest;
+const data = sideOf(sideRead, who);
+const canWrite = viewerCan(repo, "contents:write");
 const side = { name, repo, refs: data.refs, capped: data.capped, log: data.log, openPulls: data.openPulls, added: data.added, description: repo.description ?? null, url: noBranch ? undefined : url, pulls: false };
 // "Compare & pull request" for the viewer's own recent pushes, as on Code.
-const pushes = viewerCan(repo, "contents:write") ? recentPushes(Astro.locals.me?.name, data.log, proposedTips(data.refs, data.log), data.openPulls.items.map((p) => p.head.ref), repo.defaultBranch) : { shown: [], more: 0 };
+const pushes = canWrite ? recentPushes(Astro.locals.me?.name, data.log, proposedTips(data.refs, data.log), data.openPulls.items.map((p) => p.head.ref), repo.defaultBranch) : { shown: [], more: 0 };
 // What a sync of this fork did.
 const note = flash(Astro.url);
 ---
@@ -74,7 +88,13 @@ const note = flash(Astro.url);
       <ForkStanding repo={repo} fork={fork} back={back} />
       <RecentPushes repo={name} base={repo.defaultBranch} parent={fork?.parent} pushes={pushes} />
       {noBranch ? <RepoStart name={name} repo={repo} url={url} /> : missing !== undefined ? <NoDefault name={name} repo={repo} missing={missing} refs={data.refs} /> : readme !== null ? <RepoReadme name={name} ref={ref} readme={readme} fold /> : (
-        <p class="muted no-readme">No README yet. A README.md at the top says what {repo.name} is, and shows here. <a href={treePath(name, ref)}>Browse the files</a></p>
+        <>
+          {tree !== null && tree.entries.length > 0 && <FileList repo={name} ref={ref} entries={tree.entries} latest={newestOf(entryCommits)} commits={entryCommits} />}
+          <div class="no-readme">
+            <p class="muted">{canWrite ? `No README yet. A README.md at the top says what ${repo.name} is, and shows here.` : `${repo.name} has no README yet.`}</p>
+            {canWrite && <Button size="sm" href={addFilePath(name, refName(ref), "", "README.md")}>Add a README</Button>}
+          </div>
+        </>
       )}
       <RepoPulls name={name} openPulls={data.openPulls} />
     </div>
@@ -86,5 +106,6 @@ const note = flash(Astro.url);
   </div>
 </Layout>
 <style>
-  .no-readme { margin: 0; }
+  .no-readme { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+  .no-readme p { margin: 0; flex: 1 1 18rem; }
 </style>
