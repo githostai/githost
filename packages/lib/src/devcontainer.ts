@@ -55,8 +55,8 @@ type WaitFor = (typeof WAIT_FOR)[number];
 
 /**
  * The common devcontainer bases (`mcr.microsoft.com/devcontainers/<base>`, any tag) githost honors an
- * `image` for, each the AgentImage built on it (agent-image.ts). A deploy whose registry doesn't have
- * one yet starts its agents on the standard image (apps/engine agent-start.ts imageOf).
+ * `image` for, each the AgentImage built on it (agent-image.ts). A deploy whose registry lacks
+ * one starts its agents on the standard image (apps/engine agent-start.ts imageOf).
  */
 const DEVCONTAINER_BASES = [
   "base",
@@ -353,13 +353,13 @@ function imageOf(
   const { image, build, dockerComposeFile } = config;
   if (dockerComposeFile !== undefined) {
     notes.push(
-      "dockerComposeFile isn't honored yet: the codespace runs on githost's image, with the rest of this file applied",
+      "dockerComposeFile isn't honored: the codespace runs on githost's image, with the rest of this file applied",
     );
     return {};
   }
   if (build !== undefined) {
     notes.push(
-      "build (a Dockerfile) isn't honored yet: githost can't build an image for a codespace, so it runs on githost's image, with the rest of this file applied",
+      "build (a Dockerfile) isn't honored: a codespace runs on githost's image, with the rest of this file applied",
     );
     return {};
   }
@@ -383,10 +383,10 @@ function imageOf(
 
 /** Keys githost doesn't honor, each with why, said when the file has them. */
 const IGNORED: Readonly<Record<string, string>> = {
-  forwardPorts: "githost doesn't forward ports yet",
-  portsAttributes: "githost doesn't forward ports yet",
-  otherPortsAttributes: "githost doesn't forward ports yet",
-  appPort: "githost doesn't forward ports yet",
+  forwardPorts: "githost doesn't forward a codespace's ports",
+  portsAttributes: "githost doesn't forward a codespace's ports",
+  otherPortsAttributes: "githost doesn't forward a codespace's ports",
+  appPort: "githost doesn't forward a codespace's ports",
   initializeCommand:
     "it runs on the machine that creates the codespace, and a codespace on githost has none of yours",
   mounts: "a codespace's container is githost's to make, so it takes no mounts",
@@ -407,8 +407,8 @@ const IGNORED: Readonly<Record<string, string>> = {
   containerUser: "githost's image runs as its own user",
   updateRemoteUserUID: "githost's image runs as its own user",
   userEnvProbe: "githostd gives commands their environment itself",
-  service: "dockerComposeFile isn't honored yet",
-  runServices: "dockerComposeFile isn't honored yet",
+  service: "dockerComposeFile isn't honored",
+  runServices: "dockerComposeFile isn't honored",
 };
 
 /** What `config` says, checked: everything but the path, commit and hash. Throws Broken. */
