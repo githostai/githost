@@ -1,5 +1,4 @@
-// POST /api/graphql: the GraphQL gh sends, in GitHub's schema names and shapes (main's
-// apps/gateway/src/api/graphql, on the system's Domains). In order, with no call before step 4:
+// POST /api/graphql: the GraphQL gh sends, in GitHub's schema names and shapes. In order, with no call before step 4:
 // 1. parse and validate against the static schema (graphql-schema.ts);
 // 2. plan (graphql-plan.ts): pagination, nodes, depth, the repositories asked, and the worst-case
 //    calls, from the query and its variables alone;

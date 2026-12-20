@@ -1,9 +1,9 @@
 // `node scripts/seed-team-clock.ts <state dir> <seed.json>`: move what the host recorded during seed-team onto the
-// story's day. The system has no dev clock (decided: test switches don't ship), so everything a seed makes reads
-// "just now", and a page judged on it reads false. seed-team runs its acts oldest first and notes, before each, when it
-// really ran and how many minutes before the story's end it happened (`clock` in seed.json). This maps each time the
-// host stored in that window, piecewise between those points, onto the story: the seed's last act is now, its first
-// about a day ago. The data is still what githost's routes made; only the times move.
+// story's day. githost has no clock of its own to set (test switches don't ship), so everything a seed makes reads
+// "just now", and a page judged on it reads false. seed-team runs its acts oldest first and notes, before each, when
+// it really ran and how many minutes before the story's end it happened (`clock` in seed.json). This maps each time
+// the host stored in that window, piecewise between those points, onto the story: the seed's last act is now, its
+// first about a day ago. The data is still what githost's routes made; only the times move.
 //
 // Run it with serve stopped (scripts/demo-team.ts does, then serves the state again). It rewrites Durable Objects'
 // and D1's SQLite under <state dir>/workers: every integer column holding a millisecond time inside the seed's

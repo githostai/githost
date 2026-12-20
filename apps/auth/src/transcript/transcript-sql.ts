@@ -1,5 +1,5 @@
 // The transcript aspect's DO SQL (migrations/transcript), at an agent's own
-// object. Ported from the gateway's src/runners/transcripts-sql.ts, keyed by account ids. Every
+// object. Every
 // statement reads by a key or an index, or a page; the retention reads join the session aspect's
 // Session row for when a transcript's session ended, and whether the record still keeps it.
 import type { SqlStorage } from "@cloudflare/workers-types";

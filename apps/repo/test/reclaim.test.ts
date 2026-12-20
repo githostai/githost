@@ -2070,7 +2070,7 @@ describe("reclaim", () => {
       },
     });
     // A push between the list stored for the scan and the rewrite: the rewrite has it only in its
-    // delta, which an engine from before the delta, or one reading the stored list alone, leaves out.
+    // delta, which an engine reading the stored list alone leaves out.
     const pushed = oid(3);
     await inRepo(9294, (c) => {
       moveRef(c.sql, "refs/heads/late", pushed);
@@ -2121,7 +2121,7 @@ describe("reclaim", () => {
         ).toEqual([]);
       });
     };
-    /** The next rewrite started, its delta holding the push. */
+    /** The next rewrite started, the push among its roots. */
     const next = async (): Promise<JobRequest> => {
       const before = started.length;
       await step(9294);
@@ -2139,24 +2139,30 @@ describe("reclaim", () => {
     try {
       const first = await next();
       expect(rewriteOf(first).roots.delta?.visible).toEqual([pushed]);
-      // An engine from before it says nothing of its roots.
-      expect(await answer(first, () => Promise.resolve(undefined))).toBe(false);
-      await kept();
-      await inRepo(9294, (c) => {
-        expect(PacksSql.selectJob(c.sql, first.job_id)?.result).toContain(
-          "didn't say which roots",
-        );
-      });
-      // One that read the stored list and not its delta: the same object, other roots.
-      const second = await next();
+      // One that read the stored list and not its delta: the same object, other roots. It's the first
+      // asked, as a refusal has the list stored anew, with the push in it (ReclaimOps.refused).
       expect(
-        await answer(second, async (job) => ({
+        await answer(first, async (job) => ({
           key: job.roots.key,
-          count: job.roots.count ?? null,
-          digest: await rootsDigest({ key: job.roots.key }),
+          count: job.roots.count,
+          digest: await rootsDigest({
+            key: job.roots.key,
+            count: job.roots.count,
+          }),
         })),
       ).toBe(false);
       await kept();
+      // A report that says nothing of its roots.
+      const second = await next();
+      expect(await answer(second, () => Promise.resolve(undefined))).toBe(
+        false,
+      );
+      await kept();
+      await inRepo(9294, (c) => {
+        expect(PacksSql.selectJob(c.sql, second.job_id)?.result).toContain(
+          "didn't say which roots",
+        );
+      });
       // As many roots, one added and one gone: the count can't tell, the digest can.
       const third = await next();
       expect(
@@ -2173,7 +2179,7 @@ describe("reclaim", () => {
           };
           return {
             key: job.roots.key,
-            count: job.roots.count ?? null,
+            count: job.roots.count,
             digest: await rootsDigest(swapped),
           };
         }),
@@ -2184,7 +2190,7 @@ describe("reclaim", () => {
       expect(
         await answer(fourth, async (job) => ({
           ...(rootsRead(first.job_id).roots ?? fail()),
-          count: job.roots.count ?? null,
+          count: job.roots.count,
         })),
       ).toBe(false);
       await kept();
@@ -2711,7 +2717,6 @@ describe("reclaim", () => {
   });
 });
 
-// The gateway's cases (repack.test.ts): the pick is the same function.
 describe("reclaim's state (GET /packs/reclaim)", () => {
   it("answers an administrator, through api's reclaim-state seal alone, what reclaim does next and why", async () => {
     const started: JobRequest[] = [];

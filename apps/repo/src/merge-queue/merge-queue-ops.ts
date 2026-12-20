@@ -1,14 +1,14 @@
-// The merge queue's ops (ported from the gateway's pulls/queue.ts). A base's entries are ordered by
+// The merge queue's ops. A base's entries are ordered by
 // seq; entry k's group is its head merged onto entry k-1's group (or the base's tip), built one at
 // a time; the first entries land together, as many as the rule's max_entries_to_merge (at most
 // MAX_LAND_TOGETHER a step), once each one's group passed its required checks. Everything here is
 // sync SQL over at most MAX_ENTRIES rows; the steps that call out (merge-queue/build and /land) go
-// through the queue's Path (plat-actors' MergePath) from the actor.
+// through the queue's Path (MergePath) from the actor.
 //
 // `schedule` drives it and is idempotent: it starts at most one step, and every path that changes
 // an entry ends in it, so it also arms the base's next deadline (check timeout, stalled step,
-// minimum wait) as a scheduled merge-queue/tick. (The gateway armed its alarm on some paths only,
-// so a build started from a check or a base move could stall unseen.)
+// minimum wait) as a scheduled merge-queue/tick. (Armed on some
+// paths only, a build started from a check or a base move could stall unseen.)
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as CiDispatchOps from "../ci/ci-dispatch-ops.ts";
@@ -325,9 +325,9 @@ interface Enterer {
 }
 
 /**
- * The gate's blockers that don't keep a pull out of the queue: the queue itself decides them. A
- * pull's own required checks do keep it out, failing or not yet run at its head, as main refused
- * it; the group's checks then decide its landing (LANDING_SKIPS).
+ * The gate's blockers that don't keep a pull out of the queue: the queue itself decides them. A pull's own required
+ * checks do keep it out, failing or not yet run at its head; the group's checks then decide its landing
+ * (LANDING_SKIPS).
  */
 const QUEUE_DECIDES: ReadonlySet<Merge.BlockerRule> = new Set([
   "merge_queue",
@@ -1410,7 +1410,7 @@ function pullEdited(
   }
   if (change.draft === true) {
     leave("it was converted to a draft", false);
-    // Queued or not: a draft's auto-merge is off, re-armed once it's ready (main's rule).
+    // Queued or not: a draft's auto-merge is off, re-armed once it's ready.
     MergeOps.disableAutoMerge(
       access,
       null,

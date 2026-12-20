@@ -166,7 +166,7 @@ export async function run(t: Helpers) {
         auth: bearer(rita),
       });
       eq(
-        // GitHub's repository fields; the old gateway's `forked_by` is no promise of the system's.
+        // GitHub's repository fields.
         list.map((f) => f.full_name),
         [`acceptance-agents/${forkName}`],
         "forks list",
@@ -257,8 +257,8 @@ export async function run(t: Helpers) {
           body: { branch: "main" },
         },
       );
-      // GitHub merges a diverged branch when nothing conflicts, and so does the system
-      // (docs/api/releases.md: 409 only if the two conflict); the old gateway refused it.
+      // GitHub merges a diverged branch when nothing conflicts, and so does githost (docs/api/releases.md: 409 only
+      // if the two conflict).
       eq([d.status, d.json.merge_type], [200, "merge"], `diverged: ${d.text}`);
       // A branch the fork lacks fast-forwards from nothing; then one it has, behind.
       const s = await call<{ merge_type: string }>(

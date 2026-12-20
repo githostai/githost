@@ -1,7 +1,6 @@
 // Applying review comments' suggestions (POST /pulls/:n/suggestions): the suggested lines written
 // over the lines each comment is on, as one commit on the pull's head branch by the applier, with
-// the suggesters as co-authors. Ported from the gateway's applySuggestions, on the Repo Domain's own
-// commit path (commits-ops.ts commitFiles) instead of the engine's suggest.
+// the suggesters as co-authors, on the Repo Domain's own commit path (commits-ops.ts commitFiles).
 //
 // Subrequests, fixed: the engine's blobs at most SUGGEST_REVISIONS + 1 times (the head, and each
 // older revision a comment is on, to check its file is unchanged since), the directory once for

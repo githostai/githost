@@ -790,9 +790,8 @@ export async function run(t: Helpers) {
       );
       await git(work, "tag", "v-bare");
       await git(work, "push", "-q", remote(repo, alice), "v-bare");
-      // GET /tags lists every pushed tag, and not a draft's (its tag doesn't exist yet). The
-      // old /api/repos/:repo/tags also joined each tag's release, dates and author: retired, as a
-      // release is read by its tag (above) and a commit's date and author by the commits routes.
+      // GET /tags lists every pushed tag, and not a draft's (its tag doesn't exist yet). A release is read by its tag
+      // (above), and a commit's date and author by the commits routes.
       const t = await call<{ name: string }[]>(
         "GET",
         `${V}/tags?per_page=100`,

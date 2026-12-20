@@ -1,4 +1,4 @@
-// Packs in R2 (apps/gateway/src/packstore.ts, copied): one object per pack, `packs/<key>`, and the
+// Packs in R2: one object per pack, `packs/<key>`, and the
 // engine's temporary fetch packs and archives under `tmp/`. The engine Worker is their only writer:
 // the Container writes through EngineEgress, a single put when the pack fits in one request (PART),
 // or a multipart upload, one part per request, with the Container driving the loop. Every read here

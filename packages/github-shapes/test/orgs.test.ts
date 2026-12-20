@@ -13,7 +13,7 @@ const acme = {
 };
 
 void describe("organizations", () => {
-  void it("answers the gateway's fields, and nothing a non-member shouldn't see", () => {
+  void it("answers GitHub's fields, and nothing a non-member shouldn't see", () => {
     const o = orgShape(ORIGIN, acme, {
       member: false,
       role: null,

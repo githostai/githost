@@ -1,5 +1,5 @@
 // Users (docs/api/v3.md): `GET /users/:username`, `GET /users/:username/repos` and
-// `GET /user/repos`, ported from the gateway's api/v3-accounts.ts. A person's and an org's
+// `GET /user/repos`. A person's and an org's
 // profile is their Account object's; an owned agent (`owner/name`) has no directory row and is
 // resolved on its owner's Account object. Repositories come from the owner's Tenant, which
 // answers only those the caller reaches.
@@ -79,7 +79,7 @@ async function agentNamed(deps: Deps, login: string) {
 }
 
 /**
- * `GET /users/:username`: a person's full user, an organization as the gateway answers it here
+ * `GET /users/:username`: a person's full user, an organization as someone outside it sees it
  * (its non-member view), or an owned agent by `owner/name`, retired too, with its tree (tree.ts:
  * `retired_at` and who retired it). A stranger reads an agent's public face, without its tree, as
  * anyone reads a person's: retired_at from the directory, and no tree. Calls: directory

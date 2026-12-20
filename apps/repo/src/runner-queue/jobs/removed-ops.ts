@@ -6,9 +6,6 @@
 //
 // Bounded: a queue keeps at most SessionsSql.MAX_LIVE_SESSIONS sessions and JobsSql.MAX_OPEN_JOBS jobs.
 // No subrequest: each agent's Account hears from the outbox, as of any other move.
-//
-// Run again wherever a removed computer's queue is asked for something, so one removed before githost
-// ended its sessions is put right by whoever next needs one of its agents. Run twice, it finds nothing.
 import type * as Ctx from "../runner-queue-context.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";

@@ -1,5 +1,4 @@
-// The pack jobs' ops (the gateway's repo.ts repack, split
-// at its await): a job is one message that starts it, a job row, and one message that ends it.
+// The pack jobs' ops: a job is one message that starts it, a job row, and one message that ends it.
 //
 // 1. A pack insert marks a repack due when repackPlan says so (noteInsert, in the insert's
 //    transaction), and enqueues packs/repack when the mark goes from unset to set.
@@ -388,9 +387,9 @@ function recordReport(
 /**
  * A scan's, rewrite's or check's result, held to the roots it was sent: unless the report says the
  * engine was given exactly those (the object, the count and the digest), it's taken as a failure, so
- * nothing is swapped in from it. An engine from before it says nothing, and an EngineDomain that
- * read the object and not its delta can't say the same: either way the job is refused and tried
- * again, rather than drop what the delta adds (a push between the stored list and the job).
+ * nothing is swapped in from it. An EngineDomain that read the object and not its delta can't say
+ * the same: the job is refused and tried again, rather than drop what the delta adds (a push
+ * between the stored list and the job).
  */
 function heldToRoots(
   job: PacksSql.JobVal,

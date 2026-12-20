@@ -195,7 +195,7 @@ async function putRule(
         "validation",
         "at most " + String(MAX_RULES) + " protected patterns",
       );
-    // A writer who doesn't name it (a tool from before it, or GitHub's defaults) never loosens a rule,
+    // A writer who doesn't name it (a tool that doesn't know it, or GitHub's defaults) never loosens a rule,
     // nor one moved to another pattern.
     const blockCreations =
       write.blockCreations ?? (had ?? moved)?.rule.blockCreations ?? false;

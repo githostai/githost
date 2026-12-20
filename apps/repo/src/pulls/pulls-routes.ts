@@ -1,5 +1,4 @@
-// The pulls aspect's routes, within the repository's object `r<repoId>` (a draft for plat-actors'
-// review, before the handlers). A pull request's title, body, labels, state and conversation are
+// The pulls aspect's routes, within the repository's object `r<repoId>`. A pull request's title, body, labels, state and conversation are
 // its issue part, served by the issues routes with its number. The merge box and auto-merge are the
 // merge aspect's routes (merge-routes.ts), under the same /pulls/:number; the queue comes next.
 //
@@ -7,7 +6,7 @@
 // `/pulls/comments/…` can't fall into `/pulls/:number`.
 //
 // PUT /pulls/:number/merge and /update-branch are the merge aspect's (merge-routes.ts). GET /pulls/:number/files and GET /pulls/:number/commits are code reads,
-// the engine's through plat-pack's code aspect; they join the table when that aspect serves them.
+// the engine's (code-ops.ts).
 //
 // Bounds, as issues-routes.ts: can() once (at most 1), then one transaction here. Asking for reviews
 // also asks the Tenant whether each reviewer may be asked (1). The front

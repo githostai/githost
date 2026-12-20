@@ -86,9 +86,9 @@ export function ownPrefix(repo: string, prefix: string): boolean {
 export class FollowError extends Error {}
 
 /**
- * A cover's follow that ended before its pack began (`once`): the engine never knew its flight, or
- * its build failed or was cut before a byte. Nothing of the pack was said, so RepoService plans the
- * clone again (git-service.ts), as it did before covers were followed, rather than cut it.
+ * A cover's follow that ended before its pack began (`once`): the engine never knew its flight, or its build failed
+ * or was cut before a byte. Nothing of the pack was said, so RepoService plans the clone again (git-service.ts)
+ * rather than cut it.
  */
 export class NotFollowed extends Error {}
 

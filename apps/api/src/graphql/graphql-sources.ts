@@ -1,6 +1,6 @@
 // What each GraphQL field costs in subrequests, for the static plan (graphql-plan.ts) and the
 // resolvers (graphql-resolvers.ts), which must agree: a resolver loads only what its field names
-// here. main's table (apps/gateway/src/api/graphql/sources.ts), with the system's costs.
+// here.
 //
 // A *source* is one read or write of graphql-data.ts: a Domain call on the caller's seal, and the
 // directory batch that names the people (and a pull's head fork) in its answer. Its cost is its

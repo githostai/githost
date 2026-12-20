@@ -1,11 +1,9 @@
-// The rate limit's contract (docs/api/rate-limits.md), shared by auth, repo and the fronts: what a
-// request costs (Meter), an account's buckets after a charge (Bucket, State), which every front puts
-// in GitHub's rate-limit headers, and auth's ratelimit routes' bodies. Repo's job-token limit uses
-// them too. Copied from apps/auth/src/ratelimit/ratelimit.ts as it stood (plat-retire removes
-// auth's copy when auth imports this one). Types and one pure helper: no Env and no I/O.
+// The rate limit's contract (docs/api/rate-limits.md), shared by auth, repo and the fronts: what a request costs
+// (Meter), an account's buckets after a charge (Bucket, State), which every front puts in GitHub's rate-limit
+// headers, and auth's ratelimit routes' bodies. Repo's job-token limit uses them too. Types and one pure helper: no
+// Env and no I/O.
 //
-// CapVal and bucketOf are auth's ratelimit aspect's storage, here because they came in the same file
-// and are pure; a Worker other than auth has no use for them.
+// CapVal and bucketOf are auth's ratelimit aspect's storage; a Worker other than auth has no use for them.
 
 /** "web": page views of the web UI, charged once a page, never shown in the API's headers. */
 type RateResource = "core" | "graphql" | "web";

@@ -1,6 +1,7 @@
 // The home's agents whose repository count the directory should hear again (views 0008's marks,
 // set by triggers on every grant row), and the count itself.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { placeStands } from "../reach/reach-sql.ts";
 
 /** Up to `limit` marked accounts, by id. */
 function selectMarks(sql: SqlStorage, limit: number): number[] {
@@ -71,7 +72,9 @@ function countReach(
   const held =
     "SELECT repo_id FROM access WHERE account_id = ?1 " +
     "UNION SELECT g.repo_id FROM team_members AS m " +
-    "JOIN team_grants AS g ON g.team_id = m.team_id WHERE m.account_id = ?1 " +
+    "JOIN team_grants AS g ON g.team_id = m.team_id WHERE m.account_id = ?1 AND " +
+    placeStands("m") +
+    " " +
     "UNION SELECT repo_id FROM received_grants WHERE account_id = ?1";
   return sql
     .exec<{ readonly n: number }>(

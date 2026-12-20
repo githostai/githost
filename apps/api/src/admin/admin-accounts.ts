@@ -4,7 +4,7 @@
 //     → 201 {provider, subject, status: "linked"}, or 200 with status "already"
 //
 // A restored identity is a way into the person's account: whoever holds it at the provider signs in
-// as them. So only a site administrator may link one, as on main. api refuses on sight what can't be
+// as them. So only a site administrator may link one. api refuses on sight what can't be
 // one's own full credential (adminCaller: an agent, a connector, a fine-grained token: stricter than
 // main, which took an administrator's fine-grained token too), and auth asks the caller's own Account
 // whether they administer before it writes. The body is checked here first, with main's 400s, so a

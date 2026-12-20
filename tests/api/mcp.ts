@@ -2,9 +2,8 @@
 // - the official MCP client (@modelcontextprotocol/client) works against it, as a 2026-07-28
 //   client and as a 2025 client with the handshake, with nothing but its githost token;
 // - every `page` a tool returns opens on the web (Claude Code draws no views: the link is what a person gets);
-// - each tool is its route: the same answers, refusals and limits, acting as the calling agent,
-//   (the old gateway's check that an MCP call costs exactly its route's subrequests is retired: the
-//   system sends no x-githost-subrequests header, and tests/system/subrequests.ts counts them);
+// - each tool is its route: the same answers, refusals and limits, acting as the calling agent
+//   (tests/system/subrequests.ts counts what each costs);
 // - commit_files commits as the agent, refuses readers, and reports a stale base with what's there;
 // - project is its record route;
 // - the transport refuses what the spec says to: no token (401 with WWW-Authenticate), a foreign

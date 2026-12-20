@@ -1,4 +1,4 @@
-// A push's words (the gateway's push/copy.ts: design-director's, reviewed by brand-lead). Title: the
+// A push's words. Title: the
 // subject as people know it, its title cut to about 40 characters. Body: one line, why it's yours,
 // then what changed. No emoji, no exclamation marks, no "githost:" prefix. The Inbox holds ids, not
 // names, so a title has no repository name and a body names no one; a front that wants them

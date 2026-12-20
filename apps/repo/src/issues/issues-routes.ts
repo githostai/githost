@@ -1,5 +1,4 @@
-// The issues aspect's routes, within the repository's object `r<repoId>` (a draft for plat-actors'
-// review, before the handlers).
+// The issues aspect's routes, within the repository's object `r<repoId>`.
 //
 // Bounds: every route calls can() once, which asks the payer's Tenant at most once (repo-routes.ts),
 // and then runs one transaction in this Domain: 1. An owner's own request asks nothing, so a bound is

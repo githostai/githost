@@ -221,7 +221,7 @@ function attachSessions(
 }
 
 export type { Carried, CommitPush, Via };
-/** Sessions a pull request keeps, the newest (the gateway's MAX_PULL_SESSIONS); its count, all. */
+/** Sessions a pull request keeps, the newest; its count, all. */
 const MAX_PULL_SESSIONS = 20;
 
 /**

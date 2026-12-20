@@ -5,10 +5,10 @@
 //
 //   MOVE_MS=20000 node --test tests/system/reclaim-cycle.measure.ts
 //
-// On 2026-12-16 (plat-md, a 1-vCPU githost.ai container) a whole step took about 1 s (copy roots,
-// putRoots, startJob, the engine, its report, the queue, the swap), of which the engine's rewrite was
-// 9 ms: so where production's steps take minutes, it's the engine's call (a cold Container, the fill,
-// another job running), not the Repo DO's plumbing.
+// On 2026-12-16 (a 1-vCPU githost.ai container) a whole step took about 1 s (copy roots, putRoots,
+// startJob, the engine, its report, the queue, the swap), of which the engine's rewrite was 9 ms: so
+// where production's steps take minutes, it's the engine's call (a cold Container, the fill, another
+// job running), not the Repo DO's plumbing.
 import { ok } from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";

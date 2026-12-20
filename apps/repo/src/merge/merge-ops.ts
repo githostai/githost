@@ -1,6 +1,6 @@
 // The merge aspect's ops: the gate over the Domain's own rows, keeping mergeability current
 // (merge/compute, coalesced per pull; merge-walk.ts looks at a moved base's pulls), auto-merge, and the
-// merge box the pull page reads. The merge itself is plat-actors' MergePath, which runs `gate`
+// merge box the pull page reads. The merge itself is MergePath, which runs `gate`
 // before the engine and PullsOps.recordMerged after, and is what merge/auto calls.
 //
 // Like the issues and pulls ops, these take Acting built by actingOf from the route's can() answer,
@@ -635,7 +635,7 @@ function enableAutoMerge(
 
 /**
  * Whether turning pull `number`'s auto-merge off is `acting`'s own to do: it's off, or they enabled
- * it, or the pull is theirs (main's rule). Anyone else needs to be able to merge into its base,
+ * it, or the pull is theirs. Anyone else needs to be able to merge into its base,
  * which the route asks can() (`mayMerge`).
  */
 function autoMergeIsTheirs(

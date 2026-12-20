@@ -1290,7 +1290,7 @@ pub(crate) mod tests {
         }
         let mut old = data.clone();
         old[8..12].copy_from_slice(&2u32.to_le_bytes());
-        assert!(Segment::parse(old).is_err_and(|e| e.is::<Broken>()), "an earlier version");
+        assert!(Segment::parse(old).is_err_and(|e| e.is::<Broken>()), "another version");
     }
 
     /// What a search of one segment answers when storage has it, lost it, changed it, or failed.

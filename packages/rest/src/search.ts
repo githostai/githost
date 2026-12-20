@@ -1,14 +1,12 @@
-// GET /api/v3/search/code and /search/commits, GitHub's "Search code" and "Search commits" (main's
-// search/api.ts, metaapi.ts and scoped.ts), over each named repository's own index: repo's code
-// reads (RepoService /code/search and /code/searchCommits), one call a repository, each deciding
-// the caller's access and reading the index in the same call.
+// GET /api/v3/search/code and /search/commits, GitHub's "Search code" and "Search commits", over each named
+// repository's own index: repo's code reads (RepoService /code/search and /code/searchCommits), one call a
+// repository, each deciding the caller's access and reading the index in the same call.
 //
-// A search names its repositories with repo: (at most MAX_REPO_QUALIFIERS), as main's did. A
-// stranger naming one they can't read is told what its pages tell them, 404; a signed-in caller,
-// GitHub's 422. Each repository answers its own first results and they're merged by score. With one
-// repository that's exactly its page; with several, main asked the engine once over all their
-// segments, and here each is asked for the merged page's end, so a page past the first
-// MAX_PER_PAGE results across several repositories is refused (422) rather than guessed.
+// A search names its repositories with repo: (at most MAX_REPO_QUALIFIERS). A stranger naming one they can't read is
+// told what its pages tell them, 404; a signed-in caller, GitHub's 422. Each repository answers its own first results
+// and they're merged by score. With one repository that's exactly its page; with several, each is asked for the
+// merged page's end, so a page past the first MAX_PER_PAGE results across several repositories is refused (422)
+// rather than guessed.
 import type { CodeActions } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import { codeClient } from "@githost/repo/code-client";
@@ -565,7 +563,7 @@ function answered<T>(
   return r.value;
 }
 
-/** One match as GitHub's code search item (main's search/api.ts, and web's code reads). */
+/** One match as GitHub's code search item (for web's code reads too). */
 function itemShape(
   origin: string,
   full: string,
@@ -616,7 +614,7 @@ function itemShape(
   };
 }
 
-// ---- issues and repositories (main's search/metaapi.ts), on repo's merged reads ----
+// ---- issues and repositories, on repo's merged reads ----
 
 /** GET /search/issues and /search/repositories as given: `q`, and the paging and order params. */
 export interface MetaSearchQuery {

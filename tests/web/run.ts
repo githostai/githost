@@ -660,10 +660,10 @@ async function until<T>(
 }
 
 /**
- * A person or an agent, made the system's way (main's POST /api/principals is gone): a person by
- * ada, the site administrator (POST /api/v3/admin/users, then her one-time sign-in link, through
- * the IdP, and a full token from their own session; `admin` makes them a site administrator too); an agent by its owner, with the
- * owner's token (POST /api/v3/user/agents). Answers main's {name, token}.
+ * A person or an agent, made by the routes anyone would use: a person by ada, the site administrator (POST
+ * /api/v3/admin/users, then her one-time sign-in link, through the IdP, and a full token from their own session;
+ * `admin` makes them a site administrator too); an agent by its owner, with the owner's token (POST
+ * /api/v3/user/agents). Answers {name, token}.
  */
 async function principal(
   /** The administrator's signed-in session: a sign-in link is never made on a token. */

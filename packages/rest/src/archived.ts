@@ -1,7 +1,7 @@
 // Kept tips (docs/api/archived-refs.md): the tip each force push or deletion replaced, kept for the
 // restore window, listed and put back. Ours; GitHub has no such route. The Repo object keeps them
 // by seq and decides who may read and restore (a restore is a ref update like a push: contents
-// write on the ref, protection, the log). A tip's name keeps the gateway's form, with its seq:
+// write on the ref, protection, the log). A tip's name carries when it was replaced and its seq:
 // `refs/archive/<ref without refs/>/<yyyymmddThhmmss>Z-<seq>`, so it maps back with no lookup.
 
 import { repoByName, type DirectoryRepo } from "@githost/directory/read";

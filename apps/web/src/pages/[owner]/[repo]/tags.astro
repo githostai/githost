@@ -1,7 +1,8 @@
 ---
 /**
  * Code → Tags: a page of tags, newest commit first (a tie to the higher version), each with its commit, the commit's date and
- * author, and its release if one is published. The repository (2 calls), then a page of tags.
+ * author (the account its email names, "you" for the viewer's own), and its release if one is published.
+ * The repository (2 calls), then a page of tags (4: lib/code/reads.ts).
  */
 import Blankslate from "../../../components/Blankslate.astro";
 import DataTable from "../../../components/DataTable.astro";
@@ -10,6 +11,7 @@ import Oid from "../../../components/Oid.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import Pagination from "../../../components/Pagination.astro";
 import Time from "../../../components/Time.astro";
+import Who from "../../../components/Who.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
 import { archivePath, commitPath, newReleasePath, plural, releasePath, releasesPath, repoParam, tagsPath, treePath } from "../../../lib/format";
@@ -39,15 +41,15 @@ const at = (p: number) => (p === 1 ? tagsPath(name) : `${tagsPath(name)}?page=${
     <>
       <Pagination label="Tag pages" newest={pageNo > 2 ? at(1) : undefined} newer={pageNo > 1 ? at(pageNo - 1) : undefined} older={pageNo < pages ? at(pageNo + 1) : undefined}>
         <DataTable caption="Tags, newest commit first" captionHidden tallLinks>
-          <thead><tr><th scope="col">Tag</th><th scope="col">Commit</th><th scope="col">Date</th><th scope="col">Release</th><th scope="col"><span class="sr-only">Downloads</span></th></tr></thead>
+          <thead><tr><th scope="col">Tag</th><th scope="col">Commit</th><th scope="col">Date</th><th scope="col">Release</th><th scope="col">Download</th></tr></thead>
           <tbody>
             {tags.map((t) => (
               <tr>
                 <th scope="row"><a class="ref" href={treePath(name, `refs/tags/${t.name}`)} title={t.name}><span class="ref-t">{t.name}</span></a></th>
                 <td data-label="Commit" class="small"><Oid oid={t.oid} href={commitPath(name, t.oid)} /></td>
-                <td data-label="Date" class="nowrap small"><Time at={t.committedAt} /> <span class="muted">by {t.author.name}</span></td>
+                <td data-label="Date" class="nowrap small"><Time at={t.committedAt} /> <span class="muted">by <Who name={t.account?.login ?? t.author.name} kind={t.account?.type ?? "unknown"} link={false} size={16} you="within" /></span></td>
                 {/* A tag without a release leaves the fact out: an empty cell on the desktop row, nothing on a card. */}
-                <td data-label="Release" class:list={["small", !t.release && "nil"]}>{t.release && <a href={releasePath(name, t.name)}>{t.release.name || t.name}{t.release.prerelease && " (pre-release)"}</a>}</td>
+                <td data-label="Release" class:list={["small rel", !t.release && "nil"]}>{t.release && <a href={releasePath(name, t.name)} title={t.release.name || t.name}>{t.release.name || t.name}{t.release.prerelease && " (pre-release)"}</a>}</td>
                 <td data-label="Download" class="nowrap small">
                   <a href={archivePath(name, `refs/tags/${t.name}`, "zip")}>zip<span class="sr-only"> of {t.name}</span></a> ·{" "}
                   <a href={archivePath(name, `refs/tags/${t.name}`, "tar.gz")}>tar.gz<span class="sr-only"> of {t.name}</span></a>
@@ -65,5 +67,8 @@ const at = (p: number) => (p === 1 ? tagsPath(name) : `${tagsPath(name)}?page=${
      column takes what the others leave and never more, so the table fits an iPad without scrolling. */
   @media (min-width: 40.01rem) {
     tbody th { inline-size: 100%; max-inline-size: 0; }
+    /* A release's title keeps to one line, up to a long one's ellipsis (its title has it whole). */
+    .rel { white-space: nowrap; }
+    .rel a { display: inline-block; max-inline-size: 20rem; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
   }
 </style>

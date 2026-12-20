@@ -997,7 +997,7 @@ function applyEvent(
       RetiredSql.place(sql, e.accountId);
       if (
         AuditActs.following(context, e.at, "retired", () =>
-          ReachSql.removeMember(sql, e.accountId),
+          ReachSql.removeMember(sql, e.accountId, "now"),
         ) !== undefined
       )
         ReachAskersOps.changed(context);

@@ -1,6 +1,5 @@
-// Reclaim (the gateway's repo.ts frozen-pack rewrite): how a
-// pushed-away object leaves storage. A must-not-be-lost saga of Container jobs, each one message
-// that starts it and one swap that ends it (jobs-ops.ts):
+// Reclaim: how a pushed-away object leaves storage. A must-not-be-lost saga of Container jobs, each
+// one message that starts it and one swap that ends it (jobs-ops.ts):
 //
 // 1. A deletion or a forced update (refs), or a kept tip's expiry, marks reclaim due: at once if the
 //    last scan was a day ago, else a day after it (noteReclaim). A frozen pack that may overlap older
@@ -12,19 +11,18 @@
 //    still listed replaces it in place; its extras are listed after the rest; the old pack is
 //    garbage and joins every grant's `forget` list, so no engine serves it again.
 //
-// One departure from the design: a root that moved during a rewrite (a push, a new pull head) doesn't
-// refuse the swap. Its job is started again with the same key and the roots now, and the engine
-// collects it by key, walking only beyond what it reached (engine reclaim.rs `collect`): minutes of
-// rewrite aren't thrown away, and what moved roots reach that only the old pack held goes into an
-// extra pack. As the gateway's reclaim did.
+// A root that moved during a rewrite (a push, a new pull head) doesn't refuse the swap. Its job is
+// started again with the same key and the roots now, and the engine collects it by key, walking
+// only beyond what it reached (engine reclaim.rs `collect`): minutes of rewrite aren't thrown away,
+// and what moved roots reach that only the old pack held goes into an extra pack.
 //
-// In a fork network (plat-actors' rule): each member reclaims over its own roots, and a
-// rewrite picks only packs under its own prefix. A fork's borrowed packs are their owner's to
-// rewrite: rewriting one would copy the owner's objects into the fork's prefix and drop the borrowed
-// key without releasing it. A fork that reaches an object only through the owner's old pack still
-// lists that pack, and collect (collect-ops.ts) deletes the owner's garbage only once the ledger
-// says no member borrows it, so what a fork reaches stays stored. The cost is storage: an old pack
-// lives as long as a fork lists it, as GitHub keeps what any fork in a network reaches.
+// In a fork network, each member reclaims over its own roots, and a rewrite picks only packs under
+// its own prefix. A fork's borrowed packs are their owner's to rewrite: rewriting one would copy the
+// owner's objects into the fork's prefix and drop the borrowed key without releasing it. A fork that
+// reaches an object only through the owner's old pack still lists that pack, and collect
+// (collect-ops.ts) deletes the owner's garbage only once the ledger says no member borrows it, so
+// what a fork reaches stays stored. The cost is storage: an old pack lives as long as a fork lists
+// it, as GitHub keeps what any fork in a network reaches.
 import { countItems } from "@githost/lib/row-meter-part";
 import {
   type Job,
@@ -60,7 +58,7 @@ import * as RemovalOps from "./removal-ops.ts";
 import * as SearchOps from "../search/search-ops.ts";
 import { REPACK_MAX_BYTES, objectsOf, reclaimPick } from "./plan.ts";
 
-/** A scan runs at most this often after a deletion or a forced update (the gateway's). */
+/** A scan runs at most this often after a deletion or a forced update. */
 const RECLAIM_EVERY_MS = 24 * 3_600_000;
 /**
  * ... but this soon after one when a pack holds a tip no ref reached: until it's gone, the engine
@@ -500,7 +498,7 @@ async function noteRootsSent(
   context.storage.transactionSync(() => {
     PacksSql.setRootsSent(context.sql, jobId, {
       key: job.roots.key,
-      count: job.roots.count ?? null,
+      count: job.roots.count,
       digest,
     });
   });
@@ -1292,7 +1290,7 @@ function swapRewrite(
   return true;
 }
 
-/** Packs reclaim's state lists (the gateway's RECLAIM_STATE_LIST); the totals count them all. */
+/** Packs reclaim's state lists; the totals count them all. */
 const RECLAIM_STATE_LIST = 200;
 
 /**

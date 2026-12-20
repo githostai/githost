@@ -1,5 +1,4 @@
-// /api/graphql's objects (main's apps/gateway/src/api/graphql/resolvers.ts, on the system's values):
-// each GraphQL type is a class whose methods are its fields (graphql-js calls a property that is a
+// /api/graphql's objects: each GraphQL type is a class whose methods are its fields (graphql-js calls a property that is a
 // function with (args, context, info)). Data comes only through GraphqlData (graphql-data.ts): the
 // repositories opened before execution, and one Domain call per source on the caller's seal. What
 // each field may load is fixed in graphql-sources.ts, which graphql-plan.ts charges. Nothing here

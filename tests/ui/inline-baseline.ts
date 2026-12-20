@@ -16,7 +16,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 // The tree whose CSS is read: $UI_ROOT when the gate serves another tree (ui-same runs this harness
-// from a copy beside an older githost), else the one this file is in.
+// from a copy beside another githost), else the one this file is in.
 const ROOT =
   process.env.UI_ROOT !== undefined && process.env.UI_ROOT !== ""
     ? resolve(process.env.UI_ROOT)

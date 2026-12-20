@@ -315,9 +315,6 @@ class RunnerQueueDomain extends DurableObject<Env> {
       }
       case "POST /jobs": {
         if (enqueued === undefined) return notFound();
-        // A removed computer's: the job is refused below, and what it still holds ends first.
-        if (context.entity.revokedAt !== null)
-          storage.transactionSync(() => RemovedOps.endAll(context, now));
         // A person is waiting for it to open, so a limit that keeps it shut is said now, not at its boot.
         if (enqueued.spec.kind === "open") {
           const { ownerId, runnerId } = context.entity;
@@ -380,7 +377,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
             0,
             context.entity.capacity -
               JobsSql.busy(context.sql) -
-              JobsSql.countWaiting(context.sql),
+              JobsSql.countWaiting(context.sql, context.entity.capacity),
           ),
         };
         return json(placement);
@@ -681,8 +678,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
   /**
    * The owner, or 404: the person on the row, or an owner of the org on the row (one read of its
    * Tenant). Never an agent, even its owner's: a runner runs its owner's agents' sessions, so only
-   * the person registers, sizes or revokes it, as auth's runner routes hold (and main's did). The
-   * runner itself may revoke only its own queue, on its seal, as it removes itself (requireRunner).
+   * the person registers, sizes or revokes it, as auth's runner routes hold. The runner itself may
+   * revoke only its own queue, on its seal, as it removes itself (requireRunner).
    */
   async requireOwner(
     opened: OpenedClaims | undefined,

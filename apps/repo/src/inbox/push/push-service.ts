@@ -1,5 +1,4 @@
-// May the Inbox post to this endpoint? (the gateway's push/channel.ts pushServiceAllowed and
-// push/webpush.ts endpointAllowed). The Inbox is what posts to a subscription's endpoint, so the
+// May the Inbox post to this endpoint? The Inbox is what posts to a subscription's endpoint, so the
 // allowlist is its own SSRF guard: a browser vendor's push service over https, or an origin the
 // operator names in PUSH_ORIGINS (http only for a loopback stand-in).
 

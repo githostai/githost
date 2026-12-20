@@ -1,6 +1,6 @@
-// What the queue stored as JSON itself (a job's spec and result, a session's kept work), read back
-// through the same checks a caller's body passes (runner-queue-parse.ts), so a row written by an
-// older version that no longer fits is a 500 that names it, never a value of the wrong type.
+// What the queue stored as JSON itself (a job's spec and result, a session's kept work), read back through the same
+// checks a caller's body passes (runner-queue-parse.ts), so a row that doesn't fit is a 500 that names it, never a
+// value of the wrong type.
 import { isObject } from "../tenant/tenant-parse.ts";
 import { keptOf, parseResult, specOf } from "./runner-queue-parse.ts";
 import type * as RunnerQueue from "./runner-queue.ts";

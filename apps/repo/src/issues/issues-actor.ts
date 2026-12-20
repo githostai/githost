@@ -37,7 +37,7 @@ function receiveIssuesSweep(
 ): void {
   const now = Date.now();
   try {
-    // The freed bytes go off the payer's usage with the shell's stored-bytes counter (plat-actors).
+    // The freed bytes go off the payer's usage with the shell's stored-bytes counter.
     IssuesOps.sweep({ context, claims: undefined, iss: undefined }, now);
   } catch (error) {
     console.error(

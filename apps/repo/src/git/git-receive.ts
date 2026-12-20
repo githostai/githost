@@ -125,7 +125,7 @@ function tookTooLong(windowMs?: number): string {
 /**
  * Most ref updates one push (or import) applies. CPU sets it: the DO applies every update in one
  * transaction (two events, pull tracking, auto-merge each), and 9,000 took 9–18 s of a 30 s CPU
- * limit (crates/engine MAX_REF_UPDATES, the gateway's). git's 1 MiB command list holds about 10k,
+ * limit (crates/engine MAX_REF_UPDATES). git's 1 MiB command list holds about 10k,
  * so repo refuses past it before checking any.
  */
 const MAX_REF_UPDATES = 5_000;
@@ -395,7 +395,7 @@ async function openReceive(
     if (refusal === undefined) throw error;
     return refusal;
   }
-  // `-o githost.hooks=`: an admin's skip only, else the whole push is refused (main's git.ts).
+  // `-o githost.hooks=`: an admin's skip only, else the whole push is refused.
   const hooksRefusal = PushHooksOps.optionRefusal(req.hooksOption, admin);
   if (hooksRefusal !== null)
     return {
@@ -819,8 +819,8 @@ function applyReceive(
     if (overLimit !== undefined)
       return end("storage limit", STORAGE_LIMIT, overLimit);
     // A pack a rewrite replaced: the rewrite dropped what was unreachable at its roots, and the
-    // engine may have found this push's tip or a reference only there. Refused as stale, as the
-    // gateway does (reclaim_gone): its copy lists it `merged`, which mustn't count.
+    // engine may have found this push's tip or a reference only there. Refused as stale:
+    // its copy lists it `merged`, which mustn't count.
     const rewritten = PacksSql.selectRewritten(sql);
     if (o.used.some((k) => rewritten.has(k)))
       return end(
@@ -916,7 +916,7 @@ function applyReceive(
         (oid) => RefsSql.wasTip(sql, oid),
         req.admin,
       );
-      // githost's own policy first, then the hooks (main's order).
+      // githost's own policy first, then the hooks.
       const hook = hookRefused.get(c.ref);
       const refusal = own ?? (hook === undefined ? null : { error: hook });
       if (refusal !== null) refusals.push({ ref: c.ref, ...refusal });
@@ -1021,7 +1021,7 @@ function applyReceive(
         );
       }
     }
-    // An atomic push whose update failed applies nothing, its proposals included (main's).
+    // An atomic push whose update failed applies nothing, its proposals included.
     const proposed = proposeAll(
       access,
       req,
@@ -1162,7 +1162,7 @@ function applyReceive(
           merged: null,
           stray,
         },
-        // The packs listed when the receive opened (main's state.packs): a pack listed since may
+        // The packs listed when the receive opened: a pack listed since may
         // share objects with this one. Not `used`, the few the check relied on, which counted
         // every push to a repository of two packs or more as duplicated.
         {

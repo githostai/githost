@@ -1,6 +1,6 @@
 // The notice aspect's ops: what a payer's people should hear about the account itself (billing's
 // failed payment, a plan that lapsed), kept at the payer's Account and read there: GET /notice, the
-// newest still current, and GET /notices, the list. Ported from gateway's accountNotice: each
+// newest still current, and GET /notices, the list. Each
 // notice is also delivered into its people's Inboxes (repo's POST /deliver, an AccountNotice
 // thread keyed by its event), the person's own or an organization's owners, OWNERS_PAGE at a
 // time, by the queue (notice-actor.ts).

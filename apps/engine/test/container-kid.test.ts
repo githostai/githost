@@ -1,7 +1,6 @@
 // A Container keeps the secrets it was started with, derived from the key first in the engine's ring
-// then; while the ring still has that key, EngineDomain
-// still sends what the running Container knows (secretsFrom with the kid it kept), while a new start
-// takes the new key.
+// then. While the ring still has that key, EngineDomain sends what the running Container knows
+// (secretsFrom with the kid it kept), while a new start takes the new key.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
@@ -46,18 +45,15 @@ void describe("a Container's secrets across a rotation", () => {
 });
 
 void describe("containerKey", () => {
-  void it("reads a Container from before the kid was kept as on the ring's first, and keeps it", () => {
-    // The first call after the deploy: no switch can have happened yet.
-    assert.deepEqual(containerKey(undefined, before), {
+  void it("says when a switch has moved past its key", () => {
+    assert.deepEqual(containerKey("k1", before), {
       kid: "k1",
-      keep: true,
       old: false,
       retired: false,
     });
-    // Kept then, it's read as k1 after the switch, and restarted onto k2 at its first idle moment.
+    // Still k1 after the switch, and restarted onto k2 at its first idle moment.
     assert.deepEqual(containerKey("k1", switched), {
       kid: "k1",
-      keep: false,
       old: true,
       retired: false,
     });
@@ -66,18 +62,19 @@ void describe("containerKey", () => {
   void it("says when a retire has removed its key", () => {
     assert.deepEqual(containerKey("k1", ["k2:new"]), {
       kid: "k1",
-      keep: false,
       old: true,
       retired: true,
     });
     assert.deepEqual(containerKey("k2", switched), {
       kid: "k2",
-      keep: false,
       old: false,
       retired: false,
     });
-    // Anything but a string kept is none.
-    assert.equal(containerKey(7, before).keep, true);
-    assert.equal(containerKey(undefined, []).kid, undefined);
+    // None started yet.
+    assert.deepEqual(containerKey(undefined, before), {
+      kid: undefined,
+      old: false,
+      retired: false,
+    });
   });
 });

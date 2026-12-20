@@ -339,9 +339,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At the agent's home: the repositories where it may have a saved key, Reach.AgentKeys, and whether an agent below it may have one. Never too few; each repository says whether it still has one.",
-    // A page of its repositories (MAX_AGENT_KEYS + 1), and whether an agent below it has a key: measured 13
-    // read with 5 keys here. That look scans every agent's saved-key rows here (reach-sql.ts
-    // hasAgentKeysBelow), 224 read with 120: tests/system/rows.json's `grows` says so.
+    // A page of its repositories (MAX_AGENT_KEYS + 1), and whether an agent below it has a key, two seeks
+    // of agent_keys_above (reach-sql.ts hasAgentKeysBelow) however many keys this home's agents hold:
+    // measured 10 read with 5 keys of its own, 106 with 120, where its page stops (reach-rows.test.ts).
     rows: { read: 120, written: 0 },
   },
   {
@@ -418,10 +418,13 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "Remove a member (an org owner, or the member leaving), their team memberships and every role they and their agents were given here, refused from this act on, in one transaction; with ?keep=1 (an owner's) a person keeps the roles given them by name; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
-    // Measured 69 read and 21 written for a member on no team at 5 and 120 of everything, 59 and 16 for an
-    // agent; the system suites' costliest was 39 and 25 past the class's floor (2026-12-19). Each team
-    // the member is on adds about 6 read and 7 written: tests/system/rows.json's `grows` says so.
+      "Remove a member (an org owner, or the member leaving), their places on teams and every role they and their agents were given here, refused from this act on, in one transaction; with ?keep=1 (an owner's) a person keeps the roles given them by name; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
+    // A person's places on teams and their rows go after, from the queue (reach/withdrawn), refused by the
+    // mark of their leaving meanwhile. Measured 66 read and 21 written for a member on no team, 51 and 21
+    // for one on every team, at 5 and 120 of everything alike, and 61 and 18 for an agent, on no team
+    // (reach-rows.test.ts); the system suites' costliest was 39 and 25 past the class's floor
+    // (2026-12-19). A person's own agents that are members leave in the act, with their places on teams:
+    // tests/system/rows.json's `grows` says so.
     rows: { read: 75, written: 32 },
   },
   {
@@ -489,8 +492,8 @@ const TENANT_ROUTES: readonly Route[] = [
     whileStopped: true,
     accepts: [
       service(["repo", "auth"], "teams"),
-      // api's org routes at main's paths, which name a team by slug: anyone inside, or a site
-      // administrator through api.
+      // api's org routes, which name a team by slug: anyone inside, or a site administrator through
+      // api.
       principal,
       service(["api"], "admin"),
     ],
@@ -540,10 +543,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
-      "Delete a team with its members and grants, in one transaction (an org owner; never a team maintainer).",
-    // A team and what it holds go in one transaction: measured 23 read and 5 written for a team with no
-    // members and no grants (reach-rows.test.ts). Each member and grant it has adds about 6 read and 7
-    // written (77 and 65 with 10, 1,457 and 1,560 with 240): tests/system/rows.json's `grows` says so.
+      "Delete a team (an org owner; never a team maintainer). Nobody holds anything through it from this act on; its members and grants are deleted after, from the queue (reach/team-gone).",
+    // The team's row, its note in teams_gone and the queued step: measured 20 read and 8 written for a team
+    // with no members and no grants, 20 and 6 for one with 10 or 240 (the step queued already), at 5 and
+    // 120 of everything alike (reach-rows.test.ts).
     rows: { read: 30, written: 10 },
   },
   {
@@ -949,9 +952,10 @@ const TENANT_ROUTES: readonly Route[] = [
       "The Tenant's open invitations (?kind=org|repo&repoId=): an org owner sees all, a repository admin the repository's, an invitee their own, a person their agents', an owner of an org its agents'; each `answerable` or not. Invited agents' owners from the directory (1, for those not held); each other owning org asked whether the viewer owns it (1 each, at most 4: `omitted` past it).",
     // Every live invitation, read whole through invitations_live (no lapsed one), at most MAX_INVITATIONS:
     // measured 14 read with 10, 244 with 240, 1,003 with 998. A viewer who isn't an owner has its role
-    // judged on each repository invited to, once (about 13 rows): 12,940 read with 989 of them
+    // judged on each repository invited to, once (about 14 rows, one of them the look at whether a team
+    // or a member's leaving is still going, ReachSql.placeStands): 13,920 read with 989 of them
     // (reach-rows.test.ts).
-    rows: { read: 13_500, written: 0 },
+    rows: { read: 14_500, written: 0 },
   },
   {
     aspect: "reach",

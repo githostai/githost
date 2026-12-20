@@ -41,7 +41,7 @@ import { siteAdmin, type AdminCall } from "./admin-ops.ts";
 
 type Role = TenantClient.Reach.Role;
 
-/** The longest login asked for (the gateway's), an agent's `owner/name` included. */
+/** The longest login asked for, an agent's `owner/name` included. */
 const MAX_LOGIN = 201;
 
 const badRequest = (message: string): never => {

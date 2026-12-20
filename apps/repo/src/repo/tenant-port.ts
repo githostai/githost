@@ -1,6 +1,6 @@
 // What the Repo Domain needs of its payer's Tenant, as one interface, so the shell's tests fake it
 // with no namespace. Each call is one DO subrequest to `t<tenantId>` inside the repo Worker, made
-// through plat-git's tenant-client with service claims repo mints (ports.ts). The shapes are the
+// through the tenant-client with service claims repo mints (ports.ts). The shapes are the
 // Tenant's own (tenant/reach, tenant/usage), so nothing is translated.
 import type * as Audit from "@githost/lib/audit";
 import type { PlanLimit } from "@githost/lib/http-error";

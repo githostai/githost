@@ -1,12 +1,10 @@
-// A collaborator's role on a repository, as GitHub reads it (main's api/v3-repos.ts isCollaborator
-// and collaboratorPermission): `GET /repos/:o/:r/collaborators/:username` (204 or 404) and
-// `.../permission`. The owner's Tenant says the roles (POST /reach/roles, S(repo, reach) on the
-// caller's seal), bounded by the viewer as GitHub's collaborator permission is: their own role on a
-// repository they read, anyone's on one they write. An agent's role is the lowest over it and its
-// chain, as the gateway's roleOfLogin judged it; its chain comes from its Account. And the teams
-// granted a repository (`GET /repos/:o/:r/teams`, main's listRepoTeams), a page of the org
-// Tenant's grants; and one team's grant on one repository by GitHub's org paths
-// (`/orgs/:org/teams/:team_slug/repos/:o/:r`: GET 204 or 404, PUT, DELETE), the Tenant's by slug.
+// A collaborator's role on a repository, as GitHub reads it: `GET /repos/:o/:r/collaborators/:username` (204 or 404)
+// and `.../permission`. The owner's Tenant says the roles (POST /reach/roles, S(repo, reach) on the caller's seal),
+// bounded by the viewer as GitHub's collaborator permission is: their own role on a repository they read, anyone's on
+// one they write. An agent's role is the lowest over it and its chain; its chain comes from its Account. And the
+// teams granted a repository (`GET /repos/:o/:r/teams`), a page of the org Tenant's grants; and one team's grant on
+// one repository by GitHub's org paths (`/orgs/:org/teams/:team_slug/repos/:o/:r`: GET 204 or 404, PUT, DELETE), the
+// Tenant's by slug.
 //
 // Subrequests, fixed (routes.ts): the caller (CALLER_CALLS), the repository and the login (one
 // directory batch), an agent's chain from its Account (1, for an agent only), the Tenant's roles (1).
@@ -321,10 +319,9 @@ async function getCollaboratorPermission(
 /**
  * @route GET /api/v3/repos/:owner/:repo/teams
  *
- * The teams granted the repository, by team id, each with its grant's `permission`: a page of the
- * owning org's Tenant (GET /reach/repos/:id/teams), which shows them to the repository's maintainers
- * and admins (403 below, 404 to a non-reader). A repository no org owns has no teams: an empty list
- * to whoever reads it, as main answered.
+ * The teams granted the repository, by team id, each with its grant's `permission`: a page of the owning org's Tenant
+ * (GET /reach/repos/:id/teams), which shows them to the repository's maintainers and admins (403 below, 404 to a
+ * non-reader). A repository no org owns has no teams: an empty list to whoever reads it.
  */
 async function getRepoTeams(
   call: RestCall,

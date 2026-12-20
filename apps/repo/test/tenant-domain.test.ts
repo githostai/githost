@@ -178,6 +178,17 @@ async function sealFor(caller: Caller): Promise<string | null> {
 }
 
 /** Rows written behind the routes: who has access can't change with no act in force. */
+/** Whether what a removal left (a team's rows, a leaving member's places) is still queued to go. */
+function going(state: DurableObjectState): boolean {
+  return (
+    state.storage.sql
+      .exec(
+        "SELECT 1 FROM actor_queue WHERE type IN ('reach/team-gone', 'reach/withdrawn') LIMIT 1",
+      )
+      .toArray().length > 0
+  );
+}
+
 function seeded(state: DurableObjectState, write: () => void): void {
   AuditSql.act(state.storage, { actor: Audit.NOBODY, now: Date.now() }, write);
 }
@@ -690,7 +701,7 @@ describe("the one rule", () => {
                 "Team " + String(teamId),
               );
               for (const id of team.members)
-                ReachSql.putTeamMember(sql, teamId, id, null);
+                ReachSql.putTeamMember(sql, teamId, id, null, 0);
               for (const [repoId, role] of team.grants)
                 ReachSql.putTeamGrant(sql, repoId, teamId, role);
             }
@@ -2341,7 +2352,7 @@ describe("membership", () => {
     ).toMatchObject({ role: null });
   });
 
-  it("lets only the org's owners create (or fork) repositories in it, as main does", async () => {
+  it("lets only the org's owners create (or fork) repositories in it", async () => {
     const reserve = (creator: number): Promise<Response> =>
       call(t(), "POST", "/usage/reserve", repoSvc("admit"), {
         repoId: 999_901,
@@ -4005,6 +4016,16 @@ describe("lists", () => {
       teams: [{ slug: "core", members: 2 }],
     });
     await ok(o, "DELETE", "/reach/members/" + String(A.member), as("member"));
+    // Their place counts until the cascade of their leaving deletes it, a page a step from the queue.
+    await runInDurableObject(
+      env.TenantDomain.getByName(o),
+      async (instance: TenantDomain, state: DurableObjectState) => {
+        for (let i = 0; i < 20 && going(state); i++) {
+          state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+          await instance.alarm();
+        }
+      },
+    );
     expect(await ok(o, "GET", "/reach/teams", as("person"))).toMatchObject({
       teams: [{ slug: "core", members: 1 }],
     });
@@ -13985,7 +14006,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await users([REPOS.personRepo])).not.toContain(A.stranger);
   });
 
-  it("reads and answers reach only within the caller's token and grant, as main did", async () => {
+  it("reads and answers reach only within the caller's token and grant", async () => {
     const t = tenantName("org");
     const send = async (
       p: Principal,
@@ -17995,6 +18016,16 @@ describe("the record of who was given access", () => {
         { role: "maintain" },
       );
       await ok(t(), "DELETE", at, as("person"));
+      // Its member and grant go from the queue, as following from the act that deleted it.
+      await runInDurableObject(
+        env.TenantDomain.getByName(t()),
+        async (instance: TenantDomain, state: DurableObjectState) => {
+          for (let i = 0; i < 20 && going(state); i++) {
+            state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+            await instance.alarm();
+          }
+        },
+      );
     });
     const isMember = { member: true };
     expect(short(gone)).toEqual([
@@ -18020,6 +18051,10 @@ describe("the record of who was given access", () => {
       ],
     ]);
     expect(gone[2]?.act).toBe(gone[3]?.act);
+    expect(gone[2]).toMatchObject({
+      by: { id: A.person },
+      from: { why: "team-deleted" },
+    });
     const left = await added(() =>
       ok(t(), "DELETE", "/reach/members/" + String(A.member), as("member")),
     );
