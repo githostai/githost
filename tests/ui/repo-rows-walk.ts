@@ -1,6 +1,6 @@
 // A repository's rows from the parity inventory, used signed in at 390 and 1440, light and dark, on
 // made-up content: a branch rule stops a matching branch being made only when it asks to, and a
-// release's files are attached, replaced and removed from its page.
+// release's files are attached, replaced and removed from its page; a mirror that can't push says so.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -326,6 +326,105 @@ try {
         ]);
         await c.close();
       });
+
+  // A mirror that can't push says so on its page. Here the engine is a native process, which never
+  // pushes a mirror (only a Container does, through the key door), so every push fails as one would.
+  const HOST = "git.harbor-mirror.example.org";
+  const M = "/mara/harbor/settings/mirror";
+  await api("PUT", "/api/repos/mara/harbor/keys/MIRROR_TOKEN", mara.token, {
+    value: "made-up-" + "m".repeat(32),
+    where: {
+      hosts: [HOST],
+      headers: [{ header: "authorization", how: "basic" }],
+      calls: null,
+    },
+  });
+  await api(
+    "PUT",
+    "/api/repos/mara/harbor/keys/MIRROR_TOKEN/mirror",
+    mara.token,
+    {},
+  );
+  await api("PUT", "/api/repos/mara/harbor/mirror", mara.token, {
+    remote: `${HOST}/mara/harbor`,
+    key: "MIRROR_TOKEN",
+  });
+  await api("POST", "/api/repos/mara/harbor/mirror/push", mara.token);
+  interface Mirror {
+    pending: boolean;
+    lastPush: { ok: boolean; error: string | null } | null;
+  }
+  let tried: Mirror | undefined;
+  for (let i = 0; i < 60; i++) {
+    const m = await api<Mirror>(
+      "GET",
+      "/api/repos/mara/harbor/mirror",
+      mara.token,
+    );
+    if (!m.pending && m.lastPush !== null) {
+      tried = m;
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  check(
+    "the mirror tried a push, and it didn't go",
+    tried?.lastPush?.ok === false,
+    tried,
+  );
+  await look("mirror-failed", M, {
+    act: async (p) => {
+      const facts = await p.locator(".mi-facts").innerText();
+      check(
+        "its page says the push didn't go, and why",
+        /didn.t go/.test(facts),
+        facts,
+      );
+    },
+  });
+  // The key taken back: the page says no push starts until it's given again.
+  await api(
+    "DELETE",
+    "/api/repos/mara/harbor/keys/MIRROR_TOKEN/mirror",
+    mara.token,
+  );
+  await look("mirror-key-taken", M, {
+    act: async (p) => {
+      const said = await p.locator(".flash").first().innerText();
+      check(
+        "its page says it can't push now, and what would let it",
+        /can.t push now/i.test(said),
+        said,
+      );
+    },
+  });
+  // Set up again toward a host the key isn't for: the form says so beside the key.
+  await api("DELETE", "/api/repos/mara/harbor/mirror", mara.token);
+  await api(
+    "PUT",
+    "/api/repos/mara/harbor/keys/MIRROR_TOKEN/mirror",
+    mara.token,
+    {},
+  );
+  await look("mirror-wrong-host", M, {
+    act: async (p) => {
+      await p.fill("#mi-remote", "git.elsewhere.example.net/mara/harbor");
+      await Promise.all([
+        p.waitForEvent("framenavigated"),
+        p.getByRole("button", { name: "Mirror it" }).click(),
+      ]);
+      await p.waitForLoadState("load");
+      const said = await p
+        .locator("#mi-key-why")
+        .innerText()
+        .catch(() => "");
+      check(
+        "a host the key isn't for is refused beside the key",
+        said !== "",
+        said,
+      );
+    },
+  });
 } catch (e) {
   check(
     "the walk ran to its end",
