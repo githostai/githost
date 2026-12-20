@@ -19,10 +19,7 @@ import {
   type RestCall,
 } from "./rest-ops.ts";
 import {
-  etagOf,
   json,
-  notModified,
-  notModifiedResponse,
   pageQueryOf,
   pageResponse,
   tellingLeftOut,
@@ -80,16 +77,10 @@ async function getIssue(
     n,
     media,
   );
-  // A comment counts as a change even where Repo keeps updated_at as the issue's own; the
-  // rendered answer is another representation.
-  const etag = etagOf(
-    issue.updated_at +
-      "." +
-      String(issue.comments) +
-      (media === "raw" ? "" : "." + media),
-  );
-  if (notModified(call.request, etag)) return notModifiedResponse(etag);
-  return json(issue, 200, { ETag: etag });
+  // Its ETag is the answer's digest (conventions.ts asAnswer), as GitHub's weak one: a comment, a
+  // label renamed or deleted, a milestone changed or another rendering each change it, and none of
+  // those has to touch the issue's own row.
+  return json(issue);
 }
 
 /** @route PATCH /api/v3/repos/:owner/:repo/issues/:number */

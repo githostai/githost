@@ -1530,7 +1530,6 @@ function saveLabel(
       labelId: current.labelId,
       ...next,
     });
-    IssuesSql.touchIssuesWith(sql, { labelId: current.labelId }, now);
     emit(
       access,
       acting,
@@ -1583,7 +1582,6 @@ function deleteLabel(
       now,
     );
     IssuesSql.markLabelDeleted(context.sql, label.labelId, now);
-    IssuesSql.touchIssuesWith(context.sql, { labelId: label.labelId }, now);
     emit(
       access,
       acting,
@@ -1677,7 +1675,6 @@ function saveMilestone(
       },
       now,
     );
-    IssuesSql.touchIssuesWith(sql, { milestone: current.number }, now);
     emit(
       access,
       acting,
@@ -1747,7 +1744,6 @@ function deleteMilestone(
       now,
     );
     IssuesSql.markMilestoneDeleted(context.sql, number, now);
-    IssuesSql.touchIssuesWith(context.sql, { milestone: number }, now);
     emit(
       access,
       acting,
@@ -2012,7 +2008,6 @@ function restoreVersion(
         description: typeof description === "string" ? description : null,
       });
       if (row.deletedAt !== null) IssuesSql.markLabelDeleted(sql, id, null);
-      IssuesSql.touchIssuesWith(sql, { labelId: id }, now);
       emit(
         access,
         acting,
@@ -2062,7 +2057,6 @@ function restoreVersion(
         now,
       );
       if (row.deletedAt !== null) IssuesSql.markMilestoneDeleted(sql, id, null);
-      IssuesSql.touchIssuesWith(sql, { milestone: id }, now);
       emit(
         access,
         acting,
