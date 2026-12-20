@@ -368,7 +368,7 @@ describe("RepoService /export", () => {
       format: 2,
       repo: { full_name: "acme/" + r.name, visibility: "private" },
       packs: [{ key: "{key}/1-x.pack", r2: pack, bytes: 4, objects: 3 }],
-      prefixes: ["ci/{key}/logs/", "releases/{id}/"],
+      prefixes: ["ci/{key}/logs/", "releases/{id}/", "{key}/events/"],
     });
     expect(m.tables[0]?.name).toBe("people");
     expect(m.tables.find((t) => t.name === "refs")?.rows).toBe(2);
@@ -834,7 +834,10 @@ describe("RepoService /export", () => {
       await body(await call(r.name, "GET", `/${m.id}/objects?prefix=1`)),
     ).toEqual({ objects: [], cursor: null });
     expect(
-      (await call(r.name, "GET", `/${m.id}/objects?prefix=2`)).status,
+      await body(await call(r.name, "GET", `/${m.id}/objects?prefix=2`)),
+    ).toEqual({ objects: [], cursor: null });
+    expect(
+      (await call(r.name, "GET", `/${m.id}/objects?prefix=3`)).status,
     ).toBe(400);
     const object = (path: string): Promise<Response> =>
       call(r.name, "GET", `/${m.id}/object?path=${encodeURIComponent(path)}`);
