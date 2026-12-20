@@ -539,6 +539,15 @@ const PROJECTS_ROUTES: readonly Route[] = [
   {
     aspect: "projects",
     method: "GET",
+    path: "/views/:viewNumber(\\d+)/export",
+    accepts: READ,
+    subrequests: 4,
+    summary:
+      "Projects.Grid: GitHub's \"Export view data\" (projects-ops.ts exportView). Every item the view shows under the query's filter, sortBy, slice and visibleFields, ungrouped, in one cell, each with the visible fields' values (≤ MAX_ITEMS); perCell, layout and grouping are ignored. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items.",
+  },
+  {
+    aspect: "projects",
+    method: "GET",
     path: "/access",
     accepts: READ,
     subrequests: 4,
