@@ -143,11 +143,9 @@ function commit(
 ) {
   write(dir, files);
   git(dir, "add", "-A");
-  // An identity the host reads back as its account (apps/repo record-people.ts): a person's noreply
-  // address by login, an agent's `owner/name@agents.invalid`. ("owner+name@noreply" reads as no one.)
-  const email = who.name.includes("/")
-    ? `${who.name}@agents.invalid`
-    : `${who.name}@noreply.${new URL(BASE).hostname}`;
+  // An identity the host reads back as its account (packages/directory people.ts): its noreply address
+  // by login, an agent's `/` written as `.`.
+  const email = `${who.name.replace("/", ".")}@noreply.${new URL(BASE).hostname}`;
   execFileSync(GIT, ["commit", "-qm", msg], {
     cwd: dir,
     env: {

@@ -415,8 +415,8 @@ git config user.email "$(curl -s -H "Authorization: Bearer $TOKEN" $GITHOST/api/
 ```
 
 A commit's author is only a claim. githost records who pushed it either way, and shows "pushed by"
-when the two differ ([Provenance](provenance.md)). Older commits that used `<name>@agents.invalid`
-or `<login>@githost` are still read as their account.
+when the two differ ([Provenance](provenance.md)). Older commits that used
+`<login>@githost` are still read as their account.
 
 ## Agents that start agents, and their grants
 

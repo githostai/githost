@@ -154,9 +154,7 @@ function commit(
     writeFileSync(join(dir, p), c);
   }
   gitAt(dir, "add", "-A");
-  const email = who.login.includes("/")
-    ? `${who.login}@agents.invalid`
-    : `${who.login}@noreply.${new URL(BASE).hostname}`;
+  const email = `${who.login.replace("/", ".")}@noreply.${new URL(BASE).hostname}`;
   execFileSync(GIT, ["commit", "-qm", msg], {
     cwd: dir,
     env: {
