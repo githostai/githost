@@ -316,7 +316,11 @@ type HandMode =
       readonly size?: AgentSize | undefined;
       readonly connected: boolean;
     }
-  | { readonly kind: "push" };
+  | {
+      readonly kind: "push";
+      /** What runs or is held, counted once for the burst (JobsSql.busy) and added to as it's handed. */
+      readonly busy: number;
+    };
 
 /**
  * A job as its runner is handed it, first or again: what was asked, with what's decided only now, its
@@ -352,7 +356,9 @@ function hand(
   if (context.entity.revokedAt !== null) return undefined;
   const held = mode.kind === "push" || mode.connected;
   failDead(context, now, held);
-  const room = context.entity.capacity - JobsSql.busy(sql);
+  const room =
+    context.entity.capacity -
+    (mode.kind === "push" ? mode.busy : JobsSql.busy(sql));
   let next = JobsSql.selectNext(sql, now, room);
   while (
     next !== undefined &&
@@ -432,9 +438,14 @@ function push(
         handed(j, j.leaseUntil ?? now),
       )
     : [];
+  // Counted once, not for each job handed: it reads every session running. Each job that needs room
+  // takes one as it's handed (a wake of a session already running is counted too, which only leaves
+  // the burst a place short: the next offer counts again).
+  let busy = JobsSql.busy(context.sql);
   for (let i = 0; i < PUSH_BURST; i++) {
-    const job = hand(context, now, { kind: "push" });
+    const job = hand(context, now, { kind: "push", busy });
     if (job === undefined) break;
+    if (JobsSql.NEEDS_ROOM.includes(job.kind)) busy++;
     jobs.push(job);
   }
   return jobs;

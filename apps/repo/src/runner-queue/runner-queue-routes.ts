@@ -24,6 +24,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Construct, as the computer collects its credential: auth's, acting for the owner it names. 201, or 409 once constructed.",
+    rows: { read: 10, written: 4 },
   },
   {
     aspect: "runner-queue",
@@ -32,6 +33,9 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     accepts: [principal, runner],
     subrequests: 1,
     summary: "The runner's view: the row, live sessions, folders, newest jobs.",
+    // Measured beside little and at the caps (runner-queue-domain.test.ts, "a computer's routes"): its live sessions
+    // (MAX_LIVE_SESSIONS), folders (REPORT_MAX_FOLDERS), and a count of its open jobs (MAX_OPEN_JOBS).
+    rows: { read: 1800, written: 4 },
   },
   {
     aspect: "runner-queue",
@@ -41,6 +45,9 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Revoke: the runner takes nothing more, its socket is closed, and every session it has ends. The owner's; the runner's own as it removes itself (githostd's `leave`, its seal naming this runner and its owner); or auth's `runner-removed` seal acting for the owner on the row, which auth's actor queue sends after the runner's row is revoked there, until it lands. Idempotent.",
+    // Measured beside little and at the caps (runner-queue-domain.test.ts, "a computer's routes"): every open job
+    // (MAX_OPEN_JOBS) and live session (MAX_LIVE_SESSIONS) ended, once for the computer.
+    rows: { read: 15000, written: 3500 },
   },
   {
     aspect: "runner-queue",
@@ -49,6 +56,8 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary: "Set capacity (1 to MAX_CAPACITY).",
+    // Its row, and what a raised capacity lets it hand a socket at once (PUSH_BURST, as an ack).
+    rows: { read: 950, written: 80 },
   },
   {
     aspect: "jobs",
@@ -58,7 +67,8 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The owner stops every session the runner runs, as removing its computer asks first (githost#245): a stop job for each live session not already stopping, its work pushed as an agent's own stop would, and each agent's Account told it's stopping, and who asked. Answers how many.",
-    rows: { read: 60, written: 40 },
+    // At the caps: a stop for each live session (MAX_LIVE_SESSIONS), each telling its agent's Account.
+    rows: { read: 6000, written: 2700 },
   },
   {
     aspect: "jobs",
@@ -74,7 +84,9 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Enqueue a job (dispatch, session start, wake, fresh, stop, retire): auth's session or wake seal (mayRun was checked there), repo's dispatch, or the row's person owner. Sends 'ready' on the channel. An `open` (a codespace's) first asks the Tenant whether a machine may start (1): 403 over-limit.",
-    rows: { read: 30, written: 10 },
+    // At the caps (MAX_OPEN_JOBS open), with its socket open: the job, and what's ready handed to it
+    // (PUSH_BURST jobs, each a few rows of the jobs' indexes and its live sessions counted once).
+    rows: { read: 900, written: 80 },
   },
   {
     aspect: "machine",
@@ -84,6 +96,8 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A person in a container runner's agent's machine (program#394), auth having decided they may: carried to its ContainerDomain (1). A shell is a WebSocket passed through as it comes.",
+    // No SQL of its own: the runner is the object's entity, held in memory.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "machine",
@@ -93,6 +107,8 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A file put into a container runner's agent's machine: its body streamed to its ContainerDomain (1).",
+    // No SQL of its own: the runner is the object's entity, held in memory.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "machine",
@@ -113,6 +129,8 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The runner's take channel: a Hibernatable WebSocket upgrade. Reconnecting sends what's ready.",
+    // A count of the jobs queued (MAX_OPEN_JOBS).
+    rows: { read: 1010, written: 0 },
   },
   {
     aspect: "link",
@@ -120,7 +138,8 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     path: "/placement",
     accepts: [service(["auth"], "session")],
     subrequests: 0,
-    rows: { read: 100, written: 12 },
+    // Its sessions running counted (MAX_LIVE_SESSIONS), and the starts waiting up to its capacity.
+    rows: { read: 320, written: 12 },
     summary:
       "Whether a computer can take a start now: {online, room}, its socket open and heard, and how many more it runs at once. Writes nothing, unless it finds the socket silent: then it's closed, and its leaving written.",
   },
@@ -132,6 +151,9 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A self-hosted runner's own socket (docs/contributing/runners.md): a Hibernatable WebSocket its jobs are pushed down, held while it's connected; open is online, and its close or silence past the watch is how a silent death is seen. Connecting writes nothing but a lease per job handed. 409 for a container.",
+    // Measured beside little and at the caps (runner-queue-domain.test.ts, "a computer's routes"): what it held handed
+    // again (MAX_CAPACITY) and a burst more (PUSH_BURST), each a few rows of its indexes.
+    rows: { read: 1000, written: 240 },
   },
   {
     aspect: "jobs",
@@ -144,7 +166,9 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     // Most, measured (2026-12-19): a wake handed to a container just up. Its lease (4), its session
     // running (2) and what its Account is told of that (the outbox, 2), the runner's ask, the boot
     // settled and its machine Starting (1 each). None grows: one job a take.
-    rows: { read: 40, written: 12 },
+    // At the caps the next job is a few rows of the jobs' indexes, and its sessions running are
+    // counted (MAX_LIVE_SESSIONS).
+    rows: { read: 360, written: 12 },
   },
   {
     aspect: "jobs",
@@ -154,7 +178,8 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Finish a job with its result. 404 unless the job is this runner's.",
-    rows: { read: 10, written: 4 },
+    // With its socket open, what's ready next is handed to it (PUSH_BURST, as POST /jobs).
+    rows: { read: 950, written: 80 },
   },
   {
     aspect: "sessions",
@@ -163,7 +188,8 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     accepts: [runner],
     subrequests: 0,
     summary: "A session went to sleep or is running again.",
-    rows: { read: 20, written: 14 },
+    // A place freed is offered to its socket (PUSH_BURST, as an ack).
+    rows: { read: 950, written: 80 },
   },
   {
     aspect: "sessions",
@@ -182,7 +208,9 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The runner's reconcile: what it holds. 413 past the report caps. A container's renews its place among its owner's agents running at once when it nears its end (the Tenant's places, 1), and a container's free disk dropping past a mark tells its agent and whoever made it (githost-session-moved, 1).",
-    rows: { read: 40, written: 21 },
+    // At the caps: its folders replaced whole (REPORT_MAX_FOLDERS), its live sessions reconciled
+    // (MAX_LIVE_SESSIONS), and what's ready offered to its socket (PUSH_BURST).
+    rows: { read: 2700, written: 560 },
   },
   {
     aspect: "limit",
@@ -202,6 +230,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A running container's minutes so far (`ran`: its start, and the stretch from to to), charged to its owner's (the Tenant's usage/ci/charge, 1), once by the stretch. The engine's alone.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "sessions",
@@ -211,6 +240,8 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The container is gone: its sessions are asleep, and with `cut` one that was running is woken. With `ran`, its minutes are charged to its owner's (the Tenant's usage/ci/charge, 1), once by its stretch, before anything else; then its place among its owner's agents running at once goes back (the Tenant's places, 1). The engine's alone: api passes on no container's or computer's own call to it.",
+    // A container's: its one agent's sessions put to sleep, and nothing offered (it has no socket).
+    rows: { read: 60, written: 30 },
   },
 ];
 
