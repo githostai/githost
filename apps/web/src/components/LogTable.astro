@@ -105,7 +105,7 @@ const anyKept = entries.some((l) => keptOf(l) !== null);
   }
   @media (max-width: 40rem) {
     :global(.log-table table.data td.refcell) { flex-basis: 100%; }
-    :global(.log-table table.data td.kept) { flex-basis: 100%; padding-block: var(--space-1); }
+    :global(.log-table table.data td.kept) { flex-basis: 100%; padding-block: var(--space-pair); }
     /* One ref's history has no ref line, so who takes the rest of the first line (after #) and every
        card reads the same: who; the change, how and when; until when it's kept. */
     :global(.log-table.one-ref table.data td.clip) { flex: 1 0 70%; }

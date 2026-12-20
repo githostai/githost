@@ -619,6 +619,7 @@ function goalAnswer(s: Sent): Goal.View {
             claim: null,
           },
     lastCall: null,
+    met: null,
     mayCall: false,
   };
 }
@@ -694,6 +695,7 @@ function accountAnswer(s: Sent): Answer {
         accountId: SCOUT,
         creatorId: SCOUT + 1,
         chain: [SCOUT + 1],
+        tokens: [{ name: "first", madeBy: SCOUT + 1, expiresAt: null }],
       } satisfies Agents.Adopted,
     };
   if (s.path.startsWith("/agents?"))
@@ -8077,6 +8079,9 @@ describe("the Projects tools", () => {
         state: "open",
       },
       parent: null,
+      parentTitle: null,
+      draft: false,
+      linkedPulls: [],
       reviewers: [
         { person: P_PERSON, word: "commented" },
         { person: { ...P_PERSON, login: "ines" }, word: "requested" },
@@ -8091,7 +8096,7 @@ describe("the Projects tools", () => {
       number: 20,
       isPull: false,
       milestone: null,
-      reviewers: undefined,
+      reviewers: [],
       linkedPulls: [
         {
           number: 21,

@@ -29,6 +29,7 @@ import SinceLooked from "../../components/agents/SinceLooked.astro";
 import { MERGED_SHOWN, PULLS_READ, pullsShown } from "../../lib/account/agent-pulls";
 import { writeToAgent } from "../../lib/account/write-to";
 import { longer } from "../../lib/account/ending";
+import { gaveItOne, givingItOne, takingItAway, tookItAway } from "../../lib/account/budget-away";
 import Blankslate from "../../components/Blankslate.astro";
 import CouldntRead from "../../components/CouldntRead.astro";
 import Box from "../../components/Box.astro";
@@ -44,10 +45,11 @@ import ProfileLayout from "../../layouts/ProfileLayout.astro";
 import SessionItem from "../../components/sessions/SessionItem.astro";
 import StopPanel from "../../components/sessions/StopPanel.astro";
 import GoalLine from "../../components/agents/GoalLine.astro";
+import WhatItsFor from "../../components/agents/WhatItsFor.astro";
 import GoalForms from "../../components/agents/GoalForms.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
-import { agentPath, codespacePath, issuePath, loginParam, messagesPath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, agentShown, codespacePath, issuePath, loginParam, messagesPath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
 import { closedThere, usd, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
 import { PROFILE_TABS, type ProfileTabKey } from "../../lib/nav";
 import { flash, load } from "../../lib/page";
@@ -62,7 +64,7 @@ import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, postedRunsOn } from "../../lib/runs-on";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
-import { STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, personCutOff, personRead, personRepoRows, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
+import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, budgetLeft, giveBudget, personCutOff, personRead, personRepoRows, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
 const name = loginParam(Astro.params.name);
 const s = Astro.locals.services;
@@ -93,6 +95,8 @@ let startRefused: StartOutcome | null = null;
 // one that went comes back to the goal; one refused is the page again, its words in their fields.
 const goalBack = (q: Record<string, string>) => `${here}${Object.keys(q).length > 0 ? `?${new URLSearchParams(q)}` : ""}`;
 let goalActed: GoalActed | null = null;
+// What it's for, as somebody typed it past its length: the form again, with their words.
+let bioTyped: string | null = null;
 if (Astro.request.method !== "POST" && isAgent) {
   const answered = await goalAnswer(s, null, Astro.url, goalBack);
   if (answered !== null && !("redirect" in answered)) goalActed = answered;
@@ -141,13 +145,26 @@ if (Astro.request.method === "POST") {
     if (String(form.get("action")) !== "message") back.set("write", "comment");
     return Astro.redirect(`${here}?${back}#write`, 303);
   }
+  // What it's for (components/agents/WhatItsFor.astro), in one line; none takes it away.
+  if (action === "bio") {
+    const bio = field("bio").replace(/\s+/g, " ");
+    if (bio.length > BIO_MAX) bioTyped = bio;
+    else try {
+      await agentAct(s, name, { kind: "bio", bio });
+      return Astro.redirect(`${here}#for`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
+    }
+  }
   if (action === "fund") {
     const raw = field("amount").replace(/^\$/, "");
-    const amount = Number(raw);
+    // To the cent first, so an amount under half a cent is refused, never sent as nothing.
+    const amount = Math.round(Number(raw) * 100) / 100;
     const backTo = (q: Record<string, string>) => Astro.redirect(`${sessionsPath(name, q)}#budget`, 303);
     if (raw === "" || !Number.isFinite(amount) || amount <= 0) return backTo({ fund: "1", failed: "An amount is a number of dollars above zero, as 5 or 12.50." });
     try {
-      const r = await agentAct(s, name, { kind: "fund", dollars: Math.round(amount * 100) / 100 });
+      const r = await agentAct(s, name, { kind: "fund", dollars: amount });
       // A resumed fund reads Starting until its session reports in (agent-state.ts, `fundedAt`).
       return backTo({
         done: `Funded ${usd(amount)}.${r.resumed ? ` ${name} had run out: it's starting again in the same session, with its memory.` : ""}`,
@@ -156,6 +173,36 @@ if (Astro.request.method === "POST") {
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return backTo({ fund: "1", failed: `That didn't work: ${e.message}.` });
+    }
+  }
+  // Give it a budget, having none: a total. One somebody gave it meanwhile stands.
+  if (action === "budget") {
+    const backTo = (q: Record<string, string>, at: string) => Astro.redirect(`${sessionsPath(name, q)}#${at}`, 303);
+    const raw = field("amount").replace(/^\$/, "");
+    // To the cent first, so an amount under half a cent is refused, never sent as nothing.
+    const amount = Math.round(Number(raw) * 100) / 100;
+    if (raw === "" || !Number.isFinite(amount) || amount <= 0) return backTo({ give: "1", failed: "A budget is a number of dollars above zero, as 5 or 12.50." }, "give");
+    try {
+      const r = await giveBudget(s, name, amount);
+      if (r === null) return backTo({ failed: "It was given a budget since you opened this, so yours changed nothing. It's shown below as it is now." }, "ledger-h");
+      return backTo({ done: gaveItOne(name, r), ...(r.resumed ? { funded: String(Date.now()) } : {}) }, "ledger-h");
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return backTo({ give: "1", failed: `That didn't work: ${e.message}.` }, "give");
+    }
+  }
+  // Take its budget away, confirmed with what it spends from then: from the one the form showed.
+  if (action === "unbudget") {
+    const backTo = (q: Record<string, string>, at: string) => Astro.redirect(`${sessionsPath(name, q)}#${at}`, 303);
+    const was = Number(field("was"));
+    if (field("was") === "" || !Number.isFinite(was) || was < 0) return backTo({ confirm: "unbudget", failed: "Nothing changed: open this again and confirm." }, "unbudget");
+    try {
+      const r = await takeBudgetAway(s, name, was);
+      if (r === null) return backTo({ confirm: "unbudget", failed: "Its budget changed since you opened this, so nothing was taken away. It's shown below as it is now." }, "unbudget");
+      return backTo({ done: tookItAway(name, r), ...(r.resumed ? { funded: String(Date.now()) } : {}) }, "ledger-h");
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return backTo({ confirm: "unbudget", failed: `That didn't work: ${e.message}.` }, "unbudget");
     }
   }
   // End session (the API's cancel, githost#146): its session ends, and only that, with nothing to
@@ -259,7 +306,7 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
     }
   }
-  if (startRefused === null && goalActed === null) try {
+  if (startRefused === null && goalActed === null && bioTyped === null) try {
     if (action !== "revoke") throw new HttpError({ status: 400, type: "invalid", message: "not something this page does" });
     await agentAct(s, name, { kind: "revoke" });
     return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is revoked. Nothing it holds works any more; its history stays.` })}`, 303);
@@ -278,7 +325,7 @@ const read = await load(Astro, async () => {
   if (isAgent) return { agent: await agentProfile(s, name, tab, at), person: null };
   const person = await personRead(s, name);
   if (person === null) throw new HttpError({ status: 404, type: "not-found", message: "Not Found" });
-  // Their repositories' first page counts them on every tab, as main did.
+  // Their repositories' first page counts them on every tab, so the tab's count is the same wherever you are.
   const [feed, first, later, tokens] = await Promise.all([
     tab === "overview" || tab === "activity" ? actorActivity(s, person.id, tab === "activity" ? at : null) : null,
     personRepoRows(s, person, null),
@@ -307,7 +354,7 @@ const retired = a?.retired ?? null;
 const imported = a?.imported === true;
 // What the viewer may do to it is auth's to say (its page read's `may`, each act's own check); the
 // page weighs what the agent is doing.
-const may = a?.may ?? { goal: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false };
+const may = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false };
 // Its header (lib/account/agent-header.ts), the same on its sessions' pages.
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
@@ -321,7 +368,21 @@ const runnerName = (id: string) => runners.find((r) => r.id === id)?.name ?? nul
 const budget = sess?.budget ?? null;
 const limited = budget !== null && budget.budget !== null;
 const canFund = head?.canFund === true;
-const ledger = limited ? (sess?.ledger ?? []) : [];
+// Taking its budget away, and giving it one when it has none, are for those who add money to it from
+// outside; an agent funds from its own budget.
+const maySetBudget = canFund && head?.fundsFromOwn === false;
+const changes = sess?.ledger ?? [];
+// One whose budget was taken away still shows that, by whom and when; one that never had one shows no budget.
+const tookAway = !limited && changes.some((e) => e.kind === "removed");
+const ledger = limited || tookAway ? changes : [];
+// What it spends from without a budget of its own: the agent's that made it, or nobody's.
+const maker = a?.creatorIsAgent === true ? a.creator : null;
+const nearBy = (l: string): string => agentShown(l, login.slice(0, login.indexOf("/")));
+const makerShown = maker === null ? null : nearBy(maker);
+// What its own books say has gone, which a budget it's given counts. With none of its own, what it's
+// shown as having spent is out of its maker's, so that isn't it.
+const newestChange = changes[0];
+const alreadyGone = newestChange === undefined ? 0 : newestChange.spent + newestChange.allotted;
 // What it bought: its spend by the goal its sessions were set on, and what nobody said it was for.
 const spentOn = sess?.goals ?? null;
 // Who paid for it, when more than its maker did, in the order spending draws on them.
@@ -333,7 +394,11 @@ const sessionLabel = (id: string) => {
   const g = sessions.find((x) => x.id === id)?.goal ?? null;
   return g !== null ? goalWords(g) : `session ${id.slice(0, 7)}`;
 };
-const fundForm = tab === "sessions" && canFund && limited && Astro.url.searchParams.get("fund") !== null;
+const unbudget = tab === "sessions" && maySetBudget && limited && confirm === "unbudget";
+const giveForm = tab === "sessions" && maySetBudget && budget !== null && !limited && Astro.url.searchParams.get("give") !== null;
+const fundForm = !unbudget && tab === "sessions" && canFund && limited && Astro.url.searchParams.get("fund") !== null;
+// An agent funds it out of the budget it spends from: the form says so, with what its own has left (1, only with the form open).
+const giverLeft = fundForm && head?.fundsFromOwn === true ? await budgetLeft(s) : undefined;
 // An amount a link asked for (/agents' "Fund $N"), filled in for the person to send or change.
 const fundAsked = /^\d{1,9}(\.\d{1,2})?$/.exec(Astro.url.searchParams.get("amount") ?? "")?.[0];
 const LEDGER: Record<string, string> = { set: "Budget set", spend: "Spent", allot: "Given to", release: "Released by", fund: "Funded", return: "Returned to", returned: "Returned by", removed: "Budget taken away" };
@@ -364,7 +429,7 @@ const everywhere = (a?.siteAdmin ?? person?.siteAdmin) === true;
 // home's owners), or a person's.
 const repoTally: Tally | null = a !== null ? (a.repos !== null ? (a.repoCount.more ? atLeast(a.repoCount.n) : exactly(a.repoCount.n)) : null) : person !== null ? (person.first.next !== null ? atLeast(person.first.rows.length) : exactly(person.first.rows.length)) : null;
 const repoCount = repoTally === null ? null : `${repoTally.n}${repoTally.exact ? "" : "+"}`;
-// Only what the viewer reads is listed (a person's grants elsewhere: only to them, gap person-repos).
+// Only what the viewer reads is listed (a person's grants elsewhere are shown only to them).
 const partial = a === null && person?.first.partial === true;
 // The Repositories tab's page: an agent's, where its home lists them to the viewer, or a person's.
 const listed = a !== null ? a.repos : (person?.repos ?? null);
@@ -492,7 +557,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {a !== null && head !== null && !imported && (
     <AgentHeader slot="header" {...head} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions"}>
-      {codespace && <Button slot="acts" size="sm" href={codespacePath(login)} icon="terminal">Open its codespace</Button>}
+      {codespace && <Button slot="acts" href={codespacePath(login)} icon="terminal">Open its codespace</Button>}
     </AgentHeader>
   )}
   {imported && (
@@ -565,22 +630,23 @@ const haltRunner = live === undefined ? null : (() => {
 
   {tab === "overview" && a !== null && (
     <div class="pf">
-      <SinceLooked agent={login} />
-      {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={me.name} links={a.links} short={short} />}
-      {a.goal !== null && me.name !== null && !gone && !isSelf && (may.goal || a.goal.mayCall) && (
-        <div id="goal" class="pf-goal-acts">
-          <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={me.name.toLowerCase()} mayChange={may.goal} session={live === undefined ? "none" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none"} action={here} acted={goalActed} cancel={here} open={Astro.url.searchParams.get("goal") === "1" && tab === "overview" ? "change" : undefined} />
-        </div>
-      )}
       {confirm === "revoke" && !isSelf && !gone && (
         <Confirm id="revoke" level={2} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={here}>
-          {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; each is restored on its own page, with Restore….</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}; {madeCount === null ? "each is restored on its own page" : "you can restore it here"}, with Restore….</>}
+          {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}
         </Confirm>
       )}
       {confirm === "restore" && head !== null && head.mayRestore && (
         <Confirm id="restore" level={2} neutral title={`Restore ${short}?`} action={`${here}/restore`} value="restore" confirm={`Restore ${short}`} cancel={here}>
           {head.personRevoked && head.person !== null ? `${head.person}'s account stays revoked, as a person's account always does: this restores ${short} alone. ` : ""}It gets a new token, shown once. Its old tokens and sessions stay ended, and the agents it made stay revoked: each is restored on its own page.
         </Confirm>
+      )}
+      <SinceLooked agent={login} />
+      <WhatItsFor bio={a.bio} short={short} action={here} mayChange={may.bio && !gone} typed={bioTyped} />
+      {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={me.name} links={a.links} short={short} />}
+      {a.goal !== null && me.name !== null && !gone && !isSelf && (may.goal || a.goal.mayCall) && (
+        <div id="goal" class="pf-goal-acts">
+          <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={me.name.toLowerCase()} mayChange={may.goal} session={live === undefined ? "none" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none"} action={here} acted={goalActed} cancel={here} open={Astro.url.searchParams.get("goal") === "1" && tab === "overview" ? "change" : undefined} />
+        </div>
       )}
       {on !== null && (
         <OnCard status={on.latest} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live}>
@@ -629,7 +695,7 @@ const haltRunner = live === undefined ? null : (() => {
               <li class="item-row work-row" data-at={w.at} data-new-kind="work">
                 <span class:list={["work-kind", { "is-done": w.tone === "done" }]}>{w.kind}</span>
                 <span class="work-what">{w.said !== undefined && (w.whole !== undefined ? (
-                  <details class="work-whole"><summary><span class="work-said">“{w.said}”</span> <span class="work-show">Show all</span><span class="work-less">Show less</span></summary><p class="work-all">{w.whole}</p></details>
+                  <details class="work-whole"><summary><span class="work-said">“{w.said}”</span> <span class="work-show">Show all</span><span class="work-less">Show less</span></summary><div class="work-all"><StatusText text={w.whole} home={w.repo} /></div></details>
                 ) : <span class="work-said">“{w.said}”</span>)}<span data-new-here><a href={w.href}>{w.title}</a> <span class="muted">{w.repo}<span class="nowrap">{w.number !== undefined && `#${w.number}`}{w.times > 1 && ` · ${w.times} times`} · <Time at={w.at} /></span></span></span></span>
               </li>
             ))}
@@ -695,7 +761,7 @@ const haltRunner = live === undefined ? null : (() => {
             </Confirm>
           ) : confirm === "revoke" && a !== null && !isSelf && !gone ? (
             <Confirm id="revoke" title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={creds}>
-              {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; each is restored on its own page, with Restore….</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}; {madeCount === null ? "each is restored on its own page" : "you can restore it here"}, with Restore….</>}
+              {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}
             </Confirm>
           ) : (
             <ul class="pf-creds">
@@ -873,13 +939,21 @@ const haltRunner = live === undefined ? null : (() => {
       )}
     </section>
   )}
-  {tab === "sessions" && limited && budget.budget !== null && (
+  {tab === "sessions" && budget !== null && (limited || tookAway || maySetBudget) && (
     <section aria-labelledby="ledger-h" class="pf-sec ledger-sec">
       <div class="pf-head">
         <h2 id="ledger-h">Budget</h2>
         <span class="pf-sub">in notional dollars, at list prices</span>
-        {canFund && !fundForm && <Button size="sm" variant={budget.exhausted ? "primary" : "default"} href={`${sessionsPath(name, { fund: "1" })}#fund`}>Fund…</Button>}
+        {canFund && limited && !fundForm && <Button size="sm" variant={budget.exhausted ? "primary" : "default"} href={`${sessionsPath(name, { fund: "1" })}#fund`}>Fund…</Button>}
+        {maySetBudget && limited && !fundForm && !unbudget && <Button size="sm" href={`${sessionsPath(name, { confirm: "unbudget" })}#unbudget`}>Take it away…</Button>}
+        {maySetBudget && !limited && !giveForm && <Button size="sm" href={`${sessionsPath(name, { give: "1" })}#give`}>Give it a budget…</Button>}
       </div>
+      {unbudget && (
+        <Confirm id="unbudget" title={`Take ${short}'s budget away?`} action={sessionsPath(name)} value="unbudget" confirm="Take its budget away" cancel={`${sessionsPath(name)}#ledger-h`}>
+          <input slot="fields" type="hidden" name="was" value={budget.budget} />
+          {takingItAway({ short, maker: makerShown, out: budget.exhausted, over, left: budget.headroom ?? 0, funded: funded.map((f) => ({ by: f.by === null ? null : nearBy(f.by), part: f.part })) })}
+        </Confirm>
+      )}
       {fundForm && (
         <form id="fund" method="post" action={sessionsPath(name)} class="set-sheet" aria-labelledby="fund-h">
           <div class="set-body stack">
@@ -887,7 +961,7 @@ const haltRunner = live === undefined ? null : (() => {
             <div class="field">
               <label for="fund-amount">Amount, in dollars</label>
               <span class="fund-field"><span class="fund-cur" aria-hidden="true">$</span><input id="fund-amount" name="amount" type="text" inputmode="decimal" class="fund-amount" required autocomplete="off" aria-describedby="fund-hint" value={fundAsked} /></span>
-              <span class="hint" id="fund-hint">{budget.exhausted ? `${name} has spent its budget and waits. Funding it lets it go on in the same session, with its memory.` : `Its budget grows by this much: ${usd(budget.headroom ?? 0)} is left now.`}</span>
+              <span class="hint" id="fund-hint">{budget.exhausted ? `${name} has spent its budget and waits. Funding it lets it go on in the same session, with its memory.` : `Its budget grows by this much: ${usd(budget.headroom ?? 0)} is left now.`}{giverLeft !== undefined && (giverLeft === null ? " It comes out of the budget you spend from, if there is one above you." : ` It comes out of your own budget, which has ${usdDown(giverLeft)} left.`)}</span>
             </div>
           </div>
           <div class="set-foot">
@@ -896,13 +970,32 @@ const haltRunner = live === undefined ? null : (() => {
           </div>
         </form>
       )}
-      <dl class="summary panel ledger-sum">
+      {giveForm && (
+        <form id="give" method="post" action={sessionsPath(name)} class="set-sheet" aria-labelledby="give-h">
+          <div class="set-body stack">
+            <h3 id="give-h" class="sess-form-h">Give {name} a budget</h3>
+            <div class="field">
+              <label for="give-amount">Budget, in dollars</label>
+              <span class="fund-field"><span class="fund-cur" aria-hidden="true">$</span><input id="give-amount" name="amount" type="text" inputmode="decimal" class="fund-amount" required autocomplete="off" aria-describedby="give-hint" /></span>
+              <span class="hint" id="give-hint">{givingItOne({ short, maker: makerShown, gone: alreadyGone })}</span>
+            </div>
+          </div>
+          <div class="set-foot">
+            <Button href={`${sessionsPath(name)}#ledger-h`}>Cancel</Button>
+            <Button type="submit" variant="primary" name="action" value="budget">Give it this budget</Button>
+          </div>
+        </form>
+      )}
+      {!limited && (
+        <p class="pf-quiet ink-links">{maker === null ? <>{short} has no budget, so nothing limits what it spends.</> : <>{short} has no budget of its own: it spends from <a href={agentPath(maker)}>{maker}</a>'s, or from the nearest above that has one. If none has, nothing limits what it spends.</>}</p>
+      )}
+      {budget.budget !== null && <dl class="summary panel ledger-sum">
         <div><dt>Budget</dt><dd>{usdExact(budget.budget)}</dd></div>
         <div><dt>Spent</dt><dd>{usdDown(budget.spent)}</dd></div>
         {budget.allotted > 0 && <div><dt>Given to its agents</dt><dd>{usd(budget.allotted)}</dd></div>}
         <div><dt>Left</dt><dd>{usdDown(Math.max(0, budget.headroom ?? 0))}{over > 0 && <span class="out-ink">· {usd(over)} over</span>}{budget.exhausted && <span class="out-ink">· out since {budget.exhaustedAt !== null ? <Time at={budget.exhaustedAt} /> : "its last turn"}</span>}</dd></div>
         {budget.unpriced.length > 0 && <div><dt>Priced at the dearest model</dt><dd>{budget.unpriced.join(", ")}</dd></div>}
-      </dl>
+      </dl>}
       {funded.length > 0 && (
         <>
           <h3 class="ledger-sub" id="funded-h">Paid for by</h3>
@@ -983,28 +1076,28 @@ const haltRunner = live === undefined ? null : (() => {
   /* A dollar amount: the $ sits inside the field's left edge, so the number typed reads as money. */
   .fund-field { position: relative; display: inline-block; max-width: 10rem; }
   .fund-cur { position: absolute; left: var(--space-3); top: 50%; transform: translateY(-50%); color: var(--fg-muted); pointer-events: none; }
-  .fund-amount { width: 100%; padding-left: calc(var(--space-3) + 1ch); }
+  .fund-amount { width: 100%; padding-left: calc(var(--space-parts) + 1ch); } /* spacing: in line with the words after the mark above */
   .out-ink { color: var(--fg-attention); }
-  .ledger-sec { margin-top: var(--space-6); }
-  .ledger-sub { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-md); }
-  .ledger-sum { padding: var(--space-4) var(--card-pad); }
+  .ledger-sec { margin-top: var(--gap-section); }
+  .ledger-sub { margin: var(--gap-rows) 0 var(--space-inline); font-size: var(--text-md); }
+  .ledger-sum { padding: var(--pad-sheet); }
   .ledger { list-style: none; margin: 0; padding: 0; }
-  .ledger-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 6rem; align-items: baseline; gap: var(--space-3); font-size: var(--text-sm); }
+  .ledger-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 6rem; align-items: baseline; gap: var(--space-parts); font-size: var(--text-sm); }
   /* Body figures, tabular: a mono face draws the minus sign as short as a hyphen. */
   .ledger-amt { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
   .ledger-when { font-size: var(--text-meta); text-align: right; }
   .pf-stats-note {
-    margin: var(--space-2) 0 0;
+    margin: var(--space-inline) 0 0;
     font-size: var(--text-meta);
     color: var(--fg-subtle);
   }
-  :global(.profile-flash) { margin-bottom: var(--space-4); } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Flash) */
+  :global(.profile-flash) { margin-bottom: var(--gap-rows); } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Flash) */
   /* Its gap to the card under it is the page's gap between cards, not a flash's. */
   :global(.profile-flash.spent-at) { margin-bottom: 0; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Flash) */
-  .halt-at { display: flex; flex-direction: column; gap: var(--space-3); }
-  .pf { display: flex; flex-direction: column; gap: var(--space-6); }
-  .pf-sec { display: flex; flex-direction: column; gap: var(--space-3); }
-  .pf-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+  .halt-at { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .pf { display: flex; flex-direction: column; gap: var(--gap-section); }
+  .pf-sec { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .pf-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-parts); flex-wrap: wrap; }
   .pf-head h2 { margin: 0; font-size: var(--text-md); }
   /* The live feed's island has no box, so section-head.css can't see the sheet after the head. */
   .pf-head:has(~ astro-island) { padding-inline: var(--head-inset); }
@@ -1012,32 +1105,32 @@ const haltRunner = live === undefined ? null : (() => {
   .pf-quiet { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* Beside a sheet, every line of text shares one left edge: the sheet's own text's. */
   /* With a sheet or without one (a section with nothing in it), so the page keeps one edge throughout. */
-  .pf-goal-acts { margin-top: calc(var(--space-2) - var(--space-6)); }
+  .pf-goal-acts { margin-top: calc(var(--space-inline) - var(--gap-section)); }
   .pf > .pf-goal-acts, .pf > .pf-quiet, .pf-sec > .pf-head, .pf-sec > .pf-quiet, .pf-sec > .pf-links, .pf-rest > summary { padding-inline: var(--head-inset); }
-  .pf-rest > summary { width: max-content; padding-block: var(--space-2); font-size: var(--text-sm); color: var(--fg-muted); cursor: pointer; }
+  .pf-rest > summary { width: max-content; padding-block: var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); cursor: pointer; }
   .pf-links { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }
   .pf-links a { color: var(--fg-muted); }
   .work-list, .started-list { list-style: none; margin: 0; padding: 0; }
   /* Its work: what it did in a word, then to what, the way a person says it. */
-  .work-row { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: var(--space-3); align-items: baseline; font-size: var(--text-sm); }
+  .work-row { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: var(--space-parts); align-items: baseline; font-size: var(--text-sm); }
   .work-kind { color: var(--fg-muted); }
   .work-kind.is-done { color: var(--fg-done); }
-  .work-what { min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 2px; }
+  .work-what { min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: var(--space-line); }
   .work-whole summary { cursor: pointer; list-style: none; }
   .work-whole summary::-webkit-details-marker { display: none; }
   .work-show { color: var(--fg-accent); font-size: var(--text-meta); white-space: nowrap; }
   .work-less { display: none; color: var(--fg-accent); font-size: var(--text-meta); }
   .work-whole[open] .work-show, .work-whole[open] summary .work-said { display: none; }
   .work-whole[open] .work-less { display: inline; }
-  .work-all { margin: var(--space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .work-all { margin: var(--space-inline) 0 0; overflow-wrap: anywhere; }
   .work-said { color: var(--fg-default); }
   .work-what a { font-size: var(--text-body); }
-  .started-row { display: grid; grid-template-columns: 10rem minmax(0, 1fr) auto; gap: var(--space-3); align-items: start; }
-  .started-who { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: var(--fw-medium); color: var(--fg-default); min-width: 0; overflow-wrap: anywhere; }
-  .started-said { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+  .started-row { display: grid; grid-template-columns: 10rem minmax(0, 1fr) auto; gap: var(--space-parts); align-items: start; }
+  .started-who { display: inline-flex; align-items: center; gap: var(--space-inline); font-weight: var(--fw-medium); color: var(--fg-default); min-width: 0; overflow-wrap: anywhere; }
+  .started-said { min-width: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
   .started-said p { margin: 0; }
   .started-text { font-size: var(--text-body); overflow-wrap: anywhere; }
-  .started-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); font-size: var(--text-meta); color: var(--fg-muted); }
+  .started-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair); font-size: var(--text-meta); color: var(--fg-muted); }
   .started-spend { font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
   @media (max-width: 47.99rem) {
     .work-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -1045,21 +1138,21 @@ const haltRunner = live === undefined ? null : (() => {
     .started-said { grid-column: 1 / -1; grid-row: 2; }
   }
   .where-now { margin: 0; }
-  .pf-where { margin: 0 0 var(--space-3); padding: 0 var(--head-inset); color: var(--fg-muted); font-size: var(--text-sm); }
+  .pf-where { margin: 0 0 var(--space-parts); padding: 0 var(--head-inset); color: var(--fg-muted); font-size: var(--text-sm); }
   .pf-sub { font-size: var(--text-meta); color: var(--fg-muted); margin-right: auto; }
   .pf-more { font-size: var(--text-meta); color: var(--fg-muted); }
   .pf-creds { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
-  .pf-creds > li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) var(--card-pad); }
+  .pf-creds > li { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-rows); padding: var(--pad-sheet); }
   .pf-creds > li + li { border-top: 1px solid var(--border-muted); }
   .pf-creds p { margin: 0; }
   .pf-cred-h { font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .pf-cred-d { font-size: var(--text-meta); color: var(--fg-muted); max-width: 38rem; }
-  .pf-tokens { list-style: none; margin: var(--space-2) 0 0; padding: 0; font-size: var(--text-meta); color: var(--fg-muted); display: flex; flex-direction: column; gap: var(--space-1); }
-  .pf-repo { display: flex; align-items: baseline; gap: var(--space-3); }
+  .pf-tokens { list-style: none; margin: var(--space-inline) 0 0; padding: 0; font-size: var(--text-meta); color: var(--fg-muted); display: flex; flex-direction: column; gap: var(--space-pair); }
+  .pf-repo { display: flex; align-items: baseline; gap: var(--space-parts); }
   .pf-repo > :global(svg) { color: var(--fg-muted); flex: none; } /* global: an icon this page draws (Icon's svg carries no scope) */
   .pf-repo a { font-weight: var(--fw-medium); font-size: var(--text-body); }
   .pf-role { font-size: var(--text-meta); color: var(--fg-muted); }
   @media (max-width: 33.99rem) {
-    .pf-creds > li { flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+    .pf-creds > li { flex-direction: column; align-items: flex-start; gap: var(--space-inline); }
   }
 </style>

@@ -1811,9 +1811,9 @@ function matchIssues(sql: SqlStorage, query: Issues.Query): IssueMatch {
   // Unfiltered, the tabs are the kept counts; filtered, they count what the filters match.
   const counts =
     where.length === 0
-      ? selectStateCounts(sql, true)
+      ? selectStateCounts(sql, "all")
       : where.length === 1 && query.pulls !== true
-        ? selectStateCounts(sql, false)
+        ? selectStateCounts(sql, "issues")
         : countStates(sql, "issues i", where, values);
   const state = query.state ?? "open";
   if (state !== "all") {
@@ -1927,14 +1927,18 @@ function countStates(
 }
 
 /**
- * The repository's open and closed counts as kept (issues 0023's triggers): issues alone, or
- * with `pulls`, issues and pull requests. Two rows at most, whatever the repository holds.
+ * The repository's open and closed counts as kept (issue_state_counts' triggers): its issues', its
+ * pull requests', or both together. Two rows at most, whatever the repository holds.
  */
-function selectStateCounts(sql: SqlStorage, pulls: boolean): Issues.Counts {
+function selectStateCounts(
+  sql: SqlStorage,
+  of: "issues" | "pulls" | "all",
+): Issues.Counts {
   const row = sql
     .exec<{ open: number | null; closed: number | null }>(
-      "SELECT SUM(open) AS open, SUM(closed) AS closed FROM issue_state_counts WHERE is_pull <= ?",
-      pulls ? 1 : 0,
+      "SELECT SUM(open) AS open, SUM(closed) AS closed FROM issue_state_counts WHERE is_pull BETWEEN ? AND ?",
+      of === "pulls" ? 1 : 0,
+      of === "issues" ? 0 : 1,
     )
     .toArray()[0];
   return { open: row?.open ?? 0, closed: row?.closed ?? 0 };
@@ -2205,13 +2209,14 @@ function deleteIssueLabel(
 }
 
 /**
- * Purge labels tombstoned before `before`, at most `page` of them with their issue_labels rows:
- * one bounded step of the aspect's alarm. Whether more are due.
+ * Purge labels tombstoned before `before`, at most `page` of them, once their issue_labels rows are
+ * gone, at most `most` of those: one bounded step of the aspect's alarm. Whether more are due.
  */
 function purgeLabels(
   sql: SqlStorage,
   before: Repo.Millis,
   page: number,
+  most: number,
 ): boolean {
   const ids = sql
     .exec<{ labelId: number }>(
@@ -2224,12 +2229,15 @@ function purgeLabels(
   const now = ids.slice(0, page);
   if (now.length > 0) {
     const list = JSON.stringify(now);
-    sql
+    const off = sql
       .exec(
-        "DELETE FROM issue_labels WHERE label_id IN (SELECT value FROM json_each(?)) RETURNING number",
+        "DELETE FROM issue_labels WHERE (number, label_id) IN (SELECT number, label_id FROM issue_labels " +
+          "WHERE label_id IN (SELECT value FROM json_each(?)) LIMIT ?) RETURNING number",
         list,
+        most,
       )
       .toArray();
+    if (off.length === most) return true;
     sql
       .exec(
         "DELETE FROM labels WHERE label_id IN (SELECT value FROM json_each(?)) RETURNING label_id",
@@ -2379,11 +2387,15 @@ function markMilestoneDeleted(
     .toArray();
 }
 
-/** Purge milestones tombstoned before `before`, at most `page`; issues' numbers are cleared. */
+/**
+ * Purge milestones tombstoned before `before`, at most `page`, once no issue names them: at most `most`
+ * issues are cleared a step. Whether more are due.
+ */
 function purgeMilestones(
   sql: SqlStorage,
   before: Repo.Millis,
   page: number,
+  most: number,
 ): boolean {
   const numbers = sql
     .exec<{ number: number }>(
@@ -2396,12 +2408,15 @@ function purgeMilestones(
   const now = numbers.slice(0, page);
   if (now.length > 0) {
     const list = JSON.stringify(now);
-    sql
+    const cleared = sql
       .exec(
-        "UPDATE issues SET milestone = NULL WHERE milestone IN (SELECT value FROM json_each(?)) RETURNING number",
+        "UPDATE issues SET milestone = NULL WHERE number IN (SELECT number FROM issues " +
+          "WHERE milestone IN (SELECT value FROM json_each(?)) LIMIT ?) RETURNING number",
         list,
+        most,
       )
       .toArray();
+    if (cleared.length === most) return true;
     sql
       .exec(
         "DELETE FROM milestones WHERE number IN (SELECT value FROM json_each(?)) RETURNING number",
@@ -2801,11 +2816,38 @@ function markCommentDeleted(
     .toArray();
 }
 
-/** Purge comments tombstoned before `before`, at most `page`, with their reactions. */
+/**
+ * Delete the reactions on `ids`, at most `most`: a step of purging what they're on. Whether that many
+ * went, so some may be left and what they're on has to stay for now.
+ */
+function purgeReactions(
+  sql: SqlStorage,
+  kind: "issue-comment" | "review-comment",
+  ids: readonly number[],
+  most: number,
+): boolean {
+  const gone = sql
+    .exec(
+      "DELETE FROM reactions WHERE (subject_kind, subject_id, account_id, content) IN (" +
+        "SELECT subject_kind, subject_id, account_id, content FROM reactions " +
+        "WHERE subject_kind = ? AND subject_id IN (SELECT value FROM json_each(?)) LIMIT ?) RETURNING subject_id",
+      kind,
+      JSON.stringify(ids),
+      most,
+    )
+    .toArray();
+  return gone.length === most;
+}
+
+/**
+ * Purge comments tombstoned before `before`, at most `page`, once their reactions are gone, at most
+ * `most` of those a step. Whether more are due.
+ */
 function purgeComments(
   sql: SqlStorage,
   before: Repo.Millis,
   page: number,
+  most: number,
 ): boolean {
   const ids = sql
     .exec<{ commentId: number }>(
@@ -2817,13 +2859,8 @@ function purgeComments(
     .map((r) => r.commentId);
   const now = ids.slice(0, page);
   if (now.length > 0) {
+    if (purgeReactions(sql, "issue-comment", now, most)) return true;
     const list = JSON.stringify(now);
-    sql
-      .exec(
-        "DELETE FROM reactions WHERE subject_kind = 'issue-comment' AND subject_id IN (SELECT value FROM json_each(?)) RETURNING subject_id",
-        list,
-      )
-      .toArray();
     sql
       .exec(
         "DELETE FROM issue_comments WHERE comment_id IN (SELECT value FROM json_each(?)) RETURNING comment_id",
@@ -4326,6 +4363,7 @@ export {
   updateCommentBody,
   markCommentDeleted,
   purgeComments,
+  purgeReactions,
   selectLastCommentAt,
   selectAuthorHistory,
   selectCommenters,

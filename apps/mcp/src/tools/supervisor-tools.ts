@@ -223,6 +223,12 @@ interface Report {
   readonly owner: number;
 }
 
+/** A report as the directory has it. */
+interface FoundReport extends Report {
+  /** Whether its owner is an organization. */
+  readonly ofOrg: boolean;
+}
+
 /** The owner whose agents the caller names by bare name: its own, or an agent's person owner. */
 /** A session's failure as it's answered; absent from an auth older than it, as none. */
 function failedOut(
@@ -250,7 +256,7 @@ function ownerLogin(ctx: ToolContext): string {
 async function reportOf(
   ctx: ToolContext,
   a: ToolArgs,
-): Promise<Report | ToolResult> {
+): Promise<FoundReport | ToolResult> {
   const given = str(a, "agent");
   if (given === undefined || !LOGIN.test(given))
     return badArguments("agent is a login");
@@ -264,10 +270,15 @@ async function reportOf(
       { error: "no agent " + login },
       "no agent " + login + " you can see",
     );
-  return { id: found.id, login: found.login, owner: found.ownerId };
+  return {
+    id: found.id,
+    login: found.login,
+    owner: found.ownerId,
+    ofOrg: found.ownerType === "Organization",
+  };
 }
 
-const isReport = (r: Report | ToolResult): r is Report => "id" in r;
+const isReport = <R extends Report>(r: R | ToolResult): r is R => "id" in r;
 
 /** `agent` and `to`, found in the directory together (1 read), or the tool error saying why not. */
 async function reportPairOf(
@@ -291,7 +302,11 @@ async function reportPairOf(
         { error: "no agent " + login },
         "no agent " + login + " you can see",
       );
-    reports.push({ id: report.id, login: report.login, owner: report.ownerId });
+    reports.push({
+      id: report.id,
+      login: report.login,
+      owner: report.ownerId,
+    });
   }
   const [agent, to] = reports;
   if (agent === undefined || to === undefined)
@@ -1427,7 +1442,7 @@ const adopt: Tool = {
   name: "adopt",
   title: "Take an agent as your report",
   description:
-    "Take one of your owner's agents as your own report: from then on it answers to you, its chain is yours, you may fund, steer, stop and set it, and you read its messages from then on, and the transcripts of conversations it starts afresh from then on, not the ones before (`renew_agent` starts one). Whoever it answered to is told. You need `agents: write`; never one above you. Its grant stays as it is, except that a grant a person chose for you, if any, holds it too. Its budget stays with whoever allotted it. Taking one you already have changes nothing.",
+    "Take one of your owner's agents as your own report: from then on it answers to you, its chain is yours, you may fund, steer, stop and set it, and you read its messages from then on, and the transcripts of conversations it starts afresh from then on, not the ones before (`renew_agent` starts one). Whoever it answered to is told. You need `agents: write`; never one above you. Its grant stays as it is, except that a grant a person chose for you, if any, holds it too. Its budget stays with whoever allotted it. The tokens it has go on working, and the answer lists them, with who made each: its owner can replace them, so ask them if one may be in the wrong hands. Taking one you already have changes nothing.",
   inputSchema: object(
     {
       agent: {
@@ -1440,8 +1455,8 @@ const adopt: Tool = {
   ),
   annotations: { title: "Take an agent as your report", ...WRITE_ONCE },
   purpose: "agents",
-  // The directory read, its Account's PUT /creator.
-  bound: 2,
+  // The directory read, its Account's PUT /creator, who made its tokens by name.
+  bound: 3,
   write: true,
   async handler(a, ctx) {
     const report = await reportOf(ctx, a);
@@ -1454,18 +1469,51 @@ const adopt: Tool = {
         { creatorId: ctx.principal.id },
       ),
     );
+    const makers = await namedByIds(
+      ctx.directory,
+      adopted.tokens.flatMap((t) => (t.madeBy === null ? [] : [t.madeBy])),
+    );
+    const tokens = adopted.tokens.map((t) => ({
+      name: t.name,
+      made_by:
+        t.madeBy === null
+          ? null
+          : (makers.agents.get(t.madeBy)?.login ??
+            makers.accounts.get(t.madeBy)?.login ??
+            null),
+      expires_at:
+        t.expiresAt === null ? null : new Date(t.expiresAt).toISOString(),
+    }));
     return toolResult(
       false,
       {
         agent: report.login,
         creator: ctx.principal.login,
         chain_length: adopted.chain.length,
+        tokens,
       },
       report.login +
-        " answers to you now. You read its messages from now on, and the transcripts of conversations it starts afresh from now on, not the ones before: `renew_agent` starts one. Whoever it answered to is told.",
+        " answers to you now. You read its messages from now on, and the transcripts of conversations it starts afresh from now on, not the ones before: `renew_agent` starts one. Whoever it answered to is told." +
+        (tokens.length === 0
+          ? ""
+          : " The tokens it had still work, and whoever made one may hold it: `tokens` says who made each and when it expires. Its owner can replace them."),
     );
   },
 };
+
+/**
+ * What follows from an organization's agent going from every repository to some: what it made loses
+ * its access, on the ones named too, and nothing gives it back by itself. Empty when nothing does.
+ */
+function belowLose(
+  report: Pick<FoundReport, "ofOrg">,
+  before: Pick<Agents.GrantAnswer, "covers">,
+  after: "all" | readonly unknown[],
+): string {
+  return report.ofOrg && before.covers?.repos === "all" && after !== "all"
+    ? " Agents it made lose access too. Give it back to the ones that still need it."
+    : "";
+}
 
 const setGrant: Tool = {
   name: "set_grant",
@@ -1526,13 +1574,11 @@ const setGrant: Tool = {
       return badArguments("version is the grant's version you read");
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
-    const version =
-      given ??
-      (
-        await ctx.call("auth", (token) =>
-          AgentsClient.getGrant(at(ctx, token), { accountId: report.id }),
-        )
-      ).version;
+    // The grant it has now: for its version when none was given, and for what narrowing it takes away.
+    const read = await ctx.call("auth", (token) =>
+      AgentsClient.getGrant(at(ctx, token), { accountId: report.id }),
+    );
+    const version = given ?? read.version;
     const view = await withGrant(
       asked,
       (names) =>
@@ -1568,7 +1614,8 @@ const setGrant: Tool = {
             report.login +
             "'s grant (version " +
             String(view.version) +
-            ").",
+            ")." +
+            belowLose(report, read, asked.repositories),
     );
   },
 };
@@ -2187,6 +2234,7 @@ const setBudget: Tool = {
 
 export {
   applyChange,
+  belowLose,
   parseChange,
   ORG,
   treeOf,

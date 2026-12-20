@@ -7389,6 +7389,102 @@ describe("what's ready (GET /ready)", () => {
     ).toEqual([]);
   });
 
+  it("asks for a review again when the author answers the one they gave, quietly, until they're asked by name", async () => {
+    const turn = (v: number, value: string): Inbox.Delivery => ({
+      ...on(REPOS.personRepo, 1, v, "subscribed", { turn: value }),
+      reason: null,
+      actor: null,
+      quiet: true,
+    });
+    const ask = (v: number) =>
+      on(
+        REPOS.personRepo,
+        1,
+        v,
+        "review_requested",
+        { review: "1" },
+        { review: "0" },
+      );
+    /** Their own review: a look, which answers the request. */
+    const gave = (v: number): Inbox.Delivery => ({
+      ...on(
+        REPOS.personRepo,
+        1,
+        v,
+        "comment",
+        { review: "0", changes: "r" + String(v) },
+        { review: "1", changes: "" },
+      ),
+      reason: null,
+      look: true,
+    });
+    for (const done of [false, true]) {
+      const name = await fresh("person");
+      const putAway = async () => {
+        const id = (await threadsOf(name, "person", "?all=true")).threads[0]
+          ?.threadId;
+        await ok(
+          name,
+          "POST",
+          "/threads/" + String(id) + "/done",
+          as("person"),
+        );
+      };
+      await deliver(name, ask(10));
+      await settle(name);
+      await deliver(name, gave(11));
+      await deliver(name, turn(11, "0"));
+      expect(kinds(await ready(name))).toEqual([]);
+      if (done) await putAway();
+      await deliver(name, turn(12, "1"));
+      expect(kinds(await ready(name))).toEqual(["review:1"]);
+      // It's only what's ready that changes: nothing rings.
+      await settle(name);
+      expect((await threadsOf(name, "person")).threads).toEqual([]);
+      // It follows whose move it is like any other.
+      await deliver(name, turn(13, "0"));
+      expect(kinds(await ready(name))).toEqual([]);
+      await deliver(name, turn(14, "1"));
+      expect(kinds(await ready(name))).toEqual(["review:1"]);
+      // Asked by name, it rings.
+      await deliver(name, ask(20));
+      await settle(name);
+      expect(kinds(await ready(name))).toEqual(["review:1"]);
+      expect(
+        (await threadsOf(name, "person")).threads.map((t) => t.reason),
+      ).toEqual(["review_requested"]);
+      // Given again, it ends again.
+      await deliver(name, gave(21));
+      expect(kinds(await ready(name))).toEqual([]);
+    }
+  });
+
+  it("asks nothing of someone who reviewed unasked when the author answers", async () => {
+    const name = await fresh("person");
+    const turn = (n: number, v: number): Inbox.Delivery => ({
+      ...on(REPOS.personRepo, n, v, "subscribed", { turn: "1" }),
+      reason: null,
+      actor: null,
+      quiet: true,
+    });
+    await deliver(name, on(REPOS.personRepo, 1, 10, "comment", { title: "a" }));
+    await settle(name);
+    await deliver(name, {
+      ...on(
+        REPOS.personRepo,
+        1,
+        11,
+        "comment",
+        { review: "0" },
+        { review: "1" },
+      ),
+      reason: null,
+      look: true,
+    });
+    await deliver(name, turn(1, 12));
+    expect(kinds(await ready(name))).toEqual([]);
+  });
+
   it("holds 3 of a kind in one repository and 20 in all, reading what it shows however many wait", async () => {
     const name = await fresh("person");
     // 30 review requests in one repository, and one mention in each of 30 others.

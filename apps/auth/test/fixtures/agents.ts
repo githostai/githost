@@ -421,8 +421,9 @@ const adopt = {
     accountId: ACCOUNTS.agent,
     creatorId: ACCOUNTS.person,
     chain: [ACCOUNTS.person],
+    tokens: [],
   },
-  match: ["accountId", "creatorId", "chain"],
+  match: ["accountId", "creatorId", "chain", "tokens"],
 } satisfies Fixture<Agents.CreatorBody, Agents.Adopted>;
 
 const memberLeft = {

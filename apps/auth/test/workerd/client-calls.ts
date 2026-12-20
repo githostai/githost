@@ -531,9 +531,12 @@ const CALLS = {
   "GET /joins/:id": (f: AnyFixture, sent: Sent[]) =>
     JoinClient.look(account(f, sent), refOf(f), arg(f, 0)),
   "POST /joins/:id/add": (
-    f: Fixture<{ readonly words: string }, unknown>,
+    f: Fixture<
+      { readonly words: string; readonly others: readonly number[] },
+      unknown
+    >,
     sent: Sent[],
-  ) => JoinClient.add(account(f, sent), refOf(f), arg(f, 0), f.body.words),
+  ) => JoinClient.add(account(f, sent), refOf(f), arg(f, 0), f.body),
   "POST /joins/:id/refuse": (f: AnyFixture, sent: Sent[]) =>
     JoinClient.refuse(account(f, sent), refOf(f), arg(f, 0)),
   "POST /joins/answer": (f: Fixture<Join.AnswerBody, unknown>, sent: Sent[]) =>

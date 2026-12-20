@@ -193,7 +193,6 @@ Everything below is known not to work, isn't tested, or depends on something git
 - `gh repo create --template`, `--add-readme`, `--gitignore`, `--license`.
 - PR and issue templates (`Repository_fields`).
 - `gh secret` and `gh variable` with `--env`: an environment holds no secrets or variables.
-- `gh variable` with `--org`: an organization has no variables, only secrets.
 - `gh ruleset list --org`: an organization's rulesets aren't listed in GraphQL.
 - Any `--json` field outside the catalog's queries: gh builds those queries from the fields
   asked for, so an unknown field set is a new operation, and may ask for fields githost lacks.
