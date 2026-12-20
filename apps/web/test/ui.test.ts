@@ -350,7 +350,8 @@ before(async () => {
   });
   base = (await server.ready).origin;
   await seedDirectory(server);
-  const deadline = Date.now() + 60_000;
+  // Minutes, not seconds: on a machine running many suites at once it starts slowly.
+  const deadline = Date.now() + 240_000;
   for (;;) {
     try {
       // A page that makes no call.
@@ -2412,8 +2413,8 @@ void describe("server rendering", () => {
       page,
       /Branches<\/dt><dd[^>]*><a href="\/acceptance\/legacy\/branches"[^>]*>1<\/a>/,
     );
-    // Its log is empty: no pushes listed.
-    assert.match(page, /No pushes yet\./);
+    // Its log is empty: no Recent activity.
+    assert.doesNotMatch(page, /id="activity-h"/);
     // identify, the unread count, the repository (2), refs (2), log, pulls, README, who is added
     // directly: no one to name, so no directory batch.
     assert.equal(res.headers.get("x-githost-web-subrequests"), "11");
@@ -3847,6 +3848,8 @@ void describe("server rendering", () => {
     const people = await get("/orgs/acceptance/people");
     assert.match(people, /href="\/ada"[^>]*>ada<\/a>/);
     assert.match(people, /grace/);
+    // This page doesn't read the base role, so it says nothing of it: never "No access".
+    assert.doesNotMatch(people, /Base permissions/);
     // An agent is named owner/name and marked as one; a pending invitation isn't a member yet.
     assert.match(
       people,

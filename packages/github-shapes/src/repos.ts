@@ -47,6 +47,8 @@ export interface RepoShaping {
   readonly protectedRefs?: readonly string[] | undefined;
   /** Its public forks, where the facts come with them (the Repo's view); else 0. */
   readonly forksCount?: number | undefined;
+  /** How many watch it, where the facts come with it (the Repo's view); else 0. */
+  readonly subscribersCount?: number | undefined;
   /** Its open issues and pull requests together, as GitHub counts them, where the Repo's view comes with them; else 0. */
   readonly openIssues?: number | undefined;
 }
@@ -219,6 +221,7 @@ export function repoShape(r: RepoFacts, s: RepoShaping) {
     ...repoUnscopedShape(r, s),
     ...mergeSettingsShape(r, s.role),
     ...securityShape(r, s.role),
+    subscribers_count: s.subscribersCount ?? 0,
     permissions: permissionsOf(s.role),
     // Ours.
     role_name: s.role,

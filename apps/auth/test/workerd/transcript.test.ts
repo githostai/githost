@@ -1242,6 +1242,56 @@ async function openSeal(bearer: string): Promise<OpenedClaims> {
   return opened;
 }
 
+describe("finding the part that holds a byte", () => {
+  it("reads as much at the end of a long transcript as at its start", async () => {
+    await world();
+    const ref = { accountId: AGENT, session: "s1" };
+    const found = await inAgent((c) => {
+      for (let i = 0; i < 500; i++)
+        c.sql.exec(
+          "INSERT INTO TranscriptPart (accountId, session, start, length, objectKey) VALUES (?, 's1', ?, 10, ?)",
+          AGENT,
+          i * 10,
+          "k" + String(i),
+        );
+      const exec = c.sql.exec.bind(c.sql);
+      const cursors: { readonly rowsRead: number }[] = [];
+      Object.defineProperty(c.sql, "exec", {
+        configurable: true,
+        value: (query: string, ...bindings: unknown[]) => {
+          const cursor = exec(query, ...bindings);
+          cursors.push(cursor);
+          return cursor;
+        },
+      });
+      const counted = <T>(run: () => T): { value: T; read: number } => {
+        cursors.length = 0;
+        const value = run();
+        return { value, read: cursors.reduce((n, x) => n + x.rowsRead, 0) };
+      };
+      try {
+        const at = (from: number) => ({
+          one: counted(() => TranscriptSql.selectPartAt(c.sql, ref, from)),
+          many: counted(() =>
+            TranscriptSql.selectPartsIn(c.sql, ref, from, from + 20, 10),
+          ),
+        });
+        return { first: at(5), last: at(4_965) };
+      } finally {
+        Reflect.deleteProperty(c.sql, "exec");
+      }
+    });
+    expect(found.first.one.value?.start).toBe(0);
+    expect(found.last.one.value?.start).toBe(4_960);
+    expect(found.first.many.value.map((p) => p.start)).toEqual([0, 10, 20]);
+    expect(found.last.many.value.map((p) => p.start)).toEqual([
+      4_960, 4_970, 4_980,
+    ]);
+    expect(found.last.one.read).toBeLessThanOrEqual(found.first.one.read + 1);
+    expect(found.last.many.read).toBeLessThanOrEqual(found.first.many.read + 1);
+  });
+});
+
 describe("the whole transcript (program#390)", () => {
   async function whole(as: "person" | "agent" | "stranger" = "person") {
     const response = await env.AccountDomain.getByName(
