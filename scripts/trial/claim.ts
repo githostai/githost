@@ -1,6 +1,20 @@
 // Claims a trial's administrator as a person would (docs/selfhost/signin.md): the claim's code, the trial's
 // own sign-in provider (./signin) with its passphrase, a login, and a token from the session.
 
+/** How long a new hostname may take to have its certificate at every edge it's asked at. */
+const CERTIFICATE_MS = 15 * 60_000;
+
+/** `fetch`, asked again while there's no connection to make: for minutes, some edges refuse a new hostname's. */
+async function reach(url: URL, init: RequestInit): Promise<Response> {
+  for (const until = Date.now() + CERTIFICATE_MS; ;)
+    try {
+      return await fetch(url, init);
+    } catch (e) {
+      if (Date.now() >= until) throw e;
+      await new Promise((done) => setTimeout(done, 5000));
+    }
+}
+
 /** `login`, the administrator of `host` from now on: a full token, and the session it came from. */
 export async function claim(
   host: string,
@@ -18,7 +32,7 @@ export async function claim(
   ): Promise<string> => {
     const url = new URL(to, base);
     const own = url.origin === base;
-    const r = await fetch(url, {
+    const r = await reach(url, {
       method,
       redirect: "manual",
       body: form === undefined ? null : new URLSearchParams(form),
