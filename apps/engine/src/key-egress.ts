@@ -187,12 +187,20 @@ async function keyEgress(
       );
     values.set(key, value);
   }
+  const forms = [...values.values()].flatMap(KeySwap.formsOf);
+  // A range is widened so any key that touches the part asked for is whole in what's searched (Ranged).
+  const range = rangeOf(
+    request.headers.get("range"),
+    Math.max(0, ...forms.map((f) => new TextEncoder().encode(f).length)) - 1,
+  );
   const answer = await Door.passOn(
     {
       origin: url.origin,
       // Judged by githost, for each key.
       calls: [[request.method, /^/]],
-      headers: [...request.headers.keys()].filter((h) => !NOT_SENT.test(h)),
+      headers: [...request.headers.keys()].filter(
+        (h) => !NOT_SENT.test(h) && (range === null || !RANGED.has(h)),
+      ),
     },
     request,
     {
@@ -210,6 +218,7 @@ async function keyEgress(
         // nothing could decode), never a readable answer wearing a stale label. Asking for gzip instead
         // would make the ordinary answer the compressed one and lose the length and ranges with it.
         "accept-encoding": "identity",
+        ...(range?.widened === undefined ? {} : { range: range.widened }),
       },
       using: "key " + keys.join(" "),
       // Taken out below, in one pass and without changing the answer's length.
@@ -217,17 +226,168 @@ async function keyEgress(
     },
     egress.send,
   );
-  const clean = await Hidden.hidden(
-    answer,
-    [...values.values()].flatMap(KeySwap.formsOf),
-    egress.sized,
-  );
+  // A part of a compressed answer can't be read for the key: a range is asked for plain or not at all.
+  if (
+    range !== null &&
+    answer.status === 206 &&
+    (answer.headers.get("content-encoding") ?? "identity").toLowerCase() !==
+      "identity"
+  ) {
+    await answer.body?.cancel();
+    return refused(
+      502,
+      "the request was sent, but the part asked for came compressed, so it can't be checked for the key",
+    );
+  }
+  const clean = await Hidden.hidden(answer, forms, egress.sized);
+  if (
+    clean !== undefined &&
+    range?.widened !== undefined &&
+    clean.status === 206
+  ) {
+    const trimmed = trimmedTo(clean, range, egress.sized);
+    if (trimmed !== undefined) return trimmed;
+    await clean.body?.cancel();
+    return refused(
+      502,
+      "the request was sent, but the part the service answered with can't be checked for the key",
+    );
+  }
   if (clean !== undefined) return clean;
   await answer.body?.cancel();
   return refused(
     502,
     "the request was sent, but the answer came compressed in a way that can't be checked for the key",
   );
+}
+
+/** Headers that ask for part of an answer. */
+const RANGED = new Set(["range", "if-range"]);
+
+/**
+ * What a keyed request's Range asked for, and the range sent instead: widened by `margin` (the longest form of
+ * its keys, less 1) on each side it has, so a key that touches the part asked for is whole in what's searched.
+ * A suffix range widens at its start only. Any other Range (several ranges, another unit) goes without one,
+ * and the service's whole answer is searched, as HTTP allows (`widened` undefined).
+ */
+interface Ranged {
+  readonly widened: string | undefined;
+  /** The bytes asked for: from `first` to `last` (null: to the end), or the last `suffix`. */
+  readonly first: number | null;
+  readonly last: number | null;
+  readonly suffix: number | null;
+  readonly margin: number;
+}
+
+const RANGE = /^bytes=(\d*)-(\d*)$/;
+
+/** What `said` (a Range header) asks for, and what's sent instead; null for no Range. */
+function rangeOf(said: string | null, margin: number): Ranged | null {
+  if (said === null) return null;
+  const whole: Ranged = {
+    widened: undefined,
+    first: null,
+    last: null,
+    suffix: null,
+    margin,
+  };
+  const m = RANGE.exec(said.trim());
+  if (m === null || (m[1] === "" && m[2] === "")) return whole;
+  const first = m[1] === "" || m[1] === undefined ? null : Number(m[1]);
+  const last = m[2] === "" || m[2] === undefined ? null : Number(m[2]);
+  if (
+    (first !== null && !Number.isSafeInteger(first)) ||
+    (last !== null && !Number.isSafeInteger(last)) ||
+    (first !== null && last !== null && last < first)
+  )
+    return whole;
+  if (first === null)
+    return last === null || last === 0
+      ? whole
+      : {
+          widened: "bytes=-" + String(last + margin),
+          first: null,
+          last: null,
+          suffix: last,
+          margin,
+        };
+  return {
+    widened:
+      "bytes=" +
+      String(Math.max(0, first - margin)) +
+      "-" +
+      (last === null ? "" : String(last + margin)),
+    first,
+    last,
+    suffix: null,
+    margin,
+  };
+}
+
+/** A 206's Content-Range: the bytes it holds, and the whole's length (`*`: unknown). */
+const CONTENT_RANGE = /^bytes (\d+)-(\d+)\/(\d+|\*)$/;
+
+/**
+ * `answer` (a 206 to a widened range, starred) cut back to the part asked for: as much of it as is safe, which
+ * is all of it when the service answered the widened range. Bytes within `margin` of an edge of what it sent
+ * that isn't the file's own edge are never handed back, since a key could run past that edge unseen. Undefined
+ * when nothing can be: the caller refuses.
+ */
+function trimmedTo(
+  answer: Response,
+  range: Ranged,
+  sized: Hidden.Sized,
+): Response | undefined {
+  const m = CONTENT_RANGE.exec(answer.headers.get("content-range") ?? "");
+  if (m === null || answer.body === null) return undefined;
+  const from = Number(m[1]);
+  const to = Number(m[2]);
+  const total = m[3] === "*" ? null : Number(m[3]);
+  const wantFirst =
+    range.suffix === null
+      ? range.first
+      : total === null
+        ? null
+        : Math.max(0, total - range.suffix);
+  if (wantFirst === null) return undefined;
+  const safeFirst = from === 0 ? 0 : from + range.margin;
+  const safeLast = total !== null && to === total - 1 ? to : to - range.margin;
+  const first = Math.max(wantFirst, safeFirst);
+  const last = Math.min(range.last ?? safeLast, safeLast);
+  if (last < first) return undefined;
+  const length = last - first + 1;
+  const headers = new Headers(answer.headers);
+  headers.set(
+    "content-range",
+    "bytes " +
+      String(first) +
+      "-" +
+      String(last) +
+      "/" +
+      (total === null ? "*" : String(total)),
+  );
+  headers.set("content-length", String(length));
+  const body = answer.body
+    .pipeThrough(sliced(first - from, length))
+    .pipeThrough(sized(length));
+  return new Response(body, {
+    status: 206,
+    statusText: answer.statusText,
+    headers,
+  });
+}
+
+/** The `length` bytes of a stream that start `skip` bytes in. */
+function sliced(skip: number, length: number): TransformStream {
+  let at = 0;
+  return new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, out) {
+      const start = Math.max(0, skip - at);
+      const end = Math.min(chunk.length, skip + length - at);
+      at += chunk.length;
+      if (start < end) out.enqueue(chunk.subarray(start, end));
+    },
+  });
 }
 
 /**

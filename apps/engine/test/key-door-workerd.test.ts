@@ -51,14 +51,26 @@ export default {
       return new Response(GZ, { headers: { ...saw, ...sized(GZ), "content-encoding": "gzip", "content-type": "application/json" }, encodeBody: "manual" });
     if (path === "/echo")
       return new Response(TEXT, { headers: { ...saw, ...sized(new TextEncoder().encode(TEXT)), "content-type": "application/json" } });
-    if (path === "/file") {
-      const m = /^bytes=(\\d+)-(\\d+)$/.exec(request.headers.get("range") ?? "");
-      if (m === null) return new Response(FILE, { headers: { ...saw, ...sized(FILE) } });
-      const [from, to] = [Number(m[1]), Number(m[2])];
-      const part = FILE.slice(from, to + 1);
-      return new Response(part, {
+    // A file served in parts: /file's digits, /text's key in the middle, /gztext's the same parts gzipped.
+    if (path === "/file" || path === "/text" || path === "/gztext") {
+      const all = path === "/file" ? FILE : new TextEncoder().encode(TEXT);
+      const range = request.headers.get("range") ?? "";
+      const said = { ...saw, "x-saw-range": range === "" ? "none" : range };
+      const m = /^bytes=(\\d*)-(\\d*)$/.exec(range);
+      if (m === null) return new Response(all, { headers: { ...said, ...sized(all) } });
+      const from = m[1] === "" ? Math.max(0, all.length - Number(m[2])) : Number(m[1]);
+      const to = m[1] === "" || m[2] === "" ? all.length - 1 : Math.min(Number(m[2]), all.length - 1);
+      const part = all.slice(from, to + 1);
+      const sent = path === "/gztext" ? new Uint8Array(await new Response(new Blob([part]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer()) : part;
+      return new Response(sent, {
         status: 206,
-        headers: { ...saw, ...sized(part), "content-range": "bytes " + from + "-" + to + "/" + FILE.length },
+        encodeBody: "manual",
+        headers: {
+          ...said,
+          ...sized(sent),
+          ...(path === "/gztext" ? { "content-encoding": "gzip" } : {}),
+          "content-range": "bytes " + from + "-" + to + "/" + all.length,
+        },
       });
     }
     return new Response("no such page", { status: 404 });
@@ -188,5 +200,68 @@ void describe("the key door, sending with egressSend", () => {
     );
     assert.equal(headers["content-length"], "100");
     assert.deepEqual(bytes, FILE.subarray(100, 200));
+  });
+
+  void it("never hands back a piece of the key from a range that cuts it, at either edge or inside it", async () => {
+    const text = Buffer.from(TEXT);
+    const at = text.indexOf(REAL);
+    for (const [first, last] of [
+      [at + 4, at + 9],
+      [at - 5, at + 3],
+      [at + REAL.length - 3, at + REAL.length + 6],
+    ] as const) {
+      const { status, headers, bytes } = await through("/text", {
+        authorization: "Bearer " + STAND_IN,
+        range: "bytes=" + String(first) + "-" + String(last),
+      });
+      assert.equal(status, 206);
+      assert.equal(
+        headers["content-range"],
+        "bytes " +
+          String(first) +
+          "-" +
+          String(last) +
+          "/" +
+          String(text.length),
+      );
+      assert.equal(headers["content-length"], String(last - first + 1));
+      const starred = Buffer.from(TEXT.replace(REAL, "*".repeat(REAL.length)));
+      assert.deepEqual(bytes, starred.subarray(first, last + 1));
+    }
+    // A suffix range ending in the file's own end, widened at its start only.
+    const { headers, bytes } = await through("/text", {
+      authorization: "Bearer " + STAND_IN,
+      range: "bytes=-10",
+    });
+    assert.equal(
+      headers["content-range"],
+      "bytes " +
+        String(text.length - 10) +
+        "-" +
+        String(text.length - 1) +
+        "/" +
+        String(text.length),
+    );
+    assert.deepEqual(bytes, text.subarray(text.length - 10));
+  });
+
+  void it("asks for several ranges as the whole, and stars the key in it", async () => {
+    const { status, headers, bytes } = await through("/text", {
+      authorization: "Bearer " + STAND_IN,
+      range: "bytes=0-3,40-60",
+    });
+    assert.equal(headers["x-saw-range"], "none");
+    assert.equal(status, 200);
+    assert.equal(bytes.toString(), TEXT.replace(REAL, "*".repeat(REAL.length)));
+  });
+
+  void it("refuses a part of the answer that came compressed, which can't be checked for the key", async () => {
+    const at = TEXT.indexOf(REAL);
+    const { status, bytes } = await through("/gztext", {
+      authorization: "Bearer " + STAND_IN,
+      range: "bytes=" + String(at) + "-" + String(at + 20),
+    });
+    assert.equal(status, 502);
+    assert.ok(!bytes.toString().includes(REAL.slice(0, 8)));
   });
 });
