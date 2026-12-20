@@ -87,13 +87,14 @@ describe("a ci/pump's rows", () => {
   });
 
   it("giving places and starting: within its limit", async () => {
-    for (const n of [10, 40]) {
+    for (const n of [10, 200]) {
       const w = await waiting(n);
-      w.places = 100;
+      w.places = 300;
       let at = Date.now();
       for (let i = 0; i < 2; i++) {
         const r = await used(w, (c) => CiPumpOps.pump(c, (at += 600_000)));
-        within("ci/pump", r, n + 10 * 3);
+        // In flight, given places, and started.
+        within("ci/pump", r, 2 * n + 10 * 3);
       }
     }
   });

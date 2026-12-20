@@ -225,6 +225,19 @@ describe("a ci/step's rows", () => {
     );
   });
 
+  it("stay within its limit for a run that's over", async () => {
+    const ceiling = policies["ci/step"].rows;
+    if (ceiling?.each === undefined) throw new Error("no ceiling for each");
+    const w = await after(needing(200), "failure");
+    await drive(w);
+    expect(await runNow(w)).toMatchObject({ status: "completed" });
+    // Its plans are cleared.
+    const used = await stepped(w);
+    expect(used.read).toBeLessThanOrEqual(
+      ceiling.read + ceiling.each.read * quarter(256),
+    );
+  });
+
   it("leave one job of a shared group running and the newest waiting", async () => {
     const w = await cases[2]?.run(25);
     if (w === undefined) throw new Error("no such case");

@@ -56,7 +56,10 @@ const MAX_ACTIVE = 1500;
 const MAX_WANTS = 256;
 /** The most items a pump counts: each job in flight, and what it starts, stops and ends. */
 const PUMP_ITEMS =
-  MAX_ACTIVE + SENT_ITEMS * (STARTS + STOPS) + ENDED_ITEMS * TROUBLES;
+  MAX_ACTIVE +
+  MAX_WANTS +
+  SENT_ITEMS * (STARTS + STOPS) +
+  ENDED_ITEMS * TROUBLES;
 
 /** A running job reports every 30 s, written down every 5 minutes: not heard from in this long, it's gone. */
 const SILENT_MS = 15 * 60_000;
@@ -254,6 +257,8 @@ async function askForPlaces(
       holds,
       wants,
     });
+    // Each job given its place is marked, and its commit looked up: an item more.
+    countItems(granted.length);
     storage.transactionSync(() => {
       for (const name of granted) CiPlansSql.setPlaced(sql, Number(name), now);
       CiPlansSql.setTold(sql, any);
