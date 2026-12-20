@@ -124,7 +124,8 @@ export function conditionOf(a: Listing.Listed): Condition {
       since: a.stop.at,
       session,
     };
-  const exhaustedAt = a.spend?.exhaustedAt ?? null;
+  // Said to every reader, without the figures, which go with its words.
+  const exhaustedAt = a.spend?.exhaustedAt ?? a.budgetSpentAt;
   if (exhaustedAt !== null)
     return {
       state: "exhausted",
