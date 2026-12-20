@@ -1,5 +1,5 @@
-/* An agent's machine (islands/Machine.tsx, islands/MachineShell.tsx; program#394): the frames in program's
-   project/design, projects/design/machines. Its own surfaces are githost's: the canvas for the strip, the
+/* An agent's machine (islands/Machine.tsx, islands/MachineShell.tsx; program#394; the wiki's
+   How-an-agents-machine-is-a-codespace). Its own surfaces are githost's: the canvas for the strip, the
    inset color for the terminal, the syntax colors for its ANSI. */
 .mc {
   display: flex;
