@@ -4,6 +4,7 @@
 // a pull request doesn't look as if it will merge, its place in the queue goes to the next, and the
 // agent is told. The merge itself is refused anyway, judged as its agent stands now (can.ts canStill).
 import { isAgentId } from "@githost/directory/read";
+import { countItems } from "@githost/lib/row-meter-part";
 import type * as Issues from "../issues/issues.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
 import * as MergeSql from "../merge/merge-sql.ts";
@@ -57,6 +58,7 @@ function putDown(
   storage.transactionSync(() => {
     const is = arrangedOn(sql, was.number).find((a) => a.kind === was.kind);
     if (is?.by.accountId !== was.by.accountId || is.at !== was.at) return;
+    countItems(1);
     if (was.kind === "auto")
       MergeOps.standDownAutoMerge(access, was.number, stopped, now);
     else {
