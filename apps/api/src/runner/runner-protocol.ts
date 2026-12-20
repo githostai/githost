@@ -16,7 +16,8 @@
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //        → {bytes, final}; 409 {have} when offset isn't where it ends; 409 {final: true} once closed
 //   POST /api/runner/claude                  → may this container's agent call Claude, and with what key
-//   POST /api/runner/claude/used {agent, call, at, usage} → what one of its calls used: its spend
+//   POST /api/runner/claude/used {agent, stream, seq, call, at, usage} → what one of its calls used: its spend,
+//        counted once by its number; or {agent, over: stream}: every report of that container's is answered
 //   POST /api/runner/ended {cut?, failed?, ran_start?, ran_from?, ran_to?} → {}: this container is gone, and the rest of its run (ms)
 //   POST /api/runner/ran {ran_start, ran_from, ran_to} → {}: a running container's minutes so far
 //   POST /api/runner/limited {ends_at} → {}: a running container stops then (ms), for the month's limit
@@ -384,7 +385,8 @@ async function secretUse(call: ProtocolCall): Promise<Response> {
 /**
  * POST /api/runner/claude/used: the engine's count of what one call of a container's agent to Claude
  * used, read from Claude's answer: that agent's spend, at its own Account (auth's POST /usage/claude),
- * on the engine's claim for that container alone.
+ * on the engine's claim for that container alone. The engine tells it until it's answered, numbered so
+ * it's counted once (its spend-outbox.ts): a 4xx is never told again, and anything else is.
  */
 async function claudeUsed(call: ProtocolCall): Promise<Response> {
   const container = containerOf(call, credentialOf(call));

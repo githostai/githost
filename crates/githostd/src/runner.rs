@@ -534,6 +534,11 @@ const UNCOUNTED: &str = "uncounted.json";
 /// long after it has no work (apps/engine container-life.ts).
 const LAST_SAVE: Duration = Duration::from_secs(8 * 60);
 
+/// How long an ended session's pushes to `ended/` are tried again while githost says to wait. What
+/// still isn't pushed is then kept in the agent's folder, and it's inside [`LAST_SAVE`], so a
+/// container has time left to save that folder.
+const ENDED_PUSHES: Duration = Duration::from_secs(5 * 60);
+
 /// The most jobs in flight at once, each on its own thread.
 const MAX_JOBS: usize = 16;
 
@@ -4602,6 +4607,7 @@ impl Runner {
                     why: &format!("Session {} {why}.", s.session),
                     now: now(),
                     limits: ended::Limits::default(),
+                    until: Instant::now() + ENDED_PUSHES,
                 };
                 // A clone still without its objects (the container came up for this stop, with no
                 // session to wake them) has nothing to push until they're back.
