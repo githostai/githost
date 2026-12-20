@@ -17,6 +17,9 @@ export interface OrderCard {
   readonly title: string;
   /** Its Status, as the order names it; undefined for none. */
   readonly state: string | undefined;
+  /** When its work last moved (Projects.ItemVal.movedAt); null where githost can't say. */
+  readonly movedAt: number | null;
+  readonly addedAt: number;
   readonly assignees: readonly string[];
 }
 
@@ -91,6 +94,8 @@ export function projectOrder(framed: Projects.FramedItems): Order | undefined {
           number: undefined,
           title: c.draft.title,
           state: statusOf(framed, item),
+          movedAt: item.movedAt,
+          addedAt: item.createdAt,
           assignees: c.draft.assignees.map((a) => a.login),
         },
       ];
@@ -103,6 +108,8 @@ export function projectOrder(framed: Projects.FramedItems): Order | undefined {
         number: c.facts.number,
         title: c.facts.title,
         state: statusOf(framed, item),
+        movedAt: item.movedAt,
+        addedAt: item.createdAt,
         assignees: c.facts.assignees.map((a) => a.login),
       },
     ];
@@ -119,6 +126,41 @@ export function projectOrder(framed: Projects.FramedItems): Order | undefined {
         ? open.length - Math.min(open.length, ORDER_CARDS)
         : undefined,
   };
+}
+
+const DAY = 86_400_000;
+/** How long a card goes without moving before Home says so. */
+const STILL_DAYS = 2;
+
+/**
+ * Whether the card's work has moved: since the viewer last looked, or not for days. Undefined where
+ * there's nothing to say, or githost doesn't know: a card that hasn't moved since githost began keeping
+ * when may have moved before that. One still in Todo with nobody on it hasn't got anywhere either way,
+ * so it says when it was added.
+ */
+export function moveWords(
+  card: OrderCard,
+  at: {
+    readonly now: number;
+    /** When the viewer last looked; undefined on a first visit. */
+    readonly seen: number | undefined;
+    /** Nobody is assigned, and no agent says it's on it. */
+    readonly nobody: boolean;
+  },
+): string | undefined {
+  const days = (from: number): string | undefined => {
+    const n = Math.floor((at.now - from) / DAY);
+    return n < STILL_DAYS ? undefined : `${String(n)} days`;
+  };
+  if (card.movedAt !== null) {
+    if (at.seen !== undefined && card.movedAt > at.seen)
+      return "Moved since you last looked";
+    const still = days(card.movedAt);
+    return still === undefined ? undefined : `No change in ${still}`;
+  }
+  if (!at.nobody || !/^to-? ?do$/i.test(card.state ?? "")) return undefined;
+  const waited = days(card.addedAt);
+  return waited === undefined ? undefined : `Added ${waited} ago`;
 }
 
 /** Whether an agent's newest words are about `card`. */

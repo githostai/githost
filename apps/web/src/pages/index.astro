@@ -25,7 +25,7 @@ import { answerOf, troublesOf } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
 import { firstRunOf, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
-import { onCard, type OrderCard } from "../lib/home/order";
+import { moveWords, onCard, type OrderCard } from "../lib/home/order";
 import { accountPath, agentShown, currentZone, plural, projectsPath, repoPath } from "../lib/format";
 import { flash } from "../lib/page";
 
@@ -78,6 +78,10 @@ const ON_SHOWN = 3;
 // Where Home read only some agents' words (readBackTo), one on it may have spoken before those, so a
 // card nobody was read as on says nothing rather than "Nobody's on this yet".
 const onIt = (c: OrderCard) => agentRows.filter((r) => onCard(r.said, c));
+/** Nobody's on it, as far as githost knows: said only where Home read every agent's words. */
+const nobodyOn = (c: OrderCard) => onIt(c).length === 0 && c.assignees.length === 0 && home.readBackTo === null;
+/** Whether it moved. "Since you last looked" is the last visit, however far back the page looks. */
+const moved = (c: OrderCard) => moveWords(c, { now: Date.now(), seen: lastVisit, nobody: nobodyOn(c) });
 const orders = home.orders === UNREAD ? [] : home.orders.shown;
 const noOrder = home.orders === UNREAD ? undefined : home.orders.none;
 /** With no Project's order, what the work is for is the goals of the agents they lead: those come first instead. */
@@ -184,14 +188,14 @@ const filling = totals?.stops.filling ?? [];
         <section aria-labelledby={`order-${o.key}`} class="hm-sec">
           <div class="sec-head"><h2 id={`order-${o.key}`}>What comes first{orders.length > 1 && <span class="hm-in"> in {o.name}</span>}</h2><a class="see-all" href={o.href}>{orders.length > 1 ? "The whole order" : `The whole order in ${o.name}`}</a></div>
           <ol class="sheet hm-order">
-            {o.cards.map((c, i) => { const on = onIt(c); return (
+            {o.cards.map((c, i) => { const on = onIt(c); const nobody = nobodyOn(c); const move = moved(c); return (
               <li class="item-row hm-card">
                 <span class="hm-rank" aria-hidden="true">{i + 1}</span>
                 <div class="item-main">
                   <p class="hm-card-head"><a class="item-title" href={c.href}>{c.title}</a>{c.state !== undefined && <span class="hm-card-state">{c.state}</span>}</p>
-                  {(on.length > 0 || c.assignees.length > 0 || home.readBackTo === null) && <p class="meta-line">{on.length > 0
+                  {(on.length > 0 || c.assignees.length > 0 || nobody || move !== undefined) && <p class="meta-line hm-segs">{on.length > 0
                     ? <span>{on.slice(0, ON_SHOWN).map((r, j) => <>{j > 0 && (j === on.length - 1 ? " and " : ", ")}<a class="hm-on" href={accountPath(r.login, "agent")} title={r.login}>{agentShown(r.login, r.owner)}</a></>)}{on.length > ON_SHOWN && ` and ${plural(on.length - ON_SHOWN, "other")}`} {on.length === 1 ? "is" : "are"} on it</span>
-                    : c.assignees.length > 0 ? <>Assigned to {c.assignees.map((a) => a.split("/").at(-1) ?? a).join(", ")}</> : <>Nobody's on this yet</>}</p>}
+                    : c.assignees.length > 0 ? <span>Assigned to {c.assignees.map((a) => a.split("/").at(-1) ?? a).join(", ")}</span> : nobody ? <span>{move === undefined ? "Nobody's on this yet" : `${move}, nobody on it`}</span> : null}{move !== undefined && !nobody && <span>{move}</span>}</p>}
                 </div>
               </li>
             ); })}
