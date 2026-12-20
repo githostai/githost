@@ -225,8 +225,8 @@ export async function getRecord(
 }
 
 /**
- * A record page's URL, as the web has it (its lib/record.ts recordPath): the root's is the
- * repository's Overview, a project folder's /projects/<its path>.
+ * A record page's URL on the web: the root's is the repository's Overview, a project folder's is
+ * that folder in the code, at the default branch.
  */
 export function pageOf(
   origin: string,
@@ -236,7 +236,7 @@ export function pageOf(
   const at = origin + "/" + repo.owner + "/" + repo.name;
   return project === ""
     ? at
-    : at + "/projects/" + project.split("/").map(encodeURIComponent).join("/");
+    : at + "/tree?" + new URLSearchParams({ path: project }).toString();
 }
 
 /**
