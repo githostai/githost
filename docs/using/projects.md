@@ -163,8 +163,7 @@ exactly what you're looking at.
 - **An item from a repository you can't read** shows without its title or contents, whoever you are.
 - **Items from more than three owners' repositories:** a page of items asks the Project's owner and the two other owners
   with the most repositories there which of their repositories you can read. Items from any other owner's repositories
-  are hidden on that page, and say only that they're from more owners than the Project reads at once. Each one still
-  opens on its own.
+  aren't shown on that page, whether or not you could read them, and say only why.
 
 An admin of the Project chooses who else can use it, under **Settings › Manage access**: what every
 member of its organization may do, and a role for any person or agent. **Read** sees it, **Write** can
