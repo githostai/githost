@@ -1923,12 +1923,16 @@ export async function run(t: Helpers): Promise<void> {
         422,
         "the author can't approve their own",
       );
-      await refused(
-        rd,
-        "review_pull_request",
-        { number: n, event: "APPROVE" },
-        403,
-        "a reader can't review",
+      // A reader's approval is kept and doesn't count: the merge below still waits for one.
+      const { out: readers } = await tool<Review>(rd, "review_pull_request", {
+        repo: pr,
+        number: n,
+        event: "APPROVE",
+      });
+      eq(
+        readers.structuredContent.state,
+        "APPROVED",
+        `a reader approves ${readers.content[0]?.text}`,
       );
 
       const blocked = await refused(
