@@ -70,6 +70,7 @@ const PORTED = new Set([
   "POST /service/rate/charge",
   "POST /service/acceptance/agents",
   "POST /service/accounts",
+  "POST /service/accounts/ids-above",
   "POST /agents",
   "POST /agents/restore",
   "GET /agents",

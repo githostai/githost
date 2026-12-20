@@ -304,6 +304,10 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
         ? await postRestoredRepo(call)
         : notAllowed();
   if (s[0] === "projects") return await routeAdminProjects(call, s.slice(1));
+  if (s.length === 1 && s[0] === "ids-above")
+    return routing.request.method === "POST"
+      ? await AdminRestoredAccounts.postIdsAbove(call)
+      : notAllowed();
   if (
     s.length === 3 &&
     s[0] === "accounts" &&

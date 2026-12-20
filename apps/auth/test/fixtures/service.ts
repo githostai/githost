@@ -341,6 +341,25 @@ const createPersonRefused = {
   match: ["message"],
 } satisfies Fixture<Service.AccountCreateBody, Service.AccountCreated>;
 
+const idsAboveRefused = {
+  name: "only an instance restore raises the next ids",
+  method: "POST",
+  route: "/service/accounts/ids-above",
+  path: "/service/accounts/ids-above",
+  account: null,
+  caller: {
+    kind: "service",
+    iss: "api",
+    purpose: "create",
+    for: null,
+    on: "person",
+  },
+  body: { account: 500, agent: 4100 },
+  status: 403,
+  answer: { message: "Only an instance restore raises the next ids" },
+  match: ["message"],
+} satisfies Fixture<{ account: number; agent: number }, null>;
+
 const consent = {
   name: "consenting to a request that expired (or was never /oauth/authorize's) is gone",
   method: "POST",
@@ -471,6 +490,7 @@ const SERVICE_FIXTURES = {
   createOrg,
   createTaken,
   createPersonRefused,
+  idsAboveRefused,
   consent,
   connections,
   disconnect,
