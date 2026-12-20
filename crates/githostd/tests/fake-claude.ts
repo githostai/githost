@@ -96,6 +96,18 @@ type Knobs = {
   daemonEnv?: Record<string, string>;
 };
 type Script = {
+  /**
+   * The first `launches` processes in this folder never begin: each stays up, or is `gone` at once,
+   * listed as `status` (busy unless said). With `told`, what it was launched with is in its
+   * conversation; with `readyMs`, it writes there every 500 ms that long and then begins.
+   */
+  silent?: {
+    launches: number;
+    told?: boolean;
+    gone?: boolean;
+    status?: "busy" | "idle";
+    readyMs?: number;
+  };
   /** Folders (relative to the session's) to wait for before anything else, as an agent waits for a clone githostd makes after launch. */
   waitFor?: string[];
   write?: Record<string, string>;
@@ -482,6 +494,33 @@ async function session(id: string): Promise<void> {
       }) + "\n",
     );
   };
+  const { silent } = readJson<Script>(join(row.cwd, ".fake-claude.json"), {});
+  if (silent !== undefined) {
+    const count = join(row.cwd, ".fake-launches");
+    appendFileSync(count, row.sessionId + "\n");
+    if (readFileSync(count, "utf8").split("\n").length - 1 <= silent.launches) {
+      if (silent.told === true)
+        line({ type: "user", message: row.runs === 1 ? row.prompt : row.next });
+      if (silent.readyMs !== undefined)
+        for (let i = 0; i < silent.readyMs; i += 500) {
+          line({ type: "system", subtype: "getting_ready" });
+          sleepMs(500);
+        }
+      else if (silent.gone === true) return;
+      else {
+        withRoster((rows) => {
+          const r = rows.find((x) => x.id === id);
+          if (
+            r !== undefined &&
+            r.pid === process.pid &&
+            silent.status !== undefined
+          )
+            r.status = silent.status;
+        });
+        await new Promise<void>((r) => setTimeout(r, 3_600_000));
+      }
+    }
+  }
   line({
     type: "user",
     message: row.runs === 1 ? row.prompt : (row.next ?? "(resumed)"),

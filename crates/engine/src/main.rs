@@ -65,7 +65,6 @@ mod session;
 mod overlap;
 mod pushhooks;
 mod ranged;
-mod record;
 mod config;
 mod mirror;
 mod push;

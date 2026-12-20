@@ -1,27 +1,20 @@
-//! `.githost/config` (program project/product notebooks/hooks-2026-12-12.md, "the format"): a
-//! strict subset of YAML. Top-level `key: value` lines, where a value is a string (bare or quoted)
-//! or a list of strings (`[a, b]` or `- a` lines below the key), plus one nested level of the same
-//! under `projects:` and any key this doesn't know. Comments (`#`) and blank lines are
+//! `.githost/config`: a strict subset of YAML. Top-level `key: value` lines, where a value is a
+//! string (bare or quoted) or a list of strings (`[a, b]` or `- a` lines below the key), plus one
+//! nested level of the same under any key this doesn't know. Comments (`#`) and blank lines are
 //! skipped. No anchors, aliases, tags or multiple documents: those, and anything else this doesn't
 //! read, are an error naming the line.
 //!
 //! The parsed form is JSON: `{"keys": {key: string|[string]|{key: string|[string]}}, "warnings":
-//! [..]}`, or `{"error": "line N: …"}`.
-//! Known keys with a wrong type are errors; unknown keys are kept, with a warning. The old
-//! `projects: [folders/]` is kept out, with a warning: projects are directories now.
+//! [..]}`, or `{"error": "line N: …"}`. Unknown keys are kept, with a warning.
 
 use serde_json::{Map, Value, json};
 
-/// Known keys that hold one nested level of keys.
-const NESTED: [&str; 1] = ["projects"];
-/// Known top-level keys that take a string or a list.
-const PLACES: [&str; 3] = ["status", "plan", "branch"];
-/// Known top-level keys whose values their readers judge (the repo Worker's record-config.ts).
+/// The keys githost reads, each a string its reader judges (the repo Worker's starts-config.ts).
 const SETTINGS: [&str; 3] = ["transcripts", "transcripts_days", "roles"];
 
-/// Whether key `k` may hold nested keys: one that's known to, or one this doesn't know.
+/// Whether key `k` may hold nested keys: only one this doesn't know.
 fn nests(k: &str) -> bool {
-    NESTED.contains(&k) || !(PLACES.contains(&k) || SETTINGS.contains(&k))
+    !SETTINGS.contains(&k)
 }
 
 pub fn parse(text: &str) -> Value {
@@ -126,19 +119,7 @@ fn parse_inner(text: &str) -> Result<Value, String> {
     }
     let mut out = Map::new();
     for (k, v) in keys {
-        if NESTED.contains(&k.as_str()) {
-            if k == "projects" && v.is_array() {
-                warnings.push("projects: a list of folders is the old form, ignored: any directory with a status: or plan: file is a project".into());
-                continue;
-            }
-            if !v.is_object() {
-                return Err(format!("{k}: takes keys on the lines below"));
-            }
-        } else if PLACES.contains(&k.as_str()) {
-            if v.is_object() {
-                return Err(format!("{k}: a name or a list of names"));
-            }
-        } else if !SETTINGS.contains(&k.as_str()) {
+        if !SETTINGS.contains(&k.as_str()) {
             warnings.push(format!("unknown key {k}: ignored"));
         }
         out.insert(k, v);
@@ -192,43 +173,16 @@ fn scalar(s: &str) -> Result<String, String> {
     Ok(s.to_string())
 }
 
-/// A key's value as a list (a string is a list of one); None when the key is absent or not a
-/// string or list. `key` may be `top.nested`.
-pub fn list(parsed: &Value, key: &str) -> Option<Vec<String>> {
-    let keys = parsed.get("keys")?;
-    let v = match key.split_once('.') {
-        Some((a, b)) => keys.get(a)?.get(b)?,
-        None => keys.get(key)?,
-    };
-    match v {
-        Value::String(s) => Some(vec![s.clone()]),
-        Value::Array(a) => Some(a.iter().filter_map(Value::as_str).map(str::to_string).collect()),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn reads_the_programs_config() {
-        let v = parse("status: STATUS.md\nplan: PLAN.md\nbranch: project/{name}\n");
-        assert_eq!(v, json!({"keys": {"status": "STATUS.md", "plan": "PLAN.md", "branch": "project/{name}"}, "warnings": []}));
-        assert_eq!(list(&v, "status"), Some(vec!["STATUS.md".to_string()]));
-        assert_eq!(list(&v, "later"), None);
-    }
-
-    #[test]
     fn reads_block_lists_nested_keys_comments_and_quotes() {
-        let v = parse(
-            "# Places\n---\nstatus: [STATUS.md, README.md]\nplan:\n  - PLAN.md\n  - \"ROAD.md\" # two\nprojects:\n  include: [\"**\"]\n  exclude:\n    - design/system\nfuture: yes\nlater:\n  one: [a, b]\n  other: 'x: y'\n",
-        );
-        assert_eq!(list(&v, "plan"), Some(vec!["PLAN.md".to_string(), "ROAD.md".to_string()]), "{v}");
-        assert_eq!(list(&v, "status"), Some(vec!["STATUS.md".to_string(), "README.md".to_string()]));
-        assert_eq!(list(&v, "projects.exclude"), Some(vec!["design/system".to_string()]));
-        assert_eq!(list(&v, "projects.include"), Some(vec!["**".to_string()]));
-        assert_eq!(v["keys"]["later"], json!({"one": ["a", "b"], "other": "x: y"}));
+        let v = parse("# Settings\n---\nroles: team # two\nfuture: [a, \"b\"]\nlater:\n  one:\n    - a\n  other: 'x: y'\n");
+        assert_eq!(v["keys"]["roles"], "team", "{v}");
+        assert_eq!(v["keys"]["future"], json!(["a", "b"]));
+        assert_eq!(v["keys"]["later"], json!({"one": ["a"], "other": "x: y"}));
         assert_eq!(v["warnings"], json!(["unknown key future: ignored", "unknown key later: ignored"]));
     }
 
@@ -239,31 +193,23 @@ mod tests {
     }
 
     #[test]
-    fn a_key_githost_no_longer_reads_is_ignored_however_it_is_written() {
-        for old in ["issues: tasks/\n", "issues: []\n", "issues:\n  - tasks/\n", "board:\n  column: state\n"] {
-            let v = parse(&format!("{old}status: NOW.md\n"));
-            assert_eq!(list(&v, "status"), Some(vec!["NOW.md".to_string()]), "{old}{v}");
-            let key = old.split(':').next().unwrap();
+    fn a_key_githost_does_not_read_is_ignored_however_it_is_written() {
+        for other in ["color: blue\n", "size: []\n", "shape:\n  - round\n", "place:\n  near: [x]\n"] {
+            let v = parse(&format!("{other}roles: team\n"));
+            assert_eq!(v["keys"]["roles"], "team", "{other}{v}");
+            let key = other.split(':').next().unwrap();
             assert_eq!(v["warnings"], json!([format!("unknown key {key}: ignored")]));
         }
     }
 
     #[test]
-    fn the_old_projects_list_is_a_warning() {
-        let v = parse("status: STATUS.md\nprojects: [projects/]\n");
-        assert_eq!(v["keys"].get("projects"), None);
-        assert_eq!(v["warnings"].as_array().unwrap().len(), 1);
-    }
-
-    #[test]
     fn refuses_what_it_does_not_read_naming_the_line() {
-        assert_eq!(parse("status: a\nstatus: b\n")["error"], "line 2: status is given twice");
-        assert_eq!(parse("status: *anchor\n")["error"], "line 1: a value can't start with * (quote it)");
+        assert_eq!(parse("roles: a\nroles: b\n")["error"], "line 2: roles is given twice");
+        assert_eq!(parse("roles: *anchor\n")["error"], "line 1: a value can't start with * (quote it)");
         assert_eq!(parse("a: x\n---\nb: y\n")["error"], "line 2: one document only");
         assert_eq!(parse("  nested: x\n")["error"], "line 1: an indented key needs a `key:` line above it");
-        assert_eq!(parse("status:\n  nested: x\n")["error"], "line 2: status: takes no nested keys");
+        assert_eq!(parse("roles:\n  nested: x\n")["error"], "line 2: roles: takes no nested keys");
         assert_eq!(parse("just words\n")["error"], "line 1: expected `key: value`");
-        assert_eq!(parse("plan: [a, b\n")["error"], "line 1: a list closes with ] on the same line");
-        assert_eq!(parse("projects: todo\n")["error"], "projects: takes keys on the lines below");
+        assert_eq!(parse("future: [a, b\n")["error"], "line 1: a list closes with ] on the same line");
     }
 }

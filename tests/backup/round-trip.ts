@@ -34,6 +34,8 @@ import {
   statusOwners,
 } from "../../scripts/backup-statuses.ts";
 import { makeProject, projectFacts } from "./project.ts";
+import { backupAudit } from "../../scripts/backup-audit.ts";
+import { compareAudit } from "../../scripts/backup-compare.ts";
 import { compare, snapshot } from "./snapshot.ts";
 import type { Snapshot } from "./snapshot.ts";
 import { signInByLink } from "../signin/claim.ts";
@@ -1511,6 +1513,38 @@ export async function exportRestoreCheck({
       problems.push(
         `statuses differ:\n    was   ${saidHere}\n    is    ${saidThere}`,
       );
+
+    // Every audit entry, as backed up again from there: each one the backup held, when, by whom, what
+    // and why, beside the entries the restore wrote itself.
+    await backupAudit(o, again);
+    const audited = compareAudit(all, again);
+    if (audited.entries === 0)
+      problems.push("audit: the backup held no entries");
+    problems.push(...audited.differs.map((d) => `audit: ${d}`));
+    // And uporg's owners read them there, below the restore's own, each said to be from a backup.
+    let restoredSeen = 0;
+    for (
+      let path: string | null = "/api/v3/orgs/uporg/audit-log?per_page=100";
+      path !== null && restoredSeen === 0;
+    ) {
+      const r = await o.req("GET", path);
+      const rows = (await r.json()) as {
+        _document_id: string;
+        origin: string | null;
+      }[];
+      restoredSeen += rows.filter(
+        (e) => e.origin === "restored" && Number(e._document_id) < 0,
+      ).length;
+      const next = /<([^>]+)>;\s*rel="next"/.exec(
+        r.headers.get("link") ?? "",
+      )?.[1];
+      path =
+        next === undefined
+          ? null
+          : new URL(next).pathname + new URL(next).search;
+    }
+    if (restoredSeen === 0)
+      problems.push("audit: uporg's log there shows nothing from the backup");
 
     // The accounts, as exported again from there: the same, but for ids and creation times.
     const lines = (f: string): AccountLine[] =>

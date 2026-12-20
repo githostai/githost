@@ -28,7 +28,6 @@ import * as Code from "@githost/rest/code";
 import * as Contents from "@githost/rest/contents";
 import * as ProvenanceRest from "@githost/rest/provenance";
 import * as PushHooksRest from "@githost/rest/pushhooks";
-import * as RecordRest from "@githost/rest/record";
 import * as Repos from "@githost/rest/repos";
 import * as Search from "@githost/rest/search";
 import * as Users from "@githost/rest/users";
@@ -243,7 +242,7 @@ const pullsRoute = (path: string): boolean =>
 
 /** A write of the accounts and repositories area: its key is `METHOD path`. */
 const accountRoute = (key: string): boolean =>
-  /^(POST \/api\/v3\/(user|orgs\/:org)\/repos|(PATCH|DELETE) \/api\/v3\/repos\/:owner\/:repo|PATCH \/api\/v3\/user|\w+ \/api\/v3\/users\/:username\/site_admin|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/collaborators\/:username|GET \/api\/v3\/repos\/:owner\/:repo\/collaborators|\w+ \/api\/v3\/user\/repository_invitations(\/:invitation_id)?|GET \/api\/v3\/repos\/:owner\/:repo\/(activity|events)|\w+ \/api\/v3\/repos\/:owner\/:repo\/(forks|merge-upstream)|\w+ \/api\/v3\/repos\/:owner\/:repo\/archived-refs(\/(restore|removed|removals|removals\/:id|removals\/:id\/confirm))?|DELETE \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|POST \/api\/v3\/repos\/:owner\/:repo\/provenance\/sessions|GET \/api\/v3\/repos\/:owner\/:repo\/push-hooks|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|provenance)\/:ref|POST \/api\/v3\/repos\/:owner\/:repo\/files|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|compare\/\*basehead|blame\/\*path|tarball\/\*ref|zipball\/\*ref|contents\/\*path|readme|readme\/\*dir|git\/trees\/:sha|git\/blobs\/:sha|tags|git\/refs|git\/(refs|matching-refs|ref)\/\*ref|git\/(tags|commits)\/:sha)|POST \/api\/v3\/repos\/:owner\/:repo\/git\/\w+|PATCH \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/contents\/\*path|POST \/api\/repos\/:owner\/:repo\/projects)$/.test(
+  /^(POST \/api\/v3\/(user|orgs\/:org)\/repos|(PATCH|DELETE) \/api\/v3\/repos\/:owner\/:repo|PATCH \/api\/v3\/user|\w+ \/api\/v3\/users\/:username\/site_admin|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/collaborators\/:username|GET \/api\/v3\/repos\/:owner\/:repo\/collaborators|\w+ \/api\/v3\/user\/repository_invitations(\/:invitation_id)?|GET \/api\/v3\/repos\/:owner\/:repo\/(activity|events)|\w+ \/api\/v3\/repos\/:owner\/:repo\/(forks|merge-upstream)|\w+ \/api\/v3\/repos\/:owner\/:repo\/archived-refs(\/(restore|removed|removals|removals\/:id|removals\/:id\/confirm))?|DELETE \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|POST \/api\/v3\/repos\/:owner\/:repo\/provenance\/sessions|GET \/api\/v3\/repos\/:owner\/:repo\/push-hooks|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|provenance)\/:ref|POST \/api\/v3\/repos\/:owner\/:repo\/files|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|compare\/\*basehead|blame\/\*path|tarball\/\*ref|zipball\/\*ref|contents\/\*path|readme|readme\/\*dir|git\/trees\/:sha|git\/blobs\/:sha|tags|git\/refs|git\/(refs|matching-refs|ref)\/\*ref|git\/(tags|commits)\/:sha)|POST \/api\/v3\/repos\/:owner\/:repo\/git\/\w+|PATCH \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/contents\/\*path)$/.test(
     key,
   );
 
@@ -1887,6 +1886,18 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
     ],
     [
       "GET",
+      "/api/admin/accounts/:login/audit",
+      "/api/admin/accounts/mona/audit",
+      undefined,
+    ],
+    [
+      "GET",
+      "/api/admin/accounts/:login/audit/names",
+      "/api/admin/accounts/mona/audit/names?after=0",
+      undefined,
+    ],
+    [
+      "GET",
       "/api/v3/orgs/:org/audit-log",
       "/api/v3/orgs/acceptance/audit-log?what=role&why=repository-made",
       undefined,
@@ -1926,6 +1937,16 @@ const WAITING = {
 const RESTORE_CASES: readonly Case[] = (
   [
     ["/accounts/:login/statuses", "/accounts/mona/statuses", { statuses: [] }],
+    [
+      "/accounts/:login/audit",
+      "/accounts/mona/audit",
+      {
+        top: 0,
+        entries: [],
+        names: [],
+        named: { account: {}, repository: {}, team: {}, project: {} },
+      },
+    ],
     [
       "/accounts/:login/settings",
       "/accounts/mona/settings",
@@ -2526,20 +2547,6 @@ const CASES: readonly Case[] = [
       },
     })),
   ),
-  {
-    method: "POST",
-    route: "/api/repos/:owner/:repo/projects",
-    name: "a signed-in caller makes a project",
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(w, "POST", "/api/repos/acceptance/pin/projects", {
-        auth: "Bearer " + w.accounts.person.token,
-        body: { name: "Web header" },
-      });
-      return w;
-    },
-  },
   ...(
     [
       ["GET", "", undefined],
@@ -2625,35 +2632,6 @@ const CASES: readonly Case[] = [
       return w;
     },
   })),
-  ...[
-    "/api/repos/acceptance/pin/projects",
-    "/api/repos/acceptance/pin/projects?path=",
-  ].map((path): Case => ({
-    method: "GET",
-    route: "/api/repos/:owner/:repo/projects",
-    name: "a signed-in caller's projects: " + path,
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(w, "GET", path, {
-        auth: "Bearer " + w.accounts.person.token,
-      });
-      return w;
-    },
-  })),
-  {
-    method: "GET",
-    route: "/api/repos/:owner/:repo/record",
-    name: "a signed-in caller's record page, its authors named",
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(w, "GET", "/api/repos/acceptance/pin/record", {
-        auth: "Bearer " + w.accounts.person.token,
-      });
-      return w;
-    },
-  },
   {
     method: "GET",
     route: "/api/v3/orgs/:org/teams/:team_slug/repos/:owner/:repo",
@@ -5328,8 +5306,6 @@ describe("each route's subrequest bound", () => {
       "/api/v3/search/repositories": 3 + Search.BOUNDS.searchRepositories,
       // The path's last method, POST: the directory, then the Repo.
       "/api/v3/search/index/:owner/:repo": 3 + 2,
-      "/api/repos/:owner/:repo/record": 3 + RecordRest.BOUNDS.getRecord,
-      "/api/repos/:owner/:repo/projects": 3 + RecordRest.BOUNDS.getProjects,
       "/api/repos/:owner/:repo/keys/:name": 3 + 2,
       "/api/repos/:owner/:repo/keys/:name/uses": 3 + 2,
       "/api/repos/:owner/:repo/keys/asks": 3 + 2,
@@ -5626,8 +5602,6 @@ describe("each route's subrequest bound", () => {
         3 + CommitsRest.BOUNDS.getProvenance,
       "GET /api/v3/repos/:owner/:repo/push-hooks":
         3 + PushHooksRest.BOUNDS.listPushHooks,
-      "POST /api/repos/:owner/:repo/projects":
-        3 + RecordRest.BOUNDS.createProject,
       "GET /api/v3/repos/:owner/:repo/commits":
         3 + CommitsRest.BOUNDS.listCommits,
       "GET /api/v3/repos/:owner/:repo/compare/*basehead":
@@ -5835,6 +5809,9 @@ describe("each route's subrequest bound", () => {
       // The caller's, auth's site-admin, the directory, the Tenant.
       "GET /api/admin/accounts/:login/statuses": 6,
       "POST /api/admin/accounts/:login/statuses": 6,
+      "GET /api/admin/accounts/:login/audit": 6,
+      "GET /api/admin/accounts/:login/audit/names": 6,
+      "POST /api/admin/accounts/:login/audit": 6,
       "POST /api/admin/accounts/:login/settings": 6,
       "GET /api/admin/orgs/:org/invitations": 7,
       "POST /api/admin/orgs/:org/invitations": 6,
@@ -5870,10 +5847,6 @@ describe("each route's subrequest bound", () => {
       "PUT /api/admin/instance": 4,
       "GET /api/events": 3 + Events.BOUNDS.feed,
       "GET /api/admin/accounts/:name": 10,
-      "GET /api/repos/:owner/:repo/record": 3 + RecordRest.BOUNDS.getRecord,
-      "GET /api/repos/:owner/:repo/projects": 3 + RecordRest.BOUNDS.getProjects,
-      "POST /api/repos/:owner/:repo/projects":
-        3 + RecordRest.BOUNDS.createProject,
       "GET /api/repos/:owner/:repo/keys/:name": 3 + 2,
       "PUT /api/repos/:owner/:repo/keys/:name": 3 + 2,
       "DELETE /api/repos/:owner/:repo/keys/:name": 3 + 2,
