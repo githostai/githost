@@ -436,19 +436,6 @@ function code(action: string, p: Record<string, unknown>): Response {
           });
     }
     case "readme":
-      // A project's status, as its own file.
-      if (path === "csv/status.md")
-        return answered({
-          ref,
-          commit: oid(0xa0),
-          path,
-          name: "status.md",
-          oid: oid(0xc5),
-          size: 40,
-          markup: "markdown",
-          html: "<h1>CSV</h1>\n<p>Quoting is next: quote-aware fields, then escapes.</p>\n",
-          truncated: false,
-        });
       return answered({
         ref,
         commit: oid(0xa0),
@@ -837,40 +824,6 @@ function legacyRepo(request: Request): Response {
   if (url.pathname === "/issues" || url.pathname === "/pulls")
     return json({ items: [], next: null, counts: { open: 0, closed: 0 } });
   if (url.pathname === "/watches") return json({ watches: [] });
-  // Its record: no .githost/config and no status or plan file, so no project; its pushes are
-  // the latest changes.
-  if (url.pathname === "/record")
-    return (url.searchParams.get("project") ?? "") !== ""
-      ? json({ type: "not-found", message: "no project here" }, 404)
-      : json({
-          config: {
-            status: ["status.md"],
-            plan: ["plan.md"],
-            include: [],
-            exclude: [],
-            branch: null,
-          },
-          ref: "refs/heads/main",
-          builtFrom: legacy[0]!.oid,
-          configError: null,
-          configWarnings: [],
-          status: null,
-          plan: null,
-          projectsTruncated: false,
-          notes: [],
-          branches: [],
-          branchesTotal: 0,
-          activity: [],
-          pending: false,
-          computedAt: LEGACY_PUSH,
-          project: null,
-          projects: [],
-          projectsTotal: 0,
-          branchesTruncated: false,
-          projectActivity: [],
-          activityMore: false,
-          workers: [],
-        });
   return json({ items: [], next: null });
 }
 
@@ -2742,42 +2695,6 @@ export class RepoDomain {
     }
     // The record's projects: the root and csv, which keeps a status file and issues. Its board's
     // three cards: quoting (doing), escapes (todo, part of quoting) and bom (done).
-    const recordCommit = (at: number) => ({
-      sha: oid(0xd4),
-      subject: "csv: quoting is next",
-      at,
-      author: { accountId: ADA, name: "Ada" },
-    });
-    const csvProject = {
-      path: "csv",
-      name: "csv",
-      parent: "",
-      statusPath: "csv/status.md",
-      statusLine: "Quoting is next.",
-      plan: null,
-      last: recordCommit(now - 2 * H),
-      authors: [{ accountId: ADA, name: "Ada" }],
-      branch: null,
-      below: 0,
-    };
-    if (request.method === "GET" && url.pathname === "/record/projects")
-      return json({
-        projects: [csvProject],
-        next: null,
-        truncated: false,
-        workers: [],
-        pending: false,
-      });
-    if (request.method === "POST" && url.pathname === "/record/projects")
-      return json(
-        {
-          path: "parsers/status.md",
-          commit: oid(0xe2),
-          branch: null,
-          pull: null,
-        },
-        201,
-      );
     // Open issues like a title: here, those sharing a word of it (repo's matcher is stricter).
     if (request.method === "GET" && url.pathname === "/issues/similar") {
       const words = (url.searchParams.get("title") ?? "")
@@ -2792,68 +2709,6 @@ export class RepoDomain {
         )
         .map((i) => ({ number: i.number, title: i.title, isPull: false }));
       return json({ items });
-    }
-    if (request.method === "GET" && url.pathname === "/record") {
-      const project = url.searchParams.get("project") ?? "";
-      if (project !== "" && project !== "csv")
-        return json(
-          { type: "not-found", message: `no project at ${project}` },
-          404,
-        );
-      const csv = project === "csv";
-      return json({
-        config: {
-          status: ["status.md"],
-          plan: ["plan.md"],
-          include: [],
-          exclude: [],
-          branch: null,
-        },
-        ref: "refs/heads/main",
-        builtFrom: oid(0xd4),
-        configError: null,
-        configWarnings: [],
-        status: csv
-          ? {
-              path: "csv/status.md",
-              branch: "refs/heads/main",
-              markdown: "# CSV\n\nQuoting is next.\n",
-              html: "<h1>CSV</h1>\n<p>Quoting is next.</p>\n",
-              truncated: false,
-              tooLarge: null,
-              last: recordCommit(now - 2 * H),
-            }
-          : null,
-        plan: null,
-        projectsTruncated: false,
-        notes: [],
-        branches: [],
-        branchesTotal: 0,
-        activity: [
-          {
-            ...recordCommit(now - 2 * H),
-            branch: "refs/heads/main",
-            project: "csv",
-          },
-        ],
-        pending: false,
-        computedAt: now - H,
-        project: csv ? csvProject : null,
-        projects: csv ? [] : [csvProject],
-        projectsTotal: csv ? 0 : 1,
-        branchesTruncated: false,
-        projectActivity: csv
-          ? [
-              {
-                ...recordCommit(now - 2 * H),
-                branch: "refs/heads/main",
-                project: "csv",
-              },
-            ]
-          : [],
-        activityMore: false,
-        workers: [],
-      });
     }
     // A commit of edits (CommitsClient.commitFiles): refused (409) unless each base is README.md's blob.
     if (request.method === "POST" && url.pathname === "/commits") {

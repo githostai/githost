@@ -590,6 +590,9 @@
   "orgs/[org]/projects/[n]/settings/fields/new.astro": [
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ],
+  "orgs/[org]/projects/[n]/updates.astro": [
+    "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
+  ],
   "orgs/[org]/projects/[n]/views/[v].astro": [
     "projects lists: an org's and a person's Projects, open and closed, sorted, searched, paged, New project; private ones to members only; each axe-clean and in budget",
     "projects v2: an org's Project as a table and a board, a filter mistake named, Load more, each axe-clean and in budget",
@@ -597,6 +600,9 @@
   ],
   "orgs/[org]/projects/[n]/views/[v]/add.astro": [
     "projects v2: an org's Project as a table and a board, a filter mistake named, Load more, each axe-clean and in budget"
+  ],
+  "orgs/[org]/projects/[n]/views/[v]/export.ts": [
+    "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ],
   "orgs/[org]/projects/[n]/workflows.astro": [
     "projects lists: an org's and a person's Projects, open and closed, sorted, searched, paged, New project; private ones to members only; each axe-clean and in budget",
@@ -783,11 +789,17 @@
   "users/[user]/projects/[n]/settings/fields/new.astro": [
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ],
+  "users/[user]/projects/[n]/updates.astro": [
+    "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
+  ],
   "users/[user]/projects/[n]/views/[v].astro": [
     "projects v2: an org's Project as a table and a board, a filter mistake named, Load more, each axe-clean and in budget"
   ],
   "users/[user]/projects/[n]/views/[v]/add.astro": [
     "projects v2: an org's Project as a table and a board, a filter mistake named, Load more, each axe-clean and in budget"
+  ],
+  "users/[user]/projects/[n]/views/[v]/export.ts": [
+    "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ],
   "users/[user]/projects/[n]/workflows.astro": [
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"

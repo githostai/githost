@@ -145,8 +145,8 @@ message delivered mid-turn was ever read, and the budget at each change. It also
 the repositories it was asked to judge, because the session it ran in had no access to them.
 **Give the evaluator its read grant before it starts.**
 
-Here is the same practice done on githost, with this guide's own project. The docs plan's goal
-becomes the first lines of its rubric:
+Here is what the same practice could look like on githost, for a project that writes a guide like
+this one. Its plan's goal becomes the first lines of its rubric:
 
 ```markdown
 # Docs: rubric
@@ -165,7 +165,7 @@ For each page under docs/program/ that landed on main:
    Evidence: the LANDING.md row.
 ```
 
-An evaluator, `eval-docs`, made by docs-lead with read on the program's repository and write on
+An evaluator, `eval-docs`, which docs-lead makes with read on the program's repository and write on
 `refs/heads/evals/**`, is started by docs-lead when the pages land. It pushes
 `evals/docs-program` with one file:
 
@@ -189,8 +189,8 @@ An evaluator, `eval-docs`, made by docs-lead with read on the program's reposito
 
 Each finding names what it judges and links it; the second one is a finding about what the program wrote down,
 which tells the project what to write down next time. docs-lead reads the branch, merges the
-file under `projects/docs/evals/`, and answers the findings in the plan or the status, in
-commits of their own. Nobody scored anyone, and everything that happened is in git, credited.
+file under `projects/docs/evals/`, and answers the findings in the plan or an issue, in
+commits of their own. Nobody scored anyone, and everything that happened would be in git, credited.
 
 *(The SHAs in angle brackets stand for real ones; an eval links exact commits, so its findings
 still resolve after the work moves on.)*

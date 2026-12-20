@@ -5085,6 +5085,56 @@ describe("RepoService /imports", () => {
     ).toBe(A);
   });
 
+  it("holds a protected branch's rule on an import: a review nobody gave, an update the engine didn't check, and one it allows", async () => {
+    const r = await repository("private", [["refs/heads/main", A]]);
+    const claim = await importClaim(OWNER);
+    const main = "refs/heads/main";
+    const complete = async (
+      rule: Protection.Rule,
+      checked: ImportResult["protected"],
+    ): Promise<Response> => {
+      await sql(r.repoId, (s) => Rules.put(s, "main", rule, null, 1));
+      const { engine } = importEngine((req) =>
+        bundled(req, [{ ref: main, oid: B }], { protected: checked }),
+      );
+      const started = await imports(claim, `acme/${r.name}`, sized(4), engine);
+      const { id } = await started.json<{ id: string }>();
+      const bytes = encoder.encode("PACK");
+      const put = await imports(
+        claim,
+        `acme/${r.name}/${id}/parts/1`,
+        { method: "PUT", body: bytes, length: bytes.byteLength },
+        engine,
+      );
+      const part = await put.json<{ partNumber: number; etag: string }>();
+      return imports(
+        claim,
+        `acme/${r.name}/${id}/complete`,
+        { method: "POST", body: JSON.stringify({ parts: [part] }) },
+        engine,
+      );
+    };
+    const tip = () => sql(r.repoId, (s) => RefsSql.select(s, main)?.oid);
+    const open = { ...Protection.MIGRATED, reviews: null };
+    const forward = [{ ref: main, forced: false, merges: false }];
+    const unreviewed = await complete(
+      { ...Protection.MIGRATED, enforceAdmins: true },
+      forward,
+    );
+    expect(unreviewed.status).toBe(409);
+    expect(await unreviewed.text()).toContain("pull request");
+    expect(await tip()).toBe(A);
+    const unchecked = await complete(open, []);
+    expect(unchecked.status).toBe(409);
+    expect(await unchecked.text()).toContain(
+      "more updates than this host checks",
+    );
+    expect(await tip()).toBe(A);
+    const allowed = await complete(open, forward);
+    expect(allowed.status, await allowed.clone().text()).toBe(200);
+    expect(await tip()).toBe(B);
+  });
+
   it("commits an import whose claim expired while the engine imported it, and only on that claim", async () => {
     const r = await repository("private");
     // api's claim lives 1 s here; the engine's import moves the clock past that and the 5 s skew.

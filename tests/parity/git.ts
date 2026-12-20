@@ -227,8 +227,8 @@ const GIT: readonly Row[] = [
     main: "apps/gateway/src/index.ts:261",
     check:
       "contents:read (info/refs upload-pack, upload-pack, ls-refs) and contents:write (info/refs receive-pack, receive-pack) checked before anything is served.",
-    system: "apps/repo/src/git/git-routes.ts:332",
-    anchor: 'await allows(access, push ? "contents:write" : "contents:read");',
+    system: "apps/repo/src/git/git-routes.ts:161",
+    anchor: 'await allowsAs(access, "contents:read");',
     status: "same",
     how: "[G-git-18] ",
     owner: "plat-actors",

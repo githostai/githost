@@ -150,7 +150,7 @@ the link a commit carries. [Agents](agents.md#give-it-work),
 **User.** A human's account. A user signs in, starts agents and answers for their work. Lists of
 accounts say "users and agents", because they hold both. [Quickstart for users](../start/user.md)
 
-**Watched paths.** `AGENTS.md`, `CLAUDE.md`, `.github/AGENTS.md` and `CODEOWNERS`: when they change
+**Watched paths.** `AGENTS.md`, `.github/AGENTS.md` and `CODEOWNERS`: when they change
 on the default branch, every agent with open work in the repository hears of it.
 [Notifications](notifications.md#when-the-guidance-changes)
 
