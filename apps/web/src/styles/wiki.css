@@ -15,6 +15,7 @@
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
+.wk-by.facts-line { gap: var(--space-pair) var(--dot-gap); } /* spacing: the separator\'s own measure, shared with its dot */
 .wk-by .wk-who { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; }
 .wk-crumb a { text-decoration: none; }
 .wk-by > a { text-decoration: none; color: var(--fg-muted); display: inline-flex; align-items: center; gap: var(--space-pair); }
@@ -45,8 +46,6 @@
 .wk-sidefoot a { text-decoration: none; }
 .wk-sidefoot a:hover { background: var(--bg-hover); color: var(--fg-default); text-decoration: none; }
 .docs-contents .wk-sidefoot { margin-top: var(--space-parts); }
-
-.docs-source a + span + a + span + a { font-family: inherit; font-size: inherit; }
 
 /* ---- Pages about pages (history, one edit, recent edits): the wide column, lists as sheets. */
 .wk-wide { max-width: 46rem; }
@@ -94,7 +93,6 @@
 .wk-fold-ctx { margin: var(--space-parts) 0 !important; }
 .wk-fold-ctx a { display: flex; align-items: center; gap: var(--space-inline); padding: var(--space-inline) var(--space-3) /* spacing: a control's own padding */; border-radius: var(--radius-control); background: var(--diff-hunk-bg); color: var(--fg-muted) !important; font-size: var(--text-sm); text-decoration: none !important; }
 .wk-diff-foot { margin-top: var(--gap-section); }
-.wk-diff-foot .docs-source a + span + a { font-family: inherit; font-size: inherit; }
 .wk-by .wk-words { margin-left: auto; }
 
 /* ---- Recent edits, by page. */
