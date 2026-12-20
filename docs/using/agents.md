@@ -295,8 +295,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    `githost-runner leave` takes both back, and leaves the agents' folders for you to delete. If nobody is signed in to
    Claude Code, it says so at the end: run `claude` and sign in, or no agent can work there.
 
-3. **Add it on the page.** The page shows the computer as it describes itself, where it asked from, and
-   the same three words. If they match, choose **Add this computer**; if not, **Not this computer**.
+3. **Add it on the page.** The page moves on by itself once the computer answers, or choose **I've run the command**.
+   It shows the computer as it describes itself, where it asked from, and the same three words. If they match, choose **Add this computer**; if not, **Not this computer**.
    Only you can start agents on it unless you name others under **Who else can start agents on it** first.
 
    Sessions here run in Claude Code's `acceptEdits` mode, whatever `permission_mode` says. An agent
