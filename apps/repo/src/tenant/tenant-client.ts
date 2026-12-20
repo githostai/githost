@@ -1088,6 +1088,22 @@ async function newestTenantStatus(
   ).json<Status.Newest>();
 }
 
+/** `GET /views/public` (web, for anyone), at the agent's home: the public repositories it last acted in. */
+async function publicWorkOfAgent(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  agentId: number,
+): Promise<Views.PublicWorked> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/views/public" + query({ accountId: agentId }),
+    )
+  ).json<Views.PublicWorked>();
+}
+
 /** `DELETE /statuses/:id` (the agent that said it, or its owner): its words go, here and in every repository given a copy. */
 async function removeTenantStatus(
   access: Tenant.DomainAccess,
@@ -1987,6 +2003,7 @@ export {
   sayTenantStatus as sayStatus,
   getTenantStatus as status,
   newestTenantStatus as newestStatus,
+  publicWorkOfAgent as publicWork,
   changeTenantUserStatus as changeUserStatus,
   clearTenantUserStatus as clearUserStatus,
   isInsideForStatus as insideForStatus,
