@@ -346,6 +346,13 @@ interface ItemVal {
   readonly archivedAt: number | null;
   readonly createdAt: number;
   readonly updatedAt: number;
+  /**
+   * When its Status last really changed (to none included), whoever or whatever set it, or its issue
+   * or pull request last closed or reopened. Null when neither has happened since it was added, or
+   * since githost began keeping this. A change of place in the order isn't one, nor is an option of
+   * Status being deleted.
+   */
+  readonly movedAt: number | null;
   readonly values: readonly ItemValue[];
 }
 
@@ -892,13 +899,16 @@ function itemStateOf(c: StoredContent): ItemState {
     : "completed";
 }
 
-/** The burn-up's time ranges (GitHub's 2 weeks, 1 month, 3 months, and everything). */
-const BURNUP_RANGES = ["2w", "1m", "3m", "max"] as const;
+/** The burn-up's time ranges (GitHub's 2 weeks, 1 month, 3 months, everything, and a custom one). */
+const BURNUP_RANGES = ["2w", "1m", "3m", "max", "custom"] as const;
 type BurnupRange = (typeof BURNUP_RANGES)[number];
 
 /** GET /insights/burnup. */
 interface BurnupQuery {
   readonly range: BurnupRange;
+  /** A custom range's first moment (null: the first item's add) and last (null: now); else null. */
+  readonly from: number | null;
+  readonly to: number | null;
   /** A view's filter; null: none. */
   readonly filter: string | null;
 }
@@ -1426,6 +1436,12 @@ interface Grid {
   } | null;
   /** Items the filter (and the slice) match, each once. */
   readonly total: number;
+  /**
+   * Some of the items read are from owners who weren't asked (MAX_OWNERS_ASKED), so this may be
+   * partial: hidden before the filter, such an item matches almost none and is in no row. Judged
+   * before the filter too, so it never says whether a hidden item would match.
+   */
+  readonly unasked: boolean;
   /** The view's slice panel; null when it slices by nothing. */
   readonly slice: Slice | null;
 }
@@ -1674,7 +1690,14 @@ type FramedViewItems = FramedItems & {
   readonly views: readonly ViewVal[];
 };
 /** The archived items, and what the caller may do here: a writer brings them back. */
-type FramedArchive = FramedItems & { readonly role: ProjectRole };
+type FramedArchive = FramedItems & {
+  readonly role: ProjectRole;
+  /**
+   * Some of the repositories read are from owners who weren't asked (MAX_OWNERS_ASKED), so a search
+   * may be partial. Judged by the repositories, never by what matched.
+   */
+  readonly unasked: boolean;
+};
 /** The items a POST /archive changed, as they are now; one gone, or already so, isn't among them. */
 type FramedArchived = Framed & { readonly items: readonly ItemVal[] };
 /** An item a POST /items/values left holding what was asked, and what that did to its issue. */

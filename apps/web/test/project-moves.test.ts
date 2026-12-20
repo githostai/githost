@@ -149,7 +149,7 @@ void test("op=move reads its place and values; one that says nowhere is refused"
   );
 });
 
-void test("op=set reads roadmap-ux's value:<fieldId> fields; op=add needs a title", () => {
+void test("op=set reads value:<fieldId> fields; op=add needs a title", () => {
   assert.deepEqual(
     writeFormOf(
       form([

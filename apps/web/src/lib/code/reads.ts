@@ -6,8 +6,7 @@
 //     most 2 D1 reads in parallel;
 //   - a page of branches → their open pull requests: collab's pulls, one call;
 //   - a page of tags → their releases: the releases aspect, one call.
-// The answers are the shapes the pages read today (lib/api.ts Tree, Blob, Blame, ...), as the
-// gateway's code/routes.ts gave them under /api/repos/:repo/, so a page doesn't change.
+// The answers are the shapes the pages read (lib/api.ts Tree, Blob, Blame, ...).
 //
 // Bounds, in subrequests: every read 1, but blame 3 (code, directory 2), branches 5 (code, the
 // directory's repository and the pulls, directory 2), tags 2 (code, releases), and a search one a
@@ -380,7 +379,7 @@ export function codeReads(d: CodeReadDeps) {
     /**
      * A file's raw bytes, streamed, as nothing that can run (shape.ts rawHeaders). Its route answers
      * these bytes and nothing else: it never sets, refreshes or drops a cookie, and never redirects
-     * into the app (plat-d1), whatever the middleware does for pages.
+     * into the app, whatever the middleware does for pages.
      */
     raw: async (
       r: string,
@@ -660,7 +659,7 @@ export function codeReads(d: CodeReadDeps) {
         format,
         ...(method === "HEAD" ? { head: true } : {}),
       });
-      // `<owner>-<name>-<ref>`, or `<name>-<ref>` for an acceptance repository: the gateway's name.
+      // `<owner>-<name>-<ref>`, or `<name>-<ref>` for an acceptance repository.
       const file = `${r.replace("/", "-")}-${shortRef(s.ref ?? ref, s.oid)}`;
       const headers: Record<string, string> = {
         "content-type":

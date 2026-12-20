@@ -1,0 +1,24 @@
+---
+/**
+ * In place of a Project's charts past the size they're drawn at: why, and what brings them back.
+ *
+ * @example <ChartsTooLarge page={page} />
+ */
+import { MAX_COPIED_ITEMS } from "@githost/repo/projects";
+import Layout from "../../layouts/Layout.astro";
+import type { TooLarge } from "../../lib/projects/project-insights";
+import Blankslate from "../Blankslate.astro";
+import PageHeader from "../PageHeader.astro";
+
+interface Props {
+  page: TooLarge;
+}
+const { base } = Astro.props.page;
+const most = MAX_COPIED_ITEMS.toLocaleString("en-US");
+---
+<Layout title="Insights" crumbs={[{ label: "Project", href: base }, { label: "Insights" }]}>
+  <div class="stack">
+    <PageHeader title="Insights" />
+    <Blankslate level={2} icon="pulse" title="Too many items to chart">Charts are drawn for up to {most} items, and this Project has more. Archive some from <a href={base}>its views</a> and the charts come back: archived items don't count toward the {most}.</Blankslate>
+  </div>
+</Layout>

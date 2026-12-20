@@ -63,6 +63,11 @@ function deliverIn(
     SlotsOps.rewrite(context, delivery, t);
     return;
   }
+  // The same holds of one that tells nobody anything.
+  if (delivery.quiet === true) {
+    SlotsOps.quiet(context, delivery, t);
+    return;
+  }
   // One push can match several of one principal's watches: each is its own delivery of the event.
   const d =
     delivery.watch === null

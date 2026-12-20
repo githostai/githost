@@ -20,6 +20,7 @@ import {
   type Insights,
   type InsightsQuery,
 } from "@githost/repo/projects";
+import { dateValue, momentOn } from "../format";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
@@ -77,32 +78,84 @@ export interface BurnupPage {
   readonly read: Burnup;
   readonly base: string;
   readonly here: string;
+  /** The date fields' days: a custom range's as asked for, else the days drawn. */
+  readonly from: string;
+  readonly to: string;
+}
+
+/**
+ * A Project past the size its charts are drawn at (projects.ts MAX_COPIED_ITEMS): what to say in
+ * their place. It names no Project, since all that's known is that the read was refused.
+ */
+export interface TooLarge {
+  readonly tooLarge: true;
+  readonly base: string;
 }
 
 const isRange = (v: string): v is BurnupRange =>
   (BURNUP_RANGES as readonly string[]).includes(v);
+
+const HOUR = 3_600_000;
+
+/**
+ * A custom range's days as moments in the reader's zone, either one left out for everything on that
+ * side, the two taken in order. Its start is noon on its first day, so that a clock change in the
+ * range adds no day: the first point is that day's end either way.
+ */
+export function customSpan(
+  from: string,
+  to: string,
+): { readonly from: number | null; readonly to: number | null } {
+  const [a, b] =
+    from !== "" && to !== "" && from > to ? [to, from] : [from, to];
+  return {
+    from: momentOn(a, "12:00:00.000") ?? null,
+    to: momentOn(b, "23:59:59.999") ?? null,
+  };
+}
 
 /** The burn-up's read; undefined when the route names no Project the viewer can see. */
 export async function burnupPage(
   s: Services,
   route: ProjectRoute,
   url: URL,
-): Promise<BurnupPage | undefined> {
+): Promise<BurnupPage | TooLarge | undefined> {
   const found = await located(s, route);
   if (found === undefined) return undefined;
-  const range = url.searchParams.get("range") ?? "";
+  const named = url.searchParams.get("range") ?? "";
+  const range = isRange(named) ? named : "2w";
+  const days = (k: string): string =>
+    range === "custom" ? (url.searchParams.get(k) ?? "") : "";
+  const asked = customSpan(days("from"), days("to"));
   const filter = (url.searchParams.get("filter") ?? "").trim().slice(0, 1024);
   try {
     const read = await onProject(s, "project burn-up", (a) =>
       ProjectsClient.burnup(a, found.id, {
-        range: isRange(range) ? range : "2w",
+        range,
+        ...asked,
         filter: filter === "" ? null : filter,
       }),
     );
     const base = projectBase(route, read.project.number);
-    return { read, base, here: `${base}/insights` };
+    // A range that ended on an earlier day has a point at each day's end. Where the clocks changed
+    // within it that's an hour off, past midnight on one side, so its points are dated an hour sooner.
+    const ended = asked.to !== null && read.to === asked.to;
+    return {
+      read: ended
+        ? {
+            ...read,
+            points: read.points.map((p) => ({ ...p, at: p.at - HOUR })),
+          }
+        : read,
+      base,
+      here: `${base}/insights`,
+      from: dateValue(asked.from ?? read.from),
+      to: dateValue(asked.to ?? read.to),
+    };
   } catch (e) {
     if (is4xx(e, 404)) return undefined;
+    if (is4xx(e, 422))
+      return { tooLarge: true, base: projectBase(route, found.number) };
     throw e;
   }
 }
@@ -115,7 +168,7 @@ export async function insightsPage(
   s: Services,
   route: ProjectRoute,
   url: URL,
-): Promise<InsightsPage | undefined> {
+): Promise<InsightsPage | TooLarge | undefined> {
   const found = await located(s, route);
   if (found === undefined) return undefined;
   const query = insightsQuery(url);
@@ -130,7 +183,13 @@ export async function insightsPage(
     if (is4xx(e, 404)) return undefined;
     // A change that can't be drawn (a field gone, one that can't go there): the chart as saved.
     if (!is4xx(e, 422)) throw e;
-    read = await ask({ ...EMPTY, chart: query.chart });
+    try {
+      read = await ask({ ...EMPTY, chart: query.chart });
+    } catch (again) {
+      // As saved, it's refused only for the Project's size.
+      if (!is4xx(again, 422)) throw again;
+      return { tooLarge: true, base: projectBase(route, found.number) };
+    }
   }
   const base = projectBase(route, read.project.number);
   const saved = read.charts.find((c) => c.number === read.chart.number);

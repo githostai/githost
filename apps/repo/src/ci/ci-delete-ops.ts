@@ -6,6 +6,7 @@
 // run can't turn a required check green (CiSql's runnerState). Its registrations stay too, so a
 // dispatch tried again doesn't make the run a second time. Its minutes were charged as it finished.
 import * as Queue from "@githost/lib/queue";
+import { countItems } from "@githost/lib/row-meter-part";
 import { HttpError } from "@githost/lib/http-error";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -75,11 +76,11 @@ function deleteRun(
           "Could not delete the workflow run: it hasn't finished. Cancel it first.",
       });
     CiDeleteSql.deleteRun(sql, runId);
+    const zips = CiDeleteSql.deleteZips(sql, runId);
+    countItems(zips.length);
     ReleasesActor.enqueueDelete(
       context,
-      CiDeleteSql.deleteZips(sql, runId).map((attempt) =>
-        CiLogsOps.logsZipKey(repoId, runId, attempt),
-      ),
+      zips.map((attempt) => CiLogsOps.logsZipKey(repoId, runId, attempt)),
       now,
     );
     enqueueDrop(context, runId, { attempt: 0, jobId: 0 }, now);
@@ -121,6 +122,7 @@ function dropRun(
       message.after,
       DROP_BATCH,
     );
+    countItems(jobs.length);
     CiDeleteSql.forgetStored(
       context.sql,
       jobs.map((j) => j.jobId),
