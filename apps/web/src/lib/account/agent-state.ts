@@ -27,7 +27,19 @@ export interface AgentState {
   readonly session: string | null;
   /** The one act beside it: start it again, fund it, or nothing (githost wakes it itself). */
   readonly next: "restart" | "fund" | "wait" | "none";
+  /**
+   * It stopped the same way several times in a row while it worked (Claude Code crashing, its machine
+   * stopping), and githost gave up waking it: a person starts it, by a press, never by opening its page,
+   * where each look would set it off again and show Working in place of what happened.
+   */
+  readonly keptFailing?: true;
 }
+
+/** The causes githost wakes a session from by itself until they come too often in a row (cut-ops.ts). */
+const KEPT_FAILING: ReadonlySet<string> = new Set([
+  "harness-failed",
+  "machine-stopped",
+]);
 
 export interface AgentStateFacts {
   readonly compact: Compact;
@@ -178,6 +190,9 @@ export function agentState(f: AgentStateFacts): AgentState {
         until: against.until,
         session: compact.session,
         next: against.next,
+        ...(KEPT_FAILING.has(against.cause) && against.next === "restart"
+          ? { keptFailing: true as const }
+          : {}),
       };
     const closed =
       !out &&

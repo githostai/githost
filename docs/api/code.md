@@ -299,7 +299,11 @@ the `Link` header's `next`, as `gh` and Octokit do. Past the first page its `pag
 number naming where the last page stopped, kept for ten minutes; an older one is refused (422),
 and a search started again from page 1 goes on. If the next page couldn't be kept, you still get
 this one, with no `next` and `incomplete_results: true`. Plain `page=2`, `3` and so on work within the
-first 100. `sort=comments`, or `created` without a `repo:`, orders the 100 most recently updated
+first 100. Each page reads at most 1,000 entries of its order, however large the repository, so a
+qualifier that matches few can give a short or even empty page with `incomplete_results: true` and a
+`next`: follow it, and the next page goes on from where this one stopped. `total_count` then counts
+among the first 1,000 entries read and says `incomplete_results: true` when there were more. Words in
+one repository, and words or `type:` across repositories, read on until they fill the page. `sort=comments`, or `created` without a `repo:`, orders the 100 most recently updated
 matches, so `incomplete_results` is `true` when more matched, and two `repo:` repositories keep to
 the first 100 too: going further would need an index per sort. Without
 `is:issue` or `is:pr` it answers both (GitHub now asks for one; we don't).

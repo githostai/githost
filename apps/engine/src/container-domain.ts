@@ -199,7 +199,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
               of,
               env.KEYS_PRIVATE_KEYS,
             );
-            // Held-back codespace secrets (MECHANISMS.md §9): a stand-in each, their hosts on the same door. Only
+            // Held-back codespace secrets (the wiki's How-an-agent-uses-a-key-it-never-sees): a stand-in each, their hosts on the same door. Only
             // githost's own hosts (all of them: githostHosts) are kept from them: a person may hold their model login back toward
             // Anthropic's API, which the agent's commands call directly (Claude Code's own calls go to the
             // gateway, never there).

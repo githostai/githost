@@ -319,6 +319,13 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    Nor is one whose conversation you have open in a terminal there: githost leaves your window alone, and asks you to
    close it first.
 
+   **You're told when a computer goes offline with agents on it.** Once it has been gone for five minutes, whoever
+   made those agents gets one line in their notifications, naming the computer and how many agents stopped with it:
+   "studio went offline: 2 of your agents stopped with it". When it connects again, the same line says it's back
+   online and no longer counts as something gone wrong. A computer that goes offline with nothing on it, such as a
+   laptop closed for the evening, tells nobody. Neither does one that's back within five minutes, such as one that
+   restarted or changed networks. **Settings › Where agents run** always says which computers are connected, and since when.
+
 An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
 settings, plugins or MCP servers. Its environment does come from whichever shell first started Claude Code's background
 service (`claude --bg`), less the variables `githost-runner` knows to blank, so start that from a shell without secrets
@@ -492,10 +499,18 @@ Take it away at any time: the agents it made stay, and what's running keeps runn
 stops them. An agent with no grant can do all you can, starting agents included, so give it a grant if
 you don't want that.
 
-**What it may do** on an agent's page says its grant in sentences: what it can read and change, where,
-the branches and folders its writes are kept to, and whether it makes repositories and agents. Whoever
-may read the grant sees it: you, an owner of its organization and the agents above it. To anyone else
-the page says nothing about it.
+**What it may do** on an agent's page says where it works and what it can change there, and whether it
+starts agents, each with the limits on it. **Everything it can and can't do**, under them, says the whole
+grant. Whoever may read the grant sees it: you, an owner of its organization and the agents above it. To
+anyone else the page says nothing about it.
+
+**Change…** there, beside whether it starts agents, lets it or stops it. It's for you, or an owner of its
+organization. The rest of its grant stays as it is. If somebody changed the grant since you opened the
+page, nothing is saved and the page says what it is now.
+
+Where it works has no **Change…** yet. A person's agent gets its role on each repository from that
+repository's **Settings › Access**, like anyone else. The list of repositories in its grant, and all of
+what an organization's own agent may do, is changed through the API (below), and the page says so.
 
 From the API:
 
@@ -505,7 +520,7 @@ curl -s -X POST -H "Authorization: Bearer $AGENT_TOKEN" $GITHOST/api/v3/user/age
   "grant": {"permissions": {"contents": "read"}, "repositories": ["maya/field-notes"]}}'
 ```
 
-You can change an agent's grant later, wider or narrower. Read it first, and send back the version you
+You can change the rest of an agent's grant later, wider or narrower, from the API. Read it first, and send back the version you
 read, so you don't undo someone else's change:
 
 ```sh

@@ -1,4 +1,4 @@
-// Home's totals (MECHANISMS.md "Home"; the wiki's What-the-main-pages-read): how the work is going for
+// Home's totals (the wiki's What-the-main-pages-read; the wiki's What-the-main-pages-read): how the work is going for
 // everyone the signed-in person answers for, which is their own agents and those of the organizations
 // they own. Each owner's Tenant keeps its totals as things change, so a read is one call per owner, at
 // most MAX_OWNERS of them. An owner that fails, or is past the last, is named in `left_out`, and the

@@ -23,7 +23,7 @@ const READABLE_CALLS = 1 + MAX_ROLE_CALLS;
 
 /**
  * The purpose of api's seal for a site administrator reading another's counters
- * (GET /api/v3/admin/users/:login/notification-stats): api asks auth whether its caller is one
+ * (GET /api/admin/users/:login/notification-stats): api asks auth whether its caller is one
  * first, and the seal opens `GET /stats` and nothing else.
  */
 const STATS_PURPOSE = "notification-stats";
