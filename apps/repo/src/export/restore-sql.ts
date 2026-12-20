@@ -229,15 +229,16 @@ function versionRefusal(
   return undefined;
 }
 
-/** `_r_state` as made here: undefined when there's none. One row read, nothing written. */
-function stateTable(sql: SqlStorage): string | undefined {
-  return (
-    sql
-      .exec<{ sql: string | null }>(
-        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '_r_state'",
-      )
-      .toArray()[0]?.sql ?? undefined
-  );
+/**
+ * `_r_state`'s columns as made here: none when there's no staging. PRAGMA table_info reads the
+ * parsed schema, a row per column: sqlite_master has no index, so asking it by name reads every
+ * table, index and trigger the repository has (hundreds of rows, on the first request of each wake).
+ */
+function stateColumns(sql: SqlStorage): string[] {
+  return sql
+    .exec<{ name: string }>("PRAGMA table_info(_r_state)")
+    .toArray()
+    .map((c) => c.name);
 }
 
 /**
@@ -245,14 +246,13 @@ function stateTable(sql: SqlStorage): string | undefined {
  * phase: never begun, it's taken for nothing staged (dropStale), and its client begins it again.
  */
 function stateHere(sql: SqlStorage): boolean {
-  const made = stateTable(sql);
-  return made !== undefined && /\bphase\b/.test(made);
+  return stateColumns(sql).includes("phase");
 }
 
 /** Drop a staging older code left (stateHere): nothing of it is the repository's. */
 function dropStale(sql: SqlStorage): void {
-  const made = stateTable(sql);
-  if (made !== undefined && !/\bphase\b/.test(made)) drop(sql);
+  const columns = stateColumns(sql);
+  if (columns.length > 0 && !columns.includes("phase")) drop(sql);
 }
 
 /** Restore `id`'s manifest and where its commit stands, if `id` names the one staged. */
