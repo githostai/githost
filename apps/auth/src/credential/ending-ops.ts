@@ -206,7 +206,7 @@ function hear(
   storage.transactionSync(() => {
     EndingSql.pruneEnding(sql, now - CredentialSql.ENDED_TOKEN_KEEP_MS);
     if (body.endsAt <= now) return;
-    const waiting = EndingSql.countUntold(sql, body.endsAt, body.warning).n > 0;
+    const waiting = EndingSql.hasUntold(sql, body.endsAt, body.warning);
     if (!EndingSql.upsertEnding(sql, body) || waiting) return;
     QueueSql.enqueue(
       sql,
@@ -223,30 +223,51 @@ function hear(
   });
 }
 
-/** The notice for the agents of one warning that none has counted yet. */
+/** Agents one credential/ending-notice message marks told: a fixed cost, however many end together. */
+const TELL_PAGE = 200;
+
+/**
+ * The notice for the agents of one warning that none has counted yet, TELL_PAGE of them a message. The
+ * first page says how many (or that there are more than a page) in one notice; a `quiet` one only
+ * marks the rest, and queues itself while a page comes back full.
+ */
 function tell(
   context: Account.Context,
   endsAt: number,
   warning: Credential.EndingWarning,
   now: number,
+  quiet: boolean,
 ): void {
   const { sql, storage } = context;
   storage.transactionSync(() => {
-    const { n, login } = EndingSql.countUntold(sql, endsAt, warning);
-    if (n === 0 || login === null) return;
-    EndingSql.markTold(sql, endsAt, warning);
+    const page = EndingSql.pageUntold(sql, endsAt, warning, TELL_PAGE + 1);
+    const told = page.slice(0, TELL_PAGE);
+    const first = told[0];
+    if (first === undefined) return;
+    const more = page.length > TELL_PAGE;
+    EndingSql.markTold(
+      sql,
+      told.map((a) => a.agentId),
+    );
+    if (more)
+      QueueSql.enqueue(
+        sql,
+        { type: "credential/ending-notice", endsAt, warning, quiet: true },
+        { priority: Queue.PRIORITY_BACKGROUND },
+      );
+    if (quiet) return;
     const on = endDay(endsAt, true);
     NoticeOps.record(
       context,
       "tokens-ending:" + [endsAt, warning, now].join(":"),
-      n === 1
+      told.length === 1
         ? "The token of " +
-            login +
+            first.login +
             " ends on " +
             on +
             ". It pauses then, with its work where it is."
         : "The tokens of " +
-            String(n) +
+            (more ? "more than " + String(TELL_PAGE) : String(told.length)) +
             " agents end on " +
             on +
             ". They pause then, with their work where it is.",
@@ -411,6 +432,7 @@ async function carryOn(
 }
 
 export {
+  TELL_PAGE,
   CARRY_COST,
   WAKE_COST,
   carryListed,

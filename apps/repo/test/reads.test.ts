@@ -1947,6 +1947,7 @@ describe("the merge", () => {
     visibility: "public" as const,
     createdAt: 0,
     description: null,
+    topics: [],
     defaultBranch: null,
     parentId: null,
     updatedAt: 0,

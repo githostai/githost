@@ -312,11 +312,12 @@ void test("created:, closed: and merged: are date ranges, as updated: is", () =>
   ]);
 });
 
-void test("a repository search takes in:, org:, user:, pushed: and sort:updated, and says what it ignored", () => {
+void test("a repository search takes in:, org:, user:, topic:, pushed: and sort:updated, and says what it ignored", () => {
   assert.deepEqual(repoQuery("csv  toolkit"), {
     words: "csv toolkit",
     in: undefined,
     owner: null,
+    topic: null,
     pushed: undefined,
     sort: undefined,
     ignored: [],
@@ -335,6 +336,12 @@ void test("a repository search takes in:, org:, user:, pushed: and sort:updated,
   assert.equal(repoQuery("in:description").in, "description");
   assert.equal(repoQuery("in:name,description").in, undefined);
   assert.equal(repoQuery("user:mona").owner, "mona");
+  assert.equal(repoQuery("topic:Tide-Tables").topic, "tide-tables");
+  assert.equal(repoQuery("topic:harbor").words, "");
+  assert.deepEqual(repoQuery("topic:-bad topic:a_b").ignored, [
+    "topic:-bad",
+    "topic:a_b",
+  ]);
   assert.equal(repoQuery("csv sort:updated").sort, "updated");
   assert.equal(repoQuery("csv sort:updated-desc").words, "csv");
   assert.deepEqual(

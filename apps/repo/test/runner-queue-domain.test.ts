@@ -2498,6 +2498,97 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     expect(f.sent).toHaveLength(told);
   });
 
+  it("its person stops every session on it at once, each agent's Account told who, and Remove still has nothing to end (githost#245)", async () => {
+    const f = await buildWorld();
+    // s-1 runs; a-1 waits to start; c-1 sleeps; d-1 is stopping already, its stop its own.
+    await ok(RN1, "POST", "/jobs", person, start("a-1", 901, "ann"));
+    await inside((_instance, state) => {
+      const sql = state.storage.sql;
+      for (const [id, agentId, login, st] of [
+        ["c-1", 903, "cat", "asleep"],
+        ["d-1", 904, "dee", "stopping"],
+      ] as const) {
+        SessionsSql.insertSession(sql, {
+          id,
+          agentId,
+          agentLogin: login,
+          state: st,
+          since: 1,
+          why: null,
+        });
+        JobsSql.insertJob(
+          sql,
+          {
+            id: "j-" + id,
+            agentId,
+            spec: {
+              kind: "wake",
+              agent: {
+                login,
+                name: login,
+                email: login + "@x.test",
+                budget: false,
+              },
+              session: id,
+            },
+          },
+          1,
+        );
+      }
+    });
+    // Only its person: an agent of theirs, or a stranger, finds nothing.
+    expect(
+      (
+        await call(
+          RN1,
+          "POST",
+          "/sessions/stop",
+          agentClaims(A.agent, A.person, 0),
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await call(RN1, "POST", "/sessions/stop", {
+          kind: "seal",
+          as: "stranger",
+        })
+      ).status,
+    ).toBe(404);
+    f.sent.length = 0;
+    expect(await ok(RN1, "POST", "/sessions/stop", person)).toEqual({
+      stopped: 3,
+    });
+    await drain();
+    const told = f.sent
+      .map(({ session: s, state, why, by }) => ({ session: s, state, why, by }))
+      .toSorted((a, b) => a.session.localeCompare(b.session));
+    // Not yet taken, a-1 just ends; the others stop as an agent's own stop does, their work pushed.
+    expect(told).toEqual([
+      { session: "a-1", state: "ended", why: "stopped", by: undefined },
+      { session: "c-1", state: "stopping", why: null, by: A.person },
+      { session: "s-1", state: "stopping", why: null, by: A.person },
+    ]);
+    const stops = await inside((_instance, state) =>
+      JobsSql.selectRecent(state.storage.sql, 20)
+        .map(JobsSql.stored)
+        .filter((j) => j.kind === "stop" && j.state !== "done")
+        .map((j) => [j.spec.session, j.spec.by])
+        .toSorted((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    );
+    expect(stops).toEqual([
+      ["c-1", "u" + String(A.person)],
+      ["s-1", "u" + String(A.person)],
+    ]);
+    // Asked again: what's stopping is left to its stop, and nobody hears twice.
+    const heard = f.sent.length;
+    expect(await ok(RN1, "POST", "/sessions/stop", person)).toEqual({
+      stopped: 0,
+    });
+    await drain();
+    expect(f.sent).toHaveLength(heard);
+  });
+
   it("a stop waiting on a removed computer stays the stop someone asked for, and a renewal's old session renewed", async () => {
     const f = await buildWorld();
     await ok(RN1, "POST", "/jobs", person, start("a-1", 901, "ann"));

@@ -3096,6 +3096,7 @@ describe("links to issues in other repositories", () => {
                 createdAt: 1,
                 archived: false,
                 description: null,
+                topics: [],
                 defaultBranch: "main",
                 parentId: null,
                 updatedAt: 2,
