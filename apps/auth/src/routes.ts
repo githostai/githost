@@ -1574,7 +1574,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At the budget an agent below spends from (auth `budget`, for that agent): what its calls came to, as running totals (`runs`): each is sent whole, and the larger of it and what's here is kept, so one sent again changes nothing (2 W). Or who to ask instead as POST /budget/below/ask answers, with what this budget has of each total (`had`), for the rest to go on to the other. With `letGo`, this budget let the call go, and takes its cost though the agent has a share of its own by now. Who hears that it's spent or running low hears it from this account's queue.",
-    rows: { read: 15, written: 4 },
+    rows: { read: 15, written: 8 },
   },
   {
     aspect: "budget",
