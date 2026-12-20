@@ -12142,11 +12142,15 @@ jobs:
         bio: "Keeps the runs going.",
       });
       expect(
-        about.status === 303 &&
-          (await browser().get("/agents/ada/ada-runs")).html.includes(
-            "Keeps the runs going.",
-          ),
+        about.status === 303,
         `what it's for: ${about.status} ${about.location}`,
+      );
+      // A signed-out copy of the page is kept for a few seconds (STRANGER_TTL_S), so it may be the one
+      // from before.
+      await until(
+        () => browser().get("/agents/ada/ada-runs"),
+        (x) => x.html.includes("Keeps the runs going."),
+        "what it's for, signed out",
       );
       // End session is one press, and ends the session alone: it lands on the agent's page with a
       // flash that says so, and the agent isn't stopped (no panel; githost#146).

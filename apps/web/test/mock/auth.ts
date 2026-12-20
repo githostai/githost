@@ -821,6 +821,15 @@ const PUBLIC: Record<string, ReturnType<typeof view>> = {
       revokedAt: Date.UTC(2026, 10, 20),
     },
   ),
+  [`a${String(2 ** 40 + 5)}`]: view(
+    2 ** 40 + 5,
+    "ada/ledger-bot",
+    "Bot",
+    "ledger-bot",
+    {
+      ownerId: 101,
+    },
+  ),
   [`a${String(2 ** 40 + 9)}`]: view(
     2 ** 40 + 9,
     "ada/x-sync",
