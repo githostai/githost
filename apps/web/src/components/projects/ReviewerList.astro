@@ -32,8 +32,8 @@ const { reviewers } = Astro.props;
   </span>
 )}
 <style>
-  .pj-reviewers { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
-  .pj-reviewer { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+  .pj-reviewers { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-inline); }
+  .pj-reviewer { display: inline-flex; align-items: center; gap: var(--space-pair); white-space: nowrap; }
   .pj-reviewer > :last-child { display: inline-flex; }
   .pj-word-requested { color: var(--fg-attention); }
   .pj-word-approved { color: var(--fg-success); }

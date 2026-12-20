@@ -61,7 +61,7 @@ const branch = (s: Scene) => {
 </figure>
 <style>
   /* The line runs on past the edge of the page. */
-  .steer { margin: 0 calc(var(--b-pad) * -1) 0 0; }
+  .steer { margin: 0 calc(var(--b-pad) * -1) 0 0; } /* spacing: a public page's own composition, scaled to the window */
   .scene { position: relative; container-type: inline-size; --u: calc(100cqi / var(--w)); }
   .narrow { display: none; }
   .scene::before { content: ""; position: absolute; inset: 4% 0 0 -8%; background: radial-gradient(closest-side, color-mix(in oklab, var(--fg-agent) 12%, transparent), transparent); z-index: -1; }
@@ -77,14 +77,14 @@ const branch = (s: Scene) => {
   .back { fill: var(--fg-agent); filter: drop-shadow(0 0 6px var(--fg-agent)); }
   .cc { position: absolute; translate: -50% 0; width: calc(var(--cs) * var(--u)); }
   /* The stalk's top is 4% down the creature's tile (colony.ts). */
-  .b { margin-top: calc(var(--cs) * var(--u) * -0.04); transform-origin: 50% 4%; }
+  .b { margin-top: calc(var(--cs) * var(--u) * -0.04); transform-origin: 50% 4%; } /* spacing: a public page's own composition, scaled to the window */
   .sway { transform-origin: 50% 4%; }
   .cc :global(svg) { display: block; width: 100%; height: auto; }
-  .cc::before { content: ""; position: absolute; left: 50%; top: calc(var(--cs) * var(--u) * var(--foot) * 0.6); width: 150%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in oklab, var(--fg-agent) 30%, transparent), color-mix(in oklab, var(--fg-agent) 8%, transparent) 60%, transparent); opacity: 0.6; z-index: -1; }
+  .cc::before { content: ""; position: absolute; left: 50%; top: calc(var(--cs) * var(--u) * var(--foot) * 0.6); width: 150%; aspect-ratio: 1; translate: -50% -50%; border-radius: var(--radius-full); background: radial-gradient(closest-side, color-mix(in oklab, var(--fg-agent) 30%, transparent), color-mix(in oklab, var(--fg-agent) 8%, transparent) 60%, transparent); opacity: 0.6; z-index: -1; }
   .n { display: none; }
   @media (prefers-color-scheme: dark) { .d { display: none; } .n { display: block; } }
   .name { position: absolute; left: 50%; top: calc(var(--cs) * var(--u) * var(--foot) + 0.625rem); translate: -50% 0; font-size: var(--text-sm); font-weight: 500; color: var(--fg-agent); }
-  .card { position: absolute; display: flex; align-items: center; gap: 0.875rem; padding: 0.75rem 1.25rem 0.75rem 0.875rem; border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: inset 0 0 0 2px var(--bg-primary), 0 0 44px -6px color-mix(in oklab, var(--bg-primary) 50%, transparent); white-space: nowrap; }
+  .card { position: absolute; display: flex; align-items: center; gap: 0.875rem; padding: 0.75rem 1.25rem 0.75rem 0.875rem; border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: inset 0 0 0 2px var(--bg-primary), 0 0 44px -6px color-mix(in oklab, var(--bg-primary) 50%, transparent); white-space: nowrap; } /* spacing: a public page's own composition, scaled to the window */
   .card p { margin: 0; font-family: var(--display); font-size: 1.1875rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
   .card strong { display: block; font-family: var(--font-sans); font-size: var(--text-sm); letter-spacing: 0; }
   @media (max-width: 47.99rem) { .wide { display: none; } .narrow { display: block; } .card p { font-size: 1.0625rem; } }
