@@ -43,6 +43,7 @@ describe("joining a computer with a code", () => {
     expect(r.body).toEqual({
       join: JOIN_ID,
       account: "mona",
+      account_type: "User",
       words: ["apple", "river", "stone"],
       expires_in: 899,
     });
