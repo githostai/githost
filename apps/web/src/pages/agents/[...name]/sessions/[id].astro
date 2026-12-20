@@ -31,6 +31,7 @@ import SpentPanel from "../../../../components/sessions/SpentPanel.astro";
 import { headerOf, tabsUnder } from "../../../../lib/account/agent-header";
 import WriteBox from "../../../../components/agents/WriteBox.astro";
 import { writeToAgent, type WriteTo } from "../../../../lib/account/write-to";
+import { onMachine } from "@githost/auth/machine";
 
 const name = loginParam(Astro.params.name);
 const id = Astro.params.id!;
@@ -125,6 +126,11 @@ const ended = !isLive ? endedWords(s, newer?.startedBy ?? null) : null;
 const goalLink = s.goal === null ? null : goalHref(s.goal);
 const note = flash(Astro.url);
 // Deleting for good is a person's: auth decides which, and says no to anyone else.
+// On a person's own computer, through githost's plugin, nothing of it is sent until that person says
+// yes on the computer's page (settings/runners/computers/[id].astro). Whose computer it is isn't read
+// here: for a person's own agent it's theirs; for anyone else the page itself says whether it's theirs.
+const keptThere = onMachine(s.runner) && deleted === null && first !== null && first.rows.length === 0;
+const machinePage = `/settings/runners/computers/${encodeURIComponent(s.runner.slice(s.runner.indexOf(":") + 1))}`;
 const canDelete = me !== null && me.kind !== "agent" && deleted === null && read.transcript !== null;
 const confirmDelete = canDelete && Astro.url.searchParams.get("confirm") === "delete";
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
@@ -224,6 +230,13 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
           {read.answersSince
             ? <>This conversation began before {short} answered to you, so you can't read it. {canAct && s.state !== "stopping" ? <>To read what it does from now on, <a href={sessionsPath(name, { confirm: "renew" })}>renew it</a>. That stops what it's doing, and it starts again in the same folder, without its memory of this conversation.</> : <>Its next session may go on with this one. Renewing that one lets you read what it does from then on, and it starts again without its memory of this conversation.</>}</>
             : <>Only {short} and those above it can read this conversation.</>}
+        </p>
+      ) : keptThere ? (
+        <p class="tx-empty">
+          Its conversation is kept on the computer it ran on, and none of it has been sent.
+          {me !== null && me.kind !== "agent" && (me.name === owner
+            ? <> <a href={machinePage}>Choose whether it comes to githost</a>.</>
+            : <> If it ran on your computer, <a href={machinePage}>choose whether it comes to githost</a>.</>)}
         </p>
       ) : <Transcript client:load agent={name} session={id} page={here} api={api} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : state} waking={woken === "waking"} first={first} part={offset === "latest" ? first.from > 0 : offset > 0} latest={offset === "latest"} since={since} acts={acts} reported={s.usage !== null} />}
     </section>

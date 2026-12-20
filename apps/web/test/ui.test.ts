@@ -5081,6 +5081,15 @@ void describe("server rendering", () => {
       /Claude Code isn(&#39;|')t open on its machine, and githost can(&#39;|')t start it there\./,
     );
     assert.doesNotMatch(there, /value="wake"/);
+    // Nothing of its conversation has come, and the page says where it is, with ada's way to choose.
+    assert.match(
+      there,
+      /Its conversation is kept on the computer it ran on, and none of it has been sent\./,
+    );
+    assert.match(
+      there,
+      /<a[^>]*href="\/settings\/runners\/computers\/0b5e2a4c"[^>]*>Choose whether it comes to githost<\/a>/,
+    );
     // Just funded and resumed (the Fund form's redirect says when), scout reads Working, in its
     // header and its session's row, never Out of budget beside a Wake; an old one doesn't.
     const stateOf = (html: string): string =>
