@@ -72,7 +72,8 @@ const { id, user, at, verb = "commented", body, html, reactions, target, canReac
 // The images it shows from this repository, for its menu (lib/comment-images.ts).
 const shown = images === undefined || Astro.params.repo === undefined ? [] : imagesIn(body, repoParam(Astro.params));
 const deletingImage = images === undefined ? undefined : shown.find((i) => i.id === images.deleting);
-const imageName = (alt: string, i: number) => (alt === "" ? (shown.length === 1 ? "this image" : `image ${String(i + 1)}`) : `“${alt.length > 60 ? `${alt.slice(0, 57)}…` : alt}”`);
+// An image named by its sentence, cut to a menu's width, or by its place among them when it has none.
+const imageName = (alt: string, i: number) => (alt === "" ? `image ${String(i + 1)} of ${String(shown.length)}` : alt.length > 60 ? `${alt.slice(0, 57)}…` : alt);
 // "and asked builder-7 and scout to look now": what its author did (lib/reach.ts markWords).
 const asked = markWords(reach.filter((m) => m.act === "now").map((m) => m.agent));
 const joinOf = (i: number, n: number) => (i === 0 ? "" : i === n - 1 ? " and " : ", ");
@@ -99,7 +100,7 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
           <ul class="menu-list">
             {actions !== undefined && <li><a href={actions.edit}>Edit</a></li>}
             {actions?.remove !== undefined && <li><a class="menu-danger" href={actions.remove}>Delete</a></li>}
-            {images !== undefined && shown.map((img, i) => <li><a class="menu-danger" href={`${images.here}?delete-image=${encodeURIComponent(img.id)}#${id}-image`}>{shown.length === 1 ? "Delete image" : <>Delete {imageName(img.alt, i)}</>}</a></li>)}
+            {images !== undefined && shown.map((img, i) => <li><a class="menu-danger" href={`${images.here}?delete-image=${encodeURIComponent(img.id)}#${id}-image`}>{shown.length === 1 ? "Delete image" : `Delete image: ${imageName(img.alt, i)}`}</a></li>)}
           </ul>
         </Menu>
       )}
@@ -111,7 +112,7 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
       </Confirm>
     )}
     {images !== undefined && deletingImage !== undefined && (
-      <Confirm id={`${id}-image`} title={deletingImage.alt === "" ? "Delete this image?" : `Delete the image ${imageName(deletingImage.alt, 0)}?`} action={images.here} value="delete-image" confirm="Delete image" cancel={`${images.here}#${id}`}>
+      <Confirm id={`${id}-image`} title={deletingImage.alt === "" ? "Delete this image?" : `Delete the image “${imageName(deletingImage.alt, 0)}”?`} action={images.here} value="delete-image" confirm="Delete image" cancel={`${images.here}#${id}`}>
         It's gone for good, here and anywhere else it's shown. The comment keeps its words, and the image's place reads as missing.
         <input slot="fields" type="hidden" name="image" value={deletingImage.id} />
       </Confirm>

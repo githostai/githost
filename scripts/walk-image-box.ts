@@ -86,6 +86,20 @@ export default async function walk(w: Walk): Promise<void> {
     page.url().includes(`/issues/${String(issue)}`) && (await box.isVisible()),
   );
 
+  // A second image in the same comment, so its menu has to say which is which.
+  const second = page.waitForEvent("filechooser");
+  await form.getByRole("button", { name: "Add an image" }).click();
+  await (
+    await second
+  ).setFiles({ name: "receipt.png", mimeType: "image/png", buffer: PNG });
+  await form
+    .getByRole("textbox", { name: /What does receipt\.png show\?/ })
+    .fill("The receipt the kiosk printed at 9:40");
+  await form.getByRole("button", { name: "Add image", exact: true }).click();
+  await page.waitForFunction(
+    "(document.querySelector('#comment-body').value.match(/\\/images\\//g) || []).length === 2",
+  );
+
   // The comment posted shows the image to its reader.
   await form.getByRole("button", { name: "Comment", exact: true }).click();
   await page.waitForURL(/done=|#issuecomment/);
@@ -102,7 +116,27 @@ export default async function walk(w: Walk): Promise<void> {
   const src = (await img.getAttribute("src")) ?? "";
   const comment = page.locator("article.comment", { has: img });
   await comment.locator(".comment-menu summary").click();
-  await comment.getByRole("link", { name: "Delete image" }).click();
+  const items = comment.locator(".comment-menu .menu-danger");
+  const named = await items.allInnerTexts();
+  check(
+    "the menu names each image by its sentence",
+    named.includes(
+      "Delete image: The kiosk's screen, blank but for the harbor's logo",
+    ) && named.includes("Delete image: The receipt the kiosk printed at 9:40"),
+    named,
+  );
+  for (const colorScheme of ["light", "dark"] as const)
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await comment.scrollIntoViewIfNeeded();
+      await shot(`image-menu-${String(width)}-${colorScheme}`);
+    }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await comment
+    .getByRole("link", { name: /^Delete image: The kiosk's screen/ })
+    .click();
   const ask = page.getByRole("group", { name: /^Delete the image/ });
   await ask.waitFor();
   check("deleting asks first", await ask.isVisible());
