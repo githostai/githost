@@ -229,8 +229,8 @@ async function seedRestoreCases(
   );
   const login = agent.login ?? "hal/bot-revoked";
   const revoked = await admin.req(
-    "DELETE",
-    `/api/principals/${encodeURIComponent(login)}/token`,
+    "POST",
+    `/api/admin/accounts/${encodeURIComponent(login)}/revoke`,
     { ok: [200] },
   );
   await revoked.arrayBuffer();
