@@ -3809,6 +3809,9 @@ void describe("server rendering", () => {
     assert.match(form, /name="assignee" value="ada"/);
     assert.match(form, /name="assignee" value="ada\/builder-1"/);
     assert.doesNotMatch(form, /id="assignees_text"/);
+    // The organization's types that can be set, and not one that's disabled (githost#351).
+    assert.match(form, /name="type" value="Task"/);
+    assert.doesNotMatch(form, /name="type" value="Bug"/);
     // The title's hint asks the page's own read of repo's similar open issues.
     assert.match(
       form,
@@ -3862,10 +3865,20 @@ void describe("server rendering", () => {
     // The same person ticked and typed counts once against the cap.
     const twice = await open({ assignee: "ada", assignees_text: "ada, ADA" });
     assert.equal(twice.status, 303);
-    // An agent named alone is refused with how to name it.
-    const bare = await open({ assignees_text: "builder-1" });
+    // An agent named alone is refused with how to name it, and the form keeps what was chosen.
+    const bare = await open({ assignees_text: "builder-1", type: "Task" });
     const said = await bare.text();
     assert.match(said, /Name an agent as owner\/name/);
+    assert.match(said, /name="type" value="Task" checked/);
+    const many = new URLSearchParams({ title: "Everywhere", body: "" });
+    for (let id = 1; id <= 6; id++) many.append("project", String(id));
+    const tooMany = await fetch(`${base}/acceptance/atlas/issues/new`, {
+      method: "POST",
+      body: many,
+      headers: { origin: base, cookie: `githost_session=${SESSION}` },
+      redirect: "manual",
+    });
+    assert.match(await tooMany.text(), /Choose at most 5 projects/);
   });
 
   void test("a file page's Watch says when the viewer already watches the file", async () => {
@@ -6783,6 +6796,69 @@ void describe("server rendering", () => {
     assert.equal(res.status, 403);
   });
 
+  void test("a conversation's boxes preview what's written in them as it will be posted, in a fixed number of calls (githost#471)", async () => {
+    const at = `${base}/acceptance/atlas/preview`;
+    const ask = (
+      body: Record<string, string>,
+      headers: Record<string, string> = {
+        cookie: `githost_session=${SESSION}`,
+      },
+    ) =>
+      fetch(at, {
+        method: "POST",
+        body: new URLSearchParams(body),
+        headers: { origin: base, ...headers },
+        redirect: "manual",
+      });
+    const res = await ask({ text: "Seen in **Lyon**." });
+    assert.equal(res.status, 200, await res.clone().text());
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 7);
+    const html = await res.text();
+    assert.match(html, /Lyon/);
+    assert.doesNotMatch(html, /<html|<header/, "the text alone, no page");
+    assert.match(
+      await (await ask({ text: " \n" })).text(),
+      /Nothing to preview/,
+    );
+    // A suggestion is drawn over the lines it would replace.
+    const suggested = await (
+      await ask({
+        text: "```suggestion\nlet b = 2;\n```",
+        original: "let a = 1;",
+      })
+    ).text();
+    assert.match(suggested, /Suggested change/);
+    assert.match(suggested, /let a = 1;/);
+    assert.match(suggested, /let b = 2;/);
+    const long = await ask({ text: "x".repeat(65_537) });
+    assert.equal(long.status, 422);
+    assert.match(await long.text(), /longer than 65,536 characters/);
+    assert.notEqual((await ask({ text: "Hello" }, {})).status, 200);
+    assert.equal(
+      (await fetch(at, { headers: { cookie: `githost_session=${SESSION}` } }))
+        .status,
+      405,
+    );
+    // Every box of Markdown in a conversation has it, hidden until its script is there.
+    for (const [path, boxes] of [
+      ["issues/new", 1],
+      ["issues/5", 1],
+      ["issues/5?edit=1", 2],
+    ] as const) {
+      const page = await (
+        await fetch(`${base}/acceptance/atlas/${path}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+      assert.equal(
+        page.split('data-md-box="/acceptance/atlas/preview"').length - 1,
+        boxes,
+        path,
+      );
+    }
+  });
+
   void test("review actions post, then redirect with the outcome", async () => {
     const post = (id: number, body: Record<string, string>) =>
       fetch(`${base}/acceptance/atlas/pull/${id}`, {
@@ -7197,6 +7273,32 @@ void describe("in a browser", () => {
     assert.notEqual(outline, "none", "focus is visible");
     await page.keyboard.press("Enter");
     assert.equal(await page.evaluate(() => document.activeElement?.id), "main");
+    await ctx.close();
+  });
+
+  void test("Preview shows the comment being written, and Write goes back to it as it was", async (t) => {
+    if (browser === undefined) return t.skip(browserError);
+    const ctx = await signedIn("light");
+    const page = await ctx.newPage();
+    await page.goto(`${base}/acceptance/atlas/issues/5`);
+    const box = page.locator("#comment-body");
+    const form = page.locator("form", { has: box });
+    const shown = form.getByRole("region", { name: "Preview" });
+    await box.fill("Seen in Lyon too.");
+    await form.getByRole("button", { name: "Preview" }).click();
+    await shown.getByText("Seen in Lyon too.").waitFor();
+    assert.equal(await box.isVisible(), false);
+    // What's sent is the box's own text, whichever is showing.
+    assert.equal(
+      await form.evaluate((f) =>
+        new FormData(f as HTMLFormElement).get("body"),
+      ),
+      "Seen in Lyon too.",
+    );
+    await form.getByRole("button", { name: "Write" }).click();
+    assert.equal(await box.inputValue(), "Seen in Lyon too.");
+    assert.equal(await box.evaluate((b) => b === document.activeElement), true);
+    assert.equal(await shown.isVisible(), false);
     await ctx.close();
   });
 
