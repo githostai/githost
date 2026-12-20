@@ -488,7 +488,7 @@ async function walk(
   const code = await deps.code();
   if (q.path === undefined) {
     if (q.cursor !== undefined && !/^[0-9a-f]{40}$/.test(q.cursor))
-      throw invalid("cursor must be the Link header's");
+      throw invalid("after must be the Link header's");
     const all = listed<CodeActions["log"]["answer"]>(
       await codeClient.read(code, {
         repo,
