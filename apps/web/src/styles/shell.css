@@ -976,6 +976,10 @@ main:focus {
 .page-header:has(> .page-header-title:only-child > h1.sr-only:only-child) {
   margin-bottom: 0;
 }
+/* Nor does the space a stack puts before what follows it: that's first on the page. */
+.page-header:has(> .page-header-title:only-child > h1.sr-only:only-child) + * {
+  margin-top: 0;
+}
 .pagehead .sub {
   flex-basis: auto;
 }
