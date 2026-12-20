@@ -36,19 +36,33 @@ class Statement implements D1StatementLike {
   readonly db: DatabaseSync;
   readonly sql: string;
   readonly values: readonly unknown[];
-  constructor(db: DatabaseSync, sql: string, values: readonly unknown[] = []) {
-    this.db = db;
+  /** What a run alone says of who answered, and what it tells its database it made a call. */
+  readonly source: Source;
+  readonly called: () => void;
+  constructor(
+    source: Source,
+    called: () => void,
+    sql: string,
+    values: readonly unknown[] = [],
+  ) {
+    this.db = source.db;
+    this.source = source;
+    this.called = called;
     this.sql = sql;
     this.values = values;
   }
   bind(...values: unknown[]): D1StatementLike {
-    return new Statement(this.db, this.sql, values);
+    return new Statement(this.source, this.called, this.sql, values);
   }
   run(): unknown[] {
     return this.db.prepare(this.sql).all(...this.values.map(sqlValue));
   }
   all<T>(): Promise<{ results: T[]; meta: D1Meta }> {
-    return Promise.resolve({ results: this.run() as T[], meta: {} });
+    this.called();
+    return Promise.resolve({
+      results: this.run() as T[],
+      meta: this.source.meta,
+    });
   }
 }
 
@@ -62,6 +76,8 @@ interface Source {
 export class SqliteD1 implements D1Like {
   readonly db = new DatabaseSync(":memory:");
   private seq = 0;
+  /** The calls its sessions have made: each batch, and each statement run alone. */
+  calls = 0;
   /** The lagging replica, when there is one: a copy as of bookmark `at`. */
   private replica: { db: DatabaseSync; at: number; dir: string } | undefined;
   private readonly behind: boolean;
@@ -72,7 +88,7 @@ export class SqliteD1 implements D1Like {
   withSession(constraintOrBookmark?: string): D1SessionLike {
     const source = this.sourceFor(constraintOrBookmark);
     return {
-      prepare: (sql: string) => new Statement(source.db, sql),
+      prepare: (sql: string) => new Statement(source, () => this.calls++, sql),
       batch: (statements: D1StatementLike[]) => this.batch(source, statements),
       getBookmark: () => String(this.seq).padStart(8, "0"),
     };
@@ -114,6 +130,7 @@ export class SqliteD1 implements D1Like {
     source: Source,
     statements: D1StatementLike[],
   ): Promise<D1ResultLike[]> {
+    this.calls++;
     const db = source.db;
     db.exec("SAVEPOINT batch");
     try {

@@ -57,6 +57,8 @@ interface Told {
   readonly grant?: string;
   readonly access?: string;
   readonly statuses?: number;
+  /** How many times mona's audit log has its one entry, which names mona under `id`. */
+  readonly audit?: number;
   readonly claimer?: string;
   readonly join?: string;
   /** Deleted, and how long it could still be undeleted; and when the backup was taken. */
@@ -148,6 +150,34 @@ function backup(name: string, told: Told = {}): string {
       objects: [],
     }),
   );
+  const line =
+    JSON.stringify({
+      seq: 1,
+      entry: {
+        at: 10,
+        what: "role",
+        by: { id: told.id ?? 1 },
+        from: { why: "repository-made" },
+      },
+      named: { account: { [String(told.id ?? 1)]: "mona" } },
+    }) + "\n";
+  const logged = line.repeat(told.audit ?? 1);
+  put("_audit/tables/mona.jsonl", logged);
+  put(
+    "_audit/contents.json",
+    JSON.stringify({
+      tables:
+        logged === ""
+          ? {}
+          : {
+              mona: {
+                rows: told.audit ?? 1,
+                sha256: createHash("sha256").update(logged).digest("hex"),
+              },
+            },
+      objects: [],
+    }),
+  );
   put(
     "backup.json",
     JSON.stringify({ done: ["mona/web"], failed: [], projects: ["mona/1"] }),
@@ -165,6 +195,8 @@ void test("says nothing differs when the copy has it all, under its own ids and 
       id: 50,
       issues: 3,
       statuses: 5,
+      // Its own entry besides: a restore writes some.
+      audit: 2,
       claimer: "claimer",
       join: "invite",
     }),
@@ -175,6 +207,7 @@ void test("says nothing differs when the copy has it all, under its own ids and 
     refs: 1,
     projects: 1,
     statuses: 4,
+    audit: 1,
     differs: [],
     extra: ["claimer"],
   });
@@ -190,6 +223,7 @@ void test("says each thing the copy lost or has otherwise", async () => {
       grant: "*",
       access: "admin",
       statuses: 3,
+      audit: 0,
       join: "domains",
     }),
   );
@@ -206,6 +240,7 @@ void test("says each thing the copy lost or has otherwise", async () => {
     "mona/web: who has access differs",
     "mona/web: issues has 1 rows, not 2",
     "mona: 3 statuses, not 4",
+    "mona: audit log has 0 of 1 entries 1970-01-01T00:00:00.010Z role by mona, repository-made",
   ]);
 });
 

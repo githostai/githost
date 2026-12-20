@@ -23,6 +23,8 @@ import { labelOf, milestoneOf, onRepo } from "../../../../lib/repo/collab";
 import { openIssue } from "../../../../lib/repo/collab-writes";
 import { typesToSet } from "../../../../lib/account/issue-types";
 import { addOpened, linkedOpen, MAX_ADDED_TO } from "../../../../lib/projects/repo-projects";
+import { addOpenedTo } from "../../../../lib/projects/project-write";
+import { backAsked, backPairs, placeName, viewBack } from "../../../../lib/projects/view-back";
 import { repoPage } from "../../../../lib/repo/page";
 import * as IssuesClient from "@githost/repo/issues-client";
 
@@ -38,9 +40,30 @@ const repo = found.detail;
 if (!viewerCan(repo, "issues:write")) return Astro.redirect(repoIssuesPath(name), 303);
 let error: string | null = null;
 let values = { title: "", body: "", labels: "", assignees: [] as string[], milestone: "", type: "", projects: [] as number[] };
+// Triage rights decide whether labels, assignees, a type, a milestone and Projects are offered (a
+// stand-in issue: the viewer's own new one).
+const can = abilities(me, repo, { user: { login: me?.name ?? "", type: "User" }, state: "open", locked: false } as never);
+const posted = Astro.request.method === "POST" ? await Astro.request.formData() : undefined;
 
-if (Astro.request.method === "POST") {
-  const form = await Astro.request.formData();
+// Started from a Project's "Create new issue…" (lib/projects/view-back.ts): that Project ticked, the
+// title typed there, and once it's open the issue joins the Project in the column it was started
+// from, and the view is where it lands. Only then: one read, of that Project.
+const fromAt = posted === undefined ? Astro.url.searchParams : undefined;
+const asked = backAsked(
+  (k) => {
+    const v = fromAt !== undefined ? fromAt.get(k) : posted?.get(k);
+    return typeof v === "string" ? v : "";
+  },
+  (k) => (fromAt !== undefined ? fromAt.getAll(k) : (posted?.getAll(k) ?? [])).filter((v): v is string => typeof v === "string"),
+);
+const from = asked === undefined ? undefined : await viewBack(s, asked);
+if (from !== undefined && fromAt !== undefined) values = { ...values, title: (fromAt.get("title") ?? "").trim().slice(0, 1024), projects: [from.back.projectId] };
+// The column or group it goes into, named on the form as it's first drawn (one read; a redrawn form,
+// past a post's own calls, leaves it out).
+const place = from !== undefined && fromAt !== undefined ? await placeName(s, from.back) : undefined;
+
+if (posted !== undefined) {
+  const form = posted;
   const text = (k: string) => {
     const v = form.get(k);
     return typeof v === "string" ? v : "";
@@ -56,10 +79,15 @@ if (Astro.request.method === "POST") {
     const milestone = Number(values.milestone) || undefined;
     try {
       const number = await openIssue(s, { repoId: found.repoId, full: repo.name }, { title: values.title, body: values.body, labels, assignees: values.assignees, milestone, type: values.type === "" ? undefined : values.type });
+      // Started from a Project, that one adds it in its place (unless unticked here), apart from the rest.
+      const toFrom = from !== undefined && (!can.can_label.ok || values.projects.includes(from.back.projectId));
       // It's open now, whatever its Projects answer: a refusal is said on its page.
-      const refused = await addOpened(s, values.projects, { repoId: found.repoId, full: repo.full_name ?? repo.name, number });
+      const refused = await addOpened(s, values.projects.filter((id) => !toFrom || id !== from?.back.projectId), { repoId: found.repoId, full: repo.full_name ?? repo.name, number });
+      const full = repo.full_name ?? name;
+      const back = toFrom && from !== undefined ? await addOpenedTo(s, from.back, { repoId: found.repoId, owner: full.split("/")[0] ?? "", repo: full.split("/")[1] ?? "", number }) : undefined;
       if (refused.length > 0)
         return Astro.redirect(`${issuePath(name, number)}?${new URLSearchParams({ failed: `Opened issue #${number}, but it wasn't added to ${refused.length === values.projects.length ? (refused.length === 1 ? "the project" : "the projects") : `${refused.length} of the ${values.projects.length} projects`}: ${[...new Set(refused)].join(" ")}` })}`, 303);
+      if (back !== undefined) return Astro.redirect(back, 303);
       // The new issue is the answer: only who its text named and didn't tell is worth a line above it.
       const told = withLeftOut("", repo.name, values.body).trim();
       return Astro.redirect(told === "" ? issuePath(name, number) : `${issuePath(name, number)}?${new URLSearchParams({ done: told })}`, 303);
@@ -69,9 +97,6 @@ if (Astro.request.method === "POST") {
   }
 }
 
-// Triage rights decide whether labels, assignees, a type, a milestone and Projects are offered (a
-// stand-in issue: the viewer's own new one).
-const can = abilities(me, repo, { user: { login: me?.name ?? "", type: "User" }, state: "open", locked: false } as never);
 const at = { repoId: found.repoId, ownerId: found.view.repo.ownerId };
 // The first 100 labels, open milestones and people who can be assigned (3), and for who may choose
 // them the types (1) and the linked Projects (2), in parallel.
@@ -94,7 +119,8 @@ const moreLabels = labels !== undefined && labels.next !== null;
 const morePeople = people.next !== null;
 const moreMilestones = milestones !== undefined && milestones.next !== null;
 const types = data[3];
-const projects = data[4];
+// The Project it was started from is offered too, linked or not.
+const projects = from === undefined || data[4].some((p) => p.id === from.project.id) ? data[4] : [from.project, ...data[4]];
 const owner = name.split("/")[0] ?? name;
 // An agent of the repository's owner reads by its own name ("walker", not "githost/walker").
 const shown = (u: User) => (kindOf(u) === "agent" ? agentShown(u.login, owner) : u.login);
@@ -105,7 +131,11 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
   <div class="stack-lg">
     <PageHeader title="New issue" description="Describe the problem or the request. Users and agents read the same page." />
     {error && <Flash variant="danger" title="Not opened." focus>{error}</Flash>}
+    {from !== undefined && (
+      <p class="from-project">In <strong>{name}</strong>, for the project <a href={from.back.path}>{from.project.title}</a>{place === undefined ? "" : <>, in <strong>{place}</strong></>} · <a href={`${from.back.path}/new?${new URLSearchParams([...(values.title === "" ? [] : [["title", values.title] as [string, string]]), ...backPairs(from.back).filter(([k]) => k !== "back"), ["choose", "1"]]).toString()}`}>Change repository</a></p>
+    )}
       <form method="post" class:list={[{ cols: can.can_label.ok }, "new-issue"]}>
+        {from !== undefined && backPairs(from.back).map(([k, v]) => <input type="hidden" name={k} value={v} />)}
         <div class="stack">
           <div class="field">
             <label for="title">Title</label>
@@ -120,7 +150,7 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
           {!can.can_label.ok && <p class="hint">{can.can_label.why}</p>}
           <div class="btn-group">
             <Button type="submit" variant="primary">Open issue</Button>
-            <Button href={repoIssuesPath(name)} data-keep-cancel="">Cancel</Button>
+            <Button href={from !== undefined ? from.back.path : repoIssuesPath(name)} data-keep-cancel="">Cancel</Button>
           </div>
         </div>
         {/* What the issue page's sidebar holds, chosen before it's opened (components/collab/SideChoice). */}
@@ -177,6 +207,8 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
 <style>
   /* Without the sidebar the form keeps a reading width. */
   .new-issue:not(.cols) { max-width: 48rem; }
+  /* Started from a Project: where it opens and where it goes, and the way to another repository. */
+  .from-project { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* The island's hint, under the title; empty (and taking no room) when there's nothing like it. */
   .field :global(.similar-h) { margin: var(--space-pair) 0 0; } /* global: an island's markup, which carries no scope (SimilarIssues) */
   .field :global(.similar-list) { list-style: none; margin: var(--space-pair) 0 0; padding: 0; display: grid; gap: var(--space-pair); } /* global: an island's markup, which carries no scope (SimilarIssues) */

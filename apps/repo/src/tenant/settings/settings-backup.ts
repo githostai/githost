@@ -2,6 +2,7 @@
 // organization's issue types, and the limits a site administrator set. Small and bounded, so it's one
 // answer, on the account's line in accounts.jsonl.
 import type * as IssueTypes from "../issue-types/issue-types.ts";
+import type * as Reach from "../reach/reach.ts";
 
 /** An organization's issue types, with their numbers, which its issues carry. */
 interface SavedIssueTypes {
@@ -27,7 +28,17 @@ interface SavedSettings {
   readonly limits: SavedLimits;
 }
 
+/**
+ * `GET /settings/backup`: what `POST /settings/backup` takes, and an organization's base role, which a
+ * restore sets as it makes the organization (POST /api/admin/orgs) and not here.
+ */
+interface SettingsRead extends SavedSettings {
+  /** The access every member has to the organization's repositories; null for none, and for a person. */
+  readonly base: Reach.Role | null;
+}
+
 export type {
+  SettingsRead as Read,
   SavedIssueTypes as IssueTypes,
   SavedLimits as Limits,
   SavedSettings as Settings,

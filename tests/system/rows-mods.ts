@@ -25,7 +25,7 @@ export interface ModsWorld {
   ) => Promise<unknown>;
 }
 
-/** How long a schedule due within two minutes, or the record's first read, is waited for. */
+/** How long a schedule due within two minutes is waited for. */
 const WAIT_MS = 240_000;
 
 /** One hook for each kind of use; the schedule is due each hour at `minute`. */

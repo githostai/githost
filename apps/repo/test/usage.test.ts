@@ -14,6 +14,7 @@ import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import * as UsageOps from "../src/tenant/usage/usage-ops.ts";
 import * as UsageSql from "../src/tenant/usage/usage-sql.ts";
 import type * as Usage from "../src/tenant/usage/usage.ts";
+import { USES } from "../src/tenant/usage/usage.ts";
 
 const NOW = Date.UTC(2026, 11, 14, 12);
 const GB = 1_000_000_000;
@@ -143,6 +144,20 @@ describe("usage", () => {
       expect(second.reservationId).not.toBe(first.reservationId);
       expect(second.warnings).toEqual([{ limit: "storage", level: 80 }]);
       expect(UsageOps.usage(sql, NOW).usage.reservedBytes).toBe(850_000_000);
+    });
+  });
+
+  it("holds room for every use, the table admitting each", async () => {
+    await withUsage((sql) => {
+      UsageOps.setLimits(sql, FREE);
+      for (const use of USES)
+        expect(
+          UsageOps.reserve(sql, { repoId: 1, bytes: 1_000, use }, () => [], NOW)
+            .reservationId,
+        ).toMatch(ID);
+      expect(UsageOps.usage(sql, NOW).usage.reservedBytes).toBe(
+        1_000 * USES.length,
+      );
     });
   });
 

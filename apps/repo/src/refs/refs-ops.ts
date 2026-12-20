@@ -11,7 +11,6 @@ import * as ForksOps from "../forks/forks-ops.ts";
 import * as IssuesClosing from "../issues/issues-closing.ts";
 import { HttpError } from "@githost/lib/http-error";
 import * as RecordEvent from "../events/record.ts";
-import * as RecordOps from "../record/record-ops.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as MergeQueuePath from "../merge-queue/merge-queue-path.ts";
 import { recordedSession } from "../provenance/session.ts";
@@ -208,17 +207,6 @@ function applyRefs(
   // A branch that moved (or was deleted) recomputes its pulls' mergeability and rebuilds (or, when
   // deleted, clears) its merge queue (MergeQueueOps.baseMoved); the queue's own refs aren't bases.
   const byName = new Map(commands.map((c) => [c.name, c]));
-  // Any branch moving (the queue's own refs aside) may change the record: one armed pass.
-  if (
-    results.some(
-      (r) => r.ok && r.name.startsWith(HEADS) && !r.name.startsWith(QUEUE_REFS),
-    )
-  )
-    RecordOps.refsMoved(
-      access,
-      now,
-      commands.filter((_, i) => results[i]?.ok === true),
-    );
   // HEAD's branch moved: code search's index follows it (SearchOps.noteTip, a build a little later).
   const head = RefsSql.selectHead(
     access.context.sql,

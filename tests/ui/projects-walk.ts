@@ -625,6 +625,35 @@ try {
   });
 
   await section("touch", async () => {
+    // A tablet wide enough for the chart has no hover: an undated row's "Set dates" shows anyway.
+    const tablet = await context(session, { width: 1024, touch: true });
+    await tablet.page.goto(BASE + (road === "" ? main.path : road));
+    await tablet.page.waitForLoadState("load");
+    const hint = tablet.page.locator(".rm-set .rm-set-t").first();
+    const shown = await hint
+      .evaluate((t) => {
+        const r = t.getBoundingClientRect();
+        const titles = document
+          .querySelector(".rm-corner")
+          ?.getBoundingClientRect();
+        return {
+          opacity: getComputedStyle(t).opacity,
+          x: Math.round(r.left),
+          after: Math.round(titles?.right ?? -1),
+          width: innerWidth,
+        };
+      })
+      .catch(() => undefined);
+    check(
+      "without hover, an undated row still says Set dates, on screen beside its title",
+      shown !== undefined &&
+        shown.opacity === "1" &&
+        shown.x >= shown.after &&
+        shown.x < shown.width - 40,
+      shown,
+    );
+    await picture(tablet.page, "touch-undated.tablet-light");
+    await tablet.ctx.close();
     const { ctx, page: p } = await context(session, {
       width: 390,
       touch: true,
@@ -3051,74 +3080,98 @@ try {
   });
 
   // The order of a Project's views: dragged, and by the tab's menu.
-  // GitHub's "Create new issue": Add item's title goes to a page that opens it in a repository and
-  // adds it to the Project, with the column's value.
+  // GitHub's "Create new issue": Add item's title goes, by way of a repository, to that repository's
+  // own New issue with this Project ticked; once it's open it lands in the column it was started from.
   await section("newissue", async () => {
     const p0 = await newProject("Harbor intake", []);
     const b = await newView(p0.path, "board");
     await page.goto(BASE + b);
-    const d = page.locator("details[data-pj-add]").first();
+    const d = page
+      .locator(".pj-slot")
+      .filter({ has: page.locator(".pj-col-name", { hasText: "Todo" }) })
+      .locator("details[data-pj-add]");
     await d.locator("summary").click();
     await d.locator("input[name=title]").fill("Fence the fuel dock");
     await d.locator("button.pj-add-new").click();
-    await page.waitForURL(/\/new\?/);
+    // Harbor intake is linked to one repository: nothing to ask, so its own New issue opens.
+    await page.waitForURL(/\/rhea\/harbor\/issues\/new\?/);
     await page.waitForLoadState("load");
-    const form = page.locator("form.pjn-f");
+    const onForm = async () => ({
+      title: await page.locator("#title").inputValue(),
+      line: (await page.locator(".from-project").innerText()).trim(),
+      ticked: await page
+        .locator("input[name=project]:checked")
+        .evaluateAll((x) =>
+          x.map((e) => e.closest("label")?.textContent.trim()),
+        ),
+    });
+    const straight = await onForm();
     check(
-      "Create new issue takes the typed title and a repository to its page",
-      (await form.locator("input[name=title]").inputValue()) ===
-        "Fence the fuel dock" &&
-        (await form.locator("input[name=in]").inputValue()) !== "",
-      [
-        await form.locator("input[name=title]").inputValue(),
-        await form.locator("input[name=in]").inputValue(),
-      ],
+      "Create new issue goes straight to the linked repository's own New issue, with the title, this project ticked and its column named",
+      straight.title === "Fence the fuel dock" &&
+        straight.line.includes("for the project Harbor intake, in Todo") &&
+        same(straight.ticked, ["Harbor intake"]),
+      straight,
     );
-    const at = new URL(page.url());
-    await four("newissue", at.pathname + at.search);
-    await form.locator("input[name=in]").fill("rhea/harbor");
-    await form
-      .locator("textarea[name=body]")
-      .fill("Before the spring sailings.");
-    await form.getByRole("button", { name: "Create" }).click();
+    const form = new URL(page.url());
+    // Change repository asks after all, starting on one, and comes back to the same form.
+    await page.getByRole("link", { name: "Change repository" }).click();
+    await page.waitForURL(/\/views\/\d+\/new\?/);
+    await page.waitForLoadState("load");
+    check(
+      "Change repository asks which, starting on one",
+      (await page.locator("form.pjn-f input[name=in]").inputValue()) !== "",
+      await page.locator("form.pjn-f input[name=in]").inputValue(),
+    );
+    const chooser = new URL(page.url());
+    await four("newissue", chooser.pathname + chooser.search);
+    await page.locator("form.pjn-f input[name=in]").fill("rhea/harbor");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.waitForURL(/\/rhea\/harbor\/issues\/new\?/);
+    await page.waitForLoadState("load");
+    const again = await onForm();
+    check(
+      "and Continue comes back to the same form",
+      same(again, straight),
+      again,
+    );
+    await four("newissue-form", form.pathname + form.search);
+    await page.locator("#body").fill("Before the spring sailings.");
+    await page.getByRole("button", { name: "Open issue" }).click();
     await page.waitForURL((u) => u.pathname === b);
     await page.waitForLoadState("load");
-    const said = await flash(page);
     const made = (
       await api<{ number: number; title: string; body: string }[]>(
         "GET",
         "/repos/rhea/harbor/issues?state=open&per_page=50",
       )
     ).find((i) => i.title === "Fence the fuel dock");
+    const inTodo = page
+      .locator(".pj-slot")
+      .filter({ has: page.locator(".pj-col-name", { hasText: "Todo" }) })
+      .locator(".pj-card", { hasText: "Fence the fuel dock" });
     check(
-      "it opens the issue in that repository, with its body, and says so",
+      "Open issue opens it with its body and lands back on the board, in Todo, as an issue",
       made !== undefined &&
         made.body === "Before the spring sailings." &&
-        said
-          .join(" ")
-          .includes(
-            `Added new issue “Fence the fuel dock” (rhea/harbor#${String(made.number)})`,
-          ),
-      [said, made],
+        (await inTodo.count()) === 1,
+      [made?.number, await inTodo.count()],
     );
-    const card = page.locator(".pj-card", { hasText: "Fence the fuel dock" });
+    const line = page.locator("[data-pj-flash] .flash");
     check(
-      "and it's on the board, in the column it was made in, as an issue",
-      (await card.count()) === 1 &&
-        (await card.locator("[aria-label*=Open], .pj-state").count()) > 0,
-      await card.count(),
+      "the card is marked, and the words saying so are for a screen reader only",
+      (await line.count()) === 1 &&
+        (await line.evaluate((e) => e.classList.contains("sr-only"))) &&
+        (await line.innerText()).includes("Fence the fuel dock"),
+      await flash(page),
     );
     await picture(page, "newissue-added.desk-light");
-    // A repository that isn't one is refused on the view, and nothing is added.
-    await page.goto(at.toString());
-    await form.locator("input[name=in]").fill("rhea/nowhere");
-    await form.getByRole("button", { name: "Create" }).click();
-    await page.waitForURL((u) => u.pathname === b);
-    await page.waitForLoadState("load");
+    // A name that isn't owner/name stays on the chooser, and says how to write one.
+    await page.goto(`${chooser.origin}${chooser.pathname}?in=harbor`);
     check(
-      "a repository that isn't there is refused, in words",
-      (await flash(page)).join(" ").includes("no repository rhea/nowhere"),
-      await flash(page),
+      "a repository named without its owner is asked for again",
+      (await page.locator("#pjn-repo-note").innerText()).includes("owner/name"),
+      await page.locator("#pjn-repo-note").innerText(),
     );
   });
 

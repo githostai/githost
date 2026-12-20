@@ -29,7 +29,7 @@ import {
   reviewPullRequest,
   updatePullRequest,
 } from "./pull-tools.ts";
-import { programStatus, project, record, recordReads } from "./record-tool.ts";
+import { recordReads } from "./record-tool.ts";
 import { createRepository, repos } from "./repos-tool.ts";
 import { timeline } from "./timeline-tool.ts";
 import { answerGoal, goalDone, setBio, setGoal } from "./goal-tools.ts";
@@ -69,7 +69,7 @@ import { commitFiles } from "./commit-tools.ts";
 import { saveWikiPage, wikiPages } from "./wiki-tools.ts";
 import { promote } from "./promote-tools.ts";
 import { overlaps } from "./overlap-tool.ts";
-import { showOpen, showProject, viewMarkSeen } from "./view-tools.ts";
+import { showOpen } from "./view-tools.ts";
 import { unwatch, watch } from "./watch-tools.ts";
 import {
   projectAddField,
@@ -97,8 +97,6 @@ const AGENT_TOOLS: readonly Tool[] = [
   deleteComment,
   repos,
   createRepository,
-  record,
-  project,
   readFile,
   listTree,
   log,
@@ -175,14 +173,12 @@ const SUPERVISOR_TOOLS: readonly Tool[] = [
 ];
 
 /**
- * What a person's own connection sees: the record, then their agents (program#379): how each
+ * What a person's own connection sees: its repositories, then their agents (program#379): how each
  * stands and what it said, talking to it, answering on an issue, and restarting one that stopped.
  */
 const CONNECTOR_TOOLS: readonly Tool[] = [
   repos,
-  programStatus,
   recordReads,
-  project,
   projects,
   projectView,
   search,
@@ -197,11 +193,11 @@ const CONNECTOR_TOOLS: readonly Tool[] = [
   restartAgent,
 ];
 
-/** The views' tools: listed only to a person's connection whose client draws views. */
-const VIEW_TOOLS: readonly Tool[] = [showOpen, showProject, viewMarkSeen];
+/** The views' tool: listed only to a person's connection whose client draws views. */
+const VIEW_TOOLS: readonly Tool[] = [showOpen];
 
 /**
- * Every registered tool, once each: what the table's own test walks. `record`, `send` and
+ * Every registered tool, once each: what the table's own test walks. `send` and
  * `start_agent` are each two tools of one name, an agent's and a connection's: no caller is listed
  * both.
  */
