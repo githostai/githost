@@ -636,8 +636,10 @@ void describe("an agent's transcript, read from outside its chain", () => {
       ok(!r.text.includes(`${MARK}-error`), path);
       if (path.endsWith(id)) {
         ok(
-          r.text.includes("refused the turn (400)"),
-          "its page says how it stands",
+          r.text.includes("Claude refused its last turn"),
+          "its page says how it stands: " +
+            (/<header class="ss-head"[\s\S]*?<\/header>/.exec(r.text)?.[0] ??
+              "no head"),
         );
         ok(r.text.includes(`${MARK}-said`), "its maker reads its conversation");
       }
