@@ -1100,6 +1100,8 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/projects",
     accepts: [principal],
     subrequests: 3,
+    // The caller's standing and the owner's numbering: 5 read (projects-rows.test.ts).
+    rows: { read: 12, written: 2 },
     summary:
       "{title, ownerLogin}: createProjectV2, for anyone inside. The directory numbers it (1), the Project is made (1), and on a failure there its row goes again (1). 201 Projects.ProjectVal; 404 for one outside.",
   },
