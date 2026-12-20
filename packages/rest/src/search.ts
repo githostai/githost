@@ -847,6 +847,8 @@ export function narrowOf(
     labels: q.labels.length > 0 ? q.labels : undefined,
     notLabels: q.notLabels.length > 0 ? q.notLabels : undefined,
     noLabel: q.noLabel ? true : undefined,
+    milestone: q.milestone ?? undefined,
+    noMilestone: q.noMilestone ? true : undefined,
     parent: q.parent?.number,
     type: q.issueType ?? undefined,
     hasParent: q.hasParent,

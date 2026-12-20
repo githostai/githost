@@ -1,7 +1,7 @@
 // What an agent hadn't heard when it was retired, handed to whoever stands in for it, so nobody's
 // answer or message is lost with it. A slot says what's unheard itself: what differs between what
-// the agent last saw and what is now. Each turn hands on one page, oldest first, and then reads it
-// here, so the next finds only what's left and there's no cursor to keep.
+// the agent last saw and what is now. Each turn hands on one page, oldest first, reads it here, and
+// leaves the next to go on after it, so no turn walks again past what an earlier one did.
 //
 // A line goes as the deliveries it was made of, each change at its own version, and settles at the
 // heir by the heir's own role. A message goes by itself, by the way one to a retired agent does: its
@@ -31,6 +31,8 @@ interface HandoffMessage {
   readonly type: "heir/handoff";
   /** Turns in a row that failed, for the backoff. */
   readonly failed: number;
+  /** The last line handed on; absent at the first turn. */
+  readonly after?: SlotsSql.UnheardAfter | undefined;
 }
 
 const handoffPolicy: Queue.TypePolicy = {
@@ -45,10 +47,14 @@ const handoffPolicy: Queue.TypePolicy = {
 };
 
 /** Hand on what's unheard, soon. Call inside the transaction that retires the agent. */
-function arm(context: Ctx.Context, failed = 0): void {
+function arm(
+  context: Ctx.Context,
+  after?: SlotsSql.UnheardAfter,
+  failed = 0,
+): void {
   QueueSql.enqueue(
     context.sql,
-    { type: "heir/handoff", failed },
+    { type: "heir/handoff", failed, after },
     {
       priority: PRIORITY_BACKGROUND,
       scheduled:
@@ -150,9 +156,10 @@ async function handoff(
   const { sql, storage, entity } = context;
   if (entity.retiredAt === null) return;
   const t = context.ports.now();
-  const rows = SlotsSql.unheard(sql, HANDOFF_PAGE);
+  const rows = SlotsSql.unheard(sql, message.after, HANDOFF_PAGE);
   if (rows.length === 0) return;
   const done: string[] = [];
+  let after = message.after;
   try {
     const heir = await context.ports.heir.of(entity.accountId);
     // No one does: as with what's sent to it later, no one hears it.
@@ -167,11 +174,13 @@ async function handoff(
         if (lines.length > 0) break;
         letter = first;
         done.push(row.key);
+        after = { at: row.at, key: row.key };
         break;
       }
       if (lines.length + made.length > Stream.MAX_EVENTS) break;
       lines.push(...made);
       done.push(row.key);
+      after = { at: row.at, key: row.key };
     }
     try {
       if (letter !== undefined) await passMessage(context, letter, heir.id);
@@ -187,12 +196,12 @@ async function handoff(
     }
   } catch (error) {
     console.warn("inbox: handing on failed", entity.accountId, error);
-    arm(context, message.failed + 1);
+    arm(context, message.after, message.failed + 1);
     return;
   }
   storage.transactionSync(() => {
     ThreadsOps.readKeys(context, done, t);
-    arm(context);
+    arm(context, after);
   });
 }
 
