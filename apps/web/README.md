@@ -8,7 +8,7 @@ signed-in person (session token in the `githost_session` HttpOnly cookie).
 
 - Actions (comment, approve/reject, merge, sign in/out) are plain HTML form posts that
   redirect with the outcome: they work without JavaScript. A refused one
-  answers with the page and what was typed (docs/contributing/ui.md). Astro's origin check guards them.
+  answers with the page and what was typed (docs/contributing/ui.md, "Saves"). Astro's origin check guards them.
 - Design tokens are in `src/styles/global.css` (light and dark via `light-dark()`).
 
 Tests (`pnpm test` here, or from the root):

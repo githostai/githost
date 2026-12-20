@@ -81,6 +81,12 @@ const relationOf = (v: string | null): Inbox.Relation | null =>
 const roleOf = (v: string | null): Role | null =>
   ROLES.find((r) => r === v) ?? null;
 
+/** How a line asked to be heard, as a thread says it: only watched (`list`) is no choice of anyone's. */
+function choiceOf(stored: string | null): Inbox.Thread["reach"] {
+  const reach = reachOf(stored);
+  return reach === undefined || reach === "list" ? null : reach;
+}
+
 /** A row as the contract answers it; undefined when its stored JSON doesn't read. */
 function threadOf(r: ThreadRow): Inbox.Thread | undefined {
   const subject = subjectOf(parseText(r.subject));
@@ -99,7 +105,7 @@ function threadOf(r: ThreadRow): Inbox.Thread | undefined {
     role: roleOf(r.role),
     retiredMentionId: r.retiredMentionId,
     watch: stored(r.watch, watchMatchOf) ?? null,
-    reach: unread ? (reachOf(r.reach) ?? null) : null,
+    reach: unread ? choiceOf(r.reach) : null,
     change: unread ? (stored(r.change, netChangeOf) ?? null) : null,
     text: typeof r.text === "string" ? r.text : null,
   };
