@@ -523,6 +523,29 @@ export function parse(
       }
       continue;
     }
+    if (type === "githost") {
+      // githost's plugin, where it kept part of a conversation on the person's computer
+      // (plugins/githost/hooks/register.ts KEPT_BEFORE, NOTE_TOO_LONG). Said in githost's own words,
+      // never the line's.
+      if (o.kept === "before-yes")
+        rows.push({
+          kind: "note",
+          n: here,
+          at,
+          text:
+            here === 1
+              ? "This conversation began before it was shared. What was said until then stayed on the computer."
+              : "What was said here while it wasn't shared stayed on the computer.",
+        });
+      else if (typeof o.note === "string")
+        rows.push({
+          kind: "note",
+          n: here,
+          at,
+          text: "A line too long to send stayed on the computer.",
+        });
+      continue;
+    }
     if (type === "summary") continue;
     if (type === "system" && s(o.subtype) === "compact_boundary")
       rows.push({

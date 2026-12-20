@@ -96,7 +96,18 @@ interface SessionUnheardMessage {
   readonly attempt?: number | undefined;
 }
 
+/**
+ * Tell its home a session is between turns, if it still is since the turn's end at `since` (its
+ * activitySince), so lists say it's done for now (SessionOps.tellResting).
+ */
+interface SessionRestingMessage {
+  readonly type: "session/resting";
+  readonly session: string;
+  readonly since: number;
+}
+
 type SessionMessage =
+  | SessionRestingMessage
   | SessionPrepareMessage
   | SessionUnheardMessage
   | SessionListedMessage
@@ -108,6 +119,13 @@ type SessionMessage =
   | SessionRetireMessage;
 
 const sessionPolicies: Queue.Policies<SessionMessage> = {
+  "session/resting": {
+    kind: "may-be-dropped",
+    why: "Scheduled for most of a minute after a turn ends, to tell the agent's home it's between turns. Dropped, its lists go on saying Working until the session sleeps or ends, as they did before it existed: wrong for a while, and nothing stranded. Its own page says it regardless, from the session. It reads its own rows and changes nothing when a turn or a state change came between.",
+    cost: 0,
+    // The agent's state and open session read; the mark and the home's stream record written.
+    rows: { read: 8, written: 4 },
+  },
   "session/unheard": {
     kind: "must-not-be-lost",
     why: "An agent that runs but takes none of its messages looks at work on every page, and only this tells anyone otherwise: lost, it can sit so for good. Scheduled for a while after the mark, so a session that was only slow to listen says nothing. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. Its event is the mark's own time, so a repeat lands once.",
@@ -178,6 +196,9 @@ async function receiveSessionMessage(
   message: SessionMessage,
 ): Promise<void> {
   switch (message.type) {
+    case "session/resting":
+      SessionOps.tellResting(access.context, message);
+      return;
     case "session/prepare":
       return await SessionOps.tellPrepare(access.context, message);
     case "session/unheard":
@@ -207,6 +228,7 @@ async function receiveSessionMessage(
 
 export type {
   SessionMessage as Message,
+  SessionRestingMessage as RestingMessage,
   SessionPrepareMessage as PrepareMessage,
   SessionListedMessage as ListedMessage,
   SessionLineMessage as LineMessage,
