@@ -1494,7 +1494,10 @@ function writeComments(
     const commentId = ids[i] ?? PullsSql.nextId(sql, "review-comment");
     const mentions = newlyTold(tell, c.mentions ?? []);
     IssuesSql.insertMentions(sql, number, mentions);
-    const reach = IssuesReach.judgeReach(mentions);
+    const reach = IssuesReach.judgeReach(
+      mentions,
+      IssuesOps.atLeast(acting, "write"),
+    );
     PullsSql.insertReviewComment(sql, {
       commentId,
       number,
@@ -1564,7 +1567,10 @@ function settleReview(
   const tell = asked.tell ?? reviewTell();
   const mentions = newlyTold(tell, asked.mentions);
   IssuesSql.insertMentions(sql, row.number, mentions);
-  const reach = IssuesReach.judgeReach(mentions);
+  const reach = IssuesReach.judgeReach(
+    mentions,
+    IssuesOps.atLeast(acting, "write"),
+  );
   PullsSql.insertReview(sql, {
     reviewId,
     number: row.number,

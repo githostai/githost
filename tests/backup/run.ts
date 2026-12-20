@@ -37,10 +37,12 @@ const log = (s: string): void => {
 };
 const { serve, cleanup } = instances({ work, root, log, acceptance: TOKEN });
 const failures: string[] = [];
+/** How many differences one check names. */
+const SHOWN = 300;
 function check(what: string, diffs: string[]): void {
   if (diffs.length > 0) {
     failures.push(
-      `${what}:\n  ${diffs.slice(0, 40).join("\n  ")}${diffs.length > 40 ? `\n  … and ${String(diffs.length - 40)} more` : ""}`,
+      `${what}:\n  ${diffs.slice(0, SHOWN).join("\n  ")}${diffs.length > SHOWN ? `\n  … and ${String(diffs.length - SHOWN)} more` : ""}`,
     );
     log(`FAIL ${what} (${String(diffs.length)})`);
   } else log(`ok   ${what}`);
@@ -90,8 +92,8 @@ async function main(): Promise<void> {
     );
     const empty = join(work, "empty-state");
     mkdirSync(empty, { recursive: true });
-    check(
-      "an export restores whole, here and on another instance",
+    const problems: string[] = [];
+    try {
       await exportRestoreCheck({
         base: host.base,
         admin: host.admin,
@@ -102,8 +104,11 @@ async function main(): Promise<void> {
           ...(await serve(empty, "empty")),
           engineKeys: keysIn(join(empty, "keys.json")).service.engine ?? "",
         }),
-      }),
-    );
+        problems,
+      });
+    } finally {
+      check("an export restores whole, here and on another instance", problems);
+    }
   } finally {
     await host.stop();
   }

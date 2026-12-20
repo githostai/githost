@@ -311,7 +311,7 @@ an issue, `"issues.labeled"` that one.
     and only someone who can picks the agent a mod starts`.
 
 - **Naming an agent wakes it:** an agent `$.notify` is to, or a comment mentions (the first 5 in each),
-  is asked to look now, as anyone's @-mention asks. A working one hears it after the step it's on, and an
+  is asked to look now, as a writer's @-mention asks. A working one hears it after the step it's on, and an
   asleep one wakes for it. An agent hears it when it next pauses or starts instead when:
   - it set the hook off itself, so an agent and a hook can't set each other going. The run doesn't say so;
   - the hook has already asked 10 times in the past hour, counting an agent once each time the hook runs,

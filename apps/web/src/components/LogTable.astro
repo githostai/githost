@@ -62,7 +62,7 @@ const anyKept = entries.some((l) => keptOf(l) !== null);
       return (
         <tr>
           <td class="num muted">{l.seq}</td>
-          <td class="clip"><Who name={l.agent} kind={l.kind} saidFor={l.on_behalf_of?.login} /></td>
+          <td class="clip"><Who name={l.agent} kind={l.kind} /></td>
           {!oneRef && <td class="refcell"><Ref name={l.ref} href={l.pull_request ? pullPath(repo, l.pull_request) : refHref?.(l.ref)} /></td>}
           <td class="nowrap ink-links">
             {/* An id that was taken back, for a viewer who can't write, is left out: the change still reads. */}

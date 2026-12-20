@@ -67,7 +67,8 @@ const inView = long ? foldedWords(inTwo) : undefined;
 const named = said === null ? 0 : statusLinks(said, links).length;
 /** How many of those show while it's folded. */
 const namedInView = said === null ? 0 : statusLinks(said, links, inView).length;
-const act = trouble?.kind === "fault" ? actOf(trouble.cause, trouble.until) : "wait";
+// Running and not getting what's sent: starting it again is the way out until a session can recover by itself (#470).
+const act = trouble?.kind === "fault" ? actOf(trouble.cause, trouble.until) : trouble?.kind === "unheard" ? "renew" : "wait";
 const issue = said?.issue ?? null;
 const writable = steer !== undefined && !a.retired;
 const box = writable ? steer.open : null;
@@ -113,10 +114,12 @@ const by = trouble?.kind === "chosen" ? trouble : null;
             <p><strong>Stopped by itself: {causeWords(trouble.cause)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.{trouble.until !== null && <> It goes on by itself <Time at={trouble.until} format="words" />.</>}</p>
           )}
           {mention !== undefined && mention !== null && <p><a href={accountPath(mention.login, "agent")}>{agentShown(mention.login, owner)}</a>, <Time at={mention.at} format="words" />: “{mention.words}”</p>}
-          {mention === null && act !== "wait" && <p>No other agent has mentioned it since.</p>}
+          {mention === null && act !== "wait" && act !== "renew" && <p>No other agent has mentioned it since.</p>}
         </div>
         {mayAct && act !== "wait" && (act === "fund"
           ? <a class="sr-act" href={`${sessionsPath(a.login, { fund: "1" })}#fund`}>Add to its budget…<span class="sr-only"> {shown}</span></a>
+          : act === "renew"
+          ? <a class="sr-act" href={`${sessionsPath(a.login, { confirm: "renew" })}#renew`}>Restart…<span class="sr-only"> {shown}</span></a>
           : <a class="sr-act" href={sessionsPath(a.login, { start: "1" })}>Restart…<span class="sr-only"> {shown}</span></a>)}
       </div>
     )}

@@ -5,11 +5,13 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0004 from "../../migrations/transcript/0004-tables.sql";
+import migration0005 from "../../migrations/transcript/0005-tail-on-row.sql";
 import * as Transcript from "./transcript.ts";
 
 /** The transcript aspect's migrations, spread into the Domain's list. Append only. */
 const transcriptMigrations: readonly Migration[] = [
   { aspect: "transcript", version: 4, name: "tables", sql: migration0004 },
+  { aspect: "transcript", version: 5, name: "tail-on-row", sql: migration0005 },
 ];
 
 const COLUMNS =
@@ -69,6 +71,8 @@ function appendPart(
   part: Transcript.Part,
   final: boolean,
   now: number,
+  /** Its last bytes as stored, for the next append's scan; undefined for an append with no bytes. */
+  tail: Uint8Array | undefined,
 ): number {
   if (part.length > 0)
     sql
@@ -87,8 +91,11 @@ function appendPart(
     .exec<Transcript.Val>(
       "INSERT INTO Transcript (" +
         COLUMNS +
-        ") VALUES (?, ?, ?, 0, ?, ?, NULL, 0, NULL) ON CONFLICT (accountId, session) DO UPDATE SET " +
-        "bytes = bytes + excluded.bytes, parts = parts + excluded.parts, finalAt = excluded.finalAt " +
+        ", tail, tailAt) VALUES (?, ?, ?, 0, ?, ?, NULL, 0, NULL, ?, ?) " +
+        "ON CONFLICT (accountId, session) DO UPDATE SET " +
+        "bytes = bytes + excluded.bytes, parts = parts + excluded.parts, finalAt = excluded.finalAt, " +
+        "tail = CASE WHEN excluded.tailAt IS NULL THEN tail ELSE excluded.tail END, " +
+        "tailAt = coalesce(excluded.tailAt, tailAt) " +
         "RETURNING " +
         COLUMNS,
       ref.accountId,
@@ -96,6 +103,8 @@ function appendPart(
       part.length,
       part.length > 0 ? 1 : 0,
       final ? now : null,
+      tail ?? null,
+      tail === undefined ? null : part.start + part.length,
     )
     .one();
   // Keep the newest MAX_BYTES: the oldest parts go, their keys to the gone list.
@@ -222,7 +231,8 @@ function dropTranscript(
   if (!left && kept) {
     sql
       .exec(
-        "DELETE FROM TranscriptTail WHERE accountId = ? AND session = ? RETURNING session",
+        "UPDATE Transcript SET tail = NULL, tailAt = NULL " +
+          "WHERE accountId = ? AND session = ? AND tailAt IS NOT NULL RETURNING session",
         ref.accountId,
         ref.session,
       )
@@ -232,13 +242,6 @@ function dropTranscript(
     sql
       .exec(
         "DELETE FROM Transcript WHERE accountId = ? AND session = ? RETURNING session",
-        ref.accountId,
-        ref.session,
-      )
-      .toArray();
-    sql
-      .exec(
-        "DELETE FROM TranscriptTail WHERE accountId = ? AND session = ? RETURNING session",
         ref.accountId,
         ref.session,
       )
@@ -267,7 +270,8 @@ function markDeleted(
         "INSERT INTO Transcript (accountId, session, bytes, keptFrom, parts, finalAt, keepDays, " +
           "runFrom, mergeDue, deletedAt, deletedBy) VALUES (?, ?, 0, 0, 0, NULL, NULL, 0, 0, ?, ?) " +
           "ON CONFLICT (accountId, session) DO UPDATE SET deletedAt = excluded.deletedAt, " +
-          "deletedBy = excluded.deletedBy, mergeDue = 0 WHERE deletedAt IS NULL RETURNING session",
+          "deletedBy = excluded.deletedBy, mergeDue = 0, tail = NULL, tailAt = NULL " +
+          "WHERE deletedAt IS NULL RETURNING session",
         ref.accountId,
         ref.session,
         now,
@@ -301,33 +305,14 @@ function selectTail(
 ): Uint8Array {
   const row = sql
     .exec<{ tail: ArrayBuffer }>(
-      "SELECT tail FROM TranscriptTail WHERE accountId = ? AND session = ? AND endsAt = ?",
+      "SELECT tail FROM Transcript WHERE accountId = ? AND session = ? AND tailAt = ? " +
+        "AND tail IS NOT NULL",
       ref.accountId,
       ref.session,
       at,
     )
     .toArray()[0];
   return row === undefined ? new Uint8Array(0) : new Uint8Array(row.tail);
-}
-
-/** Keep the transcript's last bytes as stored, ending at `endsAt`. */
-function upsertTail(
-  sql: SqlStorage,
-  ref: Transcript.Ref,
-  endsAt: number,
-  tail: Uint8Array,
-): void {
-  sql
-    .exec(
-      "INSERT INTO TranscriptTail (accountId, session, endsAt, tail) VALUES (?, ?, ?, ?) " +
-        "ON CONFLICT (accountId, session) DO UPDATE SET endsAt = excluded.endsAt, tail = excluded.tail " +
-        "RETURNING session",
-      ref.accountId,
-      ref.session,
-      endsAt,
-      tail,
-    )
-    .toArray();
 }
 
 // ---- The whole transcript (program#390)
@@ -815,7 +800,6 @@ function deleteRetention(sql: SqlStorage, accountId: number): void {
 
 export {
   selectTail,
-  upsertTail,
   clearWholeMark,
   markDeleted,
   dropWhole,

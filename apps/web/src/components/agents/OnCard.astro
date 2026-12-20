@@ -111,7 +111,7 @@ const box = Astro.slots.has("default") ? (await Astro.slots.render("default")).t
   ) : (
     <p class="on-none">{short} {gone ? "hasn't said what it's on" : "hasn't said what it's on yet"}.</p>
   )}
-  {shown.why !== null && (showState || !unfunded) && <p class="on-why">{shown.why}.{shown.until != null && <> It starts again by itself <Time at={shown.until} />.</>}</p>}
+  {Astro.slots.has("why") ? <p class="on-why"><slot name="why" /></p> : shown.why !== null && (showState || !unfunded) && <p class="on-why">{shown.why}.{shown.until != null && <> It starts again by itself <Time at={shown.until} />.</>}</p>}
   {lines.length > 0 && (
     <ul class="on-notes" aria-label={`Said to ${short} lately`}>
       {lines.map((n) => (
@@ -126,7 +126,7 @@ const box = Astro.slots.has("default") ? (await Astro.slots.render("default")).t
             : shown.unheard !== undefined ? <span class="on-heard is-not">Not heard yet: nothing is taking its messages.</span>
             : shown.state === "running" ? <span class="on-heard is-not">Not heard yet. It reads this after the step it's on.</span>
             : <span class="on-heard is-not">Not heard yet</span>
-          ) : <span class:list={["on-heard", { "is-not": n.heard === null, "ran-on": n.heard === null && status !== null && status.at > n.at }]}>{n.heard === null ? "Not heard yet" : <>{n.heard.session !== null ? <a href={sessionPath(login, n.heard.session)}>Heard</a> : "Heard"} <Time at={n.heard.at} /></>}</span>}</p>
+          ) : <span class:list={["on-heard", { "is-not": n.heard === null, "ran-on": n.heard === null && status !== null && status.at > n.at }]}>{n.heard === null ? (shown.state === "running" && shown.unheard === undefined ? "Not heard yet. It reads this after the step it's on." : "Not heard yet") : <>{n.heard.session !== null ? <a href={sessionPath(login, n.heard.session)}>Heard</a> : "Heard"} <Time at={n.heard.at} /></>}</span>}</p>
         </li>
       ))}
     </ul>

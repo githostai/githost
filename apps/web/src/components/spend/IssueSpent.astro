@@ -33,7 +33,7 @@ const who = shares.length === 0 ? null : await people(s, shares.map((x) => x.age
     {who !== null && (
       <ul class="side-list">
         {shares.map((x) => { const u = who(x.agentId); return (
-          <li class="is-row"><Who name={u.login} kind={u.type} size={16} saidFor={u.agent_owner?.login} />{shares.length > 1 && <span class="is-amount">{dollars(x.microUsd)}</span>}</li>
+          <li class="is-row"><Who name={u.login} kind={u.type} size={16} />{shares.length > 1 && <span class="is-amount">{dollars(x.microUsd)}</span>}</li>
         ); })}
       </ul>
     )}

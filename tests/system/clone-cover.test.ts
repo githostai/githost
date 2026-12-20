@@ -29,6 +29,8 @@ const COMMITS = 20;
 const FILE_BYTES = 48 * 1024;
 /** How long the covers may take to settle: they wait for nothing but the engine. */
 const SETTLE_MS = 180_000;
+/** How long a line the serve printed may take to come through its output. */
+const LINE_MS = 30_000;
 
 void describe("a full clone the stored packs don't cover", () => {
   let serve: ChildProcess | undefined;
@@ -116,6 +118,23 @@ void describe("a full clone the stored packs don't cover", () => {
   /** The covers ready so far, a line each. */
   const covers = (): number =>
     log.filter((l) => /packs: r\d+ cover \w+ ready/.test(l)).length;
+
+  /**
+   * Whether a cover's ready line has come, waiting for it: it's printed as the cover is marked ready,
+   * so a clone can stream the cover before the line comes through the serve's output. Else what the
+   * packs and covers said, for whoever reads the failure.
+   */
+  async function coverBuilt(): Promise<string | undefined> {
+    const until = Date.now() + LINE_MS;
+    while (covers() === 0 && Date.now() < until)
+      await new Promise((r) => setTimeout(r, 250));
+    return covers() > 0
+      ? undefined
+      : log
+          .filter((l) => /packs: r\d+ |\] repack r\d+|cover/.test(l))
+          .slice(-40)
+          .join("\n");
+  }
   const whole = (c: Cloned): boolean =>
     c.paths.length > 0 && c.paths.every((p) => p === "stream");
 
@@ -252,7 +271,8 @@ void describe("a full clone the stored packs don't cover", () => {
     }
     const c = await streamed();
     ok((await has(c.dir, tip)) && (await has(c.dir, gone)));
-    ok(covers() > 0, "a cover was built");
+    const missing = await coverBuilt();
+    ok(missing === undefined, "a cover was built:\n" + (missing ?? ""));
     for (const again of await Promise.all([clone(), clone(), clone()])) {
       await sound(again);
       ok(whole(again), "streamed: " + again.paths.join(","));
