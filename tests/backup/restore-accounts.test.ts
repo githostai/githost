@@ -47,7 +47,7 @@ void test("the administrator who starts a restore keeps their id and site role",
     const file = join(dir, "accounts.jsonl");
     const lines = [
       {
-        format: 2,
+        format: 3,
         signin: {
           name: "old",
           join: "open",

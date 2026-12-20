@@ -79,8 +79,8 @@ If you depend on one of these, githost can't replace it today.
 
 **Organizations**
 - Moving a repository to another owner. Renaming it works.
-- Webhooks and Actions variables for a whole organization. Each repository has its own. An
-  organization can have [secrets](../using/ci.md#secrets-and-forks).
+- Webhooks for a whole organization. Each repository has its own. Actions
+  [secrets](../using/ci.md#secrets-and-forks) and [variables](../using/ci.md#variables) can be the organization's.
 
 **Around the code**
 - Discussions, gists, stars and topics.

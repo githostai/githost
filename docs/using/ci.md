@@ -492,7 +492,7 @@ as the backstop for an abort R2 refused ([Deploying](../selfhost/deploy.md)).
   path order, so the same tree hashes the same everywhere (GitHub takes its file system's
   order). At most 100,000 files are looked at.
 - Contexts: `github`, `env`, `matrix`, `strategy`, `secrets`, `needs`, `steps`, `job`,
-  `runner`, `inputs`, `vars` (the repository's [variables](#variables)). Unlike GitHub, every context is available
+  `runner`, `inputs`, `vars` (the repository's [variables](#variables), and its organization's). Unlike GitHub, every context is available
   wherever expressions are evaluated (GitHub restricts some by key); `secrets` is not
   available to job names.
 
