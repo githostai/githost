@@ -1,5 +1,5 @@
 // What agents spent on a repository's issues (program #389): a row counts only when its own owner,
-// asked once, named its agent as one the viewer may read (rev-auth, githost#51/#53). Another
+// asked once, named its agent as one the viewer may read (githost#51/#53). Another
 // owner's yes, a row with no owner, or an owner past the two asked never reaches a total.
 import { test } from "node:test";
 import assert from "node:assert/strict";

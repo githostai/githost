@@ -201,7 +201,7 @@ function narrowing(
 /**
  * The lowest rank over a principal and its chain (`accounts`, the principal first) here. An
  * organization's agent ranks by its grant here, which a person in its chain caps: one with no person
- * in its chain (none is made so: a person starts every chain) has nothing (rev-authority).
+ * in its chain (none is made so: a person starts every chain) has nothing.
  */
 function judgedRank(
   context: Tenant.Context,

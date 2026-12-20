@@ -190,7 +190,7 @@ const LOOKED_AT = 64;
 /**
  * Whether the start of a follow's NDJSON line says the flight ended: `"done":true`, `"inline":`
  * or `"failed":true` in its first LOOKED_AT characters. Only the start is kept, so an `inline`
- * line of a megabyte of base64 costs nothing more than a short one (rev-eng).
+ * line of a megabyte of base64 costs nothing more than a short one.
  */
 export function endsFlight(lineStart: string): boolean {
   const head = lineStart.slice(0, LOOKED_AT).replace(/\s/g, "");

@@ -65,7 +65,7 @@ const BUCKET_PATH = "/bucket/";
 /**
  * The header a HEAD answers an object's size in. Not content-length: workerd sets that from the
  * body, and a HEAD's is null, so a stated one may arrive as 0 or not at all, and every stored pack
- * would look missing and be sent again, into the bucket lock's refusal (rev-eng).
+ * would look missing and be sent again, into the bucket lock's refusal.
  */
 const OBJECT_SIZE = "x-object-size";
 /**
