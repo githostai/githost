@@ -27,6 +27,8 @@ import {
 } from "@githost/repo/projects";
 import * as IssuesClient from "@githost/repo/issues-client";
 import { bodies, onRepo, people } from "../repo/collab";
+import { repoIssueWrites } from "../repo/collab-writes";
+import { titleAndBody } from "../edit-conflict";
 import type { Services } from "../services/request";
 import { listed, ownOf, postedOf, saveItemFields } from "./item-fields";
 import { onProject } from "./on-project";
@@ -226,6 +228,8 @@ export interface PaneRefused {
   readonly back: URL;
   readonly itemId: number;
   readonly typed: Typed;
+  /** The form it came from: `draft`, `convert`, `comment`, `edit` or `fields`. */
+  readonly op: string;
   readonly why: string;
   /** Someone else changed the draft's title or body: the panel shows theirs beside what was typed. */
   readonly conflict: boolean;
@@ -324,7 +328,16 @@ export async function paneWrite(
     why: string,
     conflict = false,
   ): PaneOutcome => ({
-    refused: { status, view, back, itemId, typed, why, conflict },
+    refused: {
+      status,
+      view,
+      back,
+      itemId,
+      typed,
+      op: get("op"),
+      why,
+      conflict,
+    },
   });
   const op = get("op");
   let saved = false;
@@ -349,6 +362,89 @@ export async function paneWrite(
             : `Set ${listed(done.changed)}.`,
         ),
       };
+    }
+    // A comment on the item's issue or pull request, as the viewer: its repository decides who may.
+    if (op === "comment") {
+      if (typed.body.trim() === "")
+        return refused(422, "A comment needs some text. Nothing was posted.");
+      if (typed.body.length > MAX_BODY)
+        return refused(
+          422,
+          `A comment is at most ${MAX_BODY.toLocaleString("en-US")} characters, and this is ${typed.body.length.toLocaleString("en-US")}. Nothing was posted.`,
+        );
+      const got = await onProject(s, "project item", (a) =>
+        ProjectsClient.item(a, found.id, itemId),
+      );
+      const facts = contentFacts(got.item.content);
+      if (facts === undefined)
+        return refused(
+          422,
+          "Only an issue or pull request takes comments. Nothing was posted.",
+        );
+      try {
+        await repoIssueWrites(
+          s,
+          { repoId: facts.repoId, full: `${facts.owner}/${facts.repo}` },
+          facts.number,
+        ).comment(typed.body);
+      } catch (e) {
+        if (!(e instanceof HttpError) || e.status >= 500) throw e;
+        return refused(
+          e.status,
+          e.status === 403 || e.status === 404
+            ? "You can't comment there. Nothing was posted."
+            : `Nothing was posted: ${e.message}.`,
+        );
+      }
+      return { to: said(back, "done", "Commented.") };
+    }
+    // The issue's or pull request's own title and text, as its page edits them: only what was
+    // changed is sent, with what the panel showed, and the repository refuses (409) a text someone
+    // changed since.
+    if (op === "edit") {
+      if (typed.title === "")
+        return refused(422, "It needs a title. Nothing was changed.");
+      if (typed.title.length > MAX_TITLE)
+        return refused(
+          422,
+          `A title is at most ${String(MAX_TITLE)} characters. Nothing was changed.`,
+        );
+      if (typed.body.length > MAX_BODY)
+        return refused(
+          422,
+          `Its text is at most ${MAX_BODY.toLocaleString("en-US")} characters, and this is ${typed.body.length.toLocaleString("en-US")}. Nothing was changed.`,
+        );
+      const changes = titleAndBody(form);
+      if (changes.title === undefined && changes.body === undefined)
+        return { to: said(back, "done", "Nothing changed.") };
+      const got = await onProject(s, "project item", (a) =>
+        ProjectsClient.item(a, found.id, itemId),
+      );
+      const facts = contentFacts(got.item.content);
+      if (facts === undefined)
+        return refused(
+          422,
+          "Only an issue or pull request is edited here. Nothing was changed.",
+        );
+      try {
+        await repoIssueWrites(
+          s,
+          { repoId: facts.repoId, full: `${facts.owner}/${facts.repo}` },
+          facts.number,
+        ).update(changes);
+      } catch (e) {
+        if (!(e instanceof HttpError) || e.status >= 500) throw e;
+        return refused(
+          e.status,
+          e.status === 409
+            ? "Someone changed it since you opened it. What it says now is above, and what you typed is in the form. Nothing was changed."
+            : e.status === 403 || e.status === 404
+              ? "You can't edit it. Nothing was changed."
+              : `Nothing was changed: ${e.message}.`,
+          e.status === 409,
+        );
+      }
+      return { to: said(back, "done", "Saved.") };
     }
     if (op !== "draft" && op !== "convert")
       return refused(422, "Nothing was changed.");

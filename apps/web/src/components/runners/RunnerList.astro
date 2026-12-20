@@ -43,7 +43,7 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
         <button type="button" class="btn copy-btn" data-copy="join-command" hidden><Icon name="copy" class="copy-i" /><Icon name="check" class="copied-i" /><span class="sr-only">Copy the command</span></button>
         <p class="sr-only" role="status"><span class="copy-status"></span></p>
       </div>
-      <p class="rl-hint">It asks there whether {whose === "you" ? "your" : `${whose}’s`} agents may run on it. The code works once, for 15 minutes, and is shown only here. Don’t send it to anyone. To take the computer off later: <code>{UNINSTALL}</code></p>
+      <p class="rl-hint">It asks there whether {whose === "you" ? "your" : `${whose}'s`} agents may run on it. The code works once, for 15 minutes, and is shown only here. Don't send it to anyone. To take the computer off later: <code>{UNINSTALL}</code></p>
       <p class="rl-hint">This page moves on by itself once the computer answers.</p>
       <p><Button href={`${here}/join/${encodeURIComponent(made.id)}`}>It has answered</Button></p>
     </div></div>

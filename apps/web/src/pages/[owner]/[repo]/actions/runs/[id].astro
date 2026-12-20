@@ -177,7 +177,7 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
         {run.approved_by && <div><dt>Approved by</dt><dd><Who name={run.approved_by.login} kind="User" />{ms(run.approved_at) && <span class="muted"><Time at={ms(run.approved_at)!} /></span>}</dd></div>}
         <div><dt>Attempt</dt><dd>{attempt ?? run.run_attempt}{Array.from({ length: run.run_attempt }, (_, i) => i + 1).filter((n) => n !== (attempt ?? run.run_attempt)).map((n) => <span class="muted"> · <a href={n === run.run_attempt ? here : runPath(name, id, n)}>{n === run.run_attempt ? "latest" : `attempt ${n}`}</a></span>)}</dd></div>
       </dl>
-      {run.no_secrets !== null && !waiting && !attempt && <p class="small muted">{run.no_secrets}, so it runs without the repository’s secrets and with a read-only token.</p>}
+      {run.no_secrets !== null && !waiting && !attempt && <p class="small muted">{run.no_secrets}, so it runs without the repository's secrets and with a read-only token.</p>}
       {approved && <Flash variant="attention" title="Approved, and queued.">It starts as soon as a runner takes it.</Flash>}
       {run.rerun_waiting && !attempt && !approved && (
         run.rerun_waiting.state === "pending"

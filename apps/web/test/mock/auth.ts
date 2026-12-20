@@ -568,7 +568,7 @@ async function runnerRoutes(
       state,
       expiresAt: Date.now() + 600_000,
       computer: {
-        name: "Sam’s MacBook",
+        name: "Sam's MacBook",
         system: "macOS 26.1 (arm64)",
         ip: "192.0.2.1",
         place: "Lisbon, PT",
