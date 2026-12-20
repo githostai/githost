@@ -1,5 +1,5 @@
 // Which of a Worker's Durable Object routes and queued message types declare no rows (route-table's
-// RowCeiling), held to a list that only shrinks (MECHANISMS.md rule 1). The rows gate
+// RowCeiling), held to a list that only shrinks (the wiki's What-githost-may-cost, rule 1). The rows gate
 // (tests/system/rows.test.ts) judges only what its round reaches; this needs nothing to run, so a
 // new route or message type declares its rows from its first commit. Each Worker's unit tests hold
 // its own tables to its test/rows-undeclared.json.

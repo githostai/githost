@@ -1,5 +1,5 @@
 // An agent's creator path: the creator chain as one sortable string, so a subtree is one range of
-// an index (MECHANISMS.md §1's listing row, §2's collaborator rows). Each segment is 16 lowercase hex
+// an index (docs/contributing/agents.md#the-row-every-list-reads listing row, §2's collaborator rows). Each segment is 16 lowercase hex
 // digits of an account id, fixed width, so string order is chain order: the owner first, then the
 // owner's agents from the root down, then the agent itself. Siblings sort by id, the order they
 // were made in. Its depth is capped by the chain an agent can be made at (MAX_CLAIMS_CHAIN), so no

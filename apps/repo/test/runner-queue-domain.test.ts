@@ -2045,7 +2045,7 @@ describe("the channel", () => {
   });
 });
 
-describe("a computer's socket (MECHANISMS.md §8)", () => {
+describe("a computer's socket (docs/contributing/runners.md)", () => {
   /** A socket opened as the runner, with each frame it's sent, parsed. */
   async function connect(): Promise<{
     readonly ws: WebSocket;

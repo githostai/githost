@@ -1,4 +1,4 @@
-// The object floor's schema side (MECHANISMS.md rule 2, §0; lib/migrate.ts Schema), measured in
+// The object floor's schema side (the wiki's What-githost-may-cost, rule 2; lib/migrate.ts Schema), measured in
 // rows as Cloudflare bills them (cursor.rowsRead / rowsWritten, summed once each cursor is read):
 // - a wake reads one row (`_schema`'s version) and writes none;
 // - every request after it pays 0 rows for the schema;

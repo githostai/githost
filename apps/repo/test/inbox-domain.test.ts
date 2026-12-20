@@ -7778,7 +7778,7 @@ describe("what's ready (GET /ready)", () => {
       Array.from({ length: 17 }, (_, i) => 9001 + i),
     );
     expect(got.more).toBe(true);
-    // MECHANISMS.md's "Ready for them": at most 20 entries, ≤ 60 rows read, 0 written (58 here). An
+    // The design's "Ready for them": at most 20 entries, ≤ 60 rows read, 0 written (58 here). An
     // ask's own writes, against main before asks (rows read / written): a review request delivered
     // 14/12 → 14/13 and a mention 11/6 → 11/7, the ask's index entry; a comment on a subject whose ask
     // stands 12/5 either way, since a write names the ask only when it changes; a thread read 7/3 → 8/3.

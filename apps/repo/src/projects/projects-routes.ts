@@ -454,7 +454,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     summary:
       "Projects.ItemPatch (a writer's): values set or cleared, archived or not, a draft's title and body; for githost's web a move in the same write, its issue's assignees and `expect` → Projects.ChangedItem (the item, and what it changed as it was), or 409 conflict with the item now. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the directory's counts when archiving (1), an issue's Repo told its Status when Status changed, and to close it or, with `reopen`, take that close back (1); with `assignees`, its Repo's POST and DELETE /issues/:n/assignees as the caller (2) and the directory's logins (1).",
     // The answer is the item with all its values: 20, and 1 for each (≤ 50 fields). Writes are 2, and
-    // 2 for each value set, up to all 50 in one call (MECHANISMS §4). A Status that changes reads what
+    // 2 for each value set, up to all 50 in one call (docs/contributing/issues.md). A Status that changes reads what
     // it was (1) and writes the item's row once more (movedAt). Closing or reopening its issue
     // adds its row read and written again, and its change of state for the burn-up (2).
     rows: { read: 80, written: 110 },
