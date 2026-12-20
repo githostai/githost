@@ -198,7 +198,7 @@ try {
           ...process.env,
           CLAUDE_CONFIG_DIR: config,
           ANTHROPIC_BASE_URL: modelUrl,
-          CLAUDE_CODE_OAUTH_TOKEN: "made-up",
+          ANTHROPIC_API_KEY: "sk-ant-api03-made-up",
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
           DISABLE_AUTOUPDATER: "1",
         },
