@@ -28,6 +28,7 @@ import { after, before, describe, it } from "node:test";
 import { API_ROUTES } from "../../apps/api/src/routes.ts";
 import { receiver } from "../api/hookserver.ts";
 import { servePort } from "../port.ts";
+import { joinComputer } from "../runner/join.ts";
 import {
   claimFirstAdminSession,
   claimIdp,
@@ -318,11 +319,12 @@ void describe("an agent's transcript, read from outside its chain", () => {
     });
 
     // Its agent's session on sam's runner, the transcript uploaded as the runner does.
-    const runner = await did(asSam(), "POST", "/api/v3/user/runners", {
+    const runner = await joinComputer(base, {
+      session: sam.session,
       name: "box",
       capacity: 4,
     });
-    const runnerToken = String(field(runner, "token"));
+    const runnerToken = runner.token;
     const made = await did(asSam(), "POST", "/api/v3/user/agents", {
       name: "scribe",
     });
@@ -330,7 +332,7 @@ void describe("an agent's transcript, read from outside its chain", () => {
     const started = await ask(asSam(), `/api/v3/users/${AGENT_PATH}/sessions`, {
       method: "POST",
       body: {
-        runner: String(field(runner, "id")),
+        runner: runner.id,
         goal: { repo: REPO, number: 1 },
         message: `told ${MARK}-first`,
       },
@@ -546,15 +548,13 @@ void describe("an agent's transcript, read from outside its chain", () => {
         state: "active",
       });
     }
-    const runner = await did(asSam(), "POST", `/api/v3/orgs/${org}/runners`, {
+    const runner = await joinComputer(base, {
+      session: sam.session,
+      org,
       name: "org box",
       capacity: 4,
     });
-    const asRunner: Who = {
-      name: "runner",
-      token: String(field(runner, "token")),
-      cookie: null,
-    };
+    const asRunner: Who = { name: "runner", token: runner.token, cookie: null };
     await did(asSam(), "POST", `/api/v3/orgs/${org}/agents`, {
       name: "helper",
     });
@@ -564,7 +564,7 @@ void describe("an agent's transcript, read from outside its chain", () => {
       "POST",
       `/api/v3/users/${helper}/sessions`,
       {
-        runner: String(field(runner, "id")),
+        runner: runner.id,
         message: `told ${MARK}-brief`,
       },
     );
@@ -657,7 +657,7 @@ void describe("an agent's transcript, read from outside its chain", () => {
         [rex, `/api/v3/users/${helper}`],
         [rex, `/api/v3/orgs/${org}/agents`],
         [rex, `/api/v3/orgs/${org}/runners`],
-        [rex, `/api/v3/orgs/${org}/runners/${String(field(runner, "id"))}`],
+        [rex, `/api/v3/orgs/${org}/runners/${runner.id}`],
         [rex, `${one}/transcript?offset=0`],
         [rex, `${one}/transcript.jsonl`],
         [rexIn, `/agents/${org}/helper`],
@@ -709,7 +709,7 @@ void describe("an agent's transcript, read from outside its chain", () => {
     await did(
       { name: OWNER, token: sam.session, cookie: null },
       "PUT",
-      `/api/v3/orgs/${org}/runners/${String(field(runner, "id"))}/allowed/${STRANGER}`,
+      `/api/v3/orgs/${org}/runners/${runner.id}/allowed/${STRANGER}`,
     );
     const renewed = await did(rex, "POST", `${one}/renew`, {
       message: "told by its adopter",

@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { after, before, describe, it } from "node:test";
 import { servePort } from "../port.ts";
-import { claimFirstAdmin, claimIdp } from "../signin/claim.ts";
+import { joinComputer } from "../runner/join.ts";
+import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const CLAIM = "0123456789abcdef0123456789abcdef";
@@ -95,10 +96,15 @@ void describe("a session's start on serve:system", () => {
       });
     });
     ok(ready, "serve exited before ready:\n" + log.slice(-4000));
-    person = await claimFirstAdmin(base, CLAIM, "ines");
+    const signedIn = await claimFirstAdminSession(base, CLAIM, "ines");
+    person = signedIn.token;
     // Room for every test's session: none of them ends, and a full runner is given no job.
-    const r = await made("/api/v3/user/runners", { name: "box", capacity: 20 });
-    runner = { id: String(field(r, "id")), token: String(field(r, "token")) };
+    const r = await joinComputer(base, {
+      session: signedIn.session,
+      name: "box",
+      capacity: 20,
+    });
+    runner = { id: r.id, token: r.token };
   });
 
   after(async () => {

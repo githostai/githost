@@ -1,7 +1,7 @@
 // Runners and agents' sessions for the demo seed (scripts/seed-system.ts, at its end), played through
 // the runner protocol (docs/api/runners.md) as a local runner would:
 //
-//   ines registers "studio" (capacity 4), which reports, and "build box" (capacity 8), which never has.
+//   ines adds "studio" (capacity 4), which reports, and "build box" (capacity 8), which never has.
 //   builder-7: a session stopped by ines three days ago; one renewed yesterday; the renewed one running
 //     now, its transcript live, with a commit it pushed (its Agent-Session trailer names the session's
 //     page) and a comment it made on its goal issue.
@@ -16,11 +16,15 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { joinComputer } from "../tests/runner/join.ts";
 
 export interface SeedRunnersArgs {
   base: string;
-  /** ines: the agents' owner, who registers the runners and starts their sessions. */
-  human: { name: string; token: string };
+  /**
+   * ines: the agents' owner, who adds the computers and starts their sessions. A computer is added
+   * with a code made in a session she signed in to herself (githost_session); without one, no runners.
+   */
+  human: { name: string; token: string; session: string | null };
   /** The organization atlas is in (seed-system's `geo`). */
   org: string;
   /** atlas's issue the running session works on (seed-system's diacritics issue). */
@@ -111,24 +115,25 @@ export async function seedRunners(a: SeedRunnersArgs): Promise<SeedRunnersIds> {
 
   let runner = "";
   let runnerToken = "";
-  await step("register the runners", async () => {
-    const r = await call(
-      "POST",
-      "/api/v3/user/runners",
-      { name: "studio", capacity: 4 },
-      ines,
-    );
-    runner = String(r.id);
-    runnerToken = String(r.token);
+  await step("add the computers", async () => {
+    const session = a.human.session;
+    if (session === null)
+      throw new Error("no signed-in session to add a computer with");
+    const r = await joinComputer(a.base, {
+      session,
+      name: "studio",
+      capacity: 4,
+    });
+    runner = r.id;
+    runnerToken = r.token;
     ids.runner = runner;
     ids.runnerToken = runnerToken;
-    const off = await call(
-      "POST",
-      "/api/v3/user/runners",
-      { name: "build box", capacity: 8 },
-      ines,
-    );
-    ids.offline = String(off.id);
+    const off = await joinComputer(a.base, {
+      session,
+      name: "build box",
+      capacity: 8,
+    });
+    ids.offline = off.id;
   });
   if (runner === "") return ids;
   const R = (
@@ -669,12 +674,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const seed = JSON.parse(readFileSync(seedFile, "utf8")) as {
     human: string;
     token: string;
+    session?: string | null;
     issues: { diacritics: number; orbit: number };
     runners?: SeedRunnersIds;
   };
   seed.runners = await seedRunners({
     base: process.env.BASE ?? "http://127.0.0.1:8787",
-    human: { name: seed.human, token: seed.token },
+    human: {
+      name: seed.human,
+      token: seed.token,
+      session: seed.session ?? null,
+    },
     org: "geo",
     issue: seed.issues.diacritics,
     orbitIssue: seed.issues.orbit,

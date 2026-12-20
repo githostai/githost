@@ -2779,7 +2779,7 @@ async function pickRunner(
       status: 422,
       type: "no-runner",
       message:
-        "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or register a computer to run it on (githost-runner register)",
+        "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or add a computer to run it on, at Settings → Runners → Add a computer",
     });
   const { id, container } = picked;
   if (container !== null) return { id, container };

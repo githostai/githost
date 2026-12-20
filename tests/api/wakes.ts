@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { Courier, port } from "../../plugins/githost/hooks/register.ts";
 import { session } from "../../plugins/githost/test/live.ts";
-import type { Helpers } from "./types.ts";
+import { joinComputer } from "../runner/join.ts";
+import { type Helpers, must } from "./types.ts";
 
 interface Agent {
   readonly login: string;
@@ -99,14 +100,11 @@ export async function run(t: Helpers): Promise<void> {
 
   /** A runner with `a` asleep on it: its next job within `s` seconds. */
   const asleep = async (a: Agent): Promise<(s: number) => Promise<Job>> => {
-    const runner = await ok<{ id: string; token: string }>(
-      "POST",
-      "/api/v3/user/runners",
-      {
-        auth: bearer(own),
-        body: { name: a.login.split("/").at(-1), capacity: 1 },
-      },
-    );
+    const runner = await joinComputer(t.BASE, {
+      session: must(own.session, "the owner's session"),
+      name: a.login.split("/").at(-1) ?? a.login,
+      capacity: 1,
+    });
     const started = await ok<{ id: string }>("POST", `${at(a)}/sessions`, {
       auth: bearer(own),
       body: { runner: runner.id },

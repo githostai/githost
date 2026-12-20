@@ -225,6 +225,9 @@ catalogs:
     '@resvg/resvg-js':
       specifier: ^2.6.2
       version: 2.6.2
+    '@scure/bip39':
+      specifier: ^2.5.0
+      version: 2.5.0
     '@types/node':
       specifier: 24.19.5
       version: 24.19.5
@@ -444,6 +447,9 @@ importers:
       '@githost/repo':
         specifier: workspace:*
         version: link:../repo
+      '@scure/bip39':
+        specifier: 'catalog:'
+        version: 2.5.0
     devDependencies:
       '@cloudflare/vitest-plugin':
         specifier: 'catalog:'
@@ -2151,6 +2157,9 @@ packages:
 
   '@rolldown/pluginutils@1.1.1':
     resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==}
+
+  '@scure/bip39@2.5.0':
+    resolution: {integrity: sha512-xkr8ksnPEvrofXL/xO/hPejbGKQgWY7+trEyCOdV7ZcY+mZFbTHCgZEcEaRg73gU8UXXl1NxAlNRKwalsksLnA==}
 
   '@shikijs/core@4.6.1':
     resolution: {integrity: sha512-uYEPnOiM5pR40dS6J1GpG3iL36M3VW884FTArGwI9rDqo9rYcEVyHhNHxiXVh/z0K3kcUC/m3cBVlQtzGCO/Ig==}
@@ -5312,6 +5321,10 @@ snapshots:
     optional: true
 
   '@rolldown/pluginutils@1.1.1': {}
+
+  '@scure/bip39@2.5.0':
+    dependencies:
+      '@noble/hashes': 2.5.0
 
   '@shikijs/core@4.6.1':
     dependencies:

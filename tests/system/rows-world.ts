@@ -21,6 +21,7 @@ import { promisify } from "node:util";
 import type { RowCeiling } from "../../packages/lib/src/route-table.ts";
 import { UNTHROTTLED } from "../api/unthrottle.ts";
 import { servePort } from "../port.ts";
+import { joinComputer } from "../runner/join.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import { field, upkeep } from "./rows.ts";
 import { budgetActions } from "./rows-budgets.ts";
@@ -388,7 +389,8 @@ export async function startWorld(): Promise<World> {
     );
 
     // ---- a runner, and two agents the person made running on it (docs/api/runners.md) ----
-    const person = (await claimFirstAdminSession(base, code, PERSON)).token;
+    const signedIn = await claimFirstAdminSession(base, code, PERSON);
+    const person = signedIn.token;
     // The round writes as fast as the serve answers: the person's Projects actions and the writer's
     // and reader's history, past the secondary limit's 80 writes a minute (GitHub's). Their caps
     // are lifted the sanctioned way (tests/api/unthrottle.ts), so a 429 doesn't end the round.
@@ -403,11 +405,12 @@ export async function startWorld(): Promise<World> {
         person,
         { rate_limit: UNTHROTTLED },
       );
-    const box = await rest("POST", "/api/v3/user/runners", person, {
+    const box = await joinComputer(base, {
+      session: signedIn.session,
       name: "box",
       capacity: 5,
     });
-    const runner = String(field(box, "token"));
+    const runner = box.token;
     const shop = PERSON + "/shop";
     await rest("POST", "/api/v3/user/repos", person, {
       name: "shop",
@@ -488,7 +491,7 @@ export async function startWorld(): Promise<World> {
       keys: join(state, "keys.json"),
       me,
       repo: shop,
-      runner: String(field(box, "id")),
+      runner: box.id,
       rest,
       tool,
       takenUp,
