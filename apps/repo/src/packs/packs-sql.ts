@@ -220,6 +220,28 @@ function insertPack(
   overlap: Overlap,
   now: number,
 ): void {
+  writePack(sql, pack, overlap, unseenBeside(sql, overlap), now);
+}
+
+/**
+ * insertPack for several packs, each counted against `against` and named in it: what's listed is
+ * read once for them all, since each one inserted is among those the next was counted against. A
+ * fork's page of its parent's packs lists up to MAX_LENT_PACKS at once.
+ */
+function insertPacks(
+  sql: SqlStorage,
+  packs: readonly (PackDef & { readonly duplicates: number })[],
+  against: readonly string[],
+  now: number,
+): void {
+  if (packs.length === 0) return;
+  const unseen = unseenBeside(sql, { kind: "counted", duplicates: 0, against });
+  for (const { duplicates, ...pack } of packs)
+    writePack(sql, pack, { kind: "counted", duplicates, against }, unseen, now);
+}
+
+/** Whether a listed pack, not hidden, may share objects with one counted as `overlap` says. */
+function unseenBeside(sql: SqlStorage, overlap: Overlap): boolean {
   const seen = new Set(overlap.kind === "counted" ? overlap.against : []);
   // A hidden pack is never streamed beside this one, so sharing objects with it is no overlap.
   const others = sql
@@ -227,11 +249,20 @@ function insertPack(
       "SELECT key, merged FROM packs WHERE hidden = 0",
     )
     .toArray();
-  const unseen = others.some(
+  return others.some(
     (p) =>
       !seen.has(p.key) &&
       (p.merged === null || !split(p.merged).every((k) => seen.has(k))),
   );
+}
+
+function writePack(
+  sql: SqlStorage,
+  pack: PackDef,
+  overlap: Overlap,
+  unseen: boolean,
+  now: number,
+): void {
   const counted = overlap.kind === "counted" ? overlap.duplicates : 0;
   const duplicates = unseen ? Math.max(counted, 1) : counted;
   const cut = duplicates === 0 ? pack.cut : null;
@@ -2414,6 +2445,7 @@ export {
   selectPacks as select,
   UNCOUNTED,
   insertPack as insert,
+  insertPacks,
   insertGarbage,
   insertReceive,
   receiveKey,
