@@ -56,6 +56,8 @@ export interface DirectoryAccount {
   readonly retiredAt: number | undefined;
   /** Bumped by each rename. */
   readonly loginV: number;
+  /** Its ids on the instances it was restored from, oldest first (formerIdsOf). */
+  readonly formerIds: readonly number[];
 }
 
 interface AccountRow {
@@ -67,10 +69,28 @@ interface AccountRow {
   revoked: number;
   retired_at: number | null;
   login_v: number;
+  former_ids: string | null;
 }
 
 const ACCOUNT_COLUMNS =
-  "a.id, a.login, a.type, a.created_at, a.creator_id, a.revoked, a.retired_at, a.login_v";
+  "a.id, a.login, a.type, a.created_at, a.creator_id, a.revoked, a.retired_at, a.login_v, a.former_ids";
+
+/**
+ * A row's former_ids (migrations/directory/0022): the ids it had on the instances it was restored from.
+ * Only an instance's restore writes them; anything but an array of whole numbers is none.
+ */
+export function formerIdsOf(text: string | null): readonly number[] {
+  if (text === null) return [];
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  return Array.isArray(v)
+    ? v.filter((x): x is number => Number.isSafeInteger(x) && Number(x) > 0)
+    : [];
+}
 
 const account = (r: AccountRow): DirectoryAccount => ({
   id: r.id,
@@ -81,6 +101,7 @@ const account = (r: AccountRow): DirectoryAccount => ({
   revoked: r.revoked === 1,
   retiredAt: r.retired_at ?? undefined,
   loginV: r.login_v,
+  formerIds: formerIdsOf(r.former_ids),
 });
 
 /** A lookup asked for more than MAX_LOOKUP at once. */
@@ -708,7 +729,7 @@ export function agentsPageQuery(
   const name = slash === -1 ? "" : key.slice(slash + 1);
   return {
     sql:
-      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.created_at, g.placeholder, r.repos " +
+      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.created_at, g.placeholder, g.former_ids, r.repos " +
       "FROM accounts a JOIN agents g ON g.owner_id = a.id LEFT JOIN agent_reach r ON r.id = g.id AND r.owner_id = g.owner_id " +
       // A range on login_lc (its index walks the owners in order), then past the key's name.
       "WHERE a.login_lc >= ? AND (a.login_lc > ? OR g.name_lc > ?) AND g.retired_at IS NULL " +
@@ -867,6 +888,8 @@ export interface DirectoryAgent {
    * never an agent that acted here. Bylines read it as "imported".
    */
   readonly placeholder: boolean;
+  /** Its ids on the instances it was restored from, oldest first (formerIdsOf). */
+  readonly formerIds: readonly number[];
 }
 
 interface AgentRow {
@@ -879,6 +902,7 @@ interface AgentRow {
   revoked: number;
   created_at: number | null;
   placeholder: number;
+  former_ids: string | null;
   /** How many repositories it reaches, as its home last counted (null until counted). */
   repos?: number | null;
 }
@@ -894,6 +918,7 @@ const agent = (x: AgentRow): DirectoryAgent => ({
   revoked: x.revoked === 1,
   createdAt: x.created_at ?? undefined,
   placeholder: x.placeholder === 1,
+  formerIds: formerIdsOf(x.former_ids),
 });
 
 /**
@@ -949,7 +974,7 @@ export async function agentsByIdsNow(
 function agentsIn(ids: readonly number[]): Query<AgentRow[]> {
   return {
     sql:
-      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.created_at, g.placeholder " +
+      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.created_at, g.placeholder, g.former_ids " +
       "FROM agents g JOIN accounts a ON a.id = g.owner_id " +
       "WHERE g.id IN (SELECT value FROM json_each(?))",
     params: [JSON.stringify(ids)],
@@ -993,6 +1018,7 @@ const jobAccount: NamedAccount = {
   revoked: false,
   retiredAt: undefined,
   loginV: 0,
+  formerIds: [],
 };
 
 const githostAccount: NamedAccount = {
@@ -1408,7 +1434,7 @@ export function agentsByLoginsQuery(
   });
   return {
     sql:
-      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.created_at, g.placeholder, " +
+      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.created_at, g.placeholder, g.former_ids, " +
       "p.value ->> 0 || '/' || (p.value ->> 1) AS asked " +
       "FROM json_each(?) p " +
       "JOIN accounts a ON a.id = coalesce(" +
@@ -1639,6 +1665,7 @@ interface ExportRow {
   revoked: number;
   retired_at: number | null;
   login_v: number;
+  former_ids: string | null;
 }
 
 /** An account as the accounts export lists it: a person, an organization, or an owned agent. */
@@ -1663,13 +1690,13 @@ export interface ExportedAccount extends Omit<DirectoryAccount, "type"> {
 function exportQuery(after: string, limit: number): Query<ExportRow[]> {
   return {
     sql:
-      "SELECT id, login, login_lc, type, created_at, creator_id, revoked, retired_at, login_v FROM (" +
-      "SELECT id, login, login_lc, type, created_at, creator_id, revoked, retired_at, login_v " +
+      "SELECT id, login, login_lc, type, created_at, creator_id, revoked, retired_at, login_v, former_ids FROM (" +
+      "SELECT id, login, login_lc, type, created_at, creator_id, revoked, retired_at, login_v, former_ids " +
       "FROM accounts WHERE login_lc > ?1 AND (id != 1 OR EXISTS " +
       "(SELECT 1 FROM accounts WHERE login_lc = 'acceptance-agents'))" +
       " UNION ALL " +
       "SELECT g.id, a.login || '/' || g.name, a.login_lc || '/' || g.name_lc, 'Bot', " +
-      "COALESCE(g.created_at, 0), g.maker_id, g.revoked, NULL, 0 " +
+      "COALESCE(g.created_at, 0), g.maker_id, g.revoked, NULL, 0, g.former_ids " +
       "FROM agents g JOIN accounts a ON a.id = g.owner_id " +
       "WHERE g.retired_at IS NULL AND a.retired_at IS NULL AND a.login_lc || '/' || g.name_lc > ?1" +
       ") ORDER BY login_lc, id LIMIT ?2",
@@ -1715,6 +1742,7 @@ export async function exportAccounts(
       revoked: x.revoked === 1,
       retiredAt: x.retired_at ?? undefined,
       loginV: x.login_v,
+      formerIds: formerIdsOf(x.former_ids),
     })),
     next: rows.length > n ? page.at(-1)?.login_lc : undefined,
   };

@@ -1941,6 +1941,7 @@ const WAITING = {
 /** What the instance's restore alone may write, asked as it asks: anyone else is refused before the calls these count. */
 const RESTORE_CASES: readonly Case[] = (
   [
+    ["/ids-above", "/ids-above", { account: 500, agent: 4100 }],
     ["/accounts/:login/statuses", "/accounts/mona/statuses", { statuses: [] }],
     [
       "/accounts/:login/audit",
@@ -5860,6 +5861,8 @@ describe("each route's subrequest bound", () => {
       "GET /api/admin/accounts/:login/audit/names": 6 + FOUND_RETRIES,
       "POST /api/admin/accounts/:login/audit": 6 + FOUND_RETRIES,
       "POST /api/admin/accounts/:login/settings": 6 + FOUND_RETRIES,
+      // The caller's and auth's ids-above.
+      "POST /api/admin/ids-above": 4 + FOUND_RETRIES,
       "GET /api/admin/orgs/:org/invitations": 7 + FOUND_RETRIES,
       "POST /api/admin/orgs/:org/invitations": 6 + FOUND_RETRIES,
       "POST /api/admin/repos/:repo/invitations": 7 + FOUND_RETRIES,

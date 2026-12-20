@@ -309,7 +309,11 @@ describe("an agent's goal", () => {
     expect((await claim()).status).toBe(409);
     await call("person", "DELETE", "/session");
     await inAgent((c) => {
-      c.sql.exec("UPDATE Session SET state = 'ended' RETURNING id").toArray();
+      c.sql
+        .exec(
+          "UPDATE Session SET state = 'ended', endedAt = since RETURNING id",
+        )
+        .toArray();
     });
     await start(null);
     expect((await live())?.goal).toBeNull();

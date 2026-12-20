@@ -2,12 +2,14 @@
 // answer for whether those agents' transcripts come to githost (auth's machine aspect, on the
 // viewer's own Account with their seal: nobody else is answered).
 //
-// Bounds, in subrequests: readMachine 1 (the Account's list); listMachines 1; machinesWaiting 1; answerMachine 1.
+// Bounds, in subrequests: readMachine 1 (the Account's list); listMachines 1; machinesWaiting 1; answerMachine 1;
+// chooseForAgent 2 (the directory, then the agent's Account).
 import * as MachineClient from "@githost/auth/machine-client";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Machine from "@githost/auth/machine";
 import type { Services } from "../services/request";
 import { viewerRef } from "./read";
+import { agentNamed, onAccount } from "./sessions";
 
 /** One of the viewer's computers by its id, or null when they have none by it. */
 export async function readMachine(
@@ -67,6 +69,30 @@ export async function answerMachine(
         { answer },
       );
     });
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+/**
+ * The viewer's choice for agent `login` alone on one of their computers, in place of their answer for
+ * the computer; null follows the computer's again. Null where auth says no (404): its sessions never ran
+ * there, or it isn't the viewer's computer.
+ */
+export async function chooseForAgent(
+  s: Services,
+  login: string,
+  machineId: string,
+  answer: "githost" | "machine" | null,
+): Promise<Machine.Choice | null> {
+  const agent = await agentNamed(s, login);
+  try {
+    return await onAccount(s, "auth machine choice", (a) =>
+      MachineClient.setChoice(a, { accountId: agent.id }, machineId, {
+        answer,
+      }),
+    );
   } catch (e) {
     if (e instanceof HttpError && e.status === 404) return null;
     throw e;
