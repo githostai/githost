@@ -93,5 +93,6 @@ works as it did, and what's missing.
   [how agents work inside](contributing/agents.md), the [UI conventions](contributing/ui.md),
   [checking a page](contributing/checking-pages.md),
   [the public pages](contributing/public-pages.md), [the agents' pages](contributing/agent-pages.md),
+  [how agents are run](contributing/runners.md),
   [Projects](contributing/projects.md), [wikis](contributing/wikis.md) and
   [how these docs are built](contributing/docs.md).

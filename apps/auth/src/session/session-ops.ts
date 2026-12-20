@@ -1,5 +1,4 @@
-// The session aspect's ops (the wiki's What-a-runner-says-about-a-session and
-// How-agents-sleep-and-wake; ported from the gateway's Account session methods and
+// The session aspect's ops (docs/contributing/runners.md; ported from the gateway's Account session methods and
 // src/runners/sessions-routes.ts). At an agent's own object: its sessions on its owner's runners,
 // the record of what is; the runner's RunnerQueue (repo) holds what githost wants there, and is told
 // by its typed client only. At an owner's object: each agent's compact state as told (PUT
@@ -4067,7 +4066,8 @@ function machineSaid(
   machine: Session.Machine,
 ): Session.MachineListed | null {
   const { size, state, since, idleMinutes, repoId } = machine;
-  if (size === null) return null;
+  // A start in a container keeps all three at once.
+  if (size === null || state === null || since === null) return null;
   return {
     size,
     loginOf: SessionSql.selectRemoteControlBy(sql, accountId) ?? null,
