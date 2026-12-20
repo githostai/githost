@@ -118,7 +118,6 @@ function hasName(sql: SqlStorage, name: string): boolean {
   );
 }
 
-/** Every key, by name: at most MAX_KEYS. */
 /** The key named `name`, by its name's unique index: one row. */
 function selectNamed(sql: SqlStorage, name: string): Keys.Named | undefined {
   const row = sql
@@ -132,6 +131,7 @@ function selectNamed(sql: SqlStorage, name: string): Keys.Named | undefined {
     : { number: row.number, version: row.version };
 }
 
+/** Every key, by name: at most MAX_KEYS. */
 function selectKeys(sql: SqlStorage): readonly Keys.Val[] {
   return sql
     .exec<KeyRow>("SELECT " + KEY_COLUMNS + " FROM keys_saved ORDER BY name")
@@ -270,7 +270,9 @@ function selectFirstUsers(
 ): readonly (Keys.UserVal & { readonly count: number })[] {
   const byKey = new Map<number, Keys.UserVal[]>();
   for (const row of sql
-    .exec<UserRow>("SELECT " + USER_COLUMNS + " FROM keys_users ORDER BY number")
+    .exec<UserRow>(
+      "SELECT " + USER_COLUMNS + " FROM keys_users ORDER BY number",
+    )
     .toArray()) {
     const user = fromUserRow(row);
     const given = byKey.get(user.number);
