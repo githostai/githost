@@ -43,6 +43,7 @@ const lines = content.split("\n").length;
   .pt-text { display: block; border: 0; border-radius: 0; padding: var(--space-parts); min-height: 18rem; }
   .pt-text.mono { font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.6; tab-size: 4; }
   .pt-text[wrap="off"] { white-space: pre; overflow-wrap: normal; overflow-x: auto; }
-  .pt-text:focus-visible { outline-offset: -2px; }
+  /* The ring stays inside the frame: the page's halo would spill over the tabs as a band. */
+  .pt-text:focus-visible { outline-offset: -2px; box-shadow: none; }
   .pt-preview { margin: 0; padding: var(--pad-sheet); min-height: 18rem; }
 </style>

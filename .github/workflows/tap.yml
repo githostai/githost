@@ -1,0 +1,68 @@
+# githost-runner as a person gets it: installed with the one command the guide gives,
+# from the published tap and release, on clean machines, then asked to join githost.ai with a code nobody
+# made, which githost.ai has to refuse. Run it by hand after each release:
+#   gh workflow run tap.yml -R githostai/githost -f version=0.1.0
+name: the published tap
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The release it has to install, such as 0.1.0.
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  install:
+    name: install (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    env:
+      VERSION: ${{ inputs.version }}
+      LINUXBREW: /home/linuxbrew/.linuxbrew/bin/brew # paths-ok
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - name: The guide's command
+        run: |
+          [ "$RUNNER_OS" = macOS ] || eval "$($LINUXBREW shellenv)"
+          ! command -v githost-runner
+          brew install githostai/tap/githost-runner
+          said="$(githost-runner --version)"
+          echo "$said"
+          [ "$said" = "githost-runner $VERSION" ]
+          # What Homebrew put there is what the release's sums say.
+          f="$(brew --cache githostai/tap/githost-runner)"
+          sums="$(curl -fsSL "https://github.com/githostai/githost/releases/download/runner-v$VERSION/SHA256SUMS")"
+          echo "$sums" | grep -q "$(shasum -a 256 "$f" | cut -d' ' -f1)"
+      # join first checks that agents could start here, so what they need is put here first.
+      - name: What agents need
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get install -y --no-install-recommends bubblewrap socat
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            for p in /etc/apparmor.d/*bwrap-userns-restrict*; do [ -e "$p" ] && sudo apparmor_parser -R "$p" && sudo rm "$p"; done
+            sudo systemctl reload apparmor
+          fi
+      - name: githost.ai refuses a code nobody made
+        run: |
+          [ "$RUNNER_OS" = macOS ] || eval "$($LINUXBREW shellenv)"
+          set +e
+          # In a terminal, as join needs, with nobody typing.
+          if [ "$RUNNER_OS" = macOS ]; then
+            said="$(script -q /dev/null githost-runner join ZZZZ-ZZZZ-ZZZZ < /dev/null 2>&1)"
+          else
+            said="$(script -qec 'githost-runner join ZZZZ-ZZZZ-ZZZZ' /dev/null < /dev/null 2>&1)"
+          fi
+          code=$?
+          set -e
+          echo "$said"
+          echo "ended $code"
+          # It got as far as asking githost.ai, which said no.
+          ! echo "$said" | grep -q "can't join yet\|in a terminal yourself"
+          echo "$said" | grep -q "that code doesn't work"
+          [ ! -e "$HOME/.githost-runner/runner-token" ]

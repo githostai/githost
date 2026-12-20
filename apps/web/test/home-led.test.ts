@@ -41,7 +41,7 @@ const row = (
   ...more,
 });
 const one = (more: Partial<Listing.Listed>) =>
-  ledOf([{ agents: [row(1, 5, more)], more: false }]).agents[0];
+  ledOf([{ agents: [row(1, 5, more)], more: false }], null).agents[0];
 
 const held = (state: Listing.GoalState): Partial<Listing.Listed> => ({
   goal: "geo/orbit#4",
@@ -57,10 +57,13 @@ const held = (state: Listing.GoalState): Partial<Listing.Listed> => ({
 });
 
 void test("every owner's are one list, whoever spoke last first, and say when there are more", () => {
-  const two = ledOf([
-    { agents: [row(1, 10), row(2, 30)], more: false },
-    { agents: [row(3, 20, { status: null })], more: false },
-  ]);
+  const two = ledOf(
+    [
+      { agents: [row(1, 10), row(2, 30)], more: false },
+      { agents: [row(3, 20, { status: null })], more: false },
+    ],
+    null,
+  );
   assert.deepEqual(
     two.agents.map((a) => [a.agentId, a.said?.text]),
     [
@@ -70,9 +73,9 @@ void test("every owner's are one list, whoever spoke last first, and say when th
     ],
   );
   assert.equal(two.more, false);
-  assert.equal(ledOf([{ agents: [row(1, 1)], more: true }]).more, true);
+  assert.equal(ledOf([{ agents: [row(1, 1)], more: true }], null).more, true);
   const many = Array.from({ length: LED_SHOWN + 1 }, (_, i) => row(i + 1, i));
-  const cut = ledOf([{ agents: many, more: false }]);
+  const cut = ledOf([{ agents: many, more: false }], null);
   assert.equal(cut.agents.length, LED_SHOWN);
   assert.equal(cut.more, true);
 });

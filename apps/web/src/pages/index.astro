@@ -34,7 +34,7 @@ const note = flash(Astro.url);
 // lib/home/read.ts: the open pull requests across every repository the viewer reads, held to
 // lib/ready-list.ts's rule; what the agents they answer for said last, what stopped them and what they
 // spent; the top of the order; and the people and repositories these name.
-const home = await readHome(services);
+const home = await readHome(services, Astro.locals.me?.name ?? null);
 
 // Ready for you: what someone asked of them by name, from their Inbox (lib/home/ready.ts, githost#386).
 // A few; the rest are on Notifications, one press away, never counted.

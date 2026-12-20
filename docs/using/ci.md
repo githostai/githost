@@ -461,8 +461,8 @@ and nothing a pull request saves is seen by any branch or other pull request. A
 `pull_request_target` run is at the default branch, and writes `refs/pull/<n>/target` instead.
 
 **Size.** A repository's caches hold at most 10 GiB in all (`PATCH …/actions/cache/usage-policy`
-sets less). Saving reserves its size first: the least recently used entries are evicted to make
-room, or the save is refused if it can't fit. Entries are listed and deleted through the API
+sets less), and at most 10,000 entries. Saving reserves its size first: the least recently used
+entries are evicted to make room, or the save is refused if it can't fit. Entries are listed and deleted through the API
 ([Caches](../api/ci.md#caches)).
 
 **Unfinished uploads.** An entry, like an artifact, is written as an R2 multipart upload. One the
@@ -680,8 +680,8 @@ the instance it serves.
   redirecting.
 - Pull request runs use the head commit, not a merge commit; `paths` for pull requests
   compare the base commit's tree with the head's directly (GitHub uses the merge base).
-- Caches are zips, not tar archives, and are evicted by size only (GitHub also drops entries
-  unused for 7 days); a pull request's scope is `refs/pull/<n>/head`, not `…/merge`.
+- Caches are zips, not tar archives, and are evicted by size and past 10,000 entries (GitHub has no
+  count, and drops entries unused for 7 days); a pull request's scope is `refs/pull/<n>/head`, not `…/merge`.
 - Expressions see every context everywhere.
 - A waiting `concurrency:` run shows `queued`, not `pending`.
 - Runs from forks: approval is required whenever the author can't write (GitHub's
