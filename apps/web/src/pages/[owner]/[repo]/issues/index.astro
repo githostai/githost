@@ -192,7 +192,7 @@ const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Cl
         <Menu label={`Sort: ${order.label}`} caret align="end" summaryClass="btn btn-sm">
           <p class="menu-head">Sort by</p>
           <ul class="menu-list">
-            {ORDERS.map((o) => <li><a href={at({ sort: o === ORDERS[0] ? undefined : o.key })} aria-current={o === order ? "true" : undefined}>{o.label}</a></li>)}
+            {ORDERS.map((o) => <li><a href={at({ sort: o === ORDERS[0] ? undefined : o.key })} aria-current={o === order ? "true" : undefined}>{o === order ? <Icon name="check" /> : <span class="menu-check" aria-hidden="true" />}{o.label}</a></li>)}
           </ul>
         </Menu>
       </div>
@@ -220,6 +220,7 @@ const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Cl
   </div>
 </Layout>
 <style>
+  .menu-check { display: inline-block; inline-size: 16px; flex: none; }
   .filter-menus { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .people { display: inline-flex; gap: 2px; }
   .comments { display: inline-flex; align-items: baseline; gap: var(--space-1); color: var(--fg-muted); min-height: 24px; font-size: var(--text-sm); text-decoration: none; }

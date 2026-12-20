@@ -5,6 +5,7 @@
 import Blankslate from "../../../../components/Blankslate.astro";
 import Button from "../../../../components/Button.astro";
 import Flash from "../../../../components/Flash.astro";
+import Icon from "../../../../components/Icon.astro";
 import Menu from "../../../../components/Menu.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import Pagination from "../../../../components/Pagination.astro";
@@ -108,7 +109,7 @@ const caption = `${state === "all" ? "All" : state === "open" ? "Open" : "Closed
         <Menu label={`Sort: ${order.label}`} caret align="end" summaryClass="btn btn-sm">
           <p class="menu-head">Sort by</p>
           <ul class="menu-list">
-            {ORDERS.map((o) => <li><a href={at(state, o === ORDERS[0] ? undefined : o.key)} aria-current={o === order ? "true" : undefined}>{o.label}</a></li>)}
+            {ORDERS.map((o) => <li><a href={at(state, o === ORDERS[0] ? undefined : o.key)} aria-current={o === order ? "true" : undefined}>{o === order ? <Icon name="check" /> : <span class="menu-check" aria-hidden="true" />}{o.label}</a></li>)}
           </ul>
         </Menu>
       </div>
@@ -143,4 +144,5 @@ const caption = `${state === "all" ? "All" : state === "open" ? "Open" : "Closed
   </div>
 </Layout>
 <style>
+  .menu-check { display: inline-block; inline-size: 16px; flex: none; }
 </style>
