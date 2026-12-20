@@ -2,6 +2,7 @@
 import type { SqlStorage, SqlStorageValue } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0005 from "../../migrations/said/0005-tables.sql";
+import migration0006 from "../../migrations/said/0006-no-path.sql";
 import type * as Repo from "../repo/repo.ts";
 import type { Issue, Removed } from "../tenant/status/status.ts";
 import type { Names } from "./said-names-ops.ts";
@@ -9,6 +10,7 @@ import * as Said from "./said.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "said", version: 5, name: "tables", sql: migration0005 },
+  { aspect: "said", version: 6, name: "no-path", sql: migration0006 },
 ];
 
 type SaidRow = {
@@ -19,7 +21,6 @@ type SaidRow = {
   readonly at: number;
   readonly text: string;
   readonly number: number | null;
-  readonly path: string | null;
   readonly removedBy: number | null;
   readonly removedAt: number | null;
   readonly names: string | null;
@@ -43,7 +44,7 @@ const VISIBILITIES: readonly Repo.Visibility[] = [
 
 const COLUMNS =
   "seq, home_id AS homeId, status_id AS statusId, agent_id AS agentId, at, text, " +
-  "issue_number AS number, issue_path AS path, removed_by AS removedBy, removed_at AS removedAt, names, visibility, first";
+  "issue_number AS number, removed_by AS removedBy, removed_at AS removedAt, names, visibility, first";
 
 function fromRow(row: SaidRow): Said.Val {
   return {
@@ -52,12 +53,7 @@ function fromRow(row: SaidRow): Said.Val {
     agentId: row.agentId,
     at: row.at,
     text: row.text,
-    issue:
-      row.number !== null
-        ? { number: row.number }
-        : row.path !== null
-          ? { path: row.path }
-          : null,
+    issue: row.number === null ? null : { number: row.number },
     // This column's own writer, insert() below.
     first: row.first === null ? null : (JSON.parse(row.first) as Issue),
     removed:
@@ -80,13 +76,6 @@ const keptOf = (row: SaidRow): Kept => ({
   visibility: VISIBILITIES.find((v) => v === row.visibility),
 });
 
-/** What an issue is in the table. */
-const issueColumns = (issue: Said.Issue | null) =>
-  [
-    issue !== null && "number" in issue ? issue.number : null,
-    issue !== null && "path" in issue ? issue.path : null,
-  ] as const;
-
 /** Keep the copy, as the newest its agent said here; nothing where it's here already, or removed. */
 function insert(
   sql: SqlStorage,
@@ -103,14 +92,14 @@ function insert(
     agentId,
   );
   sql.exec(
-    "INSERT INTO said (home_id, status_id, agent_id, at, text, issue_number, issue_path, names, visibility, first) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO said (home_id, status_id, agent_id, at, text, issue_number, names, visibility, first) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     def.homeId,
     def.statusId,
     agentId,
     def.at,
     def.text,
-    ...issueColumns(def.issue),
+    def.issue?.number ?? null,
     names === "hidden" ? "" : JSON.stringify(names),
     visibility,
     def.first === null ? null : JSON.stringify(def.first),
@@ -177,48 +166,35 @@ function removeRestored(
   );
 }
 
-/** The index ranges an `of` reads, each a condition and what it binds. */
-function rangesOf(
-  of: Said.Of,
-): readonly (readonly [string, readonly SqlStorageValue[]])[] {
+/** The index range an `of` reads: a condition and what it binds. */
+function rangeOf(of: Said.Of): readonly [string, readonly SqlStorageValue[]] {
   switch (of.kind) {
     case "issue":
-      return [
-        ...(of.number === undefined
-          ? []
-          : [["issue_number = ?", [of.number]] as const]),
-        ...(of.path === undefined
-          ? []
-          : [["issue_path = ?", [of.path]] as const]),
-      ];
+      return ["issue_number = ?", [of.number]];
     case "agent":
-      return [["agent_id = ?", [of.agentId]]];
+      return ["agent_id = ?", [of.agentId]];
     case "newest":
-      return [["newest = 1", []]];
+      return ["newest = 1", []];
     case "all":
-      return [["TRUE", []]];
+      return ["TRUE", []];
   }
 }
 
 /** Newest first, at most `limit`, each with its place. */
 function list(sql: SqlStorage, q: Said.Query): readonly Kept[] {
-  return rangesOf(q.of)
-    .flatMap(([where, binds]) =>
-      sql
-        .exec<SaidRow>(
-          "SELECT " +
-            COLUMNS +
-            " FROM said WHERE " +
-            where +
-            " AND seq < ? ORDER BY seq DESC LIMIT ?",
-          ...binds,
-          q.before ?? Number.MAX_SAFE_INTEGER,
-          q.limit,
-        )
-        .toArray(),
+  const [where, binds] = rangeOf(q.of);
+  return sql
+    .exec<SaidRow>(
+      "SELECT " +
+        COLUMNS +
+        " FROM said WHERE " +
+        where +
+        " AND seq < ? ORDER BY seq DESC LIMIT ?",
+      ...binds,
+      q.before ?? Number.MAX_SAFE_INTEGER,
+      q.limit,
     )
-    .toSorted((a, b) => b.seq - a.seq)
-    .slice(0, q.limit)
+    .toArray()
     .map(keptOf);
 }
 

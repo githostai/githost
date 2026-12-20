@@ -26,9 +26,6 @@ const split = (name: string): Name => {
   return { owner: name.slice(0, slash), name: name.slice(slash + 1) };
 };
 
-const hereOf = (named: Status.Mention): Said.Issue =>
-  "path" in named ? { path: named.path } : { number: named.number };
-
 /**
  * What `text` is about. `goalRepo` is the repository a `#12` alone is in, asked only when the first
  * issue is one; `readable` is asked once, with every name, only when there's an issue. A status that
@@ -64,11 +61,11 @@ async function about(
     copies.set(r.repoId, {
       repoId: r.repoId,
       repo: r.ownerLogin + "/" + r.name,
-      issue: there === undefined ? null : hereOf(there),
+      issue: there === undefined ? null : { number: there.number },
     });
   }
   return {
-    issue: { repo: name, repoId: repo.repoId, ...hereOf(first) },
+    issue: { repo: name, repoId: repo.repoId, number: first.number },
     copies: [...copies.values()],
   };
 }

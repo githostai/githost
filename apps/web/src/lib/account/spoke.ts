@@ -44,10 +44,7 @@ const ms = (at: string | null): number | null =>
   at === null ? null : Date.parse(at);
 
 function issueOf(i: NonNullable<Row["status"]>["issue"]): SpokeIssue | null {
-  if (i === null) return null;
-  return "number" in i
-    ? { repo: i.repository, number: i.number }
-    : { repo: i.repository, path: i.path };
+  return i === null ? null : { repo: i.repository, number: i.number };
 }
 
 /** Why it isn't working. A stop someone made is theirs, whatever its session last did. */
