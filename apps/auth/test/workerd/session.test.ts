@@ -6356,6 +6356,27 @@ function listedQueued(
     });
 }
 
+describe("where an agent runs, told to its owner", () => {
+  it("is told as it starts and as it ends, and never as it sleeps and wakes where it was", async () => {
+    await world();
+    const id = await started();
+    const told = (): Promise<number> =>
+      inAccount(AGENT, async (c) => {
+        const queued = listedQueued(c).length;
+        await SessionOps.tellListed(c, 0);
+        c.sql.exec("DELETE FROM actor_queue WHERE type = 'session/listed'");
+        return queued;
+      });
+    await told();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    await move(moveOf(id, 3, "running"));
+    expect(await told()).toBe(0);
+    await move(moveOf(id, 4, "ended", { why: "crashed" }));
+    expect(await told()).toBe(1);
+  });
+});
+
 describe("the owner's list, when its push fails", () => {
   it("keeps the mark through a failed push and retries it, so an end is never lost", async () => {
     await world();
