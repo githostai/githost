@@ -363,7 +363,7 @@ const REASONS: readonly { why: string; of: RegExp }[] = [
   },
   {
     why: "the Mac's own services, on any day",
-    of: /^(Library\/(Application Support\/(AddressBook|networkserviceproxy)|AppleMediaServices|CoreFollowUp|Developer\/CoreSimulator|DoNotDisturb|HomeKit|Logs\/(CoreSimulator|CrashReporter|com\.apple\.[^/]+))|Pictures\/Photos Library\.photoslibrary\/(private\/com\.apple\.photoanalysisd|resources\/caches)|Movies\/TV\/TV Library\.tvlibrary)(\/|$)/,
+    of: /^(Library\/(Application Support\/(AddressBook|networkserviceproxy)|AppleMediaServices|Preferences\/diagnostics_agent\.plist|CoreFollowUp|Developer\/CoreSimulator|DoNotDisturb|HomeKit|Logs\/(CoreSimulator|CrashReporter|com\.apple\.[^/]+))|Pictures\/Photos Library\.photoslibrary\/(private\/com\.apple\.photoanalysisd|resources\/caches)|Movies\/TV\/TV Library\.tvlibrary)(\/|$)/,
   },
   {
     why: "Homebrew's downloads and logs",
