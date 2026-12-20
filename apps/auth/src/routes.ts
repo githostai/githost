@@ -1574,7 +1574,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "Append a transcript part (R2 put): the session's runner, or the agent itself for its own session on a person's machine while its person says its transcripts go to githost (else refused `not-chosen`, nothing put). githost credentials in it are redacted before it's stored; those outside the agent's chain, or split across appends, are ended (≤4 accounts called, the rest queued).",
-    rows: { read: 20, written: 6 },
+    // A runner's turn whose plugin hasn't reported since the session came up marks it unheard
+    // (session-ops.ts turnUnheard, #470): the session row, the agent's state, its home told and
+    // the unheard message queued, about 12 rows read and 6 written. That happens once per run, and
+    // only when the plugin can't reach githost. A person learning their agent can't hear them is
+    // worth those rows. A normal append stays within 20 read and 6 written.
+    rows: { read: 32, written: 12 },
   },
   {
     aspect: "budget",
