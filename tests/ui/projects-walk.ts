@@ -3388,6 +3388,31 @@ try {
     await four("panel-thread", at);
   });
 
+  // A filtered view's Add item gives the new item the filter's values, so it shows where it was added.
+  await section("fills", async () => {
+    const at = `${main.path}/views/1?filter=${encodeURIComponent("status:Todo priority:High")}`;
+    await page.goto(BASE + at);
+    const add = page.locator("details[data-pj-add]").last();
+    await add.locator("summary").click();
+    await add.locator("input[name=title]").fill("Chart the new moorings");
+    await add.locator("input[name=title]").press("Enter");
+    await page.waitForLoadState("load");
+    const row = page.locator(".pj-row", { hasText: "Chart the new moorings" });
+    await row
+      .first()
+      .waitFor({ timeout: 10_000 })
+      .catch(() => undefined);
+    const shown = await row.allInnerTexts();
+    check(
+      "an item added to a view filtered by status:Todo priority:High is Todo and High, so it stays in view",
+      shown.length === 1 &&
+        shown[0]?.includes("Todo") === true &&
+        shown[0]?.includes("High") === true,
+      shown,
+    );
+    await four("fills", at);
+  });
+
   await section("order", async () => {
     const p0 = await newProject("Harbor tabs", []);
     await newView(p0.path, "board");
