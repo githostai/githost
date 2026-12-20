@@ -632,7 +632,7 @@ function finish(
       ForgetActor.queueForget(context, result.ok, now);
       break;
   }
-  JobsSql.pruneDone(sql);
+  JobsSql.pruneDone(sql, j.seq);
   SessionsSql.pruneEnded(sql, now);
   return moved.filter((m): m is RunnerQueue.QueueSession => m !== undefined);
 }

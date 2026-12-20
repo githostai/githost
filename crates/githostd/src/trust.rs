@@ -20,6 +20,15 @@ pub fn state_file() -> PathBuf {
     }
 }
 
+/// A path as its person would write it: from `~` when it's in their home folder.
+pub fn shown(path: &Path) -> String {
+    let person = std::env::var_os("HOME").filter(|h| !h.is_empty());
+    match person.and_then(|h| path.strip_prefix(h).ok()) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
 /// Whether `root` is trusted in `file`.
 pub fn trusted(file: &Path, root: &Path) -> bool {
     std::fs::read(file)
@@ -72,8 +81,8 @@ fn trust_with(file: &Path, root: &Path, before_rename: impl FnMut()) -> Result<O
     )
 }
 
-/// Take back `trust` for `root` and every folder inside it (each session's launch trusts its own
-/// folder too): remove `hasTrustDialogAccepted` from those entries in `file`, and nothing else.
+/// Take back `trust` for `root` and every folder inside it (a launch trusts an agent's folder that is
+/// itself a repository): remove `hasTrustDialogAccepted` from those entries in `file`, and nothing else.
 /// Claude Code keeps more of its own in them, and folders outside `root` are the person's.
 /// `Already` when there's nothing to take back, the file included.
 pub fn untrust(file: &Path, root: &Path) -> Result<Outcome, String> {

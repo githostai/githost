@@ -1,7 +1,7 @@
 // What the viewer hears from a repository, as GitHub's Watch has it: what they take part in or are
-// mentioned in (how everyone starts), everything said in its issues and pull requests (the Repo
-// object's subscription), or nothing (their Inbox's mute of it). Watching files is something else
-// (lib/watch.ts).
+// mentioned in (how everyone starts), everything said in its issues and pull requests and each
+// release (the Repo object's subscription), or nothing (their Inbox's mute of it). Watching files is
+// something else (lib/watch.ts).
 //
 // Bounds, in subrequests: readIgnored 1, and none signed out or for who watches it, since ignoring
 // ends a watch; setHears 2.
@@ -29,7 +29,7 @@ export const CHOICES: readonly {
   {
     hears: "all",
     title: "All activity",
-    says: "Every issue and pull request: opened, commented on, reviewed, closed.",
+    says: "Every release, and every issue and pull request: opened, commented on, reviewed, closed.",
   },
   {
     hears: "ignore",
