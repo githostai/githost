@@ -396,12 +396,14 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
   .pj-t-acts { display: flex; align-items: center; gap: var(--space-1); }
   .pj-t-set { padding-block: var(--space-1) !important; }
   .pj-set { display: flex; align-items: center; gap: var(--space-1); margin: 0; }
-  .pj-set-dot { display: inline-flex; padding-inline-start: var(--space-1); }
+  .pj-set-dot { display: inline-flex; }
   /* No option: its room kept, so every row's value starts at the same edge. The base sheet's
      [hidden] is display: none !important, so keeping the room takes the same weight. */
   .pj-set-dot[hidden] { display: inline-flex !important; visibility: hidden; }
   /* Quiet as the cell's text it stands for, its chevron always there; its edge shows on hover and focus. */
   .pj-set-s { width: auto; min-width: 9rem; max-width: 14rem; min-height: 28px; padding-block: 0; padding-inline-start: var(--space-2); border-color: transparent; background-color: transparent; }
+  /* With no dot before it, its text starts where its heading's does; so does an input's, below. */
+  .pj-set:not(:has(.pj-set-dot)) .pj-set-s { margin-inline-start: calc(-1 * var(--space-2) - 1px); }
   .pj-row:hover .pj-set-s, .pj-set-s:hover { border-color: var(--border-control); background-color: var(--bg-canvas); }
   @media (pointer: coarse) { .pj-set-s { min-height: 44px; } }
   /* A row with no value is an empty cell, as on GitHub: "No Status" down the column would drown the
@@ -410,9 +412,12 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
   .pj-row:not(:hover) .pj-set-s:has(> option[value=""]:checked):not(:focus, :hover) { color: transparent; background-image: none; }
   .pj-set-s option { color: var(--fg-default); }
   /* A text, number or date cell reads as its value until it's hovered or focused. */
-  .pj-set-i { width: 100%; min-width: 7rem; max-width: 14rem; min-height: 28px; padding-block: 0; border-color: transparent; background-color: transparent; }
+  .pj-set-i { flex: 1 1 100%; min-width: 7rem; max-width: 14rem; min-height: 28px; margin-inline: calc(-1 * var(--space-2) - 1px); padding: 0 var(--space-2); border-color: transparent; background-color: transparent; }
   .pj-set-i:not(:focus) { text-overflow: ellipsis; }
-  .pj-t-num .pj-set-i { text-align: end; }
+  /* A number ends where its heading does: no room kept for a spinner nobody sees until they hover. */
+  .pj-t-num .pj-set { justify-content: flex-end; }
+  .pj-t-num .pj-set-i { text-align: end; appearance: textfield; }
+  .pj-set-i::-webkit-inner-spin-button { appearance: none; margin: 0; }
   /* An unset date is an empty cell until someone goes to set it, not "mm/dd/yyyy" down the column. */
   .pj-row:not(:hover) .pj-set-i[data-empty]:not(:focus, :hover) { color: transparent; }
   .pj-row:not(:hover) .pj-set-i[data-empty]:not(:focus, :hover)::-webkit-calendar-picker-indicator { opacity: 0; }
@@ -420,5 +425,12 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
   @media (pointer: coarse) { .pj-set-i { min-height: 44px; } }
   :global(html.pj-js) .pj-set-go { display: none; }
   .pj-add-tr td { padding-block: var(--space-1); }
+  /* On a phone the title stays, narrow, as the table scrolls sideways, so a cell always says whose it is. */
+  @media (max-width: 719.98px) {
+    .pj-table .pj-t-title { position: sticky; left: 0; width: 9.5rem; min-width: 9.5rem; max-width: 9.5rem; box-shadow: inset -1px 0 0 var(--border-muted); }
+    .pj-row > .pj-t-title { z-index: 1; background: inherit; }
+    .pj-table thead .pj-t-title { z-index: 3; }
+    .pj-table-wrap { scroll-padding-inline-start: 9.5rem; }
+  }
   .pj-row.pj-landed > :first-child { box-shadow: inset 3px 0 0 var(--fg-accent); }
 </style>

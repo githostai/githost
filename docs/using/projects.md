@@ -115,7 +115,7 @@ or **Complete**, with a start date, a target date and a note in Markdown. The ne
 Project's name, with its target date. Choose it, or **Status updates** in the Project's menu, to see every
 update, newest first.
 
-If you can change the Project, choose **Add status** (or **Post an update** on that page) to write one. You can edit
+If you can change the Project, choose **Add status update** (or **Post an update** on that page) to write one. You can edit
 or delete your own updates, and an admin can edit or delete anyone's. Anyone who can read the Project
 can read its updates.
 
