@@ -126,8 +126,12 @@ async function joins(answer: string): Promise<string> {
     }
     if (asked === 2 && answered === 1) {
       answered = 2;
-      // Nothing more is typed, so `cat` ends with it.
-      setTimeout(() => c.stdin.end(answer), 300);
+      // Nothing more is typed, so `cat` ends after it: a moment after, since a Mac's script can pass
+      // on the end of its input before what came just ahead of it.
+      setTimeout(() => {
+        c.stdin.write(answer);
+        setTimeout(() => c.stdin.end(), 1500);
+      }, 300);
     }
   });
   const late = setTimeout(() => c.kill(), 90_000);

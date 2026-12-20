@@ -216,7 +216,8 @@ const replyId = `reply-${t.id}`;
   .tc-who { margin: 0; flex: 1 1 10rem; min-width: 0; font-size: var(--text-sm); line-height: 1.5625rem; }
   /* The agents it asked to look now: muted words, the names in ink, as a conversation comment's verb. */
   .tc-asked { color: var(--fg-muted); }
-  .tc-asked a { color: var(--fg-default); font-weight: var(--fw-medium); }
+  /* global: AgentName draws the link, outside this component's scope */
+  .tc-asked :global(a) { color: var(--fg-default); font-weight: var(--fw-medium); }
   .tc-asked a:hover { color: var(--fg-accent); text-decoration: underline; }
   .tc-who > :global(.who) { flex-wrap: wrap; }
   .tc-who > a.muted { text-decoration: none; }
