@@ -11,7 +11,7 @@ import PageHeader from "../../components/PageHeader.astro";
 import Layout from "../../layouts/Layout.astro";
 import type { SearchIssue, SearchPage, SearchRepo } from "../../lib/api";
 import { profilePath, repoHandle, repoSearchPath, searchPath } from "../../lib/format";
-import { load } from "../../lib/page";
+import { loadFound } from "../../lib/page";
 import { SEARCH_LISTED, issueQuery, leftOut, ownerNamed, recentRepos, repoQuery, searchIssues, searchRepos, type Counted } from "../../lib/search/read";
 
 const KINDS: SearchKind[] = [
@@ -73,14 +73,14 @@ const asIssues = { ...typed, involves: typed.involves ?? "@me" };
 if (moved === null && q.length > MAX_QUERY) {
   error = `A search can be at most ${MAX_QUERY} characters.`;
 } else if (type === "issues") {
-  const r = await load(Astro, () => searchIssues(s, asIssues, null, cursor));
+  const r = await loadFound(Astro, "This search", () => searchIssues(s, asIssues, null, cursor));
   if (r instanceof Response) return r;
   issues = r.page;
   next = r.next;
   unknown = r.unknown;
 } else if (moved === null && type === "repositories" && q !== "") {
   const word = cursor === null && asRepos.owner === null && /^[a-z\d](?:[a-z\d-]*[a-z\d])?$/i.test(asRepos.words) ? asRepos.words : null;
-  const [r, named] = await Promise.all([load(Astro, () => searchRepos(s, asRepos, cursor)), word === null ? null : ownerNamed(s, word)]);
+  const [r, named] = await Promise.all([loadFound(Astro, "This search", () => searchRepos(s, asRepos, cursor)), word === null ? null : ownerNamed(s, word)]);
   if (r instanceof Response) return r;
   repos = r.page;
   next = r.next;

@@ -43,7 +43,7 @@ import { viewerCan } from "../../../lib/can";
 import { failure } from "../../../lib/collab-forms";
 import { archivePath, commitPath, commitsPath, comparePath, counted, pullPath, refName, repoParam, repoPath } from "../../../lib/format";
 import { diffView, withView } from "../../../lib/diff-view";
-import { load } from "../../../lib/page";
+import { loadFound } from "../../../lib/page";
 import { proposalDefaults } from "../../../lib/propose";
 import { onRepo } from "../../../lib/repo/collab";
 import { openPull } from "../../../lib/repo/collab-writes";
@@ -100,7 +100,7 @@ const across = from.elsewhere !== null || q.get("forks") === "1" || picked !== n
 const network = (repo.forks_count ?? 0) > 0 || found.view.repo.parentId !== null;
 const acrossHref = `${repoPath(name)}/compare?${new URLSearchParams({ ...(base === "" ? {} : { base }), ...(head === "" ? {} : { head }), forks: "1" })}`;
 
-const listed = await load(Astro, () =>
+const listed = await loadFound(Astro, "This repository's branches", () =>
   Promise.all([
     readRefs(s, found),
     from.elsewhere === null ? null : headRepo(s, from.elsewhere).then(async (id) => ({ id, branches: id === null ? null : await headBranches(s, id) })),
@@ -121,7 +121,7 @@ const allChanges = withView(`${comparePath(name, base, head)}#files-h`, dv);
 // A branch past the first page isn't in the pickers' list: asked of repo by name, so it still
 // compares, and proposes, as a branch.
 const unlisted = (r: string) => capped.branches && !!r && !branches.includes(refName(r)) && !r.startsWith("refs/tags/") && !/^[0-9a-f]{40}$/.test(r);
-const more = await load(Astro, () =>
+const more = await loadFound(Astro, "This comparison's branches", () =>
   Promise.all(
     [...new Set([base, ...(from.elsewhere === null ? [head] : [])].filter(unlisted).map((r) => refName(r)))].map(async (b) =>
       (await onRepo(s, "repo branch tip", (a) => RefsClient.branchTip(a, found.repoId, b))) === undefined ? [] : [b],

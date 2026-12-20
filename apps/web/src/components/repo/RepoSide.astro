@@ -146,6 +146,8 @@ const ACCESS_SHOWN = 8;
   .panel > :is(h2, .section-head) + :is(ul, p, .about-clone, .facts) { margin-top: var(--gap-rows); }
   .about-clone + .facts { margin-top: var(--gap-rows); }
   .about-desc { margin: 0; }
+  /* An offer in a sentence's place: a link in prose, underlined (ui.md). */
+  .about-desc a { color: var(--fg-accent); text-decoration: underline; }
   .about-clone { display: flex; flex-direction: column; gap: var(--space-pair); }
   .about-clone p { margin: 0; }
 </style>

@@ -31,8 +31,7 @@ const MCP = service(["mcp"], "projects");
 
 /**
  * The principal mcp's Projects tools act on and its seal, when the claims are mcp's for `projects`.
- * A route open to a signed-out caller lets any claims through, so this names the issuer and purpose
- * itself: another service's claim on a person's seal stays a stranger's.
+ * It names the issuer and purpose itself, since a route may take other services' claims beside them.
  */
 function underMcp(opened: OpenedClaims | undefined) {
   if (opened?.iss !== "mcp" || opened.claims.kind !== "service")
