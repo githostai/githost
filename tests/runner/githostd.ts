@@ -2,6 +2,7 @@
 // githostd against a served githost: the local runner end to end, through the public API only.
 //   node tests/runner/githostd.ts --serve    (serves its own host on a free port)
 //   … --serve --rows                         (and prints the rows joining, connecting, a drop and a start cost)
+//   … --serve --lost                         (and a computer gone past the grace with an agent on it, and back)
 //
 // The host is serve:system, claimed by ada, who makes the person and hands them a sign-in link.
 // The person isn't an administrator: everything below is what an owner may do. A person makes an agent and a repository, registers this machine as a runner with
@@ -51,6 +52,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const fake = join(root, "crates", "githostd", "tests", "fake-claude.ts");
 // What each use costs in rows, printed (`measured`): the serve counts them, and the walk is 20 minutes longer.
 const ROWS = process.argv.includes("--rows");
+// A computer away past the grace with an agent running, and back: what its person hears (githost#229).
+const LOST = process.argv.includes("--lost");
 const PORT = await servePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const R = `gd${Date.now().toString(36)}`;
@@ -313,6 +316,7 @@ interface Repo {
 }
 interface Runner {
   id: string;
+  name: string;
 }
 interface Session {
   id: string;
@@ -843,6 +847,81 @@ async function main(): Promise<void> {
       );
     },
   );
+
+  // Six minutes of waiting, so only with --lost (githost#229).
+  if (LOST)
+    await check(
+      "away past the grace with a session running: one line naming the computer, which says when it's back",
+      async () => {
+        const script = join(folder, ".fake-claude.json");
+        const was = readFileSync(script, "utf8");
+        const busy = JSON.parse(was) as Record<string, unknown>;
+        writeFileSync(script, JSON.stringify({ ...busy, busyMs: 600_000 }));
+        const mine = async () =>
+          (await state()).sessions.find((x) => x.id === session);
+        // Settled from the step before, so "running" below is this wake's, taken by githostd.
+        await until("asleep before the wake", 120, async () =>
+          (await mine())?.state === "asleep" ? true : undefined,
+        );
+        const r = await call(
+          "POST",
+          `${sessionsPath}/${session}/wake`,
+          person.token,
+        );
+        must(r.status >= 200 && r.status < 300, `wake → ${r.status} ${r.text}`);
+        await until("running", 60, async () =>
+          (await mine())?.state === "running" ? true : undefined,
+        );
+        // Its runner's word, not only the wake's: a report of it running.
+        await sleep(5_000);
+        must((await mine())?.state === "running", "not running after the wake");
+        type Notice = {
+          unread: boolean;
+          subject: { title: string; url: string };
+        };
+        const notices = async (): Promise<Notice[]> =>
+          ok<Notice[]>("GET", "/api/v3/user/notices?all=true", person.token);
+        const name = runner.name;
+        const line = async (): Promise<Notice | undefined> =>
+          (await notices()).find((n) => n.subject.title.startsWith(name + " "));
+        must((await line()) === undefined, "a line before it went");
+        // As a laptop closed: githostd stops where it is, and its socket goes.
+        const before = net.opened();
+        const pid = must1(current.pid, "githostd has no pid");
+        process.kill(-pid, "SIGSTOP");
+        net.cut();
+        const cutAt = Date.now();
+        const gone = await until("the line", 600, async () => line());
+        const goneIn = Math.round((Date.now() - cutAt) / 1000);
+        must(
+          gone.subject.title ===
+            `${name} went offline: ${agent.login} stopped with it`,
+          `the line says ${JSON.stringify(gone)}`,
+        );
+        must(gone.unread, "the line is read already");
+        console.log(
+          `  said, ${String(goneIn)} s after it went: ${gone.subject.title}`,
+        );
+        writeFileSync(script, was);
+        process.kill(-pid, "SIGCONT");
+        await connected(before);
+        const backAt = Date.now();
+        const back = await until("back online", 300, async () => {
+          const n = await line();
+          return n?.subject.title === `${name} is back online` ? n : undefined;
+        });
+        must(!back.unread, "the line that it's back is unread");
+        must(
+          (await notices()).filter((n) =>
+            n.subject.title.startsWith(name + " "),
+          ).length === 1,
+          "more than one line for the computer",
+        );
+        console.log(
+          `  then, ${String(Math.round((Date.now() - backAt) / 1000))} s after it connected: ${back.subject.title} (${back.subject.url})`,
+        );
+      },
+    );
 
   await check(
     "stop: ended, by the person, with the unpushed work on ended/<agent>/<time>",
