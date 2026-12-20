@@ -57,8 +57,8 @@ interface AccountLine {
 }
 
 /**
- * What legitimately differs in a restored copy, beside its name: its own repository id, its
- * webhooks (switched off by a restore; their secrets stay behind), and when it was last written.
+ * What legitimately differs in a restored copy, beside its name: its own repository id,
+ * and its webhooks (switched off by a restore; their secrets stay behind).
  * Not here on purpose: CI runs in flight. A restore starts no run (the export leaves out
  * ci_dispatches), so one that was queued or in progress comes back completed and `cancelled`,
  * saying so (CiStore.restored; apps/gateway/test/ci-restored.test.ts), and its waiting_for_runner
@@ -74,7 +74,6 @@ const DIFFERS = [
   /^repos\.upa\.(hooks|hook)\b/,
   // A saved key comes back still sealed, and says so (program#364): restoredKeys checks it.
   /^repos\.upa\.keys\.[^.]+\.restored$/,
-  /\.(pushed_at|updated_at)$/,
 ];
 
 /** `manifest` with upa pointing at `name`, and only upa. */

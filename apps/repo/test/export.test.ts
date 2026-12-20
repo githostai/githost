@@ -1048,7 +1048,9 @@ describe("restore", () => {
     const srcKey = "r" + String(src.repoId);
     await sql(src.repoId, (s) => {
       // What the source's payer was told its pushes stored: the copy counts its own.
-      s.exec("UPDATE repo SET pushed_bytes = 5000");
+      s.exec(
+        "UPDATE repo SET pushed_bytes = 5000, created_at = 1000, updated_at = 3000, pushed_at = 2000",
+      );
       s.exec(
         "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL)",
         A,
@@ -1331,7 +1333,7 @@ describe("restore", () => {
         .toArray(),
       repo: s
         .exec(
-          "SELECT repo_id, name, description, default_branch, pushed_bytes FROM repo",
+          "SELECT repo_id, name, description, default_branch, pushed_bytes, created_at, updated_at, pushed_at FROM repo",
         )
         .toArray(),
       checks: s
@@ -1374,6 +1376,10 @@ describe("restore", () => {
           description: "restored",
           default_branch: "trunk",
           pushed_bytes: 0,
+          // Its dates are the backup's, not the restore's.
+          created_at: 1000,
+          updated_at: 3000,
+          pushed_at: 2000,
         },
       ],
       // Built again, as no export carries them. The job that never ended ends cancelled: failing.

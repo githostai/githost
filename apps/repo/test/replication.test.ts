@@ -33,7 +33,7 @@ import * as RefsOps from "../src/refs/refs-ops.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type * as Refs from "../src/refs/refs.ts";
 import * as ReplicationOps from "../src/replication/replication-ops.ts";
-import { facts } from "../src/replication/replication-translate.ts";
+import { facts, translate } from "../src/replication/replication-translate.ts";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as ReplicationSql from "../src/replication/replication-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -468,6 +468,24 @@ describe("replication: recording", () => {
     expect(parseEvent({ ...sent, archived: "yes" })).toBeNull();
     expect(parseEvent(sent)).toMatchObject({ publicStatuses: false });
     expect(parseEvent({ ...sent, publicStatuses: "yes" })).toBeNull();
+  });
+
+  it("sends a restored repository's creation again with its facts, for the dates its backup had", async () => {
+    const kept = { ...repo, createdAt: 1000, updatedAt: 3000, pushedAt: 2000 };
+    const edited = (payload: Events.Def["payload"]): Events.Def => ({
+      ...created,
+      type: "repo.edited",
+      payload,
+    });
+    const [restored, plain] = await withRepo(({ context: { sql } }) => [
+      translate(sql, kept, edited({ name: repo.name, restore: true })),
+      translate(sql, kept, edited({ name: repo.name })),
+    ]);
+    expect(restored).toMatchObject([
+      { type: "repo/created", createdAt: 1000 },
+      { type: "repo/facts", updatedAt: 3000, pushedAt: 2000 },
+    ]);
+    expect(plain?.map((e) => e.type)).toEqual(["repo/facts"]);
   });
 
   it("sends the facts from the ref-write door for every writer, the merge queue's too, and pushed_at only for a push", async () => {

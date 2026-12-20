@@ -232,7 +232,7 @@ curl -X POST -H "Authorization: Bearer $GITHOST_TOKEN" \
 
 ### Missing
 
-- **When accounts were made, and a repository's last push.** Every account shows the day of the restore. A repository's own page shows when it was made, but lists show the day of the restore.
+- **When accounts were made.** Every account shows the day of the restore.
 - **Some statuses on a repository.** One whose words hold something like `owner/name` besides its own repository isn't shown there after a restore. Its agent's owner still has it.
 - **Joining left closed.** A restore puts back the backup's join policy, so an instance that was open is open again as soon as the restore ends.
 - **One repository, or one account, on its own.** A restore is of a whole backup. To bring back one repository, recover it with point-in-time recovery (below) within 30 days; past that there's no way yet but a whole restore onto a second instance.
