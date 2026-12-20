@@ -70,6 +70,7 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   ],
   [/every container is in use|no containers run here/i, "no-machine"],
   [/has used [\d,]+ minutes|minutes are used/i, "machine-minutes"],
+  [/cloud machines (have )?reached their limit/i, "machine-limit"],
   [/never started: no runner took it/i, "never-taken"],
   [/machine stopped in the middle of its turn/i, "machine-stopped"],
   [
@@ -151,6 +152,8 @@ function sentence(
       return "no machine was free to run it";
     case "machine-minutes":
       return "its owner's machine minutes are used up";
+    case "machine-limit":
+      return "its account's cloud machines reached their limit for the month";
     case "never-taken":
       return "couldn't start: its computer was off";
     case "credential":
@@ -232,6 +235,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   "no-machine": { words: null, act: "start" },
   "machine-minutes": {
     words: "has used up its owner's runner minutes",
+    act: "billing",
+  },
+  "machine-limit": {
+    words:
+      "stopped: your cloud machines reached their limit for the month. It carries on when the limit is raised or the month turns",
     act: "billing",
   },
   "never-taken": {

@@ -1570,9 +1570,24 @@ describe("the owner's listing row", () => {
         grantVersion: 3,
       },
     });
-    expect(
-      (await page("", lead)).agents.map((a) => [a.login, a.statusWithheld]),
-    ).toEqual([
+    // Every one of them has spent something.
+    await within((sql) => {
+      for (const id of all)
+        ListingSql.setSpend(
+          sql,
+          id,
+          {
+            spent: 1_000,
+            budget: 5_000,
+            allotted: 0,
+            exhaustedAt: null,
+            own: 1_000,
+          },
+          Date.now(),
+        );
+    });
+    const led = (await page("", lead)).agents;
+    expect(led.map((a) => [a.login, a.statusWithheld])).toEqual([
       ["new-other", true],
       ["old-worker", false],
       ["new-head", false],
@@ -1580,6 +1595,21 @@ describe("the owner's listing row", () => {
       ["new-worker", false],
       ["old-lead", false],
     ]);
+    // What an agent spends goes with its words: none for one whose statuses it doesn't read.
+    expect(led.map((a) => [a.login, a.spend?.spent ?? null])).toEqual([
+      ["new-other", null],
+      ["old-worker", 1_000],
+      ["new-head", 1_000],
+      ["old-head", 1_000],
+      ["new-worker", 1_000],
+      ["old-lead", 1_000],
+    ]);
+    // Its owner reads every one.
+    expect(
+      (await page("", personSeal())).agents.every(
+        (a) => a.spend?.spent === 1_000,
+      ),
+    ).toBe(true);
   });
 
   it("keeps a retired agent's last words among the others', for whoever read them before", async () => {
