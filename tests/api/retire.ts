@@ -1,5 +1,5 @@
-// Retiring an agent (V2-3; docs/api/accounts.md "Retiring an agent"; program projects/platform/notebooks/
-// agents-tree.md "Retiring hands back"). The program's own four-level tree, person → lead →
+// Retiring an agent (V2-3; docs/api/accounts.md "Retiring an agent"). The program's own
+// four-level tree, person → lead →
 // project lead → worker, with real git clients: the worker authors a pull request (auto-merge on,
 // waiting on a check), is asked to review another, and is assigned an issue. Its project lead
 // retires it: the worker stops at once and for good, its open work moves to the project lead

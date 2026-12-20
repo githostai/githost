@@ -2161,7 +2161,7 @@ export const area: Area = {
         "Revoking an agent (owner route) or a principal (admin DELETE /api/principals/:name/token, api.ts:1485) ends the credentials of up to CASCADE_BUDGET=8 accounts below it before the request answers (revokeTree, account.ts:1916), the rest a page per alarm.",
       system: null,
       status: "declined",
-      how: "Declined (architect and platform-lead, 2026-12-14; program repo projects/platform/notebooks/account-domain.md, \"The revocation window\"): descendants are revoked by the tree/step saga at foreground priority, at drain speed, measured against under 60 s for 8 deep and 1,000 wide. A seal already carries its principal's authority for up to 60 s, so revoking the first 8 inside the request narrows nothing a caller can rely on, and keeps the request's subrequests fixed.",
+      how: "Declined (architect and platform-lead, 2026-12-14): descendants are revoked by the tree/step saga at foreground priority, at drain speed, measured against under 60 s for 8 deep and 1,000 wide. A seal already carries its principal's authority for up to 60 s, so revoking the first 8 inside the request narrows nothing a caller can rely on, and keeps the request's subrequests fixed.",
       owner: "plat-retire",
     },
     {

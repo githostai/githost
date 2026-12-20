@@ -52,8 +52,7 @@ CREATE INDEX ref_log_ref ON ref_log (ref, seq);
 -- A ref's latest replacement: one seek a ref.
 CREATE INDEX ref_log_replaced ON ref_log (ref, seq) WHERE replaced = 1;
 
--- The log by the tip each update set, for a cover's packs since (program
--- projects/platform/notebooks/cover-flight.md, "A cover built for a tip that has since moved"). A
+-- The log by the tip each update set, for a cover's packs since. A
 -- since-pack's bottom is the tip a push built on; selectHeldTips finds the updates that set it, one
 -- probe each, to prove the cover holds it.
 CREATE INDEX ref_log_new ON ref_log (new);

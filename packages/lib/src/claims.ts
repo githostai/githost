@@ -1,6 +1,6 @@
-// The claims credential: how a callee learns who is asking without a call (program
-// projects/platform/notebooks/system-design.md, "Claims on a call", which wins; design/lib.md;
-// design/secrets.md for the keys). One header carries everything a callee checks:
+// The claims credential: how a callee learns who is asking without a call (ARCHITECTURE.md,
+// "Who's asking, and what they may do", wins; githost's wiki, Secrets-variables-and-the-instance,
+// for the keys). One header carries everything a callee checks:
 //
 //   Authorization: Bearer v2.<b64url(JSON payload)>.<b64url(Ed25519 signature over "v2." + b64url(payload))>
 //   payload = { v: 2, iss, kid, sub, aud, exp, rid }

@@ -164,7 +164,14 @@ async function callOf(request: Request): Promise<Claude.Call | null> {
   // anything else, so a caller whose claim doesn't verify is refused and charged for that.
   if (call === undefined) return null;
   if (typeof call !== "string") throw refuse(400, "Expected {call}");
-  return { call };
+  const named = (name: string): string | null => {
+    const value: unknown = Reflect.get(Object(body), name);
+    if (value === undefined || value === null) return null;
+    if (typeof value !== "string")
+      throw refuse(400, "Expected {" + name + "} as a name");
+    return value;
+  };
+  return { call, model: named("model"), effort: named("effort") };
 }
 
 /** api's claim to an account's keys object, for Claude's two paths there (repo's codespaces-claude aspect). */
