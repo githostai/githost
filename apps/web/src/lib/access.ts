@@ -24,8 +24,6 @@ export interface Collaborator {
   login: string;
   type: "User" | "Bot";
   permission: Permission;
-  /** Given access here itself; not for an agent that only acts with its maker's. */
-  direct: boolean;
   /** Writes limited to refs matching these; null: every ref. */
   refPatterns: string[] | null;
   /** Writes limited to these folders ("docs/") and files ("AGENTS.md"); null: every path. */
@@ -36,8 +34,8 @@ export interface Collaborator {
     type: "User" | "Bot";
     permission: Permission | null;
   } | null;
-  /** An agent another agent made, acting with that agent's role here: the maker's login. */
-  maker: string | null;
+  /** For an agent: the person or agent that made it. */
+  maker: { login: string; type: "User" | "Bot" } | null;
 }
 export interface RepoTeam {
   slug: string;
