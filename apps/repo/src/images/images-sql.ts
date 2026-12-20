@@ -2,6 +2,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../migrations/images/0001-tables.sql";
 import migration0002 from "../../migrations/images/0002-gone.sql";
+import migration0003 from "../../migrations/images/0003-allowance.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Repo from "../repo/repo.ts";
 import type * as Images from "./images.ts";
@@ -9,6 +10,7 @@ import type * as Images from "./images.ts";
 const imagesMigrations: readonly Migration[] = [
   { aspect: "images", version: 1, name: "tables", sql: migration0001 },
   { aspect: "images", version: 2, name: "gone", sql: migration0002 },
+  { aspect: "images", version: 3, name: "allowance", sql: migration0003 },
 ];
 
 type ImageRow = {
@@ -19,6 +21,7 @@ type ImageRow = {
   readonly state: "uploading" | "uploaded";
   readonly uploaderId: number;
   readonly uploaderOwnerId: number | null;
+  readonly charged: Images.Charge;
   readonly usedAt: number | null;
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -26,7 +29,7 @@ type ImageRow = {
 
 const COLUMNS =
   "image_id AS imageId, repo_id AS repoId, type, bytes, state, uploader_id AS uploaderId, " +
-  "uploader_owner_id AS uploaderOwnerId, used_at AS usedAt, created_at AS createdAt, " +
+  "uploader_owner_id AS uploaderOwnerId, charged, used_at AS usedAt, created_at AS createdAt, " +
   "updated_at AS updatedAt";
 
 function fromRow(r: ImageRow): Images.Val {
@@ -37,6 +40,7 @@ function fromRow(r: ImageRow): Images.Val {
     bytes: r.bytes,
     state: r.state,
     uploader: { accountId: r.uploaderId, ownerId: r.uploaderOwnerId },
+    charged: r.charged,
     usedAt: r.usedAt ?? undefined,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
@@ -81,6 +85,7 @@ interface ImageInsert {
   readonly type: Images.Type;
   readonly bytes: number;
   readonly uploader: Repo.Actor;
+  readonly charged: Images.Charge;
   readonly now: number;
 }
 
@@ -89,7 +94,7 @@ function insertImage(sql: SqlStorage, i: ImageInsert): Images.Val {
     sql
       .exec<ImageRow>(
         "INSERT INTO images (image_id, repo_id, type, bytes, state, uploader_id, uploader_owner_id, " +
-          "created_at, updated_at) VALUES (?, ?, ?, ?, 'uploading', ?, ?, ?, ?) RETURNING " +
+          "charged, created_at, updated_at) VALUES (?, ?, ?, ?, 'uploading', ?, ?, ?, ?, ?) RETURNING " +
           COLUMNS,
         i.imageId,
         i.repoId,
@@ -97,6 +102,7 @@ function insertImage(sql: SqlStorage, i: ImageInsert): Images.Val {
         i.bytes,
         i.uploader.accountId,
         i.uploader.ownerId,
+        i.charged,
         i.now,
         i.now,
       )
@@ -182,8 +188,27 @@ function deleteImage(sql: SqlStorage, imageId: string): Images.Val | undefined {
   return row === undefined ? undefined : fromRow(row);
 }
 
+/** The bytes of outside images held now, against the repository's allowance. */
+function selectAllowance(sql: SqlStorage): number {
+  const row = sql
+    .exec<{ bytes: number }>("SELECT bytes FROM images_allowance WHERE id = 1")
+    .toArray()[0];
+  return row?.bytes ?? 0;
+}
+
+/** `delta` bytes added to the allowance's count (negative: an outside image gone). */
+function addAllowance(sql: SqlStorage, delta: number): void {
+  sql.exec("INSERT OR IGNORE INTO images_allowance (id, bytes) VALUES (1, 0)");
+  sql.exec(
+    "UPDATE images_allowance SET bytes = MAX(0, bytes + ?) WHERE id = 1",
+    delta,
+  );
+}
+
 export {
   imagesMigrations as migrations,
+  selectAllowance,
+  addAllowance,
   selectImage,
   countRecent,
   insertImage,

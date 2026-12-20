@@ -220,7 +220,15 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
   },
   ProjectDomain: {
     request: { read: 10, written: 1 },
-    alarm: { read: 30, written: 6 },
+    // Auto-archive's pass, besides, for each item it archives (MAX_ARCHIVE_PASS at most): the item's
+    // row and indexes, and its changes in the burn-up's tree (#483). 500 items of three changes each
+    // measured 5,999 read and 11,605 written (projects-domain.test.ts, "archives in bulk").
+    alarm: {
+      read: 30,
+      written: 6,
+      // `most` is projects.ts MAX_ARCHIVE_PASS, which config can't import; the test holds them equal.
+      each: { read: 13, written: 26, most: 500 },
+    },
   },
   // Keys and codespace secrets: no queue, so a request pays only the schema's row. Its alarm sends an
   // audit entry's copy; the round doesn't reach it, so that number is a first guess to correct.
