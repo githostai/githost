@@ -59,6 +59,20 @@ export function appliedMigrations(sql: SqlStorage): Set<string> {
   );
 }
 
+/**
+ * An object recorded a migration under another name than the code's at the same aspect and version:
+ * a different migration it never ran. Nothing a retry or a dropped snapshot changes puts it right;
+ * the recorded name is set by a one-time statement, or the file's old name comes back.
+ */
+export class MigrationNameError extends Error {
+  constructor(m: MigrationRef, recorded: string) {
+    super(
+      `migrations: ${m.aspect} version ${String(m.version)} is recorded here as ${recorded}, and this code has ${m.name}`,
+    );
+    this.name = "MigrationNameError";
+  }
+}
+
 /** The name each (aspect, version) this object has applied was recorded under, by "aspect/version". */
 function recordedNames(sql: SqlStorage): Map<string, string> {
   sql.exec(TABLE);
@@ -140,9 +154,7 @@ export function applyAspectMigrations(
     // Recorded under another name, it's a different migration this object never ran: skipping it
     // would leave its tables missing with nothing to say so, as two branches' same number would.
     if (recorded !== undefined && recorded !== m.name)
-      throw new Error(
-        `migrations: ${m.aspect} version ${m.version} is recorded here as ${recorded}, and this code has ${m.name}`,
-      );
+      throw new MigrationNameError(m, recorded);
     if (recorded !== undefined) continue;
     storage.transactionSync(() => {
       if ("sql" in m) sql.exec(m.sql);

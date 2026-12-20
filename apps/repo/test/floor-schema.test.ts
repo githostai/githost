@@ -21,8 +21,11 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import {
   applyAspectMigrations,
   type Migration,
+  MigrationNameError,
   Schema,
 } from "@githost/lib/migrate";
+import { migrateUnderExport } from "../src/export/export-migrate.ts";
+import * as ExportSql from "../src/export/export-sql.ts";
 import * as CodespacesClaudeSql from "../src/codespaces/codespaces-claude-sql.ts";
 import * as CodespacesSql from "../src/codespaces/codespaces-sql.ts";
 import * as KeysSql from "../src/keys/keys-sql.ts";
@@ -256,6 +259,33 @@ describe("a migration's name, once recorded", () => {
           last.version,
         );
         expect(applyAspectMigrations(state.storage, TENANT)).toEqual([]);
+      },
+    );
+  });
+
+  it("leaves a person's export in progress open: dropping it would put nothing right", async () => {
+    next += 1;
+    await inObject(
+      env.RepoDomain.getByName("named-export-" + String(next)),
+      (_instance: Initiated, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        applyAspectMigrations(state.storage, REPO.slice(0, -1));
+        const last = REPO.at(-1);
+        if (last === undefined) throw new Error("no migrations");
+        sql.exec(
+          "INSERT INTO exports (export_id, manifest, tops, until) VALUES ('e1', '{}', '{}', ?)",
+          Date.now() + 3_600_000,
+        );
+        sql.exec(
+          "INSERT INTO _migrations (aspect, version, name, at) VALUES (?, ?, ?, 0)",
+          last.aspect,
+          last.version,
+          "another",
+        );
+        expect(() => migrateUnderExport(state.storage, REPO)).toThrow(
+          MigrationNameError,
+        );
+        expect(ExportSql.hasSnapshot(sql)).toBe(true);
       },
     );
   });
