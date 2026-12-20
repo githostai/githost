@@ -276,7 +276,7 @@ void describe("rows read and written per use", () => {
         const caused = causedUses(uses);
         runs.push(wholeShares(caused, apart));
         background.push(...wholeShares(notCaused(uses, caused), apart));
-        lefts.push(leftQueued(before, uses));
+        lefts.push(leftQueued(before, caused));
       }
       leftBy.set(name, lefts);
       costs.push({ name, ...mostOf(runs), rows, design });
