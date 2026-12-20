@@ -12148,14 +12148,14 @@ jobs:
         `${tab}: a budget taken away doesn't show as gone: ${v.join("\n    ")}`,
       );
       // And given back there: the form says nothing limits it now. One given meanwhile stands.
-      const offer = await b.get(`${tab}&give=1`);
-      v = await audit(`${tab}&give=1`, offer.html);
+      const budgetForm = await b.get(`${tab}&give=1`);
+      v = await audit(`${tab}&give=1`, budgetForm.html);
       expect(
         r.html.includes("Give it a budget…") &&
-          offer.status === 200 &&
+          budgetForm.status === 200 &&
           v.length === 0 &&
-          plain(offer.html).includes("Nothing limits it now."),
-        `${tab}&give=1: ${offer.status} ${v.join("\n    ")}`,
+          plain(budgetForm.html).includes("Nothing limits it now."),
+        `${tab}&give=1: ${budgetForm.status} ${v.join("\n    ")}`,
       );
       // Nothing, or an amount that rounds to it, would stop the agent at once.
       for (const amount of ["0", "0.004"]) {
