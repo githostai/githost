@@ -98,9 +98,18 @@ the page asks for them in rounds (`ProjectOwners.astro`):
   asked every time.
 - Without JavaScript, or when the rounds run out, **Check other owners** does it.
 
-GraphQL, REST and the agents' tools have no round to ask for. They answer an item whose owner wasn't asked as GitHub's
-redacted one, the same as an item its reader may not see: `REDACTED` in GraphQL, no content in REST, and `redacted` from the
-tools. Nothing in the answer says which of the two it was.
+GraphQL, REST and the agents' tools read `whole` (`ItemsQuery.whole`), because a caller there sees an answer and not a page
+that fills in. So an answer is never quietly partial:
+
+- A list in the Project's order asks owners in the order their items come, and ends before the first item whose owner
+  wasn't asked. The cursor goes on from there.
+- A filter, a sort or a search of the archive needs every owner's answer before it can list anything. Each call asks
+  `MAX_OWNERS_ASKED` more and remembers them for `OWNER_ANSWER_MS`, and a request makes up to `CHECKING_CALLS`. While some are
+  left there are no rows, only a cursor: REST answers `202`, and the tools say to call again. Ending the page at the
+  unchecked item instead would say that a hidden item matched.
+- The cursor counts its calls (`checkCursor`), so a check whose answers keep being lost ends in words, a `422`, rather
+  than handing out cursors for good. It doesn't say how many owners there are, as redacted items don't.
+- An owner that doesn't answer is an error to try again, never `REDACTED`, which says the reader may not see the item.
 
 ## No copy of an issue's text
 
