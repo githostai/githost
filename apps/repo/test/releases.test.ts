@@ -31,6 +31,8 @@ import { NO_JOBS } from "./fixtures/jobs-fake.ts";
 import { NO_PLANNER } from "./fixtures/planner-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+import { overDeclared, rowsOf, type Use } from "./rows-of.ts";
+import { OBJECT_ROUTES, OBJECT_ROWS } from "../src/routes.ts";
 
 const OWNER = 11;
 const STRANGER = 22;
@@ -1693,4 +1695,179 @@ describe("the releases fixtures, replayed against the Domain", () => {
       );
     });
   }
+});
+
+describe("what the releases routes cost", () => {
+  /**
+   * `size` releases, the first holding `size` uploaded assets: what each use cost, by name, beside
+   * them.
+   */
+  async function measured(size: number): Promise<Map<string, Use>> {
+    const repoId = nextRepo++;
+    const stub = await repo(repoId, fakes());
+    for (let i = 1; i <= size; i++)
+      await as(stub, OWNER, "POST", "/releases", { tag: "v" + String(i) });
+    const upload = async (name: string): Promise<number> => {
+      const res = await service(
+        OWNER,
+        "POST",
+        `/repos/${String(repoId)}/releases/1/assets?name=${name}`,
+        {
+          body: new TextEncoder().encode(name),
+          headers: {
+            "Content-Type": "text/plain",
+            "Content-Length": String(name.length),
+          },
+        },
+      );
+      expect(res.status).toBe(201);
+      return (await res.json<Releases.AssetVal>()).assetId;
+    };
+    const assets: number[] = [];
+    for (let i = 0; i < size; i++) assets.push(await upload("a" + String(i)));
+    const onOwner = async () =>
+      repoClaim({ kind: "service", purpose: "assets", on: await sealOf(OWNER) });
+    const forOwner = () =>
+      repoClaim({ kind: "service", purpose: "assets", for: OWNER });
+    const out = new Map<string, Use>();
+    const at = async (
+      name: string,
+      route: string,
+      items: number,
+      act: () => Promise<Answer>,
+    ) => {
+      let status = 0;
+      const used = await rowsOf(stub, async () => {
+        status = (await act()).status;
+      });
+      out.set(name, { route, items, status, ...used });
+    };
+    const tags = Array.from({ length: size }, (_, i) => "tag=v" + String(i + 1));
+    await at("a page", "GET /releases", 2 * size, () =>
+      as(stub, OWNER, "GET", "/releases?limit=100"),
+    );
+    await at("a release", "GET /releases/:releaseId(\\d+)", size, () =>
+      as(stub, OWNER, "GET", "/releases/1"),
+    );
+    await at("its assets", "GET /releases/:releaseId(\\d+)/assets", size, () =>
+      as(stub, OWNER, "GET", "/releases/1/assets"),
+    );
+    await at("tags", "GET /releases/tags", size, () =>
+      as(stub, OWNER, "GET", "/releases/tags?" + tags.join("&")),
+    );
+    await at("create", "POST /releases", 0, () =>
+      as(stub, OWNER, "POST", "/releases", { tag: "next" }),
+    );
+    await at("edit", "PATCH /releases/:releaseId(\\d+)", size, () =>
+      as(stub, OWNER, "PATCH", "/releases/1", { name: "One" }),
+    );
+    const reserved = await (async () => {
+      let r: Releases.AssetReserved | undefined;
+      await at(
+        "reserve",
+        "POST /releases/:releaseId(\\d+)/assets/reserve",
+        size,
+        async () => {
+          const a = await call(stub, await onOwner(), "POST", "/releases/1/assets/reserve", {
+            name: "r.bin",
+            contentType: "application/octet-stream",
+            bytes: 5,
+          });
+          r = a.body as Releases.AssetReserved;
+          return a;
+        },
+      );
+      if (r === undefined) throw new Error("not reserved");
+      return r.asset.assetId;
+    })();
+    await at(
+      "complete",
+      "POST /releases/assets/:assetId(\\d+)/complete",
+      0,
+      async () =>
+        call(stub, await forOwner(), "POST", "/releases/assets/" + String(reserved) + "/complete", {
+          bytes: 5,
+        }),
+    );
+    const aborted = (
+      (
+        await call(stub, await onOwner(), "POST", "/releases/1/assets/reserve", {
+          name: "x.bin",
+          contentType: "application/octet-stream",
+          bytes: 5,
+        })
+      ).body as Releases.AssetReserved
+    ).asset.assetId;
+    await at(
+      "abort",
+      "POST /releases/assets/:assetId(\\d+)/abort",
+      0,
+      async () =>
+        call(stub, await forOwner(), "POST", "/releases/assets/" + String(aborted) + "/abort", {}),
+    );
+    const body = new TextEncoder().encode("the end");
+    let begun = 0;
+    await at("begin in parts", "POST /releases/:releaseId(\\d+)/assets/uploads", size + 1, async () => {
+      const a = await as(stub, OWNER, "POST", "/releases/1/assets/uploads", {
+        name: "big.bin",
+        contentType: "application/octet-stream",
+        bytes: body.length,
+      });
+      begun = (a.body as Releases.AssetBegun).asset.assetId;
+      return a;
+    });
+    await at("a part's place", "POST /releases/assets/:assetId(\\d+)/parts", 0, async () =>
+      call(stub, await onOwner(), "POST", "/releases/assets/" + String(begun) + "/parts", {}),
+    );
+    const put = await service(
+      OWNER,
+      "PUT",
+      `/repos/${String(repoId)}/releases/assets/${String(begun)}/parts/1`,
+      { body, headers: { "Content-Length": String(body.length) } },
+    );
+    const part = await put.json<Releases.AssetPart>();
+    await at(
+      "parts complete",
+      "POST /releases/assets/:assetId(\\d+)/parts/complete",
+      0,
+      () =>
+        as(stub, OWNER, "POST", "/releases/assets/" + String(begun) + "/parts/complete", {
+          parts: [part],
+        }),
+    );
+    await at("an asset edited", "PATCH /releases/assets/:assetId(\\d+)", 0, () =>
+      as(stub, OWNER, "PATCH", "/releases/assets/" + String(reserved), { label: "R" }),
+    );
+    await at(
+      "a download",
+      "POST /releases/assets/:assetId(\\d+)/download",
+      0,
+      async () =>
+        call(stub, await onOwner(), "POST", "/releases/assets/" + String(reserved) + "/download", {}),
+    );
+    await at("an asset deleted", "DELETE /releases/assets/:assetId(\\d+)", 0, () =>
+      as(stub, OWNER, "DELETE", "/releases/assets/" + String(reserved)),
+    );
+    await at("assets removed", "PATCH /releases/:releaseId(\\d+)", size + 1, () =>
+      as(stub, OWNER, "PATCH", "/releases/1", { removeAssets: assets.slice(0, 2) }),
+    );
+    // The rest of its assets go with it: those uploaded, less the two removed, and big.bin.
+    await at("a delete", "DELETE /releases/:releaseId(\\d+)", size - 1, () =>
+      as(stub, OWNER, "DELETE", "/releases/1"),
+    );
+    return out;
+  }
+
+  it("holds each within what it declares, and growing only by the items it counts", async () => {
+    const small = await measured(3);
+    const large = await measured(60);
+    expect(
+      overDeclared(
+        OBJECT_ROUTES["RepoDomain"] ?? [],
+        OBJECT_ROWS["RepoDomain"]?.request ?? { read: 0, written: 0 },
+        small,
+        large,
+      ),
+    ).toEqual([]);
+  });
 });
