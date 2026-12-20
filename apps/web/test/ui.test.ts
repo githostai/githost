@@ -1794,6 +1794,16 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a binary file's blame is a page that says it has no lines to blame, not an error", async () => {
+    const res = await fetch(
+      `${base}/acceptance/atlas/blame?ref=refs%2Fheads%2Fmain&path=assets%2Flogo.png`,
+      { headers: { cookie: `githost_session=${SESSION}` } },
+    );
+    const page = await res.text();
+    assert.equal(res.status, 200, page.slice(0, 300));
+    assert.ok(page.includes("Binary file: no lines to blame."));
+  });
+
   void test("a history pushed in one go reads old: legacy's pages date each commit by its own committer date", async () => {
     const get = async (path: string) =>
       (
