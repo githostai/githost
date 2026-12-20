@@ -805,14 +805,12 @@ export async function graphqlChecks(t: Helpers) {
         await gql(alice, Q.prRef("number,id"), { ...V, pr_number: feat }),
         "pr diff ref",
       );
-      // A reader can't approve or merge; a writer approves; the author merges.
-      eq(
-        (
-          await gql(rita, Q.review, {
-            input: { pullRequestId: ref.id, body: "", event: "APPROVE" },
-          })
-        ).json.errors?.[0]?.type,
-        "FORBIDDEN",
+      // A reader may approve, which counts for nothing, and can't merge; a writer approves; the
+      // author merges.
+      data(
+        await gql(rita, Q.review, {
+          input: { pullRequestId: ref.id, body: "", event: "APPROVE" },
+        }),
         "reader review",
       );
       data(
