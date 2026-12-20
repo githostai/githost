@@ -43,7 +43,6 @@ import { WATCHES_FIXTURES } from "./fixtures/watches.ts";
 import { FORKS_FIXTURES } from "./fixtures/forks.ts";
 import { OVERLAPS_FIXTURES } from "./fixtures/overlaps.ts";
 import { ACCOUNTS, REPOS, type Caller } from "./fixtures/fixture.ts";
-import { OBJECT_ROUTES } from "../src/routes.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 import { declared, rowsOf } from "./rows-of.ts";
