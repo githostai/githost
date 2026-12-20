@@ -17,8 +17,8 @@ const factsPolicies: Queue.Policies<FactsMessage> = {
     cost: 2,
     // Its items are the repositories it sends, and those a backfill's step marks.
     rows: {
-      read: 12,
-      written: 4,
+      read: 14,
+      written: 5,
       each: {
         read: 5,
         written: 1,

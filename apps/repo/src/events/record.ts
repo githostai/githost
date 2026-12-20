@@ -82,7 +82,7 @@ function recordEvent(
     now,
     repo === undefined
       ? undefined
-      : { tenantId: repo.tenantId, epoch: repo.generation },
+      : { tenantId: repo.tenantId, epoch: repo.epoch },
     seq,
     sends,
   );

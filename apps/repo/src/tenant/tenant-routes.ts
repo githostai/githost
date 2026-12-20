@@ -258,10 +258,10 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "GET",
     path: "/reach/grants/:accountId",
-    accepts: [service(["repo"], "authorize")],
+    accepts: [service(["repo"], "authorize"), service(["auth"], "replication")],
     subrequests: 0,
     summary:
-      "An agent homed here: its grant and the grant's version, so a Domain acting for it refuses an older seal (401 grant-stale) and applies the grant. 404 for any other account, and for an agent whose grant hasn't arrived (the caller refuses it: fail closed).",
+      "An agent homed here: its grant and the grant's version, so a Domain acting for it refuses an older seal (401 grant-stale) and applies the grant. 404 for any other account, and for an agent whose grant hasn't arrived (the caller refuses it: fail closed). The agent's own account reads the version held here as it starts its stream over.",
     rows: { read: 20, written: 0 },
   },
   {

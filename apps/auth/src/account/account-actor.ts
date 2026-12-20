@@ -99,6 +99,7 @@ async function receiveAccountMessage(
     case "session/retire":
       return await SessionActor.receive(access, message);
     case "stream/deliver":
+    case "stream/start-over":
       return await StreamActor.receive(access, message);
     case "tree/step":
     case "tree/notice":

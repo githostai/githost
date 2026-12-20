@@ -377,6 +377,14 @@ function retireAccount(sql: SqlStorage, accountId: number, at: number): void {
   );
 }
 
+/** The agent isn't retired after all: its account went back to before it was. */
+function unretireAccount(sql: SqlStorage, accountId: number): void {
+  sql.exec(
+    "UPDATE accounts SET retired_at = NULL WHERE account_id = ? AND retired_at IS NOT NULL",
+    accountId,
+  );
+}
+
 /** The agent was revoked at `at` (the first time stands), or, with null, works again. */
 function setRevoked(
   sql: SqlStorage,
@@ -664,6 +672,7 @@ export {
   COUNT_MADE_BY,
   countAgentsMadeBy,
   retireAccount,
+  unretireAccount,
   setRevoked,
   selectShown,
   selectRepoFull,

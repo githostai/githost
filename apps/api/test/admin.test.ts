@@ -964,6 +964,7 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
       name: "acceptance/pin",
       bookmark: "at-" + String(Date.parse(AT)),
       undo: "undo-b",
+      note: expect.stringContaining("so it stays as it is now") as unknown,
     });
     expect(w.sent.map((s) => [s.to, s.name, s.method, s.path])).toEqual([
       ["auth", "", "POST", "/service/credentials/verify"],
@@ -971,7 +972,15 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
       ["directory", "", expect.any(String), expect.any(String)],
       ["repo", "r501", "POST", "/pitr"],
       ["repo", "r501", "POST", "/pitr/restart"],
+      ["repo", "r501", "POST", "/pitr/ended"],
     ]);
+    // Whose it is and its name, as the directory says, and what it was just before.
+    expect(w.sent[5]?.body).toEqual({
+      at: expect.any(Number) as unknown,
+      ownerId: expect.any(Number) as unknown,
+      name: "pin",
+      was: { visibility: "private", epoch: 0, version: 4 },
+    });
     const pitr = w.sent[3];
     if (pitr === undefined) throw new Error("no call");
     expect(pitr.body).toEqual({ at: Date.parse(AT) });
@@ -980,6 +989,46 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
       purpose: "admin",
       acting: "for",
     });
+  });
+
+  it("puts a repository back as it was where it had another owner at that moment", async () => {
+    const w = fakeWorld();
+    const r = await call(w, "POST", PITR, {
+      auth: "Bearer " + w.accounts.admin.token,
+      body: { object: "repo", name: "acceptance/pin", bookmark: "theirs" },
+    });
+    expect(r.status).toBe(422);
+    expect(JSON.stringify(r.body)).toContain("had another owner");
+    expect(
+      w.sent.filter((s) => s.to === "repo").map((s) => [s.path, s.body]),
+    ).toEqual([
+      ["/pitr", { bookmark: "theirs" }],
+      ["/pitr/restart", null],
+      ["/pitr/ended", expect.anything()],
+      ["/pitr", { bookmark: "undo-b" }],
+      ["/pitr/restart", null],
+    ]);
+  });
+
+  it("says how to put a repository back where it couldn't, after a second try", async () => {
+    const w = fakeWorld();
+    const r = await call(w, "POST", PITR, {
+      auth: "Bearer " + w.accounts.admin.token,
+      body: { object: "repo", name: "acceptance/pin", bookmark: "stuck" },
+    });
+    expect(r.status).toBe(500);
+    expect(JSON.stringify(r.body)).toContain(
+      "pnpm backup pitr repo acceptance/pin --bookmark gone",
+    );
+    expect(
+      w.sent.filter((s) => s.to === "repo").map((s) => [s.path, s.body]),
+    ).toEqual([
+      ["/pitr", { bookmark: "stuck" }],
+      ["/pitr/restart", null],
+      ["/pitr/ended", expect.anything()],
+      ["/pitr", { bookmark: "gone" }],
+      ["/pitr", { bookmark: "gone" }],
+    ]);
   });
 
   it("recovers an account's or an agent's object to a bookmark", async () => {
@@ -994,6 +1043,7 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
       name: "mona",
       bookmark: "b",
       undo: "undo-b",
+      note: expect.stringContaining("revoked since work again") as unknown,
     });
     const agent = await call(w, "POST", PITR, {
       auth,
@@ -1011,6 +1061,10 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
       ["a" + String(2 ** 40 + 1), "/pitr/restart"],
       ["a" + String(2 ** 40 + 1), "/pitr/ended"],
     ]);
+    // The moment of the recovery, which starts the account's stream over once.
+    expect(w.sent.find((s) => s.path === "/pitr/ended")?.body).toEqual({
+      at: expect.any(Number) as unknown,
+    });
     const first = w.sent.find((s) => s.path === "/pitr");
     if (first === undefined) throw new Error("no call");
     expect(await claimAt(first, "auth")).toEqual({

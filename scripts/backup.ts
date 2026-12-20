@@ -3319,6 +3319,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         undo: string;
         missing_packs?: unknown[];
         warning?: string;
+        note?: string;
       }>("POST", "/api/admin/pitr", {
         body: {
           object: a,
@@ -3331,6 +3332,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       log(
         `recovered ${r.object} ${r.name}. To undo: pnpm backup pitr ${a} ${b} --bookmark ${r.undo}`,
       );
+      if (r.note !== undefined) log(r.note);
       if (r.warning !== undefined) log(`WARNING: ${r.warning}`);
       if (r.missing_packs !== undefined && r.missing_packs.length > 0)
         log(
