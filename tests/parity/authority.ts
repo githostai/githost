@@ -121,7 +121,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-accounts.ts:105",
       check:
         "Which accounts an org's Tenant holds (its members, collaborators, agents) isn't answered to an outsider.",
-      system: "apps/repo/src/tenant/tenant-routes.ts:183",
+      system: "apps/repo/src/tenant/tenant-routes.ts:187",
       anchor: 'path: "/directory/accounts/which",',
       status: "same",
       how: "",
@@ -186,7 +186,7 @@ export const area: Area = {
       main: "apps/gateway/src/ci/store.ts:3461",
       check:
         "A job's GITHUB_TOKEN writes only while its job is its run's current attempt and neither job nor run has completed.",
-      system: "apps/repo/src/ci/ci-runs-sql.ts:707",
+      system: "apps/repo/src/ci/ci-runs-sql.ts:724",
       anchor: "function jobLive(",
       status: "same",
       how: "",
