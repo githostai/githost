@@ -12317,7 +12317,7 @@ jobs:
     },
   );
 
-  // GitHub's Projects v2 on the web (the wiki's How-a-Projects-page-works), read-only: an
+  // GitHub's Projects v2 on the web (docs/contributing/projects.md), read-only: an
   // org's Project with drafts and issues from two of its repositories, some with a Status, a board
   // view beside its first table view; more drafts in one column than a cell's first page, so Load
   // more is the page's worst case (its cell's page beside the Grid). A person's Project too.
@@ -14359,7 +14359,7 @@ jobs:
     },
   );
 
-  // A repository's Projects tab (the wiki's How-a-Projects-page-works): its linked
+  // A repository's Projects tab (docs/contributing/projects.md): its linked
   // Projects as GitHub's tab lists them, recently updated first, searched by title, Open / Closed;
   // a private one only to the owner's people; the empty state where none is linked; Link a project
   // for a writer. Project folders are listed after them.
