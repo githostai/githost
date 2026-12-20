@@ -379,6 +379,8 @@ async function mergedPage<T, R>(
   readonly missed: boolean;
   /** withheldOf over the sources that answered. */
   readonly withheld: Withheld;
+  /** Whether a source's list stopped at its cap (Reviews.ReviewsAnswer's `incomplete`). */
+  readonly incomplete: boolean;
 }> {
   const before = Merge.decodeCursor(q.cursor);
   const { ids, omitted, sigs } = await sourcesOf(env, reader);
@@ -401,6 +403,7 @@ async function mergedPage<T, R>(
       omitted,
       missed: false,
       withheld: {},
+      incomplete: false,
     };
   const answer = await ReadsClient.sources(
     { RepoService: ports.self, token: await onSeal(env, reader, "sources") },
@@ -477,6 +480,7 @@ async function mergedPage<T, R>(
     omitted,
     missed: answer.pages.some((p) => p.page === null),
     withheld: withheldOf(answer.pages.map((p) => p.page)),
+    incomplete: answer.pages.some((p) => p.page?.incomplete === true),
   };
 }
 
@@ -519,6 +523,8 @@ async function repoPage<T, R>(
   /** The Tenant's head, on a first page it answered with one. */
   readonly tail: string | null;
   readonly withheld: Withheld;
+  /** Whether its list stopped at its cap (Reviews.ReviewsAnswer's `incomplete`). */
+  readonly incomplete: boolean;
 } | null> {
   const before = Merge.decodeCursor(q.cursor);
   const tenantId = await repoTenantOf(env, q.repoId);
@@ -565,6 +571,7 @@ async function repoPage<T, R>(
         ? Merge.encodeCursor(new Map([[tenantId, String(page.head)]]))
         : null,
     withheld: withheldOf([page]),
+    incomplete: page.incomplete === true,
   };
 }
 
@@ -584,6 +591,7 @@ async function repoReviewsPage(
     cursor: page?.cursor ?? null,
     ...(counting ? { total: page?.total ?? { count: 0, capped: false } } : {}),
     ...page?.withheld,
+    ...(page?.incomplete === true ? { incomplete: true } : {}),
   };
 }
 
@@ -1685,6 +1693,7 @@ async function routeReadsService(
         ...(page.total === undefined ? {} : { total: page.total }),
         ...page.withheld,
         ...omittedOf(page.omitted),
+        ...(page.incomplete ? { incomplete: true } : {}),
       };
       return json(answer);
     }
