@@ -26,6 +26,8 @@ void test("words go to the titles; nothing typed searches nothing", () => {
     labels: [],
     notLabels: [],
     noLabel: false,
+    milestone: null,
+    noMilestone: false,
     parent: null,
     issueType: null,
     hasParent: undefined,
@@ -161,9 +163,19 @@ void test("review-requested:, mentions:, commenter:, involves: and no:assignee n
       .filter,
     "all",
   );
-  assert.deepEqual(issueQuery("mentions:-x no:milestone", involved).ignored, [
+  assert.deepEqual(issueQuery("mentions:-x no:project", involved).ignored, [
     "mentions:-x",
-    "no:milestone",
+    "no:project",
+  ]);
+});
+
+void test("milestone: is a title, quoted with spaces, and no:milestone is none", () => {
+  const q = issueQuery('milestone:"Next up" fix', involved);
+  assert.deepEqual([q.milestone, q.words, q.ignored], ["Next up", "fix", []]);
+  assert.equal(issueQuery("no:milestone", involved).noMilestone, true);
+  // An issue has one milestone: another title can't be applied too.
+  assert.deepEqual(issueQuery("milestone:a milestone:b", involved).ignored, [
+    "milestone:b",
   ]);
 });
 
@@ -221,8 +233,8 @@ void test("has: and no: parent-issue, type and sub-issues narrow to issues", () 
 });
 
 void test("other qualifiers are searched without, as typed", () => {
-  const q = issueQuery("milestone:v1 quoted", involved);
-  assert.deepEqual(q.ignored, ["milestone:v1"]);
+  const q = issueQuery("head:v1 quoted", involved);
+  assert.deepEqual(q.ignored, ["head:v1"]);
   assert.equal(q.words, "quoted");
   assert.equal(q.filter, "involved");
 });

@@ -20,7 +20,7 @@ import * as ReplaySql from "./refused-replay-sql.ts";
 
 /**
  * The types the replay on wake applies: none can widen anyone's reach whenever it applies. Each sets
- * what a repository shows (its facts, checks, labels, tags) or adds to what readers of it already
+ * what a repository shows (its facts, checks, labels, milestones, tags) or adds to what readers of it already
  * see (its feed, its reviews), and its stream's visibility and grants decide who that is.
  */
 const AUTOMATIC: ReadonlySet<Ingest.StreamEvent["type"]> = new Set<
@@ -29,6 +29,7 @@ const AUTOMATIC: ReadonlySet<Ingest.StreamEvent["type"]> = new Set<
   "repo/facts",
   "repo/checks",
   "repo/label",
+  "repo/milestone",
   "repo/tags-replaced",
   "feed/event",
   "feed/reworded",

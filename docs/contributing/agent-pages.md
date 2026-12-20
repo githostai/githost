@@ -30,8 +30,10 @@ and not the machine, because reaching an agent brings it back whatever its machi
 3. **Failed**, with what happened in a sentence: its newest session ended on a fault, not because someone ended it, or its
    last turn was refused and it has to be started again. One waiting for its Claude usage to reset reads **Out of Claude
    usage** instead, with until when.
-4. **Working**: its session is running or starting.
-5. **Done for now**: it's between turns. Anything that reaches it brings it back.
+4. **Working**: it's in a turn, or its session is starting. A session nobody has heard a turn's end from reads Working too.
+5. **Done for now**: it's between turns, whether or not its session is still up. Anything that reaches it brings it back.
+
+Lists can't tell the last two apart while a session is up, so there an agent reads Working until its session sleeps.
 
 **Not started** is for an agent that has never done anything. **Not getting messages** is for one that runs while nothing
 takes what's sent to it: that's githost's fault, so it's said as one. On its own page, an agent being woken reads

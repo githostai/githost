@@ -14,16 +14,22 @@ function isUpgrading(error: unknown): boolean {
   return error instanceof Refused && error.reason === "upgrading";
 }
 
+/**
+ * The refusal of a body without a field every caller of this code sends: the caller is an Account or
+ * a consumer still on the code before a deploy. It clears once that one is on this code, so it's a
+ * 503 for it to try again, never a 4xx it would take as final.
+ */
+const upgrading = (): HttpError =>
+  new HttpError({
+    status: 503,
+    type: "upgrading",
+    message: "githost is upgrading: try again shortly",
+    retryAfter: UPGRADING_RETRY_AFTER,
+  });
+
 /** The error as auth answers it: logged unless it's a client's, then a response. */
 function errorResponse(error: unknown): Response {
-  const answered = isUpgrading(error)
-    ? new HttpError({
-        status: 503,
-        type: "upgrading",
-        message: "githost is upgrading: try again shortly",
-        retryAfter: UPGRADING_RETRY_AFTER,
-      })
-    : error;
+  const answered = isUpgrading(error) ? upgrading() : error;
   if (
     !(answered instanceof HttpError) ||
     answered.status === 500 ||
@@ -33,4 +39,4 @@ function errorResponse(error: unknown): Response {
   return toHttpErrorResponse(answered);
 }
 
-export { errorResponse, isUpgrading };
+export { errorResponse, isUpgrading, upgrading };

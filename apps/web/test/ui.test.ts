@@ -5245,8 +5245,13 @@ void describe("server rendering", () => {
     );
     const tick = (await (
       await get("/-/read/session?agent=ada/builder-1&session=s2")
-    ).json()) as { state: string; events: { repo: string }[] };
+    ).json()) as {
+      state: string;
+      resting: boolean;
+      events: { repo: string }[];
+    };
     assert.equal(tick.state, "running");
+    assert.equal(tick.resting, false);
     // Its acts from its home, kept where the viewer still reads them: atlas's.
     assert.ok(tick.events.length > 0);
     assert.ok(tick.events.every((e) => e.repo === "acceptance/atlas"));
