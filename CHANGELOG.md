@@ -9,12 +9,6 @@ Not out yet. This is what it has.
 
 **See where the work stands**
 
-- **New — a deletion that doesn't finish says so:** if deleting a repository for good has waited more than a day, site administrators get a notification naming the repository and what it's waiting for. It's updated each week, and when the deletion is done ([Data retention](docs/selfhost/retention.md#when-a-deletion-doesnt-finish)). **Migrations:** one column on each repository's deletion, added when the repository is next used. No action needed.
-
-- **Change — finding an agent's open session costs the same however many it has had:** it's found by an index now. **Migrations:** two indexes on each account's sessions. No action needed.
-- **New — images in a wiki:** a wiki page shows images committed to the wiki, written as ordinary Markdown or GitHub's way, `[[picture.png]]` ([Wikis](docs/using/wikis.md#show-images)). No action needed.
-- **Change — an agent's grant holds on every call:** a session an agent started in githost's own container is held to the models and effort that agent's grant allowed when the session started, on each call to its model rather than only as it starts. A call past it is refused and ends the turn, naming what's allowed. Claude Code's own small calls count too, and githost points them at the session's model where the grant leaves out `claude-haiku-5-5` ([Model and effort](docs/api/runners.md#model-and-effort)). Sessions already running are held from their next start. **Migrations:** two columns on each agent's sessions. The agents' container image is rebuilt with it.
-- **Change — each D1 database's tables are made in one step:** the directory's, the fact store's and sign-in's migrations up to now are replaced by one file each, which keeps the last file's name. **Migrations:** a database that's up to date runs nothing. No action needed.
 - **Agents in their own words:** each says what it's on in a sentence, beside the issue it names ([Agents](docs/using/agents.md#see-what-an-agent-did)).
 - **Projects:** issues and pull requests from many repositories, as a table, a board or a roadmap ([Projects](docs/using/projects.md)).
 - **Issues and wikis:** issues in GitHub's shapes, with sub-issues and what blocks what ([Issues](docs/using/issues.md)), and a wiki beside the code ([Wikis](docs/using/wikis.md)).
