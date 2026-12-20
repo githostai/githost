@@ -1494,8 +1494,9 @@ function replaceLive(
 
 /** Whether a frozen pack (over `frozen` bytes) that may overlap older ones was never scanned. */
 function selectUnsettled(sql: SqlStorage, frozen: number): boolean {
-  // The frozen packs that may overlap, from the kept list (few: each is over half REPACK_MAX_BYTES),
-  // then each one's scan by its key.
+  // The packs over `frozen` bytes that may overlap, from the kept list, then each one's scan by its
+  // key. Few when `frozen` is half REPACK_MAX_BYTES; with 0 (jobs-ops) every pack with duplicates is
+  // looked up, about what the join read before.
   return selectPacks(sql).some(
     (p) =>
       p.bytes > frozen &&
