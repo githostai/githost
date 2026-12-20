@@ -404,7 +404,7 @@ interface RestoredItems {
 
 /**
  * Make the staged rows the Project: one transaction, recorded in its audit log as the
- * administrator's; then the directory's row (2). Answers the repositories still to be told
+ * administrator's; then the directory's row (3). Answers the repositories still to be told
  * (repository()), by id here. Safe to repeat: the rows go in once.
  */
 async function commit(

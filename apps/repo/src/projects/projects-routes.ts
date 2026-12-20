@@ -733,9 +733,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/restore/:restore/commit",
     accepts: [RESTORE],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "The staged rows made the Project, private → {rows, repositories}. The directory's row (1) and counts (1).",
+      "The staged rows made the Project, private → {rows, repositories}. The directory's row (1), counts (1) and status (1).",
     rows: {
       read: 2 * PROJECT_ROWS + PROJECT_PEOPLE + PROJECT_REPOS + 100,
       written:
