@@ -550,7 +550,7 @@ const haltRunner = live === undefined ? null : (() => {
 ---
 <ProfileLayout login={login} kind={imported ? "unknown" : a !== null ? "Bot" : "User"} name={a?.name ?? person?.name ?? null} owner={owner !== null && owner !== "acceptance" ? owner : null} person={agentPerson} title={tab === "overview" ? name : `${name} · ${tab}`} labels={labels} tabs={tabs} solo={a !== null && !imported}>
   <Fragment slot="facts">
-    <dt>Since</dt><dd><Time at={a?.createdAt ?? person?.createdAt ?? 0} /></dd>
+    <dt>Since</dt><dd><Time at={a?.createdAt ?? person?.createdAt ?? 0} format="long" /></dd>
     {(everywhere || (repoTally !== null && repoTally.n > 0)) && <><dt>Repositories</dt><dd>{everywhere ? "all" : repoCount}</dd></>}
     {a?.creator && a.creator !== agentPerson && <><dt>Made by</dt><dd><a href={profilePath(a.creator)}>{a.creator}</a></dd></>}
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
@@ -814,7 +814,7 @@ const haltRunner = live === undefined ? null : (() => {
   {tab === "repositories" && (
     <section aria-labelledby="repos-h" class="stack-sm">
       <h2 id="repos-h" class="sr-only">Repositories</h2>
-      {everywhere && <Flash title="All repositories.">{name} is an administrator: they can read and change every repository. The ones listed are where they also hold a grant.</Flash>}
+      {everywhere && <Flash title="All repositories.">{name} is an administrator: they can read and change every repository.{listed !== null && listed.rows.length > 0 && " The ones listed are where they also hold a grant."}</Flash>}
       {listed === null ? a !== null && (sess !== null ? (
         /* Its home lists them to the people it works for, who read its sessions too: refused, the read failed. */
         <CouldntRead what={`${short}'s repositories`} />

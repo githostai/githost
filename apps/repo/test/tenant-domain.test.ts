@@ -53,6 +53,7 @@ import { within } from "../src/tenant/reach/within.ts";
 import * as ReviewsOps from "../src/tenant/reviews/reviews-ops.ts";
 import * as ReviewsSql from "../src/tenant/reviews/reviews-sql.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
+import type * as Tenant from "../src/tenant/tenant.ts";
 import type * as Usage from "../src/tenant/usage/usage.ts";
 import * as ViewsSql from "../src/tenant/views/views-sql.ts";
 import {
@@ -11797,6 +11798,267 @@ describe("the feed and reviews, as a reader sees them", () => {
     );
     expect(capped?.keys.length).toBe(1);
     expect(capped?.capped).toBe(true);
+  });
+
+  it("pages one repository's issues or pull requests reading the same rows however deep the page, however many match and however busy its neighbors, and counts them at about a row each", async () => {
+    const t = tenantName("org");
+    /** Run `fn` on the Tenant, with the rows its statements read and wrote. */
+    const measured = <T>(fn: (context: Tenant.Context) => T) =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (tenant: TenantDomain) => {
+          const context = tenant.initContext();
+          if (context === undefined) throw new Error("no Tenant");
+          const exec = context.sql.exec.bind(context.sql);
+          const cursors: ReturnType<SqlStorage["exec"]>[] = [];
+          Object.defineProperty(context.sql, "exec", {
+            configurable: true,
+            value: (query: string, ...bindings: unknown[]) => {
+              const cursor = exec(query, ...bindings);
+              cursors.push(cursor);
+              return cursor;
+            },
+          });
+          try {
+            const value = fn(context);
+            return {
+              value,
+              read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+              written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
+            };
+          } finally {
+            Reflect.deleteProperty(context.sql, "exec");
+          }
+        },
+      );
+    const page = (
+      kind: Reviews.Entry["kind"] | null,
+      cursor: string | null = null,
+      count = false,
+    ) =>
+      measured((context) =>
+        ReviewsOps.list(
+          context,
+          { kind: "all" },
+          {
+            filter: "all",
+            state: "all",
+            repoId: REPOS.orgRepo,
+            kind,
+            q: null,
+            cursor,
+            limit: 10,
+            narrow: { count },
+          },
+          Date.now(),
+        ),
+      );
+    /** Every page: the numbers in order, and the dearest page's rows. */
+    const walk = async (kind: Reviews.Entry["kind"] | null) => {
+      const numbers: number[] = [];
+      let most = 0;
+      let cursor: string | null = null;
+      do {
+        const p: Awaited<ReturnType<typeof page>> = await page(kind, cursor);
+        numbers.push(...p.value.reviews.map((r) => r.number));
+        most = Math.max(most, p.read);
+        cursor = p.value.cursor;
+      } while (cursor !== null);
+      return { numbers, most };
+    };
+    const entries = (from: number): Ingest.StreamEvent[] =>
+      Array.from({ length: 100 }, (_, i) =>
+        review(from + i, from + i, {
+          kind: i % 2 === 0 ? "pull" : "issue",
+          // Four to an update time, so pages are cut within ties too.
+          updatedAt: T0 + from + Math.floor(i / 4),
+        }),
+      );
+    await deliver(t, orgStream, entries(2));
+    const few = { pulls: await walk("pull"), both: await walk(null) };
+    const fewCounted = await page("pull", null, true);
+    await deliver(t, orgStream, entries(102));
+    await deliver(t, orgStream, entries(202));
+    // Another repository of the same owner, with 2,000 pull requests updated since.
+    await measured(({ sql }) =>
+      sql
+        .exec(
+          "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 2000) " +
+            "SELECT ?, x, 'pull', 'open', 'Busy', 1, '[]', ? + x FROM c",
+          REPOS.orgRepo + 999_000,
+          T0 + 10_000,
+        )
+        .toArray(),
+    );
+    const many = { pulls: await walk("pull"), both: await walk(null) };
+    const manyCounted = await page("pull", null, true);
+    expect(few.pulls.numbers.length).toBe(50);
+    expect(many.pulls.numbers.length).toBe(150);
+    // Each once, the newest update first and the higher number where they tie, both kinds in one order.
+    for (const { numbers } of [many.pulls, many.both])
+      expect(numbers).toEqual([...new Set(numbers)].sort((a, b) => b - a));
+    expect(many.both.numbers.length).toBe(300);
+    expect(many.pulls.most).toBe(few.pulls.most);
+    expect(many.both.most).toBeLessThanOrEqual(few.both.most + 2);
+    expect(fewCounted.value.total?.count).toBe(50);
+    expect(manyCounted.value.total?.count).toBe(150);
+    expect(manyCounted.read - fewCounted.read).toBeLessThanOrEqual(110);
+  });
+
+  it("reads a page of both kinds in a few rows an entry when only one of them matches the filter, or few entries do", async () => {
+    const reads = await runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (tenant: TenantDomain) => {
+        const context = tenant.initContext();
+        if (context === undefined) throw new Error("no Tenant");
+        const { sql } = context;
+        sql.exec("DELETE FROM reviews");
+        // Every pull request is merged and account 1's, every issue open and account 2's.
+        sql.exec(
+          "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 2000) " +
+            "SELECT ?, x, CASE x % 2 WHEN 0 THEN 'pull' ELSE 'issue' END, CASE x % 2 WHEN 0 THEN 'merged' ELSE 'open' END, " +
+            "'Entry', 1 + x % 2, '[]', ? + x FROM c",
+          REPOS.orgRepo,
+          T0,
+        );
+        sql.exec("UPDATE reviews SET state = 'closed' WHERE number = 1");
+        // And account 3's three open drafts, updated before all of them.
+        sql.exec(
+          "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at, pull) " +
+            "SELECT ?, 3000 + value, 'pull', 'open', 'Draft', 3, '[]', ?, '{\"draft\":true}' FROM json_each('[1,2,3]')",
+          REPOS.orgRepo,
+          T0 - 1,
+        );
+        const exec = sql.exec.bind(sql);
+        return [REPOS.orgRepo, null].flatMap((repoId) =>
+          (
+            [
+              { narrow: { merged: true }, found: 10 },
+              { narrow: { authorId: 1 }, found: 10 },
+              { narrow: { authorId: 2 }, found: 10 },
+              {
+                narrow: { authorId: 3, draft: true, count: true },
+                state: "open",
+                found: 3,
+              },
+              // A pull request closed without merging: never a closed issue.
+              { narrow: { merged: false }, kind: "issue", found: 0, all: true },
+            ] as const
+          ).map(({ narrow, found, ...asked }) => {
+            const cursors: ReturnType<SqlStorage["exec"]>[] = [];
+            Object.defineProperty(sql, "exec", {
+              configurable: true,
+              value: (query: string, ...bindings: unknown[]) => {
+                const cursor = exec(query, ...bindings);
+                cursors.push(cursor);
+                return cursor;
+              },
+            });
+            try {
+              const { reviews } = ReviewsOps.list(
+                context,
+                { kind: "all" },
+                {
+                  filter: "all",
+                  state: "state" in asked ? asked.state : "all",
+                  repoId,
+                  kind: "kind" in asked ? asked.kind : null,
+                  q: null,
+                  cursor: null,
+                  limit: 10,
+                  narrow,
+                },
+                Date.now(),
+              );
+              return {
+                wanted: found,
+                found: reviews.length,
+                // Finding none takes reading every one.
+                bounded: !("all" in asked),
+                read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+              };
+            } finally {
+              Reflect.deleteProperty(sql, "exec");
+            }
+          }),
+        );
+      },
+    );
+    for (const { wanted, found, read, bounded } of reads) {
+      expect(found).toBe(wanted);
+      if (bounded) expect(read).toBeLessThan(150);
+    }
+  });
+
+  it("pages issues and pull requests across repositories in one order, where they tie on the update time too", async () => {
+    const other = REPOS.orgRepo + 1;
+    const pages = await runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (tenant: TenantDomain) => {
+        const context = tenant.initContext();
+        if (context === undefined) throw new Error("no Tenant");
+        const { sql } = context;
+        sql.exec("DELETE FROM reviews");
+        sql.exec(
+          "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at) VALUES (?, 'other', ?, 'public', 1, 1)",
+          other,
+          A.org,
+        );
+        // Four to an update time: an issue and a pull request in each repository, with the same numbers.
+        for (const repoId of [REPOS.orgRepo, other])
+          sql.exec(
+            "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+              "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 30) " +
+              "SELECT ?, x, CASE x % 2 WHEN 0 THEN 'pull' ELSE 'issue' END, 'open', 'Entry', 1, '[]', ? + (x + 1) / 2 FROM c",
+            repoId,
+            T0,
+          );
+        // Pages of 3, 7 and 10 cut a tie after each of its entries.
+        return [3, 7, 10].map((limit) => {
+          const listed: [number, number, number][] = [];
+          let cursor: string | null = null;
+          do {
+            const page: ReturnType<typeof ReviewsOps.list> = ReviewsOps.list(
+              context,
+              { kind: "all" },
+              {
+                filter: "all",
+                state: "all",
+                repoId: null,
+                kind: null,
+                q: null,
+                cursor,
+                limit,
+              },
+              Date.now(),
+            );
+            listed.push(
+              ...page.reviews.map((r): [number, number, number] => [
+                r.updatedAt,
+                r.repoId,
+                r.number,
+              ]),
+            );
+            cursor = page.cursor;
+          } while (cursor !== null);
+          return listed;
+        });
+      },
+    );
+    const expected = [REPOS.orgRepo, other]
+      .flatMap((repoId) =>
+        Array.from({ length: 30 }, (_, i): [number, number, number] => [
+          T0 + Math.floor((i + 2) / 2),
+          repoId,
+          i + 1,
+        ]),
+      )
+      .sort(([t1, r1, n1], [t2, r2, n2]) =>
+        t1 !== t2 ? t2 - t1 : r1 !== r2 ? r2 - r1 : n2 - n1,
+      );
+    for (const listed of pages) expect(listed).toEqual(expected);
   });
 
   it("searches bodies and comments too, as each update carries them, up to 16,000 characters", async () => {

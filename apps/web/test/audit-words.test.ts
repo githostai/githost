@@ -256,3 +256,18 @@ void test("an agent suspended, retired, restored or moved is a sentence with no 
     }).sentence.startsWith("mona moved geo/atlas under "),
   );
 });
+
+void test("a goal's state reads in words, not as it's stored", () => {
+  const { changes } = rowOf(
+    "geo",
+    listed({
+      on: { kind: "agent", id: AGENT },
+      what: "goal",
+      before: { state: "says_done" },
+      after: { state: "working" },
+    }),
+  );
+  deepStrictEqual(changes, [
+    { name: "State", before: "says it’s done", after: "working on it" },
+  ]);
+});

@@ -4217,6 +4217,104 @@ jobs:
   );
 
   await check(
+    "a repository with no README: the Overview shows its files, and offers a writer one; an empty repository's About is its description",
+    async () => {
+      const R = "/acceptance/no-readme";
+      const { url } = await api<{ url: string }>("POST", "/acceptance/repos", {
+        body: {
+          name: "no-readme",
+          writers: ["builder"],
+          readers: ["critic"],
+        },
+      });
+      await api("PATCH", `/api/v3/repos${R}`, {
+        auth: `Bearer ${keeper.token}`,
+        body: { description: "Tables of tides." },
+      });
+      // Empty: there's no branch to name, protect or count, so About is the description alone.
+      const about = (html: string) =>
+        html.split('aria-labelledby="about-h"')[1]?.split("</section>")[0];
+      const empty = about((await b.get(R)).html);
+      expect(
+        empty?.includes("Tables of tides.") === true && !empty.includes("<dl"),
+        `an empty repository's About: ${empty}`,
+      );
+      const dir = join(tmp, "no-readme");
+      await git(tmp, "init", "-q", "-b", "main", dir);
+      mkdirSync(join(dir, "data"));
+      writeFileSync(join(dir, "data", "june.csv"), "day,high\n");
+      writeFileSync(join(dir, "tides.ts"), "export const tides = [];\n");
+      await git(dir, "add", ".");
+      await git(dir, "commit", "-qm", "Start the tables");
+      const push = url.replace(
+        "://",
+        `://builder:${encodeURIComponent(builder.token)}@`,
+      );
+      await git(dir, "push", "-q", push, "main");
+      const home = await b.get(R);
+      for (const said of [
+        ">data<",
+        ">tides.ts</a>",
+        "Start the tables",
+        "No README yet.",
+        "Add a README",
+      ])
+        expect(home.html.includes(said), `the Overview: missing "${said}"`);
+      const facts = about(home.html) ?? "";
+      expect(
+        facts.includes("Branches</dt>") && !facts.includes("Protected"),
+        `once pushed, About has its facts, and no row for what isn't there: ${facts}`,
+      );
+      const v = await audit(R, home.html);
+      expect(v.length === 0, v.join("\n    "));
+      // The offer opens the editor on a README.md, and committing it puts it at the top.
+      const add = `${R}/edit?ref=main&new=1&filename=README.md`;
+      expect(
+        home.html.includes(`href="${add.replaceAll("&", "&amp;")}"`),
+        "the offer doesn't open the editor on README.md",
+      );
+      expect(
+        /<input[^>]*name="name"[^>]*value="README\.md"|<input[^>]*value="README\.md"[^>]*name="name"/.test(
+          (await b.get(add)).html,
+        ),
+        "the editor isn't named README.md",
+      );
+      // A reader sees the files and is offered nothing to write.
+      const rb = browser();
+      await rb.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      const read = await rb.get(R);
+      expect(
+        read.html.includes(">tides.ts</a>") &&
+          read.html.includes("has no README yet.") &&
+          !read.html.includes("Add a README"),
+        "a reader's Overview",
+      );
+      const made = await b.post(add, {
+        base: "",
+        eol: "lf",
+        content: "# Tide tables\r\n",
+        summary: "",
+        description: "",
+        target: "direct",
+        name: "README.md",
+      });
+      expect(
+        made.status === 303 &&
+          made.location?.includes("done=Committed") === true,
+        `create: ${made.status} ${made.location}`,
+      );
+      const after = (await b.get(R)).html;
+      expect(
+        after.includes('id="readme"') && !after.includes("No README yet."),
+        "the README doesn't lead once it's there",
+      );
+    },
+  );
+
+  await check(
     "the shell: header search, notifications, create and avatar menus; repo header with registered tabs only",
     async () => {
       const r = await b.get("/acceptance/atlas");

@@ -290,8 +290,13 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    asks whether they may, since they'll run commands as you, and shows three words. It asks only in a terminal, where you
    can answer it yourself, so it refuses in a script or when an agent runs it. What agents do and read on the computer
    is kept on githost in their conversations, for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
-   yourself: somebody else's would let their agents onto your computer. It also marks `~/.githost-runner/agents`, where
-   the agents work, as trusted in Claude Code's settings.
+   yourself: somebody else's would let their agents onto your computer.
+
+   It says what it changes before you answer. It makes `~/.githost-runner`, for its settings and the agents' folders, and
+   in `~/.claude.json` it marks the agents' folders as trusted, since Claude Code won't start in a folder that isn't.
+   `githost-runner leave` takes both back, and leaves the agents' folders for you to delete. If nobody is signed in to
+   Claude Code, it says so at the end: run `claude` and sign in, or no agent can work there.
+
 3. **Add it on the page.** The page shows the computer as it describes itself, where it asked from, and
    the same three words. If they match, choose **Add this computer**; if not, **Not this computer**.
 
@@ -313,7 +318,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    agents at work, unless you run `loginctl enable-linger`.
 
    `githost-runner status` lists its sessions. While it's stopped, githost can't start, wake or stop anything there. A session already working keeps going,
-   but `githost-runner` is what gives it its githost credential, so it soon can't reach githost.
+   and spending, but `githost-runner` is what gives it its githost credential, so it soon can't reach githost. Stopping
+   `githost-runner` says which agents are still running and how to end them.
    If the computer itself stops while an agent is working, the agent is woken once the computer is back, in the same
    conversation. It's told it was cut off, and checks its work before it goes on. After three times in a row it stays asleep and says why.
    An agent you stopped, or whose goal is closed or budget is spent, isn't woken.
