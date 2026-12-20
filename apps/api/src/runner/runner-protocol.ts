@@ -16,7 +16,8 @@
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //        → {bytes, final}; 409 {have} when offset isn't where it ends; 409 {final: true} once closed
 //   POST /api/runner/claude                  → may this container's agent call Claude, and with what key
-//   POST /api/runner/claude/used {agent, call, at, usage} → what one of its calls used: its spend
+//   POST /api/runner/claude/used {agent, stream, seq, call, at, usage} → what one of its calls used: its spend,
+//        counted once by its number; or {agent, over: stream}: every report of that container's is answered
 //   POST /api/runner/ended {cut?, failed?, ran_start?, ran_from?, ran_to?} → {}: this container is gone, and the rest of its run (ms)
 //   POST /api/runner/ran {ran_start, ran_from, ran_to} → {}: a running container's minutes so far
 //   POST /api/runner/limited {ends_at} → {}: a running container stops then (ms), for the month's limit
@@ -63,6 +64,7 @@ import { formatAuthorization } from "@githost/lib/domain-fetch";
 import { notForAgent } from "@githost/lib/secret-names";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as RunnerQueue from "@githost/repo/runner-queue";
+import { remoteControlLinkOf } from "@githost/lib/remote-control";
 import { serviceClaim } from "../claims/service-claims.ts";
 import type { Bindings } from "../cloudflare.ts";
 
@@ -382,7 +384,8 @@ async function secretUse(call: ProtocolCall): Promise<Response> {
 /**
  * POST /api/runner/claude/used: the engine's count of what one call of a container's agent to Claude
  * used, read from Claude's answer: that agent's spend, at its own Account (auth's POST /usage/claude),
- * on the engine's claim for that container alone.
+ * on the engine's claim for that container alone. The engine tells it until it's answered, numbered so
+ * it's counted once (its spend-outbox.ts): a 4xx is never told again, and anything else is.
  */
 async function claudeUsed(call: ProtocolCall): Promise<Response> {
   const container = containerOf(call, credentialOf(call));
@@ -475,12 +478,10 @@ function repositoryOf(url: string | undefined): string | undefined {
   return path.includes("/") ? path : undefined;
 }
 
-/** A job's answer, checked as main checked it: only what the protocol names crosses into storage. */
-function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
-  if (typeof b["ok"] !== "boolean")
-    throw refuse(422, "ok is required: true or false");
-  const kept = Array.isArray(b["kept"])
-    ? b["kept"].slice(0, 50).flatMap((k: unknown) => {
+/** What a runner kept of a session's work, each repository's, or undefined for no list. */
+const keptOf = (value: unknown): RunnerQueue.KeptWork[] | undefined =>
+  Array.isArray(value)
+    ? value.slice(0, 50).flatMap((k: unknown) => {
         const o = fieldsOf(k);
         const repo = str(o["repo"], 300);
         if (repo === undefined) return [];
@@ -508,6 +509,23 @@ function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
         ];
       })
     : undefined;
+
+/**
+ * A renewal's old session, as githostd's `ended` says it: its end's answer where it was there, null
+ * where it wasn't on this runner. Anything else says nothing was ended.
+ */
+function renewedOf(value: unknown): RunnerQueue.RenewedOld | undefined {
+  if (value === null) return { kind: "not-here" };
+  const o = fieldsOf(value);
+  return o["ok"] === true
+    ? { kind: "ended", kept: keptOf(o["kept"]) }
+    : undefined;
+}
+
+/** A job's answer, checked as main checked it: only what the protocol names crosses into storage. */
+function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
+  if (typeof b["ok"] !== "boolean")
+    throw refuse(422, "ok is required: true or false");
   const swept = Array.isArray(b["swept"])
     ? b["swept"].slice(0, 50).flatMap((k: unknown) => {
         const o = fieldsOf(k);
@@ -534,9 +552,16 @@ function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
     error: str(b["error"], 2000),
     resumed: typeof resumed === "boolean" ? resumed : undefined,
     why: str(b["why"], 500),
-    kept,
+    kept: keptOf(b["kept"]),
     swept,
     reclaimed,
+    saved: typeof b["saved"] === "boolean" ? b["saved"] : undefined,
+    // Cut, not dropped: a long reason still says the save failed.
+    save_failed:
+      typeof b["save_failed"] === "string"
+        ? b["save_failed"].slice(0, 500)
+        : undefined,
+    ended: renewedOf(b["ended"]),
   };
 }
 
@@ -578,6 +603,7 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
         state,
         native_id: str(o["native_id"]),
         remote_control_url: linkOf(o["remote_control_url"]),
+        remote_control_link: remoteControlLinkOf(o["remote_control_link"]),
         ran: ranOnOf(o["ran"]),
         why: str(o["why"], 500),
       };
@@ -856,9 +882,26 @@ async function state(
   return answer({ session });
 }
 
+/**
+ * A report's `warnings`: what went wrong on the computer since its last one, as its runner says it.
+ * Logged for whoever looks into it, bounded, and kept nowhere: what a person has to hear comes typed,
+ * with the session it's about.
+ */
+function logWarnings(runnerId: string, warnings: unknown): void {
+  if (!Array.isArray(warnings)) return;
+  const said = warnings
+    .filter((w): w is string => typeof w === "string")
+    .slice(0, 20)
+    .map((w) => w.slice(0, 300));
+  if (said.length > 0)
+    console.warn("runner " + runnerId + ": its report warns", said);
+}
+
 /** POST /api/runner/report. */
 async function report(call: ProtocolCall, who: Verified): Promise<Response> {
-  const body = reportOf(await bodyOf(call.request));
+  const said = await bodyOf(call.request);
+  const body = reportOf(said);
+  logWarnings(who.runnerId, said["warnings"]);
   const out = await RunnerQueueClient.report(
     queueAccess(call, who),
     { runnerId: who.runnerId },

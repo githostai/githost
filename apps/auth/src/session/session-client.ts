@@ -461,7 +461,7 @@ async function reportUsage(
 
 /**
  * `POST /usage/claude`: what one call to Claude used, counted at the engine's door, on the engine's
- * claim for the agent's container (`access.token`). `body` goes as it came; the agent's object reads it.
+ * claim for the agent's container (`access.token`), or that its reports are over. `body` goes as it came; the agent's object reads it.
  */
 async function claudeUsed(
   access: Client.AccountAccess,

@@ -527,7 +527,6 @@ describe("reclaim", () => {
     const scan = started[0];
     if (scan?.job.kind !== "scan") throw new Error("no scan started");
     const reach = scan.job.reach;
-    if (reach === undefined) throw new Error("no set asked for");
     expect(reach).toMatch(/^r9250\/[0-9]+-[0-9a-f-]+\.reach$/);
     // A push lands while it runs: after its roots were copied, so it's no part of the set.
     const p2 = "r9250/1700000000009-p2.pack";
@@ -624,8 +623,7 @@ describe("reclaim", () => {
     if (p0 === undefined || p1 === undefined) throw new Error("two packs");
     await step(9272);
     const scan = started[0];
-    if (scan?.job.kind !== "scan" || scan.job.reach === undefined)
-      throw new Error("no scan started");
+    if (scan?.job.kind !== "scan") throw new Error("no scan started");
     const reach = scan.job.reach;
     const live = (key: string, unreachable: number) => ({
       key,
@@ -737,8 +735,7 @@ describe("reclaim", () => {
     if (p0 === undefined) throw new Error("one pack");
     await step(9262);
     const scan = started[0];
-    if (scan?.job.kind !== "scan" || scan.job.reach === undefined)
-      throw new Error("no scan started");
+    if (scan?.job.kind !== "scan") throw new Error("no scan started");
     const reach = scan.job.reach;
     await reportAndSwap(9262, scan, {
       ok: true,
@@ -913,8 +910,7 @@ describe("reclaim", () => {
     if (p0 === undefined || p1 === undefined) throw new Error("two packs");
     await step(9264);
     const scan = started[0];
-    if (scan?.job.kind !== "scan" || scan.job.reach === undefined)
-      throw new Error("no scan started");
+    if (scan?.job.kind !== "scan") throw new Error("no scan started");
     const live = (key: string, unreachable: number) => ({
       key,
       bytes: 1000,
@@ -1004,7 +1000,7 @@ describe("reclaim", () => {
       await ReclaimOps.reclaim(c);
     });
     const second = started[3];
-    if (second?.job.kind !== "scan" || second.job.reach === undefined)
+    if (second?.job.kind !== "scan")
       throw new Error("no scan between the rewrites");
     const secondReach = second.job.reach;
     expect(rootsOf(second.job)).toContain(oid(10));
@@ -1367,25 +1363,16 @@ describe("reclaim", () => {
         objects: 4,
         bytes: 400,
         deduplicated: 0,
-        kept:
-          first.kept === undefined
-            ? null
-            : { key: first.kept, objects: 2, bytes: 50 },
+        kept: { key: first.kept, objects: 2, bytes: 50 },
         extras: [],
       },
     });
     await inRepo(9202, (c) => {
       const list = PacksSql.select(c.sql);
-      expect(list.map((p) => p.key)).toEqual([
-        keys[0],
-        first.key,
-        ...(first.kept === undefined ? [] : [first.kept]),
-      ]);
+      expect(list.map((p) => p.key)).toEqual([keys[0], first.key, first.kept]);
       expect(garbage(c.sql)).toEqual([pick]);
       // What was set apart is marked until a scan finds no visible root reaches into it: a ref
       // that came to while the rewrite ran (a kept tip restored, a branch at its parent) would.
-      if (first.kept === undefined)
-        throw new Error("a rewrite that keeps apart");
       expect(list.at(-1)).toMatchObject({ hidden: true, stray: ["unknown"] });
     });
   });
@@ -1415,7 +1402,7 @@ describe("reclaim", () => {
     const parts = (req: JobRequest | undefined): [string[], string[]] => {
       if (req?.job.kind !== "scan") throw new Error("no scan started");
       const lines = linesOf(req.job);
-      const shown = req.job.visible ?? 0;
+      const shown = req.job.visible;
       return [lines.slice(0, shown).sort(), lines.slice(shown)];
     };
     // The first sync of this many roots takes more than one step.

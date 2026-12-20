@@ -1267,15 +1267,16 @@ function deleteDependency(
   countLink(sql, blocked, blocking, -1);
 }
 
-/** The numbers of the issues `number` blocks: at most MAX_DEPENDENCIES. */
+/** The numbers of the issues `number` blocks, lowest first: at most MAX_DEPENDENCIES. */
 function selectBlockedNumbers(sql: SqlStorage, number: number): number[] {
   return sql
     .exec<{ readonly blocked: number }>(
-      "SELECT blocked FROM issue_dependencies WHERE blocking = ? ORDER BY blocked",
+      "SELECT blocked FROM issue_dependencies WHERE blocking = ?",
       number,
     )
     .toArray()
-    .map((r) => r.blocked);
+    .map((r) => r.blocked)
+    .sort((a, b) => a - b);
 }
 
 /** What blocks `number` and what it blocks, the latest linked first: at most MAX_DEPENDENCIES each. */

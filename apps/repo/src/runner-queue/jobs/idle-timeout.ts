@@ -1,5 +1,5 @@
-// A machine's idle timeout, as githost sets it (MECHANISMS §8; the wiki's Runs-and-machines, "An agent's
-// machine"): one value per codespace from one rule, carried on each job that begins or resumes work on
+// A machine's idle timeout, as githost sets it (docs/contributing/runners.md,
+// "Sleeping"): one value per codespace from one rule, carried on each job that begins or resumes work on
 // it, and decided on the machine by githostd from that value (the machine reports transitions only).
 //
 // The rule: a machine shuts down when idle only if everything that reaches it can start it again in

@@ -1,7 +1,7 @@
 ---
 title: Deploying
 description: "Deploying githost to your own Cloudflare account with pnpm selfhost, step by step; then what an instance runs, what limits it, what it costs, and plans and billing."
-order: 7
+order: 2
 ---
 
 # Deploying
@@ -16,9 +16,9 @@ after, what an instance runs, its limits and cost, and plans and billing.
 
 ## What you need
 
-- **Node 24.15 or later.**
+- **Node 24.15 or later in the 24 line, or Node 26.** Node 25 isn't supported.
 - **pnpm 12.29.0**, through corepack, which reads the version from `package.json`. Node 24 has
-  corepack; from Node 25 it doesn't, so install it first with `npm install --global corepack`.
+  corepack; Node 26 doesn't, so install it first with `npm install --global corepack`.
   Any pnpm 12.29.0 already on your `PATH` does as well, in place of corepack, which helps where
   npm's global folder isn't yours to write (Homebrew's, say).
 - **Rust, stable, with the `wasm32-unknown-unknown` target.** Install it with
@@ -39,7 +39,8 @@ after, what an instance runs, its limits and cost, and plans and billing.
   page in the dashboard, once).
 - **A domain that's a zone on that account**, active on Cloudflare's nameservers. The instance
   answers at a hostname in it, `<host>`, and at `www.<host>`, `api.<host>` and `mcp.<host>`. None of
-  the four may have a DNS record yet: a first deploy that would replace one stops and names it.
+  the four may have a DNS record yet, or belong to another Worker. Every deploy checks, and stops before it
+  changes anything if one isn't free or the instance's own already.
 - **A few GB of disk** for the checkout, its packages, the Rust toolchain and build, and more for
   Docker's images and build cache.
 
@@ -176,6 +177,19 @@ The container images stay: they're the account's, shared by every instance in it
 pnpm exec cf containers images delete githost-<key>:<tag> --force
 ```
 
+## A trial instance
+
+To try a deploy or a [restore](backup.md#restoring) without touching the instance people use, put a second one beside it:
+
+```sh
+node scripts/trial/up.ts --host trial.example.com --prefix trial --namespace 3101
+```
+
+It deploys the checkout with a sign-in provider of its own, at `signin.<host>`, so there's nothing to register with GitHub or
+Google, and claims the administrator, `operator`. Anyone with the provider's passphrase can sign in as anyone, so keep the
+trial's folder, `~/.config/githost/<prefix>`, as private as what you put on the trial. The namespace is the first of eight ids
+that no other instance in the account uses. [Remove it](#removing-an-instance) when you're done, then delete the folder.
+
 ## `pnpm selfhost`'s flags
 
 | Flag                  | What                                                                                                                                                                                                         |
@@ -210,8 +224,9 @@ The deploy checks none of this for you:
 - **Note each D1 database's restore point:** `wrangler d1 time-travel info <database>` prints its bookmark.
 - **Have a recent backup.**
 
-A deploy that damages or drops stored data has one way back: deploy the version a backup was taken on, and
-[restore it](backup.md#restoring). An instance backs itself up [on a schedule](backup.md#scheduled-backups), or take one by hand with an
+A deploy that damages or drops stored data has one way back: a fresh instance, at the version the backup was taken on, with
+the backup [restored onto it](backup.md#on-a-bad-day). A restore onto the damaged instance passes over every account and
+repository that's already there. An instance backs itself up [on a schedule](backup.md#scheduled-backups), or take one by hand with an
 administrator's token:
 
 ```sh
@@ -227,10 +242,11 @@ the next deploy.
 
 ## Sign-in, checked
 
-A deploy run where git holds a credential for the instance (the deploying agent's own) asks whether sign-in works,
-before it uploads anything and after each Worker's upload. It asks `GET /api/v3/user` with that token, then MCP
-`whoami`, MCP `read_file` of githost/program and `git ls-remote` of it, since a Worker given the wrong keys can
-refuse every repository call while `/api/v3/user` still answers. It doesn't push.
+If git on the machine you deploy from holds a credential for the instance, the deploy asks whether sign-in works,
+before it uploads anything and after each Worker's upload. With that token it asks `GET /api/v3/user` and MCP's `whoami`,
+then reads one of the account's repositories through MCP and with `git ls-remote`, since a Worker given the wrong keys
+can refuse every repository call while `/api/v3/user` still answers. It doesn't push. If the account has no repository it
+can read, the deploy says so and asks the first two.
 
 A failure is asked again after 15 seconds, and two in a row mean sign-in is broken. If the token is already refused
 before anything is uploaded, the deploy says so and goes on without the check.
@@ -293,44 +309,22 @@ Beside them:
 | Work between Workers                                             | Queues, with one dead-letter queue, `<prefix>-dead`                           |
 | The git engine, and what runs workflows                          | Containers                                                                    |
 
-### What's left in R2, and the bucket's rules
+### The packs bucket's rules
 
-githost deletes what it writes once it has been used. It also aborts every multipart upload it
-starts that fails or is abandoned. Each one has an owner that ends it:
-
-- **The engine's uploads** (packs, archives, search segments, CI logs ZIPs) belong to the
-  repository's EngineDomain from start to finish. Its alarm aborts any upload still open once the
-  egress token that started it has expired. If the owner can't be recorded, the upload is aborted
-  at once (`apps/engine/src/uploads.ts`).
-- **An import's upload** belongs to its row in the repository's RepoDomain. `imports/expire` aborts
-  it a day after it starts. A completed import's object is deleted at once, and again by a queued
-  delete that retries (`apps/repo/src/imports/imports-ops.ts`).
-- **A restore's uploads** belong to its staging, which holds at most 8 open. It aborts them when it
-  is dropped, expires, commits or is replaced (`apps/repo/src/export/restore-ops.ts`).
-- **A CI artifact's or cache entry's upload** belongs to its row. `ci/abandon-artifact` or
-  `ci/abandon-cache` is queued when it's reserved, and aborts the upload once every claim of the job
-  that could finish it is dead (`apps/repo/src/ci/`).
-- **A push's upload** belongs to its receive in the repository's RepoDomain. A pack over 256 KiB, or
-  one whose length git didn't send, goes to R2 before the engine reads it. The receive's start makes the
-  upload and records it. RepoService aborts it when a write fails, and the receive's expiry aborts
-  it when the client went away mid-pack (`apps/repo/src/packs/packs-actor.ts`).
-- **A fetch stores nothing.** The engine streams its pack, and EngineEgress refuses a fetch pack's
-  key.
-
-The packs bucket's lifecycle rules are the backstop. They catch an abort that R2 refused, and the
-uploads of a deleted repository. `pnpm selfhost` puts them on the bucket and keeps whatever other
-rules it already has:
+githost deletes what it writes to R2 once it has been used. Four lifecycle rules on the packs bucket catch what that
+misses. `pnpm selfhost` puts them there, and keeps any others the bucket has:
 
 - **`expire-fetch-tmp`** expires `tmp/` after 1 day. That covers archives the engine builds (a
-  cache it rebuilds when one is gone) and an import's object whose delete failed. The name is
-  older than streamed fetches.
+  cache it rebuilds when one is gone) and an import's object whose delete failed.
+- **`expire-flights`** expires `flights/` after 1 day, and aborts unfinished uploads there after a day too. That covers the
+  parts of a clone when an engine restarts before deleting them.
 - **`expire-ci`** expires `ci/` after 90 days. That is the longest retention a repository may set,
   so this only catches what a missed sweep left behind.
 - **A rule that aborts incomplete multipart uploads** after 7 days. R2 gives every new bucket one
   of these. `pnpm selfhost` puts it back (`abort-multipart`) if it's gone.
 
-Cloudflare's lifecycle API replaces the whole rule set at once. A bucket set up or changed by hand
-needs all three rules, and above all the multipart abort rule.
+If you change the bucket's rules by hand, keep all four, above all the one that aborts multipart uploads. Cloudflare's
+lifecycle API replaces the whole set at once.
 
 ## Containers
 
@@ -349,7 +343,7 @@ disk is a cache: it refills from R2. Its size follows the repository's:
 A push that outgrows its engine is refused with "push again", and the retry starts the larger size.
 `ENGINE_CLASS_OBJECTS` and `ENGINE_CLASS_BYTES` change the limits.
 
-**Workflows** get a Container for each run, which stops five idle minutes after its last job.
+**Workflows** get a Container for each job, which is gone once the job is over.
 
 **How many can be awake at once** is your Cloudflare account's limit, not githost's: by default
 60 TiB of memory, 15,000 vCPU and 300 TB of disk
@@ -568,4 +562,4 @@ The script starts githost locally with billing on. It runs the pinned Stripe CLI
 
 Without an account, `node tests/billing/run.ts --serve` runs the same flows against Stripe's official `stripe-mock`. That covers more cases (replays, reordering, bad signatures, wrong customers, Stripe being unreachable), with webhook fixtures signed as Stripe signs them.
 
-This is the last page of the operator's path. Back to the start: [Installing](index.md).
+**Next:** [Sign-in](signin.md): how people sign in, and who may join.
