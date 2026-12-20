@@ -1,6 +1,7 @@
 // What an agent's header says (components/agents/AgentHeader.astro), the same on every page under its
 // tabs: its own page's and one of its sessions'. From what the page read; it asks nothing itself.
-import { agentPath } from "../format";
+import { agentPath, sessionsPath } from "../format";
+import { PROFILE_TABS } from "../nav";
 import type { AgentSession, Budget } from "../sessions";
 import { agentState, type AgentState } from "./agent-state";
 import type { AgentKeys } from "./agent-keys";
@@ -177,3 +178,36 @@ export function headerOf(
         : null,
   };
 }
+
+/** What's written to it now waits, and until what: said by its box, before anyone expects an answer. */
+export function waitsFor(
+  h: Pick<AgentHead, "halted" | "short" | "state">,
+): string | null {
+  if (h.halted) return `${h.short} reads it when it's started again.`;
+  if (h.state.state === "exhausted")
+    return `${h.short} reads it once it's funded.`;
+  return h.state.unheard !== undefined
+    ? `${h.short} isn't getting messages now, so it waits.`
+    : null;
+}
+
+/** Its tabs, on a page of its own under them: one of its sessions, or its messages. */
+export const tabsUnder = (login: string, current: "sessions" | null) => [
+  ...PROFILE_TABS.map((t) => ({
+    label: t.label,
+    href:
+      t.key === "overview"
+        ? agentPath(login)
+        : `${agentPath(login)}?tab=${t.key}`,
+    icon: t.icon,
+    current: false,
+    count: null,
+  })),
+  {
+    label: "Sessions",
+    href: sessionsPath(login),
+    icon: "history" as const,
+    current: current === "sessions",
+    count: null,
+  },
+];
