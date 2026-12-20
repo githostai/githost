@@ -39,7 +39,8 @@ after, what an instance runs, its limits and cost, and plans and billing.
   page in the dashboard, once).
 - **A domain that's a zone on that account**, active on Cloudflare's nameservers. The instance
   answers at a hostname in it, `<host>`, and at `www.<host>`, `api.<host>` and `mcp.<host>`. None of
-  the four may have a DNS record yet: a first deploy that would replace one stops and names it.
+  the four may have a DNS record yet, or belong to another Worker. Every deploy checks, and stops before it
+  changes anything if one isn't free or the instance's own already.
 - **A few GB of disk** for the checkout, its packages, the Rust toolchain and build, and more for
   Docker's images and build cache.
 
@@ -176,6 +177,19 @@ The container images stay: they're the account's, shared by every instance in it
 pnpm exec cf containers images delete githost-<key>:<tag> --force
 ```
 
+## A trial instance
+
+To try a deploy or a [restore](backup.md#restoring) without touching the instance people use, put a second one beside it:
+
+```sh
+node scripts/trial/up.ts --host trial.example.com --prefix trial --namespace 3101
+```
+
+It deploys the checkout with a sign-in provider of its own, at `signin.<host>`, so there's nothing to register with GitHub or
+Google, and claims the administrator, `operator`. Anyone with the provider's passphrase can sign in as anyone, so keep the
+trial's folder, `~/.config/githost/<prefix>`, as private as what you put on the trial. The namespace is the first of eight ids
+that no other instance in the account uses. [Remove it](#removing-an-instance) when you're done, then delete the folder.
+
 ## `pnpm selfhost`'s flags
 
 | Flag                  | What                                                                                                                                                                                                         |
@@ -210,8 +224,9 @@ The deploy checks none of this for you:
 - **Note each D1 database's restore point:** `wrangler d1 time-travel info <database>` prints its bookmark.
 - **Have a recent backup.**
 
-A deploy that damages or drops stored data has one way back: deploy the version a backup was taken on, and
-[restore it](backup.md#restoring). An instance backs itself up [on a schedule](backup.md#scheduled-backups), or take one by hand with an
+A deploy that damages or drops stored data has one way back: a fresh instance, at the version the backup was taken on, with
+the backup [restored onto it](backup.md#on-a-bad-day). A restore onto the damaged instance passes over every account and
+repository that's already there. An instance backs itself up [on a schedule](backup.md#scheduled-backups), or take one by hand with an
 administrator's token:
 
 ```sh
@@ -296,17 +311,19 @@ Beside them:
 
 ### The packs bucket's rules
 
-githost deletes what it writes to R2 once it has been used. Three lifecycle rules on the packs bucket catch what that
+githost deletes what it writes to R2 once it has been used. Four lifecycle rules on the packs bucket catch what that
 misses. `pnpm selfhost` puts them there, and keeps any others the bucket has:
 
 - **`expire-fetch-tmp`** expires `tmp/` after 1 day. That covers archives the engine builds (a
   cache it rebuilds when one is gone) and an import's object whose delete failed.
+- **`expire-flights`** expires `flights/` after 1 day, and aborts unfinished uploads there after a day too. That covers the
+  parts of a clone when an engine restarts before deleting them.
 - **`expire-ci`** expires `ci/` after 90 days. That is the longest retention a repository may set,
   so this only catches what a missed sweep left behind.
 - **A rule that aborts incomplete multipart uploads** after 7 days. R2 gives every new bucket one
   of these. `pnpm selfhost` puts it back (`abort-multipart`) if it's gone.
 
-If you change the bucket's rules by hand, keep all three, above all the one that aborts multipart uploads. Cloudflare's
+If you change the bucket's rules by hand, keep all four, above all the one that aborts multipart uploads. Cloudflare's
 lifecycle API replaces the whole set at once.
 
 ## Containers
