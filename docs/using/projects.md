@@ -112,7 +112,9 @@ field you made, it also opens **Field settings**, where you can rename or delete
 
 On a board, a column's **⋯** menu sets a limit (its count stands out past it, and nothing is stopped), edits the
 option's name, color and description in every view, or hides the column, each saved as you choose it. Hidden
-columns are listed after the last, each with **Show**.
+columns are listed after the last, each with **Show**. The **+** after them lists every column, to show or hide
+it in this view, and **New column** adds one, with its color and description, to every view. The last column shown
+can't be hidden, and a name the field already has is refused.
 
 Show **Linked pull requests** to see the pull requests that mention each issue and whether they've merged, and
 **Reviewers** to see who's been asked to review a pull request and what they said.

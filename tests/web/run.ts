@@ -12373,6 +12373,21 @@ jobs:
           om.html.includes(`href="${org}/join/`),
         `${org} join: ${om.status}, no command with a code`,
       );
+      // The organization's join page, waiting for its computer.
+      const orgJoin = new RegExp(`href="(${org}/join/[^"]+)"`).exec(
+        om.html,
+      )?.[1];
+      const oj = orgJoin === undefined ? null : await b.get(orgJoin);
+      expect(
+        oj !== null &&
+          oj.status === 200 &&
+          oj.html.includes("Waiting for the computer"),
+        `${org} join page: ${oj?.status ?? "no link"}`,
+      );
+      if (orgJoin !== undefined) {
+        v = await audit(orgJoin, oj.html);
+        expect(v.length === 0, `${orgJoin}: ${v.join("\n    ")}`);
+      }
       const { id: oid } = await joinComputer(BASE, {
         session: b.cookie.replace(/^githost_session=/, ""),
         org: "guild",

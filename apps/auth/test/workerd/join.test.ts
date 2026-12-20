@@ -2,7 +2,7 @@
 // it will belong to: the page makes the code, the computer answers it with a secret, both sides say yes,
 // and the computer collects its credential. A code, a join or a secret that doesn't work is one 404 and
 // writes nothing; who may add the computer is asked again as it collects.
-import { env, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as AccountSql from "../../src/account/account-sql.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
@@ -371,6 +371,5 @@ describe("adding a computer with a code", () => {
     const { id, token } = await joinComputer("person", "person");
     expect(await verifies("person", token)).toBe(200);
     expect(await runners("person")).toMatchObject([{ id }]);
-    void env;
   });
 });

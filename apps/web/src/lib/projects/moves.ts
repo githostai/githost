@@ -285,7 +285,8 @@ export type ViewForm =
       readonly after: number | null;
     }
   | ColumnForm
-  | OptionForm;
+  | OptionForm
+  | NewColumnForm;
 
 /** A board column's limit (null for none), or whether the view hides it: the column `key` of the field `fieldId`. */
 export interface ColumnForm {
@@ -304,6 +305,15 @@ export interface OptionForm {
   readonly op: "view-option";
   readonly fieldId: number;
   readonly key: string;
+  readonly name: string;
+  readonly color: OptionColor;
+  readonly description: string;
+}
+
+/** A new column: a new option of the board's single select field, at its end, in every view of the Project. */
+export interface NewColumnForm {
+  readonly op: "view-column-new";
+  readonly fieldId: number;
   readonly name: string;
   readonly color: OptionColor;
   readonly description: string;
@@ -436,14 +446,14 @@ function keySetsOf(
 
 /** A board column's write, as its menu posts it. */
 function columnFormOf(
-  op: "view-column" | "view-option",
+  op: "view-column" | "view-option" | "view-column-new",
   get: (k: string) => string,
 ): ViewForm | { readonly bad: string } {
   const fieldId = id(get("field"));
   const key = get("key");
-  if (fieldId === undefined || key === "")
+  if (fieldId === undefined || (key === "" && op !== "view-column-new"))
     return { bad: "the form names no column" };
-  if (op === "view-option") {
+  if (op === "view-option" || op === "view-column-new") {
     const name = get("name").trim();
     const description = get("description").trim();
     const color = OPTION_COLORS.find((c) => c === get("color"));
@@ -457,7 +467,9 @@ function columnFormOf(
         bad: `a column's description is at most ${MAX_OPTION_DESCRIPTION} characters`,
       };
     if (color === undefined) return { bad: "choose one of the colors" };
-    return { op, fieldId, key, name, color, description };
+    return op === "view-column-new"
+      ? { op, fieldId, name, color, description }
+      : { op, fieldId, key, name, color, description };
   }
   const called = get("name").trim().slice(0, MAX_OPTION_NAME);
   const name = called === "" ? "That column" : called;
@@ -497,7 +509,7 @@ function viewFormOf(
       after: after === "0" ? null : Number(after),
     };
   }
-  if (op === "view-column" || op === "view-option")
+  if (op === "view-column" || op === "view-option" || op === "view-column-new")
     return columnFormOf(op, get);
   if (op === "view-new") {
     const layout = get("layout");
