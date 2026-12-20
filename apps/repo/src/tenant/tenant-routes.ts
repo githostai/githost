@@ -1369,10 +1369,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Pull requests and issues (?filter=&state=&repoId=&cursor=&limit=), newest update first; a search's qualifiers narrow them (?authorId=&involvedId=&noAssignee=true&requestedId=&mentionedId=&commenterId=&involvesId=&ownerId=&labels=<JSON groups of names>&notLabels=<the same>&noLabel=true&parent=&type=&hasParent=&typed=&subIssues=&merged=&draft=&base=&review=&status=&comments=a..b&updated=a..b&created=a..b&closed=a..b&mergedAt=a..b), and ?count=1 counts a first page's matches (at most 1,000).",
-    // Most 8,170 R measured (tenant-domain.test.ts, a common word across repositories with its count),
+    // Most 5,167 R measured (tenant-domain.test.ts, a common word across repositories with its count),
     // and a fifth. A page walks at most MAX_SCAN entries of its order, a search whose own index names
     // at most FEW entries reads only those, and the count stops at MAX_COUNT: none of it grows (#489).
-    rows: { read: 10000, written: 0 },
+    rows: { read: 6200, written: 0 },
   },
   // views
   {
