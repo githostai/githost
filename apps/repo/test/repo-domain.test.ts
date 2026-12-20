@@ -1031,7 +1031,7 @@ describe("Repo shell", () => {
       const f = fakes();
       const { stub, repoId } = await repo("private", f);
       storePacks(f, repoId);
-      // A flight's parts (clone-via-r2.md), and another repository's.
+      // A flight's parts, and another repository's.
       f.stored.add(`flights/r${String(repoId)}/f1/0`);
       f.stored.add(`flights/r${String(repoId)}/f1/1`);
       f.stored.add("flights/r999999/f2/0");

@@ -1,5 +1,5 @@
 // The Account Domain's Durable Object (backend-domain): one object per account, `a<accountId>`,
-// users, organizations and agents alike (design/account.md). Its routes are routes.ts's
+// users, organizations and agents alike. Its routes are routes.ts's
 // ACCOUNT_ROUTES, and that table drives the edge.
 //
 // The edge, in order: match the route; read the caller once (a raw credential on the exchange

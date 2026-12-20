@@ -1,4 +1,4 @@
-// The reviews aspect's read (event-path.md, piece C): the Tenant's issues and pull requests as a
+// The reviews aspect's read: the Tenant's issues and pull requests as a
 // reader may see them, newest update first. A page scans at most MAX_SCAN rows, and each row's
 // repository is ranked for the reader by the one rule, as the directory's listing is.
 import { HttpError } from "@githost/lib/http-error";

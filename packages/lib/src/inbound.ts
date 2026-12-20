@@ -1,4 +1,4 @@
-// What repo tells Account, by Workers Queue (system-design.md: repo never calls auth). auth consumes
+// What repo tells Account, by Workers Queue (repo never calls auth). auth consumes
 // both queues. Each message names its agent by id, never by login. A Workers Queue keeps no order,
 // so every message carries what lets its receiver drop a stale one: a wake or a take its time, a
 // session's move RunnerQueue's outbox seq.

@@ -2881,9 +2881,8 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/runners/runner-queue-sql.ts:373",
     check:
       "enqueue refuses a revoked runner, and an agent whose owner isn't the runner's owner.",
-    system: "apps/repo/src/runner-queue/jobs/jobs-ops.ts:75",
-    anchor:
-      'if (r.revokedAt !== null) return refuse("revoked", "This runner was removed");',
+    system: "apps/repo/src/runner-queue/jobs/jobs-ops.ts:79",
+    anchor: 'return refuse("revoked", "Its computer was removed");',
     status: "same",
     how: "[G-ci-73] Same: enqueue refuses a revoked runner (removal reaches the queue: the G-241 row), and the agent's owner is checked against the runner's (jobs-ops.ts, by ownerId). The queue's owner routes admit only a person (G-250).",
     owner: "plat-md",

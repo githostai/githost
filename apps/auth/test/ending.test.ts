@@ -123,6 +123,18 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "restart",
   ],
   [
+    "its computer was removed",
+    "computer-removed",
+    "its computer was removed",
+    "restart",
+  ],
+  [
+    "failed: Its computer was removed: start it on another one",
+    "computer-removed",
+    "its computer was removed",
+    "restart",
+  ],
+  [
     "failed: githost couldn't run it: Anthropic refused this agent's Claude key: invalid x-api-key",
     "key-refused",
     "Claude refused its key: save a new one, then start it again",

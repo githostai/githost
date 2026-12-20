@@ -261,8 +261,8 @@ function chargeLate(
 // owner's Account keeps: `requests` an hour (CapsOps, 100,000 by default, which a site administrator
 // raises for one account). Twenty times a person's 5,000, sized from githost.ai's busiest hour: about
 // 55 agents of one owner at work, and 2,196 requests to api and git from everyone together, so even
-// if all of them were one owner's, that hour is about 2% of it (platform's notebook api.md has the
-// figures). An agent made by another agent has the same owner, so it draws from the same bucket.
+// if all of them were one owner's, that hour is about 2% of it. An agent made by another agent has
+// the same owner, so it draws from the same bucket.
 //
 // An agent doesn't ask its owner's Account on every request, which would send all of an owner's
 // agents through one object: it leases requests ahead and spends them itself. Its lease lasts the

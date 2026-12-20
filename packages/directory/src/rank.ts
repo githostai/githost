@@ -1,4 +1,4 @@
-// Repository search ranked across every fact store (program notebooks/search-ranking.md, "Reads").
+// Repository search ranked across every fact store.
 // Three pieces, each pure but the leaf's one batch:
 //
 // - leafSearch: one store's answer in one D1 batch (one subrequest): its public corpus statistics,

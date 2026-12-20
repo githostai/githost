@@ -1,4 +1,4 @@
--- A fork network's ledger (forks.md): who borrows which pack. A pack's owner (the repository whose
+-- A fork network's ledger: who borrows which pack. A pack's owner (the repository whose
 -- prefix holds it, `r<id>/…`) is never a row: it holds its own packs until it releases them.
 CREATE TABLE pack_borrows (
   key TEXT NOT NULL,

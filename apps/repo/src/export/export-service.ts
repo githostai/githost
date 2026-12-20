@@ -1,6 +1,6 @@
 // RepoService's `/export/:owner/:name/…`: api's export routes (S(api, export) on the caller's seal),
 // carried to the repository's RepoDomain and R2. Objects stream from R2 here, never through the
-// Domain (system-design.md); the Domain answers who may and what the snapshot holds.
+// Domain; the Domain answers who may and what the snapshot holds.
 //
 // - `POST …` → 201 Manifest: the directory, RepoDomain. 2 subrequests.
 // - `GET …/:id`, `DELETE …/:id`, `GET …/:id/tables/:table?after=` → the directory, RepoDomain. 2.

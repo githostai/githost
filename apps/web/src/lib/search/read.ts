@@ -3,8 +3,8 @@
 // GitHub's /search/repositories items the page renders.
 //
 // Order: relevance (rank=bm25): every public repository from the fact stores and the viewer's own,
-// scored together by BM25 over the public corpus, the exact name first (repo's
-// notebooks/search-ranking.md); with sort:updated, the most recently pushed first. A query with no
+// scored together by BM25 over the public corpus, the exact name first (githost's wiki,
+// How-search-works); with sort:updated, the most recently pushed first. A query with no
 // words falls back to the tiers. repo doesn't send scores, so each item's score is 1, as GitHub's
 // are under a sort.
 //
