@@ -2502,6 +2502,8 @@ describe("each tool", () => {
     ).toEqual([
       ["t101", "/statuses/beside?limit=30"],
       ["", "/reads/readable"],
+      // Which of the shown statuses' issues it reads.
+      ["", "/reads/readable"],
     ]);
     expect(at(r.body, "result", "structuredContent")).toMatchObject({
       statuses: [{ text: "Moving the carriers" }],
