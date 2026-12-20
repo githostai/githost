@@ -1169,6 +1169,41 @@ export async function actionsQuiet(base: string): Promise<void> {
     );
 }
 
+/**
+ * How long actionsDrained waits for what's due within a minute, past which it measures anyway and says
+ * what still waited: just past the code's 5 s retries, and short of the caches that last 10 s. Waiting
+ * 15 or 75 s let them lapse, and a push read 567 to 625 rows where main's read 294.
+ */
+export const DRAIN_MS = 6_000;
+
+/**
+ * Wait for the serve at `base` to be quiet (actionsQuiet) with nothing in any object's queue due within
+ * a minute: the meter marks a later one " (in over a minute)", and that one waits on. Before a timed
+ * run, so the act before it (its warm-up, or the run before) isn't charged to it; after, so the
+ * act's own short delays are counted to it. Quiet alone isn't enough: a budget's telling that couldn't
+ * reach the budget above is sent again 5 s later, past QUIET_MS, and three of them once landed in a
+ * window that caused two. Returns what still waited at DRAIN_MS, by object, for the suite to print.
+ */
+export async function actionsDrained(base: string): Promise<string[]> {
+  const until = Date.now() + DRAIN_MS;
+  for (;;) {
+    await actionsQuiet(base);
+    const soon: string[] = [];
+    for (const [key, waiting] of await waitingBefore(
+      base,
+      await traceNow(base),
+    ))
+      for (const type of Object.keys(waiting))
+        if (
+          !type.endsWith(" (in over a minute)") &&
+          !type.endsWith(" (retrying)")
+        )
+          soon.push(`${key}: ${type}`);
+    if (soon.length === 0 || Date.now() > until) return soon;
+    await new Promise((done) => setTimeout(done, 1_000));
+  }
+}
+
 function waitingOf(text: string | undefined): Waiting | undefined {
   if (text === undefined) return undefined;
   const v: unknown = JSON.parse(text);
