@@ -44,6 +44,28 @@ A view is one read of the Project, however many items it has: the object filters
 The limits are in `projects.ts`. Each route declares its rows and subrequests in `projects-routes.ts`, and the tests
 hold them there.
 
+## How a large Project stays quick
+
+A read takes one of three ways, and which one decides whether it still works in a Project of `MAX_ITEMS`:
+
+- **A table in the Project's own order,** with no filter, sort, group, slice or sums, reads one page down an index, at
+  any size (`gridInOrder`).
+- **A board in the Project's own order,** with its columns from one single-select or iteration field, reads a page of
+  each column down a stored index, `open_values`, at any size (`boardInOrder`). It has a row for each unarchived item and
+  each such field, and a count for each column. Database triggers keep it, so every way of writing an item does, a restore
+  included. A new field's is filled a page at a time, and until then its board reads the copy.
+- **Everything else** (a filter, a sort by a field, groups, sums, charts, auto-archive) works from a copy of the open
+  items and their values, kept in the object's memory. It's read whole the first time it's needed after the object wakes, and
+  each write keeps it current (`selectLiveItems`).
+
+The copy is why there's a limit of `MAX_COPIED_ITEMS` open items: at 50,000 it took 3.5 s to read and about 60 MB, in an
+object that has 128. Past the limit, a view that needs it says how many items there are and that it can't be filtered,
+sorted or grouped, and auto-archive says it's paused.
+
+A reader who can't read every repository in the Project gets the copy even for a plain board. Items they can't read show
+under "No Status" for them, and the stored columns and counts would say where those items really are. So past the limit, they
+get no board.
+
 ## What a view does that GitHub's docs don't settle
 
 - **An empty "No Status" group isn't drawn,** unless there'd be no group at all. An option with no items stays, as a
@@ -70,6 +92,8 @@ the page asks for them in rounds (`ProjectOwners.astro`):
 - A round asks the next few owners and takes no ids, so nothing a browser sends picks whom to ask.
 - The whole view is then drawn again. A hidden item loses its field values as well as its title, so that a filter can't
   find what its reader can't read, and filling in the title alone would leave it in the wrong column.
+- The answer says itself when some owners weren't asked (`unasked`), since a filter, a slice or a search of the archive
+  leaves their items out of every row. It's judged before the filter, so it never says whether a hidden item would match.
 - Another owner's answer is kept for `OWNER_ANSWER_MS`, for that reader's credential only. The Project's own owner is
   asked every time.
 - Without JavaScript, or when the rounds run out, **Check other owners** does it.

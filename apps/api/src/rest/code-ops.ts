@@ -430,7 +430,7 @@ async function listCommits(
     path: q.get("path") ?? undefined,
     perPage,
     page: countOf(call.url, "page") ?? 1,
-    cursor: q.get("cursor") ?? undefined,
+    cursor: q.get("after") ?? undefined,
   });
   return pageResponse(deps.origin, call.url, page);
 }

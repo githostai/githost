@@ -156,9 +156,25 @@ void describe("two requests one object serves at once", () => {
     deepStrictEqual(overOf([r, read("/claude", 11, 49, 0)]), [r]);
   });
 
-  void it("share nothing with another trace's, one that ran before, or one with spans of its own", () => {
+  void it("are held together in two traces, as two people's pushes to one repository are", () => {
+    const start = (n: number, trace: string): Invocation =>
+      invocation(
+        "githost-repo",
+        "POST",
+        "https://repo/git/receive/start",
+        10,
+        50,
+        n,
+        undefined,
+        trace,
+      );
+    deepStrictEqual(overOf([start(4, "t1"), start(0, "t2")]), []);
+    const five = start(5, "t1");
+    deepStrictEqual(overOf([five, start(0, "t2")]), [five]);
+  });
+
+  void it("share nothing with one that ran before, or one with spans of its own", () => {
     const r = read("/runners", 10, 50, 2);
-    deepStrictEqual(overOf([r, read("/claude", 11, 49, 0, "t2")]), [r]);
     deepStrictEqual(overOf([r, read("/claude", 1, 9, 0)]), [r]);
     deepStrictEqual(overOf([r, read("/claude", 11, 49, 1)]), [r]);
   });

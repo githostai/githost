@@ -1,6 +1,6 @@
 // GitHub's Codespaces REST over githost's agents' machines (program#394; @githost/rest/codespaces says what a
 // codespace is here, its name and its states):
-//   GET  /api/v3/user/codespaces                          ?repository_id=&per_page=&cursor=: {total_count, codespaces}
+//   GET  /api/v3/user/codespaces                          ?repository_id=&per_page=&after=: {total_count, codespaces}
 //   GET  /api/v3/repos/:owner/:repo/codespaces            the same, for that repository
 //   GET  /api/v3/user/codespaces/:name                    one; ?internal=true adds `connection`
 //   POST /api/v3/user/codespaces/:name/start              its machine woken, the agent left asleep

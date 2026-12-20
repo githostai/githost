@@ -1,7 +1,7 @@
 ---
 title: Backups
 description: "Getting a repository's data out whole, putting it back, backing up an instance, and what to do on a bad day."
-order: 4
+order: 5
 ---
 
 # Backups
@@ -99,6 +99,8 @@ The restored repository has everything the export had, with these differences:
 - Search and the cross-repository lists catch up on their own, from the restored repository's state: issue and comment text is searchable at once, code and commits once the search queue has walked the restored git data.
 
 ## Back up every repository
+
+**Not working yet on most instances:** a whole backup ends as failed unless the instance has served githost's own test interface, as githost.ai has. The fix is on its way ([#172](https://githost.ai/githost/githost/issues/172)). Exporting one repository, above, works.
 
 ```sh
 GITHOST_URL=https://git.example.com GITHOST_TOKEN=<instance backup token> pnpm backup backup ./backups
@@ -315,4 +317,4 @@ These can't be run locally either, so rehearse them on an instance you can lose:
 - Durable Object point-in-time recovery: locally, `pnpm backup pitr` reaches the object and is refused, because workerd keeps no history. That the recovered object serves, and that `undo` restores it, can only be shown on Cloudflare. The same goes for D1 Time Travel.
 - `wrangler rollback` of a real deployment onto migrated state.
 
-**Next:** [Data retention](retention.md): what an instance keeps forever, and what expires.
+**Next:** [Watching an instance](watch.md): knowing within minutes when it stops serving.
