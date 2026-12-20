@@ -247,6 +247,9 @@
     "merge-queue/2",
     "fork-pull-heads/2",
     "releases/4",
-    "packs/21"
+    "packs/21",
+    "merge-queue/3",
+    "releases/5",
+    "packs/22"
   ]
 }

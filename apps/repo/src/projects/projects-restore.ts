@@ -271,13 +271,6 @@ function rowHere(
     set["owner_type"] = to.owner.type;
     set["number"] = to.number;
     set["public"] = 0;
-    const folder = /^(\d+):(.*)$/s.exec(
-      typeof is["folder"] === "string" ? is["folder"] : "",
-    );
-    const repo =
-      folder === null ? undefined : maps.repo(Number(folder[1] ?? ""));
-    set["folder"] =
-      repo === undefined ? null : String(repo) + ":" + (folder?.[2] ?? "");
   } else if (table === "items") {
     if (typeof is["repo_id"] === "number")
       set["repo_id"] = repoHere(maps, is["repo_id"]);
@@ -414,8 +407,6 @@ interface RestoredItems {
     readonly itemId: number;
     readonly status: Projects.ItemStatus;
   }[];
-  /** The folder this Project is the board of there; null for none. */
-  readonly folder: string | null;
 }
 
 /**
@@ -498,7 +489,6 @@ async function tellDirectory(env: Env, sql: SqlStorage): Promise<void> {
       title: p.title,
       public: p.public,
       closed: p.closedAt !== null,
-      folder: p.folder ?? undefined,
       shortDescription: p.shortDescription ?? undefined,
       readme: p.readme ?? undefined,
       template: p.template,
@@ -529,7 +519,6 @@ async function repository(
   const linked = ProjectsRestoreSql.selectLinked(sql, repoId);
   if (linked === undefined)
     return invalid(404, "no such repository in this restore");
-  const at = String(repoId) + ":";
   await ProjectItemsClient.restored(
     {
       RepoDomain: env.RepoDomain,
@@ -546,10 +535,6 @@ async function repository(
     project.id,
     {
       items: ProjectsRestoreSql.selectItemsOf(sql, repoId),
-      folder:
-        project.folder !== null && project.folder.startsWith(at)
-          ? project.folder.slice(at.length)
-          : null,
       // Mapped to this repository by the restore's rows (rowHere); one left out isn't here.
       autoAdd: ProjectsSql.selectAutoAdds(sql).some(
         (a) => a.repoId === repoId && a.enabled,

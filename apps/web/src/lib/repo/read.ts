@@ -206,6 +206,7 @@ export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
     inside: view.inside,
     record: view.record,
     has_wiki: view.repo.settings.hasWiki,
+    open_issues: view.openIssues,
     forks_count: view.forksCount ?? 0,
     // Everyone who can read it may open its Agents page once an administrator says so; until then,
     // those with a role in it.

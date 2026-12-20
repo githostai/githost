@@ -37,10 +37,8 @@ interface Props {
   watches?: readonly { ref: string | null; paths: readonly string[] }[];
   /** A project page: its plan as the engine renders it. */
   planHtml?: Readme | null;
-  /** The Project tied to this folder: where its work is. None: the repository's Projects. */
-  work?: { href: string; title: string } | undefined;
 }
-const { repo: name, record, statusHtml, seenAt = null, watches = [], planHtml = null, work } = Astro.props;
+const { repo: name, record, statusHtml, seenAt = null, watches = [], planHtml = null } = Astro.props;
 const project = record.project;
 /** The page's project directory; "" is the root. */
 const path = project?.path ?? "";
@@ -121,7 +119,7 @@ const crumbs = path
       <Breadcrumbs items={crumbs} />
       <PageHeader title={title}>
         <Fragment slot="actions">
-          <Button size="sm" href={work?.href ?? projectsPath(name)}>{work?.title ?? "Projects"}</Button>
+          <Button size="sm" href={projectsPath(name)}>Projects</Button>
           <WatchButton repo={name} glob={watchGlob} ref={watchOn} base={ref} watching={watching} what={path} />
         </Fragment>
       </PageHeader>

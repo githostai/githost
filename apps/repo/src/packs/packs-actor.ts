@@ -392,7 +392,9 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "must-not-be-lost",
     why: "Reclaim's next step (a scan, or a rewrite of the pack it picked): how a pushed-away object leaves storage. Lost, its mark stays set and nothing sends it again until the next deletion or forced update. Two calls: the job's roots stored (EngineService put), then the Container job started; a failed start is recorded and retried by itself, never thrown.",
     cost: 2,
-    rows: { read: 100, written: 27 },
+    // Its items are the pages its sync of the roots takes (ReclaimOps.SYNC_PAGE): none on most
+    // steps, a seed's on the first and after a deploy that changes the root queries.
+    rows: { read: 100, written: 27, each: ReclaimOps.SYNC_PAGE },
   },
   "packs/index": {
     kind: "may-be-dropped",
