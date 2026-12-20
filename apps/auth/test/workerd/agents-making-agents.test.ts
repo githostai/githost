@@ -11,6 +11,7 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as AgentsActor from "../../src/agents/agents-actor.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import type * as Agents from "../../src/agents/agents.ts";
 import * as BudgetMoneyOps from "../../src/budget/budget-money-ops.ts";
@@ -21,6 +22,7 @@ import * as TreeOps from "../../src/tree/tree-ops.ts";
 import * as TreeSql from "../../src/tree/tree-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
+import { expectWithin, spentBy } from "./rows-spent.ts";
 import {
   construct,
   makeWorld,
@@ -2165,5 +2167,50 @@ describe("what an agent may start agents on (#236)", () => {
     const past = await makes(maker, body("past", GRANT));
     expect(past.status).toBe(403);
     expect(String(field(past.body, "message"))).toContain("models: any");
+  });
+});
+
+describe("a subtree's move, a page at a time (agents/repath)", () => {
+  it("costs a full page no more than its type declares, whatever the subtree's size", async () => {
+    await world();
+    const from = "00000000000000aa";
+    const to = "00000000000000bb";
+    await within(ACCOUNTS.person, (context) => {
+      for (let i = 0; i < 120; i++) {
+        const id = 1_073_800_000 + i;
+        context.sql.exec(
+          "INSERT INTO OwnedAgent (accountId, name, nameLc, displayName, creatorId, createdAt, made, path) " +
+            "VALUES (?, ?, ?, ?, ?, 0, 1, ?)",
+          id,
+          "sub" + String(i),
+          "sub" + String(i),
+          "sub" + String(i),
+          ACCOUNTS.person,
+          from + id.toString(16).padStart(16, "0"),
+        );
+      }
+    });
+    const step = (): Promise<{ read: number; written: number }> =>
+      within(ACCOUNTS.person, (context) =>
+        spentBy(context, (c) =>
+          AgentsActor.receive(
+            { context: c },
+            { type: "agents/repath", from, to },
+          ),
+        ),
+      );
+    expectWithin("agents/repath", await step());
+    expectWithin("agents/repath", await step());
+    expectWithin("agents/repath", await step());
+    expect(
+      await within(ACCOUNTS.person, (context) =>
+        context.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM OwnedAgent WHERE path LIKE ? || '%'",
+            to,
+          )
+          .one(),
+      ),
+    ).toEqual({ n: 120 });
   });
 });
