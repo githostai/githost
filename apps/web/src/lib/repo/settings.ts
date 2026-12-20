@@ -5,8 +5,9 @@
 //
 // Bounds, in subrequests: settingsBranches 1; editAbout 1, or 2 when the default branch changes
 // (the branch's tip first); setVisibility 1; renameRepository 1;
-// deleteRepository 1.
+// deleteRepository 1; transferRepository 2 (the new owner by login, then the move).
 
+import { accountByLogin } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as RefsClient from "@githost/repo/refs-client";
 import * as RepoClient from "@githost/repo/repo-client";
@@ -207,4 +208,35 @@ export async function deleteRepository(
   repoId: number,
 ): Promise<void> {
   await onRepo(s, "repo delete", (a) => RepoClient.remove(a, repoId));
+}
+
+/**
+ * Moves the repository to the person or organization `login` names. The Repo judges both ends on
+ * the viewer's seal: they administer it, and may create repositories at the new owner. The new
+ * owner's login as the directory has it, for the address it moved to. 422 for a login nobody has.
+ */
+export async function transferRepository(
+  s: Services,
+  repo: { readonly repoId: number; readonly ownerId: number },
+  login: string,
+): Promise<string> {
+  const dir = await s.directory();
+  s.budget.spend("directory account by login");
+  const to = await accountByLogin(dir, login);
+  if (to === undefined)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: `nobody is named ${login}`,
+    });
+  await onRepo(s, "repo transfer", (a) =>
+    RepoClient.transfer(a, repo.repoId, {
+      from: repo.ownerId,
+      to: to.id,
+      toTenant: to.id,
+      generation: Date.now(),
+      reason: "user",
+    }),
+  );
+  return to.login;
 }

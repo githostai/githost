@@ -692,7 +692,7 @@ class RepoDomain extends DurableObject<Env> {
     return new Response(null, { status: 202 });
   }
 
-  /** `/transfer`: from a front (an admin's transfer) or from auth (retire's hand-back). */
+  /** `/transfer`: a person's move, on their seal, or auth's retire hand-back. */
   async routeTransfer(
     access: Repo.ContextAccess,
     routing: Routing<Env>,
@@ -701,14 +701,9 @@ class RepoDomain extends DurableObject<Env> {
     if (!isPathEnd(routing.path)) return notFound();
     if (routing.request.method !== "POST") return methodNotAllowed();
     const t = Messages.parseTransfer(await readJson(routing.request));
+    // A person's move is judged by transferRepo at both ends, on their seal.
     if (t.reason === "retire") requireService(opened, FROM_AUTH_RETIRE);
-    else
-      requireService(opened, {
-        iss: ["api", "mcp", "web"],
-        purpose: "transfer",
-      });
-    const bytes = 0;
-    return json(await RepoOps.transferRepo(access, t, bytes, Date.now()));
+    return json(await RepoOps.transferRepo(access, t, Date.now()));
   }
 
   /**

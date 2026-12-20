@@ -221,12 +221,12 @@ const REPO_FIXTURES = {
     match: ["merging", "pulls", "running", "runs"],
   } satisfies Fixture<null, AgentWork.Answer>,
   aFrontTransfers: {
-    name: "a front transfers person's repository to org",
+    name: "a person moves their repository to an organization they own",
     method: "POST",
     route: "/transfer",
     path: "/transfer",
     object: repoObject(WORLD_REPOS.transferred),
-    caller: { kind: "service", iss: "api", purpose: "transfer", for: "person" },
+    caller: { kind: "seal", as: "person" },
     body: {
       from: ACCOUNTS.person,
       to: ACCOUNTS.org,

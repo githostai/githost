@@ -116,6 +116,19 @@ function deleteRule(sql: SqlStorage, pattern: string): void {
   );
 }
 
+/**
+ * Nobody skips a rule by name any more: the repository changed hands, and its accounts and teams were
+ * the last owner's (a team's id is its owner's numbering, so it would name another team at the new one).
+ * At most MAX_RULES rows; each change is audited by the table's triggers.
+ */
+function dropBypass(sql: SqlStorage, now: number): void {
+  sql.exec(
+    "UPDATE protection SET rule = json_set(rule, '$.bypass', json('[]'), '$.bypassTeams', json('[]')), updated_at = ? " +
+      "WHERE rule IS NOT NULL AND (json_array_length(rule, '$.bypass') > 0 OR json_array_length(rule, '$.bypassTeams') > 0)",
+    now,
+  );
+}
+
 export type { ProtectionRow as Row };
 export {
   protectionMigrations as migrations,
@@ -125,4 +138,5 @@ export {
   countRules as count,
   putRule as put,
   deleteRule as remove,
+  dropBypass,
 };

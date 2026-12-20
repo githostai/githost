@@ -188,8 +188,15 @@ function deleteVariable(sql: SqlStorage, name: string): boolean {
   );
 }
 
+/** Every secret and variable (at most MAX_SECRETS and MAX_VARIABLES): the repository changed hands. */
+function deleteAll(sql: SqlStorage): void {
+  sql.exec("DELETE FROM ci_secrets");
+  sql.exec("DELETE FROM ci_variables");
+}
+
 export {
   countSecrets,
+  deleteAll,
   countVariables,
   deleteSecret,
   deleteVariable,

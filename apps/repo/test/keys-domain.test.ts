@@ -414,11 +414,13 @@ const copiesAt = (
         .map((r) => JSON.parse(r.entry) as Audit.Entry),
   );
 
+/** A person's move, by `by` (an owner of the organization `to` when it's ORG). */
 async function transfer(
   repoId: number,
   from: number,
   to: number,
   generation: number,
+  by = from,
 ): Promise<void> {
   const token = await testSeal({
     iss: "api",
@@ -426,7 +428,7 @@ async function transfer(
     sub: {
       kind: "service",
       purpose: "transfer",
-      on: await sealOf(person(from)),
+      on: await sealOf(person(by)),
     },
   });
   await ok(
@@ -743,55 +745,33 @@ describe("the next use is refused once", () => {
     expect(await use(key, agent)).toMatchObject({ may: true });
   });
 
-  it("the repository changes hands: every use ends, and isn't back if it returns", async () => {
+  it("the repository changes hands: every use ends, its saved keys go, and neither is back if it returns", async () => {
     const { repoId, agent, key } = await ready();
-    await transfer(repoId, OWNER, WRITER, 1);
+    const path = "/keys/" + String(key.number);
+    await transfer(repoId, OWNER, ORG, 1);
     expect(await use(key, agent)).toMatchObject({ may: false });
-    // Back where it came from, with nobody having looked at its keys meanwhile.
-    await transfer(repoId, WRITER, OWNER, 2);
-    // Its role too, so that only the use it was given can be what's missing.
-    await asOwner(
-      OWNER,
-      "PUT",
-      "/reach/access/" + String(repoId) + "/" + String(agent.id),
-      {
-        role: "write",
-        homeId: OWNER,
-      },
-    );
-    const back = await ok(
-      asPerson<Keys.View>(repoId, "GET", "/keys/" + String(key.number)),
-    );
-    expect(back.users).toEqual([]);
-    expect(await use(key, agent)).toMatchObject({ may: false });
+    // Saved by the last owner's people, for their own use: whoever has it now saves their own.
+    expect((await asPerson(repoId, "GET", path)).status).toBe(404);
+    // Back where it came from: still gone.
+    await transfer(repoId, ORG, OWNER, 2, OWNER);
+    expect((await asPerson(repoId, "GET", path)).status).toBe(404);
     // What was sent before the last transfer and arrives after it changes nothing.
     const token = await testSeal({
       iss: "repo",
       key: TEST_KEYS.repoPrivate,
       sub: { kind: "service", purpose: "keys", for: OWNER },
     });
-    const late = {
-      tenantId: OWNER,
-      generation: 0,
-      actor: actorFor(OWNER),
-      ownerId: OWNER,
-      admin: true,
-    };
-    const path = "/keys/" + String(key.number) + "/users/" + String(agent.id);
-    expect((await call(keysOf(repoId), token, "PUT", path, late)).status).toBe(
-      409,
-    );
     expect(
       (
         await call(keysOf(repoId), token, "PUT", "/owner", {
-          tenantId: WRITER,
+          tenantId: ORG,
           generation: 1,
         })
       ).status,
     ).toBe(204);
-    // Given again by whoever has it now, it works.
-    await ok(give(repoId, key, agent));
-    expect(await use(key, agent)).toMatchObject({ may: true });
+    expect((await asPerson(repoId, "GET", "/keys")).body).toMatchObject({
+      keys: [],
+    });
   });
 
   it("the repository is deleted; purged, its keys are gone", async () => {
@@ -1593,10 +1573,8 @@ describe("what's written down", () => {
         state.storage.sql.exec("UPDATE keys_home SET scope = ''");
       },
     );
-    await transfer(repoId, OWNER, WRITER, 1);
-    owner.tenantId = WRITER;
-    owner.generation = 1;
-    expect((await remove(OWNER)).status).toBe(204);
+    // A move to a new payer removes it, as whoever removed it by hand would.
+    await transfer(repoId, OWNER, ORG, 1);
     expect((await logOf(repoId)).at(-1)?.on).toEqual({
       kind: "key",
       id: key.id,
@@ -1703,9 +1681,10 @@ describe("what's written down", () => {
     const agent = await makeAgent(repoId);
     const key = await save(repoId);
     await ok(give(repoId, key, agent));
-    await transfer(repoId, OWNER, WRITER, 1);
+    await transfer(repoId, OWNER, ORG, 1);
     await settleRepo(repoId);
-    const last = (await logOf(repoId)).at(-1);
+    const log = await logOf(repoId);
+    const last = log.filter((e) => e.what === "key-use").at(-1);
     expect(last).toMatchObject({
       what: "key-use",
       who: { kind: "account", id: agent.id },
@@ -1714,12 +1693,18 @@ describe("what's written down", () => {
       from: { why: "repository-transferred" },
       after: null,
     });
-    expect((await homesOf(repoId)).slice(-2)).toEqual([OWNER, WRITER]);
+    // The use it ended and the key it removed, each for both owners.
+    expect(log.at(-1)).toMatchObject({
+      what: "key",
+      from: { why: "repository-transferred" },
+      after: null,
+    });
+    expect((await homesOf(repoId)).slice(-4)).toEqual([OWNER, ORG, OWNER, ORG]);
     await sendKeys(repoId);
     expect(await homesOf(repoId)).toEqual([]);
     // The old owner has all of it; the new one, what the transfer ended.
-    expect((await copiesAt(OWNER, repoId)).at(-1)).toEqual(last);
-    expect(await copiesAt(WRITER, repoId)).toEqual([last]);
+    expect(await copiesAt(OWNER, repoId)).toContainEqual(last);
+    expect(await copiesAt(ORG, repoId)).toEqual(log.slice(-2));
   });
 
   it("outlives a purge: the owner has every entry before the keys go, and the purge's own say who", async () => {
@@ -2437,8 +2422,8 @@ describe("an agent asks for a key it lacks", () => {
     ).toBe(204);
     expect(await asksOf(repoId)).toEqual([]);
     await ok(asPerson(repoId, "POST", "/keys/asks", ASK, asAgentOf(agent)));
-    await transfer(repoId, OWNER, WRITER, 1);
-    expect(await asksOf(repoId, person(WRITER))).toEqual([]);
+    await transfer(repoId, OWNER, ORG, 1);
+    expect(await asksOf(repoId, person(OWNER))).toEqual([]);
   });
 });
 
@@ -2597,7 +2582,7 @@ describe("who used it and when", () => {
 });
 
 describe("a use that ended", () => {
-  it("is on the key's view: whose, by whom and when, the workflows' too, and a transfer's by nobody", async () => {
+  it("is on the key's view: whose, by whom and when, the workflows' too; a move removes the key", async () => {
     const repoId = await makeRepo();
     const key = await save(repoId);
     const path = "/keys/" + String(key.number);
@@ -2621,19 +2606,11 @@ describe("a use that ended", () => {
     expect(
       (await ok(asPerson<Keys.View>(repoId, "GET", path))).taken,
     ).toMatchObject({ who: { kind: "workflows" }, by: OWNER });
-    // Given again and ended by a transfer: nobody took it; the repository changed hands.
+    // Given again, then the repository moves.
     await ok(give(repoId, key, agent));
-    await transfer(repoId, OWNER, WRITER, 1);
-    expect(
-      (
-        await ok(
-          asPerson<Keys.View>(repoId, "GET", path, undefined, person(WRITER)),
-        )
-      ).taken,
-    ).toMatchObject({
-      who: { kind: "agent", id: agent.id },
-      why: "repository-transferred",
-    });
+    await transfer(repoId, OWNER, ORG, 1);
+    // A move to a new payer removes the key itself; the audit log keeps what it was given and lost.
+    expect((await asPerson(repoId, "GET", path)).status).toBe(404);
   });
 });
 
@@ -2746,7 +2723,7 @@ describe("a CI job", () => {
     expect(await jobAsks(repoId, 1, [useOf(key)])).toEqual([false]);
     await ok(pump(repoId, "PUT", 2, start(Date.now() + HOUR)));
     expect(await jobAsks(repoId, 2, [useOf(key)])).toEqual([true]);
-    await transfer(repoId, OWNER, WRITER, 1);
+    await transfer(repoId, OWNER, ORG, 1);
     expect(await jobAsks(repoId, 2, [useOf(key)])).toEqual([false]);
     const other = await makeRepo();
     const gone = await save(other, { workflows: true });
@@ -2838,7 +2815,7 @@ describe("a CI job", () => {
       [both.id, true, false],
     ]);
     // A transfer ends it: the last owner's people gave it.
-    await transfer(repoId, OWNER, WRITER, 1);
+    await transfer(repoId, OWNER, ORG, 1);
     expect(await ok(pump(repoId, "PUT", 3, every))).toMatchObject({
       keys: [],
     });
@@ -3339,23 +3316,13 @@ describe("the mirror", () => {
     const agent = await makeAgent(repoId);
     expect(await use(key, agent, pushOf(key))).toMatchObject({ may: false });
     expect(await pushes(repoId, [pushOf(key)])).toEqual([true]);
-    await transfer(repoId, OWNER, WRITER, 1);
+    await transfer(repoId, OWNER, ORG, 1);
     expect(await pushes(repoId, [pushOf(key)])).toEqual([false]);
     expect((await mirrorKey(repoId, "MIRROR_TOKEN")).key).toBeNull();
-    const view = await ok(
-      asPerson<Keys.View>(
-        repoId,
-        "GET",
-        "/keys/" + String(key.number),
-        undefined,
-        person(WRITER),
-      ),
-    );
-    expect(view.mirror).toBeNull();
-    expect(view.taken).toMatchObject({
-      who: { kind: "mirror" },
-      why: "repository-transferred",
-    });
+    // The key itself went with the move.
+    expect(
+      (await asPerson(repoId, "GET", "/keys/" + String(key.number))).status,
+    ).toBe(404);
   });
 });
 

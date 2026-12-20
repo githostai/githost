@@ -2,6 +2,7 @@
 // Tenant and the directory are fakes on the Domain's ports, so each call they get is visible.
 import * as Acts from "../src/acts/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
+import type { SqlStorage } from "@cloudflare/workers-types";
 import { unusedForks } from "./fixtures/forks-port.ts";
 import { env } from "cloudflare:workers";
 import type {
@@ -1370,17 +1371,17 @@ describe("Repo shell", () => {
       `move ${String(repoId)} 88 ${String(OWNER)}`,
     ]);
     expect(f.calls.filter((c) => c.startsWith("settle transfer"))).toEqual([]);
-    // A front's transfer by the new owner, to one who has a repository by this name.
+    // The new owner moves it on, to one who has a repository by this name.
     const front = await testSeal({
-      iss: "api",
-      key: TEST_KEYS.apiPrivate,
-      sub: { kind: "service", purpose: "transfer", for: 88 },
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: user(88),
     });
     const taken = await transfer(
       {
         from: 88,
         to: TAKEN_OWNER,
-        toTenant: OWNER,
+        toTenant: TAKEN_OWNER,
         generation: 6,
         reason: "user",
       },
@@ -1490,13 +1491,99 @@ describe("the record of who changed whether a repository can be reached", () => 
     ]);
   });
 
+  it("moves only for a person who administers it, never while a run is unfinished, and leaves the last owner's setup behind", async () => {
+    const f = fakes(new Map([[66, "write"]]));
+    const { stub } = await repo("private", f);
+    const as = async (id: number): Promise<Record<string, string>> => ({
+      Authorization:
+        "Bearer " +
+        (await testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: user(id),
+        })),
+    });
+    const move = async (id: number, generation: number): Promise<number> =>
+      send(stub, "POST", "/transfer", await as(id), {
+        from: OWNER,
+        to: 88,
+        toTenant: 88,
+        generation,
+        reason: "user",
+      });
+    const sql = <T>(f: (sql: SqlStorage) => T): Promise<T> =>
+      runInDurableObject(stub, (_i: RepoDomain, state: DurableObjectState) =>
+        f(state.storage.sql),
+      );
+    await sql((q) => {
+      // The rule as the last owner's people set it (written here, so with no act: its insert's
+      // audit is set aside for this test).
+      q.exec("DROP TRIGGER audit_protection_ai");
+      q.exec(
+        "INSERT INTO protection (pattern, rule, number) VALUES ('refs/heads/main', ?, 1)",
+        JSON.stringify({ pr: true, bypass: [66], bypassTeams: [{ id: 3 }] }),
+      );
+      q.exec(
+        "INSERT INTO webhooks (active, events, url, content_type, insecure_ssl, created_at, updated_at) " +
+          "VALUES (1, '[\"push\"]', 'https://hooks.example/old', 'json', 0, 1, 1)",
+      );
+      q.exec(
+        "INSERT INTO ci_secrets (name, value, created_at, updated_at) VALUES ('DEPLOY', 'sealed', 1, 1)",
+      );
+      q.exec(
+        "INSERT INTO ci_variables (name, value, created_at, updated_at) VALUES ('REGION', 'eu', 1, 1)",
+      );
+      q.exec("INSERT INTO auto_add_projects (project_id) VALUES (7)");
+      q.exec(
+        "INSERT INTO ci_runs (workflow_id, run_number, event, head_oid, actor_id, triggering_actor_id, act, status, " +
+          "suite_id, created_at, updated_at, started_at) VALUES (1, 1, 'push', 'a', 1, 1, 1, 'in_progress', 1, 0, 0, 0)",
+      );
+    });
+    // Someone who only writes here can't; nor can the owner while a run is unfinished.
+    expect(await move(66, 5)).toBe(403);
+    expect(await move(OWNER, 5)).toBe(409);
+    await sql((q) => q.exec("UPDATE ci_runs SET status = 'completed'"));
+    expect(await move(OWNER, 5)).toBe(200);
+    expect(f.calls).toContain(
+      "reserve " +
+        String(
+          await sql(
+            (q) =>
+              q.exec<{ id: number }>("SELECT repo_id AS id FROM repo").one().id,
+          ),
+        ),
+    );
+    expect(
+      await sql((q) => ({
+        rule: q.exec<{ r: string }>("SELECT rule AS r FROM protection").one().r,
+        hooks: q.exec<{ n: number }>("SELECT count(*) AS n FROM webhooks").one()
+          .n,
+        secrets: q
+          .exec<{ n: number }>("SELECT count(*) AS n FROM ci_secrets")
+          .one().n,
+        variables: q
+          .exec<{ n: number }>("SELECT count(*) AS n FROM ci_variables")
+          .one().n,
+        adding: q
+          .exec<{ n: number }>("SELECT count(*) AS n FROM auto_add_projects")
+          .one().n,
+      })),
+    ).toEqual({
+      rule: JSON.stringify({ pr: true, bypass: [], bypassTeams: [] }),
+      hooks: 0,
+      secrets: 0,
+      variables: 0,
+      adding: 0,
+    });
+  });
+
   it("tells both owners of a transfer", async () => {
     const f = fakes();
     const { stub } = await repo("private", f);
     const front = await testSeal({
-      iss: "api",
-      key: TEST_KEYS.apiPrivate,
-      sub: { kind: "service", purpose: "transfer", for: OWNER },
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: user(OWNER),
     });
     expect(
       await send(
@@ -1536,11 +1623,7 @@ describe("the record of who changed whether a repository can be reached", () => 
       sql.exec("INSERT INTO issue_labels (number, label_id) VALUES (1, 1)");
     });
     await drain(stub);
-    const front = await testSeal({
-      iss: "api",
-      key: TEST_KEYS.apiPrivate,
-      sub: { kind: "service", purpose: "transfer", for: OWNER },
-    });
+    // Each move by whoever owns it then.
     const transfer = async (
       from: number,
       to: number,
@@ -1550,7 +1633,15 @@ describe("the record of who changed whether a repository can be reached", () => 
         stub,
         "POST",
         "/transfer",
-        { Authorization: "Bearer " + front },
+        {
+          Authorization:
+            "Bearer " +
+            (await testSeal({
+              iss: "auth",
+              key: TEST_KEYS.authPrivate,
+              sub: user(from),
+            })),
+        },
         { from, to, toTenant: to, generation, reason: "user" },
       );
     // What the owner's Tenant is told after it's told the repository is its own.

@@ -168,12 +168,13 @@ const REPO_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/transfer",
     accepts: [
+      principal,
       service(["api", "mcp", "web"], "transfer"),
       service(["auth"], "retire"),
     ],
-    subrequests: 6,
+    subrequests: 7,
     summary:
-      "Transfer to a new owner, after the front authorized it at both ends (or auth's retire hand-back). Reserves at the new payer when it changes, then moves the directory row: 409 when the new owner has a repository by this name or isn't a live account. " +
+      "Transfer to a new owner: a person who administers it, to an account they may create repositories in (judged here, with the new payer's reserve), or auth's retire hand-back. Reserves at the new payer when it changes, then moves the directory row: 409 when the new owner has a repository by this name or isn't a live account, or while workflow runs are unfinished. " +
       "A retire hand-back that collides is renamed `<name>-<agent>` (then -2 to -10) first: 4 more directory calls. A stale generation is a no-op.",
   },
   // events

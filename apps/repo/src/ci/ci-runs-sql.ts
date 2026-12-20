@@ -791,6 +791,28 @@ function selectUnfinishedOf(
   };
 }
 
+/** The runs not finished yet, newest first, at most `limit`, and how many there are. */
+function selectUnfinished(
+  sql: SqlStorage,
+  limit: number,
+): { readonly count: number; readonly runIds: number[] } {
+  const unfinished =
+    "FROM ci_runs WHERE status IN ('queued', 'in_progress', 'waiting', 'requested', 'pending')";
+  return {
+    count: sql.exec<{ n: number }>("SELECT count(*) AS n " + unfinished).one()
+      .n,
+    runIds: sql
+      .exec<{ runId: number }>(
+        "SELECT run_id AS runId " +
+          unfinished +
+          " ORDER BY run_id DESC LIMIT ?",
+        limit,
+      )
+      .toArray()
+      .map((r) => r.runId),
+  };
+}
+
 /** What a runner's report sets on a job: its state, its steps, and when it started and ended. */
 interface JobUpdate {
   readonly status: Ci.Status;
@@ -1114,6 +1136,7 @@ export {
   selectJobsPage,
   selectJob,
   jobLive,
+  selectUnfinished,
   selectUnfinishedOf,
   updateJob,
   selectJobPerms,

@@ -13,7 +13,10 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import * as AuditActor from "../audit/audit-actor.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import type * as Forks from "../forks/forks.ts";
+import * as CiCancelOps from "../ci/ci-cancel-ops.ts";
 import * as CiDefaultOps from "../ci/ci-default-ops.ts";
+import * as CiRunsSql from "../ci/ci-runs-sql.ts";
+import * as CiSecretsSql from "../ci/ci-secrets-sql.ts";
 import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
@@ -23,10 +26,13 @@ import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
+import * as ProjectItemsSql from "../project-items/project-items-sql.ts";
 import * as RecordSql from "../record/record-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
+import * as StoredSql from "../stored/stored-sql.ts";
+import * as WebhooksSql from "../webhooks/webhooks-sql.ts";
 import * as WatchesOps from "../watches/watches-ops.ts";
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -609,26 +615,58 @@ async function purgeRepo(
  * then settles both payers when the payer changed, and lists the row at the owner this object holds,
  * so the directory agrees with it even when two transfers raced.
  *
- * Its only caller is a retired agent's hand-back to its owner. A transfer between owners, when it's
- * built, has three more things to settle here:
- * - saved keys and workflow secrets stay behind unless the person says they go along;
- * - a stored/settle still queued, for up to an hour, is the old owner's to hear, before the move:
- *   stored-actor.ts tells whoever holds the repository when it runs, and bytes freed that the new
- *   payer never counted would leave its total low for good;
- * - branch rules' bypassTeams are dropped, as below.
+ * Two callers. Auth's retire hand-back gives a retired agent's repository to its owner, within one
+ * payer. A person's move (`user`) is checked here, at both ends: they administer this repository, and
+ * the new owner's Tenant lets them create repositories there (its reserve's `creator`: the account
+ * itself, or an organization's owner). Its stored bytes are counted at the new payer. It's refused
+ * while workflow runs are unfinished, since a running job's token writes here.
+ *
+ * Between owners, what the last owner's people chose stays behind, in the transaction that moves it:
+ * branch rules' bypass lists (its people, and its teams by its own numbering), webhooks, Actions
+ * secrets and variables, and the Projects that added from here by themselves. A run that started
+ * since the check is canceled. Collaborators and team access stay in the
+ * last owner's Tenant, which drops them when the directory tells it the repository moved; saved keys
+ * go when the keys object hears of the new payer (keys-ops.ts settled). Its issues stay items of the
+ * Projects they're in, which show them only to people who can read it.
  */
 async function transferRepo(
   access: Repo.ContextAccess,
   t: Repo.Transfer,
-  bytes: number,
   now: number,
 ): Promise<Repo.Val> {
   const { context } = access;
   notAWiki(context);
+  const person = t.reason === "user";
+  const by = person ? (await can(access, "members:admin")).subject : undefined;
   const before = liveRow(context);
-  // A stale or repeated transfer is a no-op, answered with the row as it stands.
+  if (person) {
+    // A person, on their seal (a front's claim carries it): never an agent, an app or a job. The new
+    // owner's Tenant would refuse an agent as `creator` too (ReachOps.mayCreate).
+    if (by === undefined || by.kind !== "user" || by.accountId === null)
+      throw new HttpError({
+        status: 403,
+        type: "forbidden",
+        message: "Only a person can move a repository",
+      });
+    if (t.to !== t.toTenant)
+      return invalid("to", "A repository moves to a person or an organization");
+    if (before.ownerId !== t.from)
+      conflict("this repository changed hands since: look again");
+    if (t.toTenant === before.tenantId)
+      conflict("the repository is already there");
+    if (t.generation <= before.generation)
+      conflict("this repository changed since: look again");
+    const runs = CiRunsSql.selectUnfinished(context.sql, 0).count;
+    if (runs > 0)
+      conflict(
+        `${String(runs)} workflow ${runs === 1 ? "run hasn't" : "runs haven't"} finished: cancel ${runs === 1 ? "it" : "them"} or wait, then move it`,
+      );
+  }
+  // A stale or repeated hand-back is a no-op, answered with the row as it stands.
   if (before.ownerId !== t.from || t.generation <= before.generation)
     return before;
+  // A person's move counts what's stored at the new payer; a hand-back stays within one, uncounted.
+  const bytes = person ? StoredSql.select(context.sql).bytes : 0;
   let reservationId: string | null = null;
   if (t.toTenant !== before.tenantId) {
     const held = await context.ports.tenant.reserve(t.toTenant, {
@@ -637,6 +675,9 @@ async function transferRepo(
       // A transfer in brings the repository's stored bytes: counted as a push's are.
       use: "push",
       repo: true,
+      ...(by === undefined || by.accountId === null
+        ? {}
+        : { creator: by.accountId }),
     });
     if (!held.ok) throw overLimit(held);
     reservationId = held.reservationId;
@@ -699,9 +740,7 @@ async function transferRepo(
     }
     if (renamed !== null)
       RepoSql.update(context.sql, current, { name: renamed }, now);
-    // Branch rules' bypassTeams are the old owner's teams (protection-ops.ts resolveTeams). An agent
-    // has no teams, so a retired one's hand-back holds none. A transfer from an organization drops them
-    // here, in this transaction, as GitHub drops a team's access when a repository moves.
+    if (person) leaveBehind(access, by, now);
     const after = RepoSql.updateOwner(context.sql, t, now);
     RecordEvent.event(
       context,
@@ -741,6 +780,26 @@ async function transferRepo(
     context.entity = after;
     return after;
   });
+}
+
+/** Runs a move cancels in its transaction: only those started since its check, so very few. */
+const RUNS_CANCELED_AT_MOVE = 20;
+
+/** What stays with the last owner when a person moves the repository (transferRepo), in its transaction. */
+function leaveBehind(
+  access: Repo.ContextAccess,
+  by: Can.Subject | undefined,
+  now: number,
+): void {
+  const { sql } = access.context;
+  ProtectionSql.dropBypass(sql, now);
+  WebhooksSql.deleteAll(sql);
+  CiSecretsSql.deleteAll(sql);
+  ProjectItemsSql.endAutoAdds(sql);
+  const actor = by === undefined ? null : actorOf(by);
+  for (const runId of CiRunsSql.selectUnfinished(sql, RUNS_CANCELED_AT_MOVE)
+    .runIds)
+    CiCancelOps.cancelRun(access, runId, now, { kind: "asked", by: actor });
 }
 
 /** The names a retire hand-back tries: `<name>-<agent>`, then `-2` to `-10`. */
