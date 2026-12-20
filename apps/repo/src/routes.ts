@@ -145,8 +145,11 @@ const ALARM_BUDGETS = {
   RepoDomain: 35,
   /** Its views' deliveries (1 each). */
   TenantDomain: 4,
-  /** Its outbox's sends (1 each). */
-  RunnerQueueDomain: 4,
+  /**
+   * One ask for its container (5, boot-actor.ts; it never holds two), and three of its other
+   * messages (1 each or none), so what an ask leads to is sent by the same alarm.
+   */
+  RunnerQueueDomain: 8,
   /** Settle 1, judge 1, and the push drain's 8 (src/inbox/inbox-domain.ts). */
   InboxDomain: 10,
   /**

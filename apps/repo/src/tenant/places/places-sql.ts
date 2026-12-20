@@ -92,6 +92,22 @@ function countTaken(
     .one().n;
 }
 
+/** Who holds a place of `kind` that hasn't run out. */
+function selectHolders(
+  sql: SqlStorage,
+  kind: Places.Kind,
+  now: number,
+): string[] {
+  return sql
+    .exec<{ holder: string }>(
+      "SELECT DISTINCT holder FROM places WHERE kind = ? AND until > ?",
+      kind,
+      now,
+    )
+    .toArray()
+    .map((r) => r.holder);
+}
+
 function selectWait(
   sql: SqlStorage,
   kind: Places.Kind,
@@ -213,6 +229,7 @@ export {
   putLimit,
   putWait,
   selectHeld,
+  selectHolders,
   selectLimit,
   selectWait,
   takeUntold,
