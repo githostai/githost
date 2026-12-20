@@ -24,6 +24,8 @@ import Time from "../Time.astro";
 import Who from "../Who.astro";
 interface Props {
   repo: string;
+  /** Its own border, corners and ground. Off inside a card that has them (a pull request's station). Default true. */
+  framed?: boolean;
   pull: Pull;
   /** Each reviewer's latest review that counts (not dismissed). */
   reviews: PullReview[];
@@ -56,7 +58,7 @@ interface Props {
   /** The viewer may push to the head branch: behind its base, it offers "Update branch". */
   canUpdate?: boolean;
 }
-const { repo, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, archived = false, canUpdate = false } = Astro.props;
+const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, archived = false, canUpdate = false } = Astro.props;
 // The base branch inside a sentence built as a string (headlines, sublines, a row's tail): REF marks
 // where it goes, and the template sets it there as code (parts), so a branch called `next` reads as a name.
 const REF = "\u0000";
@@ -228,19 +230,19 @@ const hd = q ?? { tone, headline, sub };
 const reviewHead = q === null && !met && !pull.draft && !conflict && !failing && (changes.length > 0 || needMore !== undefined || reviewBlock.length > 0);
 ---
 {pull.merged ? (
-  <section class="merge-box merged" aria-labelledby="merge-h" id="merge">
+  <section class:list={["merge-box merged", { frameless: !framed }]} aria-labelledby="merge-h" id="merge">
     <MergeNote note={note} />
     <h2 id="merge-h" class="mb-title"><Icon name="git-merge" /> Merged</h2>
     <p class="mb-merged"><Who name={pull.merged_by?.login ?? "someone"} kind={kindOf(pull.merged_by)} showKind /> merged this into <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>{pull.merge_commit_sha && <> as <span class="ink-links merge-oid"><Oid oid={pull.merge_commit_sha} href={commitPath(repo, pull.merge_commit_sha)} /></span></>}{bypass && <Bypassed bypass={bypass} />}.</p>
   </section>
 ) : pull.state === "closed" ? (
-  <section class="merge-box closed" aria-labelledby="merge-h" id="merge">
+  <section class:list={["merge-box closed", { frameless: !framed }]} aria-labelledby="merge-h" id="merge">
     <MergeNote note={note} />
     <h2 id="merge-h" class="mb-title"><Icon name="git-pull-request-closed" /> Closed without merging</h2>
     <p class="muted">Reopen it to review and merge it.</p>
   </section>
 ) : (
-  <section class:list={["merge-box", "mb-open", `mb-${hd.tone}`]} aria-labelledby="merge-h" id="merge">
+  <section class:list={["merge-box", "mb-open", `mb-${hd.tone}`, { frameless: !framed }]} aria-labelledby="merge-h" id="merge">
     <MergeNote note={note} />
     <div class="mb-head">
       <div class="mb-head-text">
@@ -444,6 +446,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
   form:has(input[name="bypass"]:not(:checked)) .mb-go:has(.btn-danger) { display: none; }
   .merge-box { border: 1px solid var(--border-surface); border-radius: var(--radius-container); padding: var(--pad-sheet); display: flex; flex-direction: column; gap: var(--space-parts); background: var(--bg-canvas); }
   .merge-box.merged { border-color: var(--fg-done); }
+  .merge-box.frameless { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
   .merge-box p { margin: 0; }
   /* An open pull request's merge box is the page's second subject: a tinted head in the verdict's
      color, its headline in the title's serif, then what stands in the way, then the act. */

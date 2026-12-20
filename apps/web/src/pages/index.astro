@@ -348,7 +348,7 @@ const filling = totals?.stops.filling ?? [];
   .hm-segs .seg:last-child .sep { display: none; }
   /* Where it goes can be long (a repository's name): it may wrap, and its separator stays on its last line. */
   .hm-segs .seg.wrap { white-space: normal; }
-  .hm-segs .seg.wrap :global(a) { white-space: nowrap; } /* global: reaches into Ref's and Who's links, to keep a repository's name whole; waits for a variant (#392) */
+  .hm-segs .seg.wrap a { white-space: nowrap; } /* a repository's name stays whole */
   .hm-agent .meta-line { margin-top: var(--space-pair); }
   .hm-agent .meta-line + .meta-line { margin-top: 0; }
   /* The top of the order: its rank, its title, and who's on it; their words are in the agents below. */

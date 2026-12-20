@@ -87,3 +87,10 @@ table.data .row > * {
   min-width: 0;
   max-width: 100%;
 }
+/* Links at least 24px tall (WCAG target size), on the phone cards too. A ref is a chip already. */
+.tall-links :where(table.data) td a:not(:where(.ref)),
+.tall-links :where(table.data) th a:not(:where(.ref)) {
+  display: inline-block;
+  min-height: 1.5rem;
+  line-height: 1.5rem;
+}

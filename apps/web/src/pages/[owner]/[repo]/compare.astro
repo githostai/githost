@@ -331,7 +331,7 @@ const repos = [...new Set([name, ...(from.elsewhere === null ? [] : [from.elsewh
     .pick :global(.pick-icon), .pick :global(.pick-arrow) { display: none; } /* global: an icon this page draws (Icon's svg carries no scope) */
     .pick-one { flex-direction: column; align-items: stretch; gap: var(--space-pair); }
     .pick select { max-width: none; width: 100%; min-height: 36px; }
-    .pick > :global(.btn) { min-height: 36px; } /* global: reaches into Button, for a taller target on a phone; waits for a variant (#392) */
+    .pick > :global(.btn) { min-height: 36px; } /* global: as tall as the selects beside it at this page's own breakpoint, which a size prop can't say */
     .pick-across { margin-left: 0; }
   }
   /* Where they stand: one sentence that leads, then the facts in a row (as on a run's page). */

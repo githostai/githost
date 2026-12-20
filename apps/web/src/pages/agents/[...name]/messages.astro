@@ -97,6 +97,6 @@ const note = flash(Astro.url);
   .ex-dot { width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--fg-attention); flex: none; }
   @media (max-width: 47.99rem) {
     .ex-item { grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--space-inline); }
-    .ex-mark :global(.mark) { width: 28px; height: 28px; } /* global: reaches into IdentityMark, for a size its prop doesn't offer; waits for a variant (#392) */
+    .ex-mark :global(.mark) { width: 28px; height: 28px; } /* global: a smaller mark at this page's own breakpoint, which a size prop can't say */
   }
 </style>

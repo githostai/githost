@@ -336,7 +336,7 @@ const sessionLabel = (id: string) => {
 const fundForm = tab === "sessions" && canFund && limited && Astro.url.searchParams.get("fund") !== null;
 // An amount a link asked for (/agents' "Fund $N"), filled in for the person to send or change.
 const fundAsked = /^\d{1,9}(\.\d{1,2})?$/.exec(Astro.url.searchParams.get("amount") ?? "")?.[0];
-const LEDGER: Record<string, string> = { set: "Budget set", spend: "Spent", allot: "Given to", release: "Released by", fund: "Funded", return: "Returned to", returned: "Returned by" };
+const LEDGER: Record<string, string> = { set: "Budget set", spend: "Spent", allot: "Given to", release: "Released by", fund: "Funded", return: "Returned to", returned: "Returned by", removed: "Budget taken away" };
 // A revoked agent starts nothing, whatever the address asks.
 // Its goal, known, is changed under its goal line on the overview (GoalForms), asleep or not; the
 // Sessions tab's form stays for a session whose goal auth hasn't told.
@@ -926,7 +926,7 @@ const haltRunner = live === undefined ? null : (() => {
             const change = ledgerChange(e);
             const set = change.set;
             // A set's column is how much it moved the budget; a set with nothing known to move from shows none.
-            const out = set !== null ? set.delta !== null && set.delta < 0 : e.kind === "spend" || e.kind === "allot" || e.kind === "return";
+            const out = set !== null ? set.delta !== null && set.delta < 0 : e.kind === "spend" || e.kind === "allot" || e.kind === "return" || e.kind === "removed";
             const amount = set !== null ? (set.delta === null ? null : Math.abs(set.delta)) : e.amount;
             return (
               <li class="item-row ledger-row">

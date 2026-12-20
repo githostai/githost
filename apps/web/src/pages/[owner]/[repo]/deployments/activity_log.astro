@@ -37,7 +37,7 @@ const title = environment === undefined ? "All deployments" : environment;
     <div class="empty stack"><p>{environment === undefined ? "No deployments yet." : `No deployments to ${environment}.`}</p></div>
   ) : (
     <div class="stack">
-      <DataTable caption={`Deployments${environment === undefined ? "" : ` to ${environment}`}, newest first`} captionHidden>
+      <DataTable caption={`Deployments${environment === undefined ? "" : ` to ${environment}`}, newest first`} captionHidden tallLinks>
         <thead><tr><th scope="col">Deployment</th>{environment === undefined && <th scope="col">Environment</th>}<th scope="col">Commit</th><th scope="col">Deployed</th><th scope="col"><span class="sr-only">Links</span></th></tr></thead>
         <tbody>
           {items.map((d) => (
@@ -67,8 +67,6 @@ const title = environment === undefined ? "All deployments" : environment;
   )}
 </Layout>
 <style>
-  /* Links in the cells are at least 24px tall (WCAG target size), also on the phone cards. */
-  td :global(a), th :global(a) { display: inline-block; min-height: 1.5rem; line-height: 1.5rem; } /* global: reaches into the links components draw in the table, for a 24px target; waits for a variant (#392) */
   th { font-weight: normal; }
   .status-text { margin-inline-start: var(--space-inline); overflow-wrap: anywhere; }
   .desc { display: block; margin-bottom: var(--space-pair); font-weight: var(--fw-medium); overflow-wrap: anywhere; }

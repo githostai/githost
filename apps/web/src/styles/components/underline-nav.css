@@ -166,3 +166,7 @@
   visibility: hidden;
   overflow: hidden;
 }
+/* The divider under the strip, where no header draws one. */
+.tabstrip.ruled {
+  border-bottom: 1px solid var(--border-default);
+}

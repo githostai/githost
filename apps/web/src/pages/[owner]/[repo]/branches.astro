@@ -224,7 +224,7 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
                   </a>
                 ) : <span class="sr-only">no pull request</span>}
               </td>
-              <td class:list={["actions tools", { writes: canWrite }]}>
+              <td class:list={["actions corner tools", { writes: canWrite }]}>
                 <span class="tools-in">
                   <Button variant="invisible" size="sm" icon="history" href={commitsPath(name, { ref: b.name })} title="History" aria-label={`History of ${refName(b.name)}`} />
                   {base && !b.default && <Button variant="invisible" size="sm" icon="git-compare" href={comparePath(name, base, refName(b.name))} title={`Compare with ${base}`} aria-label={`Compare ${refName(b.name)} with ${base}`} />}
@@ -305,27 +305,14 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
   /* History and compare: quiet icon buttons at the row's end, as GitHub ends a branch row. */
   td.tools { width: 1%; white-space: nowrap; padding-block: 0; vertical-align: middle; }
   .tools-in { display: inline-flex; gap: var(--space-pair); }
-  /* On a phone's card they sit at the card's top right, beside the name, as on the desktop row's
-     end: on a line of their own they made every card a line taller. The name gives them room, so
-     a long one truncates before it runs under them. The button's own padding lines its glyph up
-     with the card's inset. */
+  /* On a phone's card they sit at its top right (DataTable's `corner`). */
   @media (max-width: 40rem) {
-    tbody tr { position: relative; }
-    :global(.cards table.data) td.tools { /* global: reaches into DataTable's phone cards; waits for a variant (#392) */
-      position: absolute;
-      inset-block-start: calc(var(--space-3) - 0.25rem);
-      inset-inline-end: calc(var(--sheet-inset) - var(--space-2));
-      padding: 0;
-    }
     /* A finger's wider button, as one icon: the row holds three, and the card is 358px. */
     .tools-in :global(.btn) { inline-size: var(--control-sm); padding-inline: 0; justify-content: center; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (icon buttons sized as squares) */
     /* Room for both, so History stays in one column where a card has no Compare (the default). */
     .tools-in { inline-size: calc(2 * var(--control-sm) + var(--space-1)); }
-    :global(.cards table.data) tbody th { padding-inline-end: 4rem; } /* global: reaches into DataTable's phone cards; waits for a variant (#392) */
     .writes .tools-in { inline-size: calc(3 * var(--control-sm) + 2 * var(--space-1)); }
-    :global(.cards table.data) tbody tr:has(.writes) th { padding-inline-end: calc(3 * var(--control-sm) + 3 * var(--space-pair)); } /* global: reaches into DataTable's phone cards; waits for a variant (#392) */
-    /* A card says only what's there: no "—" against the default for the default, no "no PR". */
-    :global(.cards table.data) td.nil { display: none; } /* global: reaches into DataTable's phone cards; waits for a variant (#392) */
+    tr:has(.writes) { --corner-room: calc(3 * var(--control-sm) + 3 * var(--space-pair)); }
     /* A long name wraps on a card, rather than ending in an ellipsis nobody can hover. */
     .name .ref { max-inline-size: 100%; }
     .name .ref-t { white-space: normal; overflow-wrap: anywhere; }
@@ -356,5 +343,5 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
   /* A finger's height on a phone's card; on a desktop row it would make the rows with a pull taller. */
   @media (max-width: 40rem) { .pr { min-block-size: 1.5rem; } }
   .pr > span:last-child { text-decoration: underline; text-underline-offset: 0.15em; }
-  .pr:is(:hover, :focus-visible) > :global(.state) { filter: brightness(0.97); } /* global: reaches into StateLabel, for its hover; waits for a variant (#392) */
+  .pr:is(:hover, :focus-visible) > :global(.state) { filter: brightness(0.97); } /* global: the page's own link, answering hover through the label it holds */
 </style>
