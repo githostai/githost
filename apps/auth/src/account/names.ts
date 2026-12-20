@@ -1,5 +1,4 @@
-// Logins: who may be named what (ported from the gateway's accounts/names.ts as is; repository
-// names are repo's). auth owns them: it makes every account, so it is the one place a login is
+// Logins: who may be named what (repository names are repo's). auth owns them: it makes every account, so it is the one place a login is
 // checked. RESERVED also keeps account names off every top-level path the host serves, auth's
 // own routed paths included (routes.ts PUBLIC; test/routes.test.ts holds the two together).
 
@@ -55,7 +54,7 @@ const ACCEPTANCE_ORG = "acceptance";
 /**
  * The account that holds the acceptance interface's agents: a person nobody signs in as, owning no
  * repositories, so its agents reach the acceptance org's repositories only by the grants the
- * battery gives them (repo's reach gives an owner's agents the owner's standing, plat-git).
+ * battery gives them (repo's reach gives an owner's agents the owner's standing).
  */
 const ACCEPTANCE_AGENTS = "acceptance-agents";
 
@@ -91,7 +90,7 @@ const USER_ENDPOINTS = new Set(
 /**
  * An agent's page on the site, `/agents/<login>`: an owned agent's is `/agents/<owner>/<name>`,
  * each segment encoded and the slash kept. The web builds the same path (apps/web/src/lib/format.ts
- * agentPath); tests/paths/agent-urls.test.ts holds the two together. Every URL the gateway gives
+ * agentPath); tests/paths/agent-urls.test.ts holds the two together. Every URL githost gives
  * out to an agent's page or session (notifications, MCP, Agent-Session trailers) is built here.
  */
 const agentPage = (login: string): string =>

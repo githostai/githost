@@ -36,7 +36,7 @@ function receiveRefsMessage(
     const { due, expired, asked } = RefsSql.expireKept(context.sql, now);
     // What only the expired tips reached is unreachable now: reclaim's scan is due, a day after the
     // last at most, or now when an administrator asked. Its own mark, which a scan in flight
-    // doesn't clear (reclaim clears it as a job starts), so the purge isn't held a day (main's /89).
+    // doesn't clear (reclaim clears it as a job starts), so the purge isn't held a day.
     if (expired > 0)
       if (asked) ReclaimOps.askReclaim(context.sql, now);
       else ReclaimOps.noteReclaim(context.sql, now);

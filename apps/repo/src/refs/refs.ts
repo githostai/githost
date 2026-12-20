@@ -1,6 +1,6 @@
 // The refs aspect's types: a repository's refs, the commands a push, merge or commit runs against
 // them, and their results. The compare-and-swap runs inside the caller's transactionSync, with the
-// pack row (plat-pack's receive) or the merge's commit, so refs never point at objects not listed.
+// pack row (a receive's) or the merge's commit, so refs never point at objects not listed.
 import type * as Acts from "../acts/acts.ts";
 import type * as Repo from "../repo/repo.ts";
 
@@ -255,7 +255,7 @@ interface RefDeleted {
   readonly kept: number;
 }
 
-/** GET /log's limit: the gateway's (1 to 1,000, 50 by default). */
+/** GET /log's limit: 1 to 1,000, 50 by default. */
 const LOG_LIMIT_DEFAULT = 50;
 const LOG_LIMIT_MAX = 1000;
 

@@ -40,8 +40,7 @@ export async function pullsEngine(t: Helpers, c: CollabRepo) {
   const { check, ok, call, git, eq, bearer, remote } = t;
   const expect: Helpers["expect"] = t.expect;
   const { R, alice, walt, rita, work, api } = c;
-  // The gateway's subrequest ceilings read its counter header; serve:system has none, so what's
-  // kept is that the call answered.
+  // That the call answered.
   const budget = (r: Resp, what: string) =>
     expect(r.status < 300, `${what}: ${r.status} ${r.text}`);
   const fence = "```";
@@ -244,7 +243,7 @@ export async function pullsEngine(t: Helpers, c: CollabRepo) {
         "DISMISSED",
         "re-review",
       );
-      // One event for the act: the pull request's synchronize (the review.* alias is gone; docs/API.md, Events).
+      // One event for the act: the pull request's synchronize.
       const ev = await ok<
         {
           type: string;

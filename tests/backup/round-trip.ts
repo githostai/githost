@@ -73,9 +73,9 @@ interface AccountLine {
  * webhooks come back switched off, as rows of their own.
  * Not here on purpose: CI runs in flight. A restore starts no run (the export leaves out
  * ci_dispatches), so one that was queued or in progress comes back completed and `cancelled`,
- * saying so (CiStore.restored; apps/gateway/test/ci-restored.test.ts), and its waiting_for_runner
- * goes from an object to null. The seed's run always completes before a seed is cached
- * (run.ts), so this compare never meets one; if it does, the difference should show.
+ * saying so (apps/repo/src/export/restore-sql.ts), and its waiting_for_runner goes from an object
+ * to null. The seed's run always completes before a seed is cached (run.ts), so this compare never
+ * meets one; if it does, the difference should show.
  */
 const DIFFERS = [
   /^repos\.upa\.hooks\.\d+\.active$/,

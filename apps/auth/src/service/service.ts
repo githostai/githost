@@ -154,7 +154,7 @@ interface ServiceSignInPolicy {
   readonly verifiedEmail: boolean;
 }
 
-/** PUT /signin/settings' body: the join policy; an omitted verifiedEmail keeps the current one, as main's did. */
+/** PUT /signin/settings' body: the join policy; an omitted verifiedEmail keeps the current one. */
 interface ServiceSignInPolicyChange {
   readonly join: ServiceJoinMode;
   readonly domains: readonly string[];

@@ -1,6 +1,5 @@
-// GitHub's notification threads and subscriptions, and our mutes and watches, copied field for
-// field from the gateway (events/notifications.ts threadOut, api/v3-mutes.ts, api/v3-watches.ts
-// watchOut, and push/copy.ts for a thread's `summary`). The values are the Inbox's (apps/repo's
+// GitHub's notification threads and subscriptions, and our mutes and watches.
+// The values are the Inbox's (apps/repo's
 // inbox/inbox.ts), read structurally; they carry ids, and a front hands the shapes the names its
 // one bulk directory read found. A name it didn't find is left out, never invented.
 import { iso } from "./time.ts";
@@ -173,7 +172,7 @@ export interface ThreadShaping<R> {
   readonly retired?: ((id: number) => boolean) | undefined;
 }
 
-/** Who caused a thread's latest update, as the gateway named them: an agent with its owner's login. */
+/** Who caused a thread's latest update: an agent with its owner's login. */
 export interface ThreadActor {
   readonly login: string;
   readonly type: string;
@@ -401,9 +400,9 @@ function pageOf(origin: string, repo: string, s: LineFacts["subject"]): string {
 }
 
 /**
- * How a notification asks to be heard (product-head's rule, program#396): `ready_for_you` when
- * something is for the reader or said to them, `in_it` when it's said where they take part,
- * `machinery` for the rest. The receiver decides when to say it: githost publishes every one at once.
+ * How a notification asks to be heard: `ready_for_you` when something is for the reader or said to
+ * them, `in_it` when it's said where they take part, `machinery` for the rest. The receiver decides
+ * when to say it: githost publishes every one at once.
  */
 export type Tier = "ready_for_you" | "in_it" | "machinery";
 
@@ -969,7 +968,7 @@ export function watchShape<R>(
   };
 }
 
-// A thread's summary: the gateway's push/copy.ts bodyOf, whyOf and changeOf, as they are.
+// A thread's summary.
 
 const BODY_MAX = 140;
 

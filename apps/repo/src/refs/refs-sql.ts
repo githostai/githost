@@ -1215,7 +1215,7 @@ function selectKeptExpiryDue(sql: SqlStorage): number | undefined {
 
 /**
  * HEAD's branch: the default branch when it exists, else main, master, or the first branch by
- * name (the gateway's headRef). Undefined when there are no branches.
+ * name. Undefined when there are no branches.
  */
 function selectHead(
   sql: SqlStorage,

@@ -1,5 +1,5 @@
-// Who may create a repository with the credential they present: main's rule for fine-grained tokens
-// (gateway auth/can.ts fineGrainedWrite "create-repository"), for POST /repos and a fork alike. A
+// Who may create a repository with the credential they present, for POST /repos and a fork
+// alike. A
 // session or a full-access token (no token limits on the seal) may; a fine-grained token only when
 // it reaches every repository and holds administration: write, since a new repository is outside any
 // list it names.
@@ -51,9 +51,9 @@ const OWN_MAKING: Omit<Making, "cause"> = {
 /**
  * How `caller` makes a repository under `ownerId`. Under its own account, nothing is checked and no
  * one added: ownership is the role. An owned agent owns no repositories and creates in its owner's
- * account (main's rule), where ownership gives an agent nothing, so it's made the repository's
+ * account, where ownership gives an agent nothing, so it's made the repository's
  * admin. Only it: the agents above it don't lower its rank there (ReachSql's linkRank), and a chain
- * answers for an agent without owning what it makes (product-head). Anyone else is the Tenant's to
+ * answers for an agent without owning what it makes. Anyone else is the Tenant's to
  * let in.
  */
 function makingUnder(caller: Principal, ownerId: number): Making {

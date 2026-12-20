@@ -392,7 +392,7 @@ describe("merge queue: landing a run of passed groups", () => {
     expect(out.merged).toEqual([true, false, false]);
     expect(out.removed).toBe("BRANCH_PROTECTIONS");
     expect(out.tip).toBe(groupOf(1));
-    // Its group held the refused change: it's rebuilt on the first's (main's new tip), and judged again.
+    // Its group held the refused change: it's rebuilt on the first's, and judged again.
     expect(out.third).toEqual(["awaiting_checks", groupOf(1)]);
   });
 

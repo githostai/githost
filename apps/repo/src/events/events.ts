@@ -47,8 +47,8 @@ type EventSubjectKind =
   | "budget";
 
 /**
- * The event types of plat-actors' aspects. collab's aspects (issues, pulls, merge, record) add theirs
- * to EventType as they land; nothing appends a type that isn't in the union.
+ * The event types of the repository's own aspects. Issues, pulls, merge and record add theirs to
+ * EventType; nothing appends a type that isn't in the union.
  */
 type ShellEventType =
   | "repo.created"

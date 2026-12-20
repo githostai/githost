@@ -1,4 +1,4 @@
-// The shed in front of the Durable Objects (platform-lead's rule), at the front that serves the
+// The shed in front of the Durable Objects, at the front that serves the
 // request: api, mcp and git, once per request. A credential earns a bucket of its own only once it
 // verifies. A request whose credential hasn't verified (no cached seal: a new token, a fresh random
 // one each time, or none) is charged to its address on the AnonLimiter, before auth is asked, so
@@ -32,8 +32,8 @@ export const GIT_STARTS = 300;
 /**
  * Charge `key` once on `limiter`: whether it's still under. A limiter that fails lets the request
  * through: it protects the objects, and the exact limits are counted behind it (auth's meter). A
- * binding the deploy left out refuses everything instead (as main's did): a missing limiter would
- * otherwise serve strangers without limit, and nothing would say so.
+ * binding the deploy left out refuses everything instead: a missing limiter would otherwise serve
+ * strangers without limit, and nothing would say so.
  */
 async function charge(
   limiter: Limiter | undefined,

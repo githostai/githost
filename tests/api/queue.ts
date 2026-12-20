@@ -115,8 +115,7 @@ export async function mergeQueue(t: Helpers) {
     auth: bearer(keeper),
     body: { allow_auto_merge: true },
   });
-  // The gateway's subrequest ceilings read its counter header; serve:system has none, so what's
-  // kept is that the call answered.
+  // That the call answered.
   const budget = (r: Resp, what: string) =>
     expect(r.status < 300, `${what}: ${r.status} ${r.text}`);
   const wait = async <T>(

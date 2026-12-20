@@ -1,8 +1,7 @@
-// The split system for one Miniflare: every
-// Worker in config/workers.ts built as `cf build --mode local`, and each one's secrets and vars
-// for this run. serve (scripts/serve-system.ts) starts what this returns with startWorkers
-// (scripts/workers.ts), web first, on $PORT: web takes what no Worker's local routes take
-// (config/workers.ts localRoutes: auth's apex paths, api's and mcp's), as the instance's host does.
+// githost for one Miniflare: every Worker in config/workers.ts built as `cf build --mode local`, and each one's
+// secrets and vars for this run. serve (scripts/serve-system.ts) starts what this returns with startWorkers
+// (scripts/workers.ts), web first, on $PORT: web takes what no Worker's local routes take (config/workers.ts
+// localRoutes: auth's apex paths, api's and mcp's), as the instance's host does.
 //
 // Each Worker gets exactly what its resources.ts declares, no more: its own SERVICE_KEYS, the
 // shared rings it holds, every verifier's public keys, and serve's own values

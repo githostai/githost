@@ -253,7 +253,7 @@ function reposWithin(
 /**
  * An invitation is answered on a person's own credential: never an agent (its owner answers for
  * it) and never a fine-grained token, which is narrowed to repositories and can't take on a
- * membership or a grant beyond them (main's ownCredential). 403 otherwise.
+ * membership or a grant beyond them. 403 otherwise.
  */
 function requireOwnCredential(p: ClaimsPrincipal): void {
   if (p.kind === "agent" || p.token !== null)

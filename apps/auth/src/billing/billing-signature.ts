@@ -1,4 +1,4 @@
-// Stripe-Signature verification, ported from gateway's billing-signature.ts (https://docs.stripe.com/webhooks#verify-manually), with WebCrypto.
+// Stripe-Signature verification (https://docs.stripe.com/webhooks#verify-manually), with WebCrypto.
 //
 // The header is `t=<unix seconds>,v1=<hex>[,v1=<hex>…][,v0=…][,other=…]`. The signed payload is
 // `${t}.${raw body}`, HMAC-SHA256 keyed with the whole `whsec_…` secret. Any v1 may match (Stripe

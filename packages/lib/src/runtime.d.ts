@@ -9,7 +9,7 @@
 // imports what it uses from @cloudflare/workers-types (the owner, 2026-12-14: no ambient types).
 //
 // A Worker adopts it with `"types": ["@githost/lib/runtime"]` in its tsconfig (and @githost/lib as
-// a workspace dependency), in place of including apps/gateway's copy. test/workerd/globals.test.ts
+// a workspace dependency). test/workerd/globals.test.ts
 // holds it to the globals workerd has at the Workers' compatibility date.
 import * as Workers from "@cloudflare/workers-types";
 

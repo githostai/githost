@@ -2987,7 +2987,7 @@ mod tests {
         for (format, list) in [("zip", ["unzip", "-Z1"]), ("tar.gz", ["tar", "-tzf"])] {
             let o = json!({"commit": c.to_string(), "format": format, "prefix": "p"});
             let Out::Json(200, v) = archive(&cfg, "o/r", &g, &o).unwrap() else { panic!("archive {format}") };
-            let put = seen.lock().unwrap().iter().rev().find(|(m, _, _)| m == "PUT").cloned().expect("a put");
+            let put = seen.lock().unwrap().iter().rev().find(|(m, p, _)| crate::upload_tests::stores(m, p)).cloned().expect("a put");
             assert!(put.1.ends_with(v["key"].as_str().unwrap()), "{} {v}", put.1);
             assert_eq!(put.2.len() as u64, v["bytes"].as_u64().unwrap());
             let file = out.join(format!("a.{format}"));

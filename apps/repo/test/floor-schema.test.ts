@@ -199,7 +199,7 @@ describe("the schema, once per wake", () => {
         stub("moved-" + kind + String(next)),
         (instance: Initiated, state: DurableObjectState) => {
           const sql = state.storage.sql;
-          // An object an older githost made: every migration but the last, and no version row.
+          // An object that stopped before its last migration: all the others, and no version row.
           applyAspectMigrations(state.storage, list.slice(0, -1));
           const last = list.at(-1);
           const has = (m: Migration | undefined): boolean =>

@@ -1,6 +1,5 @@
 // An organization's writes and owner reads at GitHub's paths (docs/api/v3.md "Organizations",
-// billing.md, rate-limits.md), as main's gateway answered them (api/v3-orgs.ts), so gh and Octokit
-// callers keep working:
+// billing.md, rate-limits.md), so gh and Octokit callers work:
 //
 //   PATCH  /orgs/:org {name, description, default_repository_permission, …} → the org (owners)
 //   PUT    /orgs/:org/memberships/:username {role}          → the membership     (owners; a site

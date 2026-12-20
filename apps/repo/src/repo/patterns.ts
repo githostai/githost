@@ -1,4 +1,3 @@
-// From the gateway (apps/gateway/src/patterns.ts), its byte bound included.
 // Ref patterns for writer scoping and protected refs (docs/api/repositories.md, "Ref patterns").
 import { utf8Length } from "./utf8.ts";
 

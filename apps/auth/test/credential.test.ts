@@ -20,7 +20,7 @@ void describe("verifiable", () => {
 
   void it("refuses on shape alone, the same way whatever the shape", () => {
     const refused = [
-      // the format before phase 2: a login that exists, and one that doesn't
+      // a login after the secret, where the version and id go: one that exists, and one that doesn't
       "ghp_" + SECRET + "mona",
       "ghp_" + SECRET + "nobody-at-all",
       // a job token, repo's; a runner credential; a refresh token; a code

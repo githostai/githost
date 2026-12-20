@@ -18,9 +18,8 @@ const MAX_PREFIXES = 49;
 const LAST = String.fromCodePoint(0x10ffff);
 
 /**
- * Every ref a client that fetches sees, by name: review refs (`refs/reviews/*`) are the server's and stay out, as
- * on today's gateway, and each pull request whose head is here shows as refs/pull/<n>/head (main's,
- * and GitHub's), which a proposal's head (refs/for) is fetched by, except one whose commits were
+ * Every ref a client that fetches sees, by name: review refs (`refs/reviews/*`) are the server's and stay out,
+ * and each pull request whose head is here shows as refs/pull/<n>/head (GitHub's), which a proposal's head (refs/for) is fetched by, except one whose commits were
  * removed for good (let go of, packs/removal-ops.ts): its head is gone, and a client told it is here
  * would think it has it, so wouldn't send it, or would ask for it. `repoId`: this repository's.
  * A fork pull's head is here once it's stored (fork_pull_heads, forks-copy.ts), or kept as its fork

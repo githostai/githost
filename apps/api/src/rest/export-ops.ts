@@ -1,8 +1,7 @@
-// A repository's export (docs/selfhost/backup.md), at main's paths so
-// scripts/backup.ts calls the system as it called main. Each route is the caller (CALLER_CALLS)
-// and one RepoService call on S(api, export) acting on the caller's seal
-// (@githost/repo/export-client); RepoService and the Repo object do the rest, and an object's
-// bytes stream through without api holding them. The repository's admins only.
+// A repository's export (docs/selfhost/backup.md), as scripts/backup.ts calls it. Each route is the caller
+// (CALLER_CALLS) and one RepoService call on S(api, export) acting on the caller's seal
+// (@githost/repo/export-client); RepoService and the Repo object do the rest, and an object's bytes stream through
+// without api holding them. The repository's admins only.
 //
 //   POST   /api/repos/:r/export                              → 201 manifest
 //   GET    /api/repos/:r/export/:id                          → manifest

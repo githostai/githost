@@ -1,5 +1,5 @@
 // Organizations (docs/api/v3.md): `GET /orgs/:org`, its repositories, members and teams, and
-// `GET /user/orgs`, ported from the gateway's api/v3-accounts.ts. An org's profile is its Account
+// `GET /user/orgs`. An org's profile is its Account
 // object's; its membership, teams and base role are its Tenant's (`t<orgId>`), never the Account's.
 
 import { getAccount } from "@githost/auth/account-client";
@@ -226,7 +226,7 @@ export async function orgTeams(
   };
 }
 
-/** GitHub's name for a member's role in an org list: "admin" for an owner, as the gateway's. */
+/** GitHub's name for a member's role in an org list: "admin" for an owner. */
 const listRole = (
   role: "owner" | "member" | null,
 ): "admin" | "member" | undefined =>
@@ -273,15 +273,14 @@ export async function userOrgs(
   };
 }
 
-// ---- one member, one team (members only, as the gateway's v3-orgs.ts needMember) ----
+// ---- one member, one team (members only) ----
 
 /** A team slug as the Tenant keeps them (its teamOf); anything else names no team. */
 const TEAM_SLUG = /^[a-z0-9][a-z0-9-]{0,99}$/;
 
 /**
  * The org and the person asked about, in one directory query, and of the signed-in caller and that
- * person which are the org's members (one Tenant membersWhich): 404 unless the caller is one, as
- * the gateway's needMember answered, and for no such org; `person` undefined when the login names
+ * person which are the org's members (one Tenant membersWhich): 404 unless the caller is one, and for no such org; `person` undefined when the login names
  * no user or agent. Anonymous callers are refused 401 before any call. 2 calls.
  */
 async function memberAsking(

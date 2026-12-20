@@ -376,8 +376,7 @@ export async function seed({
     throw new Error(
       `seed: hal/held's export doesn't say hal stopped it: ${JSON.stringify(stopped)}`,
     );
-  // rot was rotated by an administrator on main; the system has no route for an administrator to
-  // rotate an agent's token, so rot keeps its first one.
+  // No route lets an administrator rotate an agent's token, so rot keeps its first one.
   const rot = await accAgent("rot");
   const gone = await accAgent("gone");
   await api(
@@ -404,8 +403,8 @@ export async function seed({
     { login: "uporg" },
     hal.token,
   ); // hal becomes its owner
-  // An administrator adds a member directly (main's hal invited, and ada accepted). On the system
-  // org membership is a person's: an agent reaches an org through its person, or is the org's own.
+  // An administrator adds a member directly. Org membership is a person's: an agent reaches an org through its
+  // person, or is the org's own.
   for (const who of ["ada"])
     await api(
       "PUT",
@@ -497,8 +496,8 @@ export async function seed({
     { name: "upa", writers: ["bot-a"], readers: ["rot"], admins: ["bot-a"] },
     acceptance,
   );
-  // ada triages, protects and merges on upa: a site administrator reads everything on main, but
-  // on the system she needs the grant, so she's upa's admin too and accepts for herself.
+  // ada triages, protects and merges on upa: being a site administrator gives her no role there, so she's upa's admin
+  // too and accepts for herself.
   for (const [who, permission] of [
     [ada, "admin"],
     [hal, "push"],

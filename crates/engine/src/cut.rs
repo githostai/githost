@@ -1,8 +1,8 @@
-//! What a fetch must already have for this pack to be sent whole (the Worker's incremental
-//! fetch, apps/gateway/src/fetch/plan.ts): the pack's `bottom`, the commits outside it that it
-//! builds on. A pack is a cut when every object it references from outside lies in the history
-//! of its bottom, so a client that has the bottom commits lacks nothing the pack's objects point
-//! to. The engine proves it at receive, from the pack alone, as the push's check reads it anyway.
+//! What a fetch must already have for this pack to be sent whole (the Worker's incremental fetch,
+//! apps/repo/src/fetch/fetch-plan.ts): the pack's `bottom`, the commits outside it that it builds on. A pack is a cut
+//! when every object it references from outside lies in the history of its bottom, so a client that has the bottom
+//! commits lacks nothing the pack's objects point to. The engine proves it at receive, from the pack alone, as the
+//! push's check reads it anyway.
 //!
 //! Commits are easy: a parent outside the pack joins the bottom. Trees and blobs outside the pack
 //! are proved by place: an entry the pack's trees point to, but don't hold, must be the same

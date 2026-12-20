@@ -228,7 +228,7 @@ function isPacksMessage(message: Queue.Message): message is PacksMessage {
 
 /**
  * After a purge begins, how long its packs stay: a fetch planned just before can still be reading
- * them (the gateway's PACK_GRACE_MS).
+ * them.
  */
 const PURGE_GRACE_MS = 15 * 60_000;
 

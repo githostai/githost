@@ -2,7 +2,7 @@
 // under this repository, from the start until it completes or is aborted. EngineEgress records the
 // start and the end; the Domain's alarm aborts what's still open past its deadline, so an upload
 // whose Container died mid-way (killed, out of memory, its machine gone) is aborted all the same.
-// The gateway's repo/uploads.ts, for the engine's own uploads. The bucket's abort rule
+// The bucket's abort rule
 // (scripts/selfhost-system.ts) stays the backstop for a Domain that never wakes again.
 //
 // The table is the Domain's only SQL (its storage otherwise is a few kv values with no schema): one

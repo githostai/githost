@@ -256,7 +256,7 @@ function isFetcher(v: unknown): v is DomainStub {
 }
 
 /**
- * ctx.exports' RepoService, read with a check (as the gateway's loopback.ts): without GlobalProps,
+ * ctx.exports' RepoService, read with a check: without GlobalProps,
  * workers-types types ctx.exports as {}. A call through it is a subrequest of its own, so the
  * reads' child gets its own budget. Null where the runtime gives no such export (index.ts must
  * export RepoService by name): only the reads fail then, never the rest of the service.

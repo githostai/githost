@@ -1,5 +1,5 @@
-// An organization's agents with agents: write funding another of its agents out of their own budgets
-// (platform-lead's ask): each funder's part is kept apart, a funder lowers it by its own part alone, a
+// An organization's agents with agents: write funding another of its agents out of their own budgets:
+// each funder's part is kept apart, a funder lowers it by its own part alone, a
 // person's lowering takes from the end of the order spend draws on, and a retire sends each funder
 // what's left of its part. No dollar is counted twice or lost.
 import { reads } from "@githost/directory/d1";

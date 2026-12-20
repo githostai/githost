@@ -47,7 +47,8 @@ import {
   type ActionCost,
   actionsAboveDesign,
   actionsOver,
-  actionsQuiet,
+  actionsDrained,
+  DRAIN_MS,
   declaredRoutes,
   findGrowth,
   formatFinding,
@@ -262,6 +263,8 @@ void describe("rows read and written per use", () => {
     const actionUses: Use[] = [];
     // What each action left queued past its window, run by run (formatLeft).
     const leftBy = new Map<string, Record<string, number>[]>();
+    // What was still due within a minute when actionsDrained gave up waiting for it.
+    const stillDue: string[] = [];
     for (const { name, act, rows, design, apart } of w.actions(LONG_POLL_S)) {
       if (rows === undefined) continue;
       // Warm first, as rows-actions.ts does: the design's figure is a use's, not a machine's start.
@@ -270,11 +273,15 @@ void describe("rows read and written per use", () => {
       const lefts: Record<string, number>[] = [];
       const background: Share[] = [];
       for (let i = 0; i < WHOLE_RUNS; i++) {
-        await actionsQuiet(w.base);
+        stillDue.push(
+          ...(await actionsDrained(w.base)).map((d) => `${name}, before: ${d}`),
+        );
         const since = await traceNow(w.base);
         const before = await waitingBefore(w.base, since);
         await act();
-        await actionsQuiet(w.base);
+        stillDue.push(
+          ...(await actionsDrained(w.base)).map((d) => `${name}, after: ${d}`),
+        );
         const uses = await readWindow(w.base, since);
         actionUses.push(...uses);
         const caused = causedUses(uses);
@@ -291,6 +298,9 @@ void describe("rows read and written per use", () => {
     }
     console.log(
       `actions held whole (${String(costs.length)}):\n${costs.map((c) => `${c.name}: ${String(c.read)} R ${String(c.written)} W, may ${String(c.rows.read)} R ${String(c.rows.written)} W`).join("\n")}`,
+    );
+    console.log(
+      `due within a minute after ${String(DRAIN_MS / 1000)} s of waiting, so measured anyway:\n${stillDue.length === 0 ? "none" : stillDue.join("\n")}`,
     );
     console.log(
       `in an action's window but not caused by it (background), so not counted:\n${notEvery.length === 0 ? "none" : notEvery.join("\n")}`,
