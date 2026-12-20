@@ -25,7 +25,7 @@ type Limits =
     };
 
 /** What the bytes are for: the refusal names it. */
-type Use = "push" | "release-asset" | "artifact" | "cache-entry";
+type Use = "push" | "release-asset" | "artifact" | "cache-entry" | "image";
 
 /** A warning in an answer, at 80% and 100% of a limit. */
 interface Warning {

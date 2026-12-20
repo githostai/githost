@@ -16,6 +16,9 @@ lists, footnotes, alerts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `
 - **Images** from other sites come through githost's image proxy (`/-/img/…`), so readers'
   browsers never contact those sites. An image that is too large (over 5 MiB), isn't an image, or
   can't be fetched shows as *Image unavailable*.
+- **Images in a conversation** are stored with the repository, at `/OWNER/REPO/images/ID`, and only
+  those who may read the repository's conversation can open them. The [Issues API](../api/issues.md#images)
+  has how to add one.
 - **References** link in conversations (issues, pull requests, comments, release notes): `#12` and
   `owner/repo#12`, `@login`, and commit ids. In a repository's files they stay text, as on GitHub.
 - **Code** in a fenced block with a language (```` ```rust ````, `ts`, `sh`, `yaml`, `diff` and the

@@ -273,9 +273,14 @@ const handle = async (
   // `gh codespace ssh`'s tunnel into a codespace (pages/-/machine/[op].ts): its credential is the tunnel
   // token gh presents, never a session, so no sign-in page stands in its way.
   const tunnel = path === "/-/machine/tunnel";
-  // A repository's downloads (raw files, archives): bytes only, so the answer never sets, refreshes
-  // or drops a cookie, whatever the session did.
+  // An image in what someone wrote (githost/githost#482), as a page or an API client fetches it.
+  const image =
+    ctx.request.method === "GET" &&
+    /^\/[^/]+\/[^/]+\/images\/[^/]+$/.test(path);
+  // A repository's downloads (raw files, archives, images): bytes only, so the answer never sets,
+  // refreshes or drops a cookie, whatever the session did.
   const download =
+    image ||
     /^\/[^/]+\/[^/]+\/(?:raw$|archive\/|releases\/download\/)/.test(path);
   // A download takes any credential the API takes: with no session cookie, the
   // token in Authorization (curl, an agent, a CI job's script), verified on `core`.
@@ -511,7 +516,7 @@ const handle = async (
     // what a page embeds (a README's images): charged on RawLimiter, under its own key, so a
     // stranger's images don't spend their page views. Archives and release downloads are bytes a
     // script fetches, not pages, so they stay on AnonLimiter.
-    const raw = download && /\/raw$/.test(path);
+    const raw = image || (download && /\/raw$/.test(path));
     const limiters = await boundEnv();
     const limiter = raw
       ? "RawLimiter"

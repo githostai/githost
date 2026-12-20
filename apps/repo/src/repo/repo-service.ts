@@ -27,6 +27,10 @@ import {
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import type { Env } from "../cloudflare.ts";
 import { routeReleasesService } from "../releases/releases-service.ts";
+import {
+  isImagesServicePath,
+  routeImagesService,
+} from "../images/images-service.ts";
 import { routeUploadsService } from "../commits/commits-service.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import { mintRepoSeal } from "./mint.ts";
@@ -55,7 +59,10 @@ const json = (body: unknown, status: number): Response =>
     headers: { "Content-Type": "application/json" },
   });
 
-/** `/repos` in repo's service scope; `/repos/:repoId/releases/…` is the releases aspect's. */
+/**
+ * `/repos` in repo's service scope; `/repos/:repoId/images…` is the images aspect's, and
+ * `/repos/:repoId/releases/…` the releases aspect's.
+ */
 async function routeReposService(
   routing: Routing<Env>,
   tenant: Tenant.Port,
@@ -63,7 +70,9 @@ async function routeReposService(
   if (!isPathEnd(routing.path))
     return /^\/repos\/\d+\/uploads$/.test(routing.url.pathname)
       ? await routeUploadsService(routing)
-      : await routeReleasesService(routing);
+      : isImagesServicePath(routing.url.pathname)
+        ? await routeImagesService(routing)
+        : await routeReleasesService(routing);
   if (routing.request.method !== "POST")
     throw new HttpError({
       status: 405,

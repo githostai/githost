@@ -53,6 +53,7 @@ import * as WebhooksOps from "./rest/webhooks-ops.ts";
 import * as NotificationsOps from "./rest/notifications-ops.ts";
 import * as WatchesOps from "./rest/watches-ops.ts";
 import * as ReleasesOps from "./rest/releases-ops.ts";
+import * as ImagesOps from "./rest/images-ops.ts";
 import * as DeploymentsOps from "./rest/deployments-ops.ts";
 import * as InstanceOps from "./rest/instance-ops.ts";
 import * as PushHooksOps from "./rest/pushhooks-ops.ts";
@@ -1218,6 +1219,10 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await routePulls(call, routing.request.method, b, c, tail);
     if (tail[0] === "releases")
       return await routeReleases(call, routing.request.method, b, c, tail);
+    if (tail[0] === "images" && tail.length === 1)
+      return routing.request.method === "POST"
+        ? await ImagesOps.postImage(call, b, c)
+        : notAllowed();
     if (tail[0] === "deployments" || tail[0] === "environments")
       return await routeDeployments(call, routing.request.method, b, c, tail);
     if (tail[0] === "hooks")

@@ -44,6 +44,7 @@ const USES: readonly Usage.Use[] = [
   "release-asset",
   "artifact",
   "cache-entry",
+  "image",
 ];
 
 const REPOS_CHANGES: readonly number[] = [-1, 0, 1];
@@ -140,6 +141,8 @@ function useWords(use: Usage.Use): string {
       return "artifact upload";
     case "cache-entry":
       return "cache entry upload";
+    case "image":
+      return "image upload";
   }
 }
 

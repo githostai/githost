@@ -175,6 +175,14 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     uploader_owner_id: "account",
   },
 
+  // Images in what people wrote (the bytes travel as R2 objects at images/<repo id>/<image id>).
+  // Rows still `uploading` have no object: restore drops them.
+  images: {
+    repo_id: "repo",
+    uploader_id: "account",
+    uploader_owner_id: "account",
+  },
+
   // Deployments: what was deployed where, how each went, and the environments.
   environments: { repo_id: "repo" },
   deployments: {

@@ -838,6 +838,7 @@ const RELEASE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     PIN_ + "/releases/1/assets?name=a.txt",
     { bytes: "x" },
   ],
+  ["POST", R_ + "/images", PIN_ + "/images?alt=A+shot", { bytes: "x" }],
   [
     "POST",
     R_ + "/releases/:release_id/assets/uploads",
@@ -5218,6 +5219,8 @@ describe("each route's subrequest bound", () => {
       "/api/v3/repos/:owner/:repo/subscribers":
         3 + Watches.BOUNDS.listSubscribers,
       "/api/v3/repos/:owner/:repo/overlaps": 3 + Overlaps.BOUNDS.listOverlaps,
+      // The repository by name, then RepoService's upload stream (images-ops.ts).
+      "/api/v3/repos/:owner/:repo/images": 3 + 2,
       "/api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses":
         3 + SecretScanning.BOUNDS.createPushProtectionBypass,
       "/api/v3/repos/:owner/:repo/watches": 3 + Watches.BOUNDS.repoWatches,
