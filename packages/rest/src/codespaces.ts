@@ -90,7 +90,8 @@ export function stateOf(
 ): MachineState {
   if (session.state === "stopping") return "ShuttingDown";
   if (machine === "Available") return machine;
-  if (session.state === "starting") return "Starting";
+  if (session.state === "starting")
+    return machine === "Queued" ? machine : "Starting";
   if (session.state === "running" || session.state === "unheard")
     return machine === "ShuttingDown" ? machine : "Available";
   return machine ?? "Shutdown";

@@ -211,6 +211,11 @@ interface SessionView {
    * then to carry on. Null otherwise.
    */
   readonly waitsUntil: number | null;
+  /**
+   * Starting, or asleep and asked awake, while as many of its owner's agents run as may at once: it goes
+   * on when one finishes. Absent otherwise.
+   */
+  readonly queued?: boolean | undefined;
   /** Whether it runs under Remote Control: its runner has said its link. */
   readonly remoteControl: boolean;
   /**
