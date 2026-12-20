@@ -8140,11 +8140,12 @@ describe("the feed and reviews, as a reader sees them", () => {
     seq: number,
     actorId: number,
     kind: string,
+    repoId: number = REPOS.orgRepo,
   ): Ingest.StreamEvent => ({
     type: "feed/event",
     seq,
     at: T0 + seq,
-    repoId: REPOS.orgRepo,
+    repoId,
     actorId,
     actorHome: null,
     kind,
@@ -8285,7 +8286,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       // Each on its own repository's stream, as each Repo sends its own.
       for (let i = from; i < to; i++)
         await deliver(t, { kind: "repo", id: 50_000 + i }, [
-          { ...feed(2, A.person, "issues.opened"), repoId: 50_000 + i },
+          feed(2, A.person, "issues.opened", 50_000 + i),
         ]);
       await runInDurableObject(stub, async (tenant: TenantDomain) => {
         const context = tenant.initContext(directoryReads(env.directory));
@@ -8301,7 +8302,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       });
     };
     const page = async () => {
-      let answer = { events: [] as unknown[], cursor: null as string | null };
+      let answer: Feed.EventsAnswer = { events: [], cursor: null };
       const rows = await rowsOf(stub, async () => {
         answer = eventsOf(
           await ok(t, "GET", "/feed/events?limit=100", as("stranger")),
