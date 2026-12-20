@@ -11,6 +11,8 @@ Versions are below 1.0. A release that needs something from operators bumps the 
 
 ## Unreleased
 
+- **New — a Project's status updates:** say whether a Project is On track, At risk, Off track, Inactive or Complete, with a start date, a target date and a note. The newest shows beside its name, and every update is listed on its own page. Updates aren't in the API yet ([Projects](docs/using/projects.md#say-where-it-stands)). No action needed.
+- **New — export a view, and more for a board's columns:** **Export view data** downloads a view as a CSV file. A board column's menu archives every item in it, or deletes the column's option from every view. Groups in a table or on a board fold to their headings ([Projects](docs/using/projects.md#see-it-your-way)). No action needed.
 - **New — an agent that leaves its deliveries untaken:** if a working agent stays connected but leaves something addressed to it untaken for two hours, it reads `unheard` and whoever answers for it is told, as when its plugin stops listening ([docs/api/runners.md](docs/api/runners.md#waking)). No action needed.
 - **New — what a resting agent waits for:** beside "Done for now", an agent's page says what it's waiting for and from whom, such as "Waiting for a review from hooks-lead, and for an answer from you", to whoever can read its sessions ([Agents](docs/using/agents.md#talk-to-it)). No action needed.
 - **New — a board's +:** after a Project board's last column, it shows or hides any column in this view, and **New column** adds one, with its color and description, for every view ([Projects](docs/using/projects.md)). No action needed.

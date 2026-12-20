@@ -290,19 +290,44 @@ async function answerOf(
   ctx: ToolContext,
   page: { readonly statuses: readonly Shown[]; readonly next: number | null },
 ): Promise<ToolResult> {
-  const named = await namedByIds(
-    ctx.directory,
-    page.statuses.flatMap((s) =>
-      s.removed === null ? [s.agentId] : [s.agentId, s.removed.by],
+  const repoIds = [
+    ...new Set(
+      page.statuses.flatMap((s) => (s.issue === null ? [] : [s.issue.repoId])),
     ),
-  );
+  ];
+  // Whoever reads a status doesn't always read its issue's repository: that one is shown without it
+  // (1 call, none when no status names one). An owner that couldn't answer counts as not read.
+  const [named, read] = await Promise.all([
+    namedByIds(
+      ctx.directory,
+      page.statuses.flatMap((s) =>
+        s.removed === null ? [s.agentId] : [s.agentId, s.removed.by],
+      ),
+    ),
+    repoIds.length === 0
+      ? Promise.resolve(new Set<number>())
+      : ctx
+          .call(
+            "repo",
+            (token) =>
+              readable(
+                { RepoService: ctx.bindings.RepoService, token },
+                { names: [], ids: repoIds },
+              ),
+            READS_PURPOSE,
+          )
+          .then((a) => new Set(a.found.map((f) => f.repo.repoId))),
+  ]);
   return toolResult(false, {
     statuses: page.statuses.map((s) => ({
       id: s.id,
       at: iso(s.at),
       agent: loginOf(named, s.agentId),
       text: s.text,
-      issue: s.issue === null ? null : Status.formatIssue(s.issue),
+      issue:
+        s.issue === null || !read.has(s.issue.repoId)
+          ? null
+          : Status.formatIssue(s.issue),
       ...(s.session === undefined ? {} : { session: s.session }),
       // Read at the agent's home; a repository's copy doesn't know it.
       ...(s.sessionNow === undefined
@@ -389,8 +414,8 @@ const statuses: Tool = {
   purpose: "status",
   otherPurposes: [COLLAB_PURPOSE, READS_PURPOSE],
   // The account or repository, the statuses, what their words name, which of them the caller reads,
-  // their agents' names.
-  bound: 4 + AROUND_NAMES,
+  // their agents' names, and which of their issues' repositories the caller reads.
+  bound: 5 + AROUND_NAMES,
   write: false,
   async handler(a, ctx) {
     const agent = str(a, "agent");

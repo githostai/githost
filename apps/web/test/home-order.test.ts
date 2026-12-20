@@ -65,6 +65,7 @@ function framed(
       public: false,
       closedAt: null,
       template: false,
+      status: null,
       creator: person,
       baseRole: "none",
       createdAt: 1,

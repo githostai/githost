@@ -1,4 +1,4 @@
-// A Project view's address (program projects/design/projects-ux/VIEWS.md, "Layout contract"): the
+// A Project view's address (the wiki's How-a-Projects-page-works): the
 // view's path, `/orgs/:org/projects/:n/views/:v` or `/users/:user/projects/:n/views/:v`, and the
 // overrides of the saved view that ride its query, GitHub's "Unsaved changes":
 //
