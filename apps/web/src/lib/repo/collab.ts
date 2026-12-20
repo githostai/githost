@@ -1103,7 +1103,24 @@ export function pullQueueEntry(p: Pulls.Val, who: People): QueueEntry | null {
     : queueEntryOf(p.queueEntry, p.base.ref, who);
 }
 
-/** A pull request as its pages' header reads it: GET /pulls/:n (1), then its people (1). */
+/** The other repository a pull's head is in, when it isn't this one's and isn't deleted: its id, else none. */
+export const headRepoIds = (p: Pulls.Val): number[] =>
+  p.head.repoId === p.repoId || p.head.goneAt !== null ? [] : [p.head.repoId];
+
+/** The pull with its fork's owner, from the names `readable` found (readableNames): none where the reader can't read it. */
+export function withHeadOwner(
+  pull: Pull,
+  p: Pulls.Val,
+  readable: ReadonlyMap<number, string>,
+): Pull {
+  const full = headRepoIds(p).map((id) => readable.get(id))[0];
+  const owner = full?.slice(0, full.indexOf("/"));
+  return owner === undefined || owner === ""
+    ? pull
+    : { ...pull, head: { ...pull.head, owner } };
+}
+
+/** A pull request as its pages' header reads it: GET /pulls/:n (1), then its people and its fork's name (1 each). */
 export async function readPull(
   s: Services,
   repoId: number,
@@ -1112,16 +1129,23 @@ export async function readPull(
   const stored = await onRepo(s, "repo pull", (a) =>
     PullsClient.get(a, repoId, number),
   );
-  const who = await people(s, [
-    ...pullIds(stored),
-    ...(stored.queueEntry === null ? [] : queueIds([stored.queueEntry])),
+  const [who, readable] = await Promise.all([
+    people(s, [
+      ...pullIds(stored),
+      ...(stored.queueEntry === null ? [] : queueIds([stored.queueEntry])),
+    ]),
+    readableNames(s, headRepoIds(stored)),
   ]);
   return {
     stored,
-    pull: {
-      ...pullOf(stored, who),
-      merge_queue_entry: pullQueueEntry(stored, who),
-    },
+    pull: withHeadOwner(
+      {
+        ...pullOf(stored, who),
+        merge_queue_entry: pullQueueEntry(stored, who),
+      },
+      stored,
+      readable,
+    ),
     who,
   };
 }

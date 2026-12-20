@@ -3201,6 +3201,12 @@ jobs:
             r.html.includes("Approval required"),
             "no approval check on the PR",
           );
+          // The header names whose fork the head is in, as GitHub writes it: owner:branch.
+          expect(
+            r.html.includes(`${forkOwner}:outside`) &&
+              !r.html.includes(" in a fork"),
+            "the PR's header doesn't name whose fork its head is in",
+          );
           // It hasn't run, so it waits: never counted as failing, as GitHub doesn't.
           expect(
             r.html.includes("1 waiting for approval") &&
