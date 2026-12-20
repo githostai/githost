@@ -214,8 +214,9 @@ What you read and act on sits on sheets (`.sheet`, `Box`), and the page is the g
 
 ### Heads over sheets
 
-A sheet's title stands above it, inset so that its words line up with the sheet's (`styles/components/section-head.css`). A
-band inside a sheet's top holds tabs, filters or a file's name, never a bare title.
+A page's title starts at the page's edge, and speaks for everything under it. A sheet's title stands above it, inset so that
+its words line up with the sheet's (`styles/components/section-head.css`). A band inside a sheet's top holds tabs, filters or a
+file's name, never a bare title.
 
 ### Curvature
 

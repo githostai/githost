@@ -972,6 +972,14 @@ main:focus {
     margin-left: 0;
   }
 }
+/* The tab names the page, so its h1 isn't drawn: what's left, a line and the actions, share one row. */
+.page-header > .page-header-title:has(> h1.sr-only:only-child) {
+  display: contents;
+}
+.page-header-title:has(> h1.sr-only:only-child) ~ .page-header-desc {
+  order: -1;
+  flex: 1 1 16rem;
+}
 /* A header that shows nothing (the tab names the page, and there's no more to say) takes no room. */
 .page-header:has(> .page-header-title:only-child > h1.sr-only:only-child) {
   margin-bottom: 0;
