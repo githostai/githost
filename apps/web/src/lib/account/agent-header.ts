@@ -3,7 +3,7 @@
 import { agentPath, sessionsPath } from "../format";
 import { PROFILE_TABS } from "../nav";
 import type { AgentSession, Budget } from "../sessions";
-import { agentState, type AgentState } from "./agent-state";
+import { agentState, restingSince, type AgentState } from "./agent-state";
 import type { AgentKeys } from "./agent-keys";
 import type { RestShown } from "./rest-words";
 import type { AgentHalt, AgentProfile, ProfileSessions } from "./profile";
@@ -35,7 +35,7 @@ export interface HeaderFacts extends Pick<
 
 /** The header's props, and what its page weighs its own acts by. */
 export interface AgentHead {
-  /** Why it's resting, said beside "Asleep" only: a turn under way has moved past it. */
+  /** Why it's resting, said beside "Done for now" only: a turn under way has moved past it. */
   readonly resting: RestShown | null;
   readonly login: string;
   readonly short: string;
@@ -181,10 +181,11 @@ export function headerOf(
         ? `${agentPath(login)}?goal=1#goal`
         : null,
   };
-  // Said only between turns, its session asleep and the header saying so ("Done for now", never
+  // Said only between turns, asleep or still up, and the header saying so ("Done for now", never
   // Waking or a stop): a turn under way has moved past the rest it last said.
   const between =
-    sessions?.compact.state === "asleep" && head.state.state === "done";
+    head.state.state === "done" &&
+    (sessions?.compact.state === "asleep" || restingSince(live) !== null);
   return { ...head, resting: between ? a.resting : null };
 }
 

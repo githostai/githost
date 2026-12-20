@@ -977,6 +977,44 @@ describe("the engine's count, for an agent in githost's container", () => {
     expect(await spentNow()).toBe(300);
   });
 
+  it("a call says it's working until a turn is reported, and never over a turn's end", async () => {
+    await world();
+    await funded(1e6);
+    await metered();
+    const doing = async (): Promise<unknown> =>
+      await inAgent(
+        ACCOUNTS.agent,
+        (context) =>
+          SessionSql.select(context.sql, {
+            accountId: ACCOUNTS.agent,
+            id: "s1",
+          })?.doing?.activity,
+      );
+    const says = async (id: string, at: number, state: "working" | "idle") => {
+      await report([{ ...turn(id, at, 1), state }]);
+    };
+    await door(used("c1", 1, 1_000));
+    expect(await doing()).toBe("working");
+    // The call Claude Code makes once the turn is over, told after the turn's end, then before it.
+    await says("t1", 2_000, "idle");
+    await door(used("c2", 1, 3_000));
+    expect(await doing()).toBe("idle");
+    await says("t2", 4_000, "working");
+    await door(used("c3", 1, 120_000));
+    await says("t3", 119_000, "idle");
+    expect(await doing()).toBe("idle");
+    // Back up after a sleep, its first call says the turn it came up for is under way.
+    await inAgent(ACCOUNTS.agent, (context) => {
+      context.sql
+        .exec(
+          "UPDATE Session SET since = activitySince + 1 WHERE id = 's1' RETURNING id",
+        )
+        .toArray();
+    });
+    await door(used("c4", 1, 200_000));
+    expect(await doing()).toBe("working");
+  });
+
   it("counts a container's reports by their numbers: one told again, however much later, counts once", async () => {
     const stream = "0b0e7c1a-1111-4222-8333-444455556666";
     const marks = async (): Promise<unknown> =>
