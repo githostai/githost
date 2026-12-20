@@ -311,6 +311,8 @@ const TRAIL_MAX = 200;
 
 /** An id key: a positive whole number. */
 export const idKey = (k: string): boolean => /^[1-9]\d{0,14}$/.test(k);
+/** An audit entry's seq: below zero for one a restore put back (repo's audit-backup-ops.ts). */
+export const seqKey = (k: string): boolean => /^(0|-?[1-9]\d{0,14})$/.test(k);
 /** A login key: the Tenant's members-by-login cursor, `<accountId>:<lowercased login>`. */
 export const loginKey = (k: string): boolean =>
   /^\d{1,15}:[a-z0-9._/-]{0,100}$/.test(k);

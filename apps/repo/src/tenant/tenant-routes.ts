@@ -167,6 +167,37 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "audit",
     method: "GET",
+    path: "/audit/backup",
+    accepts: [service(["api"], "admin")],
+    subrequests: 3,
+    summary:
+      "The instance's backup: the audit log's entries whole, oldest first, at most 100 (?after= the last page's next, absent from the oldest; ?through= the first page's, absent to the newest now), with what each id they hold is called now (the directory, ≤3: accounts, repositories, Projects; teams from here). {entries: [{seq, entry}], named: {account, repository, team, project}, next, through}.",
+    rows: { read: 220, written: 0 },
+  },
+  {
+    aspect: "audit",
+    method: "GET",
+    path: "/audit/backup/names",
+    accepts: [service(["api"], "admin")],
+    subrequests: 3,
+    summary:
+      "The instance's backup: the names the audit log kept, as audit_names has them, at most 100 (?after= the last page's next), with what each id is called now (the directory, ≤3). {names: [{kind, id, since, until, name, goneAt, goneWhy}], named, next}.",
+    rows: { read: 220, written: 0 },
+  },
+  {
+    aspect: "audit",
+    method: "POST",
+    path: "/audit/backup",
+    accepts: [service(["api"], "instance-restore")],
+    subrequests: 3,
+    summary:
+      "{top, entries, names, named}, at most 100 entries and 100 names of a backup's, put back by the instance's restore alone: each id turned into this instance's by the name `named` gives it (the directory, ≤3; teams from here), or a number nothing here has; each entry below every one of this instance's own (seq - (top + 1)), kept as `restored` with its old seq. {restored, left}: `left` counts entries with an id too large to carry. The same page again restores 0. 409 for entries from another backup than those already restored here (one row read). 422 malformed.",
+    // Each entry: its conflict check and the row with its indexes; each name: its check and the row.
+    rows: { read: 330, written: 900 },
+  },
+  {
+    aspect: "audit",
+    method: "GET",
     path: "/audit",
     accepts: [principal, service(["api"], "admin")],
     // The agent's read, and the directory once for the names the page lacks (audit-read.ts).
@@ -1015,7 +1046,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 0,
     summary:
-      "The instance's backup: {issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros}}: an organization's issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default.",
+      "The instance's backup: {base, issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros}}: an organization's base role (null for none, and for a person), its issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default.",
     rows: { read: 40, written: 0 },
   },
   {

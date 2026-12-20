@@ -85,6 +85,27 @@ function answer(
       return json({ statuses: [{ id: 1, by: "mona/scout" }], next: null });
     case "/api/admin/accounts/acme/statuses":
       return json({ statuses: [], next: null });
+    case "/api/admin/accounts/mona/audit":
+      return json({
+        entries: [{ seq: 1, entry: { at: 1, what: "role", by: null } }],
+        named: { account: {}, repository: {}, team: {}, project: {} },
+        next: null,
+        through: 1,
+      });
+    case "/api/admin/accounts/acme/audit":
+      return json({
+        entries: [],
+        named: { account: {}, repository: {}, team: {}, project: {} },
+        next: null,
+        through: 0,
+      });
+    case "/api/admin/accounts/mona/audit/names":
+    case "/api/admin/accounts/acme/audit/names":
+      return json({
+        names: [],
+        named: { account: {}, repository: {}, team: {}, project: {} },
+        next: null,
+      });
     case "/api/admin/accounts/mona":
       return json({ login: "mona", type: "User" });
     case "/api/admin/accounts/acme":
@@ -207,6 +228,7 @@ void test("every request a whole backup makes is one the scheduled backup's seal
       deleted: [],
       projects: ["mona/1"],
       statuses: { owners: 1, statuses: 1 },
+      audit: { owners: 1, entries: 1 },
       // The fake's pack isn't one git wrote.
       storeDamaged: [{ repo: "acme/pin", packs: ["packs/p1"] }],
     });
@@ -244,6 +266,8 @@ void test("every request a whole backup makes is one the scheduled backup's seal
       `GET ${PROJECT}/${EXPORT_ID}/tables/people`,
       `DELETE ${PROJECT}/${EXPORT_ID}`,
       "GET /api/admin/accounts/mona/statuses",
+      "GET /api/admin/accounts/mona/audit",
+      "GET /api/admin/accounts/mona/audit/names",
     ])
       assert.ok(sent.includes(want), want);
     const refused = sent.filter((s) => {

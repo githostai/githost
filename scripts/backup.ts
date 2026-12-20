@@ -55,6 +55,13 @@ import {
   restoreProject,
 } from "./backup-projects.ts";
 import {
+  auditOwners,
+  backupAudit,
+  restoreAudit,
+  type AuditBack,
+  type AuditBackedUp,
+} from "./backup-audit.ts";
+import {
   backupStatuses,
   restoreStatuses,
   speakersOf,
@@ -238,6 +245,8 @@ export interface Failure {
   project?: string;
   /** Whose statuses: an owner, or every one's. */
   statuses?: string;
+  /** Whose audit log: every one's. */
+  audit?: string;
   account?: string;
   step?: string;
   grant?: string;
@@ -2430,6 +2439,8 @@ export async function backupAll(
   projects: string[] | null;
   /** The statuses saved, counted; null when it isn't an administrator's token, or they failed. */
   statuses: StatusesBackedUp | null;
+  /** The audit logs saved, counted; null when it isn't an administrator's token, or they failed. */
+  audit: AuditBackedUp | null;
 }> {
   const done: string[] = [],
     failed: Failure[] = [],
@@ -2530,6 +2541,18 @@ export async function backupAll(
       failed.push({ project: "projects", error: (e as Error).message });
       log("projects: FAILED to list them");
     }
+  // Who changed what, for every owner (backup-audit.ts).
+  let audit: AuditBackedUp | null = null;
+  if (admin.status === 200)
+    try {
+      audit = await backupAudit(c, dir);
+      log(
+        `audit logs: ${String(audit.entries)} entries, of ${String(audit.owners)} accounts`,
+      );
+    } catch (e) {
+      failed.push({ audit: "every account's", error: (e as Error).message });
+      log("audit logs: FAILED");
+    }
   // Last, so a status said during the run is there with the issue it names.
   let statuses: StatusesBackedUp | null = null;
   if (admin.status === 200)
@@ -2557,6 +2580,7 @@ export async function backupAll(
         storeDamaged,
         projects,
         statuses,
+        audit,
       },
       null,
       2,
@@ -2571,6 +2595,7 @@ export async function backupAll(
     storeDamaged,
     projects,
     statuses,
+    audit,
   };
 }
 
@@ -3068,6 +3093,47 @@ export async function restoreAll(
       });
     }
   }
+  // Then who changed what, once everything an entry names is back: each owner's kept as `_audit/<owner>`
+  // among the run's states; sent again, a page changes nothing.
+  const auditBack: AuditBack = {
+    leftOut,
+    repositories: back,
+    projects: new Set(
+      [...states].flatMap(([n, st]) =>
+        st.state === "done" && n.startsWith("_projects/")
+          ? [n.slice("_projects/".length)]
+          : [],
+      ),
+    ),
+  };
+  for (const owner of auditOwners(from.root)) {
+    if (INTERFACE_OWN.has(owner.toLowerCase())) continue;
+    const key = `_audit/${owner}`;
+    const was = states.get(key);
+    if (was?.state === "done" || was?.state === "failed") continue;
+    try {
+      await say({ repos: { [key]: { state: "begun", id: null } } });
+      const r = await restoreAudit(c, from.root, owner, auditBack);
+      await say({
+        repos: { [key]: { state: "done" } },
+        ...(r.left > 0
+          ? {
+              failed: [
+                fail(
+                  `audit log of ${owner}`,
+                  `${String(r.left)} entries hold an id too large to carry, and were left out`,
+                ),
+              ],
+            }
+          : {}),
+      });
+    } catch (e) {
+      await say({
+        repos: { [key]: { state: "failed", error: (e as Error).message } },
+        failed: [fail(`audit log of ${owner}`, (e as Error).message)],
+      });
+    }
+  }
   // Public in the backup and back whole, by each manifest. A wiki that didn't come back leaves its
   // repository incomplete: it stays private until someone has looked.
   const wasPublicWhole: string[] = [];
@@ -3210,7 +3276,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       for (const line of r.differs) log(line);
       if (r.extra.length > 0) log(`only in the copy: ${r.extra.join(", ")}`);
       log(
-        `compared ${String(r.accounts)} accounts, ${String(r.repositories)} repositories with ${String(r.refs)} refs, ${String(r.projects)} Projects and ${String(r.statuses)} statuses: ${r.differs.length === 0 ? "everything is there" : `${String(r.differs.length)} differ`}`,
+        `compared ${String(r.accounts)} accounts, ${String(r.repositories)} repositories with ${String(r.refs)} refs, ${String(r.projects)} Projects, ${String(r.statuses)} statuses and ${String(r.audit)} audit entries: ${r.differs.length === 0 ? "everything is there" : `${String(r.differs.length)} differ`}`,
       );
       if (r.differs.length > 0) process.exit(1);
     } else
