@@ -44,6 +44,10 @@ const FOLD_AT = 3;
 /** Whether ends of this cause may fold into one line: only what nobody asked for. */
 const folds = (cause: Cause): boolean => !causeRow(cause).asked;
 
+/** githostd's words for a model nobody has, and the name in them where the agent was given one. */
+const NO_MODEL =
+  /(?:^|: )(?:There's no model named (\S+) that it can use|Its model wasn't found)\.$/;
+
 /**
  * The runner's text read for a cause, first match wins: the fallback for a runner that reports
  * none. Each pattern is what githost or githostd says today (plat-actors' survey, 2026-12-17).
@@ -56,6 +60,8 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [/not logged in|claude login/i, "credential"],
   // The engine's keyRefused (agent-githost.ts), as a container starts.
   [/refused this agent's Claude key/i, "key-refused"],
+  // githostd's sentence (cause.rs), with the name the agent was started on (failed-turn.ts).
+  [NO_MODEL, "no-model"],
   // Before fetch-failed: a role's guide that couldn't be fetched is its role, not its repository.
   [/role'?s guide|^role: /i, "role-unread"],
   [
@@ -77,6 +83,14 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
 
 const causeOfText = (text: string): Cause | null =>
   PATTERNS.find(([p]) => p.test(text))?.[1] ?? null;
+
+/** "there's no model named claude-opus-55 that it can use", where the text names it; else null. */
+const noModel = (text: string): string | null => {
+  const name = NO_MODEL.exec(text)?.[1];
+  return name === undefined
+    ? null
+    : "there's no model named " + name + " that it can use";
+};
 
 /** Text cut to MAX_DETAIL; null when empty. */
 const detailOf = (text: string): string | null => {
@@ -149,6 +163,8 @@ function sentence(
       return "couldn't restore or save its memory";
     case "turn-refused":
       return "Claude refused its last turn";
+    case "no-model":
+      return noModel(text) ?? "its model wasn't found";
     case "provider-away":
       return "its model provider wasn't answering";
     case "harness-failed":
@@ -239,6 +255,10 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     words: "had its last turn refused by Claude",
     act: "start",
   },
+  "no-model": {
+    words: "stopped: its model wasn't found. Start it again on another",
+    act: "start",
+  },
   "provider-away": {
     words: "stopped: its model provider wasn't answering",
     act: "start",
@@ -251,10 +271,16 @@ const TOLD: Readonly<Record<Cause, Told>> = {
 
 /**
  * What a person is told of a moment's failure: its cause as momentEnding reads it (the runner's
- * reported cause, else its text), from the table. Raw text never reaches the line.
+ * reported cause, else its text), from the table. Raw text never reaches the line; the name of a
+ * model nobody has does, since that's what they have to put right.
  */
 function toldOf(m: MomentFacts): Told {
-  return TOLD[momentEnding(m)?.cause ?? "start-failed"];
+  const cause = momentEnding(m)?.cause ?? "start-failed";
+  const told = TOLD[cause];
+  const named = cause === "no-model" ? noModel(m.detail ?? "") : null;
+  return named === null
+    ? told
+    : { ...told, words: "stopped: " + named + ". Start it again on another" };
 }
 
 /** The one act beside a cause: `waking`, githost starts it again by itself. */
@@ -352,8 +378,9 @@ function endingOf(f: EndingFacts): Ending | null {
   const turn = /^its last turn failed: ?/;
   if (turn.test(text)) {
     const rest = text.replace(turn, "");
+    const read = causeOfText(rest);
     return ending(
-      causeOfText(rest) === "limit" ? "limit" : "turn-refused",
+      read === "limit" || read === "no-model" ? read : "turn-refused",
       null,
       rest,
       null,

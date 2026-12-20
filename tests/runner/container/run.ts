@@ -512,6 +512,33 @@ try {
   assert.deepEqual(ranOn(s, earlier), ["claude-sonnet-5-5 high"]);
   step("and so does its next wake");
   await ends();
+
+  // Somebody mistypes a model's name: they're told which name there's no model for, where an agent
+  // that only went to sleep looks like one with nothing to do.
+  job("j18", "stop", "s7");
+  boot();
+  await until("stopped", (x) => x.acks.j18 !== undefined);
+  await ends();
+  job("j19", "start", "s8", {
+    message: "REMEMBER a slip",
+    agent: { ...agent, model: "claude-opus-55", effort: "medium" },
+  });
+  boot();
+  s = await until(
+    "the slip is answered for",
+    (x) =>
+      x.acks.j19?.ok === false ||
+      x.states.some((y) => y.session === "s8" && y.state === "asleep"),
+    180,
+  );
+  const answered = JSON.stringify([
+    s.acks.j19,
+    s.states.filter((y) => y.session === "s8"),
+  ]);
+  console.log(answered);
+  assert.match(answered, /failed.*claude-opus-55/);
+  step("a model that doesn't exist ends its first turn, and says which");
+  await ends();
   s = state();
   console.log(
     JSON.stringify(
