@@ -46,8 +46,6 @@ import { codeGrant } from "../code/code-ops.ts";
 import type * as Ci from "../ci/ci.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
-import * as MergeOps from "../merge/merge-ops.ts";
-import * as MergeSql from "../merge/merge-sql.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as MergeQueuePath from "../merge-queue/merge-queue-path.ts";
 import * as PullsChecks from "../pulls/pulls-checks.ts";
@@ -90,8 +88,7 @@ interface CheckMessage {
  * again against it, SWEEP_PAGE per step (one engine call), from ref `after`; a branch whose work the
  * default branch now holds loses its row. overlaps/touched: the same for `refs` alone, at most
  * SWEEP_PAGE of them, whose files the move changed. overlaps/measure: one branch measured whole (a
- * force-push, or a push whose paths weren't known). overlaps/pulls: the backfill's page of open pull requests,
- * after pull request `after`.
+ * force-push, or a push whose paths weren't known).
  */
 type SweepMessage =
   | { readonly type: "overlaps/sweep"; readonly after: string }
@@ -101,7 +98,6 @@ type SweepMessage =
       readonly to: string;
     }
   | { readonly type: "overlaps/touched"; readonly refs: readonly string[] }
-  | { readonly type: "overlaps/pulls"; readonly after: number }
   | {
       readonly type: "overlaps/measure";
       readonly ref: string;
@@ -1170,8 +1166,8 @@ interface Asked {
 }
 
 /**
- * Branches measured whole against the default tip: a row kept, made (a branch with none: the
- * backfill), or gone when the tip holds its work. Each guarded: a branch that moved or became a
+ * Branches measured whole against the default tip: a row kept, made (a branch with none: a
+ * restore's), or gone when the tip holds its work. Each guarded: a branch that moved or became a
  * pull request's since it was read is left to that.
  */
 function applyHeld(
@@ -1202,7 +1198,7 @@ function applyHeld(
       OverlapsSql.keepMeasured(sql, ref, head, paths, wide);
       return;
     }
-    // The backfill: a branch with no row yet, still at the head measured.
+    // A restore's: a branch with no row yet, still at the head measured.
     if (
       RefsSql.select(sql, ref)?.oid !== head ||
       OverlapsSql.selectBranch(sql, ref) !== undefined
@@ -1237,54 +1233,6 @@ async function heldAgainst(
   });
   if (!a.ok) throw new Error("overlap-paths answered " + String(a.status));
   return a.value.answers;
-}
-
-/**
- * Once per repository, at a wake: what was open before rows were kept gets its rows, a page per
- * queued step. Branches by the sweep; pull requests by their own merge/compute (pullsStep). Missing
- * rows only hide overlaps, so nothing here may stop a repository from starting: a throw is logged,
- * the mark undone with it, and the next wake tries again. One read once it's done.
- */
-function backfill(context: Repo.Context, now: number): void {
-  const { sql } = context;
-  try {
-    if (OverlapsSql.backfilled(sql)) return;
-    context.storage.transactionSync(() => {
-      OverlapsSql.setBackfilled(sql, now);
-      requestSweep(context, now);
-      QueueSql.ensure(
-        sql,
-        { type: "overlaps/pulls", after: 0 } satisfies SweepMessage,
-        { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
-      );
-    });
-  } catch (error) {
-    console.error(
-      "overlaps: the backfill wasn't queued:",
-      error instanceof Error ? error.message : String(error),
-    );
-  }
-}
-
-/** One step of overlaps/pulls: merge/compute asked for ≤ SWEEP_PAGE open pull requests, and the next page queued. */
-function pullsStep(
-  access: Repo.ContextAccess,
-  after: number,
-  now: number,
-): void {
-  const { sql, storage } = access.context;
-  storage.transactionSync(() => {
-    const page = MergeSql.selectOpenAfter(sql, after, Overlaps.SWEEP_PAGE);
-    for (const { number } of page)
-      MergeOps.requestCompute(access, number, now, true);
-    const last = page.at(-1);
-    if (page.length === Overlaps.SWEEP_PAGE && last !== undefined)
-      QueueSql.enqueue(
-        sql,
-        { type: "overlaps/pulls", after: last.number } satisfies SweepMessage,
-        { priority: Queue.PRIORITY_BACKGROUND },
-      );
-  });
 }
 
 /** Whether branch `ref` is an open pull request's head here. One indexed read. */
@@ -1330,18 +1278,14 @@ async function movedStep(
  * One step of overlaps/sweep, overlaps/touched or overlaps/measure: a page of ≤ SWEEP_PAGE branch refs and their rows
  * read (one row for a measure), one engine call (none when nothing is asked), then each answer
  * applied in a transaction and the sweep's next page queued. The sweep walks the branches, not the
- * rows, so it also makes the rows of branches that have none (the backfill and a restore
- * queue it for that), a page at a time.
+ * rows, so it also makes the rows of branches that have none (a restore queues it for
+ * that), a page at a time.
  */
 async function sweepStep(
   access: Repo.ContextAccess,
   message: SweepMessage,
   now: number,
 ): Promise<void> {
-  if (message.type === "overlaps/pulls") {
-    pullsStep(access, message.after, now);
-    return;
-  }
   const { context } = access;
   if (message.type === "overlaps/moved")
     return movedStep(context, message, now);
@@ -1364,7 +1308,7 @@ async function sweepStep(
         : [{ ref, head: row.headOid, had: true }];
     });
   } else {
-    // A page of the branches themselves, so one with no row yet gets one (the backfill).
+    // A page of the branches themselves, so one with no row yet gets one (a restore's).
     const refs = RefsSql.selectMany(sql, {
       prefix: HEADS,
       after: message.after,
@@ -1405,7 +1349,6 @@ export {
   receiveWatched,
   refMoved,
   requestSweep,
-  backfill,
   pushLines,
   byRef,
   byPath,

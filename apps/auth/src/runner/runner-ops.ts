@@ -1,7 +1,7 @@
-// The runner aspect's ops (program projects/runner/notebooks/server.md, "Landing 1"; ported from the
-// gateway's runners-sql.ts and Account's runner methods). At an owner's object, a person's or an
-// organization's: its runners and their credentials, a credential to a runner's seal, and the
-// runner an agent's session goes to.
+// The runner aspect's ops (the wiki's How-a-persons-computer-runs-agents and Where-an-agent-runs;
+// ported from the gateway's runners-sql.ts and Account's runner methods). At an owner's object, a
+// person's or an organization's: its runners and their credentials, a credential to a runner's seal,
+// and the runner an agent's session goes to.
 //
 // Who may: a person's runners are the person's own; an organization's are its owners' to change and
 // its members' to read, which its Tenant says (whichMembers, 1). An agent holds none, and a revoked

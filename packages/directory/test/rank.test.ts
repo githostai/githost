@@ -21,7 +21,7 @@ const MIGRATIONS = join(import.meta.dirname, "..", "migrations", "facts");
 function store(): { d1: SqliteD1; w: Writer } {
   const d1 = new SqliteD1();
   d1.migrate(MIGRATIONS);
-  return { d1, w: { reads: reads(d1), expected: FACTS_MIGRATIONS.length } };
+  return { d1, w: { reads: reads(d1), expected: FACTS_MIGRATIONS } };
 }
 
 const repo = (

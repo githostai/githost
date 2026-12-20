@@ -87,6 +87,18 @@ const keeps = (w: World, secrets: { readonly [name: string]: string }) =>
         1,
       );
   });
+/** How many of the repository's jobs still hold keys in its keys object. */
+const keyedJobs = (w: World): Promise<number> =>
+  runInDurableObject(
+    env.KeysDomain.getByName("r" + String(w.repoId)),
+    (_held, state: DurableObjectState) =>
+      state.storage.sql
+        .exec<{ n: number }>(
+          "SELECT COUNT(DISTINCT job_id) AS n FROM keys_jobs",
+        )
+        .one().n,
+  );
+
 /** The repository's owner saves a key, as Repo's key route would for them (keys-http.ts). */
 const savesKey = (w: World, name: string, workflows = true) =>
   withAccess(w, async ({ context }) => {
@@ -543,6 +555,33 @@ describe("what a job is handed", () => {
     await drive(w);
     expect(w.stopped.length).toBe(2);
     expect(await jobRows()).toBe(0);
+  });
+
+  it("ends its keys when its last report answers, before the pump comes to stop it", async () => {
+    const w = await world();
+    await savesKey(w, "DEPLOY_TOKEN");
+    w.files = [workflow({ jobs: { one: { secrets: ["DEPLOY_TOKEN"] } } })];
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    const [job] = w.started;
+    expect(await keyedJobs(w)).toBe(1);
+    await ends(w, job?.jobId ?? 0);
+    // The pump hasn't run: nothing is stopped yet, and the keys are already ended.
+    expect(w.stopped).toEqual([]);
+    expect(await keyedJobs(w)).toBe(0);
+  });
+
+  it("ends a silent job's keys as the pump ends the job, before anything else", async () => {
+    const w = await world();
+    await savesKey(w, "DEPLOY_TOKEN");
+    w.files = [workflow({ jobs: { one: { secrets: ["DEPLOY_TOKEN"] } } })];
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    const [job] = w.started;
+    await says(w, job?.jobId ?? 0, { status: "in_progress" });
+    expect(await keyedJobs(w)).toBe(1);
+    await drive(w, Date.now() + CiPumpOps.SILENT_MS + 6 * MINUTE);
+    expect(await keyedJobs(w)).toBe(0);
   });
 
   it("is stopped though its keys can't be ended, which their end time bounds", async () => {
