@@ -1,0 +1,5 @@
+# Files served without running the Worker: the docs and changelog pages, images and scripts. The
+# pages the Worker renders get theirs in src/middleware.ts.
+/*
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'

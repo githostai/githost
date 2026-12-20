@@ -1,5 +1,5 @@
 // Every route the mcp Worker serves, with what it accepts and its subrequest bound (lib's
-// route-table; system-design.md, "Each route declares what it accepts"). Two tables:
+// route-table). Two tables:
 // - **MCP_ROUTES**, the public ones on mcp's host. They take a raw bearer (or nothing): mcp is the
 //   front that turns it into a seal at auth.
 // - **SESSION_ROUTES**, inside a SessionDomain object. mcp's own Domain, so they accept mcp's own
@@ -14,7 +14,7 @@ import {
 } from "@githost/lib/route-table";
 
 /**
- * The most subrequests one tool may make (system-design.md: each tool declares a fixed bound). 8:
+ * The most subrequests one tool may make (each tool declares a fixed bound). 8:
  * whoami for an agent on a fine-grained token: its Account, what those around it said, what its words
  * name and which of it the agent reads, the names, the token's repositories, and a goal issue's
  * repository and issue.

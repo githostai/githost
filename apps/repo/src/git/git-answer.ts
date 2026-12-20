@@ -15,7 +15,7 @@ export type Part = Uint8Array | ReadableStream<Uint8Array>;
 /**
  * An answer whose status leaves now: `first` at once, then what `rest` comes to, however long it
  * takes. git's Worker answers git when the first line comes, so a build that waits for room (up to
- * the engine gate's 120 s) holds no response headers back (clone-via-r2.md, Settled 2). `rest`
+ * the engine gate's 120 s) holds no response headers back. `rest`
  * says its own failures as lines: one it throws aborts the answer, which git's Worker says on band 3.
  */
 export function answerAfter(

@@ -72,7 +72,7 @@ export function readEntries(
 }
 
 /**
- * A pack stored in parts (a cover written as a flight, program cover-flight.md): `<prefix>/<n>` for
+ * A pack stored in parts (a cover written as a flight): `<prefix>/<n>` for
  * n below `parts`, `total` bytes together. Its entries, the bytes between its 12-byte header and its
  * 20-byte trailer, part after part: one get each. A part shorter than the bytes still owed ends
  * where it ends, and the next is read; a pack whose parts hold less than `total` is an error.

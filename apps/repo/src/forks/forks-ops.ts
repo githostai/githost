@@ -1,4 +1,4 @@
-// The forks aspect's operations (forks.md, "Creation", "Refs at creation", "Listing").
+// The forks aspect's operations.
 //
 // A fork is made in RepoService's `POST /forks` (forks-service.ts): the parent's snapshot (this
 // module's snapshot, in the parent), the ledger's borrow, then construction with initFork (in the
@@ -237,7 +237,7 @@ async function lend(
       message: "not in that fork network",
     });
   // A loan never shows objects to more readers than their own repository does: a fork keeps its
-  // parent's visibility, but a parent's can change after (forks.md, "Visibility").
+  // parent's visibility, but a parent's can change after.
   const own = context.entity.visibility;
   if (REACH[loan.visibility] > REACH[own])
     return invalid(
@@ -550,7 +550,7 @@ async function listForks(
   );
 }
 
-/** How many bases one synchronize step tells (forks.md): the rest go to the next step. */
+/** How many bases one synchronize step tells: the rest go to the next step. */
 const SYNC_STEP = 3;
 
 interface ForksSyncOutgoingMessage {
