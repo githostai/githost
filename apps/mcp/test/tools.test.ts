@@ -4507,7 +4507,7 @@ describe("the merge tools", () => {
     });
     expect(at(top, "branches")).toBeUndefined();
     expect(at(top, "activity")).toBeUndefined();
-    expect(at(top, "page")).toMatch(/\/mona\/kiosk\/record\?project=web$/);
+    expect(at(top, "page")).toMatch(/\/mona\/kiosk\/projects\/web$/);
     expect(w.repoCalls().map((c) => c.path)).toContain("/record?project=web");
   });
 
@@ -7143,8 +7143,8 @@ describe("promote, overlaps, session", () => {
     ]);
     const out = at(r.body, "result", "structuredContent");
     expect(at(out, "truncated")).toBe(true);
-    // Older branches weren't compared, so it says where the whole answer is.
-    expect(at(out, "note")).toContain("overlaps check compares every one");
+    // Older branches weren't compared, and it says so.
+    expect(at(out, "note")).toContain("older ones, which weren't compared");
     expect(arrayAt(at(out, "overlaps"))[0]).toMatchObject({
       agent: "mona/scout",
       owner: "mona",
