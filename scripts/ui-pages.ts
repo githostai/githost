@@ -120,14 +120,9 @@ export function shots(s: Seed): Shot[] {
     },
     {
       id: "record",
-      title: "Record home: a record repository (orbit, .githost/config)",
-      path: "/geo/orbit",
-    },
-    {
-      id: "project",
       title:
-        "A project's overview: geocoding in orbit (status, plan, what's being worked)",
-      path: "/geo/orbit/projects/projects/geocoding",
+        "A repository that keeps STATUS.md and PLAN.md as files: its README leads (orbit)",
+      path: "/geo/orbit",
     },
     ...(s.project === undefined
       ? []
