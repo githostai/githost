@@ -148,7 +148,7 @@ async function step(context: Account.Context, memberId: number): Promise<void> {
       );
     } catch (error) {
       console.error("member-left: an agent didn't answer", accountId, error);
-      AgentsSql.advanceMemberLeft(context.sql, memberId, after);
+      AgentsSql.advanceMemberLeft(context.sql, memberId, walk.at, after);
       queueStep(context, memberId, Date.now() + MEMBER_LEFT_RETRY_MS);
       return;
     }
@@ -160,7 +160,7 @@ async function step(context: Account.Context, memberId: number): Promise<void> {
     AgentsSql.deleteMemberLeft(context.sql, memberId);
     return;
   }
-  AgentsSql.advanceMemberLeft(context.sql, memberId, after);
+  AgentsSql.advanceMemberLeft(context.sql, memberId, walk.at, after);
   queueStep(context, memberId, Date.now());
 }
 

@@ -828,17 +828,19 @@ function selectMemberLeft(
     .toArray()[0];
 }
 
-/** Move the walk past `after`. */
+/** Move the walk for the leaving at `at` past `after`: one a newer leaving restarted stays where it is. */
 function advanceMemberLeft(
   sql: SqlStorage,
   memberId: number,
+  at: number,
   after: number,
 ): void {
   sql
     .exec(
-      "UPDATE MemberLeft SET after = ? WHERE memberId = ? RETURNING memberId",
+      "UPDATE MemberLeft SET after = ? WHERE memberId = ? AND at = ? RETURNING memberId",
       after,
       memberId,
+      at,
     )
     .toArray();
 }

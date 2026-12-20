@@ -22,6 +22,7 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
+import { AccountDomain } from "../../src/account/account-domain.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
   ACCOUNTS,
@@ -260,6 +261,48 @@ async function verifies(id: number, token: string): Promise<boolean> {
   return answer.status === 200;
 }
 
+/**
+ * Have `during` answer the calls account `id`'s object makes to other Accounts, until it's woken
+ * again: where a request stands waiting on one, another can run there.
+ */
+async function answering(
+  id: number,
+  during: (
+    request: Request,
+    send: () => Promise<Response>,
+    instance: AccountDomain,
+  ) => Promise<Response>,
+): Promise<void> {
+  await runInDurableObject(stubAt(id), (instance) => {
+    if (!(instance instanceof AccountDomain)) throw new Error("not an Account");
+    const context = instance.initContext();
+    if (context === undefined) throw new Error("not constructed");
+    const real = context.env.AccountDomain;
+    const namespace = new Proxy(real, {
+      get(target, key) {
+        if (key !== "getByName") {
+          const value: unknown = Reflect.get(target, key, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+        return (name: string) => ({
+          fetch: (input: RequestInfo | URL, init?: RequestInit) => {
+            const request = new Request(input, init);
+            return during(
+              request,
+              () => target.getByName(name).fetch(request),
+              instance,
+            );
+          },
+        });
+      },
+    });
+    instance.context = {
+      ...context,
+      env: { ...context.env, AccountDomain: namespace },
+    };
+  });
+}
+
 const stopJob = (session: string): unknown =>
   having({ spec: having({ kind: "stop", session }) });
 
@@ -354,6 +397,28 @@ describe("a person an administrator revokes", () => {
       state: "stopping",
     });
     expect((await jobs(session.runner)).at(-1)).toEqual(stopJob(session.id));
+  });
+
+  it("takes an agent of theirs still being made, once it's made", async () => {
+    await world();
+    let revoked = 0;
+    await answering(ACCOUNTS.person, async (request, send, instance) => {
+      const response = await send();
+      // The agent has its first token and isn't yet among the person's: the revoke and its whole
+      // cascade run here.
+      if (revoked === 0 && new URL(request.url).pathname === "/tokens") {
+        revoked = (
+          await call(ACCOUNTS.person, await seal("admin"), "POST", "/revoke")
+        ).status;
+        await instance.alarm();
+      }
+      return response;
+    });
+    const { id: agent, token } = await made("person", "scout-d");
+    expect(revoked).toBe(200);
+    await settle(ACCOUNTS.person);
+    await settle(agent);
+    expect(await verifies(agent, token)).toBe(false);
   });
 });
 
@@ -459,5 +524,61 @@ describe("an organization's agent whose creator leaves the organization", () => 
       state: "running",
     });
     expect(await spend(ACCOUNTS.org, agent)).toMatchObject({ may: true });
+  });
+
+  it("is stopped when the person leaves again while the walk for their last leaving runs", async () => {
+    await world();
+    await setMembers("org", ["person", "stranger"], []);
+    const first = await made("org", "org-first");
+    const second = await made("org", "org-second");
+    const [low, high] =
+      first.id < second.id ? [first, second] : [second, first];
+    const hear = async (at: number): Promise<void> => {
+      const left = await call(
+        ACCOUNTS.org,
+        await serviceSeal("auth", "member-left", { for: ACCOUNTS.person }),
+        "POST",
+        "/agents/member-left",
+        { memberId: ACCOUNTS.person, at },
+      );
+      expect(left.status, JSON.stringify(left.body)).toBe(204);
+    };
+    const at = Date.now();
+    let rejoinedToken = "";
+    let calls = 0;
+    await answering(ACCOUNTS.org, async (_request, send) => {
+      calls += 1;
+      if (calls !== 2) return await send();
+      // The first agent has answered. They rejoin, make a token there, and leave again; and the
+      // second agent doesn't answer this time.
+      await setMembers("org", ["person", "stranger"], []);
+      const minted = await call(
+        low.id,
+        await seal("person"),
+        "POST",
+        "/tokens",
+        {
+          name: "ci",
+          full: false,
+          permissions: {},
+          repositories: "all",
+          refs: null,
+          paths: null,
+          agentsOrg: null,
+          expires: { kind: "default" },
+        },
+      );
+      rejoinedToken = String(field(minted.body, "token"));
+      expect(await verifies(low.id, rejoinedToken)).toBe(true);
+      await setMembers("org", ["stranger"], []);
+      await hear(at + 1);
+      return new Response(null, { status: 503 });
+    });
+    await setMembers("org", ["stranger"], []);
+    await hear(at);
+    await settle(ACCOUNTS.org);
+    expect(calls).toBeGreaterThan(2);
+    expect(await verifies(low.id, rejoinedToken)).toBe(false);
+    expect(await verifies(high.id, high.token)).toBe(false);
   });
 });

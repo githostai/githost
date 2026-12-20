@@ -1789,8 +1789,9 @@ async function makeOwned(
   // Made: it counts among the owner's agents.
   const made = context.storage.transactionSync(() => {
     const marked = AgentsSql.markMade(context.sql, held.accountId);
+    // It follows a revoke of its owner's that ran meanwhile, as a child told to another account does.
     if (creatorId === owner.accountId)
-      TreeSql.insertChild(context.sql, held.accountId, now);
+      TreeOps.recordChild(context, held.accountId, now);
     if (creatorId === owner.accountId && lineage.tokenId !== null)
       CredentialSql.insertTokenAgent(
         context.sql,
