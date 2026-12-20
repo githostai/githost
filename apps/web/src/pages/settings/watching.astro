@@ -108,9 +108,9 @@ const endable = (repo: string | null): boolean => repo !== null;
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
 
-    {whole.length > 0 && <>
-      <div class="set-head watch-head"><h2 id="w-repos">Repositories</h2></div>
-      <section aria-labelledby="w-repos" class="set-sec">
+    {whole.length > 0 && (
+      <section aria-labelledby="w-repos" class="watch-kind">
+        <div class="set-head watch-head"><h2 id="w-repos">Repositories</h2></div>
         <div class="set-sheet">
           <ul class="set-rows" aria-labelledby="w-repos">
             {whole.map((r) => (
@@ -138,15 +138,17 @@ const endable = (repo: string | null): boolean => repo !== null;
         </div>
         {watchPage.moreRepos && <p class="muted small">These are the first {whole.length}. <code>GET /user/subscriptions</code> lists them all.</p>}
       </section>
-    </>}
-    {list.length > 0 && <div class="set-head watch-head">{whole.length > 0 && <h2>Files and folders</h2>}<p class="set-count"><Count n={total} one="watch" many="watches" why={why} /></p></div>}
+    )}
     {list.length === 0 ? whole.length === 0 && (
       <section class="set-sec" aria-label="Watching">
         <div class="set-sheet">
           <p class="set-empty"><Icon name="eye" /> You aren't watching anything. Choose Watch at the top of a repository to hear what's said in it, or on a file or folder to hear when someone else changes it.</p>
         </div>
       </section>
-    ) : repos.map((repo, i) => (
+    ) : (
+      <section class="watch-kind" aria-label="Files and folders">
+        <div class="set-head watch-head">{whole.length > 0 && <h2>Files and folders</h2>}<p class="set-count"><Count n={total} one="watch" many="watches" why={why} /></p></div>
+        {repos.map((repo, i) => (
       <section aria-labelledby={`w-${i}`} class="set-sec">
         <div class="set-head">
           <RepoHeading id={`w-${i}`}>{repo !== null ? <a href={repoPath(repo)}>{repo}</a> : "Deleted repositories"}</RepoHeading>
@@ -200,11 +202,15 @@ const endable = (repo: string | null): boolean => repo !== null;
           </ul>
         </div>
       </section>
-    ))}
+        ))}
+      </section>
+    )}
     <Pagination label="Watch pages" previous={links.previous} following={links.next} />
   </div>
 </SettingsLayout>
 <style>
+  /* One kind of watch: its head, then its sheets, closer to each other than the two kinds are. */
+  .watch-kind { display: flex; flex-direction: column; gap: var(--gap-rows); }
   /* A head over several sheets, in line with the words in them as each sheet's own head is. */
   .watch-head { padding-inline: var(--head-inset); }
   .watch-paths { overflow-wrap: anywhere; }
