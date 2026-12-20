@@ -6,21 +6,33 @@
 //   - with cancel-in-progress, the running one is told to stop (ci-cancel-ops.ts);
 //   - the newcomer goes on if nobody holds the group, else waits (pending) until its holder is over.
 //
+// A run is new by when its dispatch was made, not by when it's registered: a dispatch that had to be
+// tried again may register after a newer push's. Such a run takes no place and gives way to the newer
+// one there. A re-run is a dispatch of its own, so it's as new as its asking.
+//
 // A job in a group its own run holds would wait forever: it's cancelled at once (a deadlock, as
 // GitHub says). When a run's job or the run itself is over, its next step gives its places back and
 // lets whoever waited go on (`release`). Every function here runs in its caller's transaction and
 // makes no subrequest.
 import type * as Repo from "../repo/repo.ts";
 import * as CiCancelOps from "./ci-cancel-ops.ts";
+import type * as Dispatch from "./ci-dispatch.ts";
+import * as CiDispatchSql from "./ci-dispatch-sql.ts";
 import * as CiConcurrencySql from "./ci-concurrency-sql.ts";
+import type * as CiJobsOps from "./ci-jobs-ops.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
 
 /** A group's most characters, as main's. */
 const MAX_GROUP = 400;
 
-/** What a run or job is told: go on, wait to be let go, or it was ended already. */
+/** What a job is told: go on, wait to be let go, or it was ended already. */
 type ConcurrencyAnswer = CiConcurrencySql.State | "cancelled";
+
+/** The newer run that a run arriving late gives way to. */
+interface ConcurrencyNewer {
+  readonly newer: number;
+}
 
 /** A run's or job's group, as the planner worked it out. */
 interface ConcurrencyGroup {
@@ -84,6 +96,57 @@ function release(access: Repo.ContextAccess, runId: number, now: number): void {
     settle(access, grp, now);
 }
 
+/** As GitHub says it, on the check runs of what's stopped for another of its group. */
+const superseded = (label: string): CiJobsOps.Failure => ({
+  title: "Cancelled",
+  why:
+    "Canceling since a higher priority waiting request for '" +
+    label +
+    "' exists",
+});
+
+/**
+ * Take a place in `g` for run `runId` as dispatch `d` registers it, or say which newer run there it
+ * gives way to: its caller ends it (`giveWay`) once its jobs are made.
+ */
+function acquireRun(
+  access: Repo.ContextAccess,
+  d: Dispatch.Ref,
+  runId: number,
+  g: ConcurrencyGroup,
+  now: number,
+): CiConcurrencySql.State | ConcurrencyNewer {
+  const { sql } = access.context;
+  const places = settle(access, g.group.trim().toLowerCase(), now);
+  const newer = CiDispatchSql.newerRun(
+    sql,
+    d,
+    places.map((p) => p.runId),
+  );
+  if (newer !== undefined) return { newer };
+  const place = acquire(access, { kind: "run", id: runId }, runId, g, now);
+  // Only a job can be ended as it asks, by the group its own run holds.
+  if (place === "cancelled") throw new Error("a run ended as it asked");
+  return place;
+}
+
+/** End run `runId`, which was registered after the newer run `newer` of its group `g`. */
+function giveWay(
+  access: Repo.ContextAccess,
+  runId: number,
+  g: ConcurrencyGroup,
+  { newer }: ConcurrencyNewer,
+  now: number,
+): void {
+  CiCancelOps.cancelRun(
+    access,
+    runId,
+    now,
+    { kind: "replaced", run: newer },
+    superseded(g.group.trim()),
+  );
+}
+
 /** Take a place in `g` for a run (as it's registered) or a job (once it's ready). */
 function acquire(
   access: Repo.ContextAccess,
@@ -114,27 +177,21 @@ function acquire(
       });
     return "cancelled";
   }
-  // As GitHub says it, on the check runs of what's stopped: the group as that run named it (group
-  // names compare case-insensitively, so it's this one's group whatever its spelling).
+  // The group as that run named it (group names compare case-insensitively, so it's this one's group
+  // whatever its spelling).
   const stop = (p: CiConcurrencySql.Val): void => {
-    const superseded = {
-      title: "Cancelled",
-      why:
-        "Canceling since a higher priority waiting request for '" +
-        (p.label === "" ? label : p.label) +
-        "' exists",
-    };
+    const said = superseded(p.label === "" ? label : p.label);
     if (p.kind === "run")
       return CiCancelOps.cancelRun(
         access,
         p.id,
         now,
         { kind: "replaced", run: runId },
-        superseded,
+        said,
       );
     const job = CiRunsSql.selectJob(sql, repoId, p.id);
     if (job !== undefined)
-      CiCancelOps.cancelJob(access, p.runId, job, now, superseded);
+      CiCancelOps.cancelJob(access, p.runId, job, now, said);
   };
   for (const p of places.filter((q) => q.state === "pending")) {
     CiConcurrencySql.delete(sql, p);
@@ -151,4 +208,4 @@ function acquire(
 }
 
 export type { ConcurrencyAnswer as Answer, ConcurrencyGroup as Group };
-export { MAX_GROUP, acquire, release, wrongGroup };
+export { MAX_GROUP, acquire, acquireRun, giveWay, release, wrongGroup };

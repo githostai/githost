@@ -11,18 +11,19 @@ import * as CiRunsSql from "./ci-runs-sql.ts";
 import * as CiSql from "./ci-sql.ts";
 
 /**
- * Stop `job` of run `runId`, unless it's over, saying `why` where the stop has a reason of its own (a
+ * Stop `job` of `run`, unless it's over, saying `why` where the stop has a reason of its own (a
  * concurrency group's): on its check run, as its output when it never started, and as an annotation.
+ * Whether it ended the job here, when the run is the caller's to settle.
  */
-function cancelJob(
+function stopJob(
   access: Repo.ContextAccess,
-  runId: number,
+  run: Ci.RunVal,
   job: Ci.CheckVal,
   now: number,
   why?: CiJobsOps.Failure,
-): void {
-  const { sql, entity } = access.context;
-  if (job.status === "completed") return;
+): boolean {
+  const { sql } = access.context;
+  if (job.status === "completed") return false;
   if (CiPlansSql.selectJob(sql, job.checkId)?.phase === "running") {
     CiPlansSql.setCancel(sql, job.checkId, now);
     CiPlansSql.armPump(sql, now);
@@ -34,22 +35,36 @@ function cancelJob(
         [CiJobsOps.reasonAnnotation(why)],
         now,
       );
-    return;
+    return false;
   }
-  // Read again: a job ended before it in this transaction may have moved the run.
-  const run = CiRunsSql.selectRun(sql, entity.repoId, runId);
-  if (run === undefined || run.attempt !== job.attempt) return;
+  if (run.attempt !== job.attempt) return false;
   if (why !== undefined) {
-    CiJobsOps.failJob(access, job, run, { ...why, cancelled: true }, now);
-    return;
+    CiJobsOps.putFailed(access, job, run, { ...why, cancelled: true }, now);
+    return true;
   }
-  CiJobsOps.writeJob(
+  CiJobsOps.putJob(
     access,
     job,
     run,
     { status: "completed", conclusion: "cancelled", completedAt: now },
     now,
   );
+  return true;
+}
+
+/** Stop `job` of run `runId` (stopJob), and its run ends with it if it was the last. */
+function cancelJob(
+  access: Repo.ContextAccess,
+  runId: number,
+  job: Ci.CheckVal,
+  now: number,
+  why?: CiJobsOps.Failure,
+): void {
+  const { sql, entity } = access.context;
+  const run = CiRunsSql.selectRun(sql, entity.repoId, runId);
+  if (run === undefined) return;
+  if (stopJob(access, run, job, now, why))
+    CiJobsOps.settleRun(access, run, now);
 }
 
 /**
@@ -68,6 +83,7 @@ function cancelRun(
   const run = CiRunsSql.selectRun(sql, entity.repoId, runId);
   if (run === undefined || run.status === "completed") return;
   CiRunsSql.requestCancel(sql, runId, now, why);
+  let ended = false;
   for (const job of CiRunsSql.selectJobs(
     sql,
     entity.repoId,
@@ -76,7 +92,8 @@ function cancelRun(
     0,
     CiJobsOps.MAX_JOBS,
   ))
-    cancelJob(access, runId, job, now, said);
+    ended = stopJob(access, run, job, now, said) || ended;
+  if (ended) CiJobsOps.settleRun(access, run, now);
   CiPlansSql.releaseRun(sql, runId);
   CiPlansSql.armStep(sql, runId, now);
 }

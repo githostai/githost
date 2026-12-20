@@ -275,6 +275,58 @@ describe("a dispatch of more jobs than a step registers", () => {
   });
 });
 
+describe("an older push's run that's registered after a newer one's", () => {
+  /** An older push whose planning failed once, and a newer one whose run has the group by then. */
+  const late = async (cancelInProgress: boolean) => {
+    const w = await world();
+    w.files = [
+      workflow(
+        {
+          concurrency: { group: "deploy", cancelInProgress },
+          jobs: { one: {}, two: {} },
+        },
+        path(0),
+      ),
+    ];
+    w.plannerDown = true;
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    w.plannerDown = false;
+    await pushed(w, "refs/heads/main", A, B);
+    await drive(w);
+    expect(await runs(w)).toEqual([["B", path(0), null, 2]]);
+    const again = await withAccess(
+      w,
+      ({ context }) =>
+        context.sql
+          .exec<{ at: number }>(
+            "SELECT next_at AS at FROM ci_dispatches WHERE state = 'pending'",
+          )
+          .one().at,
+    );
+    await drive(w, again);
+    return w;
+  };
+
+  for (const cancelInProgress of [false, true])
+    it(`gives way to it, ${cancelInProgress ? "with" : "without"} cancel-in-progress`, async () => {
+      const w = await late(cancelInProgress);
+      expect(await runs(w)).toEqual([
+        ["B", path(0), null, 2],
+        ["A", path(0), "cancelled", 2],
+      ]);
+      // The newer one's two jobs run on, and the older one's never start.
+      expect(w.started).toHaveLength(2);
+      expect(w.cancelled).toEqual([]);
+      const [newer, older] = await withAccess(w, ({ context }) =>
+        [1, 2].map((id) => CiRunsSql.selectRun(context.sql, w.repoId, id)),
+      );
+      expect(newer?.cancelRequested).toBe(false);
+      expect(older?.canceled).toEqual({ kind: "replaced", run: newer?.runId });
+      expect((await rows(w)).map((r) => r.state)).toEqual(["sent", "sent"]);
+    });
+});
+
 describe("a ci/dispatch step's rows", () => {
   it("stay within what's declared for each run and job", async () => {
     const { rows: ceiling } = policies["ci/dispatch"];
@@ -305,5 +357,32 @@ describe("a ci/dispatch step's rows", () => {
         most.written,
       );
     }
+  });
+
+  it("stay within it for a large run that gives way to a newer one", async () => {
+    const { rows: ceiling } = policies["ci/dispatch"];
+    if (ceiling?.each === undefined) throw new Error("no ceiling for each");
+    const w = await world();
+    w.files = [file(0, 200, "deploy")];
+    w.plannerDown = true;
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await step(w);
+    w.plannerDown = false;
+    await pushed(w, "refs/heads/main", A, B);
+    await step(w);
+    const [due] = await queued(w);
+    const used = await rowsOf(w.stub, () => step(w, due));
+    expect(await runs(w)).toEqual([
+      ["B", path(0), null, 200],
+      ["A", path(0), "cancelled", 200],
+    ]);
+    // The run and its jobs are made, then its jobs are ended.
+    const items = 203 + 200;
+    expect(used.read).toBeLessThanOrEqual(
+      ceiling.read + ceiling.each.read * items,
+    );
+    expect(used.written).toBeLessThanOrEqual(
+      ceiling.written + ceiling.each.written * items,
+    );
   });
 });
