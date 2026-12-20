@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // githostd against a served githost: the local runner end to end, through the public API only.
 //   node tests/runner/githostd.ts --serve    (serves its own host on a free port)
+//   … --serve --rows                         (and prints the rows joining, connecting, a drop and a start cost)
 //
 // The host is serve:system, claimed by ada, who makes the person and hands them a sign-in link.
 // The person isn't an administrator: everything below is what an owner may do. A person makes an agent and a repository, registers this machine as a runner with
@@ -36,6 +37,8 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { servePort } from "../port.ts";
+import { readRows, traceNow, wholeRows, wholeShares } from "../system/rows.ts";
+import { alarmsQuiet } from "../system/subrequests.ts";
 import { joinComputer, makeCode, writeRunnerHome } from "./join.ts";
 import {
   claimFirstAdminSession,
@@ -45,6 +48,8 @@ import {
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const fake = join(root, "crates", "githostd", "tests", "fake-claude.ts");
+// What each use costs in rows, printed (`measured`): the serve counts them, and the walk is 20 minutes longer.
+const ROWS = process.argv.includes("--rows");
 const PORT = await servePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const R = `gd${Date.now().toString(36)}`;
@@ -181,6 +186,7 @@ async function serve(): Promise<ChildProcess> {
       PORT: String(PORT),
       ACCEPTANCE_TOKEN: randomBytes(16).toString("hex"),
       ADMIN_CLAIM: CLAIM,
+      ...(ROWS ? { GITHOST_COUNT_SUBREQUESTS: "1" } : {}),
       ...idp.env,
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -203,6 +209,29 @@ async function serve(): Promise<ChildProcess> {
     );
   });
   return child;
+}
+
+/**
+ * `f`, and with `--rows` what it cost: the rows every object read and wrote in it, its alarms among
+ * them, until the serve went quiet after it. Each use that wrote is named.
+ */
+async function measured<T>(name: string, f: () => Promise<T>): Promise<T> {
+  if (!ROWS) return f();
+  await alarmsQuiet(BASE);
+  const from = await traceNow(BASE);
+  const v = await f();
+  const quiet = await alarmsQuiet(BASE);
+  const uses = await readRows(BASE, from);
+  const all = wholeRows(uses);
+  console.log(
+    `rows ${name}: ${String(all.written)} written, ${String(all.read)} read${quiet ? "" : " (alarms still running)"}`,
+  );
+  for (const s of wholeShares(uses))
+    if (s.written > 0)
+      console.log(
+        `     ${String(s.written)} W ${String(s.read)} R ${s.key} (${String(s.runs)} run(s))`,
+      );
+  return v;
 }
 
 /** Whether any process is left in the group `pid` leads. */
@@ -383,11 +412,13 @@ async function main(): Promise<void> {
   // (the fake, like `claude --bg`, refuses an untrusted folder).
   mkdirSync(join(home, "claude"), { recursive: true });
   writeFileSync(join(home, "claude", ".claude.json"), '{"numStartups": 1}');
-  const joined = await joinComputer(BASE, {
-    session: webSession,
-    name: `test-${R}`,
-    capacity: 2,
-  });
+  const joined = await measured("join", () =>
+    joinComputer(BASE, {
+      session: webSession,
+      name: `test-${R}`,
+      capacity: 2,
+    }),
+  );
   writeRunnerHome(home, {
     host: BASE,
     token: joined.token,
@@ -468,7 +499,44 @@ async function main(): Promise<void> {
     children.push(proc);
     return proc;
   };
-  const runnerProc = startGithostd();
+  // Once its socket has opened and githost has it online.
+  const connected = async (before: number): Promise<void> => {
+    await until("its socket", 120, async () =>
+      net.opened() > before ? true : undefined,
+    );
+    await until("online", 30, async () => {
+      const v = await call<{ online: boolean }>(
+        "GET",
+        "/api/runner",
+        joined.token,
+      );
+      return v.json.online ? true : undefined;
+    });
+  };
+  const runnerProc = await measured("connect", async () => {
+    const proc = startGithostd();
+    if (ROWS) await connected(0);
+    return proc;
+  });
+  // Nothing is running on it: what the connection itself costs. Minutes of waiting, so only with --rows.
+  if (ROWS) {
+    await measured("drop, back at once", async () => {
+      const before = net.opened();
+      net.cut();
+      await connected(before);
+    });
+    await measured("idle for 10 minutes", () => sleep(600_000));
+    // As a laptop that sleeps: githostd stops where it is, its socket goes, and later it goes on.
+    await measured("away for 6 minutes, past the grace, and back", async () => {
+      const before = net.opened();
+      const pid = must1(runnerProc.pid, "githostd has no pid");
+      process.kill(-pid, "SIGSTOP");
+      net.cut();
+      await sleep(360_000);
+      process.kill(-pid, "SIGCONT");
+      await connected(before);
+    });
+  }
   // The githostd running now: the last check before `leave` starts it again.
   let current = runnerProc;
   // The computer's page in settings, as the person sees it signed in.
@@ -508,15 +576,17 @@ async function main(): Promise<void> {
   await check(
     "start: the start act runs a session on githostd, and it goes running",
     async () => {
-      const s = await ok<Session>("POST", sessionsPath, person.token, {
-        runner: runner.id,
-        repos: [repo.full_name],
-        message: "Push a topic branch.",
+      await measured("start, until it runs", async () => {
+        const s = await ok<Session>("POST", sessionsPath, person.token, {
+          runner: runner.id,
+          repos: [repo.full_name],
+          message: "Push a topic branch.",
+        });
+        session = s.id;
+        await until("running", 120, async () =>
+          (await state()).sessions[0]?.state === "running" ? true : undefined,
+        );
       });
-      session = s.id;
-      await until("running", 120, async () =>
-        (await state()).sessions[0]?.state === "running" ? true : undefined,
-      );
     },
   );
 
