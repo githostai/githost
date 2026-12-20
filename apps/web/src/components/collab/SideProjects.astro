@@ -49,7 +49,7 @@ const rows: readonly DirectoryProject[] = inIt.map((x) => x.row);
           <a href={projectHref(p)}>{p.title}</a>
           {canAdd ? (
             <span class="sp-field">
-              <a class="sp-status" href={`${fieldChoicePath(repo, number, p.id, STATUS)}?back=${encodeURIComponent(action)}`} data-field-menu aria-haspopup="true" aria-expanded="false">{st === null ? "No Status" : st.name}<span class="sr-only">: change the Status in {p.title}</span></a>
+              <a class="sp-status tap" href={`${fieldChoicePath(repo, number, p.id, STATUS)}?back=${encodeURIComponent(action)}`} data-field-menu aria-haspopup="true" aria-expanded="false">{st === null ? "No Status" : st.name}<span class="sr-only">: change the Status in {p.title}</span></a>
               <div class="sp-menu" hidden></div>
             </span>
             <a class="sp-fields small" href={`${issuePath(repo, number)}/projects/${String(p.id)}/fields?${new URLSearchParams({ item: String(itemOf.get(p.id) ?? 0), back: action }).toString()}`}>All fields…<span class="sr-only"> of #{number} in {p.title}</span></a>
@@ -83,7 +83,7 @@ const rows: readonly DirectoryProject[] = inIt.map((x) => x.row);
   .sp-field { position: relative; }
   /* A way into a page of its own: drawn as a link, in the sidebar where names are plain. */
   .sp-fields { flex-basis: 100%; color: var(--fg-accent); text-decoration: underline; text-underline-offset: 2px; }
-  .sp-status { color: var(--fg-muted); text-decoration: none; border-radius: var(--radius-control); padding: 0 var(--space-pair) /* spacing: a control's own padding */; }
+  .sp-status { color: var(--fg-muted); text-decoration: none; border-radius: var(--radius-control); padding-inline: var(--space-pair) /* spacing: a control's own padding */; }
   .sp-status::after { content: " ▾"; }
   .sp-status:hover { color: var(--fg-default); background: var(--bg-subtle); }
   .sp-menu { position: absolute; inset-inline-end: 0; inset-block-start: calc(100% + var(--space-pair)); z-index: 20; width: max-content; min-width: 12rem; max-width: min(20rem, 90vw); padding: var(--space-pair); background: var(--bg-overlay); border: 1px solid var(--border-default); border-radius: var(--radius-container); box-shadow: var(--shadow-overlay); }

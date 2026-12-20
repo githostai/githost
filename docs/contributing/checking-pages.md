@@ -74,8 +74,13 @@ every page, to see the gate fail.
 
 ### Accessibility
 
-`pnpm test:web` runs axe (WCAG 2.2 A and AA) on every listed page. Set `$PROGRAM_BROWSER` so that it also runs in real
-Chrome, which is where contrast and target sizes can be computed. `apps/web/test/contrast.test.ts` holds the tokens' pairs.
+The UI gate runs axe (WCAG 2.2 A and AA, and axe's best practice) on every page it opens, in light and dark, in each
+engine. There the page is real and drawn, so contrast and target sizes are measured. Anything axe finds fails the gate,
+listed by rule. `pnpm ui:rule --axe --only <ids>` runs it on your pages. `pnpm test:web` also runs axe, without contrast,
+on the pages it renders. `apps/web/test/contrast.test.ts` holds the tokens' pairs.
+
+axe reads the page; it doesn't use it. Keyboard use and the accessibility tree are checked by hand, flow by flow
+(githost/githost#544).
 
 ### A change that should move nothing
 

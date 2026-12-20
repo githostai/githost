@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // The UI gate: measured layout defects on every page, in the DOM; no pixels, no images.
 //
-//   node tests/ui/run.ts --serve --rule all --every-page
+//   node tests/ui/run.ts --serve --rule all --every-page --axe
 //                                             the gate (gate.ts suite "ui", pnpm test:ui): every page
 //                                             scripts/ui-pages.ts lists answers its status, fits its width,
 //                                             keeps its lines on their baseline and its heads on their
 //                                             sheet's inset, and draws no words over other words, at
-//                                             1440 and 390, by day
+//                                             1440 and 390, by day; with --axe, axe finds nothing in
+//                                             either mood (WCAG 2.2 A and AA, contrast and targets included)
 //   node tests/ui/run.ts --serve --baselines DIR [--update]
 //                                             shoot into DIR, or compare with it: scripts/ui-same.ts's
 //                                             proof that a refactor changes no pixel (nothing is committed)
@@ -55,6 +56,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -141,6 +143,37 @@ const PLANT = opt("--plant");
 // --rule: the DOM checks alone, on the gate's pages (--only) and/or any paths (--paths), taking no
 // captures, so any branch can check its CSS cheaply.
 const RULE = opt("--rule");
+// --axe: axe-core in the browser on each view as it loads (WCAG 2.2 A and AA and axe's best
+// practice, contrast included), so both moods are walked; each node it finds is a failure, listed
+// by rule at the end, with the time axe itself took.
+const AXE = flag("--axe");
+interface AxeFound {
+  violations: {
+    id: string;
+    impact?: string | null;
+    help: string;
+    nodes: { target: string[] }[];
+  }[];
+}
+interface AxeHit {
+  id: string;
+  impact: string;
+  help: string;
+  view: string;
+  target: string;
+}
+let axeText = "";
+let axeMs = 0;
+function axeSource(): string {
+  if (axeText === "")
+    axeText = readFileSync(
+      createRequire(join(root, "apps/web/package.json")).resolve(
+        "axe-core/axe.min.js",
+      ),
+      "utf8",
+    );
+  return axeText;
+}
 if (given(RULE) && !["baseline", "overflow", "all", "margins"].includes(RULE)) {
   console.error("--rule: one of baseline, overflow, all, margins");
   process.exit(2);
@@ -178,9 +211,9 @@ async function pool<T>(
 }
 // The DOM checks measure geometry, which the moods share (they differ in color alone; axe checks
 // contrast in both, in apps/web/test/ui.test.ts), so the gate measures by day; pixels need both.
-const THEMES = given(RULE)
-  ? (["light"] as const)
-  : (["light", "dark"] as const);
+// axe here checks contrast as each page is drawn, so with --axe both moods are walked.
+const THEMES =
+  given(RULE) && !AXE ? (["light"] as const) : (["light", "dark"] as const);
 const WIDTHS = [1440, 390];
 // --engines: which browsers measure. The gate's checks run in Chromium and, wherever the platform
 // gives an endpoint ($PROGRAM_WEBKIT), WebKit too; comparing pixels (ui-same) is Chromium's alone.
@@ -537,6 +570,7 @@ try {
     baselines: string[] = [],
     unseen: string[] = [],
     loud: string[] = [],
+    axeFound: AxeHit[] = [],
     // Content-Security-Policy violations (apps/web/astro.config.ts, the gateway's PAGE_POLICY): a
     // page whose own scripts, islands or images the policy refuses is broken, whatever it looks like.
     refused: string[] = [];
@@ -661,6 +695,48 @@ try {
                       unseen.push(
                         `${p.id} (${p.path}) ${view}: ${v.selector} "${v.text}"`,
                       );
+                  if (AXE) {
+                    // Through DevTools, not an inline <script>: the page's CSP refuses those.
+                    const axeAt = performance.now();
+                    await page.evaluate(`${axeSource()}\n;undefined`);
+                    const found = await page.evaluate(async () => {
+                      const r = await (
+                        window as unknown as {
+                          axe: {
+                            run(c: Document, o: object): Promise<AxeFound>;
+                          };
+                        }
+                      ).axe.run(document, {
+                        runOnly: {
+                          type: "tag",
+                          values: [
+                            "wcag2a",
+                            "wcag2aa",
+                            "wcag21a",
+                            "wcag21aa",
+                            "wcag22aa",
+                            "best-practice",
+                          ],
+                        },
+                      });
+                      return r.violations.map((v) => ({
+                        id: v.id,
+                        impact: v.impact ?? "",
+                        help: v.help,
+                        targets: v.nodes.map((n) => n.target.join(" ")),
+                      }));
+                    });
+                    axeMs += performance.now() - axeAt;
+                    for (const v of found)
+                      for (const t of v.targets)
+                        axeFound.push({
+                          id: v.id,
+                          impact: v.impact,
+                          help: v.help,
+                          view: `${p.id} ${view}`,
+                          target: t,
+                        });
+                  }
                   // /-/ui is the specimen page: it shows every button side by side on purpose.
                   if (RULE !== "overflow" && p.id !== "ui") {
                     const l = await page.evaluate(loudRule);
@@ -950,6 +1026,30 @@ try {
     for (const u of unseen) console.log(`  ${u}`);
   } else if (RULE !== "overflow")
     say(`touch: every control at 390 shows without a hover`);
+  if (AXE && axeFound.length === 0)
+    say(`axe: nothing found, on ${views} page views (axe took ${Math.round(axeMs / 1000)}s)`);
+  else if (AXE) {
+    const byRule = new Map<string, AxeHit[]>();
+    for (const h of axeFound)
+      byRule.set(h.id, [...(byRule.get(h.id) ?? []), h]);
+    console.log(
+      `\nFAIL axe: ${axeFound.length} nodes in ${new Set(axeFound.map((h) => h.view)).size} views, ${byRule.size} rules (axe took ${Math.round(axeMs / 1000)}s; docs/contributing/checking-pages.md):`,
+    );
+    for (const [id, hits] of [...byRule].sort(
+      (x, y) => y[1].length - x[1].length,
+    )) {
+      const views = new Set(hits.map((h) => h.view));
+      const targets = new Map<string, number>();
+      for (const h of hits)
+        targets.set(h.target, (targets.get(h.target) ?? 0) + 1);
+      console.log(
+        `  ${id} (${hits[0]?.impact ?? ""}): ${hits[0]?.help ?? ""}: ${hits.length} nodes, ${views.size} views`,
+      );
+      for (const [t, n] of [...targets].sort((x, y) => y[1] - x[1]).slice(0, 60))
+        console.log(`    ${n}× ${t.slice(0, 140)}`);
+      console.log(`    in ${[...views].join("; ")}`);
+    }
+  }
   if (loud.length > 0) {
     console.log(
       `\nFAIL loud: ${loud.length} page views with more than one loud button (one per page; a section's Save is ordinary; docs/contributing/ui.md):`,
@@ -969,7 +1069,8 @@ try {
     baselines.length +
     unseen.length +
     loud.length +
-    refused.length;
+    refused.length +
+    axeFound.length;
 } catch (e) {
   failures++;
   console.log(

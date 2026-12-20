@@ -330,12 +330,21 @@ const SUITES: Suite[] = [
   },
   // The UI gate (tests/ui/run.ts): every page scripts/ui-pages.ts lists, at 1440 and 390 (by
   // day: the checks measure geometry, which the moods share), answers its expected status and passes the layout checks in the DOM (overflow, things
-  // on their line, heads on their sheet's inset). No pixels are compared and no images are taken:
+  // on their line, heads on their sheet's inset), and axe in both moods (WCAG 2.2 A and AA, contrast and
+  // target sizes included). No pixels are compared and no images are taken:
   // a visual change costs no retake (pnpm ui:shots is for looking; scripts/ui-same.ts proves a
   // refactor changes nothing).
   {
     name: "ui",
-    cmd: [node, "tests/ui/run.ts", "--serve", "--rule", "all", "--every-page"],
+    cmd: [
+      node,
+      "tests/ui/run.ts",
+      "--serve",
+      "--rule",
+      "all",
+      "--every-page",
+      "--axe",
+    ],
     prebuilt: true,
   },
   // Its serve builds (it must: it tests a cold engine), and a build of the web UI can't run beside
