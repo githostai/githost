@@ -402,7 +402,7 @@ const answererOf = (
 const notFound = (): HttpError =>
   new HttpError({ status: 404, type: "not-found", message: "Not Found" });
 
-/** The routes by name: the key found in the list (1), then its number's call (1). */
+/** The routes by name: the key's number and version by its name (1), then its number's call (1). */
 async function byName(
   access: Repo.ContextAccess,
   keys: KeysClient.Access,
@@ -415,9 +415,7 @@ async function byName(
   request: Request,
 ): Promise<Response> {
   const { context } = access;
-  const listed = (await KeysClient.list(keys, home)).keys.find(
-    (key) => key.name === name,
-  );
+  const listed = await KeysClient.named(keys, home, name);
   const ref = listed === undefined ? undefined : { number: listed.number };
   const users = route.path.endsWith("/users/:agentId(\\d+)");
   const workflows = route.path.endsWith("/workflows");

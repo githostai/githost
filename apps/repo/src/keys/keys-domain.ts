@@ -269,6 +269,8 @@ class KeysDomain extends DurableObject<Env> {
         const body = KeysParse.parseSave(await readObject(request));
         return json(await KeysOps.save(access, body, Date.now()), 201);
       }
+      case "GET /keys/named/:name":
+        return json(KeysOps.named(access, params["name"] ?? ""));
       case "GET /keys/:number(\\d+)":
         return json(KeysOps.view(access, ref));
       case "GET /keys/:number(\\d+)/uses":

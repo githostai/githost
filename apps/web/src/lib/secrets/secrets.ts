@@ -125,7 +125,9 @@ async function decide(
     return CodespacesAuth.claim(
       { AccountDomain: e.AccountDomain, token: on ?? undefined },
       { accountId: l.id },
-      name === undefined ? { write: false } : { write: true, name },
+      name === undefined
+        ? { for: "codespaces", write: false }
+        : { for: "codespaces", write: true, name },
     );
   });
   return { KeysDomain: e.KeysDomain, token: claimed.token, by: claimed.by };

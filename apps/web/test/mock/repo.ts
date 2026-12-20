@@ -1368,7 +1368,6 @@ export default {
           ),
           ...byId,
         ],
-        unread: { names: [], ids: [] },
       });
     }
     // What a page's statuses name: atlas's #3 is open and its #12 merged; anything else isn't there.
@@ -3743,6 +3742,7 @@ const scoutToStrangers = (url: URL): Response | undefined =>
               words: null,
               commitOid: null,
               pull: null,
+              for: null,
             },
             {
               isPull: false,
@@ -3753,6 +3753,7 @@ const scoutToStrangers = (url: URL): Response | undefined =>
               words: "It's read **once** now.",
               commitOid: null,
               pull: 8,
+              for: null,
             },
           ],
         })

@@ -689,9 +689,7 @@ function budgetAbout(
   });
   if (budgetId !== undefined && budgetId !== accountId)
     return account(budgetId);
-  const given = LedgerSql.booksOf(context).money.findLast(
-    (e) => e.agentId === accountId && e.microUsd > 0,
-  );
+  const given = LedgerSql.booksOf(context).lastGiven;
   return account(
     given?.otherId ??
       given?.byId ??

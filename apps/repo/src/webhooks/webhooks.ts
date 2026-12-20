@@ -3,6 +3,7 @@
 // body is GitHub's wire format, built by @githost/github-shapes in the Domain when the delivery is
 // prepared; the githost-hook-deliveries consumer (webhooks-queue.ts) sends it and reports back.
 import type * as Repo from "../repo/repo.ts";
+import { KEEP_DELIVERIES } from "./webhooks-routes.ts";
 
 /** GitHub's event names a webhook subscribes to, kept open: `*` is every event. */
 type WebhookEventName = string;
@@ -21,8 +22,6 @@ const EVENT_NAME = /^[a-z_*]{1,64}$/;
 const MAX_SECRET = 1000;
 /** A target URL's length, in characters. */
 const MAX_URL = 2048;
-/** Deliveries kept per hook: older ones are pruned as new ones are recorded. */
-const KEEP_DELIVERIES = 500;
 /** How long a delivery is kept, from when it was made: 30 days. */
 const DELIVERY_KEEP_MS = 30 * 86_400_000;
 /** Stored request and response bodies past this many characters are cut, with their length kept. */

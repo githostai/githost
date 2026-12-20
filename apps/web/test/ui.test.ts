@@ -5184,6 +5184,15 @@ void describe("server rendering", () => {
       await post(T, { action: "team-repo", repo: "atlas", permission: "push" }),
       /Core now has Write on acceptance\/atlas/,
     );
+    // An owner takes a repository from the team on its page, after saying so.
+    assert.match(core, /aria-label="Remove atlas from Core"/);
+    const asking = await get(`${T}?confirm=remove-team-repo&repo=atlas`);
+    assert.match(asking, /Remove acceptance\/atlas from Core\?/);
+    assert.match(asking, /loses the Write role the team gave them there/);
+    await done(
+      await post(T, { action: "remove-team-repo", repo: "atlas" }),
+      /Core no longer has acceptance\/atlas/,
+    );
     const deleted = await post(T, { action: "delete-team" });
     assert.equal(deleted.status, 303);
     assert.match(
