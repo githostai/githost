@@ -832,6 +832,27 @@ fn adopt_login(home: &Path, person: &Path) -> Login {
     }
 }
 
+/// What a session's `claude` has of the environment the runner was started in, with what `pass_env`
+/// names. The machine door's key is githostd's alone, whatever that names.
+pub fn env_kept(pass_env: &[String]) -> Vec<(String, String)> {
+    let keys = [
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "LANG",
+        "LC_ALL",
+        "TMPDIR",
+        "CLAUDE_CONFIG_DIR",
+    ];
+    keys.into_iter()
+        .chain(pass_env.iter().map(String::as_str))
+        .filter(|k| *k != crate::machine_door::KEY_ENV)
+        .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_string(), v)))
+        .collect()
+}
+
 /// Secrets Claude Code itself would sign in with: never in its process or its settings (under
 /// Remote Control they stop it starting; otherwise githost's door signs it in, and a key in its
 /// environment stops a background session for an approval nobody gives). The agent's commands get
@@ -1990,30 +2011,10 @@ impl Runner {
     /// The environment `claude` runs in, from nothing: never CLAUDECODE, CLAUDE_CODE_* or AI_AGENT
     /// from wherever the runner was started.
     pub fn base_env(&self) -> Vec<(String, String)> {
-        let mut keys: Vec<String> = [
-            "PATH",
-            "HOME",
-            "USER",
-            "LOGNAME",
-            "SHELL",
-            "LANG",
-            "LC_ALL",
-            "TMPDIR",
-            "CLAUDE_CONFIG_DIR",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-        keys.extend(self.cfg.pass_env.iter().cloned());
+        let mut env = env_kept(&self.cfg.pass_env);
         // The agent's secrets (`secrets`) are process environment only, so Claude Code, the daemon it
         // starts (whose environment its sessions' shells have) and the machine door's shell have
         // them. Never in a settings file (`files`).
-        // The machine door's key is githostd's alone, whatever pass_env names; the secrets come below.
-        keys.retain(|k| k != crate::machine_door::KEY_ENV);
-        let mut env: Vec<(String, String)> = keys
-            .iter()
-            .filter_map(|k| std::env::var(k).ok().map(|v| (k.clone(), v)))
-            .collect();
         env.extend(
             self.secrets
                 .iter()
@@ -2470,11 +2471,20 @@ impl Runner {
         let (settings, mcp) = self.files(s)?;
         // Trusting the agents' root covers a folder only while it isn't a git repository: one that
         // has become a clone takes its trust from itself, and `claude` refuses it ("Workspace not
-        // trusted"), as a resume did on run.githost.ai. So each launch trusts the folder itself.
+        // trusted"), as a resume did on run.githost.ai. So such a folder is trusted itself, looked at
+        // before each launch since it can become one between two. Any other needs no line of its own in
+        // the person's file (tried with Claude Code 2.1.348 on Linux and a Mac). `.git` is a file in a
+        // worktree.
         if let Err(e) = std::fs::create_dir_all(&s.workdir)
             .map_err(|e| e.to_string())
             .and_then(|()| s.workdir.canonicalize().map_err(|e| e.to_string()))
-            .and_then(|dir| crate::trust::trust(&crate::trust::state_file(), &dir))
+            .and_then(|dir| {
+                if dir.join(".git").symlink_metadata().is_ok() {
+                    crate::trust::trust(&crate::trust::state_file(), &dir).map(|_| ())
+                } else {
+                    Ok(())
+                }
+            })
         {
             record(
                 &self.home,
