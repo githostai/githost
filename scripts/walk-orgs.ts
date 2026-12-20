@@ -254,11 +254,12 @@ export default async function walk(w: Walk): Promise<void> {
   await four("repo-people");
 
   // 11. Signed out, the organization's page and a person's profile.
+  const browser = context.browser();
+  if (browser === null) throw new Error("no browser");
   const out = await browser.newContext();
   const outPage = await out.newPage();
   await open(`/${ORG}`, outPage);
   await open("/mara", outPage);
   await says("mara's profile reads signed out", /mara/, outPage);
   await out.close();
-  await theirs.close();
 }
