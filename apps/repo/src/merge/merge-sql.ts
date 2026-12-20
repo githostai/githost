@@ -455,17 +455,43 @@ function selectOpenPage(
 }
 
 /**
- * The open pulls by base, built again from the pulls a restore brought, and the bases they're into:
- * an export leaves merge_open out as derived. Into an empty table.
+ * merge_open built again from the pulls a restore brought, a page past pull `after` at a time: an
+ * export leaves it out as derived. How many pulls it looked at, and the last.
  */
-function rebuildOpen(sql: SqlStorage): string[] {
-  sql.exec(
-    "INSERT INTO merge_open (number, base_ref) SELECT p.number, p.base_ref FROM pulls p " +
-      "JOIN issues i ON i.number = p.number WHERE i.state = 'open' AND p.merged_at IS NULL",
-  );
+function keepOpenFrom(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): { readonly taken: number; readonly last: number | undefined } {
+  const page = sql
+    .exec<{ number: number; baseRef: string; open: number }>(
+      "SELECT p.number, p.base_ref AS baseRef, i.state = 'open' AND p.merged_at IS NULL AS open " +
+        "FROM pulls p JOIN issues i ON i.number = p.number WHERE p.number > ? ORDER BY p.number LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray();
+  for (const p of page)
+    if (p.open === 1)
+      sql.exec(
+        "INSERT INTO merge_open (number, base_ref) VALUES (?, ?) ON CONFLICT DO NOTHING",
+        p.number,
+        p.baseRef,
+      );
+  return { taken: page.length, last: page.at(-1)?.number };
+}
+
+/** The branches open pulls go into, a page past `after`, in order. */
+function selectOpenBases(
+  sql: SqlStorage,
+  after: string,
+  limit: number,
+): string[] {
   return sql
     .exec<{ baseRef: string }>(
-      "SELECT DISTINCT base_ref AS baseRef FROM merge_open ORDER BY base_ref",
+      "SELECT DISTINCT base_ref AS baseRef FROM merge_open WHERE base_ref > ? ORDER BY base_ref LIMIT ?",
+      after,
+      limit,
     )
     .toArray()
     .map((r) => r.baseRef);
@@ -535,7 +561,8 @@ export {
   selectAutoMergeAtHead,
   putOpen,
   deleteOpen,
-  rebuildOpen,
+  keepOpenFrom,
+  selectOpenBases,
   selectOpenPage,
   selectOpenAfter,
   markOwnersAsked,

@@ -796,7 +796,7 @@ export async function upload(
       }
       const key = `${host}/${prefix}/${path}`;
       // Sent before, by a run of the same backup that stopped short: the bucket may lock what's
-      // there against overwriting (restore-plan's bucket locks). Kept only if it's this file.
+      // there against overwriting (its bucket locks). Kept only if it's this file.
       const stored = await timed(() => target.head(key));
       if (stored !== null && stored.sha256 !== sha256)
         throw new Error(

@@ -42,6 +42,19 @@ const githost = createServer((req, res) => {
     res.end(JSON.stringify(body));
   };
   if (at.down) return answer(500, { error: "made up" });
+  // Joining with a code: any code, and the page has said yes by the time it's collected.
+  if (req.url === "/api/runner/join")
+    return answer(200, {
+      join: "j1",
+      account: "trial",
+      words: ["amber", "otter", "field"],
+      expires_in: 60,
+    });
+  if (req.url === "/api/runner/join/answer") return answer(204, null);
+  if (req.url === "/api/runner/join/collect") {
+    at.joined = true;
+    return answer(200, { state: "joined", id: "r1", token: credential });
+  }
   if (!at.joined || req.headers.authorization !== `Bearer ${credential}`)
     return answer(401, { error: "unknown runner" });
   if (req.method === "DELETE") {
@@ -82,9 +95,9 @@ async function run(
   return { code, said };
 }
 
-/** `join` at a terminal, as a person has it: paste the credential, then type `answer`. */
+/** `join` with a code at a terminal, as a person has it: yes to the account, then `answer` about running in the background. */
 async function joins(answer: string): Promise<string> {
-  const args = ["join", "--host", host];
+  const args = ["join", "TRIA-LCOD-E123", "--host", host];
   const c = spawn(
     mac ? "sh" : "script",
     mac
@@ -94,16 +107,16 @@ async function joins(answer: string): Promise<string> {
     { stdio: ["pipe", "pipe", "inherit"] },
   );
   let said = "";
-  let pasted = false;
-  let answered = false;
+  let answered = 0;
   c.stdout.on("data", (d: Buffer) => {
     said += d.toString();
-    if (!pasted && said.includes("Paste the runner token")) {
-      pasted = true;
-      setTimeout(() => c.stdin.write(`${credential}\n`), 300);
+    const asked = said.split("[y/N]").length - 1;
+    if (asked === 1 && answered === 0) {
+      answered = 1;
+      setTimeout(() => c.stdin.write("y\n"), 300);
     }
-    if (!answered && said.includes("[y/N]")) {
-      answered = true;
+    if (asked === 2 && answered === 1) {
+      answered = 2;
       // Nothing more is typed, so `cat` ends with it.
       setTimeout(() => c.stdin.end(answer), 300);
     }
@@ -179,6 +192,14 @@ r = await run("stop");
 check(
   "stop: it's stopped, and won't start at sign-in",
   r.code === 0 && pid() === "" && !existsSync(file),
+  r.said,
+);
+
+// Joined already, it refuses another code; so it leaves first, and joins again.
+r = await run("leave");
+check(
+  "leave, with nothing in the background",
+  r.code === 0 && !at.joined,
   r.said,
 );
 

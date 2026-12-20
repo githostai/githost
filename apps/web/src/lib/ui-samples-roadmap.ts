@@ -254,6 +254,7 @@ export function roadmapSample(today: string): {
       creator: ines,
       baseRole: "write",
       template: false,
+      status: null,
       createdAt: T,
       updatedAt: T,
     },

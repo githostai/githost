@@ -27,10 +27,12 @@ const PROBE_EVERY_S = 8;
 
 interface ReposQuery {
   /**
-   * By name (absent: the default); by last update, newest first (a reader's recent repositories);
-   * or by last push, newest first, one never pushed last.
+   * By name (absent: the default), creation, last update (a reader's recent repositories) or last
+   * push (one never pushed counts as never), in `direction`.
    */
-  readonly sort?: "name" | "updated" | "pushed";
+  readonly sort?: Directory.RepoSort;
+  /** Absent: the sort's own, ascending by name and newest first by a time. */
+  readonly direction?: Directory.Direction;
   readonly cursor: string | null;
   /** 1–100. */
   readonly limit: number;
@@ -294,6 +296,8 @@ interface SourcesBody {
   readonly mode: "page" | "probe";
   readonly kind: Feed.PullKind;
   readonly limit: number;
+  /** Repositories only: their order; absent, by name ascending. */
+  readonly order?: Feed.RepoOrder | undefined;
   /** Reviews only (null otherwise): whose, and which state. */
   readonly filter: Reviews.Query["filter"] | null;
   readonly state: Reviews.Query["state"] | null;

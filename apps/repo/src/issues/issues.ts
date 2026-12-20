@@ -648,6 +648,15 @@ type IssueEventData =
       readonly from: string;
       readonly to: string;
     }
+  /** Its base branch was deleted, which closed it: the closing is an event of its own. */
+  | { readonly event: "base_ref_deleted"; readonly ref: string }
+  | {
+      /** Its base branch `from` was deleted once pull request `pull` had merged it, so it merges into `to` now. */
+      readonly event: "automatic_base_change_succeeded";
+      readonly from: string;
+      readonly to: string;
+      readonly pull: number;
+    }
   | { readonly event: "ready_for_review" | "convert_to_draft" }
   | {
       readonly event: "auto_merge_enabled";

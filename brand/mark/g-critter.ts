@@ -103,7 +103,7 @@ export function halfWidth(u: number) {
 
 /** How the G hangs: turned on its hanging point, its weight low, as any hanging thing settles. Upright, the G critter
  * shared Google's G at a glance (a circle with a flat bar into the center); hung, it reads as a creature on its stem
- * (the owner, lead and brand-lead, 2026-12-14; projects/brand/identity/creature/, g-apart move 1). The turn is in the
+ * (2026-12-14; githost/githost's wiki, "githost's name and mark"). The turn is in the
  * body's own points, so the stem it hangs from stays level. */
 const HANG = -27;
 

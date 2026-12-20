@@ -1,5 +1,5 @@
 // register.ts's hooks on what happens in the repository (docs/using/mods.md, "React to what happens";
-// program projects/hooks notebooks/mods.md): each of the events a webhook could be sent sets off
+// the wiki's Mods page): each of the events a webhook could be sent sets off
 // the registration's hooks that react to it, off the write that made it, from this Domain's actor
 // queue. A hook sees the body the webhook would have (webhooks-body.ts), so whatever githost can tell
 // a webhook it tells a hook, by the same names, and an event added for one reaches both.

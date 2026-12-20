@@ -48,6 +48,8 @@ import * as WikiIndexSql from "../wiki/wiki-index-sql.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import { routeExport } from "../export/export-http.ts";
 import { routeRestore } from "../export/restore-http.ts";
+import * as RestoreOps from "../export/restore-ops.ts";
+import * as RestoreSql from "../export/restore-sql.ts";
 import * as ExportSql from "../export/export-sql.ts";
 import * as ExportOps from "../export/export-ops.ts";
 import { routeImports } from "../imports/imports-http.ts";
@@ -56,7 +58,6 @@ import { routeOverlaps } from "../overlaps/overlaps-http.ts";
 import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as DefaultChecksSql from "../default-checks/default-checks-sql.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
-import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
 import { routeSaid } from "../said/said-http.ts";
@@ -311,14 +312,53 @@ class RepoDomain extends DurableObject<Env> {
       }
       return response;
     } finally {
-      if (this.context !== undefined)
-        await QueueOps.scheduleNextAlarm(this.context, Date.now());
+      if (this.context !== undefined) await this.arm(this.context);
+    }
+  }
+
+  /**
+   * Arm the alarm: for the queue's next message; or, while a restore's commit has the repository
+   * (restore-sql.ts committing), for its end, when one left unfinished is undone, and at once for
+   * each step of undoing one; or at `retry`, after one failed. Meanwhile the queue waits: its work
+   * would see the repository half made.
+   */
+  async arm(context: Repo.Context, retry?: number): Promise<void> {
+    const held = RestoreSql.committing(context.sql);
+    if (held === undefined)
+      return QueueOps.scheduleNextAlarm(context, Date.now());
+    const at = retry ?? (held.phase === "undo" ? Date.now() : held.until);
+    const memory = QueueSql.memory(context.sql);
+    memory.armed ??= await context.storage.getAlarm();
+    if (memory.armed !== at) {
+      await context.storage.setAlarm(at);
+      memory.armed = at;
     }
   }
 
   override async alarm(alarmInfo?: AlarmInvocationInfo): Promise<void> {
     const context = this.initContext();
     if (context === undefined) return;
+    // A restore's commit has the repository: no drain, but its end, and undoing one a step at a time.
+    const held = RestoreSql.committing(context.sql);
+    if (held !== undefined) {
+      let failed = false;
+      try {
+        if (held.phase === "undo") await RestoreOps.undo(context);
+        else if (held.until <= Date.now())
+          await RestoreOps.expire(context, held.id);
+      } catch (error) {
+        failed = true;
+        console.error(
+          `restore ${held.id}: ending or undoing its commit failed: ${errorText(error)}`,
+          error,
+        );
+      } finally {
+        // Armed whatever happened, so the repository never sits answering 503 with no alarm; after a
+        // failure, a minute on, so a lasting fault is tried at a steady pace.
+        await this.arm(context, failed ? Date.now() + 60_000 : undefined);
+      }
+      return;
+    }
     try {
       await QueueOps.drain<Repo.Context, Messages.Message>(context, {
         retrying: alarmInfo?.isRetry,
@@ -342,7 +382,7 @@ class RepoDomain extends DurableObject<Env> {
         RefsSql.forget(context.sql);
         this.context = undefined;
         this.schema.forget();
-      } else await QueueOps.scheduleNextAlarm(context, Date.now());
+      } else await this.arm(context);
     }
   }
 
@@ -366,8 +406,6 @@ class RepoDomain extends DurableObject<Env> {
       activeStream: undefined,
       ports: this.portsOf(),
     };
-    // Once a wake: branches open before overlaps kept rows get theirs. A fetch or alarm arms the alarm.
-    OverlapsOps.backfill(this.context, Date.now());
     // And the one recount of its fork count, where it has forks (forks migration 9).
     ForksOps.recountBackfill(this.context, Date.now());
     return this.context;
@@ -417,6 +455,18 @@ class RepoDomain extends DurableObject<Env> {
         throw new HttpError({ status: 410, type: "gone", message: "Gone" });
       return notFound();
     }
+    // A restore's commit has the repository until it's done or undone: nobody sees it half made, and
+    // its client asks again until then (the restore's own routes alone go on).
+    if (
+      segment !== "export-restore" &&
+      RestoreSql.committing(context.sql) !== undefined
+    )
+      throw new HttpError({
+        status: 503,
+        type: "restoring",
+        message:
+          "This repository is being restored from a backup: try again in a minute",
+      });
     // Between a repository and its wiki, whatever the state: a deleted one's wiki has to hear it, and
     // hear that it's back, or gone for good. The table's row decides who may call.
     if (BETWEEN_WIKI.has(routing.path))

@@ -37,6 +37,7 @@ import { paneHref } from "../../lib/projects/item-pane";
 import OptionDot from "./OptionDot.astro";
 import Count from "./ColumnCount.astro";
 import ColumnMenu from "./ColumnMenu.astro";
+import GroupFold from "./GroupFold.astro";
 import HiddenColumns from "./HiddenColumns.astro";
 import AddColumn from "./AddColumn.astro";
 import AddItem from "./AddItem.astro";
@@ -104,8 +105,8 @@ const boardData =
       {grid.groups.map((g, gi) => {
         const lane = `pj-lane-${gi}`;
         return (
-          <section class="pj-lane" aria-labelledby={lane}>
-            <h2 class="pj-lane-h" id={lane}><HeadingName heading={g} count={g.count} /><SumWords sums={g.sums} fields={grid.fields} /></h2>
+          <section class="pj-lane" aria-labelledby={lane} data-fold-box>
+            <h2 class="pj-lane-h" id={lane}><GroupFold name={g.name} group={g.key} /><HeadingName heading={g} count={g.count} /><SumWords sums={g.sums} fields={grid.fields} /></h2>
             {shown.map((c, ci) => {
               const cell = cellOf(g.cells, c);
               const rows = cell?.rows ?? [];
@@ -194,6 +195,7 @@ const boardData =
   <GroupPages read={grid} href={href} />
 </div>
 <style>
+  .pj-lane[data-folded] > .pj-cell { display: none; }
   .pj-board { display: grid; gap: var(--space-3); }
   .pj-board > * { min-width: 0; }
   /* Side by side where there's room, each column its own height, at least 14rem (five fit 1440). */

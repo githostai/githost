@@ -213,7 +213,7 @@ async function restorePart(
   // the file is the operator's own, since only the instance's own restore gets here (ExportOps.restorer).
   const { context } = access;
   const restore = RestoreSql.select(context.sql, id);
-  if (restore === undefined)
+  if (restore === undefined || restore.phase !== "staged")
     return notFound(
       "no such restore: it may have been committed, dropped or expired",
     );

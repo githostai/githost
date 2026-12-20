@@ -23,24 +23,24 @@ interface FeedItem {
 }
 
 /**
- * `recent`: repositories by last update, newest first (a reader's recent repositories).
- * `pushed`: repositories by last push, newest first (one never pushed comes last).
+ * `repos`: repositories in `order`.
  * `waiting`: open pull requests, the longest waiting first (reviews' filters apply).
  */
-type PullKind =
-  | "repos"
-  | "recent"
-  | "pushed"
-  | "reviews"
-  | "waiting"
-  | "events"
-  | "search";
+type PullKind = "repos" | "reviews" | "waiting" | "events" | "search";
+
+/** A repository list's order, as the Tenant's directory pages it. */
+interface RepoOrder {
+  readonly sort: Directory.RepoSort;
+  readonly direction: Directory.Direction;
+}
 
 interface PullQuery {
   readonly kind: PullKind;
   /** This source's position, opaque to the reader (the merge's compound cursor holds one per source). */
   readonly cursor: string | null;
   readonly limit: number;
+  /** Repositories only: their order; absent, by name ascending. */
+  readonly order?: RepoOrder | undefined;
   /** Reviews only (null otherwise, and then "all"): whose. */
   readonly filter: Reviews.Query["filter"] | null;
   /** Reviews only (null otherwise, and then "open"): which state. */
@@ -177,6 +177,7 @@ export type {
   FeedItem as Item,
   PullKind,
   PullQuery,
+  RepoOrder,
   PullAnswer,
   Head,
   EventsQuery,

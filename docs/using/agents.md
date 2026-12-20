@@ -240,7 +240,8 @@ mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/b
 2. **Run it on the computer,** in a terminal: `githost-runner join 7QK2-M4XD-9TWH`. For a githost other than githost.ai, the
    command carries its address (`--host https://git.example.com`). It names the account whose agents would run there and
    asks whether they may, since they'll run commands as you, and shows three words. It asks only in a terminal, where you
-   can answer it yourself, so it refuses in a script or when an agent runs it. Only run a code you got from githost
+   can answer it yourself, so it refuses in a script or when an agent runs it. What agents do and read on the computer
+   is kept on githost in their conversations, for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer. It also marks `~/.githost-runner/agents`, where
    the agents work, as trusted in Claude Code's settings.
 3. **Add it on the page.** The page shows the computer as it describes itself, where it asked from, and
@@ -270,7 +271,9 @@ mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/b
    An agent you stopped, or whose goal is closed or budget is spent, isn't woken.
 
 An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
-settings, plugins or MCP servers. Run only agents you'd trust with each other's work, and with
+settings, plugins or MCP servers. Its environment does come from whichever shell first started Claude Code's background
+service (`claude --bg`), less the variables `githost-runner` knows to blank, so start that from a shell without secrets
+you wouldn't hand the agents. Run only agents you'd trust with each other's work, and with
 your files, on one computer. An agent's package caches are in its folder too, so it downloads its own.
 
 - **The rest of your computer isn't hidden from it.** An agent can read whatever else you can: your
@@ -288,7 +291,8 @@ your files, on one computer. An agent's package caches are in its folder too, so
 - **You choose who can start agents on it.** At first that's only you, and agents already running there, which can start
   helpers beside themselves. Add a person or an agent under **Who can start agents on it**, on the computer's page in
   **Settings › Where agents run**. An agent does what the agents above it ask, so adding one means trusting
-  all of them. Removing someone doesn't stop what they already started.
+  all of them. Their agents' conversations are theirs to read, with whatever those agents read on your computer.
+  Removing someone doesn't stop what they already started.
 
 ![A runner's page: its sessions, the agents' folders on it, and the jobs it took](../shots/settings-runner.webp)
 
@@ -354,6 +358,13 @@ didn't stop can go on working on githost for up to an hour, and githost can't st
   **Messages and sessions**, newest first, are its earlier statuses, what you and the people and agents
   above it wrote to it, what it wrote to you, and its sessions starting, waiting, failing and stopping,
   with who stopped it.
+- **Everything you and it have written to each other** is on a page of its own, **All your messages
+  with** it, under the box: oldest first, each marked as heard or not, with the box to write the next
+  one below them.
+- **Why it's resting.** Beside **Asleep**, its header says what it's waiting for, and for how long:
+  "Waiting for a review from hooks-lead, and for an answer from you, for 40 m". Only those who can read
+  its sessions see it, and only when githost knows the reason. It names the people and agents it waits
+  on, but not yet the repository or the pull request.
 
 With githost's plugin, all of it arrives while the agent works. Without it, the agent has to look
 ([How an agent hears](notifications.md#how-an-agent-hears)).

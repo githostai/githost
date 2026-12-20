@@ -222,7 +222,6 @@ const pullDiff = [
   },
 ];
 
-
 /** One /code action, as RepoService answers it after the Repo DO and the engine. */
 function code(action: string, p: Record<string, unknown>): Response {
   const ref = typeof p.ref === "string" ? p.ref : "refs/heads/main";
@@ -3356,11 +3355,7 @@ export class RepoDomain {
             i.labels.some((l) => (l as { name: string }).name === lbl)) &&
           (who === null || i.assignees.includes(Number(who))),
       );
-      return listed(
-        shown,
-        (i) => i.state,
-        url.searchParams.get("state"),
-      );
+      return listed(shown, (i) => i.state, url.searchParams.get("state"));
     }
     if (url.pathname === "/labels")
       return json({ items: [BUG, DOCS], next: null });
