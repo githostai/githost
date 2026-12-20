@@ -3,6 +3,7 @@
 import { requireReportFor } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import { skipParam } from "@githost/lib/page-skip";
+import { countItems } from "@githost/lib/row-meter-part";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { json, openedOf, writerOrJob } from "../issues/issues-http.ts";
@@ -986,6 +987,7 @@ async function routeCi(
       await allows(access, "checks:read");
       const oid = CiOps.oidOf(Parse.param(params, "oid"), "sha");
       const limit = Parse.queryLimit(url, MAX_PAGE);
+      countItems(limit);
       const items = CiSql.selectStatusHistory(
         sql,
         repoId,

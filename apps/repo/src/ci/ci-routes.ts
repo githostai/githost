@@ -482,7 +482,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Every status posted at a commit, newest first, paged by `cursor` (checks:read); GET /ci/commits/:oid/status answers the newest per context.",
-    rows: { read: 10, written: 0 },
+    // A status is its place in the index and its row.
+    rows: { read: 10, written: 0, each: { read: 2, written: 0, most: 100 } },
   },
   {
     aspect: "ci",

@@ -237,7 +237,8 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "GitHub's branches, by name, each with whether a protection rule covers it (contents:read): `?name=` one (404 Branch not found), else a page `?page=&per_page=` (≤100) and whether another follows (`more`), `?protected=true|false` only those.",
-    rows: { read: 10, written: 0 },
+    // A branch a row, and one more to know whether another page follows.
+    rows: { read: 10, written: 0, each: { read: 1, written: 0, most: 100 } },
   },
   {
     aspect: "refs",
