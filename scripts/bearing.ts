@@ -8,6 +8,10 @@
 // reaches a median of 94 of apps/repo's 133 test files. Nearest reaches a median of 1. Where even the nearest are
 // more than SHARED, the file is a helper everyone uses, and being near it says little: only the tests named for it
 // run, and the types hold the rest.
+//
+// A test can also read files rather than import them: tests/backup/image.test.ts reads what the backup's entry
+// points import, to hold the image's COPY lines to it. A test file that names a path in the repository, as a string,
+// bears on that file and on everything it imports, wherever the test is in the import graph.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
@@ -178,6 +182,43 @@ export function named(file: string, tests: readonly string[]): string[] {
   });
 }
 
+/** A path in the repository, named whole in a string. */
+const NAMED_PATH =
+  /["'`]((?:apps|packages|config|scripts|tests|brand|plugins|crates)\/[\w./@[\]-]+\.[a-zA-Z]+)["'`]/g;
+
+/**
+ * Each test file that names paths in the repository, with those files and all that they import. Only tests that
+ * name a file run for it this way, so a test that names a shared entry runs for everything under that entry.
+ */
+function readersOf(
+  root: string,
+  tests: readonly string[],
+  by: Map<string, Set<string>>,
+): Map<string, Set<string>> {
+  const imports = new Map<string, Set<string>>();
+  for (const [to, froms] of by)
+    for (const from of froms)
+      imports.set(from, (imports.get(from) ?? new Set()).add(to));
+  const out = new Map<string, Set<string>>();
+  for (const test of tests) {
+    const named = [
+      ...readFileSync(join(root, test), "utf8").matchAll(NAMED_PATH),
+    ]
+      .map((m) => m[1] ?? "")
+      .filter((f) => f !== test && existsSync(join(root, f)));
+    if (named.length === 0) continue;
+    const reach = new Set<string>();
+    const visit = (f: string): void => {
+      if (reach.has(f)) return;
+      reach.add(f);
+      for (const next of imports.get(f) ?? []) visit(next);
+    };
+    for (const f of named) visit(f);
+    out.set(test, reach);
+  }
+  return out;
+}
+
 /** The tests a change to `files` should run, and the shared files whose own tests were too many to say anything. */
 export function bearing(
   root: string,
@@ -196,6 +237,8 @@ export function bearing(
     if (/\.(?:tsx?|sql)$/.test(file))
       for (const t of named(file, tests)) run.add(t);
   }
+  for (const [test, reach] of readersOf(root, tests, by))
+    if (files.some((f) => reach.has(f))) run.add(test);
   return { run: [...run].sort(), shared };
 }
 

@@ -50,6 +50,8 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   items: { repo_id: "repo" },
   item_values: {},
   item_states: {},
+  state_log: {},
+  removed_tree: {},
   item_ids: {},
   views: {},
   collaborators: { account_id: "account" },
@@ -223,6 +225,7 @@ async function page(
       columns: t.columns,
       rows: ids.map((n) => [n, logins.get(n) ?? null]),
       next: ids.length === PEOPLE_PAGE ? (ids.at(-1) ?? null) : null,
+      people: [],
     };
   }
   if (table === REPOSITORIES) {
@@ -243,11 +246,20 @@ async function page(
         ];
       }),
       next: rows.length === MAX_LOOKUP ? (rows.at(-1)?.repoId ?? null) : null,
+      people: [],
     };
   }
   const top = open.tops[table];
   if (top === undefined) return noSuchExport();
-  return ExportSql.selectPage(sql, t, top, after);
+  const { named, ...rows } = ExportSql.selectPage(sql, t, top, after);
+  const logins =
+    named.length === 0
+      ? new Map<number, string>()
+      : await portsFromEnv(env).directory.logins(named);
+  return {
+    ...rows,
+    people: named.map((n) => [n, logins.get(n) ?? null] as const),
+  };
 }
 
 /** End the snapshot `id`, if it's the one open. */

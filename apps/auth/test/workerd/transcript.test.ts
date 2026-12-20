@@ -15,6 +15,7 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import tailOnRow from "../../migrations/transcript/0005-tail-on-row.sql";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import type { Env } from "../../src/cloudflare.ts";
@@ -1564,5 +1565,74 @@ describe("the whole transcript (program#390)", () => {
     // Its parts and its whole, both.
     expect(await objects()).toEqual([]);
     expect((await whole()).status).toBe(410);
+  });
+});
+
+describe("the tail on the transcript's row (#373)", () => {
+  it("an append writes its part and its transcript, and the next is scanned with the tail it kept", async () => {
+    await world();
+    await emptyBucket();
+    await append(0, LINE1);
+    await inAgent(async (c) => {
+      const ref = { accountId: AGENT, session: "s1" };
+      const tail = TranscriptSql.selectTail(c.sql, ref, LINE1.length);
+      expect(new TextDecoder().decode(tail)).toBe(LINE1);
+      // Anywhere else, it scans alone.
+      expect(TranscriptSql.selectTail(c.sql, ref, 3).length).toBe(0);
+      // The next append's own writes: its part and its transcript.
+      const spent = await spentBy(c, (inner) => {
+        inner.storage.transactionSync(() =>
+          TranscriptSql.appendPart(
+            inner.sql,
+            ref,
+            { start: LINE1.length, length: LINE2.length, objectKey: "k2" },
+            false,
+            Date.now(),
+            new TextEncoder().encode(LINE2),
+          ),
+        );
+      });
+      expect(spent.written).toBe(2);
+      expect(
+        new TextDecoder().decode(
+          TranscriptSql.selectTail(c.sql, ref, LINE1.length + LINE2.length),
+        ),
+      ).toBe(LINE2);
+    });
+  });
+
+  it("carries each stored tail onto its transcript's row", async () => {
+    await world();
+    await emptyBucket();
+    await append(0, LINE1);
+    await inAgent((c) => {
+      // As an object holds it before transcript/0005.
+      c.sql.exec("ALTER TABLE Transcript DROP COLUMN tail");
+      c.sql.exec("ALTER TABLE Transcript DROP COLUMN tailAt");
+      c.sql.exec(
+        "CREATE TABLE TranscriptTail (accountId INTEGER NOT NULL, session TEXT NOT NULL, " +
+          "endsAt INTEGER NOT NULL, tail BLOB NOT NULL, PRIMARY KEY (accountId, session)) WITHOUT ROWID",
+      );
+      c.sql.exec(
+        "INSERT INTO TranscriptTail VALUES (?, 's1', ?, ?)",
+        AGENT,
+        LINE1.length,
+        new TextEncoder().encode("kept"),
+      );
+      c.sql.exec(tailOnRow);
+      const ref = { accountId: AGENT, session: "s1" };
+      expect(
+        new TextDecoder().decode(
+          TranscriptSql.selectTail(c.sql, ref, LINE1.length),
+        ),
+      ).toBe("kept");
+      expect(
+        c.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM sqlite_master WHERE name = 'TranscriptTail'",
+          )
+          .one().n,
+      ).toBe(0);
+    });
   });
 });

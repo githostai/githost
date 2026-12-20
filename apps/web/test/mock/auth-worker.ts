@@ -344,7 +344,7 @@ function sessions(): Record<
   // Asleep on ada's own machine, where Claude Code isn't open.
   const s8 = waiting("s8", {
     state: "asleep",
-    runner: "machine:0b5e2a4c",
+    runner: "machine:laptop-0001",
     wakeRefused: null,
     waitsUntil: null,
   });
