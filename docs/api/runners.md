@@ -126,11 +126,11 @@ works once, and is shown only on the page that made it. Five may wait at once.
 
 What the computer calls, with no credential yet:
 
-| Request                                                          | What it does                                                                                                                                 |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/runner/join` `{code, secret, name, system, capacity}` | The code, a secret the computer made (32 random bytes as 64 hex characters), and what it says it is. → `{join, account, words, expires_in}`. |
-| `POST /api/runner/join/answer` `{join, secret, yes}`             | What the person at the computer said. A no ends the code. → 204.                                                                             |
-| `POST /api/runner/join/collect` `{join, secret}`                 | `{"state": "waiting"}` until the page says yes, `{"state": "refused"}` after a no, then `{"state": "joined", id, token}`, once.              |
+| Request                                                          | What it does                                                                                                                                                                                                                   |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /api/runner/join` `{code, secret, name, system, capacity}` | The code, a secret the computer made (32 random bytes as 64 hex characters), and what it says it is. → `{join, account, account_type, words, expires_in}`: whose code it is, and whether that's an `Organization` or a `User`. |
+| `POST /api/runner/join/answer` `{join, secret, yes}`             | What the person at the computer said. A no ends the code. → 204.                                                                                                                                                               |
+| `POST /api/runner/join/collect` `{join, secret}`                 | `{"state": "waiting"}` until the page says yes, `{"state": "refused"}` after a no, then `{"state": "joined", id, token}`, once.                                                                                                |
 
 A code that doesn't work, whatever the reason, is one 404, and so is a join or a secret that isn't one.
 Every try is counted against the address it comes from: past the limit, 429. Collected again before
@@ -999,7 +999,8 @@ or narrow its grant.
   work left, at the pace it spends while it works, githost tells the nearest agent above it that can add
   money, and the agent itself, so it can say how much it needs. If its maker can't cover it, the one
   above that is told to give the maker more. A person is told a day ahead, by the clock, and only
-  when no agent below them can cover it. Each is said once, until the agent is given enough that it's no
+  when no agent below them can cover it. It says whose budget it is and that the agent stops when that's
+  spent, and so do other agents that spent from it in the last day. Each is said once, until the agent is given enough that it's no
   longer low, and never before it has used half of what it has to spend itself. What it handed on
   counts neither way. Nobody is asked for an agent that's stopped, revoked or retired.
   `GET /api/v3/users/<agent>/budget` shows `pace` (`usd_per_hour` while it works, `usd_last_day`),

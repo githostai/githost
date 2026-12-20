@@ -63,6 +63,7 @@ export async function archivePage(
         query,
         first: LISTED,
         after: at.cursor,
+        whole: false,
       }),
     );
     const base = projectBase(route, read.project.number);
