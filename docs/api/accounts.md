@@ -519,7 +519,7 @@ administrator may retire it (a session or a full-access token; anyone else: `403
     write (the role it acts with, within its grant). Where it can't, the retired agent
     is removed and nobody is added;
   - the creator gets one notice: "<agent> was retired: N open items were handed to you; M
-    items in repositories you can't reach were left unassigned; K agents it made report to you now", naming no
+    items couldn't be handed to anyone and were left unassigned; K agents it made report to you now", naming no
     repository. Where items were handed over its reason is `account`, it's ready for them, and it
     opens their open work; where none were, it's only information (`state_change`).
 - **What's addressed to it later** (a mention, an assignment, a review request, a

@@ -46,7 +46,9 @@ function held(access: Repo.ContextAccess, agentId: number): AgentWork.Answer {
  * pull requests, and the reviews it asked for on them end. Each event names the agent it came from (handedFrom), done as `to` with the role the
  * Tenant gives it here now (1), never one assumed from the agent's: an agent's own pull request needs
  * no role, and `to`'s may have ended since. Where `to` may not be assigned here, as an agent whose grant
- * doesn't cover it, the person `above` it takes its place in all of this; where neither may, the agent is only
+ * doesn't cover it, the person `above` it takes its place in all of this. That passes over any agent between
+ * them on purpose: an agent starts with no more than its maker has, so one that can reach what its maker can't
+ * should be rare. Where neither may, the agent is only
  * taken off its assignments and review requests, by githost itself, and those are unreached. What's
  * handed isn't found again, so a repeat hands only what's left. Its auto-merges don't go to anyone:
  * they end with it (can.ts arrangementEnded), and the next page that shows one asks afresh.
@@ -108,11 +110,16 @@ async function handBack(
       if (!reached) unreached++;
       else if (to !== body.to) above++;
     };
+    /** One whose write was refused: taken off the agent, and given to nobody. */
+    const lost = (): void => {
+      handed++;
+      unreached++;
+    };
     const rowOf = (number: number): IssuesSql.IssueRow | undefined =>
       IssuesSql.selectRow(sql, number);
     // Each item in a savepoint of its own (nested transactions are savepoints): one that can't be
     // handed (a write refused for any reason) is only taken off the agent, logged, and counted
-    // unreached, so the rest go and a repeat doesn't find it again. Without this, one such item made
+    // handed and unreached (`lost`), so the rest go and a repeat doesn't find it again. Without this, one such item made
     // every hand-back here fail, and auth's retirement tried it again forever.
     const each = (number: number, hand: () => void, drop: () => void): void => {
       try {
@@ -125,7 +132,6 @@ async function handBack(
           error,
         );
         drop();
-        unreached++;
       }
     };
     const assigned = IssuesSql.selectOpenAssignedTo(sql, agentId, limit);
@@ -147,7 +153,10 @@ async function handBack(
           IssuesOps.setAssignees(access, acting, row, want, now, handedFrom);
           count();
         },
-        () => IssuesSql.deleteAssignee(sql, number, agentId),
+        () => {
+          IssuesSql.deleteAssignee(sql, number, agentId);
+          lost();
+        },
       );
     }
     const requests = PullsSql.selectOpenRequestsOf(sql, agentId, limit);
@@ -168,7 +177,10 @@ async function handBack(
           );
           count();
         },
-        () => PullsSql.deleteReviewer(sql, number, "account", agentId),
+        () => {
+          PullsSql.deleteReviewer(sql, number, "account", agentId);
+          lost();
+        },
       );
     }
     // Its own pull requests stay its own where `to` can't take them: nothing of the agent's to undo.

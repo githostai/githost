@@ -791,7 +791,17 @@ describe("a retired agent's work handed back (POST /hand-back)", () => {
 
   it("hand-back passes over an item it can't write, taking only the agent off it, and hands the rest", async () => {
     await withCollab(async (base) => {
-      const access = withRoles(base, [], []);
+      const access = withRoles(
+        base,
+        [
+          {
+            repoId: base.context.entity.repoId,
+            accountId: PERSON,
+            role: "write",
+          },
+        ],
+        [],
+      );
       world(access);
       const { sql } = access.context;
       const open1 = (title: string): number =>
@@ -812,22 +822,51 @@ describe("a retired agent's work handed back (POST /hand-back)", () => {
           String(bad) +
           " BEGIN SELECT RAISE(ABORT, 'refused'); END",
       );
+      const theirs = PullsOps.openPull(
+        access,
+        acting(OTHER, "write", OWNER),
+        {
+          create: {
+            title: "Change b",
+            head: { ref: "b", oid: "2".repeat(40), repoId: 1001 },
+            base: { ref: "main", oid: A, repoId: 1001 },
+          },
+          mentions: [],
+        },
+        T0,
+      ).number;
+      PullsSql.insertReviewer(sql, theirs, "account", AGENT, ASKED, T0);
+      // The agent's own, with a review it asked for: a refused write counts neither, since nothing of
+      // the agent's was taken off there.
+      const mine = open(access, "a", "1".repeat(40));
+      PullsSql.insertReviewer(sql, mine, "account", OTHER, ASKED, T0);
+      sql.exec(
+        "CREATE TRIGGER refuse_mine BEFORE UPDATE ON issues WHEN old.number = " +
+          String(mine) +
+          " BEGIN SELECT RAISE(ABORT, 'refused'); END",
+      );
+      sql.exec(
+        "CREATE TRIGGER refuse_review BEFORE INSERT ON pull_reviewers WHEN new.number = " +
+          String(theirs) +
+          " BEGIN SELECT RAISE(ABORT, 'refused'); END",
+      );
       const body = {
         agentId: AGENT,
         ownerId: OWNER,
         to: { accountId: PERSON, ownerId: OWNER, chain: [OWNER] },
       };
       expect(await AgentWorkOps.handBack(access, body, T0 + 1)).toEqual({
-        handed: 1,
+        handed: 3,
         above: 0,
         unreached: 2,
         more: false,
       });
       // The good one went as ever; the bad one's savepoint rolled back whole (no event), and the
       // agent was only taken off it, so a repeat doesn't find it again.
-      expect(IssuesSql.selectAssignees(sql, good)).toEqual([]);
+      expect(IssuesSql.selectAssignees(sql, good)).toEqual([PERSON]);
       expect(said(access, good, "unassigned")).toBeDefined();
       expect(IssuesSql.selectAssignees(sql, bad)).toEqual([]);
+      expect(PullsSql.selectReviewers(sql, theirs).accounts).toEqual([]);
       expect(said(access, bad, "unassigned")).toBeUndefined();
       expect(await AgentWorkOps.handBack(access, body, T0 + 2)).toEqual({
         handed: 0,

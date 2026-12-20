@@ -1606,9 +1606,9 @@ function retiredNews(
       ? []
       : [
           unreached === 1
-            ? "1 item in a repository you can't reach was left unassigned"
+            ? "1 item couldn't be handed to anyone and was left unassigned"
             : String(unreached) +
-              " items in repositories you can't reach were left unassigned",
+              " items couldn't be handed to anyone and were left unassigned",
         ]),
     ...(moved === 0
       ? []
