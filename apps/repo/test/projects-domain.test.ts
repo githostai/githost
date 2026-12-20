@@ -4866,6 +4866,199 @@ describe("its items follow their issues", () => {
     ]);
   });
 
+  it("runs GitHub's review, linked pull request and sub-issue workflows as they happen (#504, #505, #506)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "More workflows");
+    const P = projectOf(p.id);
+    const repo = await makeRepo(OWNER);
+    const R = repoOf(repo.id);
+    const told = async (): Promise<void> => {
+      const waiting = (): Promise<number> =>
+        runInDurableObject(
+          R,
+          (_o, state: DurableObjectState) =>
+            state.storage.sql
+              .exec<{ n: number }>(
+                "SELECT count(*) AS n FROM actor_queue WHERE type IN ('project-items/facts', 'project-items/offer')",
+              )
+              .one().n,
+        );
+      for (let i = 0; i < 6 && (await waiting()) > 0; i++)
+        await runDurableObjectAlarm(R);
+      expect(await waiting()).toBe(0);
+    };
+    const invited = await ok(
+      call(tenantOf(OWNER), owner, "POST", "/reach/invitations", {
+        kind: "repo",
+        repoId: repo.id,
+        inviteeId: MEMBER,
+        role: "write",
+      }),
+    );
+    const invite = String(Reflect.get(Object(invited), "inviteId"));
+    await ok(
+      call(
+        tenantOf(OWNER),
+        await sealOf(MEMBER),
+        "POST",
+        "/reach/invitations/" + invite + "/accept",
+      ),
+    );
+    const openIssue = async (title: string): Promise<number> =>
+      (
+        await ok(
+          call<{ number: number }>(R, owner, "POST", "/issues", {
+            title,
+            body: "",
+          }),
+        )
+      ).number;
+    const openPull = async (title: string, body: string): Promise<number> =>
+      (
+        await ok(
+          call<Pulls.Stored>(R, owner, "POST", "/pulls", {
+            title,
+            body,
+            head: { ref: title, oid: "b".repeat(40), repoId: repo.id },
+            base: { ref: "main", oid: "a".repeat(40), repoId: repo.id },
+          }),
+        )
+      ).issue.number;
+    const add = async (number: number): Promise<number> =>
+      (
+        await ok(
+          call<Projects.FramedItem>(P, owner, "POST", "/items", {
+            repoId: repo.id,
+            owner: "p4801",
+            repo: repo.name,
+            number,
+          }),
+        )
+      ).item.itemId;
+    const { fields, workflows } = await ok(
+      call<Projects.FramedWorkflows>(P, owner, "GET", "/workflows"),
+    );
+    const status = fields.find((f) => f.name === "Status");
+    const option = (name: string) =>
+      status?.options.find((o) => o.name === name)?.id ?? "";
+    const statusOf = async (itemId: number) => {
+      const { item } = await ok(
+        call<Projects.FramedItem>(P, owner, "GET", "/items/" + String(itemId)),
+      );
+      const v = item.values.find((x) => x.fieldId === status?.fieldId);
+      return v?.kind === "option" ? v.optionId : null;
+    };
+    const flow = (kind: Projects.WorkflowKind) =>
+      workflows.find((w) => w.kind === kind) ?? { number: 0 };
+    // GitHub's: all four off until someone turns them on; the sub-issues one sets no Status.
+    expect(
+      workflows
+        .filter((w) => w.number >= 6)
+        .map((w) => [w.kind, w.enabled, w.optionId]),
+    ).toEqual([
+      ["code_review_approved", false, option("In Progress")],
+      ["code_changes_requested", false, option("In Progress")],
+      ["pull_request_linked", false, option("In Progress")],
+      ["sub_issues_added", false, null],
+    ]);
+    const turn = (kind: Projects.WorkflowKind, patch: object) =>
+      ok(
+        call(P, owner, "PATCH", "/workflows/" + String(flow(kind).number), {
+          enabled: true,
+          optionId: null,
+          ...patch,
+        }),
+      );
+    const refused = await call(
+      P,
+      owner,
+      "PATCH",
+      "/workflows/" + String(flow("sub_issues_added").number),
+      { enabled: true, optionId: option("Done") },
+    );
+    expect(refused.status).toBe(422);
+
+    // Off, a sub-issue of an item isn't added.
+    const plan = await openIssue("Plan the harbor");
+    const planItem = await add(plan);
+    const early = await openIssue("Measure the pier");
+    await ok(
+      call(R, owner, "POST", "/issues/" + String(plan) + "/sub_issues", {
+        sub_issue_id: early,
+      }),
+    );
+    await told();
+    const itemNumbers = async () =>
+      (
+        await ok(call<Projects.FramedItems>(P, owner, "GET", "/items?first=50"))
+      ).page.rows.flatMap((i) => {
+        const f = Projects.contentFacts(i.content);
+        return f === undefined ? [] : [f.number];
+      });
+    expect(await itemNumbers()).not.toContain(early);
+
+    await turn("pull_request_linked", {});
+    await turn("code_changes_requested", { optionId: option("Todo") });
+    await turn("code_review_approved", { optionId: option("Done") });
+    await turn("sub_issues_added", {});
+
+    // A pull request names the issue: the issue's item moves to In Progress.
+    await openPull("harbor", "Fixes #" + String(plan));
+    await told();
+    expect(await statusOf(planItem)).toBe(option("In Progress"));
+
+    // Changes asked for, then approved: the pull's item follows each verdict.
+    const pull = await openPull("pier", "");
+    const pullItem = await add(pull);
+    const reviews = "/pulls/" + String(pull) + "/reviews";
+    await ok(
+      call(R, await sealOf(MEMBER), "POST", reviews, {
+        event: "REQUEST_CHANGES",
+        body: "The units are off",
+      }),
+    );
+    await told();
+    expect(await statusOf(pullItem)).toBe(option("Todo"));
+    await ok(
+      call(R, await sealOf(MEMBER), "POST", reviews, { event: "APPROVE" }),
+    );
+    await told();
+    expect(await statusOf(pullItem)).toBe(option("Done"));
+    // A comment is no verdict: moved back by hand, it stays.
+    await ok(
+      call(P, owner, "PATCH", "/items/" + String(pullItem), {
+        values: [
+          { fieldId: status?.fieldId, value: { optionId: option("Todo") } },
+        ],
+      }),
+    );
+    await ok(
+      call(R, owner, "POST", reviews, { event: "COMMENT", body: "Thanks" }),
+    );
+    await told();
+    expect(await statusOf(pullItem)).toBe(option("Todo"));
+
+    // On, a new sub-issue of an item is added, as whoever turned it on; one of an issue elsewhere isn't.
+    const child = await openIssue("Paint the pier");
+    await ok(
+      call(R, owner, "POST", "/issues/" + String(plan) + "/sub_issues", {
+        sub_issue_id: child,
+      }),
+    );
+    const loose = await openIssue("Not in the Project");
+    const stray = await openIssue("Its sub-issue");
+    await ok(
+      call(R, owner, "POST", "/issues/" + String(loose) + "/sub_issues", {
+        sub_issue_id: stray,
+      }),
+    );
+    await told();
+    const numbers = await itemNumbers();
+    expect(numbers).toContain(child);
+    expect(numbers).not.toContain(stray);
+    expect(numbers).not.toContain(early);
+  });
+
   it("keeps no copy of an issue's text: asked for it, it says what the issue says now, to who can read it", async () => {
     const owner = await sealOf(OWNER);
     // The member reads the organization's Project as its member, whichever tests ran before this one.
@@ -6001,6 +6194,10 @@ describe("its items follow their issues", () => {
       [3, "Item closed", true],
       [4, "Pull request merged", true],
       [5, "Auto-close issue", false],
+      [6, "Code review approved", false],
+      [7, "Code changes requested", false],
+      [8, "Pull request linked to issue", false],
+      [9, "Auto-add sub-issues to project", false],
     ]);
     const status = listed.fields.find((f) => f.name === "Status");
     const option = (name: string) =>
@@ -6031,6 +6228,10 @@ describe("its items follow their issues", () => {
       true,
       false,
       true,
+      false,
+      false,
+      false,
+      false,
       false,
     ]);
     const refused = await call(

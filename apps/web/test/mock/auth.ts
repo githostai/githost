@@ -285,6 +285,7 @@ export class AccountDomain {
             give: false,
             revoke: true,
             restore: true,
+            retire: true,
             grant: true,
           },
         }),
@@ -816,6 +817,8 @@ async function agentRoutes(
   if (key.ownerId !== 101 && key.ownerId !== 1) return forbidden();
   if (method === "POST" && path === "/revoke")
     return json(JSON.stringify({ accountId: id, revokedAt: Date.now() }));
+  if (method === "POST" && path === "/retire")
+    return new Response(null, { status: 202 });
   if (method === "POST" && path === "/restore")
     return json(
       JSON.stringify({ agent: { ...key, revoked: false }, token: token(id) }),

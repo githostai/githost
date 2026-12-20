@@ -331,6 +331,7 @@ describe("GET /page", () => {
       give: false,
       revoke: true,
       restore: true,
+      retire: true,
       grant: true,
     };
     const none = {
@@ -343,6 +344,7 @@ describe("GET /page", () => {
       give: false,
       revoke: false,
       restore: false,
+      retire: false,
       grant: false,
     };
     const callers: readonly (readonly [string, string, Page.May])[] = [

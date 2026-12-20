@@ -68,6 +68,15 @@ export async function itemFields(
     c.facts.number !== number
   )
     return undefined;
+  return ownOf(framed);
+}
+
+/** An item read with its Project's fields, as its own fields with their values. */
+export function ownOf(framed: {
+  readonly project: ProjectVal;
+  readonly item: ItemVal;
+  readonly fields: readonly FieldVal[];
+}): ItemFields {
   return {
     project: framed.project,
     item: framed.item,
@@ -78,6 +87,30 @@ export async function itemFields(
         field,
         value: formValue(keyOn(framed.item, field.fieldId)),
       })),
+  };
+}
+
+/** Names as a sentence lists them: "Priority", "Priority and Estimate", "Priority, Estimate and Notes". */
+export const listed = (xs: readonly string[]): string =>
+  xs.length <= 1
+    ? (xs[0] ?? "")
+    : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`;
+
+/** A form's getters for saveItemFields: `f_<id>` (a multiple select's ticks joined) and `was_<id>`. */
+export function postedOf(form: FormData): { posted: Posted; was: Posted } {
+  const one = (k: string) => {
+    const v = form.get(k);
+    return typeof v === "string" ? v : "";
+  };
+  return {
+    posted: (id, multiple) =>
+      multiple
+        ? form
+            .getAll(`f_${String(id)}`)
+            .filter((v): v is string => typeof v === "string")
+            .join(",")
+        : one(`f_${String(id)}`),
+    was: (id) => one(`was_${String(id)}`),
   };
 }
 

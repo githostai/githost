@@ -69,6 +69,20 @@ export function reads(db: D1Like): Reads {
   return { db, session: undefined, wrote: undefined, writes: 0 };
 }
 
+/**
+ * A request's Reads of `db` that start on the primary and stay with it: for what must see every write
+ * already made, by any request, such as a restore resolving the accounts its earlier steps made. Each
+ * read costs what it does on a replica; it's only answered from further away.
+ */
+export function primaryReads(db: D1Like): Reads {
+  return {
+    db,
+    session: db.withSession("first-primary"),
+    wrote: undefined,
+    writes: 0,
+  };
+}
+
 /** Bookmarks order as strings (D1's are fixed-width hex). */
 const newer = (a: string | undefined, b: string): string =>
   a === undefined || b > a ? b : a;

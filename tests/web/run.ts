@@ -14194,6 +14194,11 @@ jobs:
         "/api/v3/repos/pt-tools/work/issues",
         { body: { title: "Wire the importer" } },
       );
+      await api(
+        "POST",
+        `/api/v3/repos/pt-tools/work/issues/${String(issue.number)}/comments`,
+        { body: { body: "Start with the **labels**." } },
+      );
       const { organization } = await gql<{ organization: { id: string } }>(
         'query{organization(login:"pt-tools"){id}}',
       );
@@ -14351,8 +14356,41 @@ jobs:
           sideProjects.status === 200 &&
             shows(sideProjects.html, "Tools 25") &&
             shows(sideProjects.html, "Spare") &&
-            shows(sideProjects.html, "Add to project"),
+            shows(sideProjects.html, "Save"),
           `SideProjects: ${sideProjects.status}, not the 25 Projects with Edit's one to add`,
+        );
+        // Save, with one box unchecked and one checked: it leaves Tools 25 and joins Spare, the
+        // Repo naming the item removed (lib/projects/repo-projects.ts, savedProjects).
+        const box = (title: string): string =>
+          must(
+            new RegExp(`value="(\\d+)"[^>]*>${title}</label>`).exec(
+              sideProjects.html,
+            )?.[1],
+            `${title}'s box`,
+          );
+        const issueAt = `/pt-tools/work/issues/${issue.number}`;
+        const saved = await b.post(issueAt, [
+          ["action", "project-save"],
+          ...[2, 3, 25].map((i): [string, string] => [
+            "listed",
+            box(`Tools ${String(i)}`),
+          ]),
+          ["project", box("Tools 2")],
+          ["project", box("Tools 3")],
+          ["project", box("Spare")],
+        ]);
+        inBudget(issueAt, saved);
+        expect(
+          saved.status === 303 &&
+            new URL(saved.location ?? "/", BASE).searchParams.get("done") ===
+              "Added to 1 project, removed from 1 project.",
+          `Save: ${saved.status} ${saved.location}`,
+        );
+        const after = await b.get(islandAt);
+        expect(
+          !shows(after.html, "Tools 25") &&
+            /checked[^>]*>Spare<\/label>/.test(after.html),
+          "Save didn't leave Tools 25 and join Spare",
         );
       }
 
@@ -14549,7 +14587,9 @@ jobs:
       expect(
         issuePane.status === 200 &&
           shows(issuePane.html, "Wire the importer") &&
-          issuePane.html.includes(`href="${issuePage}"`),
+          issuePane.html.includes(`href="${issuePage}"`) &&
+          issuePane.html.includes("1 comment") &&
+          issuePane.html.includes("<strong>labels</strong>"),
         `the issue's panel: ${issuePane.status}`,
       );
       inBudget(issuePaneAt, issuePane);

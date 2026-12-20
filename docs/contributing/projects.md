@@ -129,6 +129,12 @@ reads the Project instead of whoever reads the repository. When text is needed, 
 read is null in REST and an error on the field in GraphQL, never an empty string. A draft's text lives nowhere but its
 Project.
 
+The item panel (lib/projects/item-pane.ts) reads an issue's or pull request's last `PANE_COMMENTS` comments from its
+repository beside the text, as the caller, names their authors in one call, and renders the text and every comment in
+one `bodies` call. A comment the caller can't read leaves the panel without comments, not without the rest. Its fields
+form is the one an issue's sidebar opens (`ItemFields`, lib/projects/item-fields.ts), posting `op=fields` to the item:
+only the fields whose value changed from the one drawn are written, so a field someone else set meanwhile stays theirs.
+
 ## Workflows
 
 Workflows hold a Status option by its id, so renaming the option leaves them working. Auto-archive runs from the
@@ -142,6 +148,18 @@ object's alarm.
   themselves. Otherwise the Status still changes and the page says the issue stayed open.
 - **Only a person's write closes an issue,** never another workflow's, so two workflows can't chase each other.
 - **Undo reopens it,** unless the issue's own state has changed since. A rename or a comment doesn't stop it.
+
+**Code review approved**, **Code changes requested** and **Pull request linked to issue** need no call of
+their own. The Repo already tells each Project of a review or a cross-reference (project-items CHANGES_FACTS), and
+`contentChanged` compares the item's reviewers and linked pull requests before and after. A reviewer whose word is new
+runs the review workflows, and when both verdicts are new, changes asked for win. A pull request number not there
+before runs the link workflow.
+
+**Auto-add sub-issues to project** is the Repo's: when an issue gets a parent (`issues.parent_issue_added`), it offers
+the sub-issue, through its own queue, to each Project that holds the parent and doesn't hold it (`markSubOffered`).
+That's one `project-items/offer` call each, as auto-add makes. The Project adds it only while the workflow is on, as
+whoever last changed the workflow (`workflows.by_*`, migration 0027). It doesn't add a Project's existing sub-issues,
+and only sub-issues in the parent's own repository, as an item's facts know its parent only there.
 
 An issue's news can arrive late. `contentChanged` ignores any that's older than what the item has.
 

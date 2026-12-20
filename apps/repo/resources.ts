@@ -42,6 +42,7 @@ export const resources: ResourcesOf = (mode) => {
         name: "githost-directory",
         id: local ? "local-directory" : undefined,
         migrationsDir: "../../packages/directory/migrations/directory",
+        replicated: true,
       },
       {
         binding: "facts",

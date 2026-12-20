@@ -180,7 +180,9 @@ export async function workflowsWrite(
       "done",
       w === undefined
         ? "Saved."
-        : `${w.name} is ${w.enabled ? "on" : "off"} and ${does}.`,
+        : w.kind === "sub_issues_added"
+          ? `${w.name} is ${w.enabled ? "on" : "off"}.`
+          : `${w.name} is ${w.enabled ? "on" : "off"} and ${does}.`,
       `workflow-${n}`,
     );
   } catch (e) {

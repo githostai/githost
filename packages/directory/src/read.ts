@@ -15,6 +15,7 @@ export {
   batch,
   found,
   primary,
+  primaryReads,
   reads,
   type D1Like,
   type Query,
