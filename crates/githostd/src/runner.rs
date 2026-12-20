@@ -301,8 +301,9 @@ impl State {
         };
         Some(format!(
             "{are} still running on this computer: {names}. {they} going, and spending, without githost-runner, \
-             though not for long with githost. To end {them}, start githost-runner again and stop {each} from its \
-             page on githost. Or run `githost-runner leave`, which also takes this computer off githost."
+             and githost can't stop {them} while githost-runner is stopped. To end {them}, start githost-runner \
+             again and stop {each} from its page on githost. Or run `githost-runner leave`, which also takes this \
+             computer off githost."
         ))
     }
 }
@@ -7532,6 +7533,14 @@ mod tests {
             three.starts_with(
                 "3 agents are still running on this computer: ada/finch, ada/robin and ada/wren. They keep"
             ),
+            "{three}"
+        );
+        assert!(
+            one.contains("githost can't stop it while githost-runner is stopped. To end it,"),
+            "{one}"
+        );
+        assert!(
+            three.contains("githost can't stop them while githost-runner is stopped. To end them,"),
             "{three}"
         );
     }
