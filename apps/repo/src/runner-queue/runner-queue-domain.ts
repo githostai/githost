@@ -507,7 +507,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
             // A job it was held back from (another size, jobs-ops.ts `resizing`) was never taken, so
             // it isn't released, but it waits all the same: the next container is booted for it too.
             (JobsOps.releaseHeld(context, now) > 0 ||
-              JobsSql.countQueued(context.sql, now) > 0)
+              JobsSql.anyQueued(context.sql, now))
           ) {
             BootSql.settle(context.sql);
             BootActor.queueAsk(context, now);

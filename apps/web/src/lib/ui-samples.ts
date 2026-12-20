@@ -41,6 +41,7 @@ export const writer: Abilities = {
   can_review: yes,
   can_merge: yes,
   can_apply_suggestion: yes,
+  can_resolve: yes,
 };
 export const reader: Abilities = {
   ...writer,
@@ -49,6 +50,7 @@ export const reader: Abilities = {
   can_review: no("Only writers review here."),
   can_merge: no("Only writers merge."),
   can_apply_suggestion: no("Only writers apply suggestions."),
+  can_resolve: no("Only the author and writers resolve conversations."),
   can_edit: no("Only its author and writers edit it."),
 };
 

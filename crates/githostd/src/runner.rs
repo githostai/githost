@@ -45,6 +45,10 @@ pub struct Session {
     /// middle of its turn), so it may have stopped in the middle of something. Until a wake tells it.
     #[serde(default)]
     pub cut: bool,
+    /// Its newest commands all failed in Claude Code's sandbox, and it was stopped for it: what said
+    /// so. Until a wake or a start tells it again.
+    #[serde(default)]
+    pub walled: Option<String>,
     /// What it was launched with, until it answers: kept awake for it, and told again at its next
     /// wake if it never did.
     #[serde(default)]
@@ -682,6 +686,11 @@ pub struct Runner {
     transcript_at: Mutex<HashMap<String, (i64, u64)>>,
     /// The size of a session's conversation when what ran was last read from it (`note_ran`).
     ran_read: Mutex<HashMap<String, u64>>,
+    /// The size of a session's conversation when its newest commands were last looked at (`walled_off`).
+    walls_read: Mutex<HashMap<String, u64>>,
+    /// The condition a session's failing commands found (githostd's own sandbox check failing since it
+    /// started): said until a wake or start finds the check passing again.
+    walls_condition: Mutex<Option<String>>,
     /// Sessions whose transcript githost refused for good (413: a piece over 4 MiB, which the
     /// runner never sends, or its part guard); not sent again.
     transcript_refused: Mutex<std::collections::HashSet<String>>,
@@ -1570,6 +1579,8 @@ impl Runner {
             unresumable: Mutex::default(),
             transcript_at: Mutex::default(),
             ran_read: Mutex::default(),
+            walls_read: Mutex::default(),
+            walls_condition: Mutex::default(),
             transcript_refused: Mutex::default(),
             login: Mutex::new(login),
             person: person_home(),
@@ -1685,6 +1696,18 @@ impl Runner {
             if s.cut {
                 report = Report::waiting(Some(Cause::MachineStopped), None);
                 return None;
+            }
+            // Stopped because its commands can't run: before how its turn ended, which only says it
+            // was stopped. A message or a start tries it again; what waits for it doesn't wake it.
+            if let Some(said) = &s.walled {
+                record(
+                    &self.home,
+                    json!({ "session": session, "asleep": Cause::SandboxFailed.name(), "harness_said": said }),
+                );
+                let sentence = Cause::SandboxFailed.sentence();
+                report = Report::waiting(Some(Cause::SandboxFailed), None);
+                report.message = Some(sentence.to_string());
+                return Some(format!("its last turn failed: {sentence}"));
             }
             // Before how its last turn ended, which was before it was told this. A message or a start
             // gives it the same words again; what waits for it already doesn't wake it.
@@ -3395,6 +3418,7 @@ impl Runner {
         }
         self.check_budget(job)?;
         self.check_sandbox()?;
+        self.walls_pass_again();
         self.at_capacity()?;
         self.check_disk()?;
         let workdir = folder_for(&self.root(), &job.agent.login)?;
@@ -3423,6 +3447,7 @@ impl Runner {
             files_of: None,
             plugin: self.budget_plugin().is_ok(),
             missed: 0,
+            walled: None,
             kit: job.kit.clone().unwrap_or_default(),
             idle_timeout_minutes: job.idle_timeout_minutes,
             turn_from: 0,
@@ -4269,6 +4294,7 @@ impl Runner {
         };
         self.check_budget(job)?;
         self.check_sandbox()?;
+        self.walls_pass_again();
         let ended_with = (self
             .state
             .lock()
@@ -4318,6 +4344,7 @@ impl Runner {
             files_of: files_of.or(job.resumes.clone()),
             plugin,
             missed: 0,
+            walled: None,
             kit: job.kit.clone().unwrap_or_default(),
             idle_timeout_minutes: job.idle_timeout_minutes,
             turn_from: now(),
@@ -4438,6 +4465,7 @@ impl Runner {
         }
         self.check_budget(job)?;
         self.check_sandbox()?;
+        self.walls_pass_again();
         // As its owner has it now: turned on or off since it last ran.
         s.agent.remote_control = job.agent.remote_control;
         // What it was started on, which a session taken back from githost doesn't know.
@@ -4514,6 +4542,7 @@ impl Runner {
             }
             if let Some(x) = st.sessions.get_mut(&session) {
                 x.cut = false;
+                x.walled = None;
                 x.agent = s.agent.clone();
                 x.native = native.clone();
                 x.state = "running".into();
@@ -4544,6 +4573,7 @@ impl Runner {
             // then: null would say the old session wasn't on this machine.
             self.check_budget(job)?;
             self.check_sandbox()?;
+            self.walls_pass_again();
             self.at_capacity_besides(old)?;
             self.check_disk()?;
             ended = self.end(old, Cause::Renewed, &why)?;
@@ -5153,7 +5183,10 @@ impl Runner {
                 } else {
                     false
                 };
-                if held || idle {
+                // Every command it ran failing in Claude Code's sandbox: stopped now, not left to spend
+                // its turn and its budget on commands that can't run (githost#485).
+                let walled = s.state == "running" && alive && self.walled_off(&s);
+                if held || idle || walled {
                     match self.claude.stop(&s.native, &env) {
                         Ok(()) => alive = false,
                         Err(e) => record(
@@ -5623,6 +5656,65 @@ impl Runner {
             .1 = size;
     }
 
+    /// Whether a running session's newest commands all failed because Claude Code's sandbox can't run
+    /// here: its sandbox's helper said it couldn't start, or they failed and githostd's own check of
+    /// the sandbox fails now too. Commands that failed for their own reasons (a write the sandbox
+    /// refused, as it should) are neither. Noted on the session, with what said so; the check failing
+    /// is this computer's condition too. Looked at only when its conversation has grown.
+    fn walled_off(&self, s: &Session) -> bool {
+        if s.walled.is_some() {
+            return true;
+        }
+        let Some(path) = self.transcript_path(s) else {
+            return false;
+        };
+        let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+        if self
+            .walls_read
+            .lock()
+            .unwrap()
+            .insert(s.session.clone(), size)
+            == Some(size)
+        {
+            return false;
+        }
+        let Some(w) = crate::harness::walled(&path, s.turn_from) else {
+            return false;
+        };
+        let check = self.check_sandbox();
+        let said = match (w.said, &check) {
+            (Some(said), _) => said,
+            (None, Err(e)) => e.clone(),
+            (None, Ok(())) => return false,
+        };
+        record(
+            &self.home,
+            json!({ "session": s.session, "agent": s.agent.login, "walled": said, "newest": w.newest,
+                    "check": check.as_ref().err() }),
+        );
+        if let Err(e) = &check {
+            let c = homeless(e);
+            let mut conditions = self.conditions.lock().unwrap();
+            if !conditions.contains(&c) {
+                conditions.push(c.clone());
+                *self.walls_condition.lock().unwrap() = Some(c);
+            }
+        }
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.walled = Some(said.clone());
+            }
+        });
+        true
+    }
+
+    /// The condition `walled_off` found, gone once githostd's sandbox check passes again.
+    fn walls_pass_again(&self) {
+        if let Some(c) = self.walls_condition.lock().unwrap().take() {
+            self.conditions.lock().unwrap().retain(|x| *x != c);
+        }
+    }
+
     /// Keep what the session's newest answer ran on, where its file says: the next report has it.
     fn note_ran(&self, s: &Session) {
         let Some(ran) = self
@@ -5831,6 +5923,7 @@ impl Runner {
                 files_of: None,
                 plugin: false,
                 missed: 0,
+                walled: None,
                 kit: crate::kit::Kit::default(),
                 idle_timeout_minutes: None,
                 turn_from: 0,

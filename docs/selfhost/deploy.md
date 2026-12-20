@@ -26,15 +26,21 @@ after, what an instance runs, its limits and cost, and plans and billing.
   your `PATH` before `pnpm install`, which runs `cargo fetch`. The deploy builds two WebAssembly
   modules for the `git` and `repo` Workers with it; nothing else of githost's Rust is built on your
   machine.
-- **Docker, running, with buildx** (`docker info` and `docker buildx version` both work), able to
-  build `linux/amd64` images. On an ARM machine that's emulation, which Docker Desktop has. The
-  deploy builds three images (the git engine, the workflow runner, and agents' containers) and pushes
-  them to your account's Cloudflare registry. It builds an image only when the registry doesn't
-  have it yet for the source it's made from, so the first deploy builds all three and later ones
-  only what changed. The images are the account's, not the instance's: every instance in the
-  account shares one repository for each, `githost-<key>`, tagged by a hash of its sources, so a
-  second instance at the same commit builds nothing. Their base images come from Docker Hub; no other
-  registry or token is needed.
+- **Docker, running, with buildx** (`docker info` and `docker buildx version` both work), able to build
+  `linux/amd64` images. On an ARM machine that's emulation, which Docker Desktop has. The deploy builds
+  its images (the git engine, the workflow runner, agents' containers and the rest) and pushes them to
+  your account's Cloudflare registry. It builds an image only when the registry doesn't have it yet for
+  the source it's made from, so the first deploy builds all of them and later ones only what changed.
+  The images are the account's, not the instance's: every instance in the account shares one repository
+  for each, `githost-<key>`, tagged by a hash of its sources, so a second instance at the same commit
+  builds nothing. Their base images come from Docker Hub, and the devcontainer bases (below) from
+  mcr.microsoft.com; neither needs signing in. Agents' containers also come in five more images, one on
+  each of Microsoft's common devcontainer bases (`base`, `typescript-node`, `python`, `rust` and `go`),
+  for repositories whose `devcontainer.json` names one. They're built the same way, tagged by their
+  sources and the base's current digest, so a later deploy builds one again when its base has moved. A
+  deploy with `--keep-images` builds none of them and doesn't ask mcr.microsoft.com: it takes the newest
+  built for its sources, and one the registry hasn't got is left out (the deploy says so, and agents that
+  would run on it start on githost's own image), unless `--new-images` names it, which fails.
 - **A Cloudflare account on the Workers Paid plan** (Containers need it), with R2 enabled (the R2
   page in the dashboard, once).
 - **A domain that's a zone on that account**, active on Cloudflare's nameservers. The instance
@@ -104,7 +110,7 @@ after, what an instance runs, its limits and cost, and plans and billing.
    ```
 
    It finds the account holding the host's zone, creates the databases, buckets, namespaces and queues
-   that are missing, and builds the three images, which can take a long time, longest under emulation.
+   that are missing, and builds the images it doesn't have yet, which can take a long time, longest under emulation.
    It keeps the instance's keys and its own values in the secrets folder (`githost-system.prod.env`;
    keep a copy: a new key can't open what the old one sealed). Then it builds every Worker, applies the
    D1 migrations, uploads the Workers leaves first, and says which commit each one serves. The
@@ -302,7 +308,7 @@ The deploy asks only whether [sign-in works](#sign-in-checked). Look at the rest
 - **The next backup,** since one can span a deploy: see that it [reads back whole](backup.md#scheduled-backups).
 
 **How long it takes.** githost.ai's deploys on December 18, 2026 took about ten minutes to build and two and a half to
-upload. A first deploy from an ARM Mac took about 35 minutes, 30 of them building the images under emulation.
+upload. A first deploy from an ARM Mac took about 35 minutes, 30 of them building the images under emulation (three images then).
 
 ## What runs
 

@@ -38,6 +38,8 @@ pub enum Cause {
     NoKey,
     /// Asleep: started or woken with something to do, it never began, nor when it was tried again.
     Unanswered,
+    /// Asleep: every command it ran failed, since Claude Code's sandbox can't run on its computer.
+    SandboxFailed,
     /// No sign-in for the model.
     Credential,
     /// The harness died on its own.
@@ -72,6 +74,7 @@ const ALL: &[Cause] = &[
     Cause::NoModel,
     Cause::NoKey,
     Cause::Unanswered,
+    Cause::SandboxFailed,
     Cause::Credential,
     Cause::HarnessFailed,
     Cause::MachineLost,
@@ -98,6 +101,7 @@ impl Cause {
             Cause::NoModel => "no-model",
             Cause::NoKey => "no-key",
             Cause::Unanswered => "unanswered",
+            Cause::SandboxFailed => "sandbox-failed",
             Cause::Credential => "credential",
             Cause::HarnessFailed => "harness-failed",
             Cause::MachineLost => "machine-lost",
@@ -135,6 +139,11 @@ impl Cause {
             // githost lets this through by its words (packages/lib/src/failed-turn.ts).
             Cause::Unanswered => {
                 "It hasn't answered since it was last started, though it was tried again."
+            }
+            // githost lets this through by its words (packages/lib/src/failed-turn.ts), and auth
+            // reads its cause in them (ending.ts).
+            Cause::SandboxFailed => {
+                "Every command it ran failed: its sandbox can't run on this computer."
             }
             Cause::Credential => "It has no working sign-in for the model.",
             Cause::HarnessFailed => "Its harness stopped on its own.",

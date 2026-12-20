@@ -112,7 +112,7 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
   </header>
   {elsewhere.length > 0 && (
     <div class="elsewhere stack-sm">
-      {elsewhere.map((t) => <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} context tokensAt={tokensAt} head={head} author={author} pending={pending} change={change} owners={owners} moreHref={moreOf?.(t)} moreLabel="Show every reply" here={reach} />)}
+      {elsewhere.map((t) => <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context tokensAt={tokensAt} head={head} author={author} pending={pending} change={change} owners={owners} moreHref={moreOf?.(t)} moreLabel="Show every reply" here={reach} />)}
     </div>
   )}
   <div class="body" {...(f.patch ? { tabindex: "0", role: "region", "aria-label": `Diff of ${f.filename}, scrollable` } : {})}>
@@ -165,7 +165,7 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
                       {(["LEFT", "RIGHT"] as const).map((sd) => (
                         <td colspan={3} class:list={[sd === "LEFT" ? "l" : "r", { empty: !(r.threads.some((t) => t.side === sd) || r.form?.side === sd || (sd === "RIGHT" && r.notes.length > 0)) }]}>
                           {sd === "RIGHT" && r.notes.map((a) => <CheckAnnotationNote annotation={a} />)}
-                          {r.threads.filter((t) => t.side === sd).map((t) => <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} original={textAt(t.side, t.line!)} tokensAt={tokensAt} head={head} author={author} pending={pending} change={change} owners={owners} moreHref={moreOf?.(t)} moreLabel="Show every reply" here={reach} />)}
+                          {r.threads.filter((t) => t.side === sd).map((t) => <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} original={textAt(t.side, t.line!)} tokensAt={tokensAt} head={head} author={author} pending={pending} change={change} owners={owners} moreHref={moreOf?.(t)} moreLabel="Show every reply" here={reach} />)}
                           {r.form?.side === sd && <LineForm at={r.form} path={f.filename} index={index} here={here} head={head} pending={pending} reach={reach} />}
                         </td>
                       ))}
@@ -174,7 +174,7 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
                 ) : (
                   <>
                     {r.notes.map((a) => <tr class="note"><td colspan={cols}><CheckAnnotationNote annotation={a} /></td></tr>)}
-                    {r.threads.map((t) => <tr class="note"><td colspan={cols}><ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} original={textAt(t.side, t.line!)} tokensAt={tokensAt} head={head} author={author} pending={pending} change={change} owners={owners} moreHref={moreOf?.(t)} moreLabel="Show every reply" here={reach} /></td></tr>)}
+                    {r.threads.map((t) => <tr class="note"><td colspan={cols}><ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} original={textAt(t.side, t.line!)} tokensAt={tokensAt} head={head} author={author} pending={pending} change={change} owners={owners} moreHref={moreOf?.(t)} moreLabel="Show every reply" here={reach} /></td></tr>)}
                     {r.form !== null && <tr class="note"><td colspan={cols}>{<LineForm at={r.form} path={f.filename} index={index} here={here} head={head} pending={pending} reach={reach} />}</td></tr>}
                   </>
                 )}

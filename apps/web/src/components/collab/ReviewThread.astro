@@ -16,6 +16,11 @@
  * now"), as a conversation comment's verb does. With `here`, the reply box has the reach line
  * (Reach.astro) under it: each agent the reply mentions, and when it reads it.
  *
+ * A resolved thread (`thread.resolved`) folds behind one line saying who resolved it and when; opened,
+ * it reads as before. With `canResolve` allowing it, a thread ends with "Resolve conversation" (or,
+ * resolved, "Unresolve conversation"): a plain form posting `action=resolve` or `unresolve` back to
+ * the page, so it works by keyboard and without JavaScript (githost#358).
+ *
  * @example <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} context here={{ kind: "pull", repo: "acme/atlas", number: 11 }} />
  */
 import MarkdownBox from "../MarkdownBox.astro";
@@ -43,6 +48,8 @@ interface Props {
   thread: Thread;
   canReply: Can;
   canApply: Can;
+  /** Whether the viewer may resolve and unresolve it; absent, no control is offered. */
+  canResolve?: Can | undefined;
   /** Show the file, line and the diff hunk above the comments (the conversation view). */
   context?: boolean;
   /** The lines a suggestion replaces, when the page knows them better than the diff hunk. */
@@ -66,7 +73,7 @@ interface Props {
   /** The pull request, for the reach line under the reply box; absent, no line. */
   here?: ReachHere | undefined;
 }
-const { thread: t, canReply, canApply, context = false, original, head, author, tokensAt, owners, rootNamed = false, pending = null, change, moreHref, moreLabel, here } = Astro.props;
+const { thread: t, canReply, canApply, canResolve, context = false, original, head, author, tokensAt, owners, rootNamed = false, pending = null, change, moreHref, moreLabel, here } = Astro.props;
 // "builder-7", "builder-7 and scout", "builder-7, scout and planner": the agents a comment asked to look now.
 const joinOf = (i: number, n: number) => (i === 0 ? "" : i === n - 1 ? " and " : ", ");
 const askedOf = (c: { reach?: { agent: string; act: "now" }[] | undefined }) => (c.reach ?? []).filter((m) => m.act === "now").map((m) => m.agent);
@@ -87,6 +94,8 @@ const hunkTokens = (l: DiffLine) => (l.t === "hunk" || l.t === "meta" ? null : l
 const originalTokens = t.line !== null && t.line !== undefined ? lines.map((text, i) => tk(t.side, t.line! - (lines.length - 1 - i), text)) : undefined;
 const anyHl = hunk.some((l) => hunkTokens(l) !== null);
 const replyId = `reply-${t.id}`;
+// Resolved, everything below its place folds behind the line saying so; open, it's a plain block.
+const Fold = t.resolved !== undefined ? "details" : "div";
 ---
 <div class="thread" id={`thread-${t.id}`}>
   {context && (
@@ -95,6 +104,14 @@ const replyId = `reply-${t.id}`;
       {t.side === "LEFT" && <Label size="sm">old side</Label>}
       {t.outdated && <Label size="sm" variant="attention">outdated</Label>}
     </p>
+  )}
+  <Fold class="thread-fold">
+  {t.resolved !== undefined && (
+    <summary class="thread-resolved">
+      <Icon name="check" />
+      <span class="tr-said">Resolved by <b class="tr-who">{t.resolved.by.login}</b> <Time at={t.resolved.at} /></span>
+      <span class="tr-show" aria-hidden="true"><span class="tr-open">Show</span><span class="tr-close">Hide</span></span>
+    </summary>
   )}
   {hunk.length > 0 && (
     <div class="thread-hunk" tabindex="0" role="region" aria-label={`Lines around ${t.path}${t.line ? `:${t.line}` : ""}, ${t.root.user.login}'s comment ${t.root.id}`}>
@@ -195,6 +212,13 @@ const replyId = `reply-${t.id}`;
       </form>
     </details>
   ) : Astro.locals.me !== null && <p class="hint">{canReply.why}</p>}
+  {canResolve?.ok === true && !draftThread && (
+    <form method="post" class="thread-resolve">
+      <input type="hidden" name="comment" value={String(t.id)} />
+      <button type="submit" class="btn btn-sm" name="action" value={t.resolved !== undefined ? "unresolve" : "resolve"}>{t.resolved !== undefined ? "Unresolve conversation" : "Resolve conversation"}</button>
+    </form>
+  )}
+  </Fold>
 </div>
 <style>
   .thread { border: 1px solid var(--border-surface); border-radius: var(--radius-container); font-size: var(--text-sm); background: var(--bg-canvas); overflow: hidden; min-width: 0; }
@@ -226,6 +250,18 @@ const replyId = `reply-${t.id}`;
   .tc-head :global(.tc-menu .menu-danger:hover) { background: var(--bg-danger-subtle); }
   .tc-change-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); justify-content: flex-end; }
   .apply { display: flex; flex-wrap: wrap; gap: var(--space-inline); align-items: center; }
+  /* A resolved thread's fold: one quiet line, with who resolved it and Show or Hide. */
+  .thread-resolved { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); padding: var(--space-inline) var(--space-parts); color: var(--fg-muted); font-size: var(--text-sm); cursor: pointer; min-height: 24px; list-style: none; }
+  .thread-resolved::-webkit-details-marker { display: none; }
+  .thread-resolved :global(.octicon) { color: var(--fg-success); }
+  .tr-said { flex: 1 1 12rem; min-width: 0; }
+  /* A summary holds no links (nested-interactive): the name is plain ink here, a link in the thread. */
+  .tr-who { color: var(--fg-default); font-weight: var(--fw-medium); }
+  .tr-show { color: var(--fg-accent); }
+  .tr-show .tr-close, .thread-fold[open] .tr-show .tr-open { display: none; }
+  .thread-fold[open] .tr-show .tr-close { display: inline; }
+  .thread-fold[open] > .thread-resolved { border-bottom: 1px solid var(--border-muted); }
+  .thread-resolve { display: flex; justify-content: flex-end; padding: var(--space-inline) var(--gap-rows); border-top: 1px solid var(--border-muted); background: var(--bg-subtle); }
   .thread-reply { padding: var(--space-inline) var(--gap-rows); border-top: 1px solid var(--border-muted); background: var(--bg-subtle); }
   .thread-reply summary { cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); min-height: 24px; display: flex; align-items: center; gap: var(--space-inline); }
   .thread-reply summary:hover { color: var(--fg-default); }

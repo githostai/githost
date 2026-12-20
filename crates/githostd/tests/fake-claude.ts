@@ -108,6 +108,18 @@ type Script = {
     status?: "busy" | "idle";
     readyMs?: number;
   };
+  /**
+   * Its turn runs `times` commands (its Bash tool), each failing with `text`, and then goes on
+   * working, as an agent retrying them does, until it's stopped. Only while `runs` is at most `runs`.
+   */
+  failing?: { text: string; times: number; runs?: number };
+  /**
+   * Its turn runs these commands through Claude Code's own sandbox (`srt -c`, from
+   * @anthropic-ai/sandbox-runtime), with the system's bubblewrap rather than the test's stand-in, and
+   * writes each result as its Bash tool's, as Claude Code frames a failure ("Exit code N" first).
+   * Then it goes on working until it's stopped.
+   */
+  srt?: string[];
   /** Folders (relative to the session's) to wait for before anything else, as an agent waits for a clone githostd makes after launch. */
   waitFor?: string[];
   write?: Record<string, string>;
@@ -586,6 +598,85 @@ async function session(id: string): Promise<void> {
     });
   };
   await plugin();
+  const commands = script.srt ?? [];
+  if (commands.length > 0) {
+    // The test's stand-ins for bubblewrap sit in the runner's home (beside CLAUDE_CONFIG_DIR): srt
+    // takes a bare `bwrap` from PATH, and has to find the system's.
+    const stand = join(dirname(process.env.CLAUDE_CONFIG_DIR ?? ""), "bin");
+    const path = (process.env.PATH ?? "")
+      .split(":")
+      .filter((d) => d !== stand)
+      .join(":");
+    commands.forEach((command, i) => {
+      const r = spawnSync("srt", ["-c", command], {
+        cwd: row.cwd,
+        encoding: "utf8",
+        timeout: 30_000,
+        env: { ...process.env, PATH: path },
+      });
+      const out = `${r.stdout}${r.stderr}`.trim();
+      const failed = r.status !== 0;
+      const use = `toolu_srt_${String(row.runs)}_${String(i)}`;
+      line({
+        type: "assistant",
+        message: {
+          content: [
+            { type: "tool_use", id: use, name: "Bash", input: { command } },
+          ],
+        },
+      });
+      line({
+        type: "user",
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: use,
+              is_error: failed,
+              content: failed
+                ? `Exit code ${String(r.status ?? 1)}\n${out}`
+                : out,
+            },
+          ],
+        },
+      });
+    });
+    await new Promise<void>((r) => setTimeout(r, 3_600_000));
+  }
+  const failing = script.failing;
+  if (failing !== undefined && row.runs <= (failing.runs ?? Infinity)) {
+    for (let i = 0; i < failing.times; i++) {
+      const use = `toolu_${String(row.runs)}_${String(i)}`;
+      line({
+        type: "assistant",
+        message: {
+          content: [
+            {
+              type: "tool_use",
+              id: use,
+              name: "Bash",
+              input: { command: "ls" },
+            },
+          ],
+        },
+      });
+      line({
+        type: "user",
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: use,
+              is_error: true,
+              content: failing.text,
+            },
+          ],
+        },
+      });
+      sleepMs(300);
+    }
+    await new Promise<void>((r) => setTimeout(r, 3_600_000));
+  }
   const uncounted = process.env.GITHOST_UNCOUNTED ?? "";
   if (
     script.uncounted !== undefined &&
