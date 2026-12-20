@@ -1,4 +1,4 @@
-// Workflow run artifacts, main's ci/artifacts.ts on this Domain's rows. A job of its run's current
+// Workflow run artifacts, on this Domain's rows. A job of its run's current
 // attempt reserves an artifact here with every check at once: the name, the size, the retention,
 // the owner's storage plan (the Tenant's reserve, the one call, before anything is written), at
 // most MAX_RUN_ARTIFACTS a run, and a name a ready artifact of the attempt already has. RepoService
@@ -22,15 +22,15 @@ import * as CiRunsSql from "./ci-runs-sql.ts";
 import * as CiSql from "./ci-sql.ts";
 import { overLimit } from "../repo/over-limit.ts";
 
-/** A part of an artifact's upload, at most: 64 MiB (main's ARTIFACT_PART). */
+/** A part of an artifact's upload, at most: 64 MiB. */
 const ARTIFACT_PART = 64 * 2 ** 20;
-/** An artifact's bytes, at most: 4 GiB less a part (main's MAX_ARTIFACT). */
+/** An artifact's bytes, at most: 4 GiB less a part. */
 const MAX_ARTIFACT = 4 * 2 ** 30 - ARTIFACT_PART;
-/** A job's step summary, at most: 1 MiB (main's MAX_SUMMARY). */
+/** A job's step summary, at most: 1 MiB. */
 const MAX_SUMMARY = 1 << 20;
 /** A multipart upload's parts, at most (R2's). */
 const MAX_ARTIFACT_PARTS = 10_000;
-/** A run's uploading and ready artifacts, at most (main's MAX_RUN_ARTIFACTS). */
+/** A run's uploading and ready artifacts, at most. */
 const MAX_RUN_ARTIFACTS = 500;
 /** Expired artifacts one sweep step retires, at most. */
 const EXPIRE_BATCH = 100;

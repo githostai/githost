@@ -7,7 +7,7 @@
 // No call when the text names no team, or when an agent owns the repository (its owner is no
 // Tenant, so it has no teams). The handler calls `expand` after authorizing and before its
 // transaction. Who may read a private repository is the Inbox's settle to decide, as for every
-// reason. The org expands them only for a writer who is its member (main's readersOf): anyone else,
+// reason. The org expands them only for a writer who is its member: anyone else,
 // an outside collaborator or a commenter on a public repository, notifies no team.
 import * as IssuesRefs from "../issues/issues-refs.ts";
 import type * as Repo from "../repo/repo.ts";

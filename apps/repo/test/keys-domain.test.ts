@@ -1569,7 +1569,7 @@ describe("what's written down", () => {
           .map((r) => r.home),
     );
 
-  it("never says someone other than the claim, and names a key by its whole id in an object from before the log", async () => {
+  it("never says someone other than the claim, and names a key by its whole id", async () => {
     const repoId = await makeRepo();
     const agent = await makeAgent(repoId);
     const key = await save(repoId);

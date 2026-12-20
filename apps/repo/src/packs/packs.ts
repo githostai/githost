@@ -1,7 +1,7 @@
 // The pack aspect's contracts (docs/contributing/git.md, Reclaiming what nothing reaches): what git
 // sends repo to serve the git protocol, and what repo answers. git owns the protocol (pkt-lines, v0
 // and v2 advertisement, negotiation, side-band, report-status); repo sees structured data and pack
-// bytes (settled with plat-d1, 2026-12-14). git calls RepoService only; RepoService resolves the
+// bytes. git calls RepoService only; RepoService resolves the
 // repository in D1 and forwards to its RepoDomain. The surfaces'
 // code reads (web, api, mcp) take the same path: RepoService authorizes in the Repo DO and calls
 // the engine, so no surface holds a pack grant. Types only, until the bodies land; each call's
@@ -353,7 +353,7 @@ export interface ReclaimPack {
 
 /**
  * What the repository stores against what it holds, and what reclaim does next, or why it does
- * nothing: for measurements and operators (the gateway's reclaimState).
+ * nothing: for measurements and operators.
  */
 export interface ReclaimState {
   /** The first RECLAIM_STATE_LIST listed packs, oldest first. */

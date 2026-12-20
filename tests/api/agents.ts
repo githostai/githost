@@ -397,7 +397,7 @@ export async function agentsChecks(h: Helpers) {
       const next = /<([^>]+)>; rel="next"/.exec(
         p1.headers.get("link") ?? "",
       )?.[1];
-      // The system's next link carries an opaque cursor, where the old gateway's carried the last login.
+      // The next link carries an opaque cursor.
       expect(
         next !== undefined && new URL(next).searchParams.has("after"),
         `next: ${p1.headers.get("link")}`,

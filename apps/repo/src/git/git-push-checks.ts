@@ -1,5 +1,5 @@
 // What a push's updates are checked against once the engine has answered: the checks that need the
-// pushed objects (ported from the gateway's pulls/push.ts and git.ts pathRefusal). can() decided, at
+// pushed objects. can() decided, at
 // start, everything that doesn't: the role, ref scopes, a lock, deletion, the merge queue's refs.
 // Pure: no I/O.
 import type {

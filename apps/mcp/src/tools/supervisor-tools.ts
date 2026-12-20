@@ -1,8 +1,7 @@
-// A supervisor's tools (docs/contributing/mcp.md): what a
-// lead does with its reports from its own session, onto the report's own Account in auth. Its
-// sessions (S(mcp, session)), its transcript, its budget (S(mcp, budget)), and the owner's list of
-// agents (S(mcp, agents)). Each Account decides whether the caller may: its person owner or its
-// chain, as the gateway did.
+// A supervisor's tools (docs/contributing/mcp.md): what a lead does with its reports
+// from its own session, onto the report's own Account in auth. Its sessions (S(mcp, session)), its
+// transcript, its budget (S(mcp, budget)), and the owner's list of agents (S(mcp, agents)). Each
+// Account decides whether the caller may: its person owner or its chain.
 //
 // A report is named by its login, `owner/name`, or by its name alone for the caller's own owner's
 // agent; one directory read finds its id.

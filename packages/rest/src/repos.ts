@@ -1,5 +1,5 @@
-// Repositories (docs/api/v3.md): `GET /repos/:owner/:repo`, ported from the gateway's
-// api/v3-repos.ts repoNow. The name resolves in the directory (old names included); the Repo
+// Repositories (docs/api/v3.md): `GET /repos/:owner/:repo`.
+// The name resolves in the directory (old names included); the Repo
 // object answers the repository and the caller's permission, and its not-found covers one the
 // caller may not read, so rest never decides visibility.
 
@@ -221,7 +221,7 @@ export async function createUserRepo(
 
 /**
  * `POST /orgs/:org/repos`, with POST /user/repos' body: a repository in the org. The
- * org's Tenant decides whether the caller may create there (an owner only, main's rule) as repo's
+ * org's Tenant decides whether the caller may create there (an owner only) as repo's
  * service reserves the slot, so a refusal is its 403 and no call of rest's.
  * Calls: directory accountByLogin (1), then as POST /user/repos (4).
  */
@@ -274,12 +274,12 @@ async function createInOrg(
   return await createUnder(deps, create, org.id, b);
 }
 
-/** The acceptance interface's org: its repositories are always private, as on main. */
+/** The acceptance interface's org: its repositories are always private. */
 const ACCEPTANCE_ORG = "acceptance";
 
 /**
  * The visibility a create asks for: `visibility`, else `private`, else private. GitHub defaults to
- * public; githost defaults to private, as main did, so a client that says nothing publishes nothing.
+ * public; githost defaults to private, so a client that says nothing publishes nothing.
  */
 function visibilityOf(b: Body): "public" | "private" {
   const priv = flag(b, "private");

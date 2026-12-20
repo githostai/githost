@@ -7,8 +7,7 @@
 //! - `GET /health` → 200.
 //!
 //! All but `/health` need `x-githost-secret`: GITHOST_RUNNER_SECRET. The runner holds no credential of
-//! githost's own (it refuses to start with GITHOST_INTERNAL_SECRET set): each job comes with one for
-//! its reports, and its GITHUB_TOKEN.
+//! githost's own: each job comes with one for its reports, and its GITHUB_TOKEN.
 //!
 //! In a Container (GITHOST_RUNNER_ISOLATION=job) the machine is one job's own: the runner, root there,
 //! takes one job, runs it as `runner`, who can become root, and ends with it. Elsewhere it runs many
@@ -68,11 +67,6 @@ fn main() {
             }
         }
     }
-    if std::env::var_os("GITHOST_INTERNAL_SECRET").is_some() {
-        // Whatever a job can read of this process must not open the gateway: refuse to hold it.
-        eprintln!("runner: GITHOST_INTERNAL_SECRET is set, and the runner must never hold the gateway's secret. Give it GITHOST_RUNNER_SECRET instead (the engine's RUNNER_SECRET) and rotate INTERNAL_SECRET, which jobs on this runner may have seen.");
-        std::process::exit(2);
-    }
     let secret = std::env::var("GITHOST_RUNNER_SECRET").ok().filter(|s| s.len() >= 32).unwrap_or_else(|| {
         eprintln!("GITHOST_RUNNER_SECRET must be set (at least 32 characters)");
         std::process::exit(2);
@@ -83,9 +77,6 @@ fn main() {
     std::fs::remove_dir_all(data.join("work")).ok();
     std::fs::remove_dir_all(data.join("jobs")).ok();
 
-    if let Ok(v) = std::env::var("GITHOST_RUNNER_SANDBOX") {
-        eprintln!("runner: GITHOST_RUNNER_SANDBOX={v} is no longer read: a sandbox is always required, unless GITHOST_RUNNER_ALLOW_UNISOLATED=1");
-    }
     let own = std::env::var("GITHOST_RUNNER_ISOLATION").is_ok_and(|v| v == "job");
     let fallback = match std::env::var("GITHOST_RUNNER_ISOLATION").as_deref() {
         Ok("job") => Fallback::Refuse,

@@ -4,8 +4,8 @@
 //! **The gate.** Building a pack, filling the cache, a cover, a repack and indexing a push each hold
 //! memory that grows with the repository: the objects they count or index. Unbounded, forty of them
 //! at once OOM-killed the container (exit 137) and every pack in flight died with it (githost.ai
-//! 2026-12-16, about thirty clones of one repository after a deploy; the wiki's "How git holds up
-//! under many agents"). So each takes a permit from a [`Gate`], weighted by what it is
+//! 2026-12-16, about thirty clones of one repository after a deploy; docs/contributing/git.md,
+//! Serving a clone). So each takes a permit from a [`Gate`], weighted by what it is
 //! estimated to hold, before its work begins. The gate admits in arrival order: the first waiter
 //! goes once its weight fits in the budget beside what is held, or at once when nothing is held
 //! (so one task larger than the budget still runs, alone). Strict order means a large build is
@@ -144,9 +144,9 @@ pub(crate) const FETCH_WEIGHT: u64 = 64 * MIB;
 /// repository past 2.5 GiB (githost.ai, 2026-12-17 05:05). Planned from it, its parts are 8 MiB,
 /// doubling past the 32nd: a fetch that turns out large still fits its 40 parts.
 pub(crate) const FETCH_BYTES: u64 = 64 * MIB;
-/// What indexing a pack holds: about this plus [`INDEX_PER_OBJECT`] for each of its objects
-/// (a push's measured 100 MiB + 200 B an object, apps/gateway/src/engine-size.ts, whose 100 MiB
-/// is mostly the process's own).
+/// What indexing a pack holds: about this plus [`INDEX_PER_OBJECT`] for each of its objects (a
+/// push's measured 100 MiB + 200 B an object, apps/engine/src/engine-size.ts, whose 100 MiB is
+/// mostly the process's own).
 pub(crate) const INDEX_BASE: u64 = 32 * MIB;
 pub(crate) const INDEX_PER_OBJECT: u64 = 200;
 
@@ -383,11 +383,10 @@ impl Gate {
     fn enter(&'static self, weight: u64, cap: Duration, job: bool) -> Result<Permit, Busy> {
         let started = Instant::now();
         let mut s = lock(&self.state);
-        // Weighing nothing, it takes no one's room: in at once, never queued. The one such request is
-        // one that holds a permit in this lane already (a fetch read by range, its pack built under
-        // its own: main.rs `prebuilt`). Queued in turn, it waited behind a request waiting for the
-        // room it holds, and both waited out the cap (product-head's load, 2026-12-17: fetches of
-        // 108-120 s, one fetch at a time in a small container's lane).
+        // Weighing nothing, it takes no one's room: in at once, never queued. The one such request is one that holds
+        // a permit in this lane already (a fetch read by range, its pack built under its own: main.rs `prebuilt`).
+        // Queued in turn, it waited behind a request waiting for the room it holds, and both waited out the cap
+        // (2026-12-17: fetches of 108-120 s, one fetch at a time in a small container's lane).
         if weight == 0 {
             s.holders += 1;
             s.admitted += 1;
@@ -1213,8 +1212,7 @@ fn doomed() -> &'static Mutex<Vec<(String, String, u32)>> {
 /// from, and one built before its follow opens (or between two opens) reads as unread. A pack small
 /// enough for part 0 is never in R2 at all, only in the follow's inline event, so dropping its
 /// flight cut the clone about to follow it ("the engine no longer has this pack's build") whenever
-/// a repack landed first (plat-git, git.test.ts:305). [`sweep`] drops an R2 flight once it has
-/// lingered past its last reader.
+/// a repack landed first. [`sweep`] drops an R2 flight once it has lingered past its last reader.
 pub(crate) fn forget(repo: &str) {
     let mut map = lock(&flights().map);
     map.retain(|key, fl| {
@@ -1276,7 +1274,7 @@ pub(crate) trait Parts: Sync {
     fn failed(&self, repo: &str, hash: &str, reason: &str) -> Res<()>;
     /// Store the pack's end (`end`: total, trailer, parts) for a flight whose last part couldn't say
     /// it (a growing one): a follower that finds the flight only in R2, its engine's follow gone,
-    /// ends on it (plat-git's long follow).
+    /// ends on it.
     fn end(&self, repo: &str, hash: &str, finish: &Finish) -> Res<()>;
     /// Delete parts `0..parts`, the failed marker and the end.
     fn delete(&self, repo: &str, hash: &str, parts: u32) -> Res<()>;
@@ -1419,7 +1417,7 @@ fn store_parts(flight: &Flight, parts: &dyn Parts, size: u64) -> Res<()> {
         loop {
             // The last part takes the rest: it waits for the build's end. Any other waits for a byte
             // past its end, or the end: a part whose end is the pack's must be the last, with its
-            // finish, never followed by an empty one (plat-pack; R2's egress refuses an empty put).
+            // finish, never followed by an empty one (R2's egress refuses an empty put).
             let want = if n + 1 == PARTS_MAX { u64::MAX } else { part_len(size, n) };
             // In memory, a part past PIECE can't wait to be whole (SPOOL holds two pieces): it goes
             // up a piece at a time as it's built, and says no end.
@@ -2247,11 +2245,10 @@ mod tests {
         assert_eq!(fetches().status().held, 0);
     }
 
-    /// A fetch read by range holds its fetch permit while it builds its pack (main.rs `prebuilt`),
-    /// then is admitted again, at weight 0, for its flight. Queued in turn, that second admission
-    /// waited behind a fetch that was waiting for the room the first holds, and both waited out the
-    /// cap: product-head's load (2026-12-17), one fetch at a time in a small container's lane, fetches
-    /// of 108-120 s. Weighing nothing, it takes no one's room, so it goes in at once.
+    /// A fetch read by range holds its fetch permit while it builds its pack (main.rs `prebuilt`), then is admitted
+    /// again, at weight 0, for its flight. Queued in turn, that second admission waited behind a fetch that was
+    /// waiting for the room the first holds, and both waited out the cap (2026-12-17: one fetch at a time in a small
+    /// container's lane, fetches of 108-120 s). Weighing nothing, it takes no one's room, so it goes in at once.
     #[test]
     fn a_permit_of_no_weight_never_waits_behind_the_queue() {
         let gate: &'static Gate = Box::leak(Box::new(Gate::new("fetches", FETCH_WEIGHT, 0)));
@@ -2329,7 +2326,7 @@ mod tests {
 
     /// While a flight's `prepare` fills, its follower hears how far the fill is (main.rs
     /// `ensure_packs_counted` reports into `filling()`), then that it's admitted: a cold fill of
-    /// minutes is progress, not a stall (plat-git's FOLLOW_STALL_MS).
+    /// minutes is progress, not a stall (FOLLOW_STALL_MS).
     #[test]
     fn a_follower_hears_the_fill_and_the_admission() {
         let repo = format!("fill-{}", crate::unique_id());
@@ -2489,7 +2486,7 @@ mod tests {
     }
 
     /// A pack whose end falls on a part's end: that part is the last, with its finish, and no empty
-    /// part follows it, however long the build takes to say it's done after its last byte (plat-pack).
+    /// part follows it, however long the build takes to say it's done after its last byte.
     #[test]
     fn a_pack_ending_on_a_parts_end_has_no_empty_part() {
         let repo = format!("r2-{}", crate::unique_id());

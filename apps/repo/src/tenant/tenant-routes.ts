@@ -492,8 +492,8 @@ const TENANT_ROUTES: readonly Route[] = [
     whileStopped: true,
     accepts: [
       service(["repo", "auth"], "teams"),
-      // api's org routes at main's paths, which name a team by slug: anyone inside, or a site
-      // administrator through api.
+      // api's org routes, which name a team by slug: anyone inside, or a site administrator through
+      // api.
       principal,
       service(["api"], "admin"),
     ],

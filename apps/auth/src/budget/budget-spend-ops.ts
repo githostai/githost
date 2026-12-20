@@ -655,19 +655,22 @@ function count(
   to: number,
   letGo: boolean,
   now: number,
-  mark?: Budget.Mark,
+  mark: Budget.Mark | undefined,
+  counted: (() => void) | undefined,
 ): void {
   const self = context.entity.accountId;
   context.storage.transactionSync(() => {
-    const { runs, counted, marks } = LedgerSql.selectCounting(
-      context.sql,
-      self,
-    );
+    counted?.();
+    const {
+      runs,
+      counted: ids,
+      marks,
+    } = LedgerSql.selectCounting(context.sql, self);
     if (mark !== undefined && isMarked(marks, mark)) return;
     const fresh = entries
       .filter(
         (e) =>
-          counted?.includes(e.id) !== true &&
+          ids?.includes(e.id) !== true &&
           // Told before totals were kept.
           LedgerSql.selectEntry(context, e.id) === undefined,
       )
@@ -683,10 +686,7 @@ function count(
     }
     const change = {
       own: -sumOf(fresh),
-      counted: [
-        ...(counted ?? []).slice(-KEPT_COUNTED),
-        ...fresh.map((e) => e.id),
-      ],
+      counted: [...(ids ?? []).slice(-KEPT_COUNTED), ...fresh.map((e) => e.id)],
       ...(mark === undefined
         ? {}
         : { marks: { ...marks, [mark.stream]: mark.seq } }),
@@ -873,6 +873,7 @@ const mayBeTold = (
  * Write what this agent's calls cost, to the budget that let them go (`budgetId`, as POST /budget/ask
  * named it), or, with none named, the one it spends from now (1 call, and 1 for each passed on to).
  * Throws when that can't be reached, once it's counted here: told again, it isn't counted again.
+ * `counted` runs in the transaction that counts them, for what the caller keeps of that.
  */
 async function spend(
   context: Account.Context,
@@ -880,19 +881,21 @@ async function spend(
   entries: readonly Ledger.Entry[],
   budgetId: number | null,
   mark?: Budget.Mark,
+  counted?: () => void,
 ): Promise<Budget.Standing> {
   const self = context.entity.accountId;
   const { to, letGo } = takerOf(context, budgetId);
   if (to !== self && mayBeTold(context, entries)) {
     await tellCalls(context, entries, budgetId);
-    context.storage.transactionSync(() =>
+    context.storage.transactionSync(() => {
+      counted?.();
       LedgerSql.save(context, LedgerSql.booksOf(context), {
         counted: entries.map((e) => e.id),
-      }),
-    );
+      });
+    });
     return await standing(context, rid, 1);
   }
-  count(context, entries, to, letGo, Date.now(), mark);
+  count(context, entries, to, letGo, Date.now(), mark, counted);
   if (to === self) return standingHere(context, self);
   try {
     const access = await BudgetOps.budgetAccess(context, self, rid);
@@ -947,7 +950,7 @@ async function receiveSpend(
     if (message.uncounted === true) {
       // Counted here, and sent with budget/told.
       const { to, letGo } = takerOf(context, budgetId);
-      count(context, entries, to, letGo, Date.now());
+      count(context, entries, to, letGo, Date.now(), undefined, undefined);
       context.storage.transactionSync(() => BudgetToldOps.soon(context));
     } else await tellCalls(context, entries, budgetId);
   } catch (error) {

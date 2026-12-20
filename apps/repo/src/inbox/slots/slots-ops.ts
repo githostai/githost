@@ -1,4 +1,4 @@
-// Settle and supersede (the gateway's events/slots.ts, keyed by ids): the Inbox's pending slots.
+// Settle and supersede (keyed by ids): the Inbox's pending slots.
 //
 // A notification is a claim on attention, so it says where things stand, never the steps taken.
 // Each subject has one slot, keyed like the thread it becomes. A delivery carries the subject's state

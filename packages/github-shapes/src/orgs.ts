@@ -1,5 +1,4 @@
-// GitHub's organization and team JSON (docs/api/v3.md), copied field for field from the gateway's
-// orgShape and teamShape (apps/gateway/src/api/v3-accounts.ts), so the port answers as it did.
+// GitHub's organization and team JSON (docs/api/v3.md).
 import type { Role } from "./permissions.ts";
 import { iso, textOrNull } from "./time.ts";
 import { accountNodeId, simpleUser, type Account } from "./users.ts";
@@ -138,8 +137,8 @@ export function teamShape(
 }
 
 /**
- * GitHub's org membership (`GET /orgs/:org/memberships/:username`), as the gateway's
- * membershipShape: always `active` (an invitation isn't a membership yet), an owner's role `admin`.
+ * GitHub's org membership (`GET /orgs/:org/memberships/:username`):
+ * always `active` (an invitation isn't a membership yet), an owner's role `admin`.
  */
 export function orgMembershipShape(
   origin: string,

@@ -1,6 +1,5 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
-// The watches aspect (program notebooks/watches.md, watches-port.md): its globs (lifted from the
-// gateway's watches.test.ts), a watch's writes with their versions and the Inbox copy on the outbox
+// The watches aspect: its globs, a watch's writes with their versions and the Inbox copy on the outbox
 // stream, and ringing over real DO SQL: a ref update through RefsOps.apply arms watches/ring, and a
 // step puts one `inbox/delivery` per matched watch, never the pusher's own, paged, wide when the
 // update's paths are truncated, and with one engine read when they're unknown.

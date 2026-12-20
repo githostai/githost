@@ -6,10 +6,10 @@
 //   GET /api/admin/orgs/without-owner?cursor=   → {organizations: [{id, login}], next, complete}
 //     every organization that has none, newest first
 //
-// An owner is then named with PUT /api/v3/orgs/:org/memberships/:username {role: admin}
-// (rest/org-v3-ops.ts). Both read the directory's copy of each organization's owners, which its Tenant
-// writes. While some haven't (made before the copy was, and not awake since), a read asks a few of
-// them to, and says `complete: false` until all have: one may be missing from the answer.
+// An owner is then named with PUT /api/v3/orgs/:org/memberships/:username {role: admin} (rest/org-v3-ops.ts). Both
+// read the directory's copy of each organization's owners, which its Tenant writes. A new organization's Tenant
+// writes them from its queue, a moment after it's made. While some haven't, a read asks a few of them to, and says
+// `complete: false` until all have: one may be missing from the answer.
 //
 // Subrequests: the caller's (CALLER_CALLS), auth's site-admin (1), the person (1, owns-alone only), then
 // BOUNDS.settled.

@@ -1,4 +1,4 @@
-// Web Push, the wire half (the gateway's push/webpush.ts and push/channel.ts webPush): a message
+// Web Push, the wire half: a message
 // encrypted for one browser subscription (RFC 8291, `aes128gcm` of RFC 8188) and signed for the push
 // service with VAPID (RFC 8292), sent as one POST (RFC 8030) with a TTL, an Urgency and a Topic, so
 // the push service keeps only the newest message per subject for a device that's offline. WebCrypto

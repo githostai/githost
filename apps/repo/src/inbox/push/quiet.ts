@@ -1,4 +1,4 @@
-// Quiet hours (the gateway's push/quiet.ts): a device's local window when nothing is pushed to it.
+// Quiet hours: a device's local window when nothing is pushed to it.
 // A push that settles inside it waits in the queue until it ends.
 import type * as Inbox from "../inbox.ts";
 

@@ -75,7 +75,7 @@ const shaping = (deps: Deps, d: DirectoryRepo): Shaping => ({
   people: (id) => ({ id, login: "ghost", type: "User" }),
 });
 
-/** A path's hook or delivery id: a positive integer, else Not Found (main's api.ts:147). */
+/** A path's hook or delivery id: a positive integer, else Not Found. */
 export function idOf(raw: string): number {
   const n = Number(raw);
   if (!/^\d{1,15}$/.test(raw) || !Number.isSafeInteger(n) || n <= 0)
@@ -282,7 +282,7 @@ export async function getDelivery(
 
 /**
  * `POST /repos/:owner/:repo/hooks/:hook_id/deliveries/:delivery_id/attempts`: 202. 422 when its
- * body was cut and its event has gone (main's api.ts:349).
+ * body was cut and its event has gone.
  */
 export async function redeliver(
   deps: Deps,

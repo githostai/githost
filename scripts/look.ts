@@ -1,8 +1,8 @@
 // `node scripts/look.ts [--as <who>] [--walk <file.ts>] [--widths 1440,390] [--themes light,dark] <path>...`:
 // pictures of a running githost's pages with a real team in it, on a machine with nothing set up. It starts
-// scripts/demo-team.ts (the split system, seeded with mara's team), signs in, opens each path at both widths in
-// both themes, and prints a line per view: its status, whether it fits its width, any script error. The pictures
-// come last, as WebP in base64, so a machine whose only way out is its log (a GitHub runner) can hand them over:
+// scripts/demo-team.ts (githost, seeded with mara's team), signs in, opens each path at both widths in both
+// themes, and prints a line per view: its status, whether it fits its width, any script error. The pictures come
+// last, as WebP in base64, so a machine whose only way out is its log (a GitHub runner) can hand them over:
 //
 //   LOOK <file name> <base64, 8,000 characters a line>
 //

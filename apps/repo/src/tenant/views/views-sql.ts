@@ -213,7 +213,7 @@ function dropHome(sql: SqlStorage, home: number): void {
 
 // ---- a home's received invitations ----
 
-/** The most invitations a home holds for one account, waiting (main's MAX_HELD_INVITATIONS). */
+/** The most invitations a home holds for one account, waiting. */
 const MAX_HELD_INVITATIONS = 100;
 
 /**

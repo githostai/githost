@@ -1827,7 +1827,7 @@ describe("RepoService /code", () => {
     );
   });
 
-  it("plans an archive under the gateway's name, and answers its size alone for head", async () => {
+  it("plans an archive under the name web gives the file, and answers its size alone for head", async () => {
     await repository(3109, "arch", "public", REFS, () => {
       throw new Error("an archive's bytes skip the Domain's engine");
     });

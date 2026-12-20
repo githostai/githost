@@ -1137,19 +1137,6 @@ jobs:
     std::fs::remove_dir_all(&root).ok();
 }
 
-#[test]
-fn refuses_to_hold_the_gateways_secret() {
-    let out = Command::new(env!("CARGO_BIN_EXE_githost-job-runner"))
-        .args(["--listen", "127.0.0.1:0", "--data"])
-        .arg(tmp("held").join("data"))
-        .env("GITHOST_INTERNAL_SECRET", "x".repeat(40))
-        .env("GITHOST_RUNNER_SECRET", RUNNER_SECRET)
-        .output()
-        .unwrap();
-    assert_eq!(out.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("must never hold the gateway's secret"));
-}
-
 fn with_sandbox(sh: Arc<Shared>, sandbox: Sandbox) -> Arc<Shared> {
     let mut sh = Arc::into_inner(sh).unwrap();
     let mut cfg = Arc::into_inner(sh.cfg).unwrap();
@@ -1455,7 +1442,6 @@ jobs:
         .args(["--listen", "127.0.0.1:0", "--data"])
         .arg(root.join("data"))
         .args(["--gateway", &fake.url])
-        .env_remove("GITHOST_INTERNAL_SECRET")
         .env("GITHOST_RUNNER_SECRET", RUNNER_SECRET)
         .env("GITHOST_RUNNER_ALLOW_UNISOLATED", "1")
         .stdout(Stdio::piped())

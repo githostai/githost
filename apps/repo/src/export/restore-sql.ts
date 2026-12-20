@@ -1,6 +1,5 @@
-// A restore's staging and commit, after main's
-// restoreStart, restoreRows and restoreCommit. Staging lives in `_r_*` tables made at the start, so
-// no migration names them, and none of it is the repository's until the commit.
+// A restore's staging and commit. Staging lives in `_r_*` tables made at the start, so no migration
+// names them, and none of it is the repository's until the commit.
 //
 // An export restores on the githost version that wrote it or any later one: the way back from an
 // upgrade is a backup taken before it, restored with the code that runs now. Each aspect it restores

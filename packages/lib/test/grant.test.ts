@@ -141,7 +141,7 @@ void describe("the models and effort a grant lets its holder start agents on", (
     models: ["claude-opus-5-5", "claude-sonnet-5-5"],
     effort: "high",
   };
-  void it("is any when left out, as a grant from before them is", () => {
+  void it("is any when left out", () => {
     assert.deepEqual(excessOf(held, limited), []);
     assert.deepEqual(
       excessOf(limited, {

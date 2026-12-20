@@ -1,6 +1,5 @@
 // `deepen-not <ref>` (git's --shallow-exclude) names refs, which only the Repo DO knows: it
 // resolves them as git's upload-pack does (refs.c expand_ref) and hands the engine their oids.
-// (The gateway's fetch/deepen-not.ts, ported unchanged.)
 
 /** git's ref_rev_parse_rules, in order: what a short name may stand for. */
 const RULES: readonly ((n: string) => string)[] = [

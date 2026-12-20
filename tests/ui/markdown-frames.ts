@@ -12,9 +12,9 @@
 //     --images http://127.0.0.1:$IMAGES_PORT --css <dir with github-markdown-light.css and -dark.css> \
 //     --out <dir> [--fixture tests/markdown/fixture] [--widths 1440,390]
 //
-// Needs a serve with IMAGE_PROXY_PRIVATE_TARGETS=allow (the image host is on loopback), the image
-// host (`node tests/images/service.ts --port N`), and a browser ($PROGRAM_BROWSER, or a local
-// Chrome). Frames are screencast frames (tests/ui/capture.ts), never screenshots.
+// The image proxy fetches no address on this machine, so on githost's side an image served there shows as
+// one that did not load. Needs a serve, the image host (`node tests/images/service.ts --port N`), and a browser ($PROGRAM_BROWSER, or a
+// local Chrome). Frames are screencast frames (tests/ui/capture.ts), never screenshots.
 
 import { execFileSync } from "node:child_process";
 import {

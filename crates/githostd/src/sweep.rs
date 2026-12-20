@@ -291,7 +291,7 @@ mod tests {
             .spawn()
             .unwrap();
         // The file first: `tail -f` on a missing file exits at once, and under load it could be
-        // gone before the sweep looks (plat-record's gate, 2026-12-14).
+        // gone before the sweep looks.
         std::fs::write(f.join("log"), "").unwrap();
         let mut named = std::process::Command::new("tail")
             .arg("-f")

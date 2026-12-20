@@ -20,7 +20,7 @@ const MAX_REQUESTED = 100;
 
 /**
  * The most refs/for refs one push carries: each opens or updates a pull request in the push's one
- * transaction, so the bound keeps its work fixed (main's MAX_REVIEW_REFS). Past it the whole push
+ * transaction, so the bound keeps its work fixed. Past it the whole push
  * is refused before anything is checked.
  */
 const MAX_PROPOSALS = 20;
@@ -39,7 +39,7 @@ interface ProposalTarget {
 }
 
 /**
- * refs/for/<branch>[%topic=<t>,...] → its base and topic (main's reviewTarget); null for a ref
+ * refs/for/<branch>[%topic=<t>,...] → its base and topic; null for a ref
  * that isn't one, or names no branch. A base under refs/ must be a branch: a pull's base is one.
  */
 function proposalTarget(ref: string): ProposalTarget | null {

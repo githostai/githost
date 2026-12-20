@@ -156,8 +156,7 @@ export async function run(t: Helpers) {
     async () => {
       await git(work, "push", "-q", "origin", `${second}:refs/heads/topic`);
       await git(work, "push", "-q", "origin", "--delete", "topic");
-      // Only someone who can write there sees the list (docs/api/archived-refs.md), so a reader
-      // is refused where the old gateway let them look.
+      // Only someone who can write there sees the list (docs/api/archived-refs.md), so a reader is refused.
       const seen = await call(
         "GET",
         v3("/archived-refs?ref=refs%2Fheads%2Ftopic"),

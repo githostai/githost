@@ -179,7 +179,7 @@ export type UploadCall =
       caps: string[];
     };
 
-/** Parse an upload-pack request body (already read whole: the gateway's bound, MAX_REQUEST_BODY). */
+/** Parse an upload-pack request body (already read whole, at most MAX_REQUEST_BODY). */
 export function readUpload(
   repo: RepoName,
   body: Uint8Array,
@@ -220,8 +220,8 @@ export function readUpload(
 }
 
 /**
- * The negotiation lines before a streamed pack, as the engine writes them (the gateway's
- * `negotiation`): v2's acknowledgments, `ready` and `packfile`; v0's ACKs, and before `done` a
+ * The negotiation lines before a streamed pack, as the engine writes them:
+ * v2's acknowledgments, `ready` and `packfile`; v0's ACKs, and before `done` a
  * `ready` and NAK with no pack. `pack`: whether the pack follows.
  */
 export function negotiation(

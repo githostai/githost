@@ -1,5 +1,5 @@
 // The protected resource's metadata (RFC 9728), served by mcp on its own host (auth serves only the
-// authorization server's metadata). Its shape is the gateway's (apps/gateway/src/oauth/oauth.ts):
+// authorization server's metadata). In it,
 // the resource is mcp's canonical URL, and the authorization server is auth's, on the apex
 // (PUBLIC_ORIGIN), where its `/oauth/*` and `/.well-known/oauth-authorization-server` routes are.
 import type { Env } from "../cloudflare.ts";

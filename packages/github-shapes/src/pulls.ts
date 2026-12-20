@@ -144,7 +144,7 @@ export interface QueueEntryFacts {
 /** A fork a pull's head is in: its names, and its owner's account id. */
 export interface ForkNaming extends RepoNaming {
   readonly ownerId: number;
-  /** Absent: shown private, as the gateway showed every head and base repository. */
+  /** Absent: shown private, so a visibility nobody read is never shown as public. */
   readonly private?: boolean | undefined;
 }
 
@@ -161,7 +161,7 @@ export interface PullShaping extends Shaping {
         readonly fork: (f: ForkNaming) => Readonly<Record<string, unknown>>;
       }
     | undefined;
-  /** This repository's visibility (absent: private, as the gateway showed it). */
+  /** This repository's visibility (absent: shown private). */
   readonly private?: boolean | undefined;
   /**
    * A head fork by its repository id, from the front's directory read. Undefined only for a fork

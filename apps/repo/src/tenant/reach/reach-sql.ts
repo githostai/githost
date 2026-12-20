@@ -1,7 +1,5 @@
-// The reach aspect's tables (backend-sql), and the one rule (the gateway's auth/reach.ts) as SQL
-// over them, keyed by account id. Copied from Tenant piece 1 (tenant/reach/reach-sql.ts), rekeyed:
-// one object is one Tenant, so no tenant column; site administrators ride in auth's seal, so no
-// siteAdmin term.
+// The reach aspect's tables (backend-sql), and the one rule as SQL over them, keyed by account id. One object is one
+// Tenant, so no tenant column; site administrators ride in auth's seal, so no siteAdmin term.
 //
 // A row exists only while its fact holds, with two exceptions that keep a request's rows fixed
 // (githost#220): a team deleted leaves its memberships and grants for the queue to delete a page at a

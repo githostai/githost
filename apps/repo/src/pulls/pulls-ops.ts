@@ -1,6 +1,5 @@
 // The pulls aspect's ops: opening pull requests, moving their heads, reviewers, reviews (pending
-// ones too), review comments and threads, merge bookkeeping, waiting-on, and undo. Ported from the
-// gateway's pulls/store.ts, pending.ts and threads.ts; the behavior, not the structure.
+// ones too), review comments and threads, merge bookkeeping, waiting-on, and undo.
 //
 // As in issues-ops (see its header for the reason), each op is one transactionSync and takes the
 // route's can() answer as `Issues.Acting`. A pull request's issue part is edited through
@@ -154,7 +153,7 @@ interface WaitingFacts {
 }
 
 /**
- * Whose move it is. The one place this is decided (the gateway's waitingOn, ported): a closed pull
+ * Whose move it is. The one place this is decided: a closed pull
  * waits on nobody; a draft, a failing required check or a conflict on its author; an approved one
  * on a merger (its approvers); otherwise turn-taking: whoever spoke last waits on the other side.
  * The author speaks by pushing or commenting, others by commenting or reviewing; an author's reply
@@ -1449,7 +1448,7 @@ function writeComments(
   access: Repo.ContextAccess,
   acting: Issues.Acting,
   number: number,
-  /** null for a lone comment outside a review (the gateway's single comments had none either). */
+  /** null for a lone comment outside a review. */
   reviewId: number | null,
   commitOid: Repo.Oid,
   comments: readonly Pulls.ReviewCommentCreate[],
@@ -1651,7 +1650,7 @@ function submitReview(
       "a review has at most " + String(Pulls.MAX_REVIEW_COMMENTS) + " comments",
     );
   const body = IssuesOps.checkBody(create.body ?? "");
-  // Each comment's body as the review's, pending or not (main's str cap).
+  // Each comment's body as the review's, pending or not.
   for (const c of comments) IssuesOps.checkBody(c.body);
   const { context } = access;
   return context.storage.transactionSync(() => {

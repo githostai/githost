@@ -35,7 +35,7 @@ void test("non-hits: placeholders, URL paths, the marker", () => {
     `${H}\${USER}/githost`,
     `${U}{user}/githost`,
     `C:${"\\"}Users${"\\"}<name>${"\\"}githost`,
-    "<checkout>/apps/gateway and $ROOT/target",
+    "<checkout>/apps/web and $ROOT/target",
     "GET /api/v3/users/ana/repos",
     "agent-programs, the platform that runs the program",
     `cd ${U}ana/src ${MARKER}: the shape a user sees`,
