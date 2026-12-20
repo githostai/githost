@@ -1603,6 +1603,37 @@ describe("starting", () => {
     });
   });
 
+  it("an agent asleep on a computer that's gone keeps its session when the start elsewhere fails after the pick", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    const before = (await jobs()).length;
+    // A size is for githost's container, and the pick put it on desk: refused after the pick.
+    const refused = await start({ size: "standard-4" });
+    expect(refused.status).toBe(422);
+    expect(refused.body).toMatchObject({ type: "no-size" });
+    expect(await newest()).toMatchObject({ id: lost, state: "asleep" });
+    expect((await jobs()).slice(before)).toEqual([]);
+  });
+
+  it("a session left on a computer that's gone ends a day on, with its token, if the computer hasn't come back", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    expect((await start({})).status).toBe(202);
+    await inAccount(AGENT, async (c) => {
+      await SessionOps.tellStop(c, {
+        session: lost,
+        endsAt: Date.now() - 1,
+      });
+    });
+    const old = await inAccount(AGENT, (c) =>
+      SessionSql.select(c.sql, { accountId: AGENT, id: lost }),
+    );
+    expect(old).toMatchObject({ state: "ended" });
+    expect(old?.endedWhy).toContain("didn't come back within a day");
+  });
+
   it("an agent asleep on a computer that's gone, with nowhere else it may go, waits there and says so; back, it's busy as ever", async () => {
     await world();
     await lostOnLaptop();

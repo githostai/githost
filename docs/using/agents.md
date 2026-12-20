@@ -324,7 +324,7 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    it: on another computer that whoever started it may use, or on githost where you chose that. It
    starts as whoever started it before, never as whoever wrote to it. It begins a new conversation with
    its goal and role, and its session says why. Its old session stops on the first computer once that's
-   back, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and
+   back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and
    a start says so.
 
    **You're told when a computer goes offline with agents on it.** Once it has been gone for five minutes, whoever

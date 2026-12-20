@@ -1534,8 +1534,7 @@ async function startAs(
       type: "wrong-runner",
       message: "A renewed session stays on its runner",
     });
-  if (movesFrom !== undefined)
-    await leaveLost(access, movesFrom, runner, by, now);
+  if (movesFrom !== undefined) requireElsewhere(context, movesFrom, runner);
   // Its last session, whose role and goal it goes on with. Its conversation is on the machine it ran on,
   // so a start anywhere else begins a new one.
   const last = resumes;
@@ -1560,7 +1559,16 @@ async function startAs(
   live = SessionSql.selectLive(sql, accountId);
   // One left asleep on a person's own machine, its plugin gone: this start takes over from it.
   const left = live !== undefined && asleepOnMachine(live) ? live : undefined;
-  if (renewed === undefined ? live !== left : live?.id !== renewed.id)
+  // One asleep on a computer that's gone, still as it was: this start leaves it (leaveLost).
+  const lost =
+    live !== undefined &&
+    movesFrom !== undefined &&
+    live.id === movesFrom.id &&
+    live.state === "asleep" &&
+    live.runner === movesFrom.runner
+      ? live
+      : undefined;
+  if (renewed === undefined ? live !== (left ?? lost) : live?.id !== renewed.id)
     throw busy();
   const ref = { accountId, id: newSessionId() };
   // The role it runs with, as the record holds it now: a role set anew on the renewed session while
@@ -1663,6 +1671,7 @@ async function startAs(
     if (renewed !== undefined)
       SessionSql.move(sql, renewed, "stopping", now, { by: by.id });
     if (left !== undefined) endMachineSession(context, left, "renewed", now);
+    if (lost !== undefined) leaveLost(context, lost, by, now);
     if (body.remoteControl !== undefined)
       SessionSql.setRemoteControl(
         sql,
@@ -2788,43 +2797,58 @@ function lostAsleep(live: Session.Val | undefined): Session.Val | undefined {
     : undefined;
 }
 
+/** How long a session left on a computer that's gone waits for it to come back and push its work. */
+const LOST_STOP_MS = 24 * 3600_000;
+
 /**
- * A start finds its agent asleep on a computer that's gone (githost#237), and `runner` is where it goes
- * instead. Picked nowhere else, it waits there, and says so (409). Else the old session is stopping, and
- * its stop is queued on its computer (1), held until the computer is back: githostd pushes what it
- * hadn't pushed then, while its token still works. The new session begins a new conversation where it was
- * picked, with its role and goal, and `overflowed` says why.
+ * A start finds its agent asleep on a computer that's gone (githost#237), and `runner` is where the pick
+ * put it instead: picked there again, nowhere else may take it, so it waits for that computer, and says
+ * so (409).
  */
-async function leaveLost(
-  access: Account.ContextAccess,
+function requireElsewhere(
+  context: Account.Context,
   from: Session.Val,
   runner: string,
+): void {
+  if (runner !== from.runner) return;
+  const computer = LOST_WHY.exec(from.wakeRefused ?? "")?.[1] ?? "its computer";
+  throw new HttpError({
+    status: 409,
+    type: "waits-for-computer",
+    message:
+      context.entity.login +
+      " is asleep on " +
+      computer +
+      ", which is offline, and there's nowhere else it may start: it carries on there when " +
+      computer +
+      " is back",
+  });
+}
+
+/**
+ * In the transaction that records the session that takes its place: the session asleep on a computer
+ * that's gone is stopping, and session/stop tells its computer, whose queue holds the stop until it's back:
+ * githostd pushes what it hadn't pushed then, while its token still works. A day on, a computer that hasn't
+ * come back won't, and the session ends here with its token (tellStop), rather than keep a credential
+ * alive for a machine that's gone.
+ */
+function leaveLost(
+  context: Account.Context,
+  from: Session.Val,
   by: Pick<Principal, "id" | "login">,
   now: number,
-): Promise<void> {
-  const { context } = access;
-  const computer =
-    LOST_WHY.exec(from.wakeRefused ?? "")?.[1] ?? "its computer";
-  if (runner === from.runner)
-    throw new HttpError({
-      status: 409,
-      type: "waits-for-computer",
-      message:
-        context.entity.login +
-        " is asleep on " +
-        computer +
-        ", which is offline, and there's nowhere else it may start: it carries on there when " +
-        computer +
-        " is back",
-    });
-  // After the awaits: still asleep there, or something else has moved it.
-  const still = SessionSql.select(context.sql, from);
-  if (still?.state !== "asleep" || still.runner !== from.runner) throw busy();
-  context.storage.transactionSync(() => {
-    SessionSql.move(context.sql, still, "stopping", now, { by: by.id });
-    recompact(context);
-  });
-  await queueStop(access, still, by.login);
+): void {
+  SessionSql.move(context.sql, from, "stopping", now, { by: by.id });
+  QueueSql.enqueue(
+    context.sql,
+    {
+      type: "session/stop",
+      session: from.id,
+      by: by.login,
+      endsAt: now + LOST_STOP_MS,
+    },
+    { priority: Queue.PRIORITY_FOREGROUND },
+  );
 }
 
 const busy = (): HttpError =>
@@ -3071,15 +3095,18 @@ function isOverdue(session: Session.Val, now: number): boolean {
 const OVERDUE_WHY =
   "stopped; its runner didn't finish stopping within the hour";
 
-/** End a session its runner didn't finish stopping in its hour. Call it in a transaction. */
+/** A session left on a computer that's gone, which didn't come back to stop it within a day (leaveLost). */
+const LOST_OVERDUE_WHY =
+  "stopped; its computer didn't come back within a day to push what it hadn't pushed";
+
+/** End a session its runner didn't finish stopping in its hour, or its day. Call it in a transaction. */
 function endOverdue(
   context: Account.Context,
   session: Session.Val,
   now: number,
+  why: string = OVERDUE_WHY,
 ): void {
-  SessionSql.move(context.sql, session, "ended", now, {
-    why: OVERDUE_WHY,
-  });
+  SessionSql.move(context.sql, session, "ended", now, { why });
   recompact(context);
   TranscriptOps.scheduleAfterChange(context);
   endGrant(context, now);
@@ -3357,6 +3384,7 @@ async function tellStop(
     readonly session: string;
     readonly by?: string | undefined;
     readonly attempt?: number | undefined;
+    readonly endsAt?: number | undefined;
   },
 ): Promise<void> {
   const ref = { accountId: context.entity.accountId, id: message.session };
@@ -3380,17 +3408,21 @@ async function tellStop(
   }
   const stillOpen = (): boolean =>
     SessionSql.select(context.sql, ref)?.state === "stopping";
-  const overdue = isOverdue(session, Date.now());
+  // Its runner's hour, or the day a session left on a computer that's gone waits for it (leaveLost).
+  const endsAt = message.endsAt ?? session.since + Session.LAST_HOUR_MS;
+  const overdue = session.state === "stopping" && Date.now() >= endsAt;
   try {
     await queueStop({ context, rid: crypto.randomUUID() }, session, message.by);
     if (!overdue && stillOpen())
       QueueSql.enqueue(
         context.sql,
-        { type: "session/stop", session: session.id, by: message.by },
         {
-          priority: Queue.PRIORITY_FOREGROUND,
-          scheduled: session.since + Session.LAST_HOUR_MS,
+          type: "session/stop",
+          session: session.id,
+          by: message.by,
+          ...(message.endsAt === undefined ? {} : { endsAt: message.endsAt }),
         },
+        { priority: Queue.PRIORITY_FOREGROUND, scheduled: endsAt },
       );
     if (!overdue) return;
   } catch (error) {
@@ -3398,16 +3430,17 @@ async function tellStop(
   }
   if (overdue) {
     const now = Date.now();
+    const why = message.endsAt === undefined ? OVERDUE_WHY : LOST_OVERDUE_WHY;
     const ended = context.storage.transactionSync(() => {
       if (!stillOpen()) return false;
-      endOverdue(context, session, now);
+      endOverdue(context, session, now, why);
       return true;
     });
     if (ended && context.entity.type === "Bot")
       await tellStopUnconfirmed(
         { context, rid: crypto.randomUUID() },
         context.entity,
-        { moment: "ended", why: "stopped", until: null, detail: OVERDUE_WHY },
+        { moment: "ended", why: "stopped", until: null, detail: why },
         now,
       );
     return;
@@ -3420,6 +3453,7 @@ async function tellStop(
       session: message.session,
       by: message.by,
       attempt: attempt + 1,
+      ...(message.endsAt === undefined ? {} : { endsAt: message.endsAt }),
     },
     {
       priority: Queue.PRIORITY_FOREGROUND,
