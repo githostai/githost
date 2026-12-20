@@ -164,7 +164,7 @@ if (Astro.request.method === "POST") {
     const version = Number(field("version"));
     if ((choice !== "yes" && choice !== "no") || !Number.isSafeInteger(version)) return backTo({ starts: "1", failed: "Choose whether it starts agents." });
     try {
-      if (!(await setStartsAgents(s, name, choice === "yes", version))) return backTo({ failed: "Not saved: what it may do changed since you opened this. It says what it is now." });
+      if (!(await setStartsAgents(s, name, choice === "yes", version))) return backTo({ failed: "What it may do changed since you opened this, so nothing was saved. It says what it is now." });
       return backTo({ done: choice === "yes" ? "It can make agents now, and start and steer them." : "It can't make or start agents now." });
     } catch (e) {
       if (e instanceof HttpError && e.type === "grant-undelivered") return backTo({ done: `Saved. ${name.slice(name.indexOf("/") + 1)} is paused for a moment while githost passes the change on to where it runs. It goes on by itself once that's done: there's nothing for you to do.` });
