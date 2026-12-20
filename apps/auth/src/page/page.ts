@@ -58,6 +58,8 @@ interface PageMay {
   readonly revoke: boolean;
   /** POST /restore: its person owner, an owner of its organization or a site administrator; only an administrator where one revoked it. */
   readonly restore: boolean;
+  /** POST /retire: its person owner, its chain, an owner or deputy of its organization, or a site administrator. */
+  readonly retire: boolean;
   /**
    * PUT /grant, as the person whose choice it is: its person owner or an owner of its organization. An
    * agent that may set it within a person's choice isn't counted.
