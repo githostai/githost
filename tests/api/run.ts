@@ -2811,7 +2811,7 @@ async function main() {
     // The parent's collection around a fork, the repack merge cap, the frozen-pack rewrite and the
     // orphan sweep ran on the old gateway's own hosts (forks-gc, repack-cap, reclaim, orphans), with
     // its demo clock and R2 listing. They're retired: repo's and engine's tests and tests/system
-    // cover each (projects/platform/notebooks/api-suites.md, sys-battery's rows; E-30, E-68).
+    // cover each (E-30, E-68).
   } // part "forks"
 
   // ---- part "fetch": filters, deepen-not and the Worker's incremental fetches, with real git

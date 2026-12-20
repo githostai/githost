@@ -1,5 +1,5 @@
-// githost's Workers, as data: the one hand-written list (program projects/platform/notebooks/
-// system-design.md, "The Workers", and design/worker-config.md). Each Worker's cloudflare.config.ts
+// githost's Workers, as data: the one hand-written list (ARCHITECTURE.md, "The eight
+// Workers"). Each Worker's cloudflare.config.ts
 // builds its bindings from its entry here and its own resources.ts; `pnpm check:workers` builds
 // every config and checks what they produced against this list; `pnpm selfhost` provisions and
 // deploys from it, leaves first. A ninth Worker is one entry.

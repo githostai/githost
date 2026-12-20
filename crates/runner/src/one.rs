@@ -1,5 +1,5 @@
 //! One job by itself, as githost hands it over: planned, its secrets chosen and its contexts
-//! worked out already (program repo, projects/platform/notebooks/what-runs.md). It knows of no
+//! worked out already (githost's wiki, How-a-workflow-runs). It knows of no
 //! other job. It registers nothing, waits for nothing, and reports only itself; its last report
 //! carries its outputs, for the repository to decide what runs next.
 

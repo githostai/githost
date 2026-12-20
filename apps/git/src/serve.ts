@@ -1,4 +1,4 @@
-// git's smart HTTP (program projects/platform/notebooks/git-port.md): who's asking, what they asked,
+// git's smart HTTP: who's asking, what they asked,
 // and repo's answer in git's words. Everything it calls comes in as GitDeps, so the tests drive it
 // with repo's fixtures and a fake auth; index.ts builds the real ones from the Worker's env.
 import type {

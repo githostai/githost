@@ -16,6 +16,7 @@ import migration0001 from "../../migrations/model-choice/0001-tables.sql";
 import session0013 from "../../migrations/session/0013-tables.sql";
 import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
+import limit0001 from "../../migrations/session-limit/0001-limit.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import * as Session from "./session.ts";
@@ -31,6 +32,8 @@ const sessionMigrations: readonly Migration[] = [
     name: "overflowed",
     sql: overflowed0001,
   },
+  // The limit its starter's grant set, held for the session's life: a column of Session, an aspect of its own.
+  { aspect: "session-limit", version: 1, name: "limit", sql: limit0001 },
 ];
 
 /**
@@ -307,8 +310,8 @@ function insertSession(
     .exec(
       "INSERT INTO Session (" +
         COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?) RETURNING id",
+        ", limitModels, limitEffort) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -333,12 +336,46 @@ function insertSession(
       typeof def.chosen?.model === "string" ? "chosen" : null,
       typeof def.chosen?.effort === "string" ? "chosen" : null,
       def.place,
+      def.limit?.models === null || def.limit?.models === undefined
+        ? null
+        : JSON.stringify(def.limit.models),
+      def.limit?.effort ?? null,
     )
     .toArray();
   if (def.resumes !== null) goesOnFrom(sql, def, def.resumes);
   const session = selectSession(sql, def);
   if (session === undefined) throw new Error("session: the row just written");
   return session;
+}
+
+/**
+ * The limit the live session's starter set (its grant's models and effort as the session began):
+ * undefined with no live session, or none set. One row, as selectLive finds it.
+ */
+function selectLiveLimit(
+  sql: SqlStorage,
+  accountId: number,
+): Session.ModelLimit | undefined {
+  const row = sql
+    .exec<{ limitModels: string | null; limitEffort: string | null }>(
+      "SELECT limitModels, limitEffort FROM Session WHERE accountId = ? AND state IN " +
+        LIVE +
+        " LIMIT 1",
+      accountId,
+    )
+    .toArray()[0];
+  if (
+    row === undefined ||
+    (row.limitModels === null && row.limitEffort === null)
+  )
+    return undefined;
+  return {
+    models:
+      row.limitModels === null
+        ? null
+        : (JSON.parse(row.limitModels) as string[]),
+    effort: row.limitEffort,
+  };
 }
 
 /** How long a mod's start is answered as before: its message's retries are long over by then. */
@@ -1480,6 +1517,7 @@ export {
   selectLastGoal,
   selectLastRan,
   selectLive,
+  selectLiveLimit,
   selectOpen,
   selectSession as select,
   selectState,

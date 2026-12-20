@@ -624,6 +624,8 @@ interface SessionJobAgent {
   /** What its session runs on, in its harness's own words; absent: the runner's own setting. */
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
+  /** The model its harness's own small calls go to, where its session's limit leaves out the usual one. */
+  readonly small_model?: string | undefined;
 }
 
 /** POST /session/wake-check's answer. */
@@ -903,6 +905,8 @@ interface SessionDef extends SessionRef {
   readonly overflowed?: SessionShort | undefined;
   /** What was chosen for it; what wasn't is filled in as its start is prepared (fillRunsOn). */
   readonly chosen?: ModelChoice | undefined;
+  /** What its starter may start agents on, which every call it makes at githost's door is held to. */
+  readonly limit?: SessionModelLimit | undefined;
 }
 
 /** The SQL row (migrations/session), its guide's columns joined, `g`-prefixed. */
