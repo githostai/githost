@@ -1,3 +1,44 @@
+/* ---- Blankslate (and .empty) */
+.blankslate,
+.empty {
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+  color: var(--fg-muted);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-surface);
+  box-shadow: var(--shadow-card);
+  border-radius: var(--radius-container);
+}
+.blankslate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+.blankslate > .octicon {
+  color: var(--fg-muted);
+  margin-bottom: var(--space-1);
+}
+.blankslate-title {
+  color: var(--fg-default);
+  font-size: var(--text-lg);
+  font-weight: var(--fw-semibold);
+}
+.blankslate p {
+  max-width: 40rem;
+}
+.blankslate-action {
+  margin-top: var(--space-2);
+  max-width: 100%;
+}
+/* In a sheet already: no card of its own. */
+.blankslate.bare,
+.empty.bare {
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
 /* ---- Blankslate inline: one line where a sheet would be, in a dashed outline, left-aligned, on
    the page (not a canvas card). For a section that's empty for now; the centered Blankslate is
    for a page or a sheet with nothing in it. */
