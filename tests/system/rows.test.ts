@@ -282,8 +282,19 @@ void describe("rows read and written per use", () => {
     );
     const over = actionsOver(costs);
     // What an action's total leaves out (work some runs do, a first of the day, a shared pass) is
-    // still held, each time it runs, to its own route's or message's ceiling.
-    const usesOver = holdCeilings(actionUses);
+    // still held, each time it runs, to its own route's or message's ceiling. But a use rows.json
+    // lists as growing isn't: these actions run beside many open branches and pull requests, which is
+    // where it grows, and the growth test already holds it, to its reason there.
+    const { grows: known } = readRecorded();
+    const growing = new Set(
+      actionUses.map(useKey).filter((k) => Object.hasOwn(known, k)),
+    );
+    console.log(
+      `known growth, not held to its own ceiling in these actions (rows.json):\n${growing.size === 0 ? "none" : [...growing].sort().join("\n")}`,
+    );
+    const usesOver = holdCeilings(
+      actionUses.filter((u) => !growing.has(useKey(u))),
+    );
     ok(
       over.length === 0 && usesOver.length === 0,
       `actions over their whole ceiling (rows-world.ts, an action's \`rows\`), every object they reach together:\n${over.length === 0 ? "none" : over.join("\n")}\n\nuses in those actions over their own ceiling (routes.ts OBJECT_ROWS, a route's or a message policy's \`rows\`), each time it ran:\n${usesOver.length === 0 ? "none" : usesOver.join("\n")}`,
