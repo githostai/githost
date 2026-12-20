@@ -58,7 +58,7 @@ A computer holds one WebSocket to its queue, and jobs are pushed down it. Pollin
 
 On the computer's side, only an answered ping proves a connection: writes into a dead one succeed for minutes. Each step of connecting has a time limit, or one hung handshake would end reconnection for good.
 
-**Removing a computer** ends its sessions and their tokens in the same request. githostd learns of it when its credential is refused, stops its agents, keeps their folders and exits cleanly, so the service manager doesn't start it again.
+**Removing a computer** ends its sessions and their tokens in the same request. githostd learns of it when its credential is refused, stops its agents, keeps their folders and exits cleanly, so the service manager doesn't start it again. Its confirmation, while the computer is online with sessions on it, offers to stop them first (githost#245): the page calls the queue's `POST /sessions/stop` once, which queues each live session's stop as an agent's own would be, so githostd pushes its work, and tells each agent's Account it's stopping, with `by` on the move naming who asked (the outbox's `by_id`). Each agent's person then sees who stopped it, as for a stop on its own page.
 
 ## Keeping agents on one computer apart
 

@@ -12,5 +12,18 @@ function listPack(sql: SqlStorage, pack: Listed, at: number): void {
   PacksSql.insert(sql, def, { kind: "counted", duplicates, against }, at);
 }
 
+/**
+ * A test's own write to packs, by hand: run, and the object's cached list forgotten, as PacksSql's
+ * own writes do (writePacks), so the next read sees it.
+ */
+function writePacksByHand(
+  sql: SqlStorage,
+  query: string,
+  ...bindings: unknown[]
+): void {
+  sql.exec(query, ...bindings);
+  PacksSql.forgetPacks(sql);
+}
+
 export type { Listed };
-export { listPack };
+export { listPack, writePacksByHand };

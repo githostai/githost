@@ -38,6 +38,8 @@ interface MoveOptions {
   readonly incident?: string | undefined;
   /** Asleep because its machine stopped under its turn, and how: its Account wakes it (cut-ops.ts). */
   readonly cut?: string | undefined;
+  /** Stopping because a person asked its runner to stop everything it runs: their account (githost#245). */
+  readonly by?: number | undefined;
 }
 
 function tellOf(
@@ -62,9 +64,24 @@ function tellOf(
       ran: SessionsSql.ranOfRow(s.ran),
       incident: o.incident ?? null,
       cut: o.cut,
+      by: o.by,
     },
     now,
   );
+}
+
+/**
+ * A session a person's stop moved to stopping (quietly, as every stop githost asks for): told to its
+ * agent's Account all the same, with who asked, since that Account didn't ask (jobs-ops.ts stopAll).
+ */
+function tellStopping(
+  context: Ctx.Context,
+  id: string,
+  by: number,
+  now: number,
+): void {
+  const s = SessionsSql.selectSession(context.sql, id);
+  if (s?.state === "stopping") tellOf(context, s, { by }, now);
 }
 
 /**
@@ -417,4 +434,11 @@ function reconcile(
 }
 
 export type { MoveOptions };
-export { moveSession, reconcile, saySleepsWhy, sessionState, withHeard };
+export {
+  moveSession,
+  reconcile,
+  saySleepsWhy,
+  sessionState,
+  tellStopping,
+  withHeard,
+};
