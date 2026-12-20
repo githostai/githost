@@ -542,7 +542,7 @@ const haltRunner = live === undefined ? null : (() => {
   )}
   {retired === null && halt === null && canAct && confirm === "stop" && (
     <div class="profile-flash">
-      <Confirm id="stop" level={2} title={`Stop ${short}?`} action={here} value="suspend" confirm={`Stop ${short}`} cancel={here}>
+      <Confirm id="stop" level={2} neutral title={`Stop ${short}?`} action={here} value="suspend" confirm={`Stop ${short}`} cancel={here}>
         <Fragment slot="fields">
           <div class="field">
             <label for="stop-why">Why?</label>
@@ -583,7 +583,7 @@ const haltRunner = live === undefined ? null : (() => {
   {tab === "overview" && a !== null && (
     <div class="pf">
       {confirm === "revoke" && !isSelf && !gone && (
-        <Confirm id="revoke" level={2} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={here}>
+        <Confirm id="revoke" level={2} neutral={madeCount === 0} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={here}>
           {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}
         </Confirm>
       )}
@@ -708,11 +708,11 @@ const haltRunner = live === undefined ? null : (() => {
               <p>A person's account can't be restored. Their agents can be, one at a time, each with a new token, by a site administrator.</p>
             </Confirm>
           ) : confirm === "cut-off" && canCutOff ? (
-            <Confirm id="cut-off" title={`Sign ${login} out everywhere?`} action={here} value="cut-off" confirm={`Yes, sign ${login} out`} cancel={creds}>
+            <Confirm id="cut-off" title={`Sign ${login} out everywhere?`} action={here} value="cut-off" confirm={`Sign ${login} out everywhere`} cancel={creds}>
               This signs {login} out everywhere. {login}'s agents keep working; revoke them separately.
             </Confirm>
           ) : confirm === "revoke" && a !== null && !isSelf && !gone ? (
-            <Confirm id="revoke" title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={creds}>
+            <Confirm id="revoke" neutral={madeCount === 0} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={creds}>
               {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}
             </Confirm>
           ) : (
