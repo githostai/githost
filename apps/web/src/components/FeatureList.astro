@@ -7,8 +7,7 @@
  * Why it looks like this: small gray lines, every one underlined, read as a footer sitemap. The
  * words are the thing here, so they're in ink at reading size. Every line is a link, so none is underlined: a small
  * arrow after each says it opens, on a phone too, where nothing hovers, and the underline comes on
- * hover and focus. "Soon" is a small outlined word in gray, held to the line's last word so it's
- * never on a line by itself; it has no color, since color on githost means state.
+ * hover and focus.
  *
  * Under each claim, a picture of the real page it's about (without one the page is all
  * text). It's the docs' own shot of that page, taken from the seeded demo by `pnpm docs:shots`, so
@@ -17,7 +16,6 @@
  *
  * @example <FeatureList level={2} />
  */
-import Label from "./Label.astro";
 import { FEATURES, docsHref, pieces, type Feature } from "../lib/features";
 import Icon from "./Icon.astro";
 
@@ -28,14 +26,6 @@ interface Props {
 const { level } = Astro.props;
 const H = level === 2 ? "h2" : "h3";
 
-/** The words before the last one, and the last one: "Soon" goes with the last, so it never wraps alone. */
-function split(f: Feature): { head: string[]; tail: string[] } {
-  const parts = pieces(f.text);
-  const last = parts.length - 1;
-  const at = parts[last]?.lastIndexOf(" ") ?? -1;
-  if (!f.soon || at < 0) return { head: parts, tail: [] };
-  return { head: [...parts.slice(0, last), (parts[last] ?? "").slice(0, at + 1)], tail: [(parts[last] ?? "").slice(at + 1)] };
-}
 ---
 <div class="fl">
   {FEATURES.map((s, i) => (
@@ -55,16 +45,10 @@ function split(f: Feature): { head: string[]; tail: string[] } {
       <ul class="fl-lines">
         {s.lines.map((f) => {
           const href = docsHref(f);
-          const { head, tail } = split(f);
-          const words = (
-            <>
-              {head.map((p, j) => (j % 2 === 1 ? <code>{p}</code> : p))}
-              {f.soon && <span class="fl-end">{tail[0]}<Label size="sm" class="fl-soon">Soon</Label></span>}
-            </>
-          );
+          const words = <>{pieces(f.text).map((p, j) => (j % 2 === 1 ? <code>{p}</code> : p))}</>;
           return (
-            <li class:list={{ soon: f.soon }}>
-              {href !== undefined ? <a href={href}><span>{words}</span><Icon name="arrow-right" size={14} class="fl-go" /></a> : <span><span>{words}</span></span>}
+            <li>
+              <a href={href}><span>{words}</span><Icon name="arrow-right" size={14} class="fl-go" /></a>
             </li>
           );
         })}
@@ -211,9 +195,6 @@ function split(f: Feature): { head: string[]; tail: string[] } {
   .fl-lines :global(.fl-go) { flex: none; color: var(--fg-muted); transform: translateY(0.1em); }
   .fl-lines a:hover :global(.fl-go) { color: var(--fg-default); }
   .fl-lines code { font-size: 0.9em; }
-  .fl-lines .soon > span { color: var(--fg-muted); }
-  .fl-end { white-space: nowrap; }
-  .fl-end :global(.fl-soon) { margin-inline-start: 0.375em; } /* spacing: a public page's own composition, scaled to the window */
   @media (max-width: 47.99rem) {
     .fl-s { grid-template-columns: minmax(0, 1fr); }
     /* A line is a link: a finger's height each. */

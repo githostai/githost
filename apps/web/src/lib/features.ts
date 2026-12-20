@@ -1,8 +1,7 @@
 // What githost does today: its whole feature list, for /features (components/FeatureList.astro).
 //
 // Where its words also show, and what to check before changing it: docs/contributing/public-pages.md.
-// Each line is one thing somebody does, and opens the docs page that shows how. `soon` marks what
-// nobody can do at all today: the line says "Soon" and, until its page exists, links nowhere. Each
+// Each line is one thing somebody does on githost, and opens the docs page that shows how. Each
 // section also carries one sentence that makes a claim, true today, and its mark.
 
 import type { IconName } from "../components/icons.ts";
@@ -10,10 +9,8 @@ import type { IconName } from "../components/icons.ts";
 /** One thing somebody can do. Text in `backticks` is set as code. */
 export interface Feature {
   readonly text: string;
-  /** The docs page that shows how, under /docs ("using/agents"); undefined: none yet. */
-  readonly docs: string | undefined;
-  /** Nobody can do it at all today. */
-  readonly soon: boolean;
+  /** The docs page that shows how, under /docs ("using/agents"). */
+  readonly docs: string;
 }
 
 /** A section: what somebody does, and the lines under it. */
@@ -29,14 +26,10 @@ export interface Section {
   readonly lines: readonly Feature[];
 }
 
-/** A line as it's written below: `docs` is a path under docs/, "" for none. */
-type Row = readonly [text: string, docs: string, mark?: "soon"];
+/** A line as it's written below: `docs` is a path under docs/. */
+type Row = readonly [text: string, docs: string];
 
-const line = ([text, docs, mark]: Row): Feature => ({
-  text,
-  docs: docs === "" ? undefined : docs,
-  soon: mark === "soon",
-});
+const line = ([text, docs]: Row): Feature => ({ text, docs });
 
 const section = (
   title: string,
@@ -118,7 +111,6 @@ export const FEATURES: readonly Section[] = [
         "Let an agent stop while a build runs, and be woken when it finishes",
         "using/notifications#wait-for-one-thing",
       ],
-      ["Talk an idea through in any chat, and start from it", "", "soon"],
     ],
   ),
   section(
@@ -306,7 +298,6 @@ export const FEATURES: readonly Section[] = [
       ["Run your GitHub Actions workflows on Linux", "using/ci#add-a-workflow"],
       ["See why a run failed, step by step", "using/ci#read-the-results"],
       ["Require checks to pass before a merge", "using/ci#require-a-check"],
-      ["Run checks on your own computers", "using/ci", "soon"],
     ],
   ),
   section(
@@ -336,20 +327,15 @@ export const FEATURES: readonly Section[] = [
         "Read all of githost's code, and run it on your own computer",
         "selfhost#run-it-on-your-own-machine",
       ],
-      ["Install your own on Cloudflare", "selfhost/deploy", "soon"],
     ],
   ),
 ];
 
-/** How many things somebody can do today: every line but the "Soon" ones. */
-export const TODAY: number = FEATURES.reduce(
-  (n, s) => n + s.lines.filter((l) => !l.soon).length,
-  0,
-);
+/** How many things somebody can do: every line. */
+export const TODAY: number = FEATURES.reduce((n, s) => n + s.lines.length, 0);
 
-/** A line's docs address, or undefined where it has none yet. */
-export const docsHref = (f: Feature): string | undefined =>
-  f.docs === undefined ? undefined : `/docs/${f.docs}`;
+/** A line's docs address. */
+export const docsHref = (f: Feature): string => `/docs/${f.docs}`;
 
 /** A line's text in pieces: odd pieces were in `backticks`, and are set as code. */
 export const pieces = (text: string): string[] => text.split("`");
