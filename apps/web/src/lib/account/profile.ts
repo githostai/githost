@@ -1666,6 +1666,34 @@ export async function budgetLeft(s: Services): Promise<number | null> {
   return headroom === null ? null : Math.max(0, headroom);
 }
 
+/** How many of an owner's agents run at once, and the most that may (repo's Tenant places). */
+export interface Places {
+  readonly running: number;
+  readonly most: number;
+}
+
+/**
+ * How many of the owner's agents are running and the most that may at once, for a page whose agent waits for a
+ * place (1 call, only then): its home answers the owner, an organization's owners and no one else, so null for
+ * anyone it refuses.
+ */
+export async function placesOf(
+  s: Services,
+  ownerId: number,
+): Promise<Places | null> {
+  try {
+    const { session } = await s.withSeal(async (on) => {
+      s.budget.spend("tenant places");
+      return Tenant.places(await tenantAccess(s, on), { tenantId: ownerId });
+    });
+    return { running: session.taken, most: session.places };
+  } catch (e) {
+    if (e instanceof HttpError && (e.status === 403 || e.status === 404))
+      return null;
+    throw e;
+  }
+}
+
 /**
  * The budget agent `a` spends from with none of its own, its login and what's left of it in dollars, as
  * auth tells whoever may set its budget (1 call); null where nothing above it limits it.
