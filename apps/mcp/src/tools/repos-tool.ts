@@ -149,7 +149,7 @@ const createRepository: Tool = {
           "Or write files without a clone: commit_files with repo " +
             full +
             ".",
-          "To tell the agents who'll work in it how it's done there, commit an AGENTS.md at the root.",
+          "To tell agents how work is done in it, commit an AGENTS.md at the root.",
         ],
       },
       "created " + full,

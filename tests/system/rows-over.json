@@ -210,11 +210,6 @@
       "written": 16,
       "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case"
     },
-    "RepoDomain message record/compute": {
-      "read": 333,
-      "written": 60,
-      "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case"
-    },
     "RunnerQueueDomain POST /jobs": {
       "read": 40,
       "written": 15,

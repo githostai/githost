@@ -803,7 +803,7 @@ export const area: Area = {
       main: "apps/gateway/src/api.ts:1965",
       check:
         "Grants given at repository creation may name only agents the creator or the owner owns (threat review H6); others must be invited.",
-      system: "apps/repo/src/repo/repo-messages.ts:389",
+      system: "apps/repo/src/repo/repo-messages.ts:384",
       anchor: "function parseCreate(body: unknown): RepoCreate {",
       status: "different",
       how: "The system's create body takes no grants or collaborators at all; every grant goes through invitations afterwards, so no one can be added directly at creation.",
@@ -2596,7 +2596,7 @@ export const area: Area = {
       system: "apps/auth/src/session/session-ops.ts:1139",
       anchor: "async function readGuide(",
       status: "different",
-      how: "The start, the renew and PATCH read the role from its program on the starter's own seal (the Repo's GET /record/guide: can() contents:read, then the role's file, githost's section and AGENTS.md with its imports), and refuse 422 when the caller can't read the repository or there's no such role, naming it. Different: a repository that doesn't answer refuses with 503, and a config that doesn't parse refuses with 422 and its line, since it may name another roles folder. tests/system/session-start.test.ts.",
+      how: "The start, the renew and PATCH read the role from its program on the starter's own seal (the Repo's GET /starts/guide: can() contents:read, then the role's file, githost's section and AGENTS.md with its imports), and refuse 422 when the caller can't read the repository or there's no such role, naming it. Different: a repository that doesn't answer refuses with 503, and a config that doesn't parse refuses with 422 and its line, since it may name another roles folder. tests/system/session-start.test.ts.",
       owner: "plat-retire",
     },
     {
@@ -2608,7 +2608,7 @@ export const area: Area = {
       system: "apps/auth/src/session/session-ops.ts:922",
       anchor: "async function keptDays(",
       status: "different",
-      how: "The start asks the goal's Repo (GET /record/transcripts, S(auth, session)) and keeps its days with the session: 0 closes the transcript, so every append is refused for as long as the row lasts, and the job says transcripts: false. The repository's own policy, promised by docs/api/runners.md, so it stays. Different: only a repository of the agent's owner decides it, where main took any goal repository's word; a config that doesn't parse refuses the start (422, its line), where main recorded; a repository that doesn't answer refuses it (503), where main's start failed on the RPC; transcripts_days counts, where main compared the parser's string with a number and never applied it; and a session resuming one that kept none keeps none, since its log holds that conversation, where main took the new goal's setting. tests/system/session-start.test.ts.",
+      how: "The start asks the goal's Repo (GET /starts/transcripts, S(auth, session)) and keeps its days with the session: 0 closes the transcript, so every append is refused for as long as the row lasts, and the job says transcripts: false. The repository's own policy, promised by docs/api/runners.md, so it stays. Different: only a repository of the agent's owner decides it, where main took any goal repository's word; a config that doesn't parse refuses the start (422, its line), where main recorded; a repository that doesn't answer refuses it (503), where main's start failed on the RPC; transcripts_days counts, where main compared the parser's string with a number and never applied it; and a session resuming one that kept none keeps none, since its log holds that conversation, where main took the new goal's setting. tests/system/session-start.test.ts.",
       owner: "plat-retire",
     },
     {
@@ -3437,7 +3437,7 @@ export const area: Area = {
       main: "apps/gateway/src/tenant.ts:348",
       check:
         "The index keeps a repository description at most MAX_REPO_DESCRIPTION 350 characters (sliced).",
-      system: "apps/repo/src/repo/repo-messages.ts:232",
+      system: "apps/repo/src/repo/repo-messages.ts:227",
       anchor: "const MAX_DESCRIPTION = 350;",
       status: "different",
       how: "The repository refuses a description over 350 characters at the write (422), so no longer one reaches the Tenant.",
@@ -3486,7 +3486,7 @@ export const area: Area = {
       main: "apps/gateway/src/directory/repos-d1.ts:235",
       check:
         "createRepo ownedBy (threat review H6): grants named when a repository is made (POST /api/repos writers) may only be agents the creator or the owner owns (ownerless agents only for site admins); others must be invited later (422).",
-      system: "apps/repo/src/repo/repo-messages.ts:400",
+      system: "apps/repo/src/repo/repo-messages.ts:395",
       anchor: 'description: description(body["description"]) ?? null,',
       status: "different",
       how: "No creation route in the system takes grants: repo's parseCreate reads only owner, name, visibility and description. So nobody is added at once when a repository is made, and every grant goes through PUT /collaborators, where a person who holds no role is invited (201). H6 holds for everyone, not only for agents someone else owns, which is stronger. If a creation route ever takes writers again, it must bring the ownedBy rule with it.",
@@ -4067,7 +4067,7 @@ export const area: Area = {
       kind: "validation",
       main: "apps/gateway/src/api/v3-repos.ts:167",
       check: "PATCH repo: description at most 350 characters.",
-      system: "apps/repo/src/repo/repo-messages.ts:239",
+      system: "apps/repo/src/repo/repo-messages.ts:234",
       anchor: "characters(d, MAX_DESCRIPTION + 1) > MAX_DESCRIPTION",
       status: "same",
       how: "",
@@ -6305,10 +6305,9 @@ export const area: Area = {
       main: "apps/gateway/src/issues/http.ts:173",
       check:
         "Conversation, board-column and project-creation routes refuse with 403 unless the caller passes the route's own action (issues:read for /conversations* and /board/columns*, contents:read for POST /projects) before the handler runs.",
-      system: "apps/repo/src/record/record-http.ts:64",
-      anchor: 'can(access, "contents:write", {',
-      status: "different",
-      how: "The system checks a stronger action at entry: making a project calls can(contents:write) on the default branch before it reads the body, and every record read calls can(contents:read) instead of issues:read. The conversation and column routes are gone: issues are numbered ones, on the issue routes, and arranged in Projects.",
+      system: null,
+      status: "declined",
+      how: "The conversation, board-column and project-making routes are gone: issues are numbered ones, on the issue routes, and arranged in Projects, and githost reads no file for a status or a plan (githost/githost#417), so no route makes a folder a project.",
       owner: "collab-port",
     },
     {
@@ -6317,10 +6316,9 @@ export const area: Area = {
       main: "apps/gateway/src/api.ts:778",
       check:
         "GET board (api.ts:778), legacy record/conversation (:834), decisions/<path> decision file (:849), projects list and page (:871) and legacy record summary (:898) each require contents:read (need()).",
-      system: "apps/repo/src/record/record-http.ts:167",
-      anchor: ': await can(access, "contents:read");',
-      status: "same",
-      how: "",
+      system: null,
+      status: "declined",
+      how: "The routes are gone: issues are arranged in Projects, and githost reads no file for a status or a plan (githost/githost#417), so there's no record summary, board or folder list to read.",
       owner: "collab-port",
     },
     {
@@ -6574,11 +6572,9 @@ export const area: Area = {
       kind: "size",
       main: "apps/gateway/src/projects/routes.ts:52",
       check: "POST /projects: name is at most 200 characters.",
-      system: "apps/repo/src/record/record-http.ts:37",
-      anchor:
-        'if (typeof name !== "string" || name.trim() === "" || name.length > 200)',
-      status: "same",
-      how: "",
+      system: null,
+      status: "declined",
+      how: "The route is gone: githost reads no file for a status or a plan (githost/githost#417), so a folder isn't a project and nothing makes one.",
       owner: "collab-port",
     },
     {
@@ -6587,10 +6583,9 @@ export const area: Area = {
       main: "apps/gateway/src/projects/routes.ts:36",
       check:
         "POST /projects: parent is at most 1,024 characters and has no empty, '.', '..' or dot-folder segment, so a project can't be created inside .githost/ or outside the tree.",
-      system: "apps/repo/src/record/record-http.ts:41",
-      anchor: 'if (typeof raw !== "string" || raw.length > 1024)',
-      status: "same",
-      how: "",
+      system: null,
+      status: "declined",
+      how: "The route is gone: githost reads no file for a status or a plan (githost/githost#417), so a folder isn't a project and nothing makes one.",
       owner: "collab-port",
     },
     {
@@ -6599,10 +6594,9 @@ export const area: Area = {
       main: "apps/gateway/src/projects/routes.ts:54",
       check:
         "POST /projects: the name's slug must have a letter or digit (a non-empty folder name).",
-      system: "apps/repo/src/record/record-projects.ts:50",
-      anchor: 'if (slug === "")',
-      status: "same",
-      how: "",
+      system: null,
+      status: "declined",
+      how: "The route is gone: githost reads no file for a status or a plan (githost/githost#417), so a folder isn't a project and nothing makes one.",
       owner: "collab-port",
     },
     {
@@ -6610,10 +6604,9 @@ export const area: Area = {
       kind: "authorization",
       main: "apps/gateway/src/projects/routes.ts:71",
       check: "POST /projects requires contents:write on the default branch.",
-      system: "apps/repo/src/record/record-http.ts:149",
-      anchor: 'const answer = await can(access, "contents:write", {',
-      status: "same",
-      how: "",
+      system: null,
+      status: "declined",
+      how: "The route is gone: githost reads no file for a status or a plan (githost/githost#417), so a folder isn't a project and nothing makes one.",
       owner: "collab-port",
     },
     {
@@ -6976,8 +6969,8 @@ export const area: Area = {
       main: "apps/gateway/src/api.ts:251",
       check:
         "The legacy /api/repos/:repo mount first requires metadata:read on the repository (401 anonymous / 404 otherwise) for every collab call.",
-      system: "apps/repo/src/record/record-http.ts:167",
-      anchor: ': await can(access, "contents:read");',
+      system: "apps/repo/src/overlaps/overlaps-http.ts:20",
+      anchor: 'await can(access, "contents:read");',
       status: "different",
       how: "No mount-level gate; each Repo handler's own can() (contents:read and up) implies the repository is visible, and can() answers 404 when the role is null (apps/repo/src/repo/can.ts:671).",
       owner: "collab-port",
@@ -7025,7 +7018,7 @@ export const area: Area = {
       main: "apps/gateway/src/index.ts:613",
       check:
         "Every JSON API request, collab routes included, runs under an enforced subrequest budget in every mode (production too): past it the request throws instead of fanning out.",
-      system: "apps/api/src/service.ts:2686",
+      system: "apps/api/src/service.ts:2672",
       anchor: "env = budgeted(env, new Budget(apiMaxSubrequests()));",
       status: "same",
       how: "Every api request, REST, GraphQL, collab and admin routes alike, runs on bindings that count each call leaving the Worker (@githost/lib/subrequest-budget): Durable Object and service calls, D1 statements and batches, and rate limiter calls. The call past the most any route declares (apiMaxSubrequests) throws instead of being made, in every mode, production included. mcp does the same (apps/mcp/src/service.ts:85, mcpMaxSubrequests), and web counts its own (apps/web/src/lib/budget.ts). Each route is also held to its own declared bound by routes.test.",
@@ -7435,7 +7428,7 @@ export const area: Area = {
       main: "apps/gateway/src/index.ts:661",
       check:
         "Every successful JSON answer under /api/ to a request with no (readable) credential is scrubbed by forStranger (auth/strangers.ts): agent_owner, on_behalf_of, delegated_by, a user's creator/chain removed, a repository's grants/teams nulled — one rule for every route, so a new route can't forget it.",
-      system: "apps/api/src/service.ts:2699",
+      system: "apps/api/src/service.ts:2685",
       anchor: "await answerStranger(",
       status: "same",
       how: "",
@@ -7484,7 +7477,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3.ts:666",
       check:
         "An /api/v3 request that matches no route (404/405) still authenticates and is charged to the caller's meter (or its IP), and is refused 429 when over.",
-      system: "apps/api/src/service.ts:2557",
+      system: "apps/api/src/service.ts:2543",
       anchor: "rateOf(routing.request) === undefined",
       status: "same",
       how: "",
@@ -8081,7 +8074,7 @@ export const area: Area = {
       main: "apps/gateway/src/mcp/mcp.ts:189",
       check:
         "The tools a caller may list and call depend on its credential: an agent/person token gets AGENT_TOOLS + SUPERVISOR_TOOLS; a connector only CONNECTOR_TOOLS, plus VIEW_TOOLS when its client draws views; tools/call of any other name is 'unknown tool' (mcp.ts:479-489).",
-      system: "apps/mcp/src/tools/tools.ts:214",
+      system: "apps/mcp/src/tools/tools.ts:209",
       anchor:
         "function toolsFor(connector: boolean, views: boolean): readonly Tool[] {",
       status: "same",
@@ -8251,10 +8244,9 @@ export const area: Area = {
       main: "apps/gateway/src/mcp/tools.ts:468",
       check:
         "MCP `record` acts as the caller through GET /api/repos/:repo/record, so that route's authorization (credential kind, token narrowing, role, visibility) applies to the tool.",
-      system: "apps/mcp/src/tools/record-tool.ts:74",
-      anchor: 'name: "record",',
-      status: "different",
-      how: "Calls the Domain directly with S(mcp, purpose) on the caller's seal (apps/mcp/src/transport/transport-ops.ts:266-331) instead of main's in-process route; that Domain's checks stand in for the route's, and their parity is audited in the owning slice. The tool adds no authorization of its own in either system.",
+      system: null,
+      status: "declined",
+      how: "The agents' `record` is gone: githost reads no file for a status or a plan (githost/githost#417). A person's connection has a `record` that reads files, through the agents' read tools, on the caller's seal.",
       owner: "plat-record",
     },
     {
@@ -8263,10 +8255,9 @@ export const area: Area = {
       main: "apps/gateway/src/mcp/tools.ts:1514",
       check:
         "MCP `project` acts as the caller through GET /api/repos/:repo/projects, so that route's authorization (credential kind, token narrowing, role, visibility) applies to the tool.",
-      system: "apps/mcp/src/tools/record-tool.ts:106",
-      anchor: 'name: "project",',
-      status: "different",
-      how: "Calls the Domain directly with S(mcp, purpose) on the caller's seal (apps/mcp/src/transport/transport-ops.ts:266-331) instead of main's in-process route; that Domain's checks stand in for the route's, and their parity is audited in the owning slice. The tool adds no authorization of its own in either system.",
+      system: null,
+      status: "declined",
+      how: "`project` is gone: githost reads no file for a status or a plan (githost/githost#417). Where work stands is in issues, Projects (`project_view`) and agents' statuses.",
       owner: "plat-record",
     },
     {
@@ -8549,10 +8540,9 @@ export const area: Area = {
       main: "apps/gateway/src/mcp/tools.ts:3288",
       check:
         "MCP `program_status (connector)` acts as the caller through GET /api/repos/:repo/record, so that route's authorization applies to the tool.",
-      system: "apps/mcp/src/tools/record-tool.ts:145",
-      anchor: 'name: "program_status"',
-      status: "same",
-      how: "program_status is record under the connector's name: the Repo's GET /record as the caller (S(mcp, collab)), so the route's contents:read is the tool's. The connector also sees record's reads, project, board, search, issue and comment, and its agents' tools; main's decision and decide went with the decision files (back-word, landing 1 of 2).",
+      system: null,
+      status: "declined",
+      how: "`program_status` is gone: githost reads no file for a status or a plan (githost/githost#417). A person's connection reads files with `record`, issues with `issue`, and the work planned with `project_view`, each under its own route's checks.",
       owner: "plat-record",
     },
     {
@@ -8619,7 +8609,7 @@ export const area: Area = {
         "show_decision issues a view binding (sealed with AUTH_SECRET, purpose 'githost view-decide v1', 15 minutes, bound to the connection's grant id, the repo, path, blob and options) only when viewer.can_decide is true; show_for_you seals one per decision row (tools.ts:3825).",
       system: null,
       status: "declined",
-      how: "show_decision is gone with the decision files (back-word, landing 1 of 2), and show_for_you no longer lists decisions, so no decide binding is issued; the only view binding left is view_mark_seen's (A-720).",
+      how: "show_decision is gone with the decision files (back-word, landing 1 of 2), and show_for_you no longer lists decisions, so no decide binding is issued, and no view binding is left.",
       owner: "plat-record",
     },
     {
@@ -8639,10 +8629,9 @@ export const area: Area = {
       main: "apps/gateway/src/mcp/tools.ts:4206",
       check:
         "view_mark_seen refuses a binding not sealed by githost in the last 15 minutes or sealed for another connection's grant (tools.ts:4227-4235), and moves the mark no further than the newest change the view showed.",
-      system: "apps/mcp/src/tools/view-tools.ts:211",
-      anchor: "if (!PROJECT_MARK.test(thing))",
-      status: "different",
-      how: "Different on purpose: nothing is sealed or kept between the view and its tap. show_project answers `mark_seen` (the project page's marker and its newest change) and the view passes it back, so a client that keeps no MCP session (2026-07-28) marks seen too. What a seal kept out is gone with it: the call moves only the caller's own marker (the Inbox's POST /marks/:thing for the principal, S(mcp, inbox)), only a project page's (`record:<repoId>/<project>`), and never past now, so a forged or replayed one can only mark the caller's own page seen early, which the page's own visit does too. The Inbox never moves a marker back.",
+      system: null,
+      status: "declined",
+      how: "show_project and view_mark_seen are gone with the project pages they marked: githost reads no file for a status or a plan (githost/githost#417).",
       owner: "plat-record",
     },
     {

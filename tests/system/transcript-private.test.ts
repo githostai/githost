@@ -302,15 +302,6 @@ void describe("an agent's transcript, read from outside its chain", () => {
       "main",
     );
     tip = git("rev-parse", "HEAD");
-    for (let i = 0; ; i++) {
-      const record = await ask(asSam(), `/api/repos/${OWNER}/open/record`);
-      if (record.text.includes("STATUS.md")) break;
-      ok(
-        i < 100,
-        "the record's pass never read the config: " + record.text.slice(0, 300),
-      );
-      await new Promise((r) => setTimeout(r, 300));
-    }
     hooks = await receiver("tg-secret");
     await did(asSam(), "POST", `/api/v3/repos/${REPO}/hooks`, {
       name: "web",
