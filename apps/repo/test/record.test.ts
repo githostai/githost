@@ -481,12 +481,19 @@ describe("record: the tips a pass reads", () => {
       for (let i = 1; i <= 120; i++)
         push(access, ZERO, oid(i), T0 + i, branch(i));
       push(access, ZERO, A, T0 + 200);
-      const armed = (): boolean =>
-        RecordSql.metaGet(access.context.sql, "armed") !== undefined;
+      // Each pass is run as the drain runs it: out of the queue first.
+      const taken = (): boolean => {
+        const waits = queued(access).some((m) => m.type === "record/compute");
+        access.context.sql.exec(
+          "DELETE FROM actor_queue WHERE type = 'record/compute'",
+        );
+        return waits;
+      };
+      expect(taken()).toBe(true);
       await RecordOps.compute(access, T0 + 300);
-      expect(armed()).toBe(true);
+      expect(taken()).toBe(true);
       await RecordOps.compute(access, T0 + 400);
-      expect(armed()).toBe(false);
+      expect(taken()).toBe(false);
     });
     const trail = ["refs/heads/project/trail", B];
     expect(calls[0]?.tips).not.toContainEqual(trail);
@@ -519,6 +526,7 @@ describe("record: the projects a pass stores", () => {
           parent: null,
           statusPath: null,
           statusLine: null,
+          statusBranch: null,
           plan: null,
           last: null,
           authors: [],

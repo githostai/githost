@@ -1,4 +1,4 @@
-// Every RepoDomain table, classified for export (design/export-restore.md, point 3): exported, with
+// Every RepoDomain table, classified for export: exported, with
 // the columns that hold ids another instance doesn't share, or left out with why. export.test.ts holds
 // that every table the migrations make is in one, so none is left out by accident; an export
 // that finds another says so in its manifest, and marks or leaves out its rows (export-sql.ts snapshot). The `?` comments are
@@ -27,8 +27,9 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   kept_removals: { account_id: "account", owner_id: "account" },
   commit_pushes: { agent_id: "account", owner_id: "account" },
 
-  // Events: the repository's own log, read by GET /events. Its last 90 days: older ones are in R2
-  // segments (event_segments), which an export doesn't carry. What a row has yet to send is left out
+  // Events: the repository's own log, read by GET /events. Its last 90 days in rows; older ones are in
+  // R2 segments, indexed in event_segments, whose objects travel under `{key}/events/` and are
+  // rewritten for the target's ids as they're restored (restore-segment.ts). What a row has yet to send is left out
   // (EMPTIED). Restored rows are inserted directly, not through recordEvent, so replication, notify and CI
   // don't see them and nothing is delivered again.
   // ? Its seqs are kept, but the target's create already appended its own repo.created at seq 1, so
@@ -40,7 +41,13 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     subject_id: "repo", // ? only where subject_kind = 'repo' (else a number, ref, sha or local id)
   },
 
-  // Issues: one number sequence for issues, pulls and issue files, the issues and their labels,
+  // The log past its window: its index. Each key is rewritten to the target's prefix (restore-sql's adjust).
+  event_segments: {},
+  // Who those segments name: so a backup's people hold them. The ghost's are dropped as they're
+  // restored (restore-sql's adjust): two the target lacks would be one row.
+  event_segment_people: { account_id: "account" },
+
+  // Issues: one number sequence for issues and pulls, the issues and their labels,
   // milestones, assignees, mentions, comments, reactions, timeline and prior versions.
   issue_numbers: {},
   issues: {
@@ -76,10 +83,6 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   reactions: { account_id: "account" },
   issue_events: { actor_id: "account", actor_owner_id: "account" },
   issues_versions: { actor: "account" },
-  // Issues imported from issue files: who imported each, and how each part was credited (by the
-  // commit it came from; `part` names a comment or event by its id here, which the restore keeps).
-  issue_imports: { by_id: "account" },
-  issue_import_credits: {},
 
   // Pulls: the pull part, revisions, requested reviewers, reviews, line comments and threads, drafts,
   // sessions and the review id sequences.
@@ -239,10 +242,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   auto_add_projects:
     "which of this instance's Projects add issues from here by themselves: the Projects aren't exported",
   auto_add_waiting: "offers to those Projects in flight (project-items/offer)",
-  folder_projects:
-    "which of this instance's Projects are a folder's board here: the Projects aren't exported, and a target's Project links its folder again",
   // Spend: what each agent spent on each issue here, told by auth (program #389). Read only through
-  // the budget-read filter (rev-auth): a copy would hand it to whoever reads the export.
+  // the budget-read filter: a copy would hand it to whoever reads the export.
   costs:
     "what each agent spent here, on each issue and for each rule that started it (githost#114): shown only to whoever may read that agent's budget, so never copied out",
   cost_days:
@@ -302,8 +303,6 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   stream_behind:
     "the source's destinations behind: the target's own are its own",
   stream_held: "items held for the source's destinations behind",
-  event_segments:
-    "the source's log past its window, in R2 under the source's prefix: an export carries the window in rows, not the segments",
 
   // Forks: the fork ledger. A restore is a repository of its own.
   fork_network: "a fork network's id: a restore is a repository of its own",
@@ -327,6 +326,12 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   imports: "imports in flight",
   receives: "pushes in flight",
   pack_jobs: "pack jobs in flight",
+  pack_roots:
+    "reclaim's roots as of its last sync: derived from the roots, and a restored repository seeds its own",
+  pack_roots_base:
+    "the roots object in force: a restored repository stores its own",
+  pack_roots_changed:
+    "changes to roots reclaim hasn't folded in yet: derived, and a restored repository seeds its own",
   pack_job_roots:
     "the roots the last pack job was given, kept for the next: derived, and a restored repository's first job copies its own",
   pack_work: "the pack aspect's marks and cursors: restore arms its own",
@@ -385,6 +390,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // Merge: computed facts, marks, and the queue (work in flight).
   merge_checks:
     "derived: mergeability and code owners, computed again by merge/compute",
+  merge_walks:
+    "derived: how far each base's walk has come; a restore's first checks every open pull",
   merge_open: "derived: the open pulls by base, rebuilt from pulls and issues",
   merge_attempt: "merge/auto's mark: work in flight",
   merge_sweep:
@@ -431,8 +438,6 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // Overlaps: each open branch's paths, from merge/compute (its migration: nothing is exported).
   overlap_branches:
     "derived: each open branch's paths, measured again by its pull request's next merge/compute",
-  overlaps_backfill:
-    "derived: whether this object queued its overlaps backfill",
 
   // Whether the default branch passes: worked out from checks, which aren't carried.
   default_checks: "derived: worked out again from the branch's next checks",

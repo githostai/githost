@@ -1,4 +1,4 @@
-// A restore's staging and commit (design/export-restore.md, "Restore: the plan"), after main's
+// A restore's staging and commit, after main's
 // restoreStart, restoreRows and restoreCommit. Staging lives in `_r_*` tables made at the start, so
 // no migration names them, and none of it is the repository's until the commit.
 //
@@ -6,14 +6,18 @@
 // upgrade is a backup taken before it, restored with the code that runs now. Each aspect it restores
 // is built at the export's own migrations, takes the rows, and is then brought up to this githost's
 // as any object is on its next start (migrations are schema, not data, and run over a populated
-// object: docs/selfhost/upgrading.md). An export naming a migration this githost doesn't know comes
-// from a newer one and is refused. An aspect that's gone keeps its migrations, ending in one that
-// drops its tables (retired-migrations.ts), so an export from before the drop is built, filled and
-// then dropped like any other older one. The commit, in one transaction: each
-// aspect that owns an exported table is rebuilt (its tables dropped, its migrations applied), and the
-// staged rows put in by column name. The aspects that own no exported table (the actor queue,
-// replication's outbox, stored, the export's own) aren't touched: they hold this repository's work in
-// flight. The repository's row keeps this repository's identity and takes the export's settings.
+// object: docs/contributing/storage.md). An export naming a migration this githost doesn't know comes
+// from a newer one, or from before the migrations it names were replaced by one, and is refused.
+// The commit goes in bounded steps (restore-ops.ts commit), since a whole repository's rows in one
+// request outgrow what a Durable Object writes at once (githost/githost's 187,000 rows hit its storage
+// timeout on proof.githost.ai, Dec 19). First each aspect that owns an exported table is rebuilt (its
+// tables dropped, its migrations applied); then the staged rows go in by column name, a step at a
+// time, each table after the ones it references; then the rebuilt aspects come up to this githost's.
+// The aspects that own no exported table (the actor queue, replication's outbox, stored, the export's
+// own) aren't touched: they hold this repository's work in flight. The repository's row keeps this
+// repository's identity and takes the export's settings. Until the commit is done the repository is
+// the restore's (`committing`): RepoDomain answers nothing else and holds its queue. A commit that
+// ends unfinished is undone, a step at a time too.
 import * as EventsSql from "../events/events-sql.ts";
 import { SLOTS } from "../replication/replication-ops.ts";
 import type {
@@ -24,6 +28,7 @@ import type {
 import type { Migration } from "@githost/lib/migrate";
 import { applyAspectMigrations, appliedMigrations } from "@githost/lib/migrate";
 import { PEOPLE, SEQUENCES, type IdKind } from "./export.ts";
+import { GHOST_ID } from "./restore-remap.ts";
 
 /** What a restore keeps of the manifest the client sent: what it checks and what it moves. */
 interface RestoreManifest {
@@ -44,16 +49,32 @@ interface RestoreManifest {
 
 const q = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 
+/** The commit's state, beside each column `_r_state` began with: what a step reads and moves on. */
+const STATE_COLUMNS: readonly (readonly [string, string])[] = [
+  ["phase", "TEXT NOT NULL DEFAULT 'staged'"],
+  ["rows", "INTEGER NOT NULL DEFAULT 0"],
+  ["step", "INTEGER NOT NULL DEFAULT 0"],
+  ["after", "TEXT"],
+  ["kept", "TEXT"],
+  ["reservation", "TEXT"],
+  ["bytes", "INTEGER NOT NULL DEFAULT 0"],
+];
+
 const TABLES = [
-  "CREATE TABLE IF NOT EXISTS _r_state (restore_id TEXT PRIMARY KEY, manifest TEXT NOT NULL, until INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS _r_state (restore_id TEXT PRIMARY KEY, manifest TEXT NOT NULL, until INTEGER NOT NULL, " +
+    STATE_COLUMNS.map(([c, d]) => `${c} ${d}`).join(", ") +
+    ")",
   "CREATE TABLE IF NOT EXISTS _r_people (source INTEGER PRIMARY KEY, target INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS _r_rows (seq INTEGER PRIMARY KEY, tbl TEXT NOT NULL, cols TEXT NOT NULL, row TEXT NOT NULL)",
+  // The commit takes a table's rows at a time, in its own order (insertOrder).
+  "CREATE INDEX IF NOT EXISTS _r_rows_tbl ON _r_rows (tbl, seq)",
   "CREATE TABLE IF NOT EXISTS _r_uploads (upload_id TEXT PRIMARY KEY, r2_upload TEXT NOT NULL, key TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS _r_objects (key TEXT PRIMARY KEY, bytes INTEGER NOT NULL)",
 ];
 
 /** Drop any restore's staging. */
 function drop(sql: SqlStorage): void {
+  forgetHeld(sql);
   for (const t of [
     "_r_state",
     "_r_people",
@@ -99,8 +120,8 @@ function isIds(v: unknown): v is Record<string, IdKind> {
 }
 
 /**
- * `v` as a manifest a restore reads, or a reason it isn't one: the format first, then the shape
- * (B-6). Only what a restore reads is kept.
+ * `v` as a manifest a restore reads, or a reason it isn't one: the format first, then the shape.
+ * Only what a restore reads is kept.
  */
 function restorable(v: unknown, format: number): RestoreManifest | string {
   if (!isObject(v)) return "the manifest isn't an export's";
@@ -184,9 +205,9 @@ function versionRefusal(
   const unknown = m.migrations.filter((k) => !known.has(k));
   if (unknown.length > 0)
     return (
-      "the export comes from a newer githost (migrations " +
+      "this githost doesn't have the migrations the export was made with (" +
       unknown.slice(0, 5).join(", ") +
-      "): restore it on that version or a later one"
+      "): it comes from a newer version, or from one before v0.11.0. Restore it with the version that made it"
     );
   const owner = owners(list);
   const had = new Set(m.migrations);
@@ -209,22 +230,24 @@ function versionRefusal(
   return undefined;
 }
 
-/** Restore `id`'s manifest, if `id` names the one staged. */
+/**
+ * Whether a restore is staged here. PRAGMA table_info reads the parsed schema, a row per column and
+ * none without the table: sqlite_master has no index, so asking it by name reads every table, index
+ * and trigger the repository has (hundreds of rows, on the first request of each wake).
+ */
+function stateHere(sql: SqlStorage): boolean {
+  return sql.exec("PRAGMA table_info(_r_state)").toArray().length > 0;
+}
+
+/** Restore `id`'s manifest and where its commit stands, if `id` names the one staged. */
 function select(
   sql: SqlStorage,
   id: string,
-): { manifest: RestoreManifest; until: number } | undefined {
-  if (
-    sql
-      .exec(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_r_state'",
-      )
-      .toArray().length === 0
-  )
-    return undefined;
+): { manifest: RestoreManifest; until: number; phase: Phase } | undefined {
+  if (!stateHere(sql)) return undefined;
   const [row] = sql
-    .exec<{ manifest: string; until: number }>(
-      "SELECT manifest, until FROM _r_state WHERE restore_id = ?",
+    .exec<{ manifest: string; until: number; phase: string }>(
+      "SELECT manifest, until, phase FROM _r_state WHERE restore_id = ?",
       id,
     )
     .toArray();
@@ -234,7 +257,164 @@ function select(
     parsed,
     isObject(parsed) && typeof parsed.format === "number" ? parsed.format : -1,
   );
-  return typeof m === "string" ? undefined : { manifest: m, until: row.until };
+  return typeof m === "string"
+    ? undefined
+    : { manifest: m, until: row.until, phase: phaseOf(row.phase) };
+}
+
+/** Where a restore's commit stands (restore-ops.ts commit), each phase a run of bounded steps. */
+type Phase =
+  /** Rows and objects still coming: nothing is the repository's yet. */
+  | "staged"
+  /** The rebuilt aspects made at the export's migrations; staged rows going in, a step at a time. */
+  | "rows"
+  /** Every row in: the rebuilt aspects brought up to this githost's, and the identity put back. */
+  | "forward"
+  /** What an export leaves out as derived, built again from the rows a page at a time (`step`, `after`). */
+  | "derive"
+  /** Ended unfinished (dropped, or its time up): the rows it moved taken out a step at a time. */
+  | "undo"
+  /** Committed: what's left is only this, so the commit asked again answers as it did. */
+  | "done";
+
+const PHASES: readonly Phase[] = [
+  "staged",
+  "rows",
+  "forward",
+  "derive",
+  "undo",
+  "done",
+];
+const phaseOf = (v: string): Phase =>
+  PHASES.find((p) => p === v) ??
+  ((): never => {
+    throw new Error(`restore: no such phase ${v}`);
+  })();
+
+/** What the commit keeps from before it of the repository: to put back, or to climb past. */
+interface Kept {
+  /** The repository's own row as it was: its identity, which the export's never replaces. */
+  readonly identity: Readonly<Record<string, unknown>> | null;
+  /** The export's repository row, whose REPO_SETTINGS the repository takes (forward). */
+  readonly settings: Readonly<Record<string, unknown>> | null;
+  /** The last event and hook run this repository numbered: the restored ones climb past them. */
+  readonly lastEvent: number;
+  readonly lastRun: number;
+  /** Whether a restore made this repository (madeByRestore), read before its log is replaced. */
+  readonly made: boolean;
+  /** The aspects rebuilt: their tables are the restore's until it's done, or undone. */
+  readonly rebuilt: readonly string[];
+}
+
+/** Where restore `id`'s commit stands: its phase, its cursor, and what it keeps. */
+interface Progress {
+  readonly phase: Phase;
+  /** Rows moved so far. */
+  readonly rows: number;
+  readonly until: number;
+  /** In `derive`, the derivation it's at (restore-ops.ts DERIVED), and the last key it took. */
+  readonly step: number;
+  readonly after: string | null;
+  readonly kept: Kept | null;
+  /** The bytes reserved at the payer when it began, and the reservation's id, to settle or release. */
+  readonly reservation: string | null;
+  readonly bytes: number;
+}
+
+function progress(sql: SqlStorage, id: string): Progress | undefined {
+  if (!stateHere(sql)) return undefined;
+  const [r] = sql
+    .exec<{
+      phase: string;
+      rows: number;
+      until: number;
+      step: number;
+      after: string | null;
+      kept: string | null;
+      reservation: string | null;
+      bytes: number;
+    }>(
+      "SELECT phase, rows, until, step, after, kept, reservation, bytes FROM _r_state WHERE restore_id = ?",
+      id,
+    )
+    .toArray();
+  return r === undefined
+    ? undefined
+    : {
+        phase: phaseOf(r.phase),
+        rows: r.rows,
+        until: r.until,
+        step: r.step,
+        after: r.after,
+        kept: r.kept === null ? null : (JSON.parse(r.kept) as Kept),
+        reservation: r.reservation,
+        bytes: r.bytes,
+      };
+}
+
+/** A commit that has the repository: its restore, its phase, and when one left unfinished is undone. */
+interface Held {
+  readonly id: string;
+  readonly phase: Phase;
+  readonly until: number;
+}
+
+/**
+ * What committing() last read, by object, held while it's awake: null when no commit has it. Every
+ * change to a restore's state forgets it (forgetHeld), so a transaction rolled back costs only a read.
+ */
+let held = new WeakMap<SqlStorage, Held | null>();
+
+const forgetHeld = (sql: SqlStorage): void => {
+  held.delete(sql);
+};
+
+/** Forget what every object held (a test that changes `_r_state` itself). */
+function forgetAllHeld(): void {
+  held = new WeakMap();
+}
+
+/**
+ * The restore whose commit has the repository now, begun and not done or undone: then it answers
+ * nothing else and its queue waits (RepoDomain). Asked on every request, so held in memory: read
+ * once a wake, and again only after the restore's state changes.
+ */
+function committing(sql: SqlStorage): Held | undefined {
+  const known = held.get(sql);
+  if (known !== undefined) return known ?? undefined;
+  const now = readHeld(sql);
+  held.set(sql, now ?? null);
+  return now;
+}
+
+function readHeld(sql: SqlStorage): Held | undefined {
+  if (!stateHere(sql)) return undefined;
+  const [r] = sql
+    .exec<{ id: string; phase: string; until: number }>(
+      "SELECT restore_id AS id, phase, until FROM _r_state WHERE phase IN ('rows', 'forward', 'derive', 'undo')",
+    )
+    .toArray();
+  return r === undefined
+    ? undefined
+    : { id: r.id, phase: phaseOf(r.phase), until: r.until };
+}
+
+/** Move restore `id`'s commit on: its phase, and for `derive`, its cursor. */
+function setPhase(
+  sql: SqlStorage,
+  id: string,
+  phase: Phase,
+  step = 0,
+  after: string | null = null,
+): void {
+  forgetHeld(sql);
+  sql.exec(
+    "UPDATE _r_state SET phase = ?, step = ?, after = ? WHERE restore_id = ?",
+    phase,
+    step,
+    after,
+    id,
+  );
 }
 
 /** The people map: source ids to this instance's. */
@@ -450,24 +630,6 @@ function changers(
   return out;
 }
 
-/** The staged rows in the order they came, read a batch at a time: a whole export's are more than an object's memory. */
-function* stagedRows(
-  sql: SqlStorage,
-): Generator<{ tbl: string; cols: string; row: string }> {
-  for (let after = 0; ;) {
-    const batch = sql
-      .exec<{ seq: number; tbl: string; cols: string; row: string }>(
-        "SELECT seq, tbl, cols, row FROM _r_rows WHERE seq > ? ORDER BY seq LIMIT 500",
-        after,
-      )
-      .toArray();
-    yield* batch;
-    const last = batch.at(-1);
-    if (last === undefined) return;
-    after = last.seq;
-  }
-}
-
 /** The ids AUTOINCREMENT gives in `table` climb past `seq`, and never back. */
 function climbPast(sql: SqlStorage, table: string, seq: number): void {
   sql.exec(
@@ -496,82 +658,33 @@ function lastId(sql: SqlStorage, table: string): number {
 }
 
 /**
- * Put the staged rows into `tables`, by column name, and the counters of their ids: the caller's
- * transaction. Returns how many. Throws for a table that doesn't exist at the migrations applied.
+ * The aspects a restore of `m` rebuilds: each that owns an exported table, and each that only changes
+ * theirs. Throws on an exported table no migration makes: a bug, and restoring the rest quietly would
+ * be worse.
  */
-function putRows(sql: SqlStorage, tables: readonly string[]): number {
-  const have = new Map<string, Set<string>>();
-  for (const t of tables) {
-    const cols = columnsOf(sql, t);
-    if (cols.length === 0)
-      throw new Error(
-        `restore: table ${t} doesn't exist at the export's migrations`,
-      );
-    have.set(t, new Set(cols));
-  }
-  // Rows go in table by table, as the export lists them, so a row can come before the one it
-  // references (an asset before its release). References are checked once all are in: selectDangling.
-  sql.exec("PRAGMA defer_foreign_keys = ON");
-  let n = 0;
-  for (const r of stagedRows(sql)) {
-    const cols: unknown = JSON.parse(r.cols);
-    const vals: unknown = JSON.parse(r.row);
-    if (!isStrings(cols) || !isValues(vals)) continue;
-    if (r.tbl === SEQUENCES) {
-      const name = vals[cols.indexOf("name")];
-      const seq = vals[cols.indexOf("seq")];
-      if (typeof name !== "string" || typeof seq !== "number") continue;
-      // A counter only climbs: past the export's ids, and past any this repository used already.
-      climbPast(sql, name, seq);
-      continue;
-    }
-    const known = have.get(r.tbl);
-    if (known === undefined) continue;
-    const use = cols
-      .map((c, i) => [c, i] as const)
-      .filter(([c]) => known.has(c));
-    if (use.length === 0) continue;
-    sql.exec(
-      `INSERT OR REPLACE INTO ${q(r.tbl)} (${use.map(([c]) => q(c)).join(", ")}) VALUES (${use.map(() => "?").join(", ")})`,
-      ...use.map(([, i]) => decode(vals[i])),
-    );
-    n++;
-  }
-  return n;
-}
-
-/**
- * Make the staged rows the repository's: the caller's transaction (nested transactions are
- * savepoints). Returns the rows restored. Each rebuilt aspect is made at the export's migrations,
- * takes its rows, and is then brought up to this githost's (refusal() checked the export's are a run
- * of each one's first). Throws on an exported table no migration makes, or that doesn't exist at the
- * export's versions: a bug, or an aspect removed without keeping its list (retired-migrations.ts),
- * and restoring the rest quietly would be worse.
- */
-function commit(
-  storage: DurableObjectStorage,
-  m: RestoreManifest,
-  targetKey: string,
+function rebuiltOf(
+  m: Pick<RestoreManifest, "tables">,
   list: readonly Migration[],
-): number {
-  const sql = storage.sql;
-  const tables = restoredTables(m);
+): Set<string> {
   const owner = owners(list);
   const rebuilt = new Set<string>();
-  for (const t of tables) {
+  for (const t of restoredTables(m)) {
     const a = owner.get(t);
     if (a === undefined)
       throw new Error(`restore: no migration makes table ${t}`);
     rebuilt.add(a);
   }
   for (const a of changers(list, owner, rebuilt)) rebuilt.add(a);
-  // What stays this repository's: its identity, and its events' and hook runs' numbering.
-  const [identity] = sql
-    .exec<Record<string, SqlStorageValue>>("SELECT * FROM repo")
-    .toArray();
-  const lastEvent = EventsSql.nextSeq(sql) - 1;
-  const lastRun = lastId(sql, "push_hook_runs");
-  // The rebuilt aspects' tables, newest first (a table made later may name an earlier one).
+  return rebuilt;
+}
+
+/** Drop `rebuilt`'s aspects' tables, newest first (a table made later may name an earlier one), and forget their migrations. */
+function dropAspects(
+  sql: SqlStorage,
+  list: readonly Migration[],
+  rebuilt: ReadonlySet<string>,
+): void {
+  const owner = owners(list);
   for (const t of [...owner.keys()].reverse())
     if (rebuilt.has(owner.get(t) ?? ""))
       sql.exec(`DROP TABLE IF EXISTS ${q(t)}`);
@@ -579,85 +692,502 @@ function commit(
     "DELETE FROM _migrations WHERE aspect IN (SELECT value FROM json_each(?))",
     JSON.stringify([...rebuilt]),
   );
-  // The rebuilt aspects as the export's githost had them: its migrations of them, in this list's order.
+}
+
+/** A row as JSON keeps it: a blob as {"$base64"}, as a staged row has it (decode). */
+function encodeRow(
+  row: Readonly<Record<string, SqlStorageValue>>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [c, v] of Object.entries(row)) {
+    if (!(v instanceof ArrayBuffer)) {
+      out[c] = v;
+      continue;
+    }
+    let text = "";
+    for (const b of new Uint8Array(v)) text += String.fromCharCode(b);
+    out[c] = { $base64: btoa(text) };
+  }
+  return out;
+}
+
+/**
+ * `row`, as encodeRow keeps it, put in whole as `table`'s one row, by the columns the table has: never
+ * by an update, which the audit log (repo/0002) would record as a change.
+ */
+function putWhole(
+  sql: SqlStorage,
+  table: string,
+  row: Readonly<Record<string, unknown>>,
+): void {
+  const cols = new Set(columnsOf(sql, table));
+  const use = Object.entries(row).filter(([c]) => cols.has(c));
+  sql.exec(`DELETE FROM ${q(table)}`);
+  sql.exec(
+    `INSERT INTO ${q(table)} (${use.map(([c]) => q(c)).join(", ")}) VALUES (${use.map(() => "?").join(", ")})`,
+    ...use.map(([, v]) => decode(v)),
+  );
+}
+
+/**
+ * The commit's first step, the caller's transaction: the rebuilt aspects' tables dropped and made at
+ * the export's migrations (refusal() checked they're a run of each one's first), with the
+ * repository's own row back in them at once, since the object is this repository throughout; and
+ * what the later steps need, kept. Bounded by the migrations, not the rows: the repository is empty
+ * (refusal()).
+ */
+function begin(
+  storage: DurableObjectStorage,
+  id: string,
+  m: RestoreManifest,
+  list: readonly Migration[],
+  at: {
+    readonly made: boolean;
+    readonly reservation: string | null;
+    readonly bytes: number;
+    readonly until: number;
+  },
+): void {
+  const sql = storage.sql;
+  const rebuilt = rebuiltOf(m, list);
+  const [identity] = sql
+    .exec<Record<string, SqlStorageValue>>("SELECT * FROM repo")
+    .toArray();
+  const kept: Kept = {
+    identity: identity === undefined ? null : encodeRow(identity),
+    settings: null,
+    lastEvent: EventsSql.nextSeq(sql) - 1,
+    lastRun: lastId(sql, "push_hook_runs"),
+    made: at.made,
+    rebuilt: [...rebuilt],
+  };
+  dropAspects(sql, list, rebuilt);
   const had = new Set(m.migrations);
   applyAspectMigrations(
     storage,
     list.filter((x) => rebuilt.has(x.aspect) && had.has(keyOf(x))),
   );
-  const n = putRows(sql, tables);
-  // Up to this githost's, as the object would have come on its next start had it never left.
+  if (
+    kept.identity !== null &&
+    sql.exec("SELECT 1 FROM repo LIMIT 1").toArray().length === 0
+  )
+    putWhole(sql, "repo", kept.identity);
+  forgetHeld(sql);
+  sql.exec(
+    "UPDATE _r_state SET phase = 'rows', kept = ?, reservation = ?, bytes = ?, until = ? WHERE restore_id = ?",
+    JSON.stringify(kept),
+    at.reservation,
+    at.bytes,
+    at.until,
+    id,
+  );
+}
+
+/** One table's reference to another (PRAGMA foreign_key_list): its column, and the column it names. */
+interface Reference {
+  readonly table: string;
+  readonly from: string;
+  readonly parent: string;
+  /** The named table's column: its key, where the reference names none. */
+  readonly to: string;
+}
+
+/** `t`'s references, one column each (a reference of several columns, which no table has, is refused). */
+function referencesOf(sql: SqlStorage, t: string): Reference[] {
+  const rows = sql
+    .exec<{ id: number; table: string; from: string; to: string | null }>(
+      'SELECT id, "table", "from", "to" FROM pragma_foreign_key_list(?)',
+      t,
+    )
+    .toArray();
+  if (new Set(rows.map((r) => r.id)).size !== rows.length)
+    throw new Error(`restore: ${t} has a reference of several columns`);
+  return rows.map((r) => ({
+    table: t,
+    from: r.from,
+    parent: r.table,
+    to:
+      r.to ??
+      sql
+        .exec<{ name: string }>(
+          "SELECT name FROM pragma_table_info(?) WHERE pk = 1",
+          r.table,
+        )
+        .toArray()[0]?.name ??
+      "rowid",
+  }));
+}
+
+/**
+ * `tables` in the order their rows go in: each after every one of them it references, else as
+ * listed. A table that references itself (acts' cause) isn't held up by itself.
+ */
+function insertOrder(sql: SqlStorage, tables: readonly string[]): string[] {
+  const among = new Set(tables);
+  const out: string[] = [];
+  const placed = new Set<string>();
+  const place = (t: string, path: ReadonlySet<string>): void => {
+    if (placed.has(t)) return;
+    if (path.has(t))
+      throw new Error(`restore: ${t}'s references go round in a circle`);
+    for (const r of referencesOf(sql, t))
+      if (r.parent !== t && among.has(r.parent))
+        place(r.parent, new Set([...path, t]));
+    placed.add(t);
+    out.push(t);
+  };
+  for (const t of tables) place(t, new Set());
+  return out;
+}
+
+/**
+ * A staged row as this repository takes it, or undefined for one it doesn't. Work the source had in
+ * flight doesn't run here: its runs and jobs end cancelled, an upload that never finished goes, and an
+ * automatic merge waits for someone here to ask for it again. A pack's keys are this repository's,
+ * as its objects were uploaded. By column name, so a column an older export lacks is left alone.
+ */
+function adjust(
+  t: string,
+  cols: readonly string[],
+  vals: readonly SqlStorageValue[],
+  targetKey: string,
+): SqlStorageValue[] | undefined {
+  const out = [...vals];
+  const get = (c: string): SqlStorageValue | undefined => {
+    const i = cols.indexOf(c);
+    return i === -1 ? undefined : out[i];
+  };
+  const set = (c: string, v: SqlStorageValue): void => {
+    const i = cols.indexOf(c);
+    if (i !== -1) out[i] = v;
+  };
+  const unfinished = (): boolean => {
+    const status = get("status");
+    return typeof status === "string" && status !== "completed";
+  };
+  const rekey = (k: string): string => targetKey + k.slice(k.indexOf("/"));
+  switch (t) {
+    case "auto_merge":
+      return undefined;
+    case "release_assets":
+      return get("state") === "uploading" ? undefined : out;
+    case "ci_checks":
+      if (get("kind") === "job" && unfinished()) {
+        set("status", "completed");
+        set("conclusion", "cancelled");
+      }
+      return out;
+    case "ci_runs":
+      if (unfinished()) {
+        set("status", "completed");
+        set("conclusion", "cancelled");
+      }
+      return out;
+    case "event_segment_people":
+      return get("account_id") === GHOST_ID ? undefined : out;
+    case "event_segments": {
+      // A segment's object went in under this repository's prefix, rewritten; a page of machinery has none ("").
+      const key = get("key");
+      if (typeof key === "string" && key !== "") set("key", rekey(key));
+      return out;
+    }
+    case "packs": {
+      const key = get("key");
+      if (typeof key === "string") set("key", rekey(key));
+      const merged = get("merged");
+      if (typeof merged === "string")
+        set("merged", merged.split(",").map(rekey).join(","));
+      return out;
+    }
+    default:
+      return out;
+  }
+}
+
+/** What one call of the commit may write: rows, and their staged JSON's bytes. */
+interface Budget {
+  readonly rows: number;
+  readonly bytes: number;
+}
+
+/** What moveSome did: how much, whether rows are left, and a reference the export doesn't have. */
+interface Moved {
+  readonly moved: number;
+  /** The staged JSON's bytes of the rows moved. */
+  readonly bytes: number;
+  readonly left: boolean;
+  /** A table with a row that references one the export doesn't have. */
+  readonly dangling: string | undefined;
+}
+
+/**
+ * Put staged rows in, by column name, and the counters of their ids, the caller's transaction: at
+ * most `budget`'s rows and bytes, and at least one. `order` is the tables in the order their rows go
+ * in (insertOrder, or the caller's own); within a table, in the order they were staged, the export's,
+ * so a row of a table that references itself comes after the one it names. `take` gives each row as
+ * this object has it, or undefined for one that doesn't go in as a row. A row moved leaves the
+ * staging, so the next step takes the next. Every reference a row put in makes is looked up before the
+ * step ends: SQLite would check it only when the request's transaction ends, after the step has
+ * answered. Throws for a table that doesn't exist at the export's migrations.
+ */
+function moveSome(
+  sql: SqlStorage,
+  order: readonly string[],
+  budget: Budget,
+  take: (
+    t: string,
+    cols: readonly string[],
+    vals: readonly SqlStorageValue[],
+  ) => readonly SqlStorageValue[] | undefined,
+): Moved {
+  const have = new Map<string, Set<string>>();
+  for (const t of order) {
+    const cols = columnsOf(sql, t);
+    if (cols.length === 0)
+      throw new Error(
+        `restore: table ${t} doesn't exist at the export's migrations`,
+      );
+    have.set(t, new Set(cols));
+  }
+  sql.exec("PRAGMA defer_foreign_keys = ON");
+  const refs = new Map<string, Reference[]>();
+  const named = new Map<Reference, Set<SqlStorageValue>>();
+  const parsed = new Map<string, unknown>();
+  let moved = 0;
+  let bytes = 0;
+  const full = (): boolean =>
+    moved >= budget.rows || (moved > 0 && bytes >= budget.bytes);
+  for (const t of [...order, SEQUENCES]) {
+    while (!full()) {
+      const batch = sql
+        .exec<{ seq: number; cols: string; row: string }>(
+          "SELECT seq, cols, row FROM _r_rows WHERE tbl = ? ORDER BY seq LIMIT ?",
+          t,
+          Math.min(budget.rows - moved, 500),
+        )
+        .toArray();
+      if (batch.length === 0) break;
+      let last = 0;
+      for (const r of batch) {
+        if (full()) break;
+        last = r.seq;
+        moved++;
+        bytes += r.row.length;
+        if (!parsed.has(r.cols)) parsed.set(r.cols, JSON.parse(r.cols));
+        const cols = parsed.get(r.cols);
+        const vals: unknown = JSON.parse(r.row);
+        if (!isStrings(cols) || !isValues(vals)) continue;
+        if (t === SEQUENCES) {
+          const name = vals[cols.indexOf("name")];
+          const seq = vals[cols.indexOf("seq")];
+          // A counter only climbs: past the export's ids, and past any this object used already.
+          if (typeof name === "string" && typeof seq === "number")
+            climbPast(sql, name, seq);
+          continue;
+        }
+        const known = have.get(t);
+        if (known === undefined) continue;
+        const use = cols
+          .map((c, i) => [c, i] as const)
+          .filter(([c]) => known.has(c));
+        if (use.length === 0) continue;
+        const row = take(
+          t,
+          use.map(([c]) => c),
+          use.map(([, i]) => decode(vals[i])),
+        );
+        if (row === undefined) continue;
+        sql.exec(
+          `INSERT OR REPLACE INTO ${q(t)} (${use.map(([c]) => q(c)).join(", ")}) VALUES (${use.map(() => "?").join(", ")})`,
+          ...row,
+        );
+        if (!refs.has(t)) refs.set(t, referencesOf(sql, t));
+        for (const ref of refs.get(t) ?? []) {
+          const v = row[use.findIndex(([c]) => c === ref.from)];
+          if (v === undefined || v === null) continue;
+          let values = named.get(ref);
+          if (values === undefined) named.set(ref, (values = new Set()));
+          values.add(v);
+        }
+      }
+      sql.exec("DELETE FROM _r_rows WHERE tbl = ? AND seq <= ?", t, last);
+    }
+    if (full()) break;
+  }
+  let dangling: string | undefined;
+  for (const [ref, values] of named) {
+    const missing = sql
+      .exec(
+        `SELECT 1 FROM json_each(?) WHERE NOT EXISTS (SELECT 1 FROM ${q(ref.parent)} WHERE ${q(ref.to)} = value) LIMIT 1`,
+        JSON.stringify([...values]),
+      )
+      .toArray();
+    if (missing.length > 0) {
+      dangling = ref.table;
+      break;
+    }
+  }
+  return {
+    moved,
+    bytes,
+    left: sql.exec("SELECT 1 FROM _r_rows LIMIT 1").toArray().length > 0,
+    dangling,
+  };
+}
+
+/**
+ * A step of a repository's commit (moveSome): its tables after every one they reference, each row as
+ * `adjust` has it here. The export's repository row isn't put in: its settings are kept for `forward`.
+ */
+function moveRows(
+  sql: SqlStorage,
+  id: string,
+  m: RestoreManifest,
+  targetKey: string,
+  budget: Budget,
+): Moved {
+  const tables = restoredTables(m);
+  const out = moveSome(
+    sql,
+    insertOrder(sql, tables),
+    budget,
+    (t, cols, vals) => {
+      if (t !== "repo") return adjust(t, cols, vals, targetKey);
+      sql.exec(
+        "UPDATE _r_state SET kept = json_set(kept, '$.settings', json(?)) WHERE restore_id = ?",
+        JSON.stringify(Object.fromEntries(cols.map((c, i) => [c, vals[i]]))),
+        id,
+      );
+      return undefined;
+    },
+  );
+  sql.exec(
+    "UPDATE _r_state SET rows = rows + ? WHERE restore_id = ?",
+    out.moved,
+    id,
+  );
+  return out;
+}
+
+/**
+ * Every row in, the caller's transaction: the rebuilt aspects brought up to this githost's, as the
+ * object would have come on its next start had it never left (migrations are schema, not a pass over
+ * rows: docs/contributing/storage.md); the repository's identity with the export's settings; its
+ * counters past what it numbered itself; and its fan-out past the events it brought, which were never
+ * its to send.
+ */
+function forward(
+  storage: DurableObjectStorage,
+  id: string,
+  list: readonly Migration[],
+  kept: Kept,
+): void {
+  const sql = storage.sql;
+  const rebuilt = new Set(kept.rebuilt);
   applyAspectMigrations(
     storage,
     list.filter((x) => rebuilt.has(x.aspect)),
   );
-  // The repository's identity back: everything but the settings it took from the export.
-  if (identity !== undefined) {
-    const cols = new Set(columnsOf(sql, "repo"));
-    const keep = Object.entries(identity).filter(
-      ([c]) => cols.has(c) && !REPO_SETTINGS.includes(c),
-    );
-    // Put in whole, never by an update: the export's owner and visibility were never this
-    // repository's, and the audit log (repo/0002) would say they changed.
-    const row = Object.entries({
-      ...sql
-        .exec<Record<string, SqlStorageValue>>("SELECT * FROM repo")
-        .toArray()[0],
-      ...Object.fromEntries(keep),
+  const [now] = sql
+    .exec<Record<string, SqlStorageValue>>("SELECT * FROM repo")
+    .toArray();
+  if (kept.settings !== null && now !== undefined)
+    putWhole(sql, "repo", {
+      ...encodeRow(now),
+      ...Object.fromEntries(
+        Object.entries(kept.settings).filter(([c]) =>
+          REPO_SETTINGS.includes(c),
+        ),
+      ),
     });
-    sql.exec("DELETE FROM repo");
-    sql.exec(
-      `INSERT INTO repo (${row.map(([c]) => q(c)).join(", ")}) VALUES (${row.map(() => "?").join(", ")})`,
-      ...row.map(([, v]) => v),
-    );
-  }
-  // Event numbers climb past any this repository recorded already.
-  climbPast(sql, "repo_events", lastEvent);
+  climbPast(sql, "repo_events", kept.lastEvent);
   // So do hook runs': auth keeps what a run's start was answered by its id, so one given twice would
   // be taken for the first, and start no one.
-  climbPast(sql, "push_hook_runs", lastRun);
-  // The restored events were never this repository's to send: its fan-out starts past them.
+  climbPast(sql, "push_hook_runs", kept.lastRun);
   sql.exec(
     "INSERT INTO stream_fanout (id, done) SELECT 1, COALESCE(MAX(seq), 0) * ? + ? - 1 FROM repo_events WHERE true " +
       "ON CONFLICT (id) DO UPDATE SET done = MAX(done, excluded.done)",
     SLOTS,
     SLOTS,
   );
-  // Packs under this repository's key, as the objects were uploaded.
-  const rekey = (k: string): string => targetKey + k.slice(k.indexOf("/"));
-  for (const p of sql
-    .exec<{ seq: number; key: string; merged: string | null }>(
-      "SELECT seq, key, merged FROM packs",
+  setPhase(sql, id, "derive");
+}
+
+/** The commit done: its staging gone but its state, so the commit asked again answers as it did. */
+function finish(sql: SqlStorage, id: string): void {
+  for (const t of ["_r_people", "_r_rows", "_r_uploads", "_r_objects"])
+    sql.exec(`DROP TABLE IF EXISTS ${q(t)}`);
+  setPhase(sql, id, "done");
+}
+
+/** Take at most `limit` rows out of `t`; how many it took. */
+function deleteSome(sql: SqlStorage, t: string, limit: number): number {
+  const [def] = sql
+    .exec<{ sql: string | null }>(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+      t,
     )
-    .toArray())
-    sql.exec(
-      "UPDATE packs SET key = ?, merged = ? WHERE seq = ?",
-      rekey(p.key),
-      p.merged === null ? null : p.merged.split(",").map(rekey).join(","),
-      p.seq,
-    );
-  // Work the source had in flight doesn't run here: runs end cancelled, uploads that never
-  // finished go, and an automatic merge waits for someone here to ask for it again.
-  sql.exec(
-    "UPDATE ci_checks SET status = 'completed', conclusion = 'cancelled' WHERE kind = 'job' AND status <> 'completed'",
-  );
-  sql.exec(
-    "UPDATE ci_runs SET status = 'completed', conclusion = 'cancelled' WHERE status <> 'completed'",
-  );
-  sql.exec("DELETE FROM release_assets WHERE state = 'uploading'");
-  sql.exec("DELETE FROM auto_merge");
-  drop(sql);
-  return n;
+    .toArray();
+  if (def === undefined) return 0;
+  const rowid = !/\bWITHOUT\s+ROWID\b/i.test(def.sql ?? "");
+  const key = rowid
+    ? "rowid"
+    : `(${sql
+        .exec<{ name: string }>(
+          "SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk",
+          t,
+        )
+        .toArray()
+        .map((c) => q(c.name))
+        .join(", ")})`;
+  return sql
+    .exec(
+      `DELETE FROM ${q(t)} WHERE ${key} IN (SELECT ${key.replace(/^\(|\)$/g, "")} FROM ${q(t)} LIMIT ?) RETURNING 1`,
+      limit,
+    )
+    .toArray().length;
 }
 
 /**
- * A table with a row that references one that isn't there, or undefined: asked in commit's
- * transaction, since SQLite checks the deferred references only when the outermost one ends, which
- * in a Durable Object is after our code has answered.
+ * A step of undoing a commit that ended unfinished, the caller's transaction: at most `limit` rows of
+ * the rebuilt aspects' tables taken out, each table's before the rows they reference. Once they're
+ * empty, the aspects made again at this githost's migrations with the repository's own row, and the
+ * staging dropped: the repository is as empty as it was. Whether it's undone. A full-text index isn't
+ * emptied itself: the triggers that fill it take its rows out with theirs.
  */
-function selectDangling(sql: SqlStorage): string | undefined {
-  return sql.exec<{ table: string }>("PRAGMA foreign_key_check").toArray().at(0)
-    ?.table;
+function undoStep(
+  storage: DurableObjectStorage,
+  list: readonly Migration[],
+  kept: Kept,
+  limit: number,
+): boolean {
+  const sql = storage.sql;
+  const rebuilt = new Set(kept.rebuilt);
+  const tables = [...owners(list)]
+    .filter(([t, a]) => {
+      if (!rebuilt.has(a)) return false;
+      const [def] = sql
+        .exec<{ sql: string | null }>(
+          "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+          t,
+        )
+        .toArray();
+      return def !== undefined && !/^CREATE\s+VIRTUAL\b/i.test(def.sql ?? "");
+    })
+    .map(([t]) => t);
+  let left = limit;
+  for (const t of insertOrder(sql, tables).reverse()) {
+    left -= deleteSome(sql, t, left);
+    if (left <= 0) return false;
+  }
+  dropAspects(sql, list, rebuilt);
+  applyAspectMigrations(
+    storage,
+    list.filter((x) => rebuilt.has(x.aspect)),
+  );
+  if (kept.identity !== null) putWhole(sql, "repo", kept.identity);
+  drop(sql);
+  return true;
 }
 
 /** How far back publishable looks for the restore: its read stays bounded however long the log is. */
@@ -701,29 +1231,44 @@ function publishable(sql: SqlStorage): boolean {
 /** The applied migrations, for a restore's refusal check. */
 const applied = (sql: SqlStorage): Set<string> => appliedMigrations(sql);
 
-export type { RestoreManifest as Manifest };
+export type {
+  Budget,
+  Kept,
+  Moved,
+  Phase,
+  Progress,
+  RestoreManifest as Manifest,
+};
 export {
   applied,
+  begin,
   changers,
-  commit,
+  committing,
   drop,
+  forgetAllHeld,
   insert,
   insertObject,
   insertPeople,
   insertRows,
   insertUpload,
+  finish,
+  forward,
   madeByRestore,
+  moveRows,
+  moveSome,
+  insertOrder,
   owners,
+  progress,
   publishable,
-  putRows,
   refusal,
   restorable,
   restoredTables,
   versionRefusal,
   select,
   selectBytes,
-  selectDangling,
   selectOpenUploads,
   selectPeople,
   selectUpload,
+  setPhase,
+  undoStep,
 };

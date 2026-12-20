@@ -3,8 +3,25 @@
 // whatever the page sets, so a "Page not found" there would go out as a 500, and agents and scripts
 // read the status, not the words. Only what's thrown before the page's headers can be caught here
 // (the page's own reads); a component that throws mid-stream can't.
+//
+// After a form is read, Astro refuses to rewrite the request, whose body is spent: a page that answers
+// a form it won't take with the not-found page throws, and would go out as a 500 too. The page shown
+// is a request of its own then.
 import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "./api-error.ts";
+
+/** Where to rewrite to: the path, or a request for it where this one's body has been read. */
+export function pageAt(
+  to: string,
+  request: Request,
+  url: URL,
+): string | Request {
+  if (!request.bodyUsed) return to;
+  const headers = new Headers(request.headers);
+  for (const h of ["content-type", "content-length", "content-encoding"])
+    headers.delete(h);
+  return new Request(new URL(to, url), { headers });
+}
 
 /** `page()`, or a rewrite to the refusal page (403) or the not-found page (404) when it threw one. */
 export async function caughtPage(
@@ -15,7 +32,11 @@ export async function caughtPage(
     return await page();
   } catch (e) {
     const status =
-      e instanceof HttpError || e instanceof ApiError ? e.status : undefined;
+      e instanceof HttpError || e instanceof ApiError
+        ? e.status
+        : e instanceof Error && e.name === "RewriteWithBodyUsed"
+          ? 404
+          : undefined;
     if (status === 403) return next("/-/refused");
     if (status === 404) return next("/404");
     throw e;

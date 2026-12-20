@@ -14,6 +14,7 @@ import Time from "../Time.astro";
 import Who from "../Who.astro";
 import { sessionPath } from "../../lib/format";
 import type { RunnerPage } from "../../lib/account/runners";
+import { names, onIt } from "../../lib/account/removal";
 import { bytesWords } from "../../lib/sessions";
 
 interface Props {
@@ -34,12 +35,9 @@ const registrant = r.createdBy ?? "Whoever registered it";
 const live = r.sessions.filter((s) => s.state !== "ended").toSorted((a, b) => (b.since ?? 0) - (a.since ?? 0));
 /** Biggest first: what to clear when the disk fills. */
 const folders = r.folders.toSorted((a, b) => b.bytes - a.bytes);
-/** Names in a sentence: the first few, then how many more. */
-const names = (all: readonly string[]): string => {
-  const shown = all.length > 4 ? [...all.slice(0, 3), `${String(all.length - 3)} more`] : all;
-  return new Intl.ListFormat("en", { type: "conjunction" }).format(shown);
-};
 const working = [...new Set(live.map((s) => s.agent).filter((a) => a !== ""))];
+const affected = onIt(live.length, working);
+const one = live.length === 1;
 const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
 ---
 <div class="stack-lg">
@@ -53,7 +51,7 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
   </dl>
   {r.conditions.length > 0 && (
     <div class="flash flash-attention small" role="status">
-      <p><strong>githostd on this computer says:</strong></p>
+      <p><strong>githost-runner on this computer says:</strong></p>
       <ul>{r.conditions.map((c) => <li>{c}</li>)}</ul>
     </div>
   )}
@@ -75,7 +73,7 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
 
   <section id="allowed" class="set-sec" aria-labelledby="rv-allow-h">
     <h2 id="rv-allow-h">Who can start agents on it</h2>
-    <p class="set-sub">{r.mayAllow ? "You can, and so can" : `${registrant} can, and so can`} anyone added here.{!r.mayAllow && ` Only ${r.createdBy ?? "whoever registered it"} can add someone: it’s their computer.`} An agent already running on this computer can start helpers beside itself.</p>
+    <p class="set-sub">{r.mayAllow ? "You can, and so can" : `${registrant} can, and so can`} anyone added here.{!r.mayAllow && ` Only ${r.createdBy ?? "whoever registered it"} can add someone: it’s their computer.`} An agent already running on this computer can start helpers beside itself. Whoever you add reads, in their agents’ conversations, whatever those agents read here.</p>
     <div class="set-sheet">
       {r.allowed.length === 0 ? (
         <p class="set-empty">Nobody else has been added.</p>
@@ -181,17 +179,28 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
           <div class="set-row">
             <div class="set-row-main">
               <p class="set-row-h">Remove this runner</p>
-              <p class="set-row-d">Its credential stops at once, so it takes no more jobs. Its sessions and their history stay recorded.</p>
+              <p class="set-row-d">Its credential stops at once, so it takes no more jobs, and the sessions on it end. Their history stays recorded.</p>
             </div>
             {confirm !== "remove" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=remove#danger`}>Remove runner…</Button></div>}
           </div>
           {confirm === "remove" && (
             <Confirm id="remove" title={`Remove ${r.name}?`} action={here} value="remove" confirm="Yes, remove it" cancel={`${here}#danger`}>
               <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="name" value={r.name} /></Fragment>
-              Its credential stops working at once, so it takes no more jobs. The agents’ folders stay on its disk, and work they haven’t pushed is only there.
-              {live.length > 0 && <span class="rv-left"><strong>{working.length > 0 ? `${names(working)} ${working.length === 1 ? "has a session" : "have sessions"} on it now.` : "There are sessions on it now."}</strong> Once it’s removed, githost can’t stop {live.length === 1 ? "it" : "them"}, and {live.length === 1 ? "it" : "they"} can go on working here for up to an hour. <a href="#rv-sess-h">Stop {live.length === 1 ? "the session" : "the sessions"}</a> first: that pushes what {live.length === 1 ? "it hasn’t" : "they haven’t"} yet.</span>}
+              {affected !== null && (
+                <>
+                  <strong>{affected}</strong>{" "}
+                  {on ? (
+                    <>Removing it ends {one ? "it" : "them"} now, and work {one ? "it hasn’t" : "they haven’t"} pushed stays only on its disk. To save it first, <a href="#rv-sess-h">stop the {one ? "session" : "sessions"}</a> here. Or, on the computer, run <code>githost-runner leave</code>: it saves their work, ends their sessions and removes the computer.</>
+                  ) : (
+                    <>Removing it ends {one ? "it" : "them"} now. This computer is offline, so githost can’t save {one ? "its" : "their"} work from here: what {one ? "it hasn’t" : "they haven’t"} pushed stays on its disk. If you can turn it on, run <code>githost-runner leave</code> there instead.</>
+                  )}
+                  <span class="rv-left">githost-runner stops {one ? "it" : "them"} on the computer as soon as it hears{on ? "" : ", once the computer is on again"}, and leaves the agents’ folders there.</span>
+                  <span class="rv-left">{one ? "The agent keeps its goal and budget, and can be started on another computer, where it begins" : "The agents keep their goals and budgets, and can be started on another computer, where each begins"} a new conversation.</span>
+                </>
+              )}
+              <span class="rv-left">Its credential stops working at once, so it takes no more jobs.{affected === null && " The agents’ folders stay on its disk, and work they haven’t pushed is only there."}</span>
               {unsaved.length > 0 && <span class="rv-left"><strong>Some work couldn’t be pushed when a session ended:</strong> {names(unsaved)}. Copy it from the computer if you still want it.</span>}
-              <span class="rv-left">To use the computer again, register it again.</span>
+              <span class="rv-left">To use the computer again, add it again with a new code.</span>
             </Confirm>
           )}
         </li>

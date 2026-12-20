@@ -20,7 +20,7 @@ describe("the record page", () => {
       branches_total: 2,
       branches_truncated: true,
       activity: [{ sha: "a".repeat(40), author: { name: "Mona" } }],
-      page: ORIGIN + "/acceptance/pin/record",
+      page: ORIGIN + "/acceptance/pin",
     });
     const [read] = w.sent.filter((s) => s.to === "repo" && s.path !== "/");
     expect([read?.method, read?.path]).toEqual(["GET", "/record"]);
@@ -63,7 +63,7 @@ describe("the record page", () => {
     expect(page.status).toBe(200);
     expect(page.body).toMatchObject({
       pending: false,
-      page: ORIGIN + "/acceptance/pin/record?project=web",
+      page: ORIGIN + "/acceptance/pin/tree?path=web",
     });
     expect((page.body as Record<string, unknown>)["branches"]).toBeUndefined();
     expect(

@@ -1,7 +1,7 @@
-// overlaps (the gateway's; program tests/parity/authority.ts A-706): who else is changing the same
-// files, from the Repo's GET /overlaps on S(mcp, collab) for the caller's seal, so the route's
-// check is the tool's (contents:read). Three subrequests: the directory batch that resolves the
-// repository, the overlaps, and one batch naming the agents and owners they list.
+// overlaps: who else is changing the same files, from the Repo's GET /overlaps on S(mcp, collab)
+// for the caller's seal, so the route's check is the tool's (contents:read). Three subrequests: the
+// directory batch that resolves the repository, the overlaps, and one batch naming the agents and
+// owners they list.
 import { namedByIds } from "@githost/directory/read";
 import * as OverlapsClient from "@githost/repo/overlaps-client";
 import {
@@ -27,7 +27,7 @@ const overlaps: Tool = {
   name: "overlaps",
   title: "Overlaps",
   description:
-    "Who else is changing the same files: other open branches and pull requests that share paths with `ref`, or every one changing `path`, each measured against its own base. Ask before starting work. Newest push first, at most 50, from the 100 most recently pushed open branches (`truncated` when there may be more). A pull request's `overlaps` check compares every open branch.",
+    "Who else is changing the same files: other open branches and pull requests that share paths with `ref`, or every one changing `path`, each measured against its own base. Ask before starting work. Newest push first, at most 50, from the 100 most recently pushed open branches (`truncated` when there may be more), which is what a pull request's `overlaps` check compares too.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -76,7 +76,7 @@ const overlaps: Tool = {
       truncated: page.more,
       ...(page.older
         ? {
-            note: "Compared with the 100 most recently pushed open branches. There are older ones: a pull request's overlaps check compares every one.",
+            note: "Compared with the 100 most recently pushed open branches. There are older ones, which weren't compared.",
           }
         : {}),
     });

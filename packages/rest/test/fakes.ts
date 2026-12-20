@@ -422,6 +422,7 @@ const LISTED_ROW: Listing.Listed = {
   saidAt: 0,
   readyForYou: false,
   statusWithheld: false,
+  budgetSpentAt: null,
   goalWithheld: false,
   mayCall: false,
   creatorLeft: false,
@@ -663,15 +664,20 @@ function tenantHandler(
       base: id === ORG ? "read" : null,
     } satisfies TenantAnswer;
   if (path === "GET /directory/repos") {
-    // The Tenant's order by name, case-insensitive; the fake's cursor is the last name.
+    // The Tenant's order by name, case-insensitive; the fake's cursor is the last name. Asked
+    // `created`, all of them by creation in the direction asked, as the Tenant would put them.
     const owner = url.searchParams.get("ownerId");
     const after = url.searchParams.get("cursor") ?? "";
     const limit = Number(url.searchParams.get("limit") ?? "30");
+    const byCreated = url.searchParams.get("sort") === "created";
+    const sign = url.searchParams.get("direction") === "asc" ? 1 : -1;
     const rest = (tenantRepos.get(id) ?? [])
       .filter((r) => owner === null || r.ownerId === Number(owner))
-      .filter((r) => r.name.toLowerCase() > after)
+      .filter((r) => byCreated || r.name.toLowerCase() > after)
       .toSorted((a, b) =>
-        a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
+        byCreated
+          ? sign * (a.createdAt - b.createdAt)
+          : a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
       );
     const repos = rest.slice(0, limit);
     const last = repos.at(-1);
@@ -813,6 +819,11 @@ function tenantHandler(
   throw notFound();
 }
 
+/** mona/old: archived, so only an invitation or a key there still asks. */
+export const ARCHIVED = 4002;
+/** A repository whose owner couldn't be read just now: `readable` names it in `unread`. */
+export const UNASKED = 4003;
+
 /** What `readable` answers by id: SECRET is left out, as a repository the reader can't see. */
 const READABLE: ReadonlyMap<number, Directory.RepoEntry> = new Map([
   [KIOSK, entry(KIOSK, "kiosk", MONA, "mona", "public")],
@@ -820,6 +831,7 @@ const READABLE: ReadonlyMap<number, Directory.RepoEntry> = new Map([
   [DOCS, entry(DOCS, "docs", ORG, "octo-org", "private")],
   [BLANK, entry(BLANK, "blank", HUBBER, "hubber", "private")],
   [4001, entry(4001, "web", MONA, "mona", "public")],
+  [ARCHIVED, entry(ARCHIVED, "old", MONA, "mona", "public")],
 ]);
 
 /** Each merged search read's URL, in order: what a test's search asked. */
@@ -898,8 +910,16 @@ function readsHandler(
     });
     return {
       asOf: 0,
-      unread: { names: [], ids: [] },
-      found: [...found, ...named],
+      unread: {
+        names: [],
+        ids: (Array.isArray(ids) ? ids : []).flatMap((id: unknown) =>
+          id === UNASKED ? [UNASKED] : [],
+        ),
+      },
+      found: [...found, ...named].map((f) => ({
+        ...f,
+        repo: { ...f.repo, archived: f.repo.repoId === ARCHIVED },
+      })),
     } satisfies ReadableAnswer;
   }
   if (method === "GET" && url.pathname === "/reads/search") {
@@ -917,9 +937,12 @@ function readsHandler(
   }
   if (method === "GET" && url.pathname === "/reads/reviews") {
     READS_ASKED.push(url);
+    // Pages by cursor as repo's reads do: `i<n>` resumes after the first n.
+    const from = Number(url.searchParams.get("cursor")?.slice(1) ?? "0");
+    const to = from + Number(url.searchParams.get("limit") ?? "30");
     return {
-      reviews: REVIEWS.slice(0, Number(url.searchParams.get("limit") ?? "30")),
-      cursor: null,
+      reviews: REVIEWS.slice(from, to),
+      cursor: to < REVIEWS.length ? "i" + String(to) : null,
       total: { count: REVIEWS.length, capped: false },
     };
   }
@@ -952,7 +975,8 @@ const repoViews = new Map<number, Repo.View>([
       permission: "write",
       empty: false,
       protectedRefs: ["main", "release/*"],
-      openPulls: 0,
+      openPulls: 2,
+      openIssues: 3,
       inside: true,
       record: false,
       usage: null,
@@ -1003,8 +1027,7 @@ export const WATCH_THREAD: Inbox.Thread = {
     visibility: "public",
   },
   subject: {
-    type: "File",
-    path: "src/a.ts",
+    type: "Commit",
     title: "src/a.ts",
     url: "/hubber/web/blob/main/src/a.ts",
   },
@@ -1058,7 +1081,7 @@ const inboxThreads: readonly Inbox.Thread[] = [
   MESSAGE_THREAD,
 ];
 /** The id of the delivery the fake Inbox gives: every thread it has. */
-export const DELIVERY = "0123456789abcdef";
+export const DELIVERY = "0123456789ab";
 /** The next-page cursor the fake Inbox gives a full first page. */
 export const INBOX_NEXT = "1700000000000.1";
 
@@ -1106,6 +1129,109 @@ function inboxPage<T>(xs: readonly T[], url: URL, next: string) {
   return { items, next: items.length === limit ? next : null };
 }
 
+/** One ask of Mona's Inbox's GET /ready, in `repoId`. */
+const readyAsk = (
+  kind: Inbox.AskKind,
+  repoId: number | null,
+  type: Inbox.SubjectType,
+  path: string,
+  title: string,
+  at: number,
+): Inbox.ReadyAsk => ({
+  kind,
+  key: kind + "|" + String(repoId) + "|" + path,
+  repo:
+    repoId === null ? null : { repoId, tenantId: MONA, visibility: "public" },
+  subject: {
+    type,
+    title,
+    url: repoId === null ? path : "/repos/" + String(repoId) + path,
+  },
+  reason: kind === "review" ? "review_requested" : kind,
+  at: Date.UTC(2026, 0, at),
+});
+
+/**
+ * Mona's GET /ready: her agent stopped; a review in mona/kiosk; one in a repository she no longer
+ * reads; a mention and an invitation in archived mona/old; a mention where the owner wasn't asked.
+ */
+export const READY: Inbox.ReadyAnswer = {
+  groups: [
+    {
+      kind: "failed",
+      repoId: null,
+      asks: [
+        readyAsk(
+          "failed",
+          null,
+          "AccountNotice",
+          "/mona/helper",
+          "helper stopped",
+          1,
+        ),
+      ],
+      more: false,
+    },
+    {
+      kind: "review",
+      repoId: KIOSK,
+      asks: [readyAsk("review", KIOSK, "PullRequest", "/pulls/4", "Fix it", 2)],
+      more: true,
+    },
+    {
+      kind: "review",
+      repoId: SECRET,
+      asks: [
+        readyAsk("review", SECRET, "PullRequest", "/pulls/1", "Hidden", 3),
+      ],
+      more: false,
+    },
+    {
+      kind: "invitation",
+      repoId: ARCHIVED,
+      asks: [
+        readyAsk(
+          "invitation",
+          ARCHIVED,
+          "RepositoryInvitation",
+          "/invitations",
+          "Join",
+          4,
+        ),
+      ],
+      more: false,
+    },
+    {
+      kind: "mention",
+      repoId: ARCHIVED,
+      asks: [readyAsk("mention", ARCHIVED, "Issue", "/issues/2", "Old", 5)],
+      more: true,
+    },
+    {
+      kind: "invitation",
+      repoId: SECRET,
+      asks: [
+        readyAsk(
+          "invitation",
+          SECRET,
+          "RepositoryInvitation",
+          "/invitations",
+          "Join the secret",
+          5,
+        ),
+      ],
+      more: false,
+    },
+    {
+      kind: "mention",
+      repoId: UNASKED,
+      asks: [readyAsk("mention", UNASKED, "Issue", "/issues/9", "Unasked", 6)],
+      more: false,
+    },
+  ],
+  more: true,
+};
+
 function inboxHandler(calls: InboxCall[]): Handler {
   return (object, method, url, body) => {
     calls.push({ object, method, path: url.pathname + url.search, body });
@@ -1133,6 +1259,7 @@ function inboxHandler(calls: InboxCall[]): Handler {
         next: page.next,
       } satisfies Inbox.ThreadsAnswer;
     }
+    if (key === "GET /ready") return READY;
     if (key === "GET /threads" && p.length === 2) return thread(p[1]);
     if (key === "POST /threads" && p[1] === "read") return null;
     if (key === "POST /threads" && p.length === 3) {
@@ -1717,7 +1844,13 @@ function collabHandler(calls: CollabCall[]): Handler {
         { status: 405, headers: { "Content-Type": "application/json" } },
       );
     if (method === "PUT" && /^\/pulls\/\d+\/merge$/.test(url.pathname))
-      return { ok: true, oid: "f".repeat(40), method: "rebase", merged: true };
+      return {
+        ok: true,
+        oid: "f".repeat(40),
+        method: "rebase",
+        merged: true,
+        bypass: null,
+      };
     if (method === "POST" && /^\/pulls\/\d+\/reviews$/.test(url.pathname))
       return {
         ...COLLAB_FIXTURES.theOwnerApproves.answer,

@@ -17,7 +17,7 @@ import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
-import { requireAdministrator } from "./projects-export.ts";
+import { requireRestoreClaims } from "../export/export.ts";
 import * as ProjectsRestore from "./projects-restore.ts";
 import { projectName } from "./projects.ts";
 
@@ -48,7 +48,7 @@ async function routeProjectsService(routing: Routing<Env>): Promise<Response> {
     env.PRINCIPAL_PUBLIC_KEYS,
     env.SERVICE_PUBLIC_KEYS,
   );
-  requireAdministrator(await getAuthClaims(request, { keys, self: "repo" }));
+  requireRestoreClaims(await getAuthClaims(request, { keys, self: "repo" }));
   const [what, rest] = nextPathSegment(routing.path);
   if (what !== "restore" || !isPathEnd(rest) || request.method !== "POST")
     return refuse(404, "not-found", "Not Found");
@@ -62,7 +62,7 @@ async function routeProjectsService(routing: Routing<Env>): Promise<Response> {
   // The directory's accounts are people and organizations; agents are listed apart.
   if (account === undefined || account.retired_at !== null)
     return refuse(404, "not-found", "no such user or organization");
-  const writer = { reads: directory, expected: DIRECTORY_MIGRATIONS.length };
+  const writer = { reads: directory, expected: DIRECTORY_MIGRATIONS };
   const claimed = await claimProjectNumber(writer, {
     ownerId: account.id,
     number: project.number,

@@ -1,7 +1,7 @@
 // The pack aspect's messages (backend-actor): a push's two continuations, both must-not-be-lost.
-// - packs/receive-expire, scheduled at a receive's expiry: a push RepoService never committed (it
-//   died, or the client hung up) releases its reservation, and its pack, if the engine stored one,
-//   is garbage. A receive committed first is gone, and the message does nothing.
+// - packs/receive-expire, queued by receives-ops.ts sweepReceives for a receive past its expiry: a push RepoService
+//   never committed (it died, or the client hung up) releases its reservation, and its pack, if the
+//   engine stored one, is garbage. A receive committed first is gone, and the message does nothing.
 // - packs/settle: the Tenant's usage settled for one reservation (idempotent by its id there): the
 //   bytes a push added, or 0 to release what it reserved; or a create's repository slot, counted.
 //   Enqueued in the transaction that decided it, so a settle is never lost and never sent for an
@@ -133,7 +133,7 @@ async function receiveExpire(
       expireReceive(context, taken, "receive expired", Date.now());
     return taken;
   });
-  // A staged push's upload, which the receive owned (push-via-r2.md): a push its client left mid-pack
+  // A staged push's upload, which the receive owned: a push its client left mid-pack
   // never reached RepoService's own abort, which went with the cancelled invocation. One completed
   // already answers an error: nothing left to end.
   const uploadId = receive?.uploadId ?? null;
@@ -240,7 +240,7 @@ const PURGE_GRACE_MS = 15 * 60_000;
  * (`purged`), or the delay before the next step: the rest of the grace from `purgedAt`, or 0 for
  * the next page. A failed call throws, and the saga backs off.
  *
- * A repository in a fork network (forks.md) releases each page to the network's ledger first, and
+ * A repository in a fork network releases each page to the network's ledger first, and
  * deletes only what the ledger answers no one holds: a pack a fork still borrows stays, an orphan
  * the ledger deletes with its last borrow. Kept keys stay listed, so its listing pages on by cursor
  * (`purge-cursor`) and ends at the last page. 3 subrequests a step, and the step that finds its
@@ -268,7 +268,7 @@ async function purgeStep(
     }
     PacksSql.setCount(context.sql, "search-purged", 1);
   }
-  // Its flights' parts (clone-via-r2.md), a page a step (2 subrequests): a clone being followed
+  // Its flights' parts, a page a step (2 subrequests): a clone being followed
   // when the purge began is long over by now (PURGE_GRACE_MS), and no fork reads another's flight.
   // R2's lifecycle rule on flights/ would take them within a day; the purge doesn't wait for it.
   if (PacksSql.selectCount(context.sql, "flights-purged") === 0) {
@@ -372,7 +372,7 @@ const purged = (context: Repo.Context): boolean =>
 const packsPolicies: Queue.Policies<PacksMessage> = {
   "packs/receive-expire": {
     kind: "must-not-be-lost",
-    why: "A push never committed holds its reservation against the payer's limit, and its stored pack is reachable by nothing, until this runs. Scheduled at the receive's expiry.",
+    why: "A push never committed holds its reservation against the payer's limit, and its stored pack is reachable by nothing, until this runs. Queued by the first start or clean-up scan after the receive's expiry (receives-ops.ts).",
     cost: 0,
   },
   "packs/settle": {
@@ -385,13 +385,20 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "may-be-dropped",
     why: "A merge repackPlan says is due, marked by a pack insert: ordered against the swap that lists its output. Lost, the next insert marks it again, and only streaming efficiency waits. Its one call starts the Container job.",
     cost: 1,
-    rows: { read: 40, written: 16 },
+    // It lists the packs, a row each: 41 with a few.
+    rows: { read: 50, written: 16 },
   },
   "packs/reclaim": {
     kind: "must-not-be-lost",
     why: "Reclaim's next step (a scan, or a rewrite of the pack it picked): how a pushed-away object leaves storage. Lost, its mark stays set and nothing sends it again until the next deletion or forced update. Two calls: the job's roots stored (EngineService put), then the Container job started; a failed start is recorded and retried by itself, never thrown.",
     cost: 2,
-    rows: { read: 100, written: 27 },
+    // Its items are the pages its sync of the roots takes (ReclaimOps.SYNC_PAGE): none on most
+    // steps, a seed's on the first and after a deploy that changes the root queries.
+    rows: {
+      read: 100 + ReclaimOps.SYNC_CURSORS,
+      written: 27 + ReclaimOps.SYNC_CURSORS,
+      each: ReclaimOps.SYNC_PAGE,
+    },
   },
   "packs/index": {
     kind: "may-be-dropped",
@@ -408,11 +415,13 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "must-not-be-lost",
     why: "A clone's cover, which full clones wait for: lost, its row stays running until its deadline's packs/cover-swap fails it, and clones asking meanwhile wait on it. Two calls: the roots object's put, then the Container job's start; a failed start ends the cover failed, never thrown.",
     cost: 2,
+    rows: { read: 30, written: 11 },
   },
   "packs/cover-swap": {
     kind: "must-not-be-lost",
     why: "A cover's report made the ready cover, or its deadline: lost, the cover stays building and clones wait on it until the next ask finds it past its deadline. No call: one transaction.",
     cost: 0,
+    rows: { read: 60, written: 20 },
   },
   "packs/cover-reach": {
     kind: "must-not-be-lost",
@@ -428,6 +437,7 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "must-not-be-lost",
     why: "A removal's look, which an administrator waits for: lost, the removal stays looking and no other can be asked. Two calls: the roots object's put, then the Container job's start; a failed start ends the removal failed, never thrown. Sent again when a pack job it waited for ends.",
     cost: 2,
+    rows: { read: 120, written: 27 },
   },
   "packs/commits": {
     kind: "may-be-dropped",
@@ -450,7 +460,13 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "must-not-be-lost",
     why: "A job's end, on its report or at its deadline: only it lists the output or makes it garbage, and frees the repository for its next job. One transaction, no call; every failure is recorded as a refusal.",
     cost: 0,
-    rows: { read: 170, written: 36 },
+    // Its items are the packs the job may retire (its inputs): each kept a week, then deleted
+    // through its pack_garbage row. A merge takes at most MAX_MERGE.
+    rows: {
+      read: 170,
+      written: 21,
+      each: { read: 4, written: 3, most: JobsOps.MAX_MERGE },
+    },
   },
 };
 

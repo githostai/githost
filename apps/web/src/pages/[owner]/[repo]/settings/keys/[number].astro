@@ -21,6 +21,7 @@ import { changeKey, giveKey, giveMirror, giveWorkflows, keyAgents, keyPage, keyP
 import Icon from "../../../../../components/Icon.astro";
 import Time from "../../../../../components/Time.astro";
 import { repoPage } from "../../../../../lib/repo/page";
+import { pageAt } from "../../../../../lib/caught-page";
 
 const { services } = Astro.locals;
 const number = /^[1-9]\d{0,8}$/.test(Astro.params.number ?? "") ? Number(Astro.params.number) : undefined;
@@ -40,7 +41,7 @@ let key = await keyPage(services, found, number).catch((e: unknown) => {
   if (e instanceof HttpError && e.status === 403) return null;
   throw e;
 });
-if (key === null) return Astro.rewrite(list);
+if (key === null) return Astro.rewrite(pageAt(list, Astro.request, Astro.url));
 if (key === undefined) {
   const was = posted === undefined ? "" : formText(posted, "was");
   return Astro.redirect(`${list}?${new URLSearchParams({ did: "gone", ...(was === "" ? {} : { key: was }) })}`, 303);
@@ -254,7 +255,7 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
         <div class="set-sheet"><div class="set-body">
           <div>{where.hosts.map((h) => <p class="key-host">{h}</p>)}</div>
           {where.calls === null
-            ? <p class="key-plain">Any request there. githost adds the key on the way, but whoever uses it can do everything this key can, and may be able to get the key itself.</p>
+            ? <p class="key-plain">Any request there. githost adds the key on the way, but whoever uses it can do everything the service lets this key do, making new keys there among it, and may be able to get the key itself.</p>
             : <p class="key-plain">Only for the requests below. githost adds the key on the way there, so the programs and agents using it never have it.</p>}
           {where.calls !== null && (where.calls.length <= FEW
             ? <ul class="key-requests">{where.calls.map((c) => <li><code>{callText(c)}</code></li>)}</ul>

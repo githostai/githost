@@ -2,10 +2,11 @@
 // has said something about that. Pure, over a page's rows (./spoke.ts reads them).
 import { statusWords } from "../status-html.ts";
 
-/** An issue, pull request or issue file a status is indexed by. */
-export type SpokeIssue =
-  | { readonly repo: string; readonly number: number }
-  | { readonly repo: string; readonly path: string };
+/** The issue or pull request a status is indexed by. */
+export interface SpokeIssue {
+  readonly repo: string;
+  readonly number: number;
+}
 
 /** An agent, and the newest thing it said. */
 export interface Spoke {
@@ -30,6 +31,68 @@ export interface Spoke {
   readonly trouble: Trouble | null;
   /** The goal it was set, while it has one; null with none, or where its statuses are withheld. */
   readonly goal: HeldGoal | null;
+  /** The viewer's own conversation with it; null where the page didn't ask. */
+  readonly withMe: WithMe | null;
+}
+
+/** A message as a row has it: `cut` where there's more on the agent's page. */
+export interface RowMessage {
+  readonly text: string;
+  readonly cut: boolean;
+  readonly at: number;
+}
+
+/** What the viewer last said to an agent, and what it said to them next. */
+export interface WithMe {
+  /** Everyone above it now, by login, nearest first; null where that isn't known. */
+  readonly readers: readonly string[] | null;
+  /** `heardAt`: null while it waits, and for one something other than a session took in. */
+  readonly last: (RowMessage & { readonly heardAt: number | null }) | null;
+  /** The first message it sent the viewer after that. Nothing says it's an answer. */
+  readonly next: RowMessage | null;
+}
+
+/** How long the viewer's words stay under a line once the agent has said something since. */
+const STAYS_MS = 24 * 3_600_000;
+
+/**
+ * Whether the viewer's last words to it are shown under its line: until it has heard them and said
+ * something since, and for a day after it heard them, so the two are seen side by side however often
+ * it speaks.
+ */
+export function wordsStay(a: Spoke, now: number): boolean {
+  const last = a.withMe?.last ?? null;
+  if (last === null) return false;
+  const heard = last.heardAt ?? a.withMe?.next?.at ?? null;
+  return (
+    heard === null ||
+    now - heard < STAYS_MS ||
+    a.said === null ||
+    a.said.at <= heard
+  );
+}
+
+/** Whether the page can't yet say it heard them: no word of hearing, and nothing from it since. */
+export const unheardYet = (w: WithMe): boolean =>
+  w.last !== null && w.last.heardAt === null && w.next === null;
+
+/** When it reads what's written to it now, a sentence. */
+export function whenRead(a: Spoke): string {
+  const t = a.trouble;
+  if (t?.kind === "chosen")
+    return `Stopped by ${t.by}. It reads this when it's started again.`;
+  if (t?.kind === "unheard")
+    return "Messages aren't getting through to it now, so this waits.";
+  if (t?.kind === "fault") {
+    if (t.cause === "budget" || t.cause === "budget-spent")
+      return "It's out of budget. It reads this once it's funded.";
+    return t.until !== null
+      ? "It's stopped for now. It reads this when it goes on."
+      : "It's stopped. It reads this when it's started again.";
+  }
+  if (a.working) return "It reads this after the step it's on.";
+  if (a.asleep) return "It's asleep. This wakes it.";
+  return "It isn't running. It reads this when it next starts.";
 }
 
 /** An agent's goal as a list has it: never its brief, which is its chain's (GET …/goal). */
@@ -81,7 +144,7 @@ export const spokeAt = (s: Spoke): number => s.said?.at ?? s.madeAt;
 export const actOf = (cause: string, until: number | null) =>
   until !== null
     ? ("wait" as const)
-    : cause === "budget" || cause === "budget-spent"
+    : cause === "budget"
       ? ("fund" as const)
       : ("start" as const);
 
@@ -138,8 +201,22 @@ export function mentionOf(
     best = {
       login: r.login,
       at: r.said.at,
-      words: sentenceAt(words, m.index),
+      words: sentenceAt(words, m.index).replace(/\u00a0·$/, ""),
     };
   }
   return best;
+}
+
+/** The rows with each status's issue only where its repository is in `reads` (lower-cased names). */
+export function withIssuesRead(
+  rows: readonly Spoke[],
+  reads: ReadonlySet<string>,
+): readonly Spoke[] {
+  return rows.map((r) =>
+    r.said === null ||
+    r.said.issue === null ||
+    reads.has(r.said.issue.repo.toLowerCase())
+      ? r
+      : { ...r, said: { ...r.said, issue: null } },
+  );
 }

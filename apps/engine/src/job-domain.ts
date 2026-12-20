@@ -1,5 +1,5 @@
-// JobDomain: one CI job's Container, and that job's alone, named `<repoId>-<jobId>` (program
-// projects/platform/notebooks/what-runs.md). The job is root in there if it likes, so what it can
+// JobDomain: one CI job's Container, and that job's alone, named `<repoId>-<jobId>`
+// (docs/contributing/ci-runner.md). The job is root in there if it likes, so what it can
 // find in there is what it was given: its own files, its own secrets, its own token. What its reports
 // are trusted by isn't among them: JobEgress adds that to each call on its way out (runner-egress.ts).
 //
@@ -416,10 +416,7 @@ export class JobDomain extends DurableObject<EngineEnv> {
         opens,
         { kind: "job", ...this.job() },
         AgentKeys.listedKeys(listed),
-        AgentKeys.answeredElsewhere([
-          this.env.RUNNER_GATEWAY,
-          this.env.CLAUDE_API,
-        ]),
+        AgentKeys.answeredElsewhere(this.env, this.env.CLAUDE_API),
       );
     } catch (e) {
       console.error(

@@ -12,6 +12,7 @@
 import { accountByLogin, agentsByLogins } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "@githost/repo/inbox";
+import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
 import * as Notifications from "@githost/rest/notifications";
 import {
@@ -22,15 +23,12 @@ import {
   repoPath,
   runPath,
 } from "../format";
-import { FEED_MARK } from "../page";
+import { localOf } from "./subject.ts";
 import { people } from "../repo/collab";
 import { readyFor, readyTier, isYours } from "../ready-list";
 import { readReviews, repoNames } from "../reviews/read";
 import { onTenant } from "../account/on-tenant";
-import { filePathOf } from "./subject";
-import { plain } from "../record";
 
-export { filePathOf };
 import type { Services } from "../services/request";
 
 export type Thread = Notifications.NotificationThread;
@@ -69,12 +67,6 @@ function hookPage(repo: string, url: string): string | null {
   }
 }
 
-/** A page on this host from a full URL: its path and fragment, so it opens here whatever the origin. */
-export const localOf = (url: string): string =>
-  url.startsWith("http")
-    ? new URL(url).pathname + new URL(url).search + new URL(url).hash
-    : url;
-
 /** The page a thread with a repository opens: its pull, its issue, or else its repository's. */
 export function pageOf(
   t: Thread & { repository: NonNullable<Thread["repository"]> },
@@ -82,9 +74,7 @@ export function pageOf(
   const r = handleOf(t.repository.full_name);
   const n = numberOf(t);
   if (n !== null && t.subject.type === "PullRequest") return pullPath(r, n);
-  // An issue file with its number opens as the issue it is (its subject URL is the issue's).
-  if (n !== null && (t.subject.type === "Issue" || t.subject.type === "File"))
-    return issuePath(r, n);
+  if (n !== null && t.subject.type === "Issue") return issuePath(r, n);
   if (t.subject.type === "Hook" && t.subject.url !== null)
     return hookPage(r, t.subject.url) ?? repoPath(r);
   // A build's thread has no API url, as GitHub sends a CheckSuite's: its run's page, ours.
@@ -115,6 +105,17 @@ export function actOf(t: Thread): string {
     if (named !== undefined) return localOf(named.url);
   }
   return page;
+}
+
+/** A Markdown line as plain words: list markers, emphasis and code ticks dropped. */
+function plain(line: string): string {
+  return line
+    .replace(/^\s*(?:[-*+]|\d+\.|>)\s+/, "")
+    .replace(/(\*\*|__)(.+?)\1/g, "$2")
+    .replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?=$|[^\w*])/g, "$1$2")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .trim();
 }
 
 /** Markdown as words for one line: plain()'s pass, then what a cut line leaves unpaired. */
@@ -219,6 +220,26 @@ export async function threads(
     s.budget.spend("directory names");
     return Notifications.repoNotifications(deps, owner, name, query);
   });
+}
+
+/**
+ * Which of `ids` (the first MAX_READABLE) are archived: 1 call, none for none. One that couldn't be read isn't
+ * in it, so what waits there still shows.
+ */
+export async function archivedAmong(
+  s: Services,
+  ids: readonly number[],
+): Promise<ReadonlySet<number>> {
+  const asked = [...new Set(ids)].slice(0, ReadsClient.MAX_READABLE);
+  if (asked.length === 0) return new Set();
+  const { found } = await s.withSeal(async (on) => {
+    const { reads } = await s.rest(on);
+    s.budget.spend("repo reads readable");
+    return ReadsClient.readable(reads, { names: [], ids: asked });
+  });
+  return new Set(
+    found.flatMap((f) => (f.repo.archived ? [f.repo.repoId] : [])),
+  );
 }
 
 /** One thread; 404 when the Inbox hasn't it. */
@@ -447,42 +468,22 @@ export async function repliesTo(
 }
 
 /**
- * Move the viewer's feed marker (FEED_MARK) to `at`, the newest event they were shown; it never
- * moves back. 401 for a stranger, before any call.
+ * A look at Home: where "since" counts from, the start of the visit before this one (the Inbox's
+ * POST /visit, githost#157), so it holds still while they look around, on every device, with nothing
+ * to press. Undefined on a first visit, and for a stranger, with no call.
  */
-export async function markFeedSeen(s: Services, at: number): Promise<void> {
-  const accountId = s.viewerId;
-  if (accountId === null)
-    throw new HttpError({
-      status: 401,
-      type: "unauthenticated",
-      message: "Requires authentication",
-    });
-  await onInbox(s, "inbox feed mark", (a) =>
-    InboxClient.mark(a, { accountId }, FEED_MARK, { at }),
-  );
-}
-
-/**
- * Where the viewer's feed marker stands (ms), or undefined when it was never set: a mark at 0,
- * which never moves it back. One call; none for a stranger.
- */
-export async function feedSeen(s: Services): Promise<number | undefined> {
+export async function visitSince(s: Services): Promise<number | undefined> {
   const accountId = s.viewerId;
   if (accountId === null) return undefined;
   const e = await s.env();
   const answer = await s.withSeal((on) => {
-    s.budget.spend("inbox feed mark");
-    return InboxClient.mark(
+    s.budget.spend("inbox visit");
+    return InboxClient.visit(
       { InboxDomain: e.InboxDomain, token: on ?? undefined },
       { accountId },
-      FEED_MARK,
-      { at: 0 },
     );
   });
-  return answer.previous !== null && answer.previous > 0
-    ? answer.previous
-    : undefined;
+  return answer.since ?? undefined;
 }
 
 /**

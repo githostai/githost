@@ -1,4 +1,4 @@
-// The views aspect's ops (org-views-design.md, fed views piece 2). As a sender: when an account's
+// The views aspect's ops. As a sender: when an account's
 // standing here changes (a member's role, a direct grant, neither), tell its home in order, through
 // this Tenant's outbox. As a home: apply a sender's items once each, in order, and keep each
 // account's sources with what they signed last.
@@ -7,8 +7,8 @@ import * as ChainSince from "@githost/lib/chain-since";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import { excerptIn } from "../../events/excerpt.ts";
-import { withoutSentence } from "../../events/words.ts";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import * as AuditActs from "../audit-acts.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
@@ -316,7 +316,7 @@ function feedItemOf(v: unknown): Feed.Item | null {
     repoId,
     actorId,
     kind,
-    payload: withoutSentence(Object.fromEntries(Object.entries(payload))),
+    payload: Object.fromEntries(Object.entries(payload)),
     subject: about,
     title,
   };
@@ -534,7 +534,7 @@ async function deliverNow(
 
 /**
  * Queue `home`'s delivery for `dueAt`, or join one waiting at the same `attempt`: while a home fails,
- * a new item is tried at once, beside the retry waiting for the items before it.
+ * a new item is tried at once, beside the one retry waiting for the items before it (deliverQueued).
  */
 function scheduleDelivery(
   context: Tenant.Context,
@@ -549,7 +549,10 @@ function scheduleDelivery(
   );
 }
 
-/** `views/deliver`: deliver, and queue the next if anything is left. */
+/**
+ * `views/deliver`: deliver, and queue the next if anything is left. One that fails leaves it to a later
+ * try already waiting, so a home that's down has one line of retries however many items come for it.
+ */
 async function deliverQueued(
   context: Tenant.Context,
   home: number,
@@ -558,7 +561,7 @@ async function deliverQueued(
   const result = await deliver(context, home, attempt);
   const now = Date.now();
   if (result === "more") scheduleDelivery(context, home, now, 0);
-  if (result === "failed")
+  if (result === "failed" && !ViewsSql.retryWaits(context.sql, home, attempt))
     scheduleDelivery(
       context,
       home,
@@ -579,6 +582,7 @@ function receive(
 ): Views.ReceiveAnswer {
   if (body.items.length > MAX_RECEIVE_ITEMS)
     contract("At most " + String(MAX_RECEIVE_ITEMS) + " items");
+  countItems(body.items.length);
   const { sql } = context;
   return context.storage.transactionSync((): Views.ReceiveAnswer => {
     const applied = ViewsSql.selectApplied(sql, body.from);
@@ -981,6 +985,26 @@ function agentRepos(
   };
 }
 
+/**
+ * `GET /views/public`: where an agent's public work is, the repository it acted in last first. Chosen among
+ * the public ones alone, so what it does in private, or takes back, changes nothing here. No calls.
+ */
+function publicWorked(
+  context: Tenant.Context,
+  accountId: number,
+): Views.PublicWorked {
+  return {
+    repoIds: ViewsSql.selectPublicWorkedIn(
+      context.sql,
+      accountId,
+      // Elsewhere, an agent an agent made works on the grants of the one above it that a person made.
+      MadeOps.of(context, accountId)?.anchorId ?? accountId,
+      Views.PUBLIC_LOOKED,
+      Views.PUBLIC_WORKED,
+    ),
+  };
+}
+
 export {
   MAX_SOURCES,
   acted,
@@ -993,6 +1017,7 @@ export {
   grantChanged,
   invited,
   parseItem,
+  publicWorked,
   receive,
   received,
   repoGone,

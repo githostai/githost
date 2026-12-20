@@ -1,4 +1,4 @@
-// What repo tells Account, by Workers Queue (system-design.md: repo never calls auth). auth consumes
+// What repo tells Account, by Workers Queue (repo never calls auth). auth consumes
 // both queues. Each message names its agent by id, never by login. A Workers Queue keeps no order,
 // so every message carries what lets its receiver drop a stale one: a wake or a take its time, a
 // session's move RunnerQueue's outbox seq.
@@ -16,6 +16,10 @@
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
 import { ranOnOf, type RanOn } from "./agent-model.ts";
+import {
+  remoteControlLinkOf,
+  type RemoteControlLink,
+} from "./remote-control.ts";
 import {
   isIdleMinutes,
   isMachineState,
@@ -38,9 +42,11 @@ const LEAKED_WHERE = 400;
 /** The most characters of a mod's first message to the agent it starts (hooks EFFECT_CAPS.startChars). */
 const MOD_START_CHARS = 4000;
 
-/** What a usage notice is about: the plan's CI minutes this period. */
-const USAGE_METRICS = ["ci", "storage"] as const;
+/** What a usage notice is about: the plan's CI minutes this period, its storage, or the month's machine time. */
+const USAGE_METRICS = ["ci", "storage", "machine"] as const;
 type InboundUsageMetric = (typeof USAGE_METRICS)[number];
+/** Most agents a machine-time notice names. */
+const USAGE_AGENTS = 3;
 
 /** The most authors one wake names; the producer cuts to these, newest first. */
 const WAKE_AUTHORS = 100;
@@ -128,9 +134,15 @@ const SESSION_STATES = [
 ] as const;
 type InboundSessionState = (typeof SESSION_STATES)[number];
 
+/**
+ * A kept entry's `repo` for the agent's whole folder, when saving it failed with work only in it. No
+ * repository's is: theirs are relative to that folder.
+ */
+const WHOLE_FOLDER = "/";
+
 /** One repository's work at a session's end, as the runner kept it (or couldn't). */
 interface InboundKeptWork {
-  /** The repository's folder, relative to the agent's. */
+  /** The repository's folder, relative to the agent's, or WHOLE_FOLDER. */
   readonly repo: string;
   /**
    * The repository on githost the work went to, `owner/name`, where the runner said; absent from
@@ -171,6 +183,11 @@ interface InboundSessionMovedMessage {
    * Absent from a RunnerQueue older than it.
    */
   readonly remoteControlUrl?: string | null | undefined;
+  /**
+   * Whether that link is live, since when and why not, as of the move; null until its runner says.
+   * Absent from a RunnerQueue older than it.
+   */
+  readonly remoteControlLink?: RemoteControlLink | null | undefined;
   /**
    * What its newest answer really ran on, as of the move; null until a turn said. Absent from a
    * RunnerQueue older than it.
@@ -388,7 +405,7 @@ function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
 
 /**
  * A person left an organization (removed, or left themselves): the credentials they made for its
- * agents end (rev-authority A2b). `at` is the Tenant's clock at the removal; a rejoin after it
+ * agents end. `at` is the Tenant's clock at the removal; a rejoin after it
  * doesn't bring them back.
  */
 interface InboundMemberLeftMessage {
@@ -409,9 +426,23 @@ function isMemberLeftMessage(v: unknown): v is InboundMemberLeftMessage {
   );
 }
 
+/** An agent's share of the month's machine time, in micro-dollars. */
+interface InboundUsageAgent {
+  readonly id: number;
+  readonly micros: number;
+}
+
+const isUsageAgent = (v: unknown): v is InboundUsageAgent =>
+  isRecord(v) &&
+  isId(v["id"]) &&
+  typeof v["micros"] === "number" &&
+  Number.isSafeInteger(v["micros"]) &&
+  v["micros"] >= 0;
+
 /**
  * A payer crossed `level` percent of its plan's `metric` in `period` ("YYYY-MM"): its Account tells
- * its people: CI's once per period and level, storage's once per crossing (keyed by `at`). The
+ * its people: CI's and machine time's once per period and level, storage's once per crossing (keyed by
+ * `at`). Machine time's limit is the operator's, not a plan's, and it names who used the most. The
  * Tenant sends each once, and a resend is the same notice.
  */
 interface InboundUsageNoticeMessage {
@@ -420,9 +451,11 @@ interface InboundUsageNoticeMessage {
   readonly metric: InboundUsageMetric;
   readonly period: string;
   readonly level: 80 | 100;
-  /** What the period used and what the plan includes, in the metric's unit (CI: minutes; storage: bytes). */
+  /** Used and included, in the metric's unit (CI: minutes; storage: bytes; machine: micro-dollars). */
   readonly used: number;
   readonly included: number;
+  /** machine: the agents that used the most, most first, at most USAGE_AGENTS. */
+  readonly agents?: readonly InboundUsageAgent[] | undefined;
   /** The plan's label, as the payer's limits carry it. */
   readonly plan: string;
   readonly at: number;
@@ -444,6 +477,10 @@ function isUsageNoticeMessage(v: unknown): v is InboundUsageNoticeMessage {
     typeof v["included"] === "number" &&
     Number.isSafeInteger(v["included"]) &&
     v["included"] > 0 &&
+    (v["agents"] === undefined ||
+      (Array.isArray(v["agents"]) &&
+        v["agents"].length <= USAGE_AGENTS &&
+        v["agents"].every(isUsageAgent))) &&
     typeof v["plan"] === "string" &&
     v["plan"].length <= 100 &&
     isTime(v["at"])
@@ -629,6 +666,9 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
       (typeof v["until"] === "number" && Number.isSafeInteger(v["until"]))) &&
     (v["remoteControlUrl"] === undefined ||
       isNullableString(v["remoteControlUrl"])) &&
+    (v["remoteControlLink"] === undefined ||
+      v["remoteControlLink"] === null ||
+      remoteControlLinkOf(v["remoteControlLink"]) !== undefined) &&
     (v["ran"] === undefined ||
       v["ran"] === null ||
       ranOnOf(v["ran"]) !== undefined) &&
@@ -693,6 +733,7 @@ export type {
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
   InboundMemberLeftMessage as MemberLeftMessage,
+  InboundUsageAgent as UsageAgent,
   InboundUsageMetric as UsageMetric,
   InboundUsageNoticeMessage as UsageNoticeMessage,
   InboundModStartMessage as ModStartMessage,
@@ -701,6 +742,7 @@ export type {
 };
 export {
   NOT_RENEWED,
+  WHOLE_FOLDER,
   WAKE_QUEUE,
   SESSION_MOVED_QUEUE,
   MEMBER_LEFT_QUEUE,
@@ -711,6 +753,7 @@ export {
   LEAKED_WHERE,
   isCredentialLeakedMessage,
   MOD_START_CHARS,
+  USAGE_AGENTS,
   USAGE_METRICS,
   WAKE_AUTHORS,
   SESSION_STATES,

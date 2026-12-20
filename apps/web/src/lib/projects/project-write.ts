@@ -1,4 +1,4 @@
-// A Project view's writes (program projects/design/projects-ux/VIEWS.md, "Writes"): forms posting
+// A Project view's writes (docs/contributing/projects.md): forms posting
 // to the view's own route, one op each, then a redirect (303) back to the view with the outcome in
 // its address (lib/projects/moves.ts), so a reload never posts again and the view is drawn from a
 // fresh read.
@@ -26,7 +26,7 @@
 //
 // Bounds, in subrequests, beside the shell's: the directory's number (1), then one write (1); for
 // `op=set` the fields and the write (2); for `op=add` the draft and its values (2), or the repository, the item and its values (3); for `op=field`
-// the field (1); for `op=archive` and `op=restore` the write (1), whatever the count; for a view's write at most 3 (the view, then a create and its settings, or a delete
+// the field (1); for `op=archive` and `op=restore` the write (1), whatever the count; for `op=paste` the fields and the write (2), whatever the cells; for a view's write at most 3 (the view, then a create and its settings, or a delete
 // and the views left). The page the redirect lands on is a request of its own.
 
 import { HttpError } from "@githost/lib/http-error";
@@ -39,9 +39,14 @@ import type {
   ItemPatch,
   ItemVal,
   ProjectPerson,
+  ItemValueSet,
   ValueSet,
 } from "@githost/repo/projects";
-import { contentFacts } from "@githost/repo/projects";
+import {
+  contentFacts,
+  MAX_PASTE_REPOS,
+  MAX_PER_CELL,
+} from "@githost/repo/projects";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
@@ -61,10 +66,12 @@ import {
   type Assign,
   type ArchiveForm,
   type ColumnForm,
+  type ColumnWholeForm,
   type FieldForm,
   type KeySet,
   type MoveForm,
   type Outcome,
+  type PasteForm,
   type SetForm,
   type ViewForm,
 } from "./moves";
@@ -94,7 +101,11 @@ const patchOf = (
   sets: readonly ValueSet[],
   position: ItemPatch["position"],
   expect: number | undefined,
-  { assignees, reopen }: Pick<ItemPatch, "assignees" | "reopen"> = {},
+  {
+    assignees,
+    reopen,
+    holds,
+  }: Pick<ItemPatch, "assignees" | "reopen" | "holds"> = {},
 ): ItemPatch => ({
   values: sets,
   named: [],
@@ -104,6 +115,7 @@ const patchOf = (
   expect: expect ?? null,
   assignees,
   reopen,
+  holds,
 });
 
 /** Who a write put on the item's issue and who it took off, from what the Project answered. */
@@ -219,6 +231,12 @@ async function move(
 ): Promise<Outcome> {
   const v = valueSets(form.values);
   if ("bad" in v) return refused(`The item wasn't moved: ${v.bad}.`);
+  // Undo goes ahead while the item holds what the move set, whatever else changed; else by its time.
+  const holding = valueSets(form.holds);
+  const held =
+    form.undo && form.holds.length > 0 && "sets" in holding
+      ? holding.sets
+      : undefined;
   const position =
     form.place === undefined
       ? null
@@ -228,9 +246,10 @@ async function move(
       a,
       projectId,
       form.item,
-      patchOf(v.sets, position, form.expect, {
+      patchOf(v.sets, position, held === undefined ? form.expect : undefined, {
         assignees: form.assign,
         reopen: form.reopen,
+        holds: held,
       }),
     ),
   );
@@ -246,7 +265,7 @@ async function move(
     item: form.item,
     said:
       movedSaid(form, w.changed) + closeSaid(w.changed) + reopenSaid(w.changed),
-    undo: form.undo ? undefined : undoOf(w.changed),
+    undo: form.undo ? undefined : undoOf(w.changed, form.values),
   };
 }
 
@@ -270,7 +289,7 @@ function reopenSaid(c: ChangedItem): string {
     case "reopened":
       return " That reopened the issue.";
     case "changed":
-      return " The issue is still closed: it has changed since. Reopen it from its own page.";
+      return " The issue is still closed: someone has reopened or reclosed it since. Reopen it from its own page if it should be open.";
     case "refused":
       return " The issue is still closed: you can't reopen it.";
     case "failed":
@@ -281,7 +300,7 @@ function reopenSaid(c: ChangedItem): string {
 }
 
 /** What Undo posts: the place and values the item had, and its time now as Undo's `expect`. */
-const undoOf = (c: ChangedItem): Outcome["undo"] => ({
+const undoOf = (c: ChangedItem, holds: readonly KeySet[]): Outcome["undo"] => ({
   after: c.before.after,
   expect: c.item.updatedAt,
   values: c.before.values.map((b) => ({
@@ -293,6 +312,7 @@ const undoOf = (c: ChangedItem): Outcome["undo"] => ({
     c.autoClose === "closed"
       ? (contentFacts(c.item.content)?.closedAt ?? undefined)
       : undefined,
+  holds,
 });
 
 /** Those a write took off, put back, and those it put on, taken off; undefined when it changed no one. */
@@ -385,6 +405,149 @@ async function set(
         closeSaid(now),
     undo: undefined,
   };
+}
+
+/** A value as `op=set` and `op=paste` post it: an option's or iteration's id, a date, a number, text; null for none. */
+function rawOf(v: ValueSet["value"]): string | null {
+  if (v === null) return null;
+  if ("raw" in v) return String(v.raw);
+  if ("optionId" in v) return v.optionId;
+  if ("iterationId" in v) return v.iterationId;
+  if ("text" in v) return v.text;
+  if ("date" in v) return v.date;
+  return String(v.number);
+}
+
+/** What an item holds, the same way. */
+function rawOfItem(v: ItemVal["values"][number]): string {
+  switch (v.kind) {
+    case "text":
+      return v.text;
+    case "number":
+      return String(v.number);
+    case "date":
+      return v.date;
+    case "option":
+      return v.optionId;
+    case "iteration":
+      return v.iterationId;
+  }
+}
+
+/** "1 issue", "3 issues". */
+const count = (n: number, one: string): string =>
+  `${String(n)} ${one}${n === 1 ? "" : "s"}`;
+
+/** How long an outcome's address may grow with what a paste's Undo carries; past it there's no Undo. */
+const MAX_UNDO_ADDRESS = 12_000;
+
+/**
+ * A table's paste or clear: one field's value on many items, in one write, whatever their number
+ * (at most MAX_PASTE). A cell someone changed since the page was drawn is left, and said. Its Undo
+ * is the same write with what each cell held before, so it leaves alone what has changed since too.
+ */
+async function paste(
+  s: Services,
+  projectId: number,
+  form: PasteForm,
+): Promise<Outcome> {
+  const { fields: all } = await onProject(s, "project fields", (a) =>
+    ProjectsClient.fields(a, projectId),
+  );
+  const field = fieldsOf(all).get(form.fieldId);
+  const sets: ItemValueSet[] = [];
+  for (const x of form.sets) {
+    const value = setOf(field, x.raw);
+    if (value !== null && "bad" in value)
+      return refused(`Nothing was pasted: ${value.bad}.`);
+    sets.push({
+      itemId: x.item,
+      value,
+      was: x.was === null ? null : { raw: x.was },
+      reopen: x.reopen,
+    });
+  }
+  const name = field?.name ?? "a field";
+  const w = await onProject(s, "project items set", (a) =>
+    ProjectsClient.setValues(a, projectId, { fieldId: form.fieldId, sets }),
+  );
+  const n = w.items.length;
+  const said: string[] = [];
+  if (n > 0) {
+    const keys = new Set(w.items.map((i) => keyOn(i, form.fieldId)));
+    const [only] = keys;
+    const on = `on ${count(n, "item")}`;
+    said.push(
+      form.undo
+        ? `Put ${name} back ${on}.`
+        : form.sets.every((x) => x.raw === null)
+          ? `Cleared ${name} ${on}.`
+          : keys.size === 1 && only !== undefined
+            ? `Set ${name} to ${keyName(field, only)} ${on}.`
+            : `Set ${name} ${on}.`,
+    );
+  }
+  const closed = (how: string) =>
+    w.before.filter((b) => b.autoClose === how).length;
+  const reopened = (how: string) =>
+    w.before.filter((b) => b.reopened === how).length;
+  if (closed("closed") > 0)
+    said.push(`That closed ${count(closed("closed"), "issue")}.`);
+  if (closed("refused") > 0)
+    said.push(
+      `${count(closed("refused"), "issue")} stayed open: you can't close issues there.`,
+    );
+  if (reopened("reopened") > 0)
+    said.push(`That reopened ${count(reopened("reopened"), "issue")}.`);
+  const shut = reopened("changed") + reopened("refused");
+  if (shut > 0) said.push(`${count(shut, "issue")} stayed closed.`);
+  const unsure = closed("failed") + reopened("failed");
+  if (unsure > 0)
+    said.push(
+      `${count(unsure, "issue")} may not have been ${closed("failed") > 0 ? "closed" : "reopened"}: the repository didn't answer.`,
+    );
+  if (w.changed.length > 0)
+    said.push(
+      `${count(w.changed.length, "item")} left as ${w.changed.length === 1 ? "it is" : "they are"}: changed since you saw ${w.changed.length === 1 ? "it" : "them"}.`,
+    );
+  if (w.waiting.length > 0)
+    said.push(
+      `${count(w.waiting.length, "item")} not set yet: ${name} is set in ${String(MAX_PASTE_REPOS)} repositories at a time. Paste again for the rest.`,
+    );
+  const gone = form.sets.length - n - w.changed.length - w.waiting.length;
+  if (gone > 0)
+    said.push(
+      `${count(gone, "item")} left out: gone, or in a repository you don't read.`,
+    );
+  const after = new Map(w.items.map((i) => [i.itemId, i]));
+  const outcome: Outcome = {
+    kind: n === 0 && w.changed.length > 0 ? "conflict" : "set",
+    item: undefined,
+    said: said.join(" "),
+    undo: undefined,
+  };
+  if (form.undo || n === 0) return outcome;
+  const undoable: Outcome = {
+    ...outcome,
+    pasted: {
+      op: "paste",
+      fieldId: form.fieldId,
+      sets: w.before.map((b) => {
+        const now = after
+          .get(b.itemId)
+          ?.values.find((v) => v.fieldId === form.fieldId);
+        return {
+          item: b.itemId,
+          raw: rawOf(b.value),
+          was: now === undefined ? null : rawOfItem(now),
+          reopen: b.closedAt,
+        };
+      }),
+    },
+  };
+  return encodeURIComponent(outcomeParam(undoable)).length > MAX_UNDO_ADDRESS
+    ? { ...outcome, said: `${outcome.said} Too much text to undo from here.` }
+    : undoable;
 }
 
 async function add(
@@ -832,6 +995,45 @@ async function viewWrite(
     );
     return said(href.with({}), columnSaid(form.name, form.set));
   }
+  if (form.op === "view-column-new") {
+    // The field as it is now, so an option someone else just added stays (expectUpdatedAt: 409 else).
+    const { field } = await onProject(s, "project field", (a) =>
+      ProjectsClient.field(a, projectId, form.fieldId),
+    );
+    if (field.dataType !== "SINGLE_SELECT")
+      return {
+        to: href.with({}),
+        outcome: refused(`Only a single select's board takes new columns.`),
+      };
+    const taken = field.options.find(
+      (o) => o.name.toLowerCase() === form.name.toLowerCase(),
+    );
+    if (taken !== undefined)
+      return {
+        to: href.with({}),
+        outcome: refused(`There's a column called “${taken.name}” already.`),
+      };
+    await onProject(s, "project field patch", (a) =>
+      ProjectsClient.patchField(a, projectId, form.fieldId, {
+        name: null,
+        iteration: null,
+        options: [
+          ...field.options,
+          {
+            id: null,
+            name: form.name,
+            color: form.color,
+            description: form.description,
+          },
+        ],
+        expectUpdatedAt: field.updatedAt,
+      }),
+    );
+    return said(
+      href.with({}),
+      `Added the column “${form.name}”. ${field.name} has it in every view.`,
+    );
+  }
   if (form.op === "view-option") {
     await onProject(s, "project option", (a) =>
       ProjectsClient.patchOption(a, projectId, form.fieldId, {
@@ -843,6 +1045,47 @@ async function viewWrite(
     );
     return said(href.with({}), `Saved the column “${form.name}”.`);
   }
+  if (form.op === "view-column-delete") {
+    // The field as it is now, so an option someone else just added stays (expectUpdatedAt: 409 else).
+    const { field } = await onProject(s, "project field", (a) =>
+      ProjectsClient.field(a, projectId, form.fieldId),
+    );
+    const option =
+      field.dataType === "SINGLE_SELECT"
+        ? field.options.find((o) => o.id === form.key)
+        : undefined;
+    if (option === undefined)
+      return {
+        to: href.with({}),
+        outcome: refused(
+          `“${form.name}” isn't one of ${field.name}'s options now. Nothing was changed.`,
+        ),
+      };
+    if (field.options.length <= 1)
+      return {
+        to: href.with({}),
+        outcome: refused(
+          `${field.name} keeps at least one option, so “${option.name}” stays.`,
+        ),
+      };
+    await onProject(s, "project field patch", (a) =>
+      ProjectsClient.patchField(a, projectId, form.fieldId, {
+        name: null,
+        iteration: null,
+        options: field.options.filter((o) => o.id !== option.id),
+        expectUpdatedAt: field.updatedAt,
+      }),
+    );
+    return said(
+      href.with({}),
+      `Deleted the column “${option.name}” from ${field.name}, in every view. Its items have no ${field.name} now.`,
+    );
+  }
+  if (form.op === "view-column-archive")
+    return {
+      to: href.with({}),
+      outcome: await archiveColumn(s, projectId, n, href, form),
+    };
   const { view: v } = await onProject(s, "project view", (a) =>
     ProjectsClient.view(a, projectId, n),
   );
@@ -862,6 +1105,51 @@ async function viewWrite(
     to,
     `Made “${made.name}”${form.changes ? ", with your changes" : `, a copy of “${v.name}”`}.`,
   );
+}
+
+/**
+ * GitHub's "Archive all" on a board column: the items the view shows in it, under its filter and
+ * slice as the address has them, read in one grid read without lanes and archived in one write. A
+ * column of more than one read's worth (MAX_PER_CELL) archives that many, and says how many stay.
+ */
+async function archiveColumn(
+  s: Services,
+  projectId: number,
+  n: number,
+  href: ViewHref,
+  form: ColumnWholeForm,
+): Promise<Outcome> {
+  const grid = await onProject(s, "project view grid", (a) =>
+    ProjectsClient.grid(a, projectId, n, {
+      ...href.query(),
+      layout: "board",
+      groupBy: [],
+      perCell: MAX_PER_CELL,
+    }),
+  );
+  const cell = grid.groups[0]?.cells.find((c) => c.column === form.key);
+  const ids = (cell?.rows ?? []).map((r) => r.itemId);
+  if (cell === undefined || ids.length === 0)
+    return refused(
+      `Nothing changed: “${form.name}” has no items in this view.`,
+    );
+  const { items } = await onProject(s, "project archive", (a) =>
+    ProjectsClient.setArchived(a, projectId, { items: ids, archived: true }),
+  );
+  if (items.length === 0)
+    return refused(archivedNone({ op: "archive", items: ids }));
+  const rest = cell.count - ids.length;
+  return {
+    kind: "archived",
+    item: undefined,
+    said:
+      `${archivedSaid("archive", items).replace(/\.$/, "")} from “${form.name}”.` +
+      (rest > 0
+        ? ` ${rest === 1 ? "One more stays" : `${rest} more stay`}: Archive all again for ${rest === 1 ? "it" : "them"}.`
+        : ""),
+    undo: undefined,
+    archived: items.map((i) => i.itemId),
+  };
 }
 
 /**
@@ -910,26 +1198,34 @@ export async function projectWrite(
     outcome =
       "bad" in form
         ? refused(`Nothing changed: ${form.bad}.`)
-        : form.op === "move"
-          ? await move(s, found.id, form)
-          : form.op === "set"
-            ? await set(s, found.id, form)
-            : form.op === "field"
-              ? await newFields(s, found.id, form)
-              : form.op === "add"
-                ? await add(s, found.id, form)
-                : form.op === "add-batch"
-                  ? await addBatch(s, found.id, form)
-                  : form.op === "archive" || form.op === "restore"
-                    ? await archive(s, found.id, form)
-                    : form.op === "delete"
-                      ? {
-                          kind: "deleted",
-                          item: undefined,
-                          said: await deleteFromProject(s, found.id, form.item),
-                          undo: undefined,
-                        }
-                      : refused("Nothing changed: the form names no view.");
+        : form.op === "check-owners"
+          ? await checkOwners(s, found.id)
+          : form.op === "move"
+            ? await move(s, found.id, form)
+            : form.op === "set"
+              ? await set(s, found.id, form)
+              : form.op === "field"
+                ? await newFields(s, found.id, form)
+                : form.op === "add"
+                  ? await add(s, found.id, form)
+                  : form.op === "add-batch"
+                    ? await addBatch(s, found.id, form)
+                    : form.op === "archive" || form.op === "restore"
+                      ? await archive(s, found.id, form)
+                      : form.op === "paste"
+                        ? await paste(s, found.id, form)
+                        : form.op === "delete"
+                          ? {
+                              kind: "deleted",
+                              item: undefined,
+                              said: await deleteFromProject(
+                                s,
+                                found.id,
+                                form.item,
+                              ),
+                              undo: undefined,
+                            }
+                          : refused("Nothing changed: the form names no view.");
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     outcome = refusedBy(e);
@@ -937,6 +1233,25 @@ export async function projectWrite(
   // Back to the view as it was asked for, its overrides kept (a cell's Load more isn't: the board
   // is drawn again from its first pages).
   return withOutcome(href.with({}), outcome);
+}
+
+/** Check the next owners whose items this page hasn't shown (POST /owners/check), saying what's left. */
+export async function checkOwners(
+  s: Services,
+  projectId: number,
+): Promise<Outcome> {
+  const { left } = await onProject(s, "project owners check", (a) =>
+    ProjectsClient.checkOwners(a, projectId),
+  );
+  return {
+    kind: "checked",
+    item: undefined,
+    said:
+      left === 0
+        ? "Checked the other owners."
+        : `Checked three more owners. ${String(left)} more to check: check again to see their items.`,
+    undo: undefined,
+  };
 }
 
 /** `to`, with the outcome in its address for the page to say. */

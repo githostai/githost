@@ -1,6 +1,6 @@
-// Saying that a budget is running low, while there's time to add some, and that it's spent (program
-// projects/product/issues/budget-running-low.md). It's the budget's agent that says it, for itself and
-// everyone who spends from it.
+// Saying that a budget is running low, while there's time to add some, and that it's spent
+// (docs/contributing/agents.md, "Who hears, and who sees"). It's the budget's agent that says it, for
+// itself and everyone who spends from it.
 //
 // One message (budget/low) walks up from the agent, an account a step, to the nearest that can add
 // money: 45 minutes of work left is told to an agent above, or the person when none can cover it; a day

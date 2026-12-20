@@ -61,7 +61,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
               </div>
               {r.openPulls > 0 && (
                 <p class="rp-side">
-                  <a class="rp-open" href={repoPullsPath(r.name)}><Icon name="git-pull-request" />{plural(r.openPulls, "open pull request")}</a>
+                  <a class="rp-open" href={repoPullsPath(r.name)}><Icon name="git-pull-request" inline />{plural(r.openPulls, "open pull request")}</a>
                 </p>
               )}
             </li>
@@ -73,7 +73,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
       {/* Newest first, read by cursor: Newest, Newer and Older, as Activity and Pull requests. */}
       <Pagination label="Repositories pages" newest={at.trail.length > 0 ? "/repos" : undefined} newer={links.previous} older={links.next} />
     </section>
-    <section aria-labelledby="recent-h" class="rp-recent">
+    <section aria-labelledby="recent-h" class="rp-recent feed-narrow">
       <div class="rp-recent-head"><h2 id="recent-h">Recent activity</h2><a href={activityPath()} class="rp-more">All activity</a></div>
       {recent === null ? <p class="hint">Recent activity couldn't be read just now. Reload to try again.</p> : <ActivityFeed viewer={Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind }} initial={recent.events.slice(-RECENT)} cursor={recent.tail ?? ""} label="Latest events, newest first" empty="No activity yet." />}
     </section>
@@ -150,7 +150,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
     font-size: var(--text-meta);
     color: var(--fg-muted);
   }
-  .rp-meta :global(.who a) {
+  .rp-meta :global(.who a) { /* global: the page's own line height, for its 24px targets: not a look Who has */
     line-height: 24px;
   }
   /* What it is, in its own words: up to two lines, the rest in an ellipsis. */
@@ -178,8 +178,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
     color: var(--fg-default);
     text-decoration: none;
   }
-  .rp-open > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
-  .rp-open :global(svg) {
+  .rp-open :global(svg) { /* global: an icon this page draws (Icon's svg carries no scope) */
     color: var(--fg-open);
   }
   .rp-open:is(:hover, :focus-visible) {
@@ -205,14 +204,6 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
     color: var(--fg-muted);
   }
   /* The side feed is narrow: the time goes under the sentence. */
-  .rp-recent :global(.fe) {
-    grid-template-columns: 1.5rem minmax(0, 1fr);
-    padding: var(--space-3) var(--space-4);
-  }
-  .rp-recent :global(.fe > .fe-when) {
-    grid-column: 2;
-    grid-row: 2;
-  }
   @media (max-width: 63.24rem) {
     .rp {
       grid-template-columns: minmax(0, 1fr);

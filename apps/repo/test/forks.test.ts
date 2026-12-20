@@ -1,5 +1,6 @@
-// Forks, end to end in the Workers runtime (program projects/platform/notebooks/forks.md): RepoService's
-// POST /forks (the claim, the reservation, the parent's snapshot on the caller's seal, the network
+// Forks, end to end in the Workers runtime (docs/contributing/pull-requests.md):
+// RepoService's POST /forks (the claim, the
+// reservation, the parent's snapshot on the caller's seal, the network
 // ledger's borrow, the fork's construction), the fork's refs copy past the first page, the
 // parent's list, and the ledger's release rules a purge relies on.
 import * as Acts from "../src/acts/acts.ts";
@@ -76,7 +77,6 @@ const tenant: Tenant.Port = {
   admitCi: () => Promise.resolve({ ok: true as const }),
   settle: async () => {},
   deliver: async (_t, b) => ({ acked: b.events.at(-1)?.seq ?? 0, refused: [] }),
-  linkStatuses: async () => [],
   removeStatus: () => Promise.resolve(),
   audit: () => Promise.resolve(),
   unlist: async () => {},
@@ -546,7 +546,7 @@ describe("forks", () => {
         engine: {
           ...ports.engine,
           code: async <T>(_g: unknown, action: string, params: unknown) => {
-            // The push hooks' inputs for the sync, when a hook could match (G-124).
+            // The push hooks' inputs for the sync, when a hook could match.
             if (action === "push-hooks")
               return {
                 ok: true as const,
@@ -817,7 +817,7 @@ describe("forks", () => {
     expect(why.message).toContain(".githost/register.ts");
     changedPaths = ["README.md"];
 
-    // G-124: the push hooks judge the sync as a push of it by the caller. A refusal is a 422 with
+    // The push hooks judge the sync as a push of it by the caller. A refusal is a 422 with
     // the hooks' lines and the branch stays; the run is kept.
     let hookSays: { refuse: string; by: string } | null = {
       refuse: "no syncs on Fridays",
@@ -1203,7 +1203,7 @@ describe("forks", () => {
     ]);
   });
 
-  it("syncs a private fork by carrying what the parent's branch reaches, listing none of the parent's packs (G-fork-23)", async () => {
+  it("syncs a private fork by carrying what the parent's branch reaches, listing none of the parent's packs", async () => {
     const SYNCER = 4411;
     await addAccount(env.directory, { id: SYNCER, login: "syncer" });
     const who = user(SYNCER, "syncer");
@@ -1634,7 +1634,7 @@ describe("forks", () => {
           reader: by,
           caller,
         }).then((l) => l.keys.length >= 0);
-    // G-fork-18: read as the caller, with the claims it presented: a fine-grained token scoped to
+    // Read as the caller, with the claims it presented: a fine-grained token scoped to
     // the fork alone doesn't read the parent, though the account does.
     const withToken = (repos: readonly number[] | "all"): Principal => ({
       kind: "user",
@@ -1735,6 +1735,7 @@ describe("forks", () => {
       await ForksOps.headGoneStep(context, {
         type: "forks/head-gone",
         cursor: 0,
+        by: null,
         seq: 6,
       });
       expect(told).toEqual([]);
@@ -1742,6 +1743,7 @@ describe("forks", () => {
       await ForksOps.headGoneStep(context, {
         type: "forks/head-gone",
         cursor: 0,
+        by: null,
         seq: 7,
       });
       instance.ports = real;
@@ -2208,6 +2210,7 @@ describe("forks", () => {
       await ForksOps.headGoneStep(context, {
         type: "forks/head-gone",
         cursor: 0,
+        by: null,
         seq: 3,
       });
       instance.ports = real;
@@ -2401,7 +2404,7 @@ describe("forks", () => {
                     cursors.push(cursor);
                     return cursor;
                   }
-                : Reflect.get(target, name, target),
+                : (Reflect.get(target, name, target) as unknown),
           });
           await ForksOps.recountStep(
             { ...context, sql: metered },

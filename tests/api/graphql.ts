@@ -5,16 +5,16 @@
 // and 20 status contexts on a head, 20 reviews). The gateway's per-operation ceilings and its
 // measured count (x-githost-subrequests) are retired: the system plans each query statically
 // against one bound (apps/api/src/graphql/graphql-plan.ts), and tests/system/subrequests.ts counts
-// what a request really makes. The texts are gh's (program repo
-// projects/platform/gh/catalog-draft.json; tests/gh/catalog.json records them from the wire).
+// what a request really makes. The texts are gh's (tests/gh/catalog.json
+// records them from the wire).
 import { unthrottle } from "./unthrottle.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { must, type Helpers, type Principal, type Resp } from "./types.ts";
 import { defaultOrder } from "./order.ts";
 
-/** POST /api/graphql's bound on a plan (GRAPHQL_SUBREQUESTS, apps/api/src/routes.ts:29). */
-const PLAN_BOUND = 11;
+/** POST /api/graphql's bound on a plan (GRAPHQL_SUBREQUESTS, apps/api/src/routes.ts). */
+const PLAN_BOUND = 20;
 
 // The shapes the checks read (GraphQL answers `{ data?, errors? }`; `D` is the query's data).
 interface Gql<D> {
@@ -234,11 +234,6 @@ export async function graphqlChecks(t: Helpers) {
     heads[b] = await git(w, "rev-parse", "HEAD");
   }
 
-  // Retired: "the pull's view on a repository CI has never seen names it as CI's routes do" and the
-  // view bundle below: both read GET /pulls/:n/view, the old gateway's bundle, which the system
-  // doesn't serve (G-464's /api shapes gave way to GitHub's routes); what it bundled, each route
-  // answers on its own, checked in this part and in collab.
-
   await check(
     "graphql: viewer, repository, and refusals (outsider NOT_FOUND as GitHub words it; 401s)",
     async () => {
@@ -404,7 +399,7 @@ export async function graphqlChecks(t: Helpers) {
         await gql<RepoId>(rita, Q.issueRepo, V),
         "issue repo",
       ).repository;
-      // GitHub lets readers open issues (MODEL.md §2: issues:write is read).
+      // GitHub lets readers open issues (issues:write is read).
       const made = data(
         await gql<{ createIssue: { issue: { url: string } } }>(
           rita,
@@ -805,14 +800,12 @@ export async function graphqlChecks(t: Helpers) {
         await gql(alice, Q.prRef("number,id"), { ...V, pr_number: feat }),
         "pr diff ref",
       );
-      // A reader can't approve or merge; a writer approves; the author merges.
-      eq(
-        (
-          await gql(rita, Q.review, {
-            input: { pullRequestId: ref.id, body: "", event: "APPROVE" },
-          })
-        ).json.errors?.[0]?.type,
-        "FORBIDDEN",
+      // A reader may approve, which counts for nothing, and can't merge; a writer approves; the
+      // author merges.
+      data(
+        await gql(rita, Q.review, {
+          input: { pullRequestId: ref.id, body: "", event: "APPROVE" },
+        }),
         "reader review",
       );
       data(
@@ -1227,7 +1220,7 @@ export async function graphqlChecks(t: Helpers) {
     async () => {
       const r = await gql(
         alice,
-        // Each distinct pull request is its own call in the plan; 14 pass MAX_PLAN (11).
+        // Each distinct pull request is its own call in the plan; 14 pass MAX_PLAN (20).
         `query Big { repository(owner: "acceptance", name: "${G}") { ${Array.from({ length: 14 }, (_, i) => `p${i}: pullRequest(number: ${i + 1}) { title }`).join(" ")} } }`,
       );
       eq(
@@ -1263,18 +1256,6 @@ export async function graphqlChecks(t: Helpers) {
         auth: bearer(alice),
         body: { title: "many checks", head: "many", base: "main" },
       });
-      // githost's own overlaps check comes a moment after a pull request opens, and the totals below
-      // count it: so it's there before they're read.
-      await t.until(
-        () =>
-          ok<{ total_count: number }>(
-            "GET",
-            v3(`/commits/${heads.many}/check-runs?check_name=overlaps`),
-            { auth: bearer(alice) },
-          ),
-        (r) => r.total_count === 1,
-        "the overlaps check",
-      );
       // 101 check runs, the oldest failing: the failure is past 100 contexts in any order, where a
       // read of one page of 100 would miss it or the state.
       for (let i = 0; i < 101; i++)
@@ -1339,8 +1320,8 @@ export async function graphqlChecks(t: Helpers) {
           one.contexts.nodes.length,
           one.contexts.pageInfo.hasNextPage,
         ],
-        ["FAILURE", 104, 102, 2, 100, true],
-        "a page of 100 of 104, and the state counts every one",
+        ["FAILURE", 103, 101, 2, 100, true],
+        "a page of 100 of 103, and the state counts every one",
       );
       const two = await rollup(one.contexts.pageInfo.endCursor);
       const names = [...one.contexts.nodes, ...two.contexts.nodes].map(
@@ -1355,7 +1336,7 @@ export async function graphqlChecks(t: Helpers) {
           names.includes("m0"),
           names.includes("s1"),
         ],
-        ["FAILURE", 4, false, 104, true, true],
+        ["FAILURE", 3, false, 103, true, true],
         "the two pages are every context once, the failing run among them",
       );
       // gh pr checks' own text pages the same way, within its ceiling.
@@ -1369,7 +1350,7 @@ export async function graphqlChecks(t: Helpers) {
       eq(
         must(gh.nodes[0], "gh head").commit.statusCheckRollup.contexts.nodes
           .length,
-        4,
+        3,
         "gh pr checks page 2",
       );
       // Another commit's rollup (not a pull's head): GET …/commits/:sha/rollup, every one counted.
@@ -1387,7 +1368,7 @@ export async function graphqlChecks(t: Helpers) {
           rest.check_counts.find((c) => c.conclusion === "failure")?.count,
           rest.check_runs.length > 0,
         ],
-        [102, 1, true],
+        [101, 1, true],
         // The gateway's ?offset=100 is retired: the system Link-pages this route.
         "the rollup route",
       );

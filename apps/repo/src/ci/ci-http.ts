@@ -15,6 +15,7 @@ import { matchRoute, requireAccepted } from "../route-guard.ts";
 import type * as Ci from "./ci.ts";
 import * as CiArtifactsOps from "./ci-artifacts-ops.ts";
 import * as CiControlOps from "./ci-control-ops.ts";
+import * as CiDeleteOps from "./ci-delete-ops.ts";
 import * as CiDispatchSql from "./ci-dispatch-sql.ts";
 import * as CiJobRateOps from "./ci-job-rate-ops.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
@@ -26,6 +27,7 @@ import * as CiTargetOps from "./ci-target-ops.ts";
 import { CI_ROUTES } from "./ci-routes.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
 import * as CiSecretsOps from "./ci-secrets-ops.ts";
+import * as CiPumpOps from "./ci-pump-ops.ts";
 import * as CiStopOps from "./ci-stop-ops.ts";
 import * as CiCachesOps from "./ci-caches-ops.ts";
 import * as CiSql from "./ci-sql.ts";
@@ -281,7 +283,7 @@ const runCursor = (url: URL): number | null =>
     ? null
     : (Parse.queryInt(url, "cursor") ?? null);
 
-const notFoundAs = (what: string, id: number): never => {
+const notFoundAs = (what: string, id: number | string): never => {
   throw new HttpError({
     status: 404,
     type: "not-found",
@@ -381,6 +383,9 @@ async function routeCi(
       const jobId = runningJob(access, params, now);
       const report = CiJobsOps.parseJobReport(await readBody(request));
       const answer = CiJobsOps.reportJob(access, jobId, report, now);
+      // Over: its keys end before it hears so, and before the pump comes to stop it.
+      if (report.status === "completed")
+        await CiPumpOps.endKeys(access.context, jobId);
       // Its own report stands; then one whose agent was stopped ends here.
       if (report.status !== "completed" && !answer.cancel)
         return json({
@@ -1033,6 +1038,14 @@ async function routeCi(
         CiRunsSql.selectWorkflow(sql, repoId, id) ?? notFoundAs("workflow", id),
       );
     }
+    case "GET /ci/workflows/files/:file": {
+      await allows(access, "actions:read");
+      const file = Parse.param(params, "file");
+      return json(
+        CiControlOps.workflowNamed(sql, repoId, file).known ??
+          notFoundAs("workflow", file),
+      );
+    }
     case "GET /ci/workflows/:id(\\d+)/runs":
     case "GET /ci/runs": {
       await allows(access, "actions:read");
@@ -1076,20 +1089,14 @@ async function routeCi(
           : Parse.numberParam(params, "attempt");
       if (attempt > run.attempt) notFoundAs("attempt", attempt);
       const limit = Parse.queryLimit(url, CiRunsSql.MAX_JOBS_PAGE);
-      const items = CiRunsSql.selectJobs(
-        sql,
-        repoId,
-        id,
-        attempt,
-        Parse.queryAfter(url),
+      const jobs = CiRunsSql.selectJobsPage(sql, repoId, id, attempt, {
+        after: Parse.queryAfter(url),
+        skip: skipParam(url),
         limit,
-        skipParam(url),
-      );
+      });
       const page: Ci.JobsPage = {
-        ...pageOf(items, limit, (j) => String(j.checkId)),
-        total: CiRunsSql.countJobs(sql, id, attempt),
-        states: CiRunsSql.countJobStates(sql, id, attempt),
-        failing: CiRunsSql.selectFailing(sql, id, attempt),
+        ...jobs,
+        ...pageOf(jobs.items, limit, (j) => String(j.checkId)),
       };
       return json(page);
     }
@@ -1161,6 +1168,11 @@ async function routeCi(
         ),
         201,
       );
+    }
+    case "DELETE /ci/runs/:id(\\d+)": {
+      await can(access, "actions:write");
+      CiDeleteOps.deleteRun(access, Parse.numberParam(params, "id"), now);
+      return new Response(null, { status: 204 });
     }
     case "POST /ci/runs/:id(\\d+)/cancel": {
       const answer = await can(access, "actions:write");

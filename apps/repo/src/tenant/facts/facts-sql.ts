@@ -2,15 +2,11 @@
 // recorded store and the backfill's cursor), one row made by the migration.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../../migrations/tenant-facts/0001-outbox.sql";
-import migration0002 from "../../../migrations/tenant-facts/0002-entry.sql";
-import migration0003 from "../../../migrations/tenant-facts/0003-queued.sql";
+import migration0003 from "../../../migrations/tenant-facts/0003-tables.sql";
 
 /** The facts aspect's migrations, spread into the Domain's list. Append only. */
 const factsMigrations: readonly Migration[] = [
-  { aspect: "tenant-facts", version: 1, name: "outbox", sql: migration0001 },
-  { aspect: "tenant-facts", version: 2, name: "entry", sql: migration0002 },
-  { aspect: "tenant-facts", version: 3, name: "queued", sql: migration0003 },
+  { aspect: "tenant-facts", version: 3, name: "tables", sql: migration0003 },
 ];
 
 /** A repository whose facts changed, at its stream version; rewrite 1 when its row is to be written afresh. */
@@ -86,16 +82,20 @@ function pageChanged(sql: SqlStorage, limit: number): FactsChange[] {
     .toArray();
 }
 
-/** Written: each change goes unless a newer one, or a rewrite, came meanwhile. */
+/**
+ * Written: each change goes unless a newer one, or a rewrite, came meanwhile. A statement each, by key:
+ * a row read for each one gone, where one statement over the list reads several.
+ */
 function clearChanged(sql: SqlStorage, written: readonly FactsChange[]): void {
-  if (written.length === 0) return;
-  sql
-    .exec(
-      "DELETE FROM facts_out WHERE repo_id IN (SELECT c.value->>0 FROM json_each(?) c " +
-        "WHERE c.value->>1 >= facts_out.version AND c.value->>2 >= facts_out.rewrite) RETURNING repo_id",
-      JSON.stringify(written.map((c) => [c.repoId, c.version, c.rewrite])),
-    )
-    .toArray();
+  for (const { repoId, version, rewrite } of written)
+    sql
+      .exec(
+        "DELETE FROM facts_out WHERE repo_id = ? AND version <= ? AND rewrite <= ? RETURNING repo_id",
+        repoId,
+        version,
+        rewrite,
+      )
+      .toArray();
 }
 
 function selectState(sql: SqlStorage): FactsState {

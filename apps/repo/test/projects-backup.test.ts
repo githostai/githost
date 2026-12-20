@@ -19,7 +19,7 @@ import type { Manifest } from "../src/projects/projects-backup.ts";
 import { CLASSES } from "../src/projects/projects-export.ts";
 import type { Page } from "../src/export/export.ts";
 import { PROJECT_TABLES } from "../src/export/owner-tables.ts";
-import { ELSEWHERE } from "../src/projects/projects-restore.ts";
+import { ELSEWHERE } from "../src/export/restore-remap.ts";
 import type * as Projects from "../src/projects/projects.ts";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
 import { handleRepoService } from "../src/service.ts";
@@ -53,6 +53,9 @@ const administrator = (purpose = "admin"): Promise<string> =>
     key: TEST_KEYS.apiPrivate,
     sub: { kind: "service", purpose, for: OTHER },
   });
+
+/** api's claim for the instance's own restore, acting for a site administrator: all a restore takes. */
+const restorer = (): Promise<string> => administrator("instance-restore");
 
 interface Stub {
   fetch(url: string, init: RequestInit): Promise<Response>;
@@ -160,7 +163,7 @@ async function bringBack(
   copy: Copy,
   repos: readonly string[],
 ): Promise<{ id: number; rows: number; repositories: number[] }> {
-  const token = await administrator();
+  const token = await restorer();
   const { id, restore } = await ok<{ id: number; restore: string }>(
     service,
     token,
@@ -181,16 +184,22 @@ async function bringBack(
       rows,
     });
   }
-  const made = await ok<{ rows: number; repositories: number[] }>(
-    P,
-    token,
-    "POST",
-    `/restore/${restore}/commit`,
-  );
+  // A bounded step each call, asked until done; rows counted across them.
+  let rows = 0;
+  let made: { done: boolean; rows: number; repositories: number[] };
+  do {
+    made = await ok<{ done: boolean; rows: number; repositories: number[] }>(
+      P,
+      token,
+      "POST",
+      `/restore/${restore}/commit`,
+    );
+    rows += made.rows;
+  } while (!made.done);
   for (const r of made.repositories)
     await ok(P, token, "POST", `/restore/${restore}/repositories/${String(r)}`);
   await ok(P, token, "DELETE", `/restore/${restore}`);
-  return { id, ...made };
+  return { id, rows, repositories: made.repositories };
 }
 
 /** A column of a copy's table, by row. */
@@ -442,113 +451,61 @@ describe("a Project's backup", () => {
     ).toEqual([back.id]);
   });
 
-  it.each([
-    ["an export that has projects/11", true],
-    ["an export from before projects/11", false],
-  ] as const)(
-    "comes back with its items counted as they are, from %s",
-    async (_, eleven) => {
-      const { project } = await makeFull("Counted " + String(eleven));
-      const owner = await sealOf(OWNER);
-      const P = projectOf(project.id);
-      // A fourth item, archived: three in its views, four in all.
-      const { item } = await ok<Projects.FramedItem>(
-        P,
-        owner,
-        "POST",
-        "/drafts",
-        {
-          title: "Shelved",
-        },
-      );
-      await ok(P, owner, "PATCH", `/items/${String(item.itemId)}`, {
-        archived: true,
-      });
-      const made = await copyOf(project.id);
-      // From before 0011: neither the migration nor its columns.
-      const strip = (columns: readonly string[]) =>
-        columns.flatMap((c, i) =>
-          ["items_all", "items_open"].includes(c) ? [] : [i],
-        );
-      const kept = strip(made.tables["project"]?.columns ?? []);
-      const copy: Copy = eleven
-        ? made
-        : {
-            manifest: {
-              ...made.manifest,
-              // Written before projects/11: it names none of the Project's migrations from 11 on.
-              migrations: made.manifest.migrations.filter(
-                (m) =>
-                  !m.startsWith("projects/") ||
-                  Number(m.slice("projects/".length)) < 11,
-              ),
-              // Nor the tables made since: the burn-up's history (projects/18).
-              tables: made.manifest.tables
-                .filter((t) => t.name !== "item_states")
-                .map((t) =>
-                  t.name === "project"
-                    ? { ...t, columns: kept.map((i) => t.columns[i] ?? "") }
-                    : t,
-                ),
-            },
-            tables: {
-              ...Object.fromEntries(
-                Object.entries(made.tables).filter(
-                  ([t]) => t !== "item_states",
-                ),
-              ),
-              project: {
-                columns: kept.map(
-                  (i) => made.tables["project"]?.columns[i] ?? "",
-                ),
-                rows: (made.tables["project"]?.rows ?? []).map((r) =>
-                  kept.map((i) => r[i]),
-                ),
-                next: null,
-              },
-            },
-          };
-      expect(copy.tables["project"]?.columns.includes("items_open")).toBe(
-        eleven,
-      );
-      await ok(P, owner, "DELETE", "/");
-      const back = await bringBack(copy, []);
-      const counts = await runInDurableObject(
-        projectDomain(back.id),
-        (_o, state: DurableObjectState) =>
-          state.storage.sql
-            .exec<{ all: number; open: number; n: number; m: number }>(
-              'SELECT items_all AS "all", items_open AS open, (SELECT count(*) FROM items) AS n, ' +
-                "(SELECT count(*) FROM items WHERE archived_at IS NULL) AS m FROM project",
-            )
-            .one(),
-      );
-      expect(counts).toEqual({ all: 4, open: 3, n: 4, m: 3 });
-      // Its columns aren't in the export: they're made again from its items and values.
-      const columns = await runInDurableObject(
-        projectDomain(back.id),
-        (_o, state: DurableObjectState) => {
-          const { sql } = state.storage;
-          while (ProjectsSql.openValuesPending(sql))
-            ProjectsSql.fillOpenValues(sql);
-          const rows = (q: string) => sql.exec(q).toArray();
-          return {
-            kept: rows(
-              "SELECT field_id, value, position, item_id FROM open_values ORDER BY 1, 2, 3, 4",
-            ),
-            derived: rows(
-              "SELECT f.field_id, coalesce(v.text, '') AS value, i.position, i.item_id FROM fields f JOIN items i " +
-                "LEFT JOIN item_values v ON v.item_id = i.item_id AND v.field_id = f.field_id " +
-                "WHERE f.data_type IN ('SINGLE_SELECT', 'ITERATION') AND i.archived_at IS NULL ORDER BY 1, 2, 3, 4",
-            ),
-          };
-        },
-      );
-      expect(columns.kept.length).toBeGreaterThan(0);
-      expect(columns.kept).toEqual(columns.derived);
-      expect((await projectById(reads(env.directory), back.id))?.items).toBe(3);
-    },
-  );
+  it("comes back with its items counted as they are", async () => {
+    const { project } = await makeFull("Counted");
+    const owner = await sealOf(OWNER);
+    const P = projectOf(project.id);
+    // A fourth item, archived: three in its views, four in all.
+    const { item } = await ok<Projects.FramedItem>(
+      P,
+      owner,
+      "POST",
+      "/drafts",
+      {
+        title: "Shelved",
+      },
+    );
+    await ok(P, owner, "PATCH", `/items/${String(item.itemId)}`, {
+      archived: true,
+    });
+    const copy = await copyOf(project.id);
+    await ok(P, owner, "DELETE", "/");
+    const back = await bringBack(copy, []);
+    const counts = await runInDurableObject(
+      projectDomain(back.id),
+      (_o, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ all: number; open: number; n: number; m: number }>(
+            'SELECT items_all AS "all", items_open AS open, (SELECT count(*) FROM items) AS n, ' +
+              "(SELECT count(*) FROM items WHERE archived_at IS NULL) AS m FROM project",
+          )
+          .one(),
+    );
+    expect(counts).toEqual({ all: 4, open: 3, n: 4, m: 3 });
+    // Its columns aren't in the export: they're made again from its items and values.
+    const columns = await runInDurableObject(
+      projectDomain(back.id),
+      (_o, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        while (ProjectsSql.openValuesPending(sql))
+          ProjectsSql.fillOpenValues(sql);
+        const rows = (q: string) => sql.exec(q).toArray();
+        return {
+          kept: rows(
+            "SELECT field_id, value, position, item_id FROM open_values ORDER BY 1, 2, 3, 4",
+          ),
+          derived: rows(
+            "SELECT f.field_id, coalesce(v.text, '') AS value, i.position, i.item_id FROM fields f JOIN items i " +
+              "LEFT JOIN item_values v ON v.item_id = i.item_id AND v.field_id = f.field_id " +
+              "WHERE f.data_type IN ('SINGLE_SELECT', 'ITERATION') AND i.archived_at IS NULL ORDER BY 1, 2, 3, 4",
+          ),
+        };
+      },
+    );
+    expect(columns.kept.length).toBeGreaterThan(0);
+    expect(columns.kept).toEqual(columns.derived);
+    expect((await projectById(reads(env.directory), back.id))?.items).toBe(3);
+  });
 
   it("shows an item of a repository that isn't here to nobody, its owner too, and lets it be deleted", async () => {
     const { project, here, gone } = await makeFull("Part of it");
@@ -666,6 +623,20 @@ describe("a Project's backup", () => {
         await statusOf(service, token, "POST", "/projects/restore", {}),
       ).not.toBeLessThan(400);
     }
+    // A restore is the instance's own: the administrator's claim, which exports, is refused on it.
+    // (The Domain's route table doesn't take the claim at all: 401, as for any claim it doesn't name.)
+    expect([401, 403]).toContain(
+      await statusOf(P, await administrator(), "POST", "/restore"),
+    );
+    expect(
+      await statusOf(
+        service,
+        await administrator(),
+        "POST",
+        "/projects/restore",
+        {},
+      ),
+    ).toBe(403);
     // And the administrator's claim opens nothing else of the Project's that a stranger can't read.
     for (const [method, path] of [
       ["PATCH", "/"],
@@ -681,13 +652,9 @@ describe("a Project's backup", () => {
     const { project } = await makeFull("Still here");
     const copy = await copyOf(project.id);
     expect(
-      await statusOf(
-        service,
-        await administrator(),
-        "POST",
-        "/projects/restore",
-        { manifest: copy.manifest },
-      ),
+      await statusOf(service, await restorer(), "POST", "/projects/restore", {
+        manifest: copy.manifest,
+      }),
     ).toBe(409);
     expect(
       (await projectByNumber(reads(env.directory), "b5801", project.number))
@@ -713,7 +680,7 @@ describe("a Project's backup", () => {
     await ok(P, await sealOf(OWNER), "DELETE", "/");
     const begun = await ok<{ id: number }>(
       service,
-      token,
+      await restorer(),
       "POST",
       "/projects/restore",
       { manifest: copy.manifest },
@@ -729,6 +696,51 @@ describe("a Project's backup", () => {
     expect(await projectById(reads(env.directory), begun.id)).toBeUndefined();
     // So it can be begun again.
     expect((await bringBack(copy, [])).rows).toBeGreaterThan(0);
+  });
+
+  it("is no Project while its commit is partway, a step a call, and is given up whole", async () => {
+    const { project } = await makeFull("Partway");
+    const copy = await copyOf(project.id);
+    await ok(projectOf(project.id), await sealOf(OWNER), "DELETE", "/");
+    const token = await restorer();
+    const { id, restore } = await ok<{ id: number; restore: string }>(
+      service,
+      token,
+      "POST",
+      "/projects/restore",
+      { manifest: copy.manifest },
+    );
+    const P = projectOf(id);
+    for (const t of copy.manifest.tables) {
+      const page = copy.tables[t.name];
+      if (page === undefined || t.name === "repositories") continue;
+      await ok(P, token, "POST", `/restore/${restore}/tables/${t.name}`, {
+        columns: page.columns,
+        rows: page.rows,
+      });
+    }
+    // The first step builds the object at the export's migrations, and puts in no row.
+    expect(
+      await ok<{ done: boolean; rows: number }>(
+        P,
+        token,
+        "POST",
+        `/restore/${restore}/commit`,
+      ),
+    ).toMatchObject({ done: false, rows: 0 });
+    // Its tables are there, at the export's migrations: still no Project, and a wake doesn't take it
+    // for one to bring forward.
+    expect(await statusOf(P, await sealOf(OWNER), "GET", "/")).toBe(404);
+    await runInDurableObject(projectDomain(id), (_, state) => {
+      state.storage.sql.exec("UPDATE _r_project SET until = 1");
+    });
+    await runDurableObjectAlarm(projectDomain(id));
+    expect(await projectById(reads(env.directory), id)).toBeUndefined();
+    await runInDurableObject(projectDomain(id), (_, state) => {
+      expect(
+        state.storage.sql.exec("PRAGMA table_info(items)").toArray(),
+      ).toEqual([]);
+    });
   });
 
   it("is listed with every other, by id", async () => {

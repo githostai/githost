@@ -314,7 +314,7 @@ describe("MergePath", () => {
     ]);
   });
 
-  it("judges the merged tip by the push hooks as a push by the merger: a refusal is 422 hooks, nothing moves (A-473)", async () => {
+  it("judges the merged tip by the push hooks as a push by the merger: a refusal is 422 hooks, nothing moves", async () => {
     const out = await withCollab(async (base) => {
       const w = world(base, () => ({
         ok: true,
@@ -870,6 +870,23 @@ describe("MergePath", () => {
       );
     });
     expect(moved.feature).toBe("d".repeat(40));
+    // Another pull request is into it: it goes all the same, and that one moves (merge-base-gone.ts).
+    const based = await run(true, (access) => {
+      PullsOps.openPull(
+        access,
+        acting(AGENT, "write", OWNER),
+        {
+          create: {
+            title: "On top of it",
+            head: { ref: "next", oid: "e".repeat(40), repoId: 1001 },
+            base: { ref: "feature", oid: B, repoId: 1001 },
+          },
+          mentions: [],
+        },
+        T0,
+      );
+    });
+    expect(based.feature).toBeNull();
     const protectedHead = await run(true, (access) => {
       Rules.put(
         access.context.sql,
@@ -1755,7 +1772,7 @@ describe("MergePath", () => {
         };
       });
     expect((await attempt("write")).tip).toBe(C);
-    // Narrowed since (A-91): nothing lands, and auto-merge is off, disabled as GitHub says it when
+    // Narrowed since: nothing lands, and auto-merge is off, disabled as GitHub says it when
     // whoever turned it on loses write, not refused.
     expect(await attempt("read")).toEqual({
       tip: A,

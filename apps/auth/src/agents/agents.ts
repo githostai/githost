@@ -1,6 +1,6 @@
 // The agents and tree aspects' wire types: an owner's agents, kept in the owner's own object, and
 // who made whom. An owned agent has no directory row: its name is UNIQUE among the owner's live
-// agents, and its id comes from a block the owner takes from the directory (design/directory.md).
+// agents, and its id comes from a block the owner takes from the directory.
 
 import type { OrgsWithoutOwner } from "@githost/directory/org-owners";
 import { EFFORTS, isModelName } from "@githost/lib/agent-model";
@@ -17,6 +17,7 @@ import type * as Audit from "@githost/lib/audit";
 import type * as Budget from "../budget/budget.ts";
 import type * as Credential from "../credential/credential.ts";
 import type * as Session from "../session/session.ts";
+import type * as Stop from "../stop/stop.ts";
 
 /** GET /agents/:name's answer: the live agent `owner/name` names. */
 interface AgentsKey {
@@ -32,7 +33,7 @@ interface AgentsKey {
 /**
  * An agent's grant: the most it may do, set by whoever made it, in a fine-grained token's shape. A
  * ceiling on the agent, never a widening: each Domain intersects it with what its rows allow. It
- * rides in the agent's principal seal with its version (system-design.md, the claims section).
+ * rides in the agent's principal seal with its version.
  */
 interface AgentsGrant {
   readonly scopes: Readonly<Record<string, "read" | "write">>;
@@ -154,6 +155,20 @@ interface AgentsRebuildBody {
   readonly grant: "pending" | "empty" | null;
   /** Whether to make its first token (shown once); a restore makes none. */
   readonly token: boolean;
+  /**
+   * The stop that stood on it when the backup was made, put back as it was, in the transaction that
+   * makes it: so it's never unstopped here. Who stopped it by login (resolved here, or the restoring
+   * administrator's id behind that login when they're not), when, as what, and why. Null: none.
+   */
+  readonly stopped: AgentsRestoredStop | null;
+}
+
+/** A stop as a backup carries it (GET /api/admin/accounts/:name's `stopped`), the time in ms. */
+interface AgentsRestoredStop {
+  readonly by: string;
+  readonly at: number;
+  readonly rank: Stop.Rank;
+  readonly why: string;
 }
 
 /** What a restore made: the agent, its token when asked for, and what it could be sure of. */
@@ -215,7 +230,11 @@ interface AgentsListed {
   readonly creatorLeft: boolean;
   readonly session: Session.Compact;
   readonly usage: Session.Listed | null;
+  /** Null with `spendWithheld`: the reader doesn't read its statuses, so not what it spends either. */
   readonly budget: Budget.State | null;
+  readonly spendWithheld: boolean;
+  /** When the budget it spends from ran out, to whoever sees it, though they don't see the figures. */
+  readonly budgetSpentAt: number | null;
   /** What its live session is on (goalKey), or null. */
   readonly goal: string | null;
   /** The stop that stands on it, or null. */
@@ -234,7 +253,7 @@ interface AgentsListed {
 
 /**
  * An agent in a tree (GET /agents?tree=1): how far below its root, how many it made, and what its
- * live session is on (`owner/name#12`, `owner/name:path`; null for nothing). The goal names a
+ * live session is on (`owner/name#12`; null for nothing). The goal names a
  * repository the viewer may not read: whoever shows it drops those first (mcp's agents does).
  */
 interface AgentsInTree extends AgentsListed {
@@ -297,17 +316,25 @@ type TreeCascade =
 /**
  * Why an agent is stopped. Someone stopped it: it may read and save its work until it's started
  * again (src/stop/). Or its creator left: an organization's agent does at most what each of its
- * chain may there, so when the person its chain starts from leaves, it can do nothing, until an owner
- * adopts it or they rejoin. That one is asked of the organization's Tenant each time, never kept.
+ * chain may there, so when the person its chain starts from leaves, it can do nothing, and the
+ * organization stops it (SessionOps.stopCreatorLeft) until an owner adopts it or starts it again. Until
+ * that stop is here, the organization's Tenant is asked.
  */
 type TreeStopped =
   | {
       readonly reason: "stopped";
       readonly at: number;
       readonly by: string;
+      /** What they stopped it as, which says who may start it again (a backup carries it). */
+      readonly rank: Stop.Rank;
       readonly why: string;
     }
-  | { readonly reason: "creator_left"; readonly orgId: number };
+  | {
+      readonly reason: "creator_left";
+      readonly orgId: number;
+      /** The organization's stop, for a backup to carry; null until it's here. */
+      readonly stop: AgentsRestoredStop | null;
+    };
 
 /**
  * That the agent was retired: when, and who did it by login as it was then (null: auth did, for
@@ -711,6 +738,7 @@ export type {
   AgentsPlaceholderBody as PlaceholderBody,
   AgentsPlaceholderMade as PlaceholderMade,
   AgentsRebuildBody as RebuildBody,
+  AgentsRestoredStop as RestoredStop,
   AgentsRebuilt as Rebuilt,
   AgentsListed as Listed,
   AgentsPage as Page,

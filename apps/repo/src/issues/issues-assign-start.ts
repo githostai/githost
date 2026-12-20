@@ -1,13 +1,13 @@
 // Assigning is handing over (program#393 journey 4): an issue or a pull request assigned to an
 // agent starts that agent with it as its goal, as the assigner, within what they could start by hand.
 // githost's default, with no setting: someone who doesn't want an agent started doesn't assign it,
-// or narrows that agent (program projects/platform/notebooks/assign-starts.md has the decisions).
+// or narrows that agent.
 //
 // `recorded`, from the issue's own write (issues-ops emit), in its transaction, with no call: only an
 // assignment by a writer here acting as themselves on a credential that could start an agent by hand
 // (a mod's act, a credential that can't push, a fine-grained token, a connector: none of these start an
-// agent), to an agent other than the assigner, queues one `issues/assign-start`. An issue file's
-// assignee line starts nothing: anyone can write one. Several agents assigned at once are a message each, so nothing fans out.
+// agent), to an agent other than the assigner, queues one `issues/assign-start`.
+// Several agents assigned at once are a message each, so nothing fans out.
 // `issues/assign-start`: the owner's and assigner's logins (directory 1), then the start on
 // githost-mod-start (1) for auth to check at the agent and answer the assigner if it can't.
 import { isAgentId } from "@githost/directory/read";
@@ -48,7 +48,7 @@ interface AssignStartMessage {
  * (no account), a retired agent's work handed back, and anyone whose act a hook would hear only as a
  * stranger's, a mod's or a credential's that can't push start nothing. Nor does a credential that
  * couldn't start an agent by hand (a fine-grained token, a connector, however wide): it mustn't reach
- * further through an assignment than it could directly (rev-auth on githost#137).
+ * further through an assignment than it could directly (githost#137).
  */
 function recorded(
   sql: SqlStorage,

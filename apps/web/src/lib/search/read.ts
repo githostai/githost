@@ -3,8 +3,8 @@
 // GitHub's /search/repositories items the page renders.
 //
 // Order: relevance (rank=bm25): every public repository from the fact stores and the viewer's own,
-// scored together by BM25 over the public corpus, the exact name first (repo's
-// notebooks/search-ranking.md); with sort:updated, the most recently pushed first. A query with no
+// scored together by BM25 over the public corpus, the exact name first
+// (docs/contributing/search.md); with sort:updated, the most recently pushed first. A query with no
 // words falls back to the tiers. repo doesn't send scores, so each item's score is 1, as GitHub's
 // are under a sort.
 //
@@ -192,6 +192,7 @@ export async function searchIssues(
       draft: q.draft,
       // GitHub's search includes archived repositories unless archived: says otherwise.
       archived: q.archived ?? "any",
+      inTitle: q.inTitle ? true : undefined,
       comments: q.comments,
       updated: q.updated,
       created: q.created,
@@ -209,7 +210,8 @@ export async function searchIssues(
     page: {
       // Counted on a first page (at most 1,000 a source); a later page doesn't count again.
       total_count: found.total?.count ?? rows.length,
-      incomplete_results: found.total?.capped === true || found.omitted > 0,
+      incomplete_results:
+        found.total?.capped === true || found.omitted > 0 || found.incomplete,
       items: rows.map(({ entry: e, repo, author }) => {
         const [owner = "", name = repo] = repo.split("/");
         return {

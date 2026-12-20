@@ -19,9 +19,13 @@ import * as RemovalOps from "../src/packs/removal-ops.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { listPack } from "./fixtures/packs.ts";
-import { noEngine } from "./fixtures/engine-fake.ts";
+import { noEngine, attest, rootsRead } from "./fixtures/engine-fake.ts";
+import { moveRef } from "./fixtures/ref-moves.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+
+/** A reachable set no job here asked for: a scan that reports it leaves the set in force as it was. */
+const UNASKED_REACH = "r0/unasked.reach";
 
 function stub(repoId: number): DurableObjectStub<RepoDomain> {
   return env.RepoDomain.getByName(
@@ -62,11 +66,11 @@ async function repository(
           expect(text.length).toBe(bytes);
           stored.set(key, text === "" ? [] : text.trimEnd().split("\n"));
         },
-        startJob(req) {
+        async startJob(req) {
           started.push(req);
-          return engine.down
-            ? Promise.reject(new Error("engine unreachable"))
-            : Promise.resolve({ job_id: req.job_id, forgotten: [] });
+          await attest(req);
+          if (engine.down) throw new Error("engine unreachable");
+          return { job_id: req.job_id, forgotten: [] };
         },
       },
     };
@@ -135,16 +139,17 @@ async function answer(
   result: PackJobReport["result"],
 ): Promise<number> {
   if (req === undefined) throw new Error("no look started");
-  return inRepo(repoId, (c) => {
+  return inRepo(repoId, async (c) => {
     expect(
       JobsOps.recordReport(c, req.job_id, {
         repo: "r" + String(repoId),
         job_id: req.job_id,
         kind: req.job.kind,
+        ...rootsRead(req.job_id),
         result,
       }),
     ).toBe("reported");
-    JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
+    await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
     return unqueue(c);
   });
 }
@@ -242,18 +247,19 @@ describe("removing a commit for good: the look", () => {
     expect(started.length, "the scan runs").toBe(1);
     const scan = started[0];
     if (scan === undefined) throw new Error("no scan");
-    await inRepo(9402, (c) => {
+    await inRepo(9402, async (c) => {
       JobsOps.recordReport(c, scan.job_id, {
         repo: "r9402",
         job_id: scan.job_id,
         kind: "scan",
+        ...rootsRead(scan.job_id),
         result: {
           ok: true,
           kind: "scan",
-          value: { packs: [], reachable: 1, missing: 0 },
+          value: { packs: [], reachable: 1, missing: 0, reach: UNASKED_REACH },
         },
       });
-      JobsOps.swap(c, { type: "packs/swap", jobId: scan.job_id });
+      await JobsOps.swap(c, { type: "packs/swap", jobId: scan.job_id });
       expect(unqueue(c), "sent again by the scan's swap").toBe(1);
     });
     await look(9402, id);
@@ -588,7 +594,7 @@ describe("removing a commit for good: confirming", () => {
         commentsUnchecked: 0,
       });
       // The let-go rounds don't use up the clearing steps, and they don't use up the rounds: at
-      // the last step, what one answer can't name is counted, never passed over (rev-git).
+      // the last step, what one answer can't name is counted, never passed over.
       c.sql.exec(
         "UPDATE commit_removals SET clears = 199, rounds = 20 WHERE id = ?",
         id,
@@ -682,10 +688,7 @@ describe("removing a commit for good: confirming", () => {
     await look(9409, id);
     // A branch pushed while the round ran: its answer can't say the branch doesn't hold it.
     await inRepo(9409, (c) => {
-      c.sql.exec(
-        "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/new', ?, NULL)",
-        oid(7),
-      );
+      moveRef(c.sql, "refs/heads/new", oid(7));
     });
     expect(
       await answer(9409, started.at(-1), {

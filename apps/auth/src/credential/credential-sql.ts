@@ -3,17 +3,7 @@
 // rows: at most MAX_LIVE_TOKENS live tokens, plus ended ones kept 90 days.
 
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../migrations/credential/0001-initial.sql";
-import migration0002 from "../../migrations/credential/0002-session-tokens.sql";
-import migration0003 from "../../migrations/credential/0003-made-by.sql";
-import migration0004 from "../../migrations/credential/0004-agents-org.sql";
-import migration0005 from "../../migrations/credential/0005-token-runner.sql";
-import migration0006 from "../../migrations/credential/0006-ending.sql";
-import migration0007 from "../../migrations/credential/0007-made-with.sql";
-import migration0008 from "../../migrations/credential/0008-audit.sql";
-import migration0009 from "../../migrations/credential/0009-browser.sql";
-import migration0010 from "../../migrations/credential/0010-browser-token.sql";
-import program0001 from "../../migrations/token-program/0001-token-program.sql";
+import migration0010 from "../../migrations/credential/0010-tables.sql";
 import { newTokenAppId } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import * as Caps from "../caps/caps.ts";
@@ -21,44 +11,7 @@ import * as Credential from "./credential.ts";
 
 /** The credential aspect's migrations, spread into the Domain's list. Append only. */
 const credentialMigrations: readonly Migration[] = [
-  { aspect: "credential", version: 1, name: "initial", sql: migration0001 },
-  {
-    aspect: "credential",
-    version: 2,
-    name: "session-tokens",
-    sql: migration0002,
-  },
-  { aspect: "credential", version: 3, name: "made-by", sql: migration0003 },
-  { aspect: "credential", version: 4, name: "agents-org", sql: migration0004 },
-  {
-    aspect: "credential",
-    version: 5,
-    name: "token-runner",
-    sql: migration0005,
-  },
-  { aspect: "credential", version: 6, name: "ending", sql: migration0006 },
-  {
-    aspect: "credential",
-    version: 7,
-    name: "made-with",
-    sql: migration0007,
-  },
-  // After the audit log's own tables (the Domain's list has them first).
-  { aspect: "credential", version: 8, name: "audit", sql: migration0008 },
-  { aspect: "credential", version: 9, name: "browser", sql: migration0009 },
-  {
-    aspect: "credential",
-    version: 10,
-    name: "browser-token",
-    sql: migration0010,
-  },
-  // Columns of Token: an aspect of its own, after the table it adds to.
-  {
-    aspect: "token-program",
-    version: 1,
-    name: "token-program",
-    sql: program0001,
-  },
+  { aspect: "credential", version: 10, name: "tables", sql: migration0010 },
 ];
 
 const TOKEN_COLUMNS =
@@ -333,40 +286,6 @@ function pageTokenAgents(
   return sql
     .exec<Credential.TokenAgent>(
       "SELECT agentId, at FROM TokenAgent WHERE tokenId = ? AND agentId > ? ORDER BY agentId LIMIT ?",
-      tokenId,
-      after,
-      limit,
-    )
-    .toArray();
-}
-
-/** Record a runner the token registers; a repeat changes nothing. */
-function insertTokenRunner(
-  sql: SqlStorage,
-  tokenId: string,
-  { ownerId, runnerId, name }: Credential.TokenRunnerBody,
-  at: number,
-): void {
-  sql.exec(
-    "INSERT INTO TokenRunner (tokenId, ownerId, runnerId, name, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (tokenId, runnerId) DO NOTHING",
-    tokenId,
-    ownerId,
-    runnerId,
-    name,
-    at,
-  );
-}
-
-/** The runners the token registered, with ids past `after`, by id. */
-function pageTokenRunners(
-  sql: SqlStorage,
-  tokenId: string,
-  after: string,
-  limit: number,
-): readonly Credential.TokenRunner[] {
-  return sql
-    .exec<Credential.TokenRunner>(
-      "SELECT ownerId, runnerId, name, at FROM TokenRunner WHERE tokenId = ? AND runnerId > ? ORDER BY runnerId LIMIT ?",
       tokenId,
       after,
       limit,
@@ -703,8 +622,6 @@ export {
   revokeAllTokens as revokeAll,
   insertTokenAgent,
   pageTokenAgents,
-  insertTokenRunner,
-  pageTokenRunners,
   deleteTokenSession as deleteSession,
   deleteSessionTokenByHash,
   deleteSessionsOpenedBy,

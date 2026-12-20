@@ -204,6 +204,29 @@ async function waitingInboxDeliveries(
   ).json<Inbox.TakeAnswer>();
 }
 
+/** `GET /ready` (the owner): what's ready for them, gone wrong first, at most `limit` (20). */
+async function readyInbox(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  q: {
+    readonly limit?: number | undefined;
+    readonly since?: number | undefined;
+    readonly times?: boolean | undefined;
+    /** Only these kinds (Home leaves out what it says went wrong). */
+    readonly kinds?: readonly Inbox.AskKind[] | undefined;
+  } = {},
+): Promise<Inbox.ReadyAnswer> {
+  const p = new URLSearchParams();
+  if (q.limit !== undefined) p.set("limit", String(q.limit));
+  if (q.since !== undefined) p.set("since", String(q.since));
+  if (q.times === true) p.set("times", "1");
+  if (q.kinds !== undefined) p.set("kinds", q.kinds.join(","));
+  const query = p.size === 0 ? "" : "?" + p.toString();
+  return (
+    await callInbox(access, ref, "GET", "/ready" + query)
+  ).json<Inbox.ReadyAnswer>();
+}
+
 /** The client's end of the channel, as far as it's used: Workers' WebSocket has it. */
 interface ChannelSocket {
   accept(): void;
@@ -583,6 +606,16 @@ async function markInbox(
   ).json<Inbox.MarkAnswer>();
 }
 
+/** `POST /visit` (the owner): a look at Home, answering where "since" counts from. */
+async function visitInbox(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+): Promise<Inbox.VisitAnswer> {
+  return (
+    await callInbox(access, ref, "POST", "/visit")
+  ).json<Inbox.VisitAnswer>();
+}
+
 /** `PUT /retired` (auth `retire`): the agent is retired. Idempotent. */
 async function retireInbox(
   access: Inbox.DomainAccess,
@@ -630,8 +663,10 @@ export {
   heldInbox as held,
   takeInboxDeliveries as take,
   waitingInboxDeliveries as waiting,
+  readyInbox as ready,
   waitForInboxDelivery as waitForDelivery,
   markInbox as mark,
+  visitInbox as visit,
   messageInbox as message,
   messageStateInbox as messageState,
   ackInboxDelivery as ack,

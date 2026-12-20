@@ -44,13 +44,20 @@ import * as ProjectsClient from "@githost/repo/projects-client";
 import * as ProjectItemsClient from "@githost/repo/project-items-client";
 import * as TenantClient from "@githost/repo/tenant";
 import type { Deps } from "@githost/rest/deps";
+import { Kind, type GraphQLResolveInfo, type SelectionSetNode } from "graphql";
 import { GqlFail, failing } from "./graphql-data.ts";
+import { ITEM_REPO_FIELDS } from "./graphql-sources.ts";
 
 /** What these resolvers read from the request's context (graphql-resolvers.ts GraphqlContext). */
 interface ProjectsContext {
   readonly origin: string;
   readonly viewer: Principal | null;
   readonly projects: ProjectData;
+  /**
+   * A repository as a Repository node answers it whole, as the caller reads it (graphql-resolvers.ts
+   * itemRepository, the `projectItemRepos` source): null when the caller can't read it.
+   */
+  readonly itemRepository: (repoId: number) => Promise<unknown>;
 }
 
 interface PageArgs {
@@ -109,6 +116,7 @@ class ProjectData {
   private readonly itemPages = new Once<Projects.FramedItems>();
   private readonly viewLists = new Once<Projects.FramedViews>();
   private readonly workflowLists = new Once<Projects.FramedWorkflows>();
+  private readonly statusPages = new Once<Projects.FramedStatusUpdates>();
   private readonly lists = new Once<ListPage>();
   private readonly loaded = new Map<number, Projects.ProjectView>();
   private readonly memberships = new Once<{
@@ -200,6 +208,16 @@ class ProjectData {
   workflowList(id: number): Promise<Projects.FramedWorkflows> {
     return this.workflowLists.get(String(id), () =>
       ProjectsClient.workflows(this.access, id),
+    );
+  }
+
+  /** A page of its status updates, newest first (1). */
+  statusUpdates(
+    id: number,
+    q: Projects.StatusUpdatesQuery,
+  ): Promise<Projects.FramedStatusUpdates> {
+    return this.statusPages.get(String(id) + JSON.stringify(q), () =>
+      ProjectsClient.statusUpdates(this.access, id, q),
     );
   }
 
@@ -381,6 +399,41 @@ class ContentRepoNode {
   url(): string {
     return repoHtmlUrl(this.ctx.origin, this.r.owner, this.r.name);
   }
+}
+
+/** Whether a field's selection asks for anything but `names`, through fragments and spreads. */
+function selectsBeyond(
+  info: GraphQLResolveInfo,
+  names: ReadonlySet<string>,
+): boolean {
+  const seen = new Set<string>();
+  const within = (set: SelectionSetNode | undefined): boolean =>
+    set !== undefined &&
+    set.selections.some((sel) => {
+      if (sel.kind === Kind.FIELD)
+        return sel.name.value !== "__typename" && !names.has(sel.name.value);
+      if (sel.kind === Kind.INLINE_FRAGMENT) return within(sel.selectionSet);
+      const name = sel.name.value;
+      if (seen.has(name)) return false;
+      seen.add(name);
+      return within(info.fragments[name]?.selectionSet);
+    });
+  return info.fieldNodes.some((f) => within(f.selectionSet));
+}
+
+/**
+ * An item's repository: its names from the item's facts, with no read; asked for anything more
+ * (whether it's private, its owner, its settings), the repository itself as the caller reads it,
+ * every item's on the page read together.
+ */
+function itemRepository(
+  ctx: ProjectsContext,
+  r: RepoRef,
+  info: GraphQLResolveInfo,
+): ContentRepoNode | Promise<unknown> {
+  return selectsBeyond(info, ITEM_REPO_FIELDS)
+    ? ctx.itemRepository(r.id)
+    : new ContentRepoNode(ctx, r);
 }
 
 /** A list already in hand, as a connection (an item's labels, assignees; a Project's fields). */
@@ -569,8 +622,12 @@ class ContentNode {
   milestone() {
     return milestoneOf(this.ctx, this.f);
   }
-  repository(): ContentRepoNode {
-    return new ContentRepoNode(this.ctx, repoRefOf(this.f));
+  repository(
+    _a: unknown,
+    _c: unknown,
+    info: GraphQLResolveInfo,
+  ): ContentRepoNode | Promise<unknown> {
+    return itemRepository(this.ctx, repoRefOf(this.f), info);
   }
 }
 
@@ -624,8 +681,12 @@ class LinkedPullNode {
   isDraft(): boolean {
     return this.p.draft;
   }
-  repository(): ContentRepoNode {
-    return new ContentRepoNode(this.ctx, repoRefOf(this.of));
+  repository(
+    _a: unknown,
+    _c: unknown,
+    info: GraphQLResolveInfo,
+  ): ContentRepoNode | Promise<unknown> {
+    return itemRepository(this.ctx, repoRefOf(this.of), info);
   }
 }
 
@@ -965,6 +1026,60 @@ class WorkflowNode {
   }
 }
 
+/** A status update: where its Project stands, in its writer's words. */
+class StatusUpdateNode {
+  readonly __typename = "ProjectV2StatusUpdate";
+  private readonly ctx: ProjectsContext;
+  private readonly projectId: number;
+  private readonly u: Projects.StatusUpdateVal;
+  constructor(
+    ctx: ProjectsContext,
+    projectId: number,
+    u: Projects.StatusUpdateVal,
+  ) {
+    this.ctx = ctx;
+    this.projectId = projectId;
+    this.u = u;
+  }
+  id(): string {
+    return projectNodeId("ProjectV2StatusUpdate", this.projectId, this.u.id);
+  }
+  /** Its number: a Project's status updates are counted from 1 in each. */
+  databaseId(): number {
+    return this.u.id;
+  }
+  fullDatabaseId(): string {
+    return String(this.u.id);
+  }
+  status(): Projects.StatusUpdateStatus | null {
+    return this.u.status;
+  }
+  startDate(): string | null {
+    return this.u.startDate;
+  }
+  targetDate(): string | null {
+    return this.u.targetDate;
+  }
+  body(): string {
+    return this.u.body;
+  }
+  creator(): PersonNode {
+    return new PersonNode(this.ctx, this.u.creator);
+  }
+  createdAt(): string | null {
+    return iso(this.u.createdAt);
+  }
+  updatedAt(): string | null {
+    return iso(this.u.updatedAt);
+  }
+  async project(): Promise<ProjectNode> {
+    return ProjectNode.ofView(
+      this.ctx,
+      await this.ctx.projects.view(this.projectId),
+    );
+  }
+}
+
 /** A Project. What it carries depends on how it was reached (graphql-sources.ts' levels). */
 class ProjectNode {
   readonly __typename = "ProjectV2";
@@ -1217,6 +1332,46 @@ class ProjectNode {
     );
     return all.find((w) => w.number() === a.number) ?? null;
   }
+  /** A page of its status updates, newest first: one read, at most MAX_STATUS_UPDATES_PAGE a page. */
+  async statusUpdates(
+    a: PageArgs & {
+      readonly orderBy: { readonly direction: string } | null | undefined;
+    },
+  ) {
+    if (
+      given(a.before) !== undefined ||
+      (given(a.last) !== undefined && given(a.first) === undefined) ||
+      given(a.orderBy)?.direction === "ASC"
+    )
+      throw unprocessable(
+        "A Project's status updates page from the newest here: use first and after.",
+      );
+    const first = Math.max(
+      0,
+      Math.min(Projects.MAX_STATUS_UPDATES_PAGE, given(a.first) ?? 30),
+    );
+    const after = given(a.after);
+    // A count alone still reads one: the Project's page holds at least one.
+    const got = await this.ctx.projects.statusUpdates(this.projectId, {
+      first: Math.max(1, first),
+      after: after === undefined || after === "" ? null : after,
+    });
+    const edges = got.updates.slice(0, first).map((u) => ({
+      node: new StatusUpdateNode(this.ctx, this.projectId, u),
+      cursor: String(u.id),
+    }));
+    return {
+      nodes: edges.map((e) => e.node),
+      edges,
+      totalCount: got.total,
+      pageInfo: {
+        hasNextPage: got.after !== null || got.updates.length > first,
+        hasPreviousPage: after !== undefined && after !== "",
+        startCursor: edges[0]?.cursor ?? null,
+        endCursor: edges.at(-1)?.cursor ?? null,
+      },
+    };
+  }
   /** A page of items, in order: one read; `first: 0` (a count alone) from its counts. */
   async items(
     a: PageArgs & {
@@ -1440,7 +1595,11 @@ class ItemNode {
           : {
               __typename: "ProjectV2ItemFieldRepositoryValue",
               field,
-              repository: new ContentRepoNode(this.ctx, repoRefOf(facts)),
+              repository: (
+                _a: unknown,
+                _c: unknown,
+                info: GraphQLResolveInfo,
+              ) => itemRepository(this.ctx, repoRefOf(facts), info),
             };
       case "LINKED_PULL_REQUESTS": {
         const linked = facts?.linkedPulls ?? [];
@@ -1708,12 +1867,6 @@ function listQuery(a: ProjectsArgs): ListArgs {
     throw unprocessable("Projects page forward here: use first and after.");
   const raw = given(a.after);
   const after = raw === undefined || raw === "" ? undefined : listAfter(raw);
-  if (after === "older")
-    throw unprocessable(
-      "`" +
-        String(raw) +
-        "` is a cursor from an older list of Projects: start again without `after`.",
-    );
   if (after === "invalid")
     throw unprocessable(
       "`" + String(raw) + "` does not appear to be a valid cursor.",
@@ -1843,7 +1996,13 @@ async function projectNode(
   ctx: ProjectsContext,
   id: string,
 ): Promise<
-  ProjectNode | ItemNode | DraftNode | FieldNode | ViewNode | WorkflowNode
+  | ProjectNode
+  | ItemNode
+  | DraftNode
+  | FieldNode
+  | ViewNode
+  | WorkflowNode
+  | StatusUpdateNode
 > {
   const n = idOf(id, [
     "ProjectV2",
@@ -1851,6 +2010,7 @@ async function projectNode(
     "DraftIssue",
     "ProjectV2View",
     "ProjectV2Workflow",
+    "ProjectV2StatusUpdate",
     ...FIELD_TYPES,
   ]);
   const access = ctx.projects.access;
@@ -1873,6 +2033,20 @@ async function projectNode(
         "Could not resolve to a node with the global id of '" + id + "'.",
       );
     return w;
+  }
+  if (n.type === "ProjectV2StatusUpdate") {
+    // The newest of those before the next id: this one, unless it's gone.
+    const { updates } = await ctx.projects.statusUpdates(n.projectId, {
+      first: 1,
+      after: String(key + 1),
+    });
+    const u = updates.find((x) => x.id === key);
+    if (u === undefined)
+      throw new GqlFail(
+        "NOT_FOUND",
+        "Could not resolve to a node with the global id of '" + id + "'.",
+      );
+    return new StatusUpdateNode(ctx, n.projectId, u);
   }
   if (n.type === "ProjectV2Item" || n.type === "DraftIssue") {
     const got = await failing(ProjectsClient.item(access, n.projectId, key));
@@ -1899,6 +2073,14 @@ const isProjectId = (id: string): boolean =>
 const mutationId = (i: {
   readonly clientMutationId: string | null | undefined;
 }) => i.clientMutationId ?? null;
+
+/** What a status update says, as its mutations take it. */
+interface StatusUpdateInput {
+  readonly status: Projects.StatusUpdateStatus | null | undefined;
+  readonly startDate: string | null | undefined;
+  readonly targetDate: string | null | undefined;
+  readonly body: string | null | undefined;
+}
 
 interface OptionInput {
   readonly name: string;
@@ -2500,6 +2682,72 @@ const projectMutations = {
     return {
       clientMutationId: mutationId(i),
       projectV2View: ViewNode.ofFramed(ctx, got),
+    };
+  },
+
+  async createProjectV2StatusUpdate(
+    { input: i }: Mutation<{ readonly projectId: string } & StatusUpdateInput>,
+    ctx: ProjectsContext,
+  ) {
+    const { projectId } = idOf(i.projectId, ["ProjectV2"]);
+    const made = await failing(
+      ProjectsClient.createStatusUpdate(ctx.projects.access, projectId, {
+        status: given(i.status) ?? null,
+        startDate: given(i.startDate) ?? null,
+        targetDate: given(i.targetDate) ?? null,
+        body: given(i.body) ?? "",
+      }),
+    );
+    return {
+      clientMutationId: mutationId(i),
+      statusUpdate: new StatusUpdateNode(ctx, projectId, made),
+    };
+  },
+
+  /** What's left out stays; null clears it. */
+  async updateProjectV2StatusUpdate(
+    {
+      input: i,
+    }: Mutation<{ readonly statusUpdateId: string } & StatusUpdateInput>,
+    ctx: ProjectsContext,
+  ) {
+    const n = idOf(i.statusUpdateId, ["ProjectV2StatusUpdate"]);
+    const saved = await failing(
+      ProjectsClient.patchStatusUpdate(
+        ctx.projects.access,
+        n.projectId,
+        n.key ?? 0,
+        {
+          ...(i.status === undefined ? {} : { status: i.status }),
+          ...(i.startDate === undefined ? {} : { startDate: i.startDate }),
+          ...(i.targetDate === undefined ? {} : { targetDate: i.targetDate }),
+          ...(i.body === undefined ? {} : { body: i.body ?? "" }),
+        },
+      ),
+    );
+    return {
+      clientMutationId: mutationId(i),
+      statusUpdate: new StatusUpdateNode(ctx, n.projectId, saved),
+    };
+  },
+
+  async deleteProjectV2StatusUpdate(
+    { input: i }: Mutation<{ readonly statusUpdateId: string }>,
+    ctx: ProjectsContext,
+  ) {
+    const n = idOf(i.statusUpdateId, ["ProjectV2StatusUpdate"]);
+    await failing(
+      ProjectsClient.deleteStatusUpdate(
+        ctx.projects.access,
+        n.projectId,
+        n.key ?? 0,
+      ),
+    );
+    return {
+      clientMutationId: mutationId(i),
+      deletedStatusUpdateId: i.statusUpdateId,
+      projectV2: async () =>
+        ProjectNode.ofView(ctx, await ctx.projects.view(n.projectId)),
     };
   },
 

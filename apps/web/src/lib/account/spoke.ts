@@ -8,7 +8,15 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Agents from "@githost/rest/agents";
 import * as Home from "@githost/rest/home";
 import type { Services } from "../services/request";
-import type { HeldGoal, Spoke, SpokeIssue, Trouble } from "./spoke-words";
+import { goalsRead } from "./tree";
+import { withIssuesRead } from "./spoke-words";
+import type {
+  HeldGoal,
+  Spoke,
+  SpokeIssue,
+  Trouble,
+  WithMe,
+} from "./spoke-words";
 
 /** Statuses a page shows. */
 export const SPOKE_PAGE = 50;
@@ -38,10 +46,7 @@ const ms = (at: string | null): number | null =>
   at === null ? null : Date.parse(at);
 
 function issueOf(i: NonNullable<Row["status"]>["issue"]): SpokeIssue | null {
-  if (i === null) return null;
-  return "number" in i
-    ? { repo: i.repository, number: i.number }
-    : { repo: i.repository, path: i.path };
+  return i === null ? null : { repo: i.repository, number: i.number };
 }
 
 /** Why it isn't working. A stop someone made is theirs, whatever its session last did. */
@@ -63,6 +68,26 @@ function troubleOf(a: Row): Trouble | null {
   if (a.unreachable !== null)
     return { kind: "unheard", since: ms(a.unreachable.since) };
   return null;
+}
+
+const messageOf = (m: {
+  readonly body: string;
+  readonly cut: boolean;
+  readonly at: string | null;
+}) => ({ text: m.body, cut: m.cut, at: ms(m.at) ?? 0 });
+
+/** The viewer's own conversation with it, where the page asked. */
+function withMeOf(a: Row): WithMe | null {
+  const w = a.with_me;
+  if (w === undefined) return null;
+  return {
+    readers: w.readers,
+    last:
+      w.last === null
+        ? null
+        : { ...messageOf(w.last), heardAt: ms(w.last.heard_at) },
+    next: w.next === null ? null : messageOf(w.next),
+  };
 }
 
 /** Its goal, while it has one: a cleared goal is none. */
@@ -107,6 +132,26 @@ export function spokeOf(a: Row): Spoke {
     retired: a.retired_at !== null,
     trouble,
     goal: goalOf(a),
+    withMe: withMeOf(a),
+  };
+}
+
+/**
+ * The page with each status's issue only where the viewer reads its repository: whoever reads an
+ * agent's statuses doesn't always read every repository they name (one read, or none).
+ */
+async function readsIssues(s: Services, page: SpokePage): Promise<SpokePage> {
+  return {
+    ...page,
+    rows: withIssuesRead(
+      page.rows,
+      await goalsRead(
+        s,
+        page.rows.flatMap((r) =>
+          r.said?.issue == null ? [] : [{ goal: `${r.said.issue.repo}#1` }],
+        ),
+      ),
+    ),
   };
 }
 
@@ -122,7 +167,7 @@ export async function readSpoke(
       const q = { cursor: after, limit: SPOKE_PAGE };
       if (whose.kind === "all") {
         spend(s, "home statuses", Home.BOUNDS.homeStatuses);
-        const p = await Home.homeStatuses(deps, q);
+        const p = await Home.homeStatuses(deps, q, { withMe: true });
         return {
           rows: p.agents.map(spokeOf),
           next: p.next,
@@ -135,6 +180,7 @@ export async function readSpoke(
         below: null,
         readyForYou: false,
         creator: null,
+        withMe: true,
       } as const;
       spend(s, "agents by status", Agents.BOUNDS.listOrgListing);
       const p =
@@ -144,15 +190,18 @@ export async function readSpoke(
       return { rows: p.items.map(spokeOf), next: p.next, leftOut: [] };
     });
   try {
-    return await ask(cursor).catch((e: unknown) => {
-      if (
-        cursor !== undefined &&
-        e instanceof HttpError &&
-        (e.status === 400 || e.status === 422)
-      )
-        return ask(undefined);
-      throw e;
-    });
+    return await readsIssues(
+      s,
+      await ask(cursor).catch((e: unknown) => {
+        if (
+          cursor !== undefined &&
+          e instanceof HttpError &&
+          (e.status === 400 || e.status === 422)
+        )
+          return ask(undefined);
+        throw e;
+      }),
+    );
   } catch (e) {
     if (e instanceof HttpError && e.status === 404) throw e;
     console.error("agents: statuses", e);

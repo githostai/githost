@@ -2,7 +2,7 @@
 // "How delivery costs nothing while idle"). The rule:
 //
 //   while a settled line ready for the agent (a reason github-shapes' READY_FOR_YOU names, or a
-//   comment that asks it to look now) is unacked (ready, or leased to a delivery never acked) and no
+//   comment that asks it to look now) is unacked (ready, or in a delivery never acked) and no
 //   channel is open, the agent is woken, whoever caused the line: one message on the wake queue. Its
 //   own act alone is no news to it, unless it's its message to itself or the answer to its watch. If
 //   nothing listens after a wake, it's said again with backoff (REWAKE_MS doubling, at most WAKE_TRIES
@@ -38,7 +38,8 @@
 //
 // Interleaving (judge): the one await is the send. The wake is marked said before it, and unmarked
 // if it fails (only this mark: a listen or a newer wake since leaves theirs).
-import type * as Queue from "@githost/lib/queue";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
 import { isStrs } from "../../tenant/tenant-parse.ts";
 import type * as Ctx from "../inbox-context.ts";
 import * as Inbound from "@githost/lib/inbound";
@@ -50,23 +51,19 @@ import {
   subjectOf,
   wroteOf,
 } from "../inbox-json.ts";
-import { SUCCESSOR, armMark, markDue, takeMark } from "../inbox-marks.ts";
 import type * as Inbox from "../inbox.ts";
 import * as AsksSql from "../asks/asks-sql.ts";
 import * as ChainSql from "../chain/chain-sql.ts";
+import * as Handed from "../slots/handed.ts";
 import * as SlotsSql from "../slots/slots-sql.ts";
 import * as WakeSql from "./wake-sql.ts";
 
 /** wake/judge: judge (and send) a wake, or send an owed "took". Must not be lost; 1 subrequest. */
 interface JudgeMessage {
   readonly type: "wake/judge";
-  readonly bit: number;
 }
 
-const judgeMessage = (bit: number): JudgeMessage => ({
-  type: "wake/judge",
-  bit,
-});
+const JUDGE: JudgeMessage = { type: "wake/judge" };
 
 const judgePolicy: Queue.TypePolicy = {
   kind: "must-not-be-lost",
@@ -93,6 +90,15 @@ const GONE_AFTER_MS = 5 * 60_000;
  * listen (own-transcripts' cap: a person shouldn't be shown a wrong "running" for long).
  */
 const GONE_STEPS_MS: readonly number[] = [5 * 60_000, 10 * 60_000, 15 * 60_000];
+/** The longest of them: a judgment armed within it will judge gone in time. */
+const GONE_LAST_STEP_MS = Math.max(...GONE_STEPS_MS);
+/**
+ * A line handed to a listening session and not acknowledged for this long: the session listens but
+ * doesn't take it in (githost#337). Long: the plugin acknowledges once the text entered the session,
+ * which waits for the running turn's next step, and one step (a build, a test run) can take most of an
+ * hour. Assumed, not measured: no one step takes two. A turn's end would be the exact moment to judge.
+ */
+const UNHEARD_AFTER_MS = 2 * 60 * 60_000;
 /** The first re-wake waits this long; each next one twice the last. */
 const REWAKE_MS = 60_000;
 /** The most wakes said for the same causes before a listen. */
@@ -101,20 +107,18 @@ const WAKE_TRIES = 6;
 const WAKE_AUTHORS = 100;
 /** The most waiting lines one judgment reads for their causes. */
 const CAUSE_ROWS = 200;
-/** The class a cause (settle, a close, asleep, a listen) arms the judgment under. */
-const CAUSE_BIT = 1;
 /** A failed send tries again after this long. */
 const SEND_RETRY_MS = 60_000;
 
-/** Judge at `at` (a settle, the last close, the session asleep, a listen owing a took). In a transaction. */
+/**
+ * Judge at `at`, or sooner if a judgment already waits (a settle, the last close, the session asleep,
+ * a listen owing a took): it's made from what's stored then, and queues the next. In a transaction.
+ */
 function armJudge(context: Ctx.Context, at: number): void {
-  armMark(
-    context.sql,
-    WakeSql.JUDGE_MARK,
-    at,
-    CAUSE_BIT,
-    judgeMessage(CAUSE_BIT),
-  );
+  QueueSql.ensure(context.sql, JUDGE, {
+    priority: Queue.PRIORITY_FOREGROUND,
+    scheduled: at,
+  });
 }
 
 /** Who caused a waiting line: its actor, and everyone whose change is in it. Empty: no one. */
@@ -269,6 +273,12 @@ function judgedAt(
 
 type Judgment =
   | { readonly kind: "took" | "gone"; readonly message: Inbox.WakeMessage }
+  | {
+      readonly kind: "unheard";
+      readonly message: Inbox.WakeMessage;
+      /** The lines handed by then are the ones said unheard. */
+      readonly before: number;
+    }
   | { readonly kind: "cover"; readonly message: Inbox.WakeMessage }
   | {
       readonly kind: "wake";
@@ -303,6 +313,31 @@ function check(context: Ctx.Context, listening: boolean, at: number): Judgment {
     context.goneChecks = n + 1;
     goneNext = at + (GONE_STEPS_MS[Math.min(n, GONE_STEPS_MS.length - 1)] ?? 0);
   }
+  // Listening, and handed something that may wake it long ago and never acknowledged: auth hears a wake,
+  // which marks a running session unheard, and says so to whoever answers for it (githost#337). The
+  // acknowledgment, not the next listen, owes the "took" that clears it (slots-ops.ts ack).
+  if (listening) {
+    const oldest = Handed.oldestUntold(context);
+    if (oldest !== undefined && at >= oldest + UNHEARD_AFTER_MS) {
+      const w = waiting(context);
+      if (w.reasons.length > 0)
+        return {
+          kind: "unheard",
+          before: at - UNHEARD_AFTER_MS,
+          message: {
+            kind: "wake",
+            agentId,
+            authors: w.authors,
+            ...(w.from === undefined ? {} : { from: w.from }),
+            ...(w.asked === undefined ? {} : { asked: w.asked }),
+            reasons: w.reasons,
+            at,
+          },
+        };
+    }
+    if (oldest !== undefined && at < oldest + UNHEARD_AFTER_MS)
+      goneNext = oldest + UNHEARD_AFTER_MS;
+  }
   const j = checkWake(context, row, listening, at);
   // A cover sent is judged again at once, which judges gone again too.
   return goneNext === undefined || j.kind === "cover"
@@ -316,7 +351,7 @@ function checkWake(
   row: WakeSql.WakeRow,
   listening: boolean,
   at: number,
-): Exclude<Judgment, { kind: "took" | "gone" }> {
+): Exclude<Judgment, { kind: "took" | "gone" | "unheard" }> {
   const sql = context.sql;
   const agentId = context.entity.accountId;
   if (
@@ -370,10 +405,7 @@ function checkWake(
   };
 }
 
-async function judge(
-  access: Queue.ReceiveAccess<Ctx.Context>,
-  message: JudgeMessage,
-): Promise<void> {
+async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
   const context = access.context;
   const { sql, storage } = context;
   const at = context.ports.now();
@@ -382,15 +414,23 @@ async function judge(
   const listening = context.state
     .getWebSockets()
     .some((s) => s.readyState === WebSocket.OPEN);
-  const j = storage.transactionSync(() => {
-    const go = takeMark(sql, WakeSql.JUDGE_MARK, message.bit, at, message);
-    return go === "run" ? check(context, listening, at) : undefined;
-  });
-  if (j === undefined) return;
+  const j = storage.transactionSync(() => check(context, listening, at));
   let next: number | undefined;
   switch (j.kind) {
     case "none":
       next = j.next;
+      break;
+    case "unheard":
+      try {
+        await context.ports.wake.send(j.message);
+        Handed.tell(context, j.before);
+        // Judged again at once, so a wake's or gone's own next time is armed too (check arms the
+        // next unheard time beside them).
+        next = at;
+      } catch (error) {
+        console.warn("inbox wake: the unheard send failed", error);
+        next = at + SEND_RETRY_MS;
+      }
       break;
     case "took":
       try {
@@ -435,18 +475,7 @@ async function judge(
       }
       break;
   }
-  if (next !== undefined) {
-    const when = next;
-    storage.transactionSync(() =>
-      armMark(
-        sql,
-        WakeSql.JUDGE_MARK,
-        when,
-        SUCCESSOR,
-        judgeMessage(SUCCESSOR),
-      ),
-    );
-  }
+  if (next !== undefined) armJudge(context, next);
 }
 
 /**
@@ -479,9 +508,12 @@ function stopListening(context: Ctx.Context, at: number): void {
   const row = WakeSql.select(context.sql);
   if (row === undefined || row.tookAt === null) return;
   if (anyWaiting(context)) armJudge(context, at + LISTEN_GAP_MS);
+  // One armed already judges gone too, and re-arms its steps: a long-poll's closes, one a poll, write
+  // nothing. Only one that runs within the steps counts: a delivery's unheard look, hours on, doesn't,
+  // or a machine gone would show running for hours.
   else if (
     row.goneAt === null &&
-    markDue(context.sql, WakeSql.JUDGE_MARK) === null
+    !QueueSql.waits(context.sql, JUDGE, at + GONE_AFTER_MS + GONE_LAST_STEP_MS)
   )
     armJudge(context, at + GONE_AFTER_MS);
 }
@@ -511,19 +543,41 @@ function letIn(context: Ctx.Context, at: number): void {
   armJudge(context, at);
 }
 
-/** The session slept: its leases are offered again, and what waits is judged now. In a transaction. */
+/** The session slept: what it was handed is offered again, and what waits is judged now. In a transaction. */
 function asleep(context: Ctx.Context, at: number): void {
-  SlotsSql.releaseLeases(context.sql);
+  Handed.clear(context);
   WakeSql.slept(context.sql);
   armJudge(context, at);
 }
 
 export type { JudgeMessage };
+/**
+ * A take or an offer handed a line for the first time: whether it's taken in is judged UNHEARD_AFTER_MS
+ * on (one coalesced message: only an earlier one waiting makes it sooner). In a transaction.
+ */
+function handed(context: Ctx.Context, at: number): void {
+  // Only an Inbox listened to has a session to judge (a person's has none).
+  if ((WakeSql.select(context.sql)?.tookAt ?? null) === null) return;
+  armJudge(context, at + UNHEARD_AFTER_MS);
+}
+
+/**
+ * An acknowledgment heard a line the agent had been said not to hear: auth hears a "took", which
+ * clears its unheard mark. In a transaction.
+ */
+function heardAgain(context: Ctx.Context, at: number): void {
+  WakeSql.setTookPending(context.sql, true);
+  armJudge(context, at);
+}
+
 export {
   GONE_AFTER_MS,
   LISTEN_GAP_MS,
+  UNHEARD_AFTER_MS,
   WAKE_AFTER_MS,
   asleep,
+  handed,
+  heardAgain,
   judge,
   judgePolicy,
   letIn,

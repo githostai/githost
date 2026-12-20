@@ -1,9 +1,9 @@
 ---
 /**
- * An agent's page header (journey 3, projects/design/journeys/j3-agent): its name; its state in one
+ * An agent's page header (docs/contributing/agent-pages.md): its name; its state in one
  * line, with how its newest session started (lib/started.ts) and whose it is where that isn't the
  * viewer; what it may use, in a line; its spend against its budget; then the one act people take
- * often (Change goal, or Start a session) and More for the rarer ones (Renew, Stop, Fund,
+ * often (Change goal, or Start a session, where the page doesn't offer it itself) and More for the rarer ones (Renew, Stop, Fund,
  * End session, Stop, its tokens, Revoke), with what it may use line by line at its foot: each key with Change
  * (the key's own page, where it's taken away), and the viewer's Claude login with Revoke while it
  * holds it. The acts are the Sessions tab's forms and the page's own posts: this only points at them.
@@ -14,6 +14,8 @@
  */
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import type { AgentState } from "../../lib/account/agent-state";
+import type { RestShown } from "../../lib/account/rest-words";
+import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
 import StartedBy from "../sessions/StartedBy.astro";
 import { agentPath, orgPath, profilePath, repoSettingsPath, sessionPath, sessionsPath } from "../../lib/format";
@@ -40,6 +42,9 @@ interface Props {
   newest?: Started | undefined;
   /** What it may use; `keys: null` where the viewer may not see its keys. */
   uses?: AgentKeys | null | undefined;
+  /** Its next start runs on the viewer's own Claude login, for Remote Control (auth's session list).
+   * Undefined: not known. */
+  nextOnYourLogin?: boolean | undefined;
   /** Its person, the root of its chain. */
   person: string | null;
   /** Its organization, for an organization's agent; null for a person's. */
@@ -61,10 +66,16 @@ interface Props {
   tokens: string | null;
   /** The viewer may revoke it (its person or chain, not itself). */
   mayRevoke: boolean;
-  /** Revoked: where it's restored (its owner's Settings › Agents), for those who may. */
-  restore?: string | null | undefined;
+  /** Revoked: Restore… is offered, for those who may (auth's check). */
+  mayRestore?: boolean | undefined;
   /** Where Change goal opens its goal's form: the overview's, where its goal is known; else the Sessions tab's. */
   goalAt?: string | null | undefined;
+  /** The page itself offers Change goal beside the goal it changes (the overview's goal line, the Sessions tab), so the header doesn't repeat it. */
+  goalHere?: boolean | undefined;
+  /** The page itself offers Start a session (the Sessions tab), so the header doesn't repeat it. */
+  startHere?: boolean | undefined;
+  /** Why it rests, for whoever it answers to, while it rests (agent-header.ts); null for nothing to say. */
+  resting?: RestShown | null | undefined;
   /** Opening this page reaches for it, so an agent done for now is started; not on a past conversation, which is read. */
   reaches?: boolean | undefined;
   /** Revoked with its person, whose account an administrator revoked: said to those who may revoke it. */
@@ -72,14 +83,15 @@ interface Props {
   /** Its name's heading level: the page's title (1), or lower where the page has a title of its own (a session's). */
   level?: 1 | 2 | 3 | undefined;
 }
-const { login, short, name = null, state, viewer, creator, newest, uses = null, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, restore = null, goalAt = null, reaches = true, personRevoked = false, level = 1 } = Astro.props;
+const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, reaches = true, personRevoked = false, level = 1 } = Astro.props;
 const here = agentPath(login);
 const Title = `h${level}` as const;
 const who = (l: string) => (l === viewer ? "you" : l);
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
 // Whose it is, to everyone signed in who sees the page, wherever the line doesn't already say so
 // by naming them as its starter: "for you" to its person, "for ada" to the rest of its chain.
-const starter = newest !== undefined ? (newest.cause === null ? newest.startedBy : null) : creator;
+// Whoever assigned it is named there too; a rule's line names the rule, not a person.
+const starter = newest !== undefined ? (newest.cause?.kind === "rule" ? null : newest.startedBy) : creator;
 const forWhom = person !== null && person !== starter ? person : null;
 const limited = budget !== null && budget.budget !== null;
 // Its budget holds what it spent and what it gave the agents it started: the meter draws both, and the
@@ -103,6 +115,10 @@ const running = state.live && !ending;
 // What it may use: its keys (null: not the viewer's to see) and whether it holds the viewer's Claude login now.
 const keys = uses?.keys ?? null;
 const holds = uses?.claudeLogin?.holds === true;
+// Not holding it now, it runs on it when it next starts: said too, so whose login it is can turn that off before then.
+const willHold = !holds && nextOnYourLogin === true;
+// Taken back: githost gives it the login no more, and its lease goes once its machine next asks, or runs out (minutes).
+const givingBack = holds && nextOnYourLogin === false;
 // Where "Give it a key…" saves one: the repository its session's goal is in, else one a key it has came from. Keys are a
 // repository's, and that repository decides who may save one there and give it.
 const goalRepo = live !== undefined && live.goal !== null && "repo" in live.goal ? live.goal.repo : null;
@@ -115,7 +131,8 @@ const beyond = uses !== null && uses.next !== null;
 const restWords = beyond ? " and more keys" : rest === 1 ? " and 1 more key" : rest > 1 ? ` and ${rest} more keys` : "";
 const usesParts = [
   ...(named.length > 0 ? [`Uses ${named.join(" and ")}${restWords}`] : []),
-  ...(holds ? [`${named.length > 0 ? "holds" : "Holds"} your Claude login for Remote Control`] : []),
+  ...(givingBack ? [`${named.length > 0 ? "is" : "Is"} giving back your Claude login`] : holds ? [`${named.length > 0 ? "holds" : "Holds"} your Claude login for Remote Control`] : []),
+  ...(willHold ? [`${named.length > 0 ? "runs" : "Runs"} on your Claude login when it next starts`] : []),
 ];
 // No keys and no login: said quietly, and only to those who may see its keys.
 // None: no line (More's foot says it has none).
@@ -127,8 +144,8 @@ const left = budget !== null ? Math.max(0, budget.headroom ?? (budget.budget ?? 
 // A slot the page fills with a conditional is "there" even when it renders nothing: count what it renders.
 const actsSlot = Astro.slots.has("acts") ? (await Astro.slots.render("acts")).trim() : "";
 // More only with something in it: a reader who may do nothing here sees no menu at all.
-const hasMore = (steer && !halted) || (canFund && limited) || (tokens !== null && !gone) || (mayRevoke && !gone) || (!gone && (keys !== null || holds));
-const hasActs = steer || hasMore || actsSlot !== "";
+const hasMore = (steer && !halted) || (canFund && limited) || (tokens !== null && !gone) || (mayRevoke && !gone) || (!gone && (keys !== null || holds || willHold));
+const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
 ---
 <header class="ah">
   <div class="ah-top">
@@ -144,6 +161,7 @@ const hasActs = steer || hasMore || actsSlot !== "";
           {state.unheard !== undefined && <span class="ah-unheard">not getting messages <Time at={state.unheard} format="lasting" /></span>}
         </span>}
       </p>
+      {resting !== null && <Resting rest={resting} viewer={viewer} stateAt={state.at} />}
       <p class="ah-line ah-from">
         {sameHand ? <span class="ah-sep">started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span class="ah-sep"><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span class="ah-sep">started by <a href={whoHref(creator)}>{who(creator)}</a></span>}
         {forWhom !== null && <span class="ah-sep">for <a href={profilePath(forWhom)}>{who(forWhom)}</a></span>}
@@ -151,7 +169,7 @@ const hasActs = steer || hasMore || actsSlot !== "";
       </p>
       {usesLine !== null && !gone && <p class="ah-uses">{usesLine}</p>}
       {revoked && !retired && (
-        <p class="ah-uses ink-links">{personRevoked && person !== null ? <>{person}'s account was revoked, and the agents they made with it, so it can't start a session. Only a site administrator can restore it.</> : <>It's revoked, so it can't start a session. {restore !== null ? <>Restore it in <a href={restore}>Settings › Agents</a>.</> : "Its owner can restore it."}</>}</p>
+        <p class="ah-uses ink-links">{personRevoked && person !== null ? <>{person}'s account was revoked, and the agents they made with it, so it can't start a session.{!mayRestore && " Only a site administrator can restore it."}</> : <>It's revoked, so it can't start a session.{!mayRestore && " Its owner can restore it."}</>}</p>
       )}
     </div>
     <div class="ah-side">
@@ -165,14 +183,15 @@ const hasActs = steer || hasMore || actsSlot !== "";
       {hasActs && (
         <div class="ah-acts">
           {steer && !halted && (running
-            ? <Button size="sm" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
-            : !state.live && <Button size="sm" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : "Start a session…"}</Button>)}
+            ? !goalHere && <Button size="sm" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
+            : !state.live && !startHere && <Button size="sm" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : "Start a session…"}</Button>)}
           {steer && !halted && asleep && (
         <form method="post" action={sessionsPath(login)} class="ah-wake">
           <input type="hidden" name="session" value={live.id} />
           <Button type="submit" size="sm" name="action" value="wake" icon="play">Wake</Button>
         </form>
       )}
+          {mayRestore && <Button size="sm" href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}
           {actsSlot !== "" && <Fragment set:html={actsSlot} />}
           {hasMore && <Menu label="More" caret class="ah-more" panelClass="ah-more-panel">
             <ul class="menu-list">
@@ -183,14 +202,20 @@ const hasActs = steer || hasMore || actsSlot !== "";
               {steer && !halted && <li><a href={`${here}?confirm=stop#stop`} class="ah-danger"><Icon name="stop" />Stop…</a></li>}
               {mayRevoke && !gone && <li><a href={`${here}?confirm=revoke#revoke`} class="ah-danger"><Icon name="x-circle" />Revoke…</a></li>}
             </ul>
-            {!gone && (keys !== null || holds) && (
+            {!gone && (keys !== null || holds || willHold) && (
               <div class="menu-foot ah-uses-menu">
                 <p class="ah-uses-h" id="ah-uses-h">What it may use</p>
                 <ul class="ah-keys" aria-labelledby="ah-uses-h">
                   {holds && (
                     <li class="ah-key">
-                      <span class="ah-key-what">Holds your Claude login<span class="ah-key-when"> · for Remote Control</span></span>
-                      {steer && <a class="ah-key-act ah-danger" href={`${here}?confirm=release#release`}>Revoke</a>}
+                      <span class="ah-key-what">{givingBack ? "Giving back your Claude login" : "Holds your Claude login"}<span class="ah-key-when"> · {givingBack ? "within a few minutes" : "for Remote Control"}</span></span>
+                      {steer && !givingBack && <a class="ah-key-act ah-danger" href={`${here}?confirm=release#release`}>Revoke</a>}
+                    </li>
+                  )}
+                  {willHold && (
+                    <li class="ah-key">
+                      <span class="ah-key-what">Runs on your Claude login when it next starts<span class="ah-key-when"> · Remote Control is on</span></span>
+                      {steer && <a class="ah-key-act" href={`${here}?confirm=release#release`}>Turn off</a>}
                     </li>
                   )}
                   {keys !== null && keys.map((k) => (

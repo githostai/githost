@@ -1,4 +1,4 @@
-// What a Project view's writes say (program projects/design/projects-ux/VIEWS.md, "Writes"), apart
+// What a Project view's writes say (docs/contributing/projects.md), apart
 // from making them: a heading's key as the value a write sets, a key's name, a posted form read,
 // and the outcome a write's redirect carries back to the page (with Undo's before state in it, not
 // in server memory).
@@ -150,6 +150,8 @@ export interface MoveForm {
   readonly assign: Assign | undefined;
   /** Undo of a move that closed its issue: when it did, to reopen it. */
   readonly reopen: number | undefined;
+  /** Undo's: the values the move set, which the item must still hold (in place of `expect`). */
+  readonly holds: readonly KeySet[];
   /** The board's column field, which the outcome names the item's place by. */
   readonly field: number | undefined;
   readonly undo: boolean;
@@ -283,7 +285,9 @@ export type ViewForm =
       readonly after: number | null;
     }
   | ColumnForm
-  | OptionForm;
+  | OptionForm
+  | NewColumnForm
+  | ColumnWholeForm;
 
 /** A board column's limit (null for none), or whether the view hides it: the column `key` of the field `fieldId`. */
 export interface ColumnForm {
@@ -307,6 +311,30 @@ export interface OptionForm {
   readonly description: string;
 }
 
+/** A new column: a new option of the board's single select field, at its end, in every view of the Project. */
+export interface NewColumnForm {
+  readonly op: "view-column-new";
+  readonly fieldId: number;
+  readonly name: string;
+  readonly color: OptionColor;
+  readonly description: string;
+}
+
+/**
+ * A column's menu acting on the whole column: `view-column-delete` deletes its option from the field,
+ * in every view; `view-column-archive` archives the items the view shows in it (GitHub's "Archive all").
+ */
+export type ColumnWholeForm =
+  | ColumnWhole<"view-column-delete">
+  | ColumnWhole<"view-column-archive">;
+interface ColumnWhole<Op extends string> {
+  readonly op: Op;
+  readonly fieldId: number;
+  readonly key: string;
+  /** What the board calls it, for the outcome to say. */
+  readonly name: string;
+}
+
 /** An option's colors, in the order a form offers them (projects.ts COLORS; this file imports types only). */
 export const OPTION_COLORS: readonly OptionColor[] = [
   "GRAY",
@@ -323,6 +351,31 @@ export const MAX_COLUMN_LIMIT = 1000;
 /** The longest name and description the form gives an option. */
 export const MAX_OPTION_NAME = 100;
 export const MAX_OPTION_DESCRIPTION = 256;
+
+/** One cell of a paste: what it takes, and what the page showed it holding; null for nothing. */
+export interface PasteSet {
+  readonly item: number;
+  readonly raw: string | null;
+  readonly was: string | null;
+  /** Undo's, for an issue the paste closed: when it did, to reopen it. */
+  readonly reopen: number | null;
+}
+
+/**
+ * `op=paste`: one field's value on many items in one write, a table's paste or clear (and its Undo,
+ * `undo=1`). `field`, then for each cell in order: `cell` its item, `raw` what it takes as `op=set`
+ * posts it (empty clears it), `was` what it held as drawn, and for Undo `reopen`. A cell that holds
+ * something else by now is left alone. Each item at most once, at most MAX_PASTE.
+ */
+export interface PasteForm {
+  readonly op: "paste";
+  readonly fieldId: number;
+  readonly sets: readonly PasteSet[];
+  readonly undo: boolean;
+}
+
+/** The most cells one paste sets (projects.ts MAX_PASTE; this file imports types only). */
+export const MAX_PASTE = 50;
 
 /** Items archived (`op=archive`, one `item` each), or brought back (`op=restore`), in one write. */
 export interface ArchiveForm {
@@ -352,13 +405,20 @@ export interface DeleteForm {
   readonly item: number;
 }
 
+/** Check the next owners of the Project's items' repositories, for the items not checked yet. */
+export interface CheckOwnersForm {
+  readonly op: "check-owners";
+}
+
 export type WriteForm =
+  | CheckOwnersForm
   | MoveForm
   | SetForm
   | AddForm
   | AddBatchForm
   | FieldForm
   | ArchiveForm
+  | PasteForm
   | DeleteForm
   | ViewForm;
 
@@ -432,16 +492,29 @@ function keySetsOf(
   return [...new Map(out.map((k) => [k.fieldId, k])).values()];
 }
 
+type ColumnOp =
+  | "view-column"
+  | "view-option"
+  | "view-column-new"
+  | ColumnWholeForm["op"];
+const COLUMN_OPS: readonly ColumnOp[] = [
+  "view-column",
+  "view-option",
+  "view-column-new",
+  "view-column-delete",
+  "view-column-archive",
+];
+
 /** A board column's write, as its menu posts it. */
 function columnFormOf(
-  op: "view-column" | "view-option",
+  op: ColumnOp,
   get: (k: string) => string,
 ): ViewForm | { readonly bad: string } {
   const fieldId = id(get("field"));
   const key = get("key");
-  if (fieldId === undefined || key === "")
+  if (fieldId === undefined || (key === "" && op !== "view-column-new"))
     return { bad: "the form names no column" };
-  if (op === "view-option") {
+  if (op === "view-option" || op === "view-column-new") {
     const name = get("name").trim();
     const description = get("description").trim();
     const color = OPTION_COLORS.find((c) => c === get("color"));
@@ -455,10 +528,14 @@ function columnFormOf(
         bad: `a column's description is at most ${MAX_OPTION_DESCRIPTION} characters`,
       };
     if (color === undefined) return { bad: "choose one of the colors" };
-    return { op, fieldId, key, name, color, description };
+    return op === "view-column-new"
+      ? { op, fieldId, name, color, description }
+      : { op, fieldId, key, name, color, description };
   }
   const called = get("name").trim().slice(0, MAX_OPTION_NAME);
   const name = called === "" ? "That column" : called;
+  if (op === "view-column-delete" || op === "view-column-archive")
+    return { op, fieldId, key, name };
   const hidden = get("hidden");
   if (hidden !== "")
     return { op, fieldId, key, name, set: { hidden: hidden === "1" } };
@@ -495,8 +572,8 @@ function viewFormOf(
       after: after === "0" ? null : Number(after),
     };
   }
-  if (op === "view-column" || op === "view-option")
-    return columnFormOf(op, get);
+  const column = COLUMN_OPS.find((o) => o === op);
+  if (column !== undefined) return columnFormOf(column, get);
   if (op === "view-new") {
     const layout = get("layout");
     return layout === "table" || layout === "board" || layout === "roadmap"
@@ -524,6 +601,47 @@ export function archiveFormOf(
   return { op, items };
 }
 
+/** A paste's cells, each with what it takes and held; a reason when they don't pair, or there are too many. */
+export function pasteFormOf(
+  fieldId: number | undefined,
+  named: {
+    readonly cells: readonly string[];
+    readonly raws: readonly string[];
+    readonly was: readonly string[];
+    /** None, or one a cell. */
+    readonly reopens: readonly string[];
+  },
+  undo: boolean,
+): PasteForm | { readonly bad: string } {
+  const { cells, raws, was, reopens } = named;
+  if (fieldId === undefined) return { bad: "the form names no field" };
+  if (cells.length === 0) return { bad: "choose a cell first" };
+  if (
+    cells.length !== raws.length ||
+    cells.length !== was.length ||
+    (reopens.length !== 0 && cells.length !== reopens.length)
+  )
+    return { bad: "the form's cells and values don't pair" };
+  if (cells.length > MAX_PASTE)
+    return { bad: `paste into at most ${MAX_PASTE} cells at a time` };
+  const sets: PasteSet[] = [];
+  for (const [i, c] of cells.entries()) {
+    const item = id(c);
+    if (item === undefined) return { bad: "the form's cells aren't items" };
+    const raw = (raws[i] ?? "").trim();
+    const held = was[i] ?? "";
+    sets.push({
+      item,
+      raw: raw === "" ? null : raw,
+      was: held === "" ? null : held,
+      reopen: id(reopens[i] ?? "") ?? null,
+    });
+  }
+  if (new Set(sets.map((x) => x.item)).size !== sets.length)
+    return { bad: "the form names a cell twice" };
+  return { op: "paste", fieldId, sets, undo };
+}
+
 /** A posted write, or a reason it can't be read (a form this page never draws). */
 export function writeFormOf(
   form: FormData,
@@ -535,6 +653,7 @@ export function writeFormOf(
   const all = (k: string): string[] =>
     form.getAll(k).filter((v): v is string => typeof v === "string");
   const op = get("op");
+  if (op === "check-owners") return { op };
   const values = keySetsOf(get, all);
   if (values === undefined)
     return { bad: "the form's values aren't ones this page sets" };
@@ -587,6 +706,17 @@ export function writeFormOf(
   }
   if (op === "archive" || op === "restore")
     return archiveFormOf(op, all("item"));
+  if (op === "paste")
+    return pasteFormOf(
+      field,
+      {
+        cells: all("cell"),
+        raws: all("raw"),
+        was: all("was"),
+        reopens: all("reopen"),
+      },
+      get("undo") === "1",
+    );
   const item = id(get("item"));
   if (item === undefined) return { bad: "the form names no item" };
   if (op === "delete") return { op, item };
@@ -651,6 +781,7 @@ export function writeFormOf(
     values,
     assign,
     reopen: id(get("reopen")),
+    holds: all("hold").flatMap((h) => keySetOf(h) ?? []),
     field,
     undo: get("undo") === "1",
     again: get("again") === "1",
@@ -670,6 +801,8 @@ export interface UndoState {
   readonly assign: Assign | undefined;
   /** When the move closed the issue, for Undo to reopen it; undefined when it closed none. */
   readonly reopen: number | undefined;
+  /** The values the move set: Undo goes ahead while the item still holds them. */
+  readonly holds: readonly KeySet[];
 }
 
 /**
@@ -686,6 +819,7 @@ export type OutcomeKind =
   | "view"
   | "conflict"
   | "stood"
+  | "checked"
   | "refused";
 
 export interface Outcome {
@@ -697,6 +831,8 @@ export interface Outcome {
   readonly undo: UndoState | undefined;
   /** The items it archived, which its own Undo brings back. */
   readonly archived?: readonly number[];
+  /** A paste's: what each cell held before, which its own Undo puts back (`op=paste`, `undo=1`). */
+  readonly pasted?: Omit<PasteForm, "undo"> | undefined;
 }
 
 /**
@@ -715,6 +851,7 @@ const KINDS: readonly OutcomeKind[] = [
   "view",
   "conflict",
   "stood",
+  "checked",
   "refused",
 ];
 const MAX_SAID = 400;
@@ -724,6 +861,16 @@ export function outcomeParam(o: Outcome): string {
   const p = new URLSearchParams({ k: o.kind, said: o.said.slice(0, MAX_SAID) });
   if (o.item !== undefined) p.set("item", String(o.item));
   if (o.archived !== undefined) p.set("ar", o.archived.join("."));
+  if (o.pasted !== undefined) {
+    p.set("pf", String(o.pasted.fieldId));
+    for (const x of o.pasted.sets) {
+      p.append("pc", String(x.item));
+      p.append("pr", x.raw ?? "");
+      p.append("pw", x.was ?? "");
+    }
+    if (o.pasted.sets.some((x) => x.reopen !== null))
+      for (const x of o.pasted.sets) p.append("px", String(x.reopen ?? ""));
+  }
   if (o.undo !== undefined) {
     p.set("ua", o.undo.after === null ? "" : String(o.undo.after));
     p.set("ue", String(o.undo.expect));
@@ -731,6 +878,7 @@ export function outcomeParam(o: Outcome): string {
     for (const a of o.undo.assign?.add ?? []) p.append("up", String(a));
     for (const a of o.undo.assign?.remove ?? []) p.append("ur", String(a));
     if (o.undo.reopen !== undefined) p.set("uo", String(o.undo.reopen));
+    for (const h of o.undo.holds) p.append("uh", keySetText(h));
   }
   return p.toString();
 }
@@ -760,10 +908,35 @@ export function outcomeOf(url: URLSearchParams): Outcome | undefined {
     after !== undefined &&
     expect !== undefined &&
     values.every((v) => v !== undefined)
-      ? { after, expect, values, assign, reopen: id(q.get("uo") ?? "") }
+      ? {
+          after,
+          expect,
+          values,
+          assign,
+          reopen: id(q.get("uo") ?? ""),
+          holds: q.getAll("uh").flatMap((h) => keySetOf(h) ?? []),
+        }
       : undefined;
   const named = archiveFormOf("restore", (q.get("ar") ?? "").split("."));
-  return kind === "archived" && !("bad" in named)
-    ? { kind, item, said, undo, archived: named.items }
+  if (kind === "archived" && !("bad" in named))
+    return { kind, item, said, undo, archived: named.items };
+  const pasted = pasteFormOf(
+    id(q.get("pf") ?? ""),
+    {
+      cells: q.getAll("pc"),
+      raws: q.getAll("pr"),
+      was: q.getAll("pw"),
+      reopens: q.getAll("px"),
+    },
+    true,
+  );
+  return kind === "set" && !("bad" in pasted)
+    ? {
+        kind,
+        item,
+        said,
+        undo,
+        pasted: { op: "paste", fieldId: pasted.fieldId, sets: pasted.sets },
+      }
     : { kind, item, said, undo };
 }

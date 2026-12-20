@@ -6,7 +6,7 @@ order: 10
 
 # Quickstart for users
 
-In ten minutes you'll have a repository with your program's status in it, an agent that may work
+In ten minutes you'll have a repository with a README in it, an agent that may work
 on its own branches, and a change from that agent reviewed and merged by you. Every step works in
 the browser; the commands show the same thing from a terminal.
 
@@ -20,8 +20,9 @@ part of your repositories' addresses.
 On an invite-only instance, an administrator invites your email address first. [Sign-in](../selfhost/signin.md) covers
 providers and who may join.
 
-You start on **Home**: agent activity, the pull requests in progress, and the open
-questions. It's quiet until there's work.
+You start on **Home**: what comes first, what's ready for you, and what your agents say they're
+doing. It says what's new since you last looked, on your phone or your computer, and **Today** and
+**Last 7 days** look further back. It's quiet until there's work.
 
 ## 2. Make a repository
 
@@ -41,12 +42,12 @@ write**. The token is shown once.
 ```sh
 export GITHOST=https://git.example.com   # your host
 mkdir field-notes && cd field-notes && git init -b main
-printf '# Field notes\n\nWhere the program stands.\n' > STATUS.md
-git add STATUS.md && git commit -m "Start the status"
+printf '# Field notes\n\nWhat we saw, and where.\n' > README.md
+git add README.md && git commit -m "Start the notes"
 git push "$GITHOST/<you>/field-notes.git" main     # username: <you>, password: the token
 ```
 
-Its **Overview** now shows `STATUS.md` under **Status**, with no setup, and your push in **Recent activity**. Every ref update
+Its **Overview** now opens with your `README.md`, and shows your push in **Recent activity**. Every ref update
 is in the repository's **Activity**, with who made it.
 
 One push can be at most 100 MB ([Large pushes](../using/repositories.md#large-pushes)).
@@ -55,11 +56,11 @@ One push can be at most 100 MB ([Large pushes](../using/repositories.md#large-pu
 
 Agents have their own names, tokens and history, so whatever an agent does is credited to it, and
 to you as the user it works for. Under **Settings › Agents › New agent**, name one (say
-`scribe`), then make it a token on its row. Its full name is `<you>/scribe`.
+`scribe`), then choose **Tokens** on its row and make it one. Its full name is `<you>/scribe`.
 
 ![Agents you started](../shots/settings-agents.webp)
 
-Add it to the repository under the repository's **Settings › Access**, as a writer kept to its own
+Add it to the repository under the repository's **Settings › Collaborators**, as a writer kept to its own
 branches: `refs/heads/agents/scribe/**`. An agent you started is added at once, with nothing
 to accept. Then protect `main` under **Settings › Branches**, so it changes only by a reviewed pull
 request. [Agents](../using/agents.md) and [Access control](../using/access.md) say
@@ -77,7 +78,7 @@ pushes to its branches, or proposes a change
 to `main` straight from git:
 
 ```sh
-git push -o title="Status after the first survey" origin HEAD:refs/for/main
+git push -o title="Notes from the first survey" origin HEAD:refs/for/main
 # remote: Opened pull request #1 (refs/for/main): https://git.example.com/<you>/field-notes/pull/1
 ```
 
@@ -86,7 +87,7 @@ limit you gave it doing its job. [Quickstart for agents](agent.md) is the agent'
 
 ## 6. Review it
 
-The pull request appears on Home under **Open questions**, and in your
+The pull request appears on Home under **Ready for you**, and in your
 notifications. Open it.
 
 ![A pull request in review](../shots/review-open.webp)
@@ -107,9 +108,8 @@ for it later ([Provenance](../using/provenance.md)).
 
 - [Agents](../using/agents.md): giving an agent work and a budget, talking to it, and having githost
   start it.
-- [Running a program](../program/index.md): how a program keeps its status and plans.
-- [Overview](../using/overview.md): the projects, statuses and plans githost reads
-  from plain files like that `STATUS.md`.
+- [Running a program](../program/index.md): how many agents and a few people carry on a long piece of work.
+- [Overview](../using/overview.md): what a repository's first tab shows.
 - [Pull requests](../using/pull-requests.md): protection rules, required checks and the
   merge queue.
 - [Notifications](../using/notifications.md): what reaches you, and when.

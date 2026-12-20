@@ -6,20 +6,26 @@
  * may read it. With no goal known, the page says nothing here (never "no goal": one not yet reported
  * reads the same).
  *
+ * Where it stands, in words: "Says it's done" before the sentence while the agent says so, and under
+ * it who said not yet, when, and why. With no goal now, the done that ended it, and who called it:
+ * "done" is never said without who called it.
+ *
  * The brief is Markdown, rendered here with no call (lib/projects/readme.ts: raw HTML shown as
  * written, links only to the web or this site, pictures as links). A reader outside its chain is told
  * who reads it instead, since auth gives them none.
  *
- * @example <GoalLine goal={{ sentence: "Radius search ships", body: "", issue: { repository: "ines/maps", number: 12 }, setBy: "ines", setAt: 0 }} viewer="ines" />
+ * @example <GoalLine goal={{ sentence: "Radius search ships", body: "", issue: { repository: "ines/maps", number: 12 }, setBy: "ines", setAt: 0, state: "working", version: 1, mayCall: false, claimedAt: null }} call={null} viewer="ines" />
  */
 import Time from "../Time.astro";
 import type { AgentProfile } from "../../lib/account/profile";
-import { blobPath, issuePath, profilePath } from "../../lib/format";
+import { issuePath, profilePath } from "../../lib/format";
 import { refKey, type RefsNow } from "../../lib/status-refs";
 import { readmeHtml } from "../../lib/projects/readme";
 
 interface Props {
-  goal: NonNullable<AgentProfile["goal"]>;
+  goal: AgentProfile["goal"];
+  /** The last call on it that says where it stands (profile.ts goalCall). */
+  call: AgentProfile["goalCall"];
   /** The signed-in viewer's login, who reads "you" for themself. */
   viewer: string | null;
   /** What the page's references point to now: a goal that's only its issue's name says its title. */
@@ -27,44 +33,60 @@ interface Props {
   /** How the agent goes by in sentences. */
   short: string;
 }
-const { goal, viewer, links, short } = Astro.props;
+const { goal, call, viewer, links, short } = Astro.props;
+/** A call's reason, as one line under the goal: its first line, cut. */
+const LEAD = 200;
+const lead = (reason: string): string => {
+  const first = reason.trim().split("\n")[0]?.trim() ?? "";
+  return first.length > LEAD ? `${first.slice(0, LEAD - 1).trimEnd()}…` : first;
+};
+const caller = call === null ? null : call.by === viewer ? "You" : call.by;
+const callLead = call === null ? "" : lead(call.reason);
 /** About one line at 1440 and two at 390: a sentence past it is cut, and shown whole when opened. */
 const CUT = 120;
-const set = goal.issue;
-const setKey = set === null ? null : refKey("number" in set ? { repo: set.repository, number: set.number } : { repo: set.repository, path: set.path });
-const setText = set === null ? null : "number" in set ? `${set.repository}#${set.number}` : `${set.repository}/${set.path}`;
+const set = goal?.issue ?? null;
+const setKey = set === null ? null : refKey({ repo: set.repository, number: set.number });
+const setText = set === null ? null : `${set.repository}#${set.number}`;
 // The issue is named only to a viewer who reads its repository (the page's one read of what it
 // names, as the viewer): naming one in a repository they can't read says it exists.
 const issue = setKey !== null && links.has(setKey) ? set : null;
 const issueText = issue === null ? null : setText;
 // A goal set as an issue alone has its name for a sentence, which says nothing: its title says what it's for.
 const named = setKey === null ? null : links.get(setKey) ?? null;
-const said = goal.sentence.trim();
+const said = goal?.sentence.trim() ?? "";
 // Nothing said but an issue: its title where the viewer reads it; "An issue you can't read" where the
 // page asked as the viewer and they don't. Where auth gave no issue to ask about, it's held back from
 // every reader outside its chain, one who reads that repository too: so it says who it's named to.
 const bare = said === "" || said === setText;
 const sentence = !bare ? said : named !== null ? named.title : set !== null && issue === null ? "An issue you can't read" : said !== "" ? said : "An issue, named only to those above it";
 // No name, no issue and no brief for this viewer: plain words, with nothing to open.
-const plain = bare && issue === null && goal.body === null;
+const plain = bare && issue === null && goal?.body == null;
 const cut = sentence.length > CUT ? `${sentence.slice(0, CUT - 1).trimEnd()}…` : null;
-const issueHref = issue === null ? null : "number" in issue ? issuePath(issue.repository, issue.number) : blobPath(issue.repository, "HEAD", issue.path);
-const brief = goal.body === null ? null : readmeHtml(goal.body);
+const issueHref = issue === null ? null : issuePath(issue.repository, issue.number);
+const brief = goal === null || goal.body === null ? null : readmeHtml(goal.body);
+const claims = goal?.state === "says_done";
 ---
-{plain ? <p class="goal-line goal-plain"><span class="goal-label">Goal</span> <span>{sentence}</span></p> : <details class="goal-line">
+{goal === null ? (
+  call !== null && call.verdict === "done" && (
+    <p class="goal-line goal-plain"><span class="goal-label">Goal</span> <span>Called done by {caller === "You" ? "you" : <a href={profilePath(call.by)}>{call.by}</a>} <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}</span></p>
+  )
+) : plain ? <p class="goal-line goal-plain"><span class="goal-label">Goal</span> <span>{claims && <span class="goal-says">Says it's done: </span>}{sentence}</span></p> : <details class="goal-line">
   <summary>
     <span class="goal-label">Goal</span>
-    <span class="goal-sentence">{cut ?? sentence}</span>
+    <span class="goal-sentence">{claims && <span class="goal-says">Says it's done: </span>}{cut ?? sentence}</span>
   </summary>
   <div class="goal-whole">
     {cut !== null && <p class="goal-full">{sentence}</p>}
     <p class="goal-meta">
       {issueHref !== null && <><a href={issueHref}>{issueText}</a> · </>}
-      Set by {goal.setBy === viewer ? "you" : <a href={profilePath(goal.setBy)}>{goal.setBy}</a>} <Time at={goal.setAt} />
+      Set by {goal.setBy === viewer ? "you" : <a href={profilePath(goal.setBy)}>{goal.setBy}</a>} <Time at={goal.setAt} />{claims && goal.claimedAt !== null && <>; {short} said it's done <Time at={goal.claimedAt} /></>}
     </p>
     {goal.body === null ? <p class="goal-meta">Only {short} and those above it can read its brief.</p> : brief !== undefined && <div class="goal-body markdown" set:html={brief} />}
   </div>
 </details>}
+{goal !== null && call !== null && call.verdict === "not_yet" && (
+  <p class="goal-line goal-call">{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} said not yet <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}</p>
+)}
 <style>
   .goal-line { padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
   .goal-plain { display: flex; gap: var(--space-2); align-items: baseline; margin: 0; }
@@ -76,6 +98,9 @@ const brief = goal.body === null ? null : readmeHtml(goal.body);
     list-style: none;
   }
   .goal-line > summary::-webkit-details-marker { display: none; }
+  .goal-says { color: var(--fg-default); font-weight: var(--fw-medium); }
+  /* Under its goal, not a section of its own: it takes back the column's gap, as the goal's buttons do. */
+  .goal-call { margin: calc(var(--space-2) - var(--space-6)) 0 0; }
   .goal-label { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
   .goal-sentence { min-width: 0; text-decoration: underline dotted; text-underline-offset: 0.2em; }
   .goal-line[open] .goal-sentence { text-decoration: none; }

@@ -132,7 +132,7 @@ fn merge_with(
     for _ in 0..TRIES {
         let raw = std::fs::read(file).map_err(|e| {
             format!(
-                "{}: {e}. Run `claude` once on this login first, then `githostd trust`",
+                "{}: {e}. Run `claude` once on this login first, then `githost-runner trust`",
                 file.display()
             )
         })?;
@@ -168,7 +168,7 @@ fn merge_with(
         return Ok(Outcome::Trusted { backup });
     }
     Err(format!(
-        "{} kept changing while githostd merged its change in ({TRIES} tries); not changing it. Try `githostd trust` again when fewer sessions are running",
+        "{} kept changing while githost-runner merged its change in ({TRIES} tries); not changing it. Try `githost-runner trust` again when fewer sessions are running",
         file.display()
     ))
 }
@@ -185,10 +185,8 @@ pub fn trust_root(root: &Path) -> Result<(), String> {
             file.display()
         ),
         Outcome::Trusted { backup } => println!(
-            "Claude Code now trusts {} for the agents' sessions: set projects[\"{}\"].hasTrustDialogAccepted = true in {} (the file as it was is in {}). Without it, `claude --bg` refuses to start there.",
+            "Claude Code now trusts the agents' folder, {}, or no session would start there. (Its settings as they were: {})",
             root.display(),
-            root.display(),
-            file.display(),
             backup.display()
         ),
     }

@@ -13,7 +13,6 @@ export const causeOfMany = (cause: string): string =>
 /** A stop's cause, lower case: "ran out of budget". */
 export function causeWords(cause: string): string {
   if (cause === "creator-left") return "the person it worked for left";
-  const key = cause === "budget-spent" ? "budget" : cause;
   const ending = Ending.endingOf({
     state: "ended",
     endedWhy: "",
@@ -21,7 +20,7 @@ export function causeWords(cause: string): string {
     waitsUntil: null,
     exhausted: false,
     by: null,
-    cause: Ending.isCause(key) ? key : "ended",
+    cause: Ending.isCause(cause) ? cause : "ended",
   });
   return ending?.why ?? "its session ended";
 }
@@ -31,15 +30,16 @@ export function causeWords(cause: string): string {
  * null where it's working, waiting for its usage limit, or stopped, renewed or retired by someone.
  */
 export function momentWords(
-  now: Pick<Tenant.Status.AgentNow, "moment" | "why"> | null,
+  now: Pick<
+    Tenant.Status.AgentNow,
+    "moment" | "why" | "until" | "detail"
+  > | null,
 ): string | null {
+  // Read from its own words, as its page reads them: no Claude secret isn't Claude refusing it.
   if (now?.moment === "failed")
-    return causeWords(
-      now.why === "start"
-        ? "start-failed"
-        : now.why === "wake-refused"
-          ? "wake-refused"
-          : "turn-refused",
+    return (
+      Ending.momentEnding({ ...now, by: null })?.why ??
+      causeWords("turn-refused")
     );
   if (now?.moment === "ended" && now.why === "runner-lost")
     return causeWords("machine-lost");

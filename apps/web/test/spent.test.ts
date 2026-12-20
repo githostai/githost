@@ -1,5 +1,5 @@
 // What agents spent on a repository's issues (program #389): a row counts only when its own owner,
-// asked once, named its agent as one the viewer may read (rev-auth, githost#51/#53). Another
+// asked once, named its agent as one the viewer may read (githost#51/#53). Another
 // owner's yes, a row with no owner, or an owner past the two asked never reaches a total.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -27,7 +27,7 @@ const THIRD = 30;
 const rows = [
   row({ number: 1 }, 101, ORG, 5_000_000),
   row({ number: 1 }, 201, OTHER, 3_000_000),
-  row({ path: "issues/x.md" }, 102, ORG, 1_000_000),
+  row({ number: 3 }, 102, ORG, 1_000_000),
   row({ number: 2 }, 301, THIRD, 500_000),
   row({ number: 2 }, 401, 0, 400_000),
 ];
@@ -63,7 +63,7 @@ void test("counts a row only when its own owner named its agent", () => {
     ]),
     [
       [{ number: 1 }, 3_000_000, [201]],
-      [{ path: "issues/x.md" }, 1_000_000, [102]],
+      [{ number: 3 }, 1_000_000, [102]],
     ],
   );
   assert.equal(shown.withheld, true);

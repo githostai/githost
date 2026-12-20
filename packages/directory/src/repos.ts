@@ -1,4 +1,4 @@
-// Repo's tables in the directory (program design/directory.md): repos, repo_redirects,
+// Repo's tables in the directory: repos, repo_redirects,
 // repo_tenants and agent_reach. repo is their one writer, and this its one module. A create or delete spans D1
 // and the Repo DO, so a row says how far it got: `pending` until the DO is set up (claimRepo, then
 // settleRepo), `deleting` until the DO is gone (markDeleting, then releaseRepo). The sweep finishes

@@ -1,0 +1,83 @@
+---
+/**
+ * Items from owners the page didn't ask (Projects.MAX_OWNERS_ASKED) fill in by themselves. With
+ * JavaScript, the page posts `op=check-owners` back to the view, one bounded request at a time, and
+ * swaps in what each answer draws (`data-pj-fill`), until no item is left unchecked: nothing to press,
+ * and nothing said. A page further on than the one its writes come back to (a Load more's) is read
+ * again as it is. With `reload` the page is loaded again once at the end instead. Without JavaScript,
+ * or if a check fails, the notice and its Check other owners button stay.
+ *
+ * @example <ProjectOwners action={page.href.with({})} />
+ */
+import Flash from "../Flash.astro";
+
+interface Props {
+  /** The view's address, which its writes post to. */
+  action: string;
+  /** Load the page again at the end: for one whose scripts bind as it loads (a roadmap, the archive). */
+  reload?: boolean | undefined;
+}
+const { action, reload = false } = Astro.props;
+---
+<div data-pj-owners={reload ? "reload" : "swap"}>
+  <Flash>
+    Some items are from other owners' repositories this page hasn't checked yet.
+    <form slot="actions" method="post" action={action}>
+      <input type="hidden" name="op" value="check-owners" />
+      <button type="submit" class="btn btn-sm">Check other owners</button>
+    </form>
+  </Flash>
+</div>
+<script>
+  /** The most checks one page makes by itself: three owners each, so 30 owners. */
+  const MAX_ROUNDS = 10;
+  const notice = document.querySelector<HTMLElement>("[data-pj-owners]");
+  const form = notice?.querySelector("form");
+  if (notice != null && form != null) {
+    notice.hidden = true;
+    void fill(notice, form);
+  }
+
+  async function fill(notice: HTMLElement, form: HTMLFormElement): Promise<void> {
+    const reload = notice.dataset["pjOwners"] === "reload";
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      let doc: Document;
+      try {
+        // The check redirects (303) to the view drawn anew; fetch follows it.
+        const res = await fetch(form.action, { method: "POST", body: new FormData(form), credentials: "same-origin" });
+        if (!res.ok) break;
+        const here = new URL(location.href);
+        here.searchParams.delete("done");
+        const same = here.search === new URL(form.action).search;
+        const drawn = same ? res : await fetch(here, { credentials: "same-origin" });
+        if (!drawn.ok) break;
+        doc = new DOMParser().parseFromString(await drawn.text(), "text/html");
+      } catch {
+        break;
+      }
+      const done = doc.querySelector("[data-pj-owners]") === null;
+      if (reload) {
+        if (done) return location.reload();
+        continue;
+      }
+      if (doc.querySelector("[data-pj-fill]") === null) break;
+      // Rows filled in this round take their places; each box keeps where it was scrolled to.
+      const boxes = () => [...document.querySelectorAll<HTMLElement>(".pj-cols, .pj-lanes, .pj-table-wrap")];
+      const at = boxes().map((b) => [b.scrollLeft, b.scrollTop] as const);
+      for (const sel of ["[data-pj-fill]", ".pj-shown"]) {
+        const now = document.querySelector(sel);
+        const next = doc.querySelector(sel);
+        if (now !== null && next !== null) now.replaceWith(document.adoptNode(next));
+      }
+      document.dispatchEvent(new CustomEvent("pj:swapped"));
+      boxes().forEach((b, i) => {
+        const [left, top] = at[i] ?? [0, 0];
+        b.scrollLeft = left;
+        b.scrollTop = top;
+      });
+      if (done) return notice.remove();
+    }
+    // A check failed, or there are more owners than a page checks by itself: the button stays.
+    notice.hidden = false;
+  }
+</script>

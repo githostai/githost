@@ -1,4 +1,4 @@
-// The forks aspect's operations (forks.md, "Creation", "Refs at creation", "Listing").
+// The forks aspect's operations.
 //
 // A fork is made in RepoService's `POST /forks` (forks-service.ts): the parent's snapshot (this
 // module's snapshot, in the parent), the ledger's borrow, then construction with initFork (in the
@@ -192,7 +192,7 @@ function withDefault(
 /**
  * GET /forks/refs, in the parent, for one of its forks' copy steps: 404 for a repository it never
  * forked; 403 when the fork (`visibility`) is more widely read than this repository is now, which
- * a parent made private mid-copy is (rev-git F3): its packs are lent to no wider audience.
+ * a parent made private mid-copy is: its packs are lent to no wider audience.
  */
 function refsPage(
   context: Repo.Context,
@@ -237,7 +237,7 @@ async function lend(
       message: "not in that fork network",
     });
   // A loan never shows objects to more readers than their own repository does: a fork keeps its
-  // parent's visibility, but a parent's can change after (forks.md, "Visibility").
+  // parent's visibility, but a parent's can change after.
   const own = context.entity.visibility;
   if (REACH[loan.visibility] > REACH[own])
     return invalid(
@@ -311,14 +311,7 @@ async function borrowedFor(
   ]);
   if (reading?.every((oid) => stored.has(oid)) === true) return [];
   const keys = await loanFor(context, pull);
-  if (keys !== null) {
-    // Open since before heads were stored here: its first read asks for the copy.
-    if (ForksSql.selectPullHead(sql, number) === undefined)
-      context.storage.transactionSync(() => {
-        ForksCopy.askCopy(context, number, Date.now());
-      });
-    return keys;
-  }
+  if (keys !== null) return keys;
   if (
     held === pull.headOid ||
     (held !== null && reading !== null && !reading.includes(pull.headOid))
@@ -550,7 +543,7 @@ async function listForks(
   );
 }
 
-/** How many bases one synchronize step tells (forks.md): the rest go to the next step. */
+/** How many bases one synchronize step tells: the rest go to the next step. */
 const SYNC_STEP = 3;
 
 interface ForksSyncOutgoingMessage {
@@ -840,13 +833,13 @@ interface ForksHeadGoneMessage {
   readonly cursor: number;
   /**
    * Who deleted or restored this repository: each base's head_ref_deleted or head_ref_restored names
-   * them, as GitHub's does. Absent in a message queued before it was kept (read as null: nobody named).
+   * them, as GitHub's does.
    */
-  readonly by?: Repo.Actor | null | undefined;
+  readonly by: Repo.Actor | null;
   /** It's back: restored. Absent: deleted. */
   readonly live?: true | undefined;
-  /** The event that did it. Absent in a message queued before it was kept: older than any. */
-  readonly seq?: number | undefined;
+  /** The event that did it. */
+  readonly seq: number;
 }
 
 /** Pulls a base marks in one call: one transaction each, no subrequest. */
@@ -945,12 +938,12 @@ async function headGoneStep(
   const answer = await context.ports.forks.headGone(base, {
     head: context.entity.repoId,
     live,
-    seq: message.seq ?? 0,
+    seq: message.seq,
     packs:
       live || networkId === undefined || !told.pulls
         ? []
         : keptBy(context.sql, base),
-    by: message.by ?? null,
+    by: message.by,
     ...(told.pulls ? {} : { pulls: false }),
   });
   const cursor = answer !== "gone" && answer.more ? message.cursor : base;

@@ -93,6 +93,8 @@ export function found(deps: Deps, d: DirectoryRepo, view: RepoView): RepoFound {
         cloneUrl: cloneUrl(deps.origin, d.owner, d.name),
         protectedRefs: view.protectedRefs,
         forksCount: view.forksCount,
+        // GitHub's open_issues_count counts open pull requests too.
+        openIssues: (view.openIssues ?? 0) + view.openPulls,
       },
     ),
     version: view.repo.version,

@@ -48,20 +48,22 @@ async function mayOf(
   access: Account.ContextAccess,
   now: number,
 ): Promise<Page.May> {
-  const [goal, start, wake, stop, fund, give, revoke] = await Promise.all([
-    allows(() => SessionOps.requireMayRun(access, "set the goal of", now)),
-    allows(async () => {
-      const by = await StopOps.standingOf(access, "start", now);
-      if (by.rank === "agent")
-        await AgentsOps.requireStartsAgents(access, by, now);
-    }),
-    allows(() => SessionOps.requireMayRun(access, "wake", now)),
-    allows(() => StopOps.standingOf(access, "stop", now)),
-    allows(() => BudgetOps.requireFunder(access)),
-    allows(() => BudgetOps.requireAgentFunder(access, now)),
-    allows(() => TreeOps.requireRevoker(access)),
-  ]);
-  return { goal, start, wake, stop, fund, give, revoke };
+  const [goal, start, wake, stop, fund, give, revoke, restore] =
+    await Promise.all([
+      allows(() => SessionOps.requireMayRun(access, "set the goal of", now)),
+      allows(async () => {
+        const by = await StopOps.standingOf(access, "start", now);
+        if (by.rank === "agent")
+          await AgentsOps.requireStartsAgents(access, by, now);
+      }),
+      allows(() => SessionOps.requireMayRun(access, "wake", now)),
+      allows(() => StopOps.standingOf(access, "stop", now)),
+      allows(() => BudgetOps.requireFunder(access)),
+      allows(() => BudgetOps.requireAgentFunder(access, now)),
+      allows(() => TreeOps.requireRevoker(access)),
+      allows(() => TreeOps.requireRestorer(access)),
+    ]);
+  return { goal, start, wake, stop, fund, give, revoke, restore };
 }
 
 /** ?sessions=&ledger=&tokens=1: a page of each when not said. The ops refuse a number past theirs. */

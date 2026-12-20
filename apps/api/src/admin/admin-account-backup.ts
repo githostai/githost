@@ -1,8 +1,8 @@
 // An administrator's reads and writes of one account, at main's paths, as scripts/backup.ts exports
-// and restores accounts (B-17..B-20):
+// and restores accounts:
 // - `GET /api/admin/accounts/:name` → the account as a backup carries it: its profile, a person's
-//   rate caps and sign-in identities, an agent's owner, creator, grant and the ceiling a person
-//   chose for it (repositories by owner/name, so a restore resolves them on another instance);
+//   rate caps and sign-in identities, an agent's owner, creator, grant, the ceiling a person
+//   chose for it and the stop that stands on it (repositories by owner/name, so a restore resolves them on another instance);
 // - `GET /api/v3/admin/accounts/:login/plan` → its plan and usage as it sees them, and `assignment`, the plan set for it;
 // - `PUT /api/v3/admin/accounts/:login/plan {plan, reason?, changed_at?}` → {account, plan};
 // - `PATCH /api/v3/admin/users/:login/rate_limit {rate_limit}` → {login, rate_limit}, the caps by
@@ -116,7 +116,7 @@ async function accountReads(
   };
 }
 
-/** A site administrator's call: 404 for anyone else, as the plan routes answer (B-18, B-19). */
+/** A site administrator's call: 404 for anyone else, as the plan routes answer. */
 async function siteAdminOr404(call: AdminCall): Promise<AdminWho> {
   try {
     return await siteAdmin(call);
@@ -173,6 +173,8 @@ async function getAdminAccount(
     getRate(access, ref),
   ]);
   const chosen = grant.chosen;
+  const stop =
+    tree.stopped?.reason === "creator_left" ? tree.stopped.stop : tree.stopped;
   const ids = [
     tree.ownerId,
     ...(tree.creatorId === null ? [] : [tree.creatorId]),
@@ -225,7 +227,7 @@ async function getAdminAccount(
     grant: grant.grant === null ? null : named(grant.grant),
     // The ceiling a person chose for it (#105), which its restore sets again as it was: who chose
     // it, when, and the grant. A chooser gone since is null, never the ceiling dropped: dropping it
-    // would let a restore widen what a person narrowed (rev-auth).
+    // would let a restore widen what a person narrowed.
     chosen:
       chosen === null
         ? null
@@ -233,6 +235,18 @@ async function getAdminAccount(
             by: loginOf(chosen.by),
             at: new Date(chosen.at).toISOString(),
             grant: named(chosen.grant),
+          },
+    // The stop that stands on it (#197), which its restore makes it with: who by their login then,
+    // when, as what (which says who may lift it) and why. Null: none. The one its organization put
+    // as its creator left is carried too, so it stands there as well if they come back.
+    stopped:
+      stop === null
+        ? null
+        : {
+            by: stop.by,
+            at: new Date(stop.at).toISOString(),
+            rank: stop.rank,
+            why: stop.why,
           },
     identities: [],
   });

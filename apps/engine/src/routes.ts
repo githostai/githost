@@ -1,10 +1,9 @@
-// The engine Worker's route table (lib's route-table.ts; program system-design.md, "Depth and
-// subrequests, by construction"): what one invocation of each of its entries makes at most.
-// EngineService (index.ts, service.ts) serves repo's streams and storage; EngineDomain
-// (engine-domain.ts) fronts each repository's Container; EngineEgress (egress.ts) is the
-// Container's way out, one R2 call per request. config's `limits.subrequests` for the engine is the
-// most of these (resources.ts). Plain data: config reads it, and the code takes its caps from here,
-// so a bound can't drift from what the code does.
+// The engine Worker's route table (lib's route-table.ts): what one invocation of each of its
+// entries makes at most. EngineService (index.ts, service.ts) serves repo's streams and storage;
+// EngineDomain (engine-domain.ts) fronts each repository's Container; EngineEgress (egress.ts) is
+// the Container's way out, one R2 call per request. config's `limits.subrequests` for the engine is
+// the most of these (resources.ts). Plain data: config reads it, and the code takes its caps from
+// here, so a bound can't drift from what the code does.
 //
 // Each call to the Container may start it first and ask /health until it answers: HEALTH_TRIES
 // times at most, waiting longer after each (HEALTH_WAITS_MS), so a slow start costs time, never
@@ -24,7 +23,7 @@ const MAX_CONCAT = 8;
 /**
  * Most R2 gets one POST /packs/concat makes, its route's declared subrequests (below): a key's
  * one, a parted pack's one a part. A clone streams a base and a rest, each a cover that may be
- * parted (at most COVER_PARTS_MAX parts: RepoDomain sizes a cover's parts so, cover-flight.md), and
+ * parted (at most COVER_PARTS_MAX parts: RepoDomain sizes a cover's parts so), and
  * the packs since: 2 × 20 + MAX_CONCAT. A clone streamed from the stored packs alone, with no cover,
  * makes one get a pack: as many as this (repo's MAX_CLONE_PACKS). RepoDomain plans no stream past
  * it; that clone's pack is built by the engine, or a cover.
@@ -74,20 +73,20 @@ const SERVICE_ROUTES: readonly Route[] = [
   {
     aspect: "backup",
     method: "GET",
+    path: "/backup/newest",
+    accepts: [service(["api"], "backup.newest")],
+    subrequests: 1,
+    summary:
+      "When the newest run whose copy read back whole ended, for anyone who asks api: BackupDomain.instance (1). {at}, epoch ms or null (lib's backup-run.ts NewestBackup), and nothing else of it.",
+  },
+  {
+    aspect: "backup",
+    method: "GET",
     path: "/instance",
     accepts: [service(["api"], "backup")],
     subrequests: 1,
     summary:
-      "The instance's line for a site administrator (api checked with auth; program#393): this engine's version and when it was uploaded, and BackupDomain.instance (1): the newest verified run in counts, whether one runs, the last deploy recorded. {version, deployed_at, backup, backup_running, deploy} (lib's backup-run.ts InstanceStatus), times in epoch ms.",
-  },
-  {
-    aspect: "backup",
-    method: "POST",
-    path: "/instance/deploy",
-    accepts: [service(["api"], "backup")],
-    subrequests: 1,
-    summary:
-      'A deploy, as the deploying tool records it at its end: {version, outcome: "held" | "failed", why} (lib\'s parseDeploy; why a sentence when it failed, else null), kept by BackupDomain.deployed (1). 201 the record with its at; 400 another shape; 413 past 4 KB.',
+      "The instance's line for a site administrator (api checked with auth; program#393): this engine's version and when it was uploaded, and BackupDomain.instance (1): the newest verified run in counts, whether one runs. {version, deployed_at, backup, backup_running} (lib's backup-run.ts InstanceStatus), times in epoch ms.",
   },
   {
     aspect: "plan",
@@ -232,6 +231,7 @@ const DOMAIN_ROUTES: readonly Route[] = [
     subrequests: 2 * (FORWARD + 1) + 1,
     summary:
       "Built, then once more forced if its tmp object is gone: each pass a FORWARD and an R2 head; then the get it streams.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "code",
@@ -358,7 +358,12 @@ const CONTAINER_EGRESS_PATHS: readonly (readonly [
   ["GET", "/api/runner", 1, "The runner's view, as this Container's runner."],
   ["POST", "/api/runner/*", 1, "githostd's jobs, reports and session tokens."],
   ["PUT", "/api/runner/*", 1, "githostd's transcript appends."],
-  ["POST", "/claude/*", 2, "May the agent spend (1), then Claude's API (1)."],
+  [
+    "POST",
+    "/claude/*",
+    4,
+    "May the agent spend (1), then Claude's API (1); then what the call used, handed to the container's object (1), once more if that fails (1).",
+  ],
   ["GET", "/claude/*", 2, "May the agent spend (1), then Claude's models (1)."],
   ["GET", "/disk/:name", 1, "One R2 call, in the agent's own folder."],
   ["PUT", "/disk/:name", 1, "One R2 call, in the agent's own folder."],

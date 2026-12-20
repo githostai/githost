@@ -1,4 +1,4 @@
-// The pack jobs' ops (design/repo-packs.md, "A Container job"; the gateway's repo.ts repack, split
+// The pack jobs' ops (the gateway's repo.ts repack, split
 // at its await): a job is one message that starts it, a job row, and one message that ends it.
 //
 // 1. A pack insert marks a repack due when repackPlan says so (noteInsert, in the insert's
@@ -18,6 +18,7 @@
 // While a job runs the live list is unchanged and the output isn't listed, so reads and pushes see
 // the old packs; a push checked against them stays valid after the swap, since a repack drops only
 // duplicates.
+import { countItems } from "@githost/lib/row-meter-part";
 import type {
   CoverTimes,
   PackJobReport,
@@ -56,7 +57,7 @@ type JobResult = PackJobReport["result"];
 
 /**
  * The listed packs a repack may merge: those under this repository's own prefix. A fork's borrowed
- * packs stay its owner's (forks.md, "Creation as built"): merging them would copy the parent's
+ * packs stay its owner's: merging them would copy the parent's
  * objects into the fork's prefix. A pack's key starts `r<id>/`, so a repository without borrowed
  * packs keeps them all.
  */
@@ -71,7 +72,7 @@ function ownPacks(
 }
 
 /**
- * The packs a repack may merge: its own, and none hidden (clone-carries.md, step 2), which holds
+ * The packs a repack may merge: its own, and none hidden, which holds
  * what no clone may be given and must never be merged into a pack one is.
  */
 const mergeable = (
@@ -89,7 +90,7 @@ function held(sql: SqlStorage, packs: readonly PacksSql.Val[]): Set<string> {
   const collect = PacksSql.selectCollect(sql);
   if (collect !== undefined) {
     const at = packs.findIndex((p) => p.key === collect.pick);
-    for (const k of collect.older ?? []) out.add(k);
+    for (const k of collect.older) out.add(k);
     for (const p of packs.slice(0, at + 1)) out.add(p.key);
   }
   return out;
@@ -160,8 +161,13 @@ function noteInsert(sql: SqlStorage, now: number): void {
  * ref may reach into it: a fetch's grant lists it, packsFor) waits for the scan that clears it, so
  * a merge never widens what a grant lists.
  */
-/** The most hidden packs one merge takes. */
-const MAX_HIDDEN_MERGE = 64;
+/**
+ * The most packs one merge takes, visible or hidden: the oldest of its plan first, and the next
+ * merge takes the rest. Each is an index the engine opens and three rows its swap writes
+ * (packs-actor.ts's rows for packs/swap), so a repository that piled up hundreds can't make one
+ * job, or one swap, as large as its pile.
+ */
+const MAX_MERGE = 64;
 
 const hiddenMergeable = (
   sql: SqlStorage,
@@ -224,7 +230,7 @@ function nextMerge(
   const own = mergeable(sql, packs);
   const plan = planned(sql, own);
   if (plan !== null) {
-    const merge = unmixed(sql, packs, keys(own, plan), now);
+    const merge = unmixed(sql, packs, keys(own, plan.slice(0, MAX_MERGE)), now);
     return merge === undefined ? undefined : { merge, hidden: false };
   }
   const hidden = hiddenMergeable(sql, packs);
@@ -234,14 +240,14 @@ function nextMerge(
     MAX_STREAM_PACKS,
     REPACK_MAX_BYTES,
   );
-  // The oldest first, at most MAX_HIDDEN_MERGE a job: hundreds wait on a busy repository, and each
-  // merged is an index the engine opens. The output lists after them, so the next round takes the
+  // The oldest first, at most MAX_MERGE a job, as a visible merge: hundreds wait on a busy
+  // repository, and each merged is an index the engine opens. The output lists after them, so the next round takes the
   // next oldest rather than merging it again.
   if (hiddenPlan === null) return undefined;
   const merge = unmixed(
     sql,
     packs,
-    keys(hidden, hiddenPlan.slice(0, MAX_HIDDEN_MERGE)),
+    keys(hidden, hiddenPlan.slice(0, MAX_MERGE)),
     now,
   );
   return merge === undefined ? undefined : { merge, hidden: true };
@@ -366,7 +372,8 @@ function recordReport(
         type: "validation",
         message: `job ${jobId} is a ${job.kind}, not a ${report.kind}`,
       });
-    if (!PacksSql.reportJob(sql, jobId, JSON.stringify(report.result)))
+    const result = heldToRoots(job, report);
+    if (!PacksSql.reportJob(sql, jobId, JSON.stringify(result)))
       return job.state;
     QueueSql.enqueue<SwapMessage>(
       sql,
@@ -379,15 +386,78 @@ function recordReport(
 }
 
 /**
- * packs/swap: one transaction, no await. A job ended already, or running before its deadline, is
- * left as it is; else it swaps or is refused. Never throws: every failure is a refusal, recorded.
+ * A scan's, rewrite's or check's result, held to the roots it was sent: unless the report says the
+ * engine was given exactly those (the object, the count and the digest), it's taken as a failure, so
+ * nothing is swapped in from it. An engine from before it says nothing, and an EngineDomain that
+ * read the object and not its delta can't say the same: either way the job is refused and tried
+ * again, rather than drop what the delta adds (a push between the stored list and the job).
  */
-function swap(context: Repo.Context, message: SwapMessage): void {
+function heldToRoots(
+  job: PacksSql.JobVal,
+  report: PackJobReport,
+): PackJobReport["result"] {
+  const { result } = report;
+  if (
+    !result.ok ||
+    (job.kind !== "scan" && job.kind !== "rewrite" && job.kind !== "check")
+  )
+    return result;
+  const sent = job.rootsSent;
+  const read = report.roots;
+  if (sent === null)
+    return { ok: false, error: "its roots weren't recorded as sent" };
+  if (read === undefined)
+    return {
+      ok: false,
+      error: "the engine didn't say which roots it was given",
+    };
+  if (
+    read.key !== sent.key ||
+    read.count !== sent.count ||
+    read.digest !== sent.digest
+  )
+    return {
+      ok: false,
+      error: `the engine was given other roots (${read.key}, ${String(read.count)}) than it was sent (${sent.key}, ${String(sent.count)})`,
+    };
+  return result;
+}
+
+/**
+ * What a rewrite about to be swapped in was given wrong (ReclaimOps.wrongRoots), undefined when it
+ * wasn't checked: another job, or one that will be refused whatever the list says. A rewrite that
+ * wasn't checked is never swapped in (ReclaimOps.swapRewrite).
+ */
+async function wrongFor(
+  context: Repo.Context,
+  jobId: string,
+): Promise<readonly string[] | undefined> {
   const { sql } = context;
+  const job = PacksSql.selectJob(sql, jobId);
+  if (job?.kind !== "rewrite" || job.state !== "reported") return undefined;
+  if (context.entity.state !== "live") return undefined;
+  if (ReclaimOps.rootsChanged(sql, context.entity.repoId)) return undefined;
+  return ReclaimOps.wrongRoots(context);
+}
+
+/**
+ * packs/swap: one transaction, after a rewrite's roots are checked, a page at a time. A job ended
+ * already, or running before its deadline, is left as it is; else it swaps or is refused. Never
+ * throws: every failure is a refusal, recorded.
+ */
+async function swap(
+  context: Repo.Context,
+  message: SwapMessage,
+): Promise<void> {
+  const { sql } = context;
+  const wrong = await wrongFor(context, message.jobId);
   context.storage.transactionSync(() => {
     const now = Date.now();
     const job = PacksSql.selectJob(sql, message.jobId);
     if (job === undefined) return;
+    // Its items are the packs it may retire, each a row out of packs and pack_live and one into
+    // pack_garbage, which deletes it after its keep (packs-actor.ts's rows for packs/swap).
+    countItems(job.inputs.length);
     if (job.state === "running") {
       if (now >= job.deadline) {
         refuse(context, job.jobId, "no report by its deadline", now);
@@ -436,6 +506,7 @@ function swap(context: Repo.Context, message: SwapMessage): void {
           context.entity.repoId,
           job,
           result.value,
+          wrong,
           now,
         )
       ) {
@@ -446,9 +517,7 @@ function swap(context: Repo.Context, message: SwapMessage): void {
           [
             ...(result.value.objects > 0 ? [result.value.key] : []),
             ...result.value.extras.map((x) => x.key),
-            ...(result.value.kept === undefined || result.value.kept === null
-              ? []
-              : [result.value.kept.key]),
+            ...(result.value.kept === null ? [] : [result.value.kept.key]),
           ],
           now,
           "rewrite",
@@ -467,6 +536,7 @@ function swap(context: Repo.Context, message: SwapMessage): void {
     MirrorOps.afterJob(sql, now);
     if (job.kind !== "repack") noteRepack(sql, now);
   });
+  await ReclaimOps.foldLong(context);
 }
 
 /**
@@ -688,25 +758,21 @@ function parseResult(v: unknown): JobResult {
                         ),
                   )
                 : bad("a rewrite's report lists its extras"),
-              // Absent from an engine before the split (clone-carries.md, step 2).
-              ...(value.kept === undefined
-                ? {}
-                : value.kept === null
-                  ? { kept: null }
+              kept:
+                value.kept === null
+                  ? null
                   : isRecord(value.kept) &&
                       typeof value.kept.key === "string" &&
                       count(value.kept.objects) &&
                       count(value.kept.bytes)
                     ? {
-                        kept: {
-                          key: value.kept.key,
-                          objects: value.kept.objects,
-                          bytes: value.kept.bytes,
-                        },
+                        key: value.kept.key,
+                        objects: value.kept.objects,
+                        bytes: value.kept.bytes,
                       }
                     : bad(
-                        "a rewrite's kept pack names its key, objects and bytes",
-                      )),
+                        "a rewrite's kept pack is null, or names its key, objects and bytes",
+                      ),
             },
           };
     case "scan":
@@ -722,23 +788,26 @@ function parseResult(v: unknown): JobResult {
             count(p.bytes) &&
             count(p.live) &&
             count(p.unreachable) &&
-            count(p.duplicates)
+            count(p.duplicates) &&
+            count(p.hidden)
               ? {
                   key: p.key,
                   bytes: p.bytes,
                   live: p.live,
                   unreachable: p.unreachable,
+                  hidden: p.hidden,
                   duplicates: p.duplicates,
-                  ...(count(p.hidden) ? { hidden: p.hidden } : {}),
                 }
               : bad(
-                  "a scanned pack names its key, bytes, live, unreachable and duplicates",
+                  "a scanned pack names its key, bytes, live, hidden, unreachable and duplicates",
                 ),
           ),
           reachable: count(value.reachable) ? value.reachable : 0,
           missing: count(value.missing) ? value.missing : 0,
-          ...(value.split === true ? { split: true } : {}),
-          ...(typeof value.reach === "string" ? { reach: value.reach } : {}),
+          reach:
+            typeof value.reach === "string"
+              ? value.reach
+              : bad("a scan names the reachable set it stored"),
         },
       };
     case "index":
@@ -798,32 +867,29 @@ function parseResult(v: unknown): JobResult {
           missing_total: value.missing_total,
           complete: value.complete,
           missing: missing.map(namedObject),
-          // An engine from before the split's check says nothing of these.
           set_apart_total: count(value.set_apart_total)
             ? value.set_apart_total
-            : 0,
+            : bad("a check counts what it set apart"),
           set_apart: Array.isArray(value.set_apart)
             ? value.set_apart.map(namedObject)
-            : [],
-          // Counts alone, by kind; an engine from before the count says nothing.
-          ...(isRecord(value.names)
+            : bad("a check names what it set apart"),
+          // Counts alone, by kind.
+          names: isRecord(value.names)
             ? {
-                names: {
-                  dot_git: count(value.names.dot_git)
-                    ? value.names.dot_git
-                    : bad("a check's names are counts"),
-                  linked_gitmodules: count(value.names.linked_gitmodules)
-                    ? value.names.linked_gitmodules
-                    : bad("a check's names are counts"),
-                  too_long: count(value.names.too_long)
-                    ? value.names.too_long
-                    : bad("a check's names are counts"),
-                  other: count(value.names.other)
-                    ? value.names.other
-                    : bad("a check's names are counts"),
-                },
+                dot_git: count(value.names.dot_git)
+                  ? value.names.dot_git
+                  : bad("a check's names are counts"),
+                linked_gitmodules: count(value.names.linked_gitmodules)
+                  ? value.names.linked_gitmodules
+                  : bad("a check's names are counts"),
+                too_long: count(value.names.too_long)
+                  ? value.names.too_long
+                  : bad("a check's names are counts"),
+                other: count(value.names.other)
+                  ? value.names.other
+                  : bad("a check's names are counts"),
               }
-            : {}),
+            : bad("a check counts the names a push is refused for"),
         },
       };
     }
@@ -952,4 +1018,4 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export { noteInsert, parseResult, recordReport, repack, swap };
+export { MAX_MERGE, noteInsert, parseResult, recordReport, repack, swap };

@@ -332,7 +332,7 @@ describe("merge: the gate", () => {
       ).toContain(
         "other than the people the workflow run that opened it acts for",
       );
-      // They're named there, not as agents acting for the author (rev-git).
+      // They're named there, not as agents acting for the author.
       expect(
         g.blockers.find((b) => b.rule === "required_pull_request_reviews")
           ?.hint,
@@ -804,7 +804,13 @@ describe("merge: mergeability", () => {
                 conflicts: ["a.txt"],
                 conflictsTotal: 1,
               },
-              size: { commits: 3, files: 2, additions: 5, deletions: 1 },
+              size: {
+                base: "e".repeat(40),
+                commits: 3,
+                files: 2,
+                additions: 5,
+                deletions: 1,
+              },
             },
           },
           calls,
@@ -862,6 +868,8 @@ describe("merge: mergeability", () => {
       },
     ]);
     expect(out.check?.methods.rebase.state).toBe("conflict");
+    // What the walk of a moved base compares (merge-walk.ts).
+    expect(out.check?.base).toBe("e".repeat(40));
     expect(out.facts).toEqual(["clean", 0, 2]);
     // Unknown until the engine answers, and again after a push: never 0.
     const unknown = [null, null, null, null];
@@ -1018,26 +1026,6 @@ describe("merge: the hooks", () => {
       head: "9".padStart(40, "c"),
     });
   });
-
-  it("a moved base computes its open pulls and drops a closed one from its list", async () => {
-    const out = await withCollab((access) => {
-      const n = openPull(access);
-      MergeOps.opened(access, n, "main", T0);
-      MergeOps.opened(access, 99, "main", T0);
-      access.context.sql.exec("DELETE FROM actor_queue");
-      MergeOps.baseStep(access, "main", 0, T0 + 1);
-      MergeOps.baseStep(access, "main", 0, T0 + 2);
-      return {
-        n,
-        listed: MergeSql.selectOpenPage(access.context.sql, "main", 0, 10),
-        computes: queued(access).filter((m) => m.type === "merge/compute")
-          .length,
-      };
-    });
-    expect(out.listed).toEqual([out.n]);
-    // One waits already, so a second cause doesn't queue another.
-    expect(out.computes).toBe(1);
-  });
 });
 
 describe("merge: the one door for ref writes", () => {
@@ -1070,12 +1058,12 @@ describe("merge: the one door for ref writes", () => {
       );
       const types = queued(access).map((m) => m.type);
       // A busy branch's moves share the walk that hasn't started.
-      MergeOps.baseMoved(access, "main", T0 + 1);
-      MergeOps.baseMoved(access, "main", T0 + 2);
+      MergeOps.baseMoved(access, "main", null, T0 + 1);
+      MergeOps.baseMoved(access, "main", null, T0 + 2);
       // No open pull is into dev yet: nothing to walk.
-      MergeOps.baseMoved(access, "dev", T0 + 1);
+      MergeOps.baseMoved(access, "dev", null, T0 + 1);
       MergeSql.putOpen(access.context.sql, 2, "dev");
-      MergeOps.baseMoved(access, "dev", T0 + 2);
+      MergeOps.baseMoved(access, "dev", null, T0 + 2);
       expect(
         queued(access)
           .filter((m) => m.type === "merge/base")
@@ -1086,7 +1074,7 @@ describe("merge: the one door for ref writes", () => {
     // Every write that moves a ref sends the repository's facts to its Tenant (one delivery); the
     // record pass is armed by any branch's move; HEAD's branch moving marks code search's index
     // build and commit search's walk (search/commits-ops.ts noteTip). There's no other branch to measure
-    // against it (overlaps/sweep), and the merge-queue ref arms nothing more.
+    // against it (overlaps/moved), and the merge-queue ref arms nothing more.
     expect(out).toEqual([
       "replication/fanout",
       "record/compute",

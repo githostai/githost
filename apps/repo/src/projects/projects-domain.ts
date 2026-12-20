@@ -15,10 +15,15 @@ import {
   requireService,
   type OpenedClaims,
 } from "@githost/lib/claims";
-import { reads } from "@githost/directory/d1";
+import { principal } from "@githost/lib/route-table";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as DirectoryProjects from "@githost/directory/projects";
-import { namedByIds } from "@githost/directory/read";
+import { batch, reads, type Reads } from "@githost/directory/d1";
+import {
+  MAX_LOOKUP,
+  namedByIds,
+  reposByIdsQuery,
+} from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
@@ -38,6 +43,7 @@ import { readObject } from "../tenant/tenant-parse.ts";
 import * as Projects from "./projects.ts";
 import * as ProjectsAudit from "./projects-audit.ts";
 import * as ProjectsExport from "./projects-export.ts";
+import { requireRestoreClaims } from "../export/export.ts";
 import { requireAdministrator } from "./projects-export.ts";
 import * as ProjectsRestore from "./projects-restore.ts";
 import * as ProjectsOps from "./projects-ops.ts";
@@ -114,18 +120,191 @@ async function membershipAccess(
   };
 }
 
+/**
+ * Another owner's answer for one caller's credential (Projects.OWNER_ANSWER_MS): the repositories it
+ * was asked about, and those of them the caller reads.
+ */
+interface OwnerAnswer {
+  readonly at: number;
+  readonly asked: ReadonlySet<number>;
+  readonly readable: ReadonlySet<number>;
+}
+
+/** Other owners' answers, remembered for this request's caller on its credential alone. */
+interface Remembered {
+  readonly get: (ownerId: number) => OwnerAnswer | undefined;
+  readonly put: (
+    ownerId: number,
+    asked: readonly number[],
+    readable: readonly number[],
+  ) => void;
+}
+
+/**
+ * The key a caller's remembered answers go by: its claims whole (who, the credential, a token's limits,
+ * an agent's session and grant version), so one credential's never serve another's. A visitor's are
+ * the same for every visitor.
+ */
+function callerKeyOf(opened: OpenedClaims | undefined): string {
+  const c = underMcp(opened)?.claims ?? opened?.claims;
+  return c === undefined ? "visitor" : JSON.stringify(c);
+}
+
+/**
+ * `answers` for one caller: kept OWNER_ANSWER_MS from when the owner answered (reading doesn't extend
+ * it; a new answer replaces it), at most MAX_OWNER_ANSWERS in all, the oldest dropped.
+ */
+function rememberedFor(
+  answers: Map<string, OwnerAnswer>,
+  caller: string,
+): Remembered {
+  const key = (ownerId: number) => caller + "\u0000" + String(ownerId);
+  return {
+    get: (ownerId) => {
+      const k = key(ownerId);
+      const a = answers.get(k);
+      if (a === undefined) return undefined;
+      const age = Date.now() - a.at;
+      if (age >= 0 && age < Projects.OWNER_ANSWER_MS) return a;
+      answers.delete(k);
+      return undefined;
+    },
+    put: (ownerId, asked, readable) => {
+      const k = key(ownerId);
+      answers.delete(k);
+      answers.set(k, {
+        at: Date.now(),
+        asked: new Set(asked),
+        readable: new Set(readable),
+      });
+      for (const oldest of answers.keys()) {
+        if (answers.size <= Projects.MAX_OWNER_ANSWERS) break;
+        answers.delete(oldest);
+      }
+    },
+  };
+}
+
+/**
+ * The caller's standing with the Project's owner, and which of `repos` it reads, each answered by its
+ * own owner's Tenant, since a Tenant reads only its own repositories: the directory says whose each is
+ * (1, one batch), then the Project's owner's Tenant is asked, always fresh, and of the others, those
+ * whose remembered answer covers all their repositories here count as it says, and the next ones,
+ * those with the most of them, are asked at once: MAX_OWNERS_ASKED - 1 for a read, and remembered
+ * only by a `round` (POST /owners/check), MAX_OWNERS_ASKED. A read remembers nothing, so a role given
+ * or taken shows on the next page unless the caller checked that owner in the last OWNER_ANSWER_MS. A Tenant's answer counts only for
+ * its own repositories. The rest are `unasked`, and `left` counts their owners; one the directory
+ * doesn't have (gone) is neither.
+ */
+async function standingOf(
+  env: Env,
+  seal: string | undefined,
+  directory: Reads,
+  remembered: Remembered,
+  ownerId: number,
+  repos: readonly number[],
+  round: boolean,
+): Promise<Projects.StandingAnswer & Projects.OwnersChecked> {
+  const ask = (tenantId: number, ids: readonly number[]) =>
+    TenantClient.standingWith(
+      { TenantDomain: env.TenantDomain, token: seal },
+      { tenantId },
+      ids,
+    );
+  const unique = [...new Set(repos)];
+  if (unique.length === 0) return { ...(await ask(ownerId, [])), left: 0 };
+  const chunks: number[][] = [];
+  for (let i = 0; i < unique.length; i += MAX_LOOKUP)
+    chunks.push(unique.slice(i, i + MAX_LOOKUP));
+  const found = (
+    await batch(
+      directory,
+      chunks.map((c) => reposByIdsQuery(c)),
+    )
+  ).flat();
+  const byOwner = new Map<number, number[]>();
+  for (const x of found)
+    byOwner.set(x.owner_id, [...(byOwner.get(x.owner_id) ?? []), x.id]);
+  const others = [...byOwner]
+    .filter(([id]) => id !== ownerId)
+    .sort(([a, x], [b, y]) =>
+      y.length !== x.length ? y.length - x.length : a - b,
+    );
+  const known = new Map<number, OwnerAnswer>();
+  for (const [id, ids] of others) {
+    const a = remembered.get(id);
+    if (a !== undefined && ids.every((r) => a.asked.has(r))) known.set(id, a);
+  }
+  const unknown = others.filter(([id]) => !known.has(id));
+  const asked = unknown.slice(
+    0,
+    round ? Projects.MAX_OWNERS_ASKED : Projects.MAX_OWNERS_ASKED - 1,
+  );
+  const own = byOwner.get(ownerId) ?? [];
+  // Another owner's Tenant failing leaves its repositories unasked; only the Project's owner's fails the read.
+  const [mine, ...theirs] = await Promise.all([
+    ask(ownerId, own),
+    ...asked.map(([id, ids]) =>
+      ask(id, ids).then(
+        (answer) => {
+          const readable = answer.readable.filter((r) => ids.includes(r));
+          if (round) remembered.put(id, ids, readable);
+          return readable;
+        },
+        (e: unknown) => {
+          console.error(
+            "an item owner's standing failed; its items are hidden:",
+            e instanceof Error ? e.message : String(e),
+          );
+          return undefined;
+        },
+      ),
+    ),
+  ]);
+  const rest = unknown.slice(asked.length);
+  return {
+    standing: mine.standing,
+    cap: mine.cap,
+    readable: [
+      ...mine.readable.filter((id) => own.includes(id)),
+      ...others.flatMap(([id, ids]) => {
+        const a = known.get(id);
+        return a === undefined ? [] : ids.filter((r) => a.readable.has(r));
+      }),
+      ...theirs.flatMap((readable) => readable ?? []),
+    ],
+    unasked: [
+      ...asked.flatMap(([, ids], i) => (theirs[i] === undefined ? ids : [])),
+      ...rest.flatMap(([, ids]) => ids),
+    ],
+    left: rest.length,
+  };
+}
+
 /** The ports a request reaches through, on the caller's seal. */
-function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
+function portsOf(
+  env: Env,
+  seal: string | undefined,
+  remembered: Remembered,
+): ProjectsOps.ProjectPorts {
   const directory = reads(env.directory);
-  const writer = { reads: directory, expected: DIRECTORY_MIGRATIONS.length };
+  const writer = { reads: directory, expected: DIRECTORY_MIGRATIONS };
   const repo = { RepoDomain: env.RepoDomain, token: seal };
   return {
     standing: (ownerId, repos) =>
-      TenantClient.standingWith(
-        { TenantDomain: env.TenantDomain, token: seal },
-        { tenantId: ownerId },
+      standingOf(env, seal, directory, remembered, ownerId, repos, false),
+    checkOwners: async (ownerId, repos) => {
+      const { left } = await standingOf(
+        env,
+        seal,
+        directory,
+        remembered,
+        ownerId,
         repos,
-      ),
+        true,
+      );
+      return { left };
+    },
     issue: (repoId, number) => IssuesClient.get(repo, repoId, number),
     texts: async (repoId, numbers) =>
       (await IssuesClient.texts(repo, repoId, numbers)).texts,
@@ -147,13 +326,6 @@ function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
         number,
         m,
       ),
-    folder: async (repoId, projectId, path) =>
-      ProjectItemsClient.folder(
-        await membershipAccess(env, seal),
-        repoId,
-        projectId,
-        path,
-      ),
     autoAdd: async (repoId, projectId, on) =>
       ProjectItemsClient.autoAdd(
         await membershipAccess(env, seal),
@@ -161,25 +333,19 @@ function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
         projectId,
         on,
       ),
-    folderWrites: async (repoId, projectId) =>
-      ProjectItemsClient.writes(
-        await membershipAccess(env, seal),
-        repoId,
-        projectId,
-      ),
-    unfolder: async (repoId, projectId) =>
-      ProjectItemsClient.folder(
-        await membershipAccess(env, seal),
-        repoId,
-        projectId,
-        null,
-      ),
     status: async (repoId, number, m) =>
       ProjectItemsClient.status(
         await membershipAccess(env, seal),
         repoId,
         number,
         m,
+      ),
+    statuses: async (repoId, projectId, items) =>
+      ProjectItemsClient.statuses(
+        await membershipAccess(env, seal),
+        repoId,
+        projectId,
+        items,
       ),
     leave: async (repoId, number, projectId) =>
       ProjectItemsClient.leave(
@@ -226,7 +392,6 @@ function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
         title: p.title,
         public: p.public,
         closed: p.closedAt !== null,
-        folder: p.folder ?? undefined,
         shortDescription: p.shortDescription ?? undefined,
         readme: p.readme ?? undefined,
         template: p.template,
@@ -260,12 +425,17 @@ class ProjectDomain extends DurableObject<Env> {
    */
   readonly sql: SqlStorage;
 
+  /** Other owners' answers to callers, remembered briefly (rememberedFor): memory only, gone when it sleeps. */
+  readonly ownerAnswers = new Map<string, OwnerAnswer>();
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     noteUnnamed("Project", ctx.id);
     this.sql = ctx.storage.sql;
     this.schema = new Schema(ctx.storage, MIGRATIONS, {
       apply: migrateUnderExport,
+      // A restore's commit puts its rows in a step a call, at the export's migrations: no Project yet.
+      held: () => ProjectsRestore.committing(ctx.storage.sql),
     });
   }
 
@@ -297,7 +467,8 @@ class ProjectDomain extends DurableObject<Env> {
       try {
         await ProjectsOps.archiveDue(
           storage.sql,
-          portsOf(env, undefined).indexCounts,
+          portsOf(env, undefined, rememberedFor(new Map(), "visitor"))
+            .indexCounts,
           Date.now(),
         );
       } catch (error) {
@@ -337,7 +508,7 @@ class ProjectDomain extends DurableObject<Env> {
     const matched = matchRoute(PROJECTS_ROUTES, request.method, url.pathname);
     requireAccepted(matched.route, opened);
     if (matched.route.path.startsWith("/restore")) {
-      requireAdministrator(opened);
+      requireRestoreClaims(opened);
       const answer = await this.restore(request, opened, matched);
       // A restore's commit builds the Project: its auto-archive, if on, is due again from here.
       if (this.schema.built()) await this.schedule();
@@ -438,7 +609,6 @@ class ProjectDomain extends DurableObject<Env> {
     opened: OpenedClaims | undefined,
     { route, params }: Matched,
   ): Promise<Response> {
-    const url = new URL(request.url);
     const sql = this.sql;
     const now = Date.now();
     const key = route.method + " " + route.path;
@@ -477,7 +647,7 @@ class ProjectDomain extends DurableObject<Env> {
       await DirectoryProjects.setCounts(
         {
           reads: reads(this.env.directory),
-          expected: DIRECTORY_MIGRATIONS.length,
+          expected: DIRECTORY_MIGRATIONS,
         },
         project.id,
         {
@@ -490,14 +660,13 @@ class ProjectDomain extends DurableObject<Env> {
         await DirectoryProjects.setProject(
           {
             reads: reads(this.env.directory),
-            expected: DIRECTORY_MIGRATIONS.length,
+            expected: DIRECTORY_MIGRATIONS,
           },
           project.id,
           {
             title: project.title,
             public: project.public,
             closed: false,
-            folder: undefined,
             shortDescription: project.shortDescription ?? undefined,
             readme: project.readme ?? undefined,
             template: false,
@@ -509,10 +678,34 @@ class ProjectDomain extends DurableObject<Env> {
       sql,
       storage: this.ctx.storage,
       actor: Audit.actorOf(opened),
-      ports: portsOf(this.env, sealOf(request, opened)),
+      ports: portsOf(
+        this.env,
+        sealOf(request, opened),
+        rememberedFor(this.ownerAnswers, callerKeyOf(opened)),
+      ),
       caller: callerOf(opened),
       now,
     };
+    try {
+      return await this.served(ctx, request, opened, { route, params });
+    } catch (e) {
+      // A service's own routes have no reader to judge.
+      throw route.accepts.includes(principal)
+        ? await ProjectsOps.refusal(ctx, e)
+        : e;
+    }
+  }
+
+  /** The route's own answer. */
+  private async served(
+    ctx: ProjectsOps.ProjectContext,
+    request: Request,
+    opened: OpenedClaims | undefined,
+    { route, params }: Matched,
+  ): Promise<Response> {
+    const { sql } = this;
+    const url = new URL(request.url);
+    const key = route.method + " " + route.path;
     const itemId = Number(params["itemId"]);
     const fieldId = Number(params["fieldId"]);
     const viewNumber = Number(params["viewNumber"]);
@@ -620,6 +813,8 @@ class ProjectDomain extends DurableObject<Env> {
         return json(
           await ProjectsOps.archive(ctx, ProjectsParse.parseArchiveQuery(url)),
         );
+      case "POST /owners/check":
+        return json(await ProjectsOps.checkOwners(ctx));
       case "POST /archive":
         return json(
           await ProjectsOps.setArchived(
@@ -634,6 +829,13 @@ class ProjectDomain extends DurableObject<Env> {
             ProjectsParse.parseItemAdd(await readObject(request)),
           ),
           201,
+        );
+      case "POST /items/values":
+        return json(
+          await ProjectsOps.setValues(
+            ctx,
+            ProjectsParse.parseValuesSet(await readObject(request)),
+          ),
         );
       case "POST /items/batch":
         return json(
@@ -687,6 +889,32 @@ class ProjectDomain extends DurableObject<Env> {
         return json(
           await ProjectsOps.burnup(ctx, ProjectsParse.parseBurnupQuery(url)),
         );
+      case "GET /status-updates":
+        return json(
+          await ProjectsOps.statusUpdates(
+            ctx,
+            ProjectsParse.parseStatusUpdatesQuery(url),
+          ),
+        );
+      case "POST /status-updates":
+        return json(
+          await ProjectsOps.createStatusUpdate(
+            ctx,
+            ProjectsParse.parseStatusUpdateSave(await readObject(request)),
+          ),
+          201,
+        );
+      case "PATCH /status-updates/:updateId(\\d+)":
+        return json(
+          await ProjectsOps.patchStatusUpdate(
+            ctx,
+            Number(params["updateId"]),
+            ProjectsParse.parseStatusUpdatePatch(await readObject(request)),
+          ),
+        );
+      case "DELETE /status-updates/:updateId(\\d+)":
+        await ProjectsOps.deleteStatusUpdate(ctx, Number(params["updateId"]));
+        return noContent();
       case "POST /charts":
         return json(
           {
@@ -728,15 +956,6 @@ class ProjectDomain extends DurableObject<Env> {
       }
       case "DELETE /items/:itemId(\\d+)":
         return json(await ProjectsOps.deleteItem(ctx, itemId));
-      case "PUT /folder":
-        return json(
-          await ProjectsOps.setFolder(
-            ctx,
-            ProjectsParse.parseFolder(await readObject(request)),
-          ),
-        );
-      case "DELETE /folder":
-        return json(await ProjectsOps.setFolder(ctx, null));
       case "GET /views":
         return json(await ProjectsOps.views(ctx));
       case "POST /views":
@@ -770,6 +989,14 @@ class ProjectDomain extends DurableObject<Env> {
       case "GET /views/:viewNumber(\\d+)/grid":
         return json(
           await ProjectsOps.grid(
+            ctx,
+            viewNumber,
+            ProjectsParse.parseGridQuery(url),
+          ),
+        );
+      case "GET /views/:viewNumber(\\d+)/export":
+        return json(
+          await ProjectsOps.exportView(
             ctx,
             viewNumber,
             ProjectsParse.parseGridQuery(url),

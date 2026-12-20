@@ -196,7 +196,7 @@ describe("the queue's rows", () => {
         written: (enqueued.written + acked.written) / 20,
       };
       console.log(JSON.stringify(measured, null, 1));
-      // §0's ceilings, measured 2026-12-17 (program projects/platform/notebooks/floor-queue.md):
+      // §0's ceilings, measured 2026-12-17 (docs/contributing/queues.md):
       // a message ≤ 3 R and ≤ 4 W, setAlarm included; a request's overhead and a joined trigger 0 W.
       const message = measured["one message, enqueue to ack"];
       expect(message?.read).toBeLessThanOrEqual(3);

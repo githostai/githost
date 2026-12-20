@@ -9,10 +9,13 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AccountSql from "../../src/account/account-sql.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import * as Money from "./money.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
+import * as SessionOps from "../../src/session/session-ops.ts";
+import * as SessionSql from "../../src/session/session-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS, type Account as Named } from "../fixtures/fixture.ts";
 import {
@@ -64,6 +67,18 @@ async function call(
 const field = (value: unknown, name: string): unknown =>
   Reflect.get(Object(value), name);
 
+/** Its owner chooses githost for the agent, on its page. */
+async function chooseGithost(): Promise<void> {
+  const chosen = await call(
+    "person",
+    await seal("person"),
+    "PUT",
+    "/places/" + String(ACCOUNTS.agent),
+    { place: "githost", runner: null },
+  );
+  expect(chosen.status).toBe(200);
+}
+
 const spend = async (bearer: string, account: Named = "person") =>
   await call(account, bearer, "POST", "/claude/spend");
 
@@ -100,11 +115,15 @@ describe("an instance whose operator hasn't turned containers on", () => {
 
   it("picks no container, and lets none call Claude, whatever the account keeps", async () => {
     await world();
+    // Its container picked while its owner has no computer (the rule: githost only then), then a
+    // computer added, which the pick takes once containers are off.
     await keeps(ACCOUNTS.person);
-    await storeRunner("person", false);
     const bearer = await container();
-    await pick();
+    expect(await pick()).toMatchObject({
+      container: { name: "githost container" },
+    });
     expect(field((await spend(bearer)).body, "may")).toBe(true);
+    await storeRunner("person", false);
     for (const off of ["", "off", "true"])
       await with_(off, async () => {
         expect(await pick()).toMatchObject({ id: "r1", container: null });
@@ -156,11 +175,10 @@ describe("what the start form asks", () => {
 });
 
 describe("a start's pick", () => {
-  it("is the agent's own container once there's a credential, and a computer again without one", async () => {
+  // Where nobody chose and it never ran, a computer of its owner's comes first, credential or not
+  // (product-head's rule): githost's container only while they have none.
+  it("is the agent's own container once there's a credential and no computer, and the computer once there is one", async () => {
     await world();
-    await storeRunner("person", false);
-    expect(await pick()).toMatchObject({ id: "r1", container: null });
-
     await keeps(ACCOUNTS.person);
     const first = await pick();
     expect(first).toMatchObject({
@@ -172,8 +190,12 @@ describe("a start's pick", () => {
     expect(field(field(first, "container"), "runnerId")).toBe(
       field(first, "id"),
     );
-    // The same one each time, and no computer of the person's.
+    // The same one each time.
     expect(field(await pick(), "id")).toBe(field(first, "id"));
+
+    await storeRunner("person", false);
+    expect(await pick()).toMatchObject({ id: "r1", container: null });
+    // The container is no computer of the person's: it isn't listed, and can't be removed or sized.
     const listed = await call(
       "person",
       await seal("person"),
@@ -277,7 +299,9 @@ describe("a start's pick", () => {
     expect(bad.status).toBe(422);
     expect(bad.text).toContain("standard-4");
 
+    // With a computer, it starts there unless someone chooses githost (product-head's rule).
     await keeps(ACCOUNTS.person);
+    await chooseGithost();
     const started = await call(
       "agent",
       await seal("person"),
@@ -381,7 +405,9 @@ describe("a start's pick", () => {
     expect(bad.status).toBe(422);
     expect(bad.text).toContain("web");
 
+    // With a computer, it starts there unless someone chooses githost (product-head's rule).
     await keeps(ACCOUNTS.person);
+    await chooseGithost();
     const started = await call(
       "agent",
       await seal("person"),
@@ -478,6 +504,14 @@ describe("a start's pick", () => {
       remoteControl: true,
       remoteControlBy: ACCOUNTS.person,
     });
+    // Its person is told the next start is given their login; nobody else is told it's anyone's, the agent included.
+    const yours = async (who: "person" | "agent") =>
+      field(
+        (await call("agent", await seal(who), "GET", "/session/list")).body,
+        "yourLogin",
+      );
+    expect(await yours("person")).toBe(true);
+    expect(await yours("agent")).toBe(false);
     // A renew that says nothing keeps it, whoever asks.
     const kept = await call("agent", await seal("admin"), "POST", "/session", {
       ...body,
@@ -519,7 +553,9 @@ describe("a start's pick", () => {
       (await call("agent", await seal("person"), "DELETE", path)).status;
     expect(await end("/session")).toBe(204);
     expect(await ends()).toMatchObject({ remoteControlBy: ACCOUNTS.person });
+    expect(await yours("person")).toBe(true);
     expect(await end("/session?remoteControl=off")).toBe(204);
+    expect(await yours("person")).toBe(false);
     expect(await ends()).toMatchObject({
       remoteControl: false,
       remoteControlBy: null,
@@ -545,7 +581,7 @@ describe("a start's pick", () => {
     expect(refused.status).toBe(422);
     expect(field(refused.body, "type")).toBe("no-runner");
     expect(refused.text).toContain("ANTHROPIC_API_KEY");
-    expect(refused.text).toContain("githostd register");
+    expect(refused.text).toContain("Add a computer");
   });
 });
 
@@ -726,6 +762,103 @@ describe("the engine's claim for a container", () => {
       message: expect.stringMatching(/^This agent has retired/) as string,
     });
     expect(await starts()).toMatchObject({ may: true });
+  });
+
+  it("holds each call to the model and effort its session's starter may start agents on", async () => {
+    await world();
+    await keeps(ACCOUNTS.person);
+    await pick();
+    const asks = async (body: object | undefined): Promise<unknown> =>
+      (await call("person", await container(), "POST", "/claude/spend", body))
+        .body;
+    const opus = { call: "c1", model: "claude-opus-5-5", effort: "max" };
+    // With no session of its own here, nothing limits it.
+    expect(await asks(opus)).toMatchObject({ may: true });
+    // Nor does a session that keeps no limit: one started before limits were kept, or by a person.
+    const session = (
+      id: string,
+      limit?: { models: string[]; effort: string },
+    ) =>
+      runInDurableObject(stubOf("agent"), (_i, state) => {
+        state.storage.sql.exec("UPDATE Session SET state = 'ended'");
+        SessionSql.insert(
+          state.storage.sql,
+          {
+            accountId: ACCOUNTS.agent,
+            id,
+            runner: "r1",
+            runnerOwnerId: ACCOUNTS.person,
+            startedBy: ACCOUNTS.person,
+            goal: null,
+            message: null,
+            renews: null,
+            resumes: null,
+            place: "codespace",
+            metered: true,
+            chosen: { model: "claude-sonnet-5-5", effort: "high" },
+            ...(limit === undefined ? {} : { limit }),
+          },
+          Date.now(),
+        );
+      });
+    // Where its harness's own small calls go, as its job tells the runner.
+    const small = (): Promise<unknown> =>
+      runInDurableObject(stubOf("agent"), (instance) => {
+        if (
+          !(instance instanceof AccountDomain) ||
+          instance.context === undefined
+        )
+          throw new Error("not an Account that has woken");
+        const { context } = instance;
+        return SessionOps.smallModelOf(
+          context,
+          SessionSql.selectLive(context.sql, ACCOUNTS.agent),
+        );
+      });
+    await session("s-unlimited");
+    expect(await asks(opus)).toMatchObject({ may: true });
+    expect(await small()).toEqual({});
+    // Started by an agent whose grant names two models, up to high effort.
+    // Held to models without Claude Code's small one, its small calls go to its own model.
+    await session("s-opus-only", {
+      models: ["claude-sonnet-5-5"],
+      effort: "high",
+    });
+    expect(await small()).toEqual({ small_model: "claude-sonnet-5-5" });
+    await session("s-limited", {
+      models: ["claude-sonnet-5-5", "claude-haiku-5-5"],
+      effort: "high",
+    });
+    expect(await small()).toEqual({});
+    const refused = (said: RegExp): object => ({
+      may: false,
+      why: "model",
+      message: expect.stringMatching(said) as string,
+    });
+    expect(await asks(opus)).toMatchObject(
+      refused(
+        /^This session may not call Claude on this.*model: .*claude-opus-5-5.*effort: max/,
+      ),
+    );
+    expect(
+      await asks({ call: "c2", model: "claude-sonnet-5-5", effort: "high" }),
+    ).toMatchObject({ may: true });
+    // Claude Code's own smaller calls (titles, summaries) on a model it may use go too.
+    expect(
+      await asks({ call: "c3", model: "claude-haiku-5-5", effort: null }),
+    ).toMatchObject({ may: true });
+    expect(
+      await asks({ call: "c4", model: "claude-sonnet-5-5", effort: "max" }),
+    ).toMatchObject(refused(/effort: max \(yours: up to high\)/));
+    // An effort githost doesn't know is past any limit; naming none is Claude's default, and goes.
+    expect(
+      await asks({ call: "c5", model: "claude-sonnet-5-5", effort: "turbo" }),
+    ).toMatchObject(refused(/effort: turbo/));
+    expect(
+      await asks({ call: "c6", model: "claude-sonnet-5-5" }),
+    ).toMatchObject({ may: true });
+    // A token count or a container's start names no model, and is asked as before.
+    expect(await asks(undefined)).toMatchObject({ may: true });
   });
 
   it("stops with a retired owner", async () => {

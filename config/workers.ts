@@ -1,5 +1,5 @@
-// githost's Workers, as data: the one hand-written list (program projects/platform/notebooks/
-// system-design.md, "The Workers", and design/worker-config.md). Each Worker's cloudflare.config.ts
+// githost's Workers, as data: the one hand-written list (ARCHITECTURE.md, "The eight
+// Workers"). Each Worker's cloudflare.config.ts
 // builds its bindings from its entry here and its own resources.ts; `pnpm check:workers` builds
 // every config and checks what they produced against this list; `pnpm selfhost` provisions and
 // deploys from it, leaves first. A ninth Worker is one entry.
@@ -51,13 +51,13 @@ export interface WorkerSpec {
   readonly defines: readonly string[];
   /**
    * Classes it defined once and the next deploy deletes, with every object of theirs and what those
-   * store. Nothing may bind one any more (selfhost/drops.ts). Once that deploy is out, its name goes.
+   * store. Nothing may bind one any more (docs/selfhost/upgrading.md). Once that deploy is out, its name goes.
    */
   readonly deletes?: readonly string[] | undefined;
   readonly binds: readonly Edge[];
   /**
    * Path patterns this Worker takes on the instance's own host by Cloudflare route, ahead of web's
-   * custom domain (system-design.md: auth's credential paths, as VizMode routes them). Each
+   * custom domain (auth's credential paths, as VizMode routes them). Each
    * becomes the route `<host><pattern>`; a trailing `*` takes the rest, query string included.
    * A pattern's first segment is a reserved login, or a route could swallow a user's pages
    * (auth's routes test holds it to RESERVED).
@@ -72,7 +72,7 @@ export interface WorkerSpec {
   /** It holds the instance's host and also answers `www.<host>`, redirecting in its own code. */
   readonly www?: boolean | undefined;
   /**
-   * Its named WorkerEntrypoints with Workers Caching enabled (program notebooks/edge-cache.md):
+   * Its named WorkerEntrypoints with Workers Caching enabled:
    * the default entrypoint stays uncached. Each is exported by name from the Worker's entry.
    */
   readonly cached?: readonly string[] | undefined;
@@ -90,7 +90,7 @@ export const VERSION_BINDING = "VERSION";
  * The commit a deploy uploaded from, as a plain var on every Worker it deploys. It says the same as
  * VERSION's tag, and outlives it: a version made by setting a secret (`wrangler secret put`, the
  * dashboard) carries the previous version's bindings, plain vars included, but no tag. So a reader of
- * the deployed commit (the backup, /version) takes the tag, then this. The deploy sets it from the
+ * the deployed commit (the backup, /api/instance) takes the tag, then this. The deploy sets it from the
  * environment of `cf build` and `cf deploy` (scripts/selfhost/cf.ts deployArgs), never from what's live.
  */
 export const COMMIT_VAR = "GITHOST_COMMIT";
@@ -116,7 +116,7 @@ export function orderedEdges(spec: WorkerSpec, mode: Mode): readonly Edge[] {
 }
 
 /**
- * The DAG (system-design.md, "No router Worker"): web → git; {web, api, mcp, git} → {auth, repo};
+ * The DAG: web → git; {web, api, mcp, git} → {auth, repo};
  * api → engine (the scheduled backup, for a site administrator);
  * auth → repo; repo → {hooks, engine}; hooks → nothing in the platform; and engine → api, the one edge
  * against the order (Edge.against). web receives the
@@ -132,8 +132,6 @@ export const WORKERS: readonly WorkerSpec[] = [
     www: true,
     // Strangers' pages of public repositories (apps/web/src/lib/stranger-pages.ts).
     cached: ["Pages"],
-    // `/healthz/version`: its own tag, and a Tenant's and a Repo's.
-    version: true,
     binds: [
       edge("auth", ["AccountDomain"]),
       // KeysDomain: a person's and an organization's secrets, on their Settings pages.
@@ -200,7 +198,7 @@ export const WORKERS: readonly WorkerSpec[] = [
     defines: [...REPO_DOMAINS, "NetworkDomain", "KeysDomain"],
     // The visibility beacon (src/repo/beacon.ts).
     cached: ["Beacon"],
-    // Its Tenants and Repos answer `GET /version`.
+    // A Tenant keeps which version refused an event (tenant/ingest/refused-replay-ops.ts).
     version: true,
     binds: [
       edge("hooks"),
@@ -214,7 +212,7 @@ export const WORKERS: readonly WorkerSpec[] = [
   },
   {
     // A repository's push hooks, in the Worker Loader's sandbox: a leaf holding nothing, so hook
-    // code runs beside no key and no data (system-design.md). repo calls it for every ref update.
+    // code runs beside no key and no data. repo calls it for every ref update.
     role: "hooks",
     dir: "apps/hooks",
     defines: [],
@@ -230,6 +228,7 @@ export const WORKERS: readonly WorkerSpec[] = [
       "JobDomain",
       "ContainerDomain",
       "BackupDomain",
+      "RestoreDomain",
     ],
     // A scheduled backup names the commit it was taken on (backup-domain.ts).
     version: true,
@@ -259,8 +258,8 @@ export function edgesIn(spec: WorkerSpec, mode: Mode): readonly Edge[] {
 }
 
 /**
- * Who may send to each queue, and who consumes it: the queue binding is the authority (program
- * design/secrets.md: messages between Workers go unsigned), so the check holds every Worker's
+ * Who may send to each queue, and who consumes it: the queue binding is the authority (messages
+ * between Workers go unsigned), so the check holds every Worker's
  * built queue bindings to this. A queue's consumer declares it in its resources.ts.
  */
 export const QUEUES: Readonly<
@@ -276,7 +275,7 @@ export const QUEUES: Readonly<
   "githost-pack-jobs": { consumer: "repo", producers: ["engine"] },
   // A dead-letter queue: Cloudflare sends to it, no Worker does.
   "githost-dead": { consumer: "repo", producers: [] },
-  // What repo tells Account (system-design.md: repo never calls auth).
+  // What repo tells Account (repo never calls auth).
   "githost-wake": { consumer: "auth", producers: ["repo"] },
   "githost-session-moved": { consumer: "auth", producers: ["repo"] },
   "githost-member-left": { consumer: "auth", producers: ["repo"] },

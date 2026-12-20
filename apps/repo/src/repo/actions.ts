@@ -1,4 +1,4 @@
-// The action table (MODEL.md §2), copied as is from the gateway (auth/actions.ts): what each action
+// The action table, copied as is from the gateway (auth/actions.ts): what each action
 // needs, as a role and as a token's fine-grained permissions. Streams add rows through platform-lead.
 
 export type Role = "read" | "triage" | "write" | "maintain" | "admin";
@@ -74,9 +74,17 @@ export const ACTIONS = {
     min: "triage",
     token: [["pull_requests", "write"]],
   },
-  // A ref, when given (the target branch), must be inside the subject's ref patterns.
+  // Anyone who may comment may give a verdict; whether it counts toward a merge is its giver's role's to
+  // say (merge-reviewers.ts). A ref, when given (the target branch), must be inside the subject's ref patterns.
+  "pulls:judge": {
+    does: "approving pull requests or requesting changes",
+    min: "read",
+    token: [["pull_requests", "write"]],
+    ref: "scope",
+  },
+  // Settling another's verdict: dismissing a review, or applying a proposal's suggestions.
   "pulls:review": {
-    does: "reviewing pull requests",
+    does: "dismissing reviews or applying their suggestions",
     min: "write",
     token: [["pull_requests", "write"]],
     ref: "scope",

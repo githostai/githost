@@ -1,8 +1,9 @@
 // The sessions aspect's ops: how a session moves, what the runner says of its sessions, and its
-// reconcile (design/runner-queue.md; the gateway's runner-queue-sql.ts, rekeyed to account ids).
+// reconcile (the gateway's runner-queue-sql.ts, rekeyed to account ids).
 // Every move the runner made, rather than one githost asked for, is told to the agent's Account
 // through the outbox.
 import type { RanOn } from "@githost/lib/agent-model";
+import type { RemoteControlLink } from "@githost/lib/remote-control";
 import { failedCause } from "@githost/lib/failed-turn";
 import * as OutboxActor from "../outbox/outbox-actor.ts";
 import type * as Ctx from "../runner-queue-context.ts";
@@ -23,6 +24,8 @@ interface MoveOptions {
   readonly until?: number | undefined;
   /** Its Remote Control link, as its runner said it (an ack or a report): told only when it's new. */
   readonly remoteControlUrl?: string | undefined;
+  /** Whether that link is live, as a report said it: told only when it's new. */
+  readonly remoteControlLink?: RemoteControlLink | undefined;
   /**
    * Out of stopping into `state`: a renewal its runner never answered, whose old session was never
    * ended there (jobs-ops.ts finish). Nothing else leaves stopping but for ended.
@@ -54,6 +57,7 @@ function tellOf(
       kept: o.kept ?? null,
       until: o.until ?? null,
       remoteControlUrl: s.remoteControlUrl,
+      remoteControlLink: SessionsSql.linkOfRow(s.remoteControlLink),
       ran: SessionsSql.ranOfRow(s.ran),
       incident: o.incident ?? null,
       cut: o.cut,
@@ -83,10 +87,14 @@ function moveSession(
     o.remoteControlUrl === undefined
       ? undefined
       : SessionsSql.setRemoteControlUrl(sql, id, o.remoteControlUrl);
-  // So is what it ran on: the row read last has both.
+  // So are whether the link is live and what it ran on: the row read last has them all.
+  const link =
+    o.remoteControlLink === undefined
+      ? undefined
+      : SessionsSql.setRemoteControlLink(sql, id, o.remoteControlLink);
   const ran =
     o.ran === undefined ? undefined : SessionsSql.setRan(sql, id, o.ran);
-  const noted = ran ?? linked;
+  const noted = ran ?? link ?? linked;
   if (before.state === "stopping" && state !== "ended" && o.unstop !== true) {
     if (o.nativeId !== undefined) {
       const named = SessionsSql.setNativeId(sql, id, o.nativeId);
@@ -112,7 +120,26 @@ function moveSession(
   return SessionsSql.view(after);
 }
 
-/** Claude Code's words for its owner's usage limit, in a failed turn's why. */
+/** A session asleep already sleeps for `why`: said to its agent's Account, unless it was already. */
+function saySleepsWhy(
+  context: Ctx.Context,
+  id: string,
+  why: string,
+  now: number,
+): void {
+  const s = SessionsSql.selectSession(context.sql, id);
+  if (s?.state !== "asleep" || s.why === why) return;
+  const after = SessionsSql.updateState(
+    context.sql,
+    id,
+    "asleep",
+    now,
+    null,
+    why,
+  );
+  if (after !== undefined) tellOf(context, after, { why }, now);
+}
+
 /**
  * Claude Code's words for its owner's usage limit, in a failed turn's why: "You've hit your (weekly)
  * limit", "Claude usage limit reached", "5-hour limit reached". Narrow, so a failure that only
@@ -363,6 +390,7 @@ function reconcile(
             // Said again each report: only a new one is a move.
             nativeId: s.native_id === mine.nativeId ? undefined : s.native_id,
             remoteControlUrl: s.remote_control_url,
+            remoteControlLink: s.remote_control_link,
             ran: s.ran,
           });
     if (m !== undefined) moved.push(m);
@@ -377,4 +405,4 @@ function reconcile(
 }
 
 export type { MoveOptions };
-export { moveSession, reconcile, sessionState, withHeard };
+export { moveSession, reconcile, saySleepsWhy, sessionState, withHeard };

@@ -1,4 +1,4 @@
-// The views aspect's contract (org-views-design.md, fed views piece 2). Reach is pulled at read time
+// The views aspect's contract. Reach is pulled at read time
 // from the Tenant that holds it; what a home keeps is `sources`: the Tenants its accounts read, with
 // the `(sig, epoch)` the merge's page cache keys on. Each sending Tenant tells a home in order,
 // through its outbox (`views/deliver`), when one of the home's accounts gains or loses reach there.
@@ -7,6 +7,7 @@ import type { Excerpt } from "../../events/excerpt.ts";
 import type * as Feed from "../feed/feed.ts";
 import type * as Ingest from "../ingest/ingest.ts";
 import type * as Reach from "../reach/reach.ts";
+import { MAX_RECEIVE_ITEMS } from "../tenant-routes.ts";
 
 /**
  * An item from a Tenant's outbox to a reader's home, applied in order. A home's sources are the
@@ -79,9 +80,6 @@ interface Reworded {
   readonly subject: Ingest.Subject;
   readonly excerpt: Excerpt;
 }
-
-/** Most items one receive carries. */
-const MAX_RECEIVE_ITEMS = 100;
 
 interface ReceiveBody {
   /** The sending Tenant. */
@@ -203,7 +201,20 @@ interface ActivityAnswer {
   readonly retainedSince: number;
 }
 
-export { MAX_ACTIVITY_KINDS, MAX_RECEIVE_ITEMS };
+/** `GET /views/public`: the repositories it answers, and how many the agent worked in it looks at, at most. */
+const PUBLIC_WORKED = 4;
+const PUBLIC_LOOKED = 200;
+
+/**
+ * `GET /views/public`, to web only: the public repositories an agent last acted in, for its page signed
+ * out. Ids, as its home last knew them: web asks each as nobody, so one that stopped being public shows
+ * nothing.
+ */
+interface ViewsPublicWorked {
+  readonly repoIds: readonly number[];
+}
+
+export { MAX_ACTIVITY_KINDS, MAX_RECEIVE_ITEMS, PUBLIC_LOOKED, PUBLIC_WORKED };
 export type {
   ViewItem as Item,
   Reworded,
@@ -220,5 +231,6 @@ export type {
   AgentReposAnswer,
   ActivityQuery,
   ActivityEvent,
+  ViewsPublicWorked as PublicWorked,
   ActivityAnswer,
 };

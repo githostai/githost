@@ -1,6 +1,6 @@
 ---
 /**
- * A repository's wiki (design: program projects/design/wiki, w1–w3, signed by design-head; pages by
+ * A repository's wiki (docs/contributing/wikis.md; pages by
  * name as GitHub's, product-head on #395): the repository `owner/x.wiki`, a page the Markdown file
  * of its name, read as /docs reads. Its `_Sidebar.md` is the nav on the left (or every page by
  * title, without one), "Pages" on a phone, the page's outline beside it where there's room, the
@@ -198,7 +198,7 @@ if (writing) {
     if (form.action === "preview" || form.action === "write") {
       if (form.action === "preview") {
         const html = await code.markdown(name, { docs: [form.content] }).then((r) => r.html[0] ?? "", () => "");
-        write.preview = wikiLinks(html, { repo: name, index, canWrite });
+        write.preview = wikiLinks(html, { repo: name, index, canWrite, images: { raw: readmeLinks(wiki, "HEAD").raw, file: isNew ? undefined : fileNow(pageName) } });
       }
       write.problem = undefined;
     } else if (unread && refused === undefined) {
@@ -356,7 +356,7 @@ const [rendered, side, foot, last, edits, recent, change, before, gone] = await 
 ]);
 // An address that names a commit which didn't change this page goes to the edit the page was at.
 if (change !== null && change.one && change.edit.oid !== change.to) return Astro.redirect(withFile(wikiEditPath(name, page, change.edit.oid), goneRecord), 302);
-const linked = (html: string | undefined) => wikiLinks(html ?? "", { repo: name, index, canWrite });
+const linked = (html: string | undefined) => wikiLinks(html ?? "", { repo: name, index, canWrite, images: { raw: links.raw, file: recordFile } });
 const changed = change === null || change.files !== null ? undefined : proseDiff(linked(change.before?.html), linked(change.after?.html));
 
 const sideSrc = side !== null && !side.binary && side.encoding === "utf-8" ? side.content : null;
@@ -373,9 +373,9 @@ const movedHere = change !== null && change.one && change.from !== undefined && 
 /** The edit shown is the one that deleted the page. */
 const deletion = change !== null && change.one && change.from !== undefined && (change.files !== null ? change.files[0]?.status === "deleted" : change.before !== null && change.after === null);
 const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").trim();
-const split = rendered !== null ? splitTitle(wikiLinks(rendered.html, { repo: name, index, canWrite })) : null;
+const split = rendered !== null ? splitTitle(wikiLinks(rendered.html, { repo: name, index, canWrite, images: { raw: links.raw, file } })) : null;
 const body = split === null ? null : split.title !== null && text(split.title).toLowerCase() !== title.toLowerCase() ? split.title + split.rest : split.rest;
-const footHtml = foot !== null ? wikiLinks(foot.html, { repo: name, index, canWrite }) : null;
+const footHtml = foot !== null ? wikiLinks(foot.html, { repo: name, index, canWrite, images: { raw: links.raw, file: footFile } }) : null;
 const heads = body !== null ? outline(body) : [];
 const outlined = heads.length >= 3;
 /** The page the sidebar marks: none on the wiki's own lists. */

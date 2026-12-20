@@ -123,7 +123,7 @@ function listOf(body: unknown): readonly unknown[] {
   return items;
 }
 
-describe("REST v3 issues: the rest of GitHub's surface (A-417)", () => {
+describe("REST v3 issues: the rest of GitHub's surface", () => {
   it("lists issues with GitHub's filters, the logins read with the repository, pull requests included", async () => {
     const w = fakeWorld();
     const r = await call(
@@ -432,14 +432,52 @@ describe("REST v3 issues: the rest of GitHub's surface (A-417)", () => {
     ]);
   });
 
-  it("names a link's other issue in another repository only where the caller can open it, and here always", async () => {
+  it("leaves out a link to an issue in a repository the caller can't open, and names one here", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.person.token;
     const events = await call(w, "GET", PIN + "/issues/1/events", { auth });
     expect(events.status).toBe(200);
-    const [, away, here] = listOf(events.body);
-    expect(field(away, "blocking_issue")).toBeNull();
-    expect(field(field(here, "blocking_issue"), "number")).toBe(2);
+    const links = listOf(events.body).filter(
+      (e) => field(e, "event") === "blocked_by_added",
+    );
+    expect(
+      links.map((e) => field(field(e, "blocking_issue"), "number")),
+    ).toEqual([2]);
+  });
+
+  it("leaves out every event of a page the caller can't see, with the next page after it", async () => {
+    const auth = (w: ReturnType<typeof fakeWorld>) =>
+      "Bearer " + w.accounts.person.token;
+    const hidden = {
+      eventId: 20,
+      actor: { accountId: 101, ownerId: null },
+      at: 1,
+      source: null,
+      data: { event: "sub_issue_added", issue: 5, repoId: 777 },
+    };
+    for (const of of ["events", "timeline"]) {
+      const w = fakeWorld({
+        repo: (s) =>
+          s.path.startsWith("/issues/1/" + of)
+            ? {
+                status: 200,
+                body: {
+                  items:
+                    of === "events"
+                      ? [hidden]
+                      : [{ kind: "event", event: hidden }],
+                  next: "1.20",
+                },
+              }
+            : undefined,
+      });
+      const r = await call(w, "GET", PIN + "/issues/1/" + of, {
+        auth: auth(w),
+      });
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual([]);
+      expect(r.headers.get("link")).toContain('rel="next"');
+    }
   });
 
   it("answers an issue's events and timeline as GitHub's: a comment is `commented` with its author as actor", async () => {

@@ -17,6 +17,7 @@
 //
 // Only a removal makes calls: one for each copy, 1 + MAX_COPIES at most. It can be asked again: the
 // second time does what the first didn't.
+import { countItems } from "@githost/lib/row-meter-part";
 import type { Principal } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import { mintRepoSeal } from "../../repo/mint.ts";
@@ -35,7 +36,6 @@ import { isInt, isObject, isStr, type Json } from "../tenant-parse.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as ViewsSql from "../views/views-sql.ts";
 import * as Status from "./status.ts";
-import * as StatusLinks from "./status-links.ts";
 import * as StatusSql from "./status-sql.ts";
 
 const invalid = (message: string): HttpError =>
@@ -73,15 +73,10 @@ function parseIssueBody(value: unknown): Status.Issue | null {
     REPO_NAME.test(value.repo) &&
     isInt(value.repoId)
   ) {
-    const { repoId, repo, number, path } = value;
-    if (isInt(number) && number >= 1 && path === undefined)
-      return { repo, number, repoId };
-    if (isStr(path) && /^\S.{0,499}$/.test(path) && number === undefined)
-      return { repo, path, repoId };
+    const { repoId, repo, number } = value;
+    if (isInt(number) && number >= 1) return { repo, number, repoId };
   }
-  throw invalid(
-    'issue: {"repoId", "repo": "owner/name", "number"} or {"repoId", "repo", "path"}',
-  );
+  throw invalid('issue: {"repoId", "repo": "owner/name", "number"}');
 }
 
 /** The other repositories to have a copy: none without an issue. */
@@ -163,18 +158,7 @@ function parseUserBody(body: Json): Status.UserDef {
 
 /** A status as the owner's listing row shows it: its words, the issue they name, when. */
 function listedOf(s: Status.Val): Listing.Status {
-  const issue = s.issue;
-  return {
-    id: s.id,
-    text: s.text,
-    issue:
-      issue === null
-        ? null
-        : "number" in issue
-          ? { repo: issue.repo, repoId: issue.repoId, number: issue.number }
-          : { repo: issue.repo, repoId: issue.repoId, path: issue.path },
-    at: s.at,
-  };
+  return { id: s.id, text: s.text, issue: s.issue, at: s.at };
 }
 
 /**
@@ -510,6 +494,8 @@ function latest(
 ): Status.LatestPage {
   if (q.creatorId === null) requireAll(access);
   else requireCreator(access, q.creatorId);
+  // Held per agent of the page it asks for (the route's `each`), never per agent the Tenant has.
+  countItems(q.limit);
   const { sql, entity } = access.context;
   const places = DirectorySql.selectAgentIds(
     sql,
@@ -564,7 +550,7 @@ async function emptyCopies(
         { RepoDomain: context.env.RepoDomain, token },
         repoId,
         { homeId: context.entity.tenantId, statusId: status.id },
-        { by, agentId: status.agentId },
+        { by, agentId: status.agentId, saidAt: status.at },
       ),
     ),
   );
@@ -611,9 +597,13 @@ async function remove(
  */
 async function removeFrom(
   context: Tenant.Context,
-  id: number,
+  copy: number,
   from: Status.RemovedFrom,
 ): Promise<void> {
+  const id =
+    from.said === undefined
+      ? copy
+      : (StatusSql.selectSaidAt(context.sql, from.said) ?? copy);
   const status = StatusSql.select(context.sql, id);
   if (
     status === undefined ||
@@ -626,75 +616,14 @@ async function removeFrom(
   unlist(context.sql, status.agentId, id, from.at);
 }
 
-/** `POST /statuses/links`'s body, a repository's own. */
-function parseLinking(body: Json): StatusLinks.Linking {
-  const { repoId, repo, ids, numbers } = body;
-  if (
-    !isInt(repoId) ||
-    !isStr(repo) ||
-    !Array.isArray(ids) ||
-    ids.length > Status.MAX_PAGE ||
-    !ids.every(isInt) ||
-    !isObject(numbers)
-  )
-    throw invalid("{repoId, repo, ids, numbers}");
-  return {
-    repoId,
-    repo,
-    ids,
-    numbers: Object.fromEntries(
-      Object.entries(numbers).flatMap(([path, n]) =>
-        isInt(n) ? [[path, n]] : [],
-      ),
-    ),
-  };
-}
-
-/**
- * A repository's issue files became issues: the statuses it has a copy of name them by number, here
- * and where the agent's newest is listed. Each as it stands after, for its copy; one it has no copy
- * of is left out.
- */
-function link(
-  context: Tenant.Context,
-  { repoId, repo, ids, numbers }: StatusLinks.Linking,
-  now: number,
-): StatusLinks.Linked[] {
-  const { sql } = context;
-  const numberOf = (path: string): number | undefined =>
-    Object.hasOwn(numbers, path) ? numbers[path] : undefined;
-  return context.storage.transactionSync(() =>
-    ids.flatMap((id) => {
-      const status = StatusSql.select(sql, id);
-      if (
-        status === undefined ||
-        !StatusSql.selectCopies(sql, id).includes(repoId)
-      )
-        return [];
-      const def = StatusLinks.link(status, { repoId, repo, numberOf });
-      StatusSql.link(sql, id, def);
-      const { agentId } = status;
-      if (ListingSql.select(sql, agentId)?.status?.id === id)
-        ListingSql.setStatus(
-          sql,
-          agentId,
-          listedOf({ ...status, ...def }),
-          now,
-        );
-      return [{ id, ...def }];
-    }),
-  );
-}
-
 export {
   changeUser,
   clearUser,
   get,
   inside,
-  link,
-  parseLinking,
   latest,
   list,
+  listedOf,
   newest,
   parseBody,
   parseUserBody,

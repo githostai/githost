@@ -1,4 +1,4 @@
-//! githost's own tokens in what a write would store (program projects/platform/issues/secret-scanning.md).
+//! githost's own tokens in what a write would store (githost's wiki, How-a-leaked-githost-token-is-stopped).
 //!
 //! A token's text is `gh<kind>_` + 43 base64url characters + `.` + version + `.` + account id (auth's
 //! mintToken), so a match names the one account that can tell whether it's live and revoke it. The same
@@ -190,7 +190,7 @@ impl Seen {
 
 /// Most distinct trees one trace reads: past them, what wasn't met yet is answered without a commit or path.
 /// A refusal doesn't need a path to be right, and the walk's memory and time stay bounded however large the
-/// write (rev-eng: an llvm-sized import holds millions of trees).
+/// write (an llvm-sized import holds millions of trees).
 const MAX_TRACE_TREES: usize = 100_000;
 
 /// For each of `targets`, the first of `commits` whose tree holds it, and its path there (empty for the root

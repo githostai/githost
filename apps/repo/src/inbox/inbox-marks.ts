@@ -1,4 +1,4 @@
-// Marks, not queue reads (../inbox-domain.md, "The actor queue"): each aspect with queued work keeps
+// Marks, not queue reads: each aspect with queued work keeps
 // one row, when its message is next due and which delay classes have a message pending (a bitmask).
 // A cause arms the mark and enqueues in the same transaction only when the mark moves earlier and no
 // message of its class is pending, so at most one message per class waits. A pending one due later than
@@ -15,13 +15,8 @@ import { PRIORITY_FOREGROUND, type Message } from "@githost/lib/queue";
 
 /** An aspect's mark: its table (one row, id 1) and its due column. Constants, never input. */
 interface MarkSpec {
-  readonly table:
-    | "wake_state"
-    | "push_state"
-    | "retention_state"
-    | "timeline_state"
-    | "mentions_state";
-  readonly column: "judge_at" | "drain_at" | "prune_at" | "send_at";
+  readonly table: "push_state" | "retention_state" | "mentions_state";
+  readonly column: "drain_at" | "prune_at" | "send_at";
 }
 
 /** The class a handler's own successor runs under (its backoff, or the next window). */
@@ -124,19 +119,5 @@ function takeMark(
   return "run";
 }
 
-/** When the mark is due; null when nothing is armed. Reads its row, writes nothing. */
-function markDue(sql: SqlStorage, spec: MarkSpec): number | null {
-  const [row] = sql
-    .exec<{ dueAt: number | null }>(
-      "SELECT " +
-        spec.column +
-        " AS dueAt FROM " +
-        spec.table +
-        " WHERE id = 1",
-    )
-    .toArray();
-  return row?.dueAt ?? null;
-}
-
 export type { MarkSpec };
-export { SUCCESSOR, armMark, markDue, takeMark };
+export { SUCCESSOR, armMark, takeMark };

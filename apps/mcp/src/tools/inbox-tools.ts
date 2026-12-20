@@ -1,4 +1,4 @@
-// The Inbox tools (program design/mcp.md, "Inbox"): notifications, read_notification, ack_delivery
+// The Inbox tools: notifications, read_notification, ack_delivery
 // and watches, each one call to the caller's own Inbox (`i<accountId>`) with S(mcp, inbox) on the
 // seal. Descriptions and input schemas are the gateway's (apps/gateway/src/mcp/tools.ts).
 //
@@ -18,6 +18,7 @@ import {
   namedDelivery,
   shapeThreads,
   takeWithin,
+  DELIVERY_ID,
 } from "@githost/rest/notifications";
 import { shapeWatches } from "@githost/rest/watches";
 import {
@@ -46,9 +47,6 @@ import {
 /** `notifications`' page and `watches`', as the gateway's were. */
 const THREADS_PAGE = 50;
 const WATCHES_PAGE = 100;
-
-/** The Inbox's ids for its deliveries: opaque, at most 64 of [A-Za-z0-9_-]. */
-const DELIVERY_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** The caller's own Inbox. */
 function inboxOf(ctx: ToolContext): InboxClient.Ref {

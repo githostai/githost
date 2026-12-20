@@ -38,6 +38,7 @@ const WATCHES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Create or replace the caller's watch (contents:read): {ref?: branch or full ref, null the default branch; paths: ≤10 globs}. A push by someone else that changes a matching path rings it once, then it holds until its thread is read. A replaced watch is kept as a version. ≤1,000 globs a repository (422). Watches.PutAnswer, 201 when created.",
+    rows: { read: 10, written: 4 },
   },
   {
     aspect: "watches",

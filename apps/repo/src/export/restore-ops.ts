@@ -1,13 +1,13 @@
-// The restore's ops (design/export-restore.md, "Restore: the plan"): an export's manifest, rows and
+// The restore's ops: an export's manifest, rows and
 // objects staged into an empty repository, then committed in one transaction. Every route is the
 // repository's admins' (members:admin) on api's S(api, export), as the export's are.
 //
-// - start: the manifest checked (B-6), and the staging made; an earlier restore's staging it
+// - start: the manifest checked, and the staging made; an earlier restore's staging it
 //   replaces has its open uploads aborted. At most MAX_OPEN_UPLOADS subrequests.
-// - rows: a page staged with its ids rewritten (B-7); a `people` page resolves its logins here in
+// - rows: a page staged with its ids rewritten; a `people` page resolves its logins here in
 //   one directory batch.
 // - objects: an upload started (one R2 call) or completed (one), or a whole object recorded; RepoService
-//   carries the bytes (B-8..B-10). A restore holds at most MAX_OPEN_UPLOADS open.
+//   carries the bytes. A restore holds at most MAX_OPEN_UPLOADS open.
 // - commit: the bytes reserved at the payer (one Tenant call), then one transaction, then the
 //   uploads never completed aborted (at most MAX_OPEN_UPLOADS).
 // - drop, and export/restore-expire: the staging goes, its open uploads aborted (at most
@@ -29,6 +29,7 @@ import * as CollectOps from "../packs/collect-ops.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
+import * as RefsSql from "../refs/refs-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { MIGRATIONS } from "../repo/repo-domain.ts";
 import { ACCEPTANCE_ORG_ID, liveRow } from "../repo/repo-ops.ts";
@@ -44,8 +45,10 @@ import {
   PEOPLE,
   SEQUENCES,
   objectKey,
+  type IdKind,
 } from "./export.ts";
 import { GHOST_ID, remapRow, type Remap } from "./restore-remap.ts";
+import * as RestoreSegment from "./restore-segment.ts";
 import * as RestoreSql from "./restore-sql.ts";
 import { overLimit } from "../repo/over-limit.ts";
 import * as PushHooksSchedule from "../pushhooks/pushhooks-schedule.ts";
@@ -68,17 +71,29 @@ const noSuchRestore = (): never => {
 
 /** The repository's admin, or a site administrator through api (export-ops.ts admin). */
 const admin = ExportOps.admin;
+const restorer = ExportOps.restorer;
 
 function open(context: Repo.Context, id: string): RestoreSql.Manifest {
   return (RestoreSql.select(context.sql, id) ?? noSuchRestore()).manifest;
 }
 
-/** Begin a restore of `body` (an export's manifest) into this repository, which must be empty (B-6). */
+/** Restore `id`'s manifest while rows and objects may still come: 409 once its commit has begun. */
+function staging(context: Repo.Context, id: string): RestoreSql.Manifest {
+  const r = RestoreSql.select(context.sql, id) ?? noSuchRestore();
+  return r.phase === "staged"
+    ? r.manifest
+    : invalid(
+        409,
+        "this restore's commit has begun: nothing more comes into it",
+      );
+}
+
+/** Begin a restore of `body` (an export's manifest) into this repository, which must be empty. */
 async function start(
   access: Repo.ContextAccess,
   body: unknown,
 ): Promise<{ id: string }> {
-  await admin(access);
+  restorer(access);
   const { context } = access;
   const m = RestoreSql.restorable(body, EXPORT_FORMAT);
   if (typeof m === "string") return invalid(400, m);
@@ -100,7 +115,7 @@ async function start(
   return { id };
 }
 
-/** Stage one page of `table`: {columns, rows}, its ids rewritten for this instance (B-7). */
+/** Stage one page of `table`: {columns, rows}, its ids rewritten for this instance. */
 async function rows(
   access: Repo.ContextAccess,
   id: string,
@@ -108,9 +123,9 @@ async function rows(
   columns: readonly string[],
   page: readonly (readonly unknown[])[],
 ): Promise<{ staged: number }> {
-  await admin(access);
+  restorer(access);
   const { context } = access;
-  const m = open(context, id);
+  const m = staging(context, id);
   const t = m.tables.find((x) => x.name === table);
   if (t === undefined)
     return invalid(404, "no such table in this restore's manifest");
@@ -141,13 +156,7 @@ async function rows(
     );
     return { staged: pairs.length };
   }
-  const people = RestoreSql.selectPeople(context.sql);
-  const remap: Remap = {
-    // A CI job's is no account, and the same everywhere.
-    account: (n) => (isBuiltinBot(n) ? n : (people.get(n) ?? GHOST_ID)),
-    sourceRepo: m.repo.id,
-    targetRepo: context.entity.repoId,
-  };
+  const remap = remapOf(context, m);
   const kept: (readonly unknown[])[] = [];
   for (const r of page) {
     const row =
@@ -158,33 +167,94 @@ async function rows(
   return { staged: kept.length };
 }
 
-/** The R2 key a restore's object path names in this repository, or a 400 (B-5's rule). */
+/** How this restore reads the export's ids: its people map, and the two repositories' ids. */
+function remapOf(context: Repo.Context, m: RestoreSql.Manifest): Remap {
+  const people = RestoreSql.selectPeople(context.sql);
+  return {
+    // A CI job's is no account, and the same everywhere.
+    account: (n) => (isBuiltinBot(n) ? n : (people.get(n) ?? GHOST_ID)),
+    sourceRepo: m.repo.id,
+    targetRepo: context.entity.repoId,
+  };
+}
+
+/** The R2 key a restore's object path names in this repository, or a 400. */
+function keyOf(access: Repo.ContextAccess, id: string, path: string): string {
+  restorer(access);
+  return (
+    objectKey(
+      staging(access.context, id),
+      path,
+      access.context.entity.repoId,
+      "restore",
+    ) ?? invalid(400, "path must be one of the export's packs or objects")
+  );
+}
+
+/**
+ * Where a whole object goes. Never a segment of the event log: its ids are the source's, so it goes
+ * in only rewritten (segment), never as it came.
+ */
 async function key(
   access: Repo.ContextAccess,
   id: string,
   path: string,
 ): Promise<{ key: string }> {
-  await admin(access);
-  const k = objectKey(
-    open(access.context, id),
-    path,
-    access.context.entity.repoId,
-    "restore",
-  );
-  return k === undefined
-    ? invalid(400, "path must be one of the export's packs or objects")
-    : { key: k };
+  if (RestoreSegment.isSegmentPath(path))
+    return invalid(
+      400,
+      "a segment of the event log is rewritten as it's restored: send it whole to …/object",
+    );
+  return { key: keyOf(access, id, path) };
 }
 
-/** An object RepoService stored whole (B-8): its bytes counted toward the commit's reservation. */
+/**
+ * A segment of the event log, for RepoService to rewrite (restore-segment.ts): where it goes, what
+ * each account it names is here (the ghost for one that isn't), and how repo_events' columns hold
+ * ids. Only the accounts asked about, at most a segment's worth.
+ */
+async function segment(
+  access: Repo.ContextAccess,
+  id: string,
+  path: string,
+  accounts: readonly number[],
+): Promise<RestoreSegmentMap> {
+  if (!RestoreSegment.isSegmentPath(path))
+    return invalid(400, "path must be a segment of the event log");
+  const k = keyOf(access, id, path);
+  const { context } = access;
+  const m = staging(context, id);
+  const events = m.tables.find((t) => t.name === "repo_events");
+  if (events === undefined)
+    return invalid(400, "this restore's export has no event log");
+  const remap = remapOf(context, m);
+  return {
+    key: k,
+    accounts: accounts.map((n): [number, number] => [n, remap.account(n)]),
+    ids: events.ids,
+    sourceRepo: remap.sourceRepo,
+    targetRepo: remap.targetRepo,
+  };
+}
+
+/** POST …/:id/segment's answer. */
+interface RestoreSegmentMap {
+  readonly key: string;
+  /** Each account asked about: its id there, and here. */
+  readonly accounts: readonly (readonly [number, number])[];
+  readonly ids: Readonly<Record<string, IdKind>>;
+  readonly sourceRepo: number;
+  readonly targetRepo: number;
+}
+
+/** An object RepoService stored whole: its bytes counted toward the commit's reservation. */
 async function stored(
   access: Repo.ContextAccess,
   id: string,
   path: string,
   bytes: number,
 ): Promise<void> {
-  const { key: k } = await key(access, id, path);
-  RestoreSql.insertObject(access.context.sql, k, bytes);
+  RestoreSql.insertObject(access.context.sql, keyOf(access, id, path), bytes);
 }
 
 /**
@@ -193,7 +263,7 @@ async function stored(
  */
 const MAX_OPEN_UPLOADS = 8;
 
-/** A multipart upload begun for `path` (B-9), owned by this restore until it completes or ends. */
+/** A multipart upload begun for `path`, owned by this restore until it completes or ends. */
 async function upload(
   access: Repo.ContextAccess,
   id: string,
@@ -236,21 +306,21 @@ async function abortOpen(
       });
 }
 
-/** Where a part of this restore's upload `handle` goes; 404 for one it doesn't own (B-9). */
+/** Where a part of this restore's upload `handle` goes; 404 for one it doesn't own. */
 async function part(
   access: Repo.ContextAccess,
   id: string,
   handle: string,
 ): Promise<{ key: string; uploadId: string }> {
-  await admin(access);
-  open(access.context, id);
+  restorer(access);
+  staging(access.context, id);
   const u =
     RestoreSql.selectUpload(access.context.sql, handle) ??
     invalid(404, "no such upload in this restore");
   return { key: u.key, uploadId: u.r2Upload };
 }
 
-/** The upload `handle` completed from its parts (B-10), and its bytes counted. */
+/** The upload `handle` completed from its parts, and its bytes counted. */
 async function complete(
   access: Repo.ContextAccess,
   id: string,
@@ -277,94 +347,220 @@ async function complete(
 }
 
 /**
- * Make the staged rows the repository's: the bytes stored reserved at the payer first, then one
- * transaction that moves the rows, settles the reservation and records `repo.edited`, so the
- * directory and the Tenant take the restored description and default branch.
+ * What one call of the commit writes at most, whatever the repository's size: a call is one request,
+ * and a Durable Object writes a request's changes at once, so a whole repository's in one outgrows it
+ * (githost/githost's, on proof.githost.ai, Dec 19). Rows put in, or looked at by a derivation; and the
+ * staged JSON's bytes, for rows that are large.
+ */
+const CALL: RestoreSql.Budget = { rows: 2_000, bytes: 4 << 20 };
+
+/**
+ * What an export leaves out as derived and no trigger keeps (export-tables.ts), built again by the
+ * aspect each belongs to, a page at a time: each takes at most `limit` rows past `after` and answers
+ * how many it took and the last; fewer than `limit` and it's done. Whether an open pull can merge
+ * isn't exported either: its base is told it moved (merge/compute), a page of bases at a time.
+ */
+const DERIVED: readonly ((
+  access: Repo.ContextAccess,
+  after: string | null,
+  limit: number,
+  now: number,
+) => { readonly taken: number; readonly last: string | number | undefined })[] =
+  [
+    (a, after, limit) =>
+      CiSql.keepChecksLatestFrom(a.context.sql, Number(after ?? 0), limit),
+    (a, after, limit) =>
+      CiSql.keepStatusesLatestFrom(a.context.sql, Number(after ?? 0), limit),
+    (a, after, limit) =>
+      PullsSql.keepVerdictsFrom(a.context.sql, Number(after ?? 0), limit),
+    (a, after, limit) => WatchesSql.putGlobsFrom(a.context.sql, after, limit),
+    (a, after, limit) =>
+      MergeSql.keepOpenFrom(a.context.sql, Number(after ?? 0), limit),
+    (a, after, limit, now) => {
+      const bases = MergeSql.selectOpenBases(a.context.sql, after ?? "", limit);
+      for (const base of bases) MergeOps.baseMoved(a, base, null, now);
+      return { taken: bases.length, last: bases.at(-1) };
+    },
+  ];
+
+/**
+ * Commit restore `id`, a bounded part at a time (restore-sql.ts): `done` once the repository is the
+ * export's, and asked again then, answers the same. Each call goes on from where the last stopped,
+ * so a call lost, or a Container started again, loses nothing; the client asks until it's done.
+ *
+ * The first call reserves the bytes stored at the payer (one Tenant call) and begins: the rebuilt
+ * aspects are made at the export's migrations, and from then until it's done the repository is the
+ * restore's (RepoDomain answers it alone, and holds its queue). Then the rows, the aspects brought
+ * forward, and what's derived, each in steps of at most CALL. The last records `repo.edited`, so the
+ * directory and the Tenant take the restored description and default branch, settles the
+ * reservation, and aborts the uploads never completed (at most MAX_OPEN_UPLOADS).
  */
 async function commit(
   access: Repo.ContextAccess,
   id: string,
-): Promise<{ rows: number }> {
-  const subject = await admin(access);
+): Promise<{ done: boolean; rows: number }> {
+  const subject = restorer(access);
   const { context } = access;
+  const { sql } = context;
   const m = open(context, id);
-  const refused = RestoreSql.refusal(context.sql, m, MIGRATIONS);
-  if (refused !== undefined) return invalid(409, refused);
-  const repo = context.entity;
-  const bytes = RestoreSql.selectBytes(context.sql);
-  const held =
-    bytes === 0
-      ? undefined
-      : await context.ports.tenant.reserve(repo.tenantId, {
-          repoId: repo.repoId,
-          bytes,
-          use: "push",
-        });
-  if (held !== undefined && !held.ok) throw overLimit(held);
-  const now = Date.now();
+  const begun = RestoreSql.progress(sql, id) ?? noSuchRestore();
+  if (begun.phase === "done") return { done: true, rows: begun.rows };
+  if (begun.phase === "undo")
+    return invalid(
+      409,
+      "this restore ended before its commit did, which is being undone: begin another",
+    );
   // Its protection rules come with it, as the restorer's (the audit log).
-  const params = { now, from: { act: null, why: "restored" } } as const;
-  const committed = AuditActs.byCaller(access, params, () => {
-    // Another commit of the same restore got here first: it's done.
-    if (RestoreSql.select(context.sql, id) === undefined)
-      return noSuchRestore();
-    // Uploads never completed aren't the repository's: aborted once the staging is gone.
-    const open = RestoreSql.selectOpenUploads(context.sql, MAX_OPEN_UPLOADS);
-    const made = RestoreSql.madeByRestore(context.sql);
-    // The log it replaces may hold what this repository still owes others: kept to send.
-    ReplicationOps.holdUnsent(context, now);
-    const n = RestoreSql.commit(
-      context.storage,
-      m,
-      storageKey(repo.repoId),
-      MIGRATIONS,
+  const as = <T>(change: () => T): T =>
+    AuditActs.byCaller(
+      access,
+      { now: Date.now(), from: { act: null, why: "restored" } },
+      change,
     );
-    rebuildDerived(access, now);
-    const dangling = RestoreSql.selectDangling(context.sql);
-    if (dangling !== undefined)
-      return invalid(
-        409,
-        `a row of ${dangling} references one the export doesn't have`,
-      );
-    if (held !== undefined)
-      PacksActor.enqueueSettleOf(context.sql, id, held.reservationId, bytes);
-    const after = RepoSql.select(context.sql) ?? noSuchRestore();
-    context.entity = after;
-    RecordEvent.event(
-      context,
-      {
-        type: "repo.edited",
-        actor:
-          subject.accountId === null
-            ? null
-            : { accountId: subject.accountId, ownerId: subject.ownerId },
-        subject: { kind: "repo", id: String(after.repoId) },
-        payload: {
-          name: after.name,
-          visibility: after.visibility,
-          defaultBranch: after.defaultBranch,
-          renamedFrom: null,
-          visibilityFrom: null,
-          // The log it brought replaced this repository's own, its creation included: this says who.
-          restore: true,
-          // What the backup says it was, for publish: it's private here, whatever that says. Not of
-          // one its owner made and had private: that's theirs to change.
-          ...(made ? { visibilityWas: m.repo.visibility } : {}),
+  if (begun.phase === "staged") {
+    // A drain under way would go on into what the commit has half put in: after it.
+    if (QueueSql.memory(sql).draining)
+      throw new HttpError({
+        status: 503,
+        type: "busy",
+        message: "the repository is busy: try the commit again",
+      });
+    const refused = RestoreSql.refusal(sql, m, MIGRATIONS);
+    if (refused !== undefined) return invalid(409, refused);
+    const repo = context.entity;
+    const bytes = RestoreSql.selectBytes(sql);
+    const held =
+      bytes === 0
+        ? undefined
+        : await context.ports.tenant.reserve(repo.tenantId, {
+            repoId: repo.repoId,
+            bytes,
+            use: "push",
+          });
+    if (held !== undefined && !held.ok) throw overLimit(held);
+    const now = Date.now();
+    as(() => {
+      // Another call began it while this one waited for the payer: what this one held goes back.
+      if (RestoreSql.progress(sql, id)?.phase !== "staged") {
+        if (held !== undefined)
+          PacksActor.enqueueSettleOf(sql, id + "/again", held.reservationId, 0);
+        return;
+      }
+      // The log it replaces may hold what this repository still owes others: kept to send.
+      ReplicationOps.holdUnsent(context, now);
+      RestoreSql.begin(context.storage, id, m, MIGRATIONS, {
+        made: RestoreSql.madeByRestore(sql),
+        reservation: held?.reservationId ?? null,
+        bytes,
+        // Its own time from here: one left unfinished is undone then (RepoDomain's alarm).
+        until: now + KEEP_MS,
+      });
+      RefsSql.forget(sql);
+    });
+  }
+  let rows = CALL.rows;
+  let bytes = CALL.bytes;
+  for (;;) {
+    const p = RestoreSql.progress(sql, id) ?? noSuchRestore();
+    const kept =
+      p.kept ??
+      ((): never => {
+        throw new Error("restore: a commit begun keeps what it began from");
+      })();
+    if (p.phase === "rows") {
+      if (rows <= 0 || bytes <= 0) return { done: false, rows: p.rows };
+      const r = as(() => {
+        const moved = RestoreSql.moveRows(
+          sql,
+          id,
+          m,
+          storageKey(context.entity.repoId),
+          { rows, bytes },
+        );
+        if (moved.dangling !== undefined)
+          return invalid(
+            409,
+            `a row of ${moved.dangling} references one the export doesn't have`,
+          );
+        if (!moved.left) RestoreSql.setPhase(sql, id, "forward");
+        return moved;
+      });
+      rows -= r.moved;
+      bytes -= r.bytes;
+      RefsSql.forget(sql);
+      continue;
+    }
+    if (p.phase === "forward") {
+      as(() => RestoreSql.forward(context.storage, id, MIGRATIONS, kept));
+      RefsSql.forget(sql);
+      continue;
+    }
+    if (p.phase !== "derive") return noSuchRestore();
+    const derive = DERIVED[p.step];
+    if (derive !== undefined) {
+      if (rows <= 0) return { done: false, rows: p.rows };
+      const limit = rows;
+      const taken = as(() => {
+        const page = derive(access, p.after, limit, Date.now());
+        if (page.taken < limit)
+          RestoreSql.setPhase(sql, id, "derive", p.step + 1);
+        else RestoreSql.setPhase(sql, id, "derive", p.step, String(page.last));
+        return page.taken;
+      });
+      // A page that found nothing still looked: at least one.
+      rows -= Math.max(1, taken);
+      continue;
+    }
+    // The last: what stays bounded however large the repository.
+    const now = Date.now();
+    const uploads = as(() => {
+      const open = RestoreSql.selectOpenUploads(sql, MAX_OPEN_UPLOADS);
+      // Its schedule hooks, from the registration, with their tick: the queue isn't restored.
+      PushHooksSchedule.plan(sql, PushHooksSql.selectRegistration(sql), now);
+      // The other branches' overlap rows, a page per step.
+      OverlapsOps.requestSweep(context, now);
+      if (p.reservation !== null)
+        PacksActor.enqueueSettleOf(sql, id, p.reservation, p.bytes);
+      const after = RepoSql.select(sql) ?? noSuchRestore();
+      context.entity = after;
+      RecordEvent.event(
+        context,
+        {
+          type: "repo.edited",
+          actor:
+            subject.accountId === null
+              ? null
+              : { accountId: subject.accountId, ownerId: subject.ownerId },
+          subject: { kind: "repo", id: String(after.repoId) },
+          payload: {
+            name: after.name,
+            visibility: after.visibility,
+            defaultBranch: after.defaultBranch,
+            renamedFrom: null,
+            visibilityFrom: null,
+            // The log it brought replaced this repository's own, its creation included: this says who.
+            restore: true,
+            // What the backup says it was, for publish: it's private here, whatever that says. Not of
+            // one its owner made and had private: that's theirs to change.
+            ...(kept.made ? { visibilityWas: m.repo.visibility } : {}),
+          },
         },
-      },
-      now,
-      { act: Acts.NOBODY },
-    );
-    // The packs it brought may supersede none, but collection's mark wasn't exported: arm it.
-    CollectOps.rearm(context.sql, now);
-    // Nor was the last scan's reachable set (export-tables.ts pack_reach): until one is taken here,
-    // a read by id reads every pack it brought whole, what nothing reaches in them included. So a
-    // scan is due at once.
-    ReclaimOps.markReclaim(context.sql, now);
-    return { rows: n, open };
-  });
-  await abortOpen(context, committed.open);
-  return { rows: committed.rows };
+        now,
+        { act: Acts.NOBODY },
+      );
+      // The packs it brought may supersede none, but collection's mark wasn't exported: arm it.
+      CollectOps.rearm(sql, now);
+      // Nor was the last scan's reachable set (export-tables.ts pack_reach): until one is taken here,
+      // a read by id reads every pack it brought whole, what nothing reaches in them included. So a
+      // scan is due at once.
+      ReclaimOps.markReclaim(sql, now);
+      RestoreSql.finish(sql, id);
+      return open;
+    });
+    RefsSql.forget(sql);
+    await abortOpen(context, uploads);
+    return { done: true, rows: p.rows };
+  }
 }
 
 /**
@@ -427,62 +623,84 @@ async function publish(
   });
 }
 
-/**
- * What an export leaves out as derived and no trigger keeps (export-tables.ts), built again by the
- * aspect each belongs to, in the commit's transaction. The open pulls are paged into merge/compute,
- * since whether one can merge isn't exported either.
- */
-function rebuildDerived(access: Repo.ContextAccess, now: number): void {
-  const { sql } = access.context;
-  CiSql.rebuildLatest(sql);
-  PullsSql.rebuildVerdicts(sql);
-  WatchesSql.rebuildGlobs(sql);
-  // Its schedule hooks, from the registration, with their tick: the queue isn't restored.
-  PushHooksSchedule.plan(sql, PushHooksSql.selectRegistration(sql), now);
-  for (const base of MergeSql.rebuildOpen(sql))
-    MergeOps.baseMoved(access, base, now);
-  // The other branches' overlap rows, a page per step.
-  OverlapsOps.requestSweep(access.context, now);
-}
+/** What a step of undoing takes out at most: a call's worth, as a commit's step puts in. */
+const UNDO_ROWS = CALL.rows;
 
 /**
  * Abandon restore `id`: its staging goes, and its uploads still open are aborted. Objects it stored
- * stay until the repository's own go.
+ * stay until the repository's own go. One whose commit has begun is undone instead, a step now and
+ * the rest by RepoDomain's alarm (undo), since what it put in grows with the repository.
  */
 async function drop(access: Repo.ContextAccess, id: string): Promise<void> {
-  await admin(access);
-  const { context } = access;
-  const open = context.storage.transactionSync(() => {
-    if (RestoreSql.select(context.sql, id) === undefined) return [];
-    const uploads = RestoreSql.selectOpenUploads(context.sql, MAX_OPEN_UPLOADS);
-    RestoreSql.drop(context.sql);
-    return uploads;
-  });
-  await abortOpen(context, open);
+  restorer(access);
+  await end(access.context, id, true);
 }
 
 /**
  * export/restore-expire: restore `id`'s staging goes if it's still open and its time is up, and its
- * uploads still open are aborted. Never throws.
+ * uploads still open are aborted; one whose commit has begun and not finished is undone. Never throws.
  */
 async function expire(context: Repo.Context, id: string): Promise<void> {
+  await end(context, id, false);
+}
+
+/** End restore `id`: now (`asked`), or if its time is up. */
+async function end(
+  context: Repo.Context,
+  id: string,
+  asked: boolean,
+): Promise<void> {
   const open = context.storage.transactionSync(() => {
-    const staged = RestoreSql.select(context.sql, id);
-    if (staged === undefined || staged.until > Date.now()) return [];
+    const p = RestoreSql.progress(context.sql, id);
+    if (p === undefined) return [];
+    if (!asked && p.until > Date.now()) return [];
+    if (p.phase === "done") {
+      RestoreSql.drop(context.sql);
+      return [];
+    }
     const uploads = RestoreSql.selectOpenUploads(context.sql, MAX_OPEN_UPLOADS);
-    RestoreSql.drop(context.sql);
+    if (p.phase === "staged") RestoreSql.drop(context.sql);
+    else RestoreSql.setPhase(context.sql, id, "undo");
     return uploads;
   });
   await abortOpen(context, open);
+  await undo(context);
 }
 
+/**
+ * A step of undoing the commit that has the repository, if one is being undone: at most UNDO_ROWS of
+ * what it put in taken out (restore-sql.ts undoStep), its reservation released once it's all out.
+ * Whether there's more: RepoDomain's alarm comes back for it.
+ */
+async function undo(context: Repo.Context): Promise<boolean> {
+  const at = RestoreSql.committing(context.sql);
+  if (at?.phase !== "undo") return false;
+  const p = RestoreSql.progress(context.sql, at.id);
+  if (p === undefined) return false;
+  return context.storage.transactionSync(() => {
+    if (p.kept === null) {
+      RestoreSql.drop(context.sql);
+      return false;
+    }
+    if (!RestoreSql.undoStep(context.storage, MIGRATIONS, p.kept, UNDO_ROWS))
+      return true;
+    if (p.reservation !== null)
+      PacksActor.enqueueSettleOf(context.sql, at.id, p.reservation, 0);
+    RefsSql.forget(context.sql);
+    return false;
+  });
+}
+
+export type { RestoreSegmentMap as SegmentMap };
 export {
   MAX_OPEN_UPLOADS,
   PART,
   commit,
+  segment,
   complete,
   drop,
   expire,
+  undo,
   key,
   part,
   publish,

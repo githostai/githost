@@ -39,9 +39,10 @@ interface Props {
 }
 const { title, repo, org, current } = Astro.props;
 const me = Astro.locals.me;
-// Billing is listed on a host with plans: the sign-in info says, one call a request, shared.
-const plans = repo ? false : (await switches(Astro.locals.services)).plans;
-const links: SettingsLink[] = repo ? repoSettingsNav(repo.name, repo.detail) : org ? orgSettingsNav(org.login, { plans }) : userSettingsNav({ admin: me?.admin, human: me?.kind === "user", plans });
+// Billing (or Usage) is listed on a host with plans, or machines of its own: the sign-in info says, one
+// call a request, shared.
+const { plans, machines } = repo ? { plans: false, machines: false } : await switches(Astro.locals.services);
+const links: SettingsLink[] = repo ? repoSettingsNav(repo.name, repo.detail) : org ? orgSettingsNav(org.login, { plans, machines }) : userSettingsNav({ admin: me?.admin, human: me?.kind === "user", plans, machines });
 const label = repo ? "Repository settings" : org ? `${org.login}’s settings` : "Your settings";
 const short = repo || org ? "Settings" : "Your settings";
 // An org's settings are for its owners: the page has checked, so its tabs are an owner's.
@@ -160,7 +161,7 @@ const here = links.find((l) => l.key === current);
     font-size: var(--text-sm);
     text-decoration: none;
   }
-  .settings-nav a :global(.octicon) {
+  .settings-nav a :global(.octicon) { /* global: an icon this page draws (Icon's svg carries no scope) */
     color: var(--fg-muted);
   }
   .settings-nav a:hover {
@@ -174,7 +175,7 @@ const here = links.find((l) => l.key === current);
     color: var(--fg-default);
     font-weight: var(--fw-medium);
   }
-  .settings-nav a[aria-current="page"] :global(.octicon) {
+  .settings-nav a[aria-current="page"] :global(.octicon) { /* global: an icon this page draws (Icon's svg carries no scope) */
     color: var(--fg-default);
   }
   .settings-main {
@@ -213,10 +214,10 @@ const here = links.find((l) => l.key === current);
     .settings-pick > summary::-webkit-details-marker {
       display: none;
     }
-    .settings-pick > summary :global(.octicon) {
+    .settings-pick > summary :global(.octicon) { /* global: an icon this page draws (Icon's svg carries no scope) */
       color: var(--fg-muted);
     }
-    .settings-pick > summary :global(.octicon:last-child) {
+    .settings-pick > summary :global(.octicon:last-child) { /* global: an icon this page draws (Icon's svg carries no scope) */
       margin-left: auto;
     }
     .settings-pick-what {
@@ -256,7 +257,7 @@ const here = links.find((l) => l.key === current);
       font-size: var(--text-sm);
       text-decoration: none;
     }
-    .settings-pick a :global(.octicon) {
+    .settings-pick a :global(.octicon) { /* global: an icon this page draws (Icon's svg carries no scope) */
       color: var(--fg-muted);
     }
     /* The summary already names the page, so the list reads as a picker: the current entry is
@@ -268,7 +269,7 @@ const here = links.find((l) => l.key === current);
     .settings-pick a[aria-current="page"] {
       font-weight: var(--fw-medium);
     }
-    .settings-pick a :global(.settings-pick-here) {
+    .settings-pick a :global(.settings-pick-here) { /* global: an icon this page draws (Icon's svg carries no scope) */
       margin-left: auto;
       color: var(--fg-default);
     }

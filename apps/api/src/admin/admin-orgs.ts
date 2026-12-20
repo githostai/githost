@@ -6,10 +6,9 @@
 //   GET  /api/admin/orgs/:org/teams?after=<id>&limit=          → [{id, slug, name, members}]
 //   GET  /api/admin/orgs/:org/teams/:slug/members?after=&limit= → [{id, login, role, retired}]
 //   POST /api/admin/orgs/:org/teams {name, slug}               → 201 {slug, name}
+//   PUT  /api/admin/orgs/:org/members/:login {role}            → {login, role, restore: true}
 //   PUT  /api/admin/orgs/:org/teams/:slug/members/:login {role?} → {slug, login, role}
 //   PUT  /api/admin/orgs/:org/teams/:slug/repos/:repo {role}   → {slug, role}
-//
-// (Its members go back through PUT /api/admin/orgs/:org/members/:login, rest/org-people-ops.ts.)
 //
 // Apart from /api/v3's organization routes, which are for the organization's own people: those tell
 // an administrator outside it nothing, give a member no role and make a team's slug from its name.
@@ -33,22 +32,8 @@ import { HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import { onlyFields } from "@githost/rest/body";
 import { serviceClaim } from "../claims/service-claims.ts";
-import {
-  DEFAULT_BASE,
-  baseRoleOf,
-  orgTextsOf,
-  takenAs409,
-} from "../rest/legacy-accounts-ops.ts";
-import {
-  adminTenant,
-  limitOf,
-  orgAnd,
-  pageOf,
-  teamIdOf,
-  teamNameOf,
-  teamSlugOf,
-} from "../rest/org-people-ops.ts";
-import { roleOf } from "../rest/repo-team-grant-ops.ts";
+import { optText, takenAs409, text } from "./admin-restored-accounts.ts";
+import { adminTenant, orgAnd } from "../rest/org-people-ops.ts";
 import { bodyOf, type RestCall } from "../rest/rest-ops.ts";
 import { siteAdmin } from "./admin-ops.ts";
 import { ownSeal } from "./instance-export.ts";
@@ -60,6 +45,7 @@ import { ownSeal } from "./instance-export.ts";
  * site-admin, its POST /service/accounts, the Tenant's base role.
  */
 const ROUTE_CALLS = {
+  restoreMember: 3,
   create: 3,
   members: 4,
   teams: 3,
@@ -68,6 +54,22 @@ const ROUTE_CALLS = {
   addTeamMember: 4,
   grantTeam: 4,
 } as const;
+
+type Role = TenantClient.Reach.Role;
+type TenantAccess = Parameters<typeof TenantClient.members>[0];
+
+/** The largest page: the Tenant's. */
+const MAX_PAGE = 100;
+/** The longest login, team name or slug. */
+const MAX_NAME = 100;
+const MAX_FULL_NAME = 200;
+const MAX_BIO = 160;
+/** A team's slug as the Tenant keeps it. */
+const TEAM_SLUG = /^[a-z0-9][a-z0-9-]{0,99}$/;
+/** The base roles an organization may have; "none" is null. */
+const BASE_ROLES = ["read", "write", "admin"] as const;
+/** The base role a new organization has unless it says otherwise, the Tenant's own. */
+const DEFAULT_BASE: Role = "read";
 
 const fail = (status: number, type: string, message: string): never => {
   throw new HttpError({ status, type, message });
@@ -83,8 +85,10 @@ function idAfter(url: URL): number {
   const id = Number(raw);
   return Number.isSafeInteger(id) && id >= 0
     ? id
-    : fail(400, "contract", "after must be the last row's id");
+    : badRequest("after must be the last row's id");
 }
+
+const badRequest = (message: string): never => fail(400, "contract", message);
 
 const noTeam = (): never => fail(404, "not-found", "no such team");
 
@@ -98,6 +102,91 @@ async function adminOf(call: RestCall) {
   };
 }
 
+/** `?limit=`: 100 when unset or 0, at most 100 (the Tenant's page). */
+function limitOf(url: URL): number {
+  const raw = url.searchParams.get("limit");
+  if (raw === null || raw === "") return MAX_PAGE;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0)
+    return badRequest("limit must be a whole number");
+  return n === 0 ? MAX_PAGE : Math.min(n, MAX_PAGE);
+}
+
+/** The page, with `Link: <…?after=<the last>&limit=>; rel="next"` when there's more. */
+function pageOf(
+  url: URL,
+  rows: readonly unknown[],
+  last: number | undefined,
+  more: boolean,
+  limit: number,
+): Response {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  if (more && last !== undefined) {
+    const next = new URL(url);
+    next.searchParams.set("after", String(last));
+    next.searchParams.set("limit", String(limit));
+    headers.set("Link", `<${next.pathname}${next.search}>; rel="next"`);
+  }
+  return new Response(JSON.stringify(rows), { headers });
+}
+
+/** A team's id by slug (Tenant teamsWhich), or undefined. */
+async function teamIdOf(
+  tenant: TenantAccess,
+  orgId: number,
+  slug: string,
+): Promise<number | undefined> {
+  const { teams } = await TenantClient.teamsWhich(
+    tenant,
+    { tenantId: orgId },
+    { slugs: [slug] },
+  );
+  return teams.find((t) => t.slug === slug)?.teamId;
+}
+
+/** A team's name: 1–100 characters. */
+function teamNameOf(v: unknown): string {
+  return typeof v === "string" && v.trim() !== "" && v.length <= MAX_NAME
+    ? v
+    : badRequest("name must be 1 to 100 characters");
+}
+
+/** A team's slug, as the backup has it. */
+function teamSlugOf(v: unknown): string {
+  return typeof v === "string" && TEAM_SLUG.test(v)
+    ? v
+    : badRequest("slug must be a team's slug");
+}
+
+/** A base role: none (null), read, write or admin. */
+function baseRoleOf(v: unknown): Role | null {
+  if (v === "none" || v === null) return null;
+  const role = BASE_ROLES.find((r) => r === v);
+  return role ?? badRequest("baseRole must be none, read, write or admin");
+}
+
+/** A grant's role, by ours or GitHub's name for it (pull and push, as a team's `permission` says). */
+const ROLES: ReadonlyMap<string, Role> = new Map([
+  ["read", "read"],
+  ["pull", "read"],
+  ["triage", "triage"],
+  ["write", "write"],
+  ["push", "write"],
+  ["maintain", "maintain"],
+  ["admin", "admin"],
+]);
+
+function roleOf(v: unknown): Role {
+  return (
+    (typeof v === "string" ? ROLES.get(v) : undefined) ??
+    fail(
+      400,
+      "contract",
+      "role must be one of read, triage, write, maintain or admin",
+    )
+  );
+}
+
 /**
  * @route POST /api/admin/orgs
  * Made with no owner: its owners come back among its members. 400 for a body, 409 for a login taken.
@@ -106,7 +195,9 @@ async function postOrg(call: RestCall): Promise<Response> {
   const { caller, req, tenant } = await adminOf(call);
   const body = await bodyOf(call.request);
   onlyFields(body, ["login", "fullName", "bio", "baseRole"]);
-  const { login, fullName, bio } = orgTextsOf(body);
+  const login = text(body["login"], "login", MAX_NAME);
+  const fullName = optText(body["fullName"], "fullName", MAX_FULL_NAME) ?? "";
+  const bio = optText(body["bio"], "bio", MAX_BIO);
   if (!validLogin(login))
     return fail(400, "contract", invalidLogin("invalid login", login));
   const base =
@@ -160,10 +251,6 @@ async function getMembers(call: RestCall, org: string): Promise<Response> {
   return await peoplePage(call, page.members, page.next !== null, limit);
 }
 
-/** A page's last id, as `Link` carries it to the next. */
-const lastId = (id: number | undefined): string | undefined =>
-  id === undefined ? undefined : String(id);
-
 /** A member of an organization or a team, as a list here names them. */
 interface MemberRow {
   readonly id: number;
@@ -211,7 +298,7 @@ async function peoplePage(
       retired: a?.retired ?? false,
     };
   });
-  return pageOf(call.url, rows, lastId(ids.at(-1)), more, limit);
+  return pageOf(call.url, rows, ids.at(-1), more, limit);
 }
 
 /** @route GET /api/admin/orgs/:org/teams */
@@ -231,13 +318,7 @@ async function getTeams(call: RestCall, org: string): Promise<Response> {
     name,
     members,
   }));
-  return pageOf(
-    call.url,
-    rows,
-    lastId(rows.at(-1)?.id),
-    page.next !== null,
-    limit,
-  );
+  return pageOf(call.url, rows, rows.at(-1)?.id, page.next !== null, limit);
 }
 
 /** @route GET /api/admin/orgs/:org/teams/:slug/members */
@@ -266,10 +347,7 @@ async function postTeam(call: RestCall, org: string): Promise<Response> {
   const body = await bodyOf(call.request);
   onlyFields(body, ["name", "slug"]);
   const name = teamNameOf(body["name"]);
-  const slug = teamSlugOf(
-    body["slug"] ?? fail(400, "contract", "slug must be a team's slug"),
-    name,
-  );
+  const slug = teamSlugOf(body["slug"]);
   const o = await orgAnd(call, org, []);
   const made = await TenantClient.createTeam(
     tenant,
@@ -348,6 +426,31 @@ async function putTeamRepo(
   return Response.json({ slug, role });
 }
 
+/**
+ * @route PUT /api/admin/orgs/:org/members/:login
+ * A member restored from a backup, with the role it had and no invitation.
+ * A site administrator's only (siteAdmin: 401, 403); role member or owner (400); the org and a
+ * person who isn't retired (404).
+ */
+async function putRestoredMember(
+  call: RestCall,
+  org: string,
+  login: string,
+): Promise<Response> {
+  const { tenant } = await adminOf(call);
+  const { role } = await bodyOf(call.request);
+  if (role !== "member" && role !== "owner")
+    return badRequest("role must be member or owner");
+  const o = await orgAnd(call, org, [login]);
+  const person = o.named.get(login.toLowerCase());
+  if (person === undefined || person.type === "Organization" || person.retired)
+    return fail(404, "not-found", "no such user or agent");
+  await TenantClient.restoreMember(tenant, { tenantId: o.org.id }, person.id, {
+    role,
+  });
+  return Response.json({ login: person.login, role, restore: true });
+}
+
 export {
   ROUTE_CALLS,
   getMembers,
@@ -355,6 +458,7 @@ export {
   getTeams,
   postOrg,
   postTeam,
+  putRestoredMember,
   putTeamMember,
   putTeamRepo,
 };

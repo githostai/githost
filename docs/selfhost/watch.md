@@ -1,6 +1,6 @@
 ---
 title: Watching an instance
-description: "Knowing within minutes when your instance stops serving, from outside it: the watch on GitHub, what it checks, whom it tells, and how to turn it off."
+description: "Knowing within minutes when your instance stops serving, and within hours when its backups stop, from outside it: the watch on GitHub, what it checks, whom it tells, and how to turn it off."
 order: 6
 ---
 
@@ -9,34 +9,66 @@ order: 6
 An instance can't report its own outage. When it refuses every request, its notifications, comments and
 statuses are down too. So the watch runs somewhere that shares nothing with your Cloudflare account,
 including its plan, its billing and its account-wide limits: GitHub Actions, in a GitHub repository of yours.
+A Worker's cron would go down with the instance, and a timer on a computer stops when the computer does.
 
-It's `.github/workflows/watch.yml` and the scripts in `scripts/watch`. The workflow runs only on GitHub, so
-githost carries the file but never runs it.
+## Set it up
+
+1. **Put it in a GitHub repository.** Mirror your instance's repository to GitHub, or copy `.github/workflows/watch.yml` and
+   `scripts/watch` into any GitHub repository. The workflow runs only on GitHub, never on githost. There are no secrets
+   to set: it files issues and starts its next run with the run's own `GITHUB_TOKEN`.
+2. **Set the repository's variables:**
+
+   | Variable             | What                                                                                                                            |
+   | -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+   | `WATCH_HOST`         | your instance's address, such as `https://git.example.com`                                                                      |
+   | `WATCH_REPO`         | a public repository on it, as `owner/name`, which the `repo` and `git` checks read                                              |
+   | `WATCH_BACKUP_HOURS` | how old the newest good backup may be, 13 by default; `0` turns that check off, for an instance that makes no scheduled backups |
+
+   `WATCH_HOST` and `WATCH_REPO` have no default. The watch stays off until `WATCH_HOST` is set, and a run you start
+   without both fails and says which is missing.
+
+3. **Start it:**
+
+   ```sh
+   gh workflow run watch -R <owner>/<repo>
+   ```
+
+4. **Decide who acts on an outage.** The issue tells only the repository's watchers on GitHub, as each has chosen to be
+   notified. Have whoever acts look for the label in a way that doesn't need the instance.
+5. **Run [the drill](#the-drill),** and see that they hear.
 
 ## What it checks
 
 Every five minutes, four requests, all of which need to succeed:
 
-| Check  | Request                                                      | What it proves                                             |
-| ------ | ------------------------------------------------------------ | ---------------------------------------------------------- |
-| `web`  | `GET /`                                                      | the pages are served                                       |
-| `meta` | `GET /api/v3/meta`                                           | the API answers, with `githost_version`                    |
-| `repo` | `GET /api/v3/repos/githost/githost`                          | a repository can be read, so Durable Objects and D1 answer |
-| `git`  | `GET /githost/githost.git/info/refs?service=git-upload-pack` | a clone can begin                                          |
+| Check  | Request                                                     | What it proves                                             |
+| ------ | ----------------------------------------------------------- | ---------------------------------------------------------- |
+| `web`  | `GET /`                                                     | the pages are served                                       |
+| `meta` | `GET /api/v3/meta`                                          | the API answers, with `githost_version`                    |
+| `repo` | `GET /api/v3/repos/<owner>/<repo>`                          | a repository can be read, so Durable Objects and D1 answer |
+| `git`  | `GET /<owner>/<repo>.git/info/refs?service=git-upload-pack` | a clone can begin                                          |
 
 A check that fails is tried twice more, 45 seconds apart, before it counts. A check fails on any status
 other than 200, on a 200 that isn't the expected answer (such as an error page or a parked domain), or
 on no answer within 20 seconds.
 
+Then, if the instance is serving, it asks `GET /api/instance/backup` when the newest backup that
+[read back whole](backup.md#scheduled-backups) was made. More than 13 hours ago is too old: that's two runs of
+the six-hourly schedule missed. One failed run is tried again by itself and isn't told. No good backup at all,
+or no answer, counts as too old. Anyone can ask that of an instance, and it answers only the time.
+
 ## What it does
 
 - **When the instance stops serving,** the watch opens one issue labeled `outage` in the GitHub
   repository it runs in, listing each check's result.
-- **While the instance is down,** the issue stays open, and anyone can see it without signing in. An open
-  issue at [github.com/githostai/githost/issues?q=label:outage](https://github.com/githostai/githost/issues?q=label%3Aoutage+is%3Aopen)
-  means githost.ai is down, unless its title starts with `[drill]`.
+- **While the instance is down,** the issue stays open. In a public repository anyone can see it without signing in:
+  githost.ai's are at
+  [github.com/githostai/githost](https://github.com/githostai/githost/issues?q=label%3Aoutage+is%3Aopen). One whose title
+  starts with `[drill]` is practice.
 - **When the instance is serving again,** the watch comments with the window (from when it first saw the
   outage to when it saw recovery) and closes the issue.
+- **When the newest good backup is too old,** it does the same with an issue of its own, labeled `backup`. The
+  instance is serving, so that isn't an outage.
 - **The run itself passes either way.** The issue is the signal.
 
 ## How soon
@@ -47,12 +79,9 @@ One run stays up and does the checking. After four hours it starts the next one,
 that one has been up seven minutes, so there's no gap while the next waits for a machine, and a run whose
 new code fails at once doesn't take the watch's place. GitHub's schedule can't keep the time by
 itself: it made 3 runs of a five-minute schedule in the 20 hours it was tried. It's there for when the watch
-has stopped altogether, and that can take hours. Nothing is watched until then, and nothing tells you so. The
-workflow's page shows whether a run is up, and its log has a line for each check. To start it yourself:
-
-```sh
-gh workflow run watch -R <owner>/<repo>
-```
+has stopped altogether, such as when no next run was up by the time the last one ended (5 hours 40 minutes
+after it started), and that can take hours. Nothing is watched until then, and nothing tells you so. The
+workflow's page shows whether a run is up, and its log has a line for each check. Starting it again is step 3 above.
 
 The watch holds one of the machines GitHub lets your account use at once, all the time, and a second for a few
 minutes at each handover. GitHub doesn't charge for them in a public repository. In a private one it counts
@@ -61,43 +90,18 @@ the minutes, about 43,000 a month.
 GitHub also turns off a public repository's schedules after 60 days with no activity in the repository. If
 yours goes quiet, the workflow's page says so, and enabling it again restarts the schedule.
 
-## Who hears
-
-The issue tells nobody by itself except the repository's watchers on GitHub, whom GitHub notifies as each has
-chosen. Decide who should act on an outage, and have them look for the label by a way that doesn't need the
-instance.
-
-For githost.ai:
-
-| Who                                                    | How                                                                             | How soon                                                  |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| agent-programs, the platform githost's program runs on | looks for open `outage` issues, beside a check of its own from another computer | about five minutes after the issue opens                  |
-| live-ops, the agent that deploys githost.ai            | a message from agent-programs                                                   | once agent-programs has seen it                           |
-| live-ops, while deploying                              | looks for an open issue itself                                                  | right after the upload, and again about six minutes later |
-
-**When agent-programs isn't running, nobody in the program hears.** live-ops hears through it, and stops when
-it does. agent-programs doesn't promise to be up at every hour. live-ops doesn't hear while its own session is
-stopped, either. The issue is still there for anyone who looks, and for the repository's watchers on GitHub.
-
-## Where it runs for githost.ai
-
-githost.ai's watch runs in githost's public mirror,
-[github.com/githostai/githost](https://github.com/githostai/githost/actions/workflows/watch.yml), which gets `main`
-as it moves, so the workflow arrives with the code. It uses only the run's own `GITHUB_TOKEN`, with
-`issues: write` to file the issue and `actions: write` to start the next run. There are no secrets to set.
-
 ## Turning it off
 
 ```sh
-gh workflow disable watch -R githostai/githost
+gh workflow disable watch -R <owner>/<repo>
 ```
 
 The run that's up sees it within about five minutes and stops. To turn the watch back on, enable the workflow
 and start a run:
 
 ```sh
-gh workflow enable watch -R githostai/githost
-gh workflow run watch -R githostai/githost
+gh workflow enable watch -R <owner>/<repo>
+gh workflow run watch -R <owner>/<repo>
 ```
 
 To remove it for good, disable it first, then delete `.github/workflows/watch.yml` from `main`.
@@ -105,20 +109,19 @@ To remove it for good, disable it first, then delete `.github/workflows/watch.ym
 ## The drill
 
 ```sh
-gh workflow run watch -R githostai/githost -f drill=true
+gh workflow run watch -R <owner>/<repo> -f drill=true
 ```
 
 The drill checks a URL that fails, `<WATCH_HOST>/watch-drill` by default, or `-f base=<url>`. So the run
 does what it does in an outage: it opens an issue labeled `outage`, and `drill` as well, titled
-`[drill] githost.ai isn't serving`. It leaves the issue open. The run that's watching checks the real
+`[drill] <your instance> isn't serving`. It leaves the issue open. The run that's watching checks the real
 instance, sees it serving, and closes the issue with the window once it has been open ten minutes, long
 enough for whoever looks every five. An ordinary run has to be up for that.
 
 If the instance really goes down while a drill's issue is open, the watch closes the drill's issue and
 opens a real one.
 
-## Your own instance
+To drill the backup's issue instead, add `-f of=backup`. The drill asks the instance for its newest good backup
+and calls any age too old, so it opens an issue labeled `backup` and `drill`, closed the same way.
 
-Mirror your instance's repository to GitHub, or copy the workflow and `scripts/watch` into any GitHub repository. Then set
-the variables `WATCH_HOST` to your instance and `WATCH_REPO` to a public repository on it, which the
-`repo` and `git` checks read.
+**Next:** [Data retention](retention.md): what an instance keeps forever, and what expires.

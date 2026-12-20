@@ -10,7 +10,7 @@
 // collab sends `viewer: { can_*, reasons }` on issues and PRs. Use that, not this, for those.
 import type { RepoPermissions } from "./api";
 
-/** Actions as in platform's model (projects/platform/MODEL.md §2), the ones the UI gates. */
+/** Actions as in platform's model, the ones the UI gates. */
 export type RepoAction =
   | "metadata:read"
   | "contents:read"
@@ -19,6 +19,7 @@ export type RepoAction =
   | "issues:triage"
   | "pulls:write"
   | "pulls:triage"
+  | "pulls:judge"
   | "pulls:review"
   | "pulls:merge"
   | "actions:write"
@@ -39,6 +40,7 @@ const NEEDS: Record<RepoAction, Level> = {
   "issues:triage": "triage",
   "pulls:write": "pull",
   "pulls:triage": "triage",
+  "pulls:judge": "pull",
   "pulls:review": "push",
   "pulls:merge": "push",
   "actions:write": "push",
@@ -60,6 +62,7 @@ const READ_ONLY_WHEN_ARCHIVED: ReadonlySet<RepoAction> = new Set<RepoAction>([
   "issues:triage",
   "pulls:write",
   "pulls:triage",
+  "pulls:judge",
   "pulls:review",
   "pulls:merge",
   "actions:write",

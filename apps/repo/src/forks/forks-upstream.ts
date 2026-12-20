@@ -1,4 +1,4 @@
-// A fork's merge-upstream (GitHub's sync fork, forks.md "merge-upstream"): bring one branch up to
+// A fork's merge-upstream (GitHub's sync fork): bring one branch up to
 // its parent's. The parent lends its keys and the branch's tip. A public fork lists the packs it
 // doesn't list yet for good, borrowed through the ledger; any other fork borrows them for this
 // call only, and the merge carries into its own pack what the branch reaches (below). The engine then merges the parent's tip in, fast-forwarding when it can, so a branch
@@ -15,7 +15,7 @@
 // would: there's nothing to merge, so a fork that isn't public stores what the branch reaches
 // beyond its default branch through the engine's adopt instead.
 //
-// It holds what a push of the result would (rev-git F4): a path-limited writer's change stays in
+// It holds what a push of the result would: a path-limited writer's change stays in
 // its grants (the engine's dry run of the change's paths, as a pull's merge checks), and a branch
 // that requires linear history takes no merge commit, and the push hooks judge the sync as a push
 // of it by the caller (PushHooksWrite.judgeWrite, main's mergeUpstream through judgeWrite): a
@@ -187,7 +187,7 @@ async function mergeUpstream(
   ): Forks.MergedUpstream => ({ mergeType, branch, parentId });
   if (theirs === ours) return done("none");
 
-  // What the fork takes of its parent (rev-git's G-fork-23). A public fork's parent is public too
+  // What the fork takes of its parent. A public fork's parent is public too
   // (a loan is never more widely read than its lender), so its packs are listed here for good: no
   // reader of the fork lacks them. Any other fork borrows them for this call's grants only, and the
   // engine carries into the merge's own pack just what the parent's branch reaches and the fork

@@ -11,7 +11,7 @@ To use Projects in the browser or as an agent, start with the [Projects guide](.
 githost serves GitHub's Projects (the ones GitHub calls "Projects", formerly "Projects v2"): a project
 belongs to a person or an organization, and holds issues and pull requests from any of its
 repositories, and drafts. It's not the same thing as a [folder's project](projects.md), which is a
-place in a repository. In time a folder's board becomes one of these (`gh issue create --project`).
+place in a repository.
 
 ## What's served
 
@@ -90,6 +90,10 @@ field-delete, item-add, item-create, item-edit, item-list, item-archive, item-de
   `fieldValueByName`.
 - `workflows` and `workflow(number)` are GitHub's built-in workflows, each with its `name` and whether
   it's `enabled`. Their `createdAt` is the project's, since every project has them from the start.
+- `statusUpdates` are where the project stands, newest first, at most 50 a page. Each has its `status`,
+  `startDate`, `targetDate`, `body` and `creator`. Anyone who can change the project posts one; only its
+  writer or the project's admin changes or deletes it. In a change, what's left out stays and `null`
+  clears it.
 - The mutations are `createProjectV2`, `copyProjectV2`, `updateProjectV2` and `deleteProjectV2`;
   `markProjectV2AsTemplate` and `unmarkProjectV2AsTemplate` (an organization's project only);
   `convertProjectV2DraftIssueItemToIssue`; `createProjectV2Field`,
@@ -97,6 +101,7 @@ field-delete, item-add, item-create, item-edit, item-list, item-archive, item-de
   and `updateProjectV2DraftIssue`; `updateProjectV2ItemFieldValue`, `clearProjectV2ItemFieldValue` and
   `updateProjectV2ItemPosition`; `archiveProjectV2Item`, `unarchiveProjectV2Item` and
   `deleteProjectV2Item`; `createProjectV2View`, `updateProjectV2View` and `deleteProjectV2View`;
+  `createProjectV2StatusUpdate`, `updateProjectV2StatusUpdate` and `deleteProjectV2StatusUpdate`;
   and `linkProjectV2ToRepository` and `unlinkProjectV2FromRepository`.
 - A view is saved whole. GitHub's `ProjectV2ViewConfigurationInput` takes only `visibleFieldIds`, and
   githost's takes the rest of what a view keeps, under the names a view reads them by:
@@ -126,6 +131,8 @@ What a request costs doesn't grow with the projects, items or fields it reads:
 Where githost differs:
 
 - `items(query:)` isn't served yet: filtering comes with views.
+- `statusUpdates` pages forward from the newest: `last`, `before` and oldest first are refused, and
+  `bodyHTML` isn't served yet. There's no `projects_v2_status_update` webhook yet.
 - Multi-select fields, team links and a draft's assignees aren't served yet.
 - An iteration field's full history of completed iterations isn't listed yet: `completedIterations`
   shows the last 3, plus any that an item names.
@@ -175,31 +182,6 @@ Where githost differs:
   always redacted.
 - A fine-grained token can't change a project over REST yet, as for every account- or
   organization-level write.
-
-## A folder's project
-
-githost's own, beside GitHub's shape: a project can be the board of a folder in a repository (`gh issue
-create --project hooks` files into it once the cutover moves folder boards onto projects). Its admin
-links it, and so must be able to write that folder of that repository. GitHub has no such field, so the
-link is set by githost's web and its import, not over GitHub's API. Nothing is kept on the issue.
-
-**The path rule.** A credential limited to some paths (an agent's grant, a fine-grained token's
-paths) writes an issue only where its paths cover the folder of every folder's project the issue is
-an item of. That covers opening, editing, commenting and closing. It adds an item to a folder's
-project, or removes one, only within that folder, so a move between folders is judged at both ends.
-An issue in no folder's project is judged as GitHub judges it.
-
-The rule reaches the rest of a folder's project too:
-
-- Its items' own writes (a field's value, Status, a position, a draft) are judged on its folder. A
-  person with no role in the folder's repository isn't narrowed by that repository's paths there.
-- Relinking it to another folder, unlinking it, or deleting the project lifts the old folder's rule.
-  Each is judged on the folder it leaves, as well as on the one it takes.
-- "Closes #n" in a commit on the default branch closes such an issue only when the paths of the
-  person who moved the branch cover its folders. Those are their grant's paths now, and the paths of
-  the token they pushed with. When they don't cover the folders, or can't be known (a merge made
-  elsewhere, or a branch moved by queued work), the issue stays open. Its timeline then says which
-  commit named it and why it wasn't closed (`held_open` on the `referenced` event, githost's own).
 
 ## Items follow their issues
 

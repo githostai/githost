@@ -1,5 +1,5 @@
 // The export aspect's ops: a snapshot started, read a page at a time, and dropped (or expired).
-// Every route is the repository's admins' (members:admin, B-1) on api's S(api, export). Each call
+// Every route is the repository's admins' (members:admin) on api's S(api, export). Each call
 // is one SQL transaction and at most one directory read: the owner's login at the start, or a
 // page of `people`'s logins.
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
@@ -18,6 +18,7 @@ import { migrateUnderExport } from "./export-migrate.ts";
 import { MIGRATIONS } from "../repo/repo-domain.ts";
 import * as ExportSql from "./export-sql.ts";
 import { NOT_EXPORTED } from "./export-tables.ts";
+import { SEGMENT_PREFIX } from "./restore-segment.ts";
 import {
   API_ADMIN,
   API_EXPORT,
@@ -26,14 +27,18 @@ import {
   PEOPLE,
   PEOPLE_PAGE,
   isRepositoryManifest,
+  requireRestoreClaims,
   type Manifest,
   type Page,
 } from "./export.ts";
 
-/** The other objects an export lists: CI logs and release assets (export-restore.md, 5). */
-const PREFIXES = ["ci/{key}/logs/", "releases/{id}/"];
+/**
+ * The other objects an export lists: CI logs, release assets, and the event
+ * log's segments past its window (githost#197).
+ */
+const PREFIXES = ["ci/{key}/logs/", "releases/{id}/", SEGMENT_PREFIX];
 
-/** No snapshot by that id: it was dropped, replaced by a newer one, or expired (B-2). */
+/** No snapshot by that id: it was dropped, replaced by a newer one, or expired. */
 const noSuchExport = (): never => {
   throw new HttpError({
     status: 404,
@@ -64,10 +69,10 @@ async function admin(access: Repo.ContextAccess): Promise<Subject> {
   return (await can(access, "members:admin")).subject;
 }
 
-/** Whether an export or restore that `admin` let in is a site administrator's: the operator's backup. */
-function isOperators(access: Repo.ContextAccess): boolean {
-  const o = opened(access);
-  return o?.claims.kind === "service" && o.claims.purpose === API_ADMIN.purpose;
+/** The subject of the instance's own restore (API_RESTORE), the only one whose writes a restore takes. */
+function restorer(access: Repo.ContextAccess): Subject {
+  requireRestoreClaims(opened(access));
+  return subjectOf(access);
 }
 
 /** A pack's R2 key under packs/ with its storage key as `{key}`: a fork's lie under its network's. */
@@ -137,7 +142,7 @@ function hold(context: Repo.Context, id: string): void {
   ExportSql.hold(context.sql, id, Date.now() + HOLD_MS);
 }
 
-/** A page of `table` as it was at the snapshot's moment, after row `after` (B-3). */
+/** A page of `table` as it was at the snapshot's moment, after row `after`. */
 async function page(
   access: Repo.ContextAccess,
   id: string,
@@ -217,14 +222,4 @@ function migrate(
   });
 }
 
-export {
-  admin,
-  drop,
-  expire,
-  hold,
-  isOperators,
-  manifest,
-  migrate,
-  page,
-  start,
-};
+export { admin, drop, expire, hold, restorer, manifest, migrate, page, start };

@@ -1,4 +1,4 @@
-// mcp assembled (program design/mcp.md, "Order"): serve:system's whole system, reached as a client
+// mcp assembled: serve:system's whole system, reached as a client
 // reaches it. An acceptance agent's token on POST /mcp goes through serve's routes to mcp, whose caller
 // is verified by auth and whose tools call auth's Account, the directory and repo's Domains. Each
 // tool here crosses a different Worker: whoami (auth's Account), open_issue and issues (the
@@ -16,6 +16,7 @@ import {
   describeCount,
   summarizeCount,
 } from "./subrequests.ts";
+import { holdSuiteRows } from "./rows.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const ADMIN = "t";
@@ -388,6 +389,13 @@ void describe("mcp on serve:system", () => {
   void it("left no failed delivery or error in the serve's log", () => {
     ok(!/delivery to inbox\S* failed/.test(log), log.slice(-4000));
     ok(!/SQLITE_ERROR/.test(log), log.slice(-4000));
+  });
+  void it("kept every Durable Object use within its rows ceiling", async () => {
+    const over = await holdSuiteRows(base);
+    ok(
+      over.length === 0,
+      `rows over their ceilings (routes.ts OBJECT_ROWS, a route's or a message policy's rows):\n${over.join("\n")}`,
+    );
   });
   void it("kept every invocation within its route's subrequest bound", async (t) => {
     const count = await countSubrequests(base);

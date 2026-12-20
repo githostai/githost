@@ -2,9 +2,8 @@
 // Only this module writes them. Every cursor is read (`.one()` / `.toArray()`), so no RETURNING is
 // left unread to break the next transaction.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../migrations/repo/0001-repo.sql";
-import migration0002 from "../../migrations/repo/0002-audit.sql";
-import migration0003 from "../../migrations/repo/0003-pushed-bytes.sql";
+import migration0003 from "../../migrations/repo/0003-tables.sql";
+import migration0004 from "../../migrations/repo/0004-deletion-told.sql";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Migration } from "@githost/lib/migrate";
@@ -13,9 +12,8 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "./repo.ts";
 
 const repoMigrations: readonly Migration[] = [
-  { aspect: "repo", version: 1, name: "repo", sql: migration0001 },
-  { aspect: "repo", version: 2, name: "audit", sql: migration0002 },
-  { aspect: "repo", version: 3, name: "pushed-bytes", sql: migration0003 },
+  { aspect: "repo", version: 3, name: "tables", sql: migration0003 },
+  { aspect: "repo", version: 4, name: "deletion-told", sql: migration0004 },
 ];
 
 /** The row as SQL holds it: settings as JSON, the version as a counter. */
@@ -256,8 +254,9 @@ function selectRepoWikiSynced(sql: SqlStorage): number | null {
 
 /**
  * In a wiki, what it follows of its parent's row (wiki/wiki-ops.ts sync), when `sync.version` is
- * newer than the last it applied; or, when the wiki `asked`, when that's still the one it had applied
- * as it asked. Whether it changed.
+ * newer than the last it applied; or, when the wiki `asked`, also when that's still the one it had
+ * applied as it asked, whatever the version. Two asks can be out at once, so the older answer landing
+ * first doesn't keep out the newer. Whether it changed.
  */
 function syncRepoWiki(
   sql: SqlStorage,
@@ -282,7 +281,7 @@ function syncRepoWiki(
           "WHERE wiki_of IS NOT NULL AND " +
           (asked === undefined
             ? "(wiki_synced IS NULL OR wiki_synced < ?)"
-            : "wiki_synced IS ?") +
+            : "(wiki_synced IS ? OR wiki_synced < ?)") +
           " RETURNING repo_id",
         sync.name,
         sync.ownerId,
@@ -293,9 +292,27 @@ function syncRepoWiki(
         sync.hasWiki ? "true" : "false",
         sync.version,
         now,
-        asked === undefined ? sync.version : asked.since,
+        ...(asked === undefined ? [] : [asked.since]),
+        sync.version,
       )
       .toArray().length > 0
+  );
+}
+
+/**
+ * In a wiki, that its row already says what its parent's did at `version`, asked for when `since` was
+ * the last applied: noted as syncRepoWiki would, so an older answer still on its way isn't applied over it.
+ */
+function noteRepoWikiSynced(
+  sql: SqlStorage,
+  version: number,
+  since: number | null,
+): void {
+  sql.exec(
+    "UPDATE repo SET wiki_synced = ? WHERE wiki_of IS NOT NULL AND (wiki_synced IS ? OR wiki_synced < ?)",
+    version,
+    since,
+    version,
   );
 }
 
@@ -310,7 +327,7 @@ function setRepoState(sql: SqlStorage, state: Repo.State, now: number): void {
   if (after !== undefined) tellWiki(sql, after, now);
 }
 
-/** The delete saga's job row (program notebooks/repo-domain-sagas.md). */
+/** The delete saga's job row. */
 interface RepoDeletion {
   readonly repoId: number;
   readonly startedAt: number;
@@ -329,6 +346,8 @@ interface RepoDeletion {
   readonly released: boolean;
   readonly failures: number;
   readonly lastError: string | null;
+  /** When site administrators last heard that the purge is waiting. */
+  readonly toldAt: number | null;
   /** The act that deleted it, then the one that began its purge. */
   readonly cause: Audit.Cause | null;
 }
@@ -358,6 +377,7 @@ type RepoDeletionRow = {
   readonly released: number;
   readonly failures: number;
   readonly lastError: string | null;
+  readonly toldAt: number | null;
   readonly cause: string | null;
 };
 
@@ -399,7 +419,7 @@ function selectRepoDeletion(sql: SqlStorage): RepoDeletion | undefined {
     .exec<RepoDeletionRow>(
       "SELECT repo_id AS repoId, started_at AS startedAt, restorable_until AS restorableUntil, by_id AS byId, " +
         "last_seq AS lastSeq, marked, drained, uncounted, purged_at AS purgedAt, purged_by AS purgedBy, " +
-        "purge_drained AS purgeDrained, unlisted, released, failures, last_error AS lastError, cause " +
+        "purge_drained AS purgeDrained, unlisted, released, failures, last_error AS lastError, told_at AS toldAt, cause " +
         "FROM repo_deletion LIMIT 1",
     )
     .toArray()[0];
@@ -435,6 +455,11 @@ function startRepoPurge(
     byId,
     causeNow(sql),
   );
+}
+
+/** Site administrators heard at `at` that the purge is waiting; null once they hear it's done. */
+function setRepoDeletionTold(sql: SqlStorage, at: number | null): void {
+  sql.exec("UPDATE repo_deletion SET told_at = ?", at);
 }
 
 /** A restore ends the deletion: the job row goes, and the scheduled purge finds nothing. */
@@ -655,6 +680,7 @@ export {
   updateRepoOwner as updateOwner,
   setRepoState as setState,
   setRepoWikiId as setWikiId,
+  noteRepoWikiSynced as noteWikiSynced,
   selectRepoWikiSynced as selectWikiSynced,
   syncRepoWiki as syncWiki,
   insertRepoDeletion as insertDeletion,
@@ -663,6 +689,7 @@ export {
   startRepoPurge as startPurge,
   deleteRepoDeletion as deleteDeletion,
   failRepoDeletion as failDeletion,
+  setRepoDeletionTold as setDeletionTold,
   insertRepoRestore as insertRestore,
   selectRepoRestore as selectRestore,
   markRepoRestorePart as markRestorePart,

@@ -11,7 +11,7 @@
 //    the one door), the pack, the settle, and the pull merged (PullsOps.recordMerged).
 // A base with no branch is the gate's blocker ("no base branch"), so the engine always merges.
 //
-// 6. Push hooks (A-473, main's judgeWrite): the merged tip is judged as a push of it by the merger,
+// 6. Push hooks: the merged tip is judged as a push of it by the merger,
 //    from the change lists the engine's merge answered with; a refusal is 422 `hooks` and its pack
 //    goes with the receive. The transaction records the runs (pushhooks-write.ts commitWrite).
 //
@@ -23,8 +23,6 @@ import * as Leaked from "../repo/leaked.ts";
 import type { CodeActions } from "@githost/engine/contract";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
-import * as Queue from "@githost/lib/queue";
-import * as QueueSql from "@githost/lib/queue-sql";
 import { grantWith } from "../code/code-ops.ts";
 import * as ForksCopy from "../forks/forks-copy.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
@@ -35,6 +33,7 @@ import * as JobsOps from "../packs/jobs-ops.ts";
 import * as AuditBypass from "../audit/audit-bypass.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
+import * as ReceivesOps from "../packs/receives-ops.ts";
 import { visibleAmong } from "../packs/readable-ops.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
@@ -396,11 +395,7 @@ async function mergePull(
       sealHash: null,
       startedAt: now,
     });
-    QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
-      context.sql,
-      { type: "packs/receive-expire", id },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: exp },
-    );
+    ReceivesOps.sweepReceives(context.sql, now);
   });
 
   const made = await engineMerge(access, as, number, req, pre, key, borrowed);
@@ -488,7 +483,7 @@ async function engineMerge(
   const r = await context.ports.engine.code<CodeActions["merge"]["answer"]>(
     // A fork's head not stored here: the grant borrows its packs (forks/lend), and `carry` puts what the head
     // has and the base lacks into the merge's pack, so the base holds every object it now
-    // references (forks.md, "Merge"; past the class's object limit, a 422 before any write).
+    // references (past the class's object limit, a 422 before any write).
     await grantWith(context, merger, "push", borrowed),
     "merge",
     {
@@ -817,11 +812,7 @@ async function queueGroup(
       sealHash: null,
       startedAt: now,
     });
-    QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
-      context.sql,
-      { type: "packs/receive-expire", id },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: exp },
-    );
+    ReceivesOps.sweepReceives(context.sql, now);
   });
   const by = ask.enqueuer.accountId;
   const logins = await context.ports.directory.logins([by]);

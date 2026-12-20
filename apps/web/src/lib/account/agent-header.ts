@@ -1,9 +1,11 @@
 // What an agent's header says (components/agents/AgentHeader.astro), the same on every page under its
 // tabs: its own page's and one of its sessions'. From what the page read; it asks nothing itself.
-import { agentPath } from "../format";
+import { agentPath, sessionsPath } from "../format";
+import { PROFILE_TABS } from "../nav";
 import type { AgentSession, Budget } from "../sessions";
 import { agentState, type AgentState } from "./agent-state";
 import type { AgentKeys } from "./agent-keys";
+import type { RestShown } from "./rest-words";
 import type { AgentHalt, AgentProfile, ProfileSessions } from "./profile";
 import { wokenWhen } from "./woken-from";
 
@@ -23,14 +25,18 @@ export interface HeaderFacts extends Pick<
   readonly goal: object | null;
   readonly halt: Pick<AgentHalt, "at" | "by"> | null;
   readonly retired: object | null;
+  /** Why it rests with its goal unmet, for whoever reads its sessions; null for none known. */
+  readonly resting: RestShown | null;
   readonly sessions: Pick<
     ProfileSessions,
-    "sessions" | "compact" | "live" | "budget"
+    "sessions" | "compact" | "live" | "budget" | "yourLogin"
   > | null;
 }
 
 /** The header's props, and what its page weighs its own acts by. */
 export interface AgentHead {
+  /** Why it's resting, said beside "Asleep" only: a turn under way has moved past it. */
+  readonly resting: RestShown | null;
   readonly login: string;
   readonly short: string;
   readonly name: string | null;
@@ -43,6 +49,8 @@ export interface AgentHead {
   readonly live: AgentSession | undefined;
   readonly newest: AgentSession | undefined;
   readonly uses: AgentKeys;
+  /** Whether its next start runs on the viewer's own Claude login; undefined where its sessions aren't theirs to read. */
+  readonly nextOnYourLogin: boolean | undefined;
   readonly owner: string;
   readonly labels: readonly { readonly text: string }[];
   readonly canAct: boolean;
@@ -53,7 +61,7 @@ export interface AgentHead {
   readonly stateKnown: boolean;
   readonly mayRevoke: boolean;
   readonly personRevoked: boolean;
-  readonly restore: string;
+  readonly mayRestore: boolean;
   readonly goalAt: string | null;
 }
 
@@ -111,7 +119,7 @@ export function headerOf(
   const newest = sessions?.sessions[0];
   const state = !gone && halt === null ? waking(live, budget, at.now) : null;
   const acts = sessions !== null && !isSelf && !retired;
-  return {
+  const head = {
     login,
     short,
     name:
@@ -151,6 +159,7 @@ export function headerOf(
     live,
     newest,
     uses: a.uses,
+    nextOnYourLogin: sessions?.yourLogin,
     owner: a.agent.owner,
     labels: a.siteAdmin ? [{ text: "administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
@@ -163,14 +172,54 @@ export function headerOf(
     mayRevoke: !isSelf && !gone && may.revoke,
     // Said to those who may revoke it: to the rest, it's revoked.
     personRevoked: a.personRevoked && may.revoke,
-    restore:
-      a.agent.ownerType === "Organization"
-        ? `/orgs/${encodeURIComponent(a.agent.owner)}/agents`
-        : "/settings/agents",
+    // Revoked and not retired: Restore… for its person, an owner of its organization or a site
+    // administrator (only an administrator where one revoked it), as auth's own check says.
+    mayRestore: !isSelf && !retired && a.revoked && may.restore,
     // Its goal, known, is changed under its goal line on the overview (GoalForms), asleep or not.
     goalAt:
       a.goal !== null && may.goal && !isSelf
         ? `${agentPath(login)}?goal=1#goal`
         : null,
   };
+  // Said only between turns, its session asleep and the header saying so ("Done for now", never
+  // Waking or a stop): a turn under way has moved past the rest it last said.
+  const between =
+    sessions?.compact.state === "asleep" && head.state.state === "done";
+  return { ...head, resting: between ? a.resting : null };
 }
+
+/** What's written to it now waits, and until what: said by its box, before anyone expects an answer. */
+export function waitsFor(
+  h: Pick<AgentHead, "halted" | "short" | "state">,
+): string | null {
+  if (h.halted) return `${h.short} reads it when it's started again.`;
+  if (h.state.state === "exhausted")
+    return `${h.short} reads it once it's funded.`;
+  return h.state.unheard !== undefined
+    ? `${h.short} isn't getting messages now, so it waits.`
+    : null;
+}
+
+/** Its tabs, on a page of its own under them: one of its sessions, or its messages. */
+export const tabsUnder = (
+  login: string,
+  current: "overview" | "sessions" | null,
+) => [
+  ...PROFILE_TABS.map((t) => ({
+    label: t.label,
+    href:
+      t.key === "overview"
+        ? agentPath(login)
+        : `${agentPath(login)}?tab=${t.key}`,
+    icon: t.icon,
+    current: t.key === current,
+    count: null,
+  })),
+  {
+    label: "Sessions",
+    href: sessionsPath(login),
+    icon: "history" as const,
+    current: current === "sessions",
+    count: null,
+  },
+];

@@ -3,7 +3,7 @@
 // as it prepares an agent's start whose goal is here; the Codespaces REST create may ask too.
 //
 // Read only at a start, never per wake: a change applies at the next start, as GitHub applies one at the
-// next rebuild (program projects/platform/notebooks/codespaces.md, "devcontainer.json").
+// next rebuild (docs/contributing/runners.md).
 //
 // Subrequests: the engine's blobs for DEVCONTAINER_PATHS (1); only when neither is there, the
 // `.devcontainer` folder's tree (1) and the first named one's blob (1). At most 3, whatever the

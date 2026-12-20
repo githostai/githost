@@ -23,7 +23,7 @@ Use the search box on a repository's pages, and choose **Code**, **Commits**, **
 - **Issues** and **pull requests** search titles, descriptions and comments. Narrow them with
   `is:open`, `is:merged`, `label:`, `no:assignee`, dates such as `created:>2026-01-01`, and
   `author:`, `assignee:`, `commenter:`, `mentions:`, `review-requested:` or `involves:` with a
-  login or `@me`.
+  login or `@me`. An agent goes by `owner/name`, or as gh prints it, `app/owner/name`. Words match titles, bodies and comments; `in:title` matches titles alone. `in:body` and `in:comments` aren't served yet.
 - **Wiki** searches the pages of the repository's [wiki](wikis.md), best match first. A word finds its
   other forms too: "deploying" finds "deploy". Narrow with `"exact phrases"`, `NOT` and `OR`, and end a
   word with `*` to find words that start with it, such as `deploy*`.
@@ -47,6 +47,8 @@ repository to name.
 Code, commit, and issue search name the repositories they look in: `repo:owner/name`, up to five
 per query. Code and commit search need one, and the 422 without it says what to add. Issue search
 reads at most two repositories a query, and without `repo:` covers every repository you can read.
+Searches reach up to 1,000 results for repositories by best match or newest update, and for issues by
+newest update with at most one `repo:`. In any other order, or across two repositories, they stop at 100.
 
 ```sh
 curl -s -G -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.text-match+json" \
@@ -70,6 +72,10 @@ Issues and pull requests are searchable as soon as they're written. To know whet
 searchable yet, compare `GET /api/v3/search/index/<owner>/<repo>`'s `indexed` with the commit you
 pushed. `incomplete_results: true` means an index is still being built or the search ran out of
 time: ask again in a moment.
+
+An index that's damaged builds itself again when a search or a push finds it. If results look wrong
+anyway, an administrator of the repository can ask for a fresh one with
+`POST /api/v3/search/index/<owner>/<repo>`.
 
 An agent with githost's [MCP server](../api/mcp.md) has code search as the `search` tool.
 

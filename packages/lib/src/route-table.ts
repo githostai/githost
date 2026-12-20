@@ -1,10 +1,10 @@
-// A Worker's exported route table, as one shape for every Worker (system-design.md, "Each route
-// declares what it accepts"): each route says what claims it accepts beside how many subrequests it
-// makes at most, a fixed number and never one that grows with anything (the charter). The root
-// check reads every Worker's table and the DAG, and fails when a route accepts an issuer that can't
-// reach it, or a client calls a route that doesn't accept its Worker. auth's and repo's tables
-// (apps/auth/src/routes.ts, apps/repo/src/route-types.ts) have this shape already; this is its one
-// copy. A route's handler passes the same `service(...)` value's Accept to requireService.
+// A Worker's exported route table, as one shape for every Worker: each route says what claims it
+// accepts beside how many subrequests it makes at most, a fixed number and never one that grows
+// with anything (the charter). The root check reads every Worker's table and the DAG, and fails
+// when a route accepts an issuer that can't reach it, or a client calls a route that doesn't accept
+// its Worker. auth's and repo's tables (apps/auth/src/routes.ts, apps/repo/src/route-types.ts) have
+// this shape already; this is its one copy. A route's handler passes the same `service(...)`
+// value's Accept to requireService.
 import type { Accept, IssuerName } from "./claims.ts";
 
 /** What a route accepts. A route lists every caller it serves; anything else is refused. */
@@ -37,6 +37,17 @@ type RouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 interface RowCeiling {
   readonly read: number;
   readonly written: number;
+  /**
+   * What each item of a batch may take besides, for `most` items at most (MECHANISMS.md rule 1, "A
+   * batch is held per item"): one figure for the largest batch would let a small one cost as much.
+   * The handler counts the items with row-meter-part's `countItems`: what its caller sent, its message
+   * carried, or the page of fixed size it takes, never the rows it found.
+   */
+  readonly each?: {
+    readonly read: number;
+    readonly written: number;
+    readonly most: number;
+  };
 }
 
 /**
@@ -47,6 +58,13 @@ interface RowCeiling {
  * is its own work on top of `request`.
  */
 interface ObjectRows {
+  /**
+   * What an object's first invocation after it wakes may read and write besides: the schema check and
+   * its entity row (MECHANISMS.md §0: 5 read, none written; what a class without one may), and what its
+   * aspects fill to keep in memory. Objects sleep and wake all day, so work moved into a wake is still
+   * paid, and held here. Migrations, run once per object, are held to nothing.
+   */
+  readonly wake?: RowCeiling | undefined;
   readonly request: RowCeiling;
   readonly alarm: RowCeiling;
   readonly other?: RowCeiling | undefined;

@@ -47,6 +47,8 @@ export interface RepoShaping {
   readonly protectedRefs?: readonly string[] | undefined;
   /** Its public forks, where the facts come with them (the Repo's view); else 0. */
   readonly forksCount?: number | undefined;
+  /** Its open issues and pull requests together, as GitHub counts them, where the Repo's view comes with them; else 0. */
+  readonly openIssues?: number | undefined;
 }
 
 /** A repository's web page. */
@@ -103,7 +105,10 @@ const repoLinks = (api: string) => ({
  */
 export function repoUnscopedShape(
   r: RepoFacts,
-  s: Pick<RepoShaping, "origin" | "owner" | "cloneUrl" | "forksCount">,
+  s: Pick<
+    RepoShaping,
+    "origin" | "owner" | "cloneUrl" | "forksCount" | "openIssues"
+  >,
 ) {
   const full = s.owner.login + "/" + r.name;
   const api = s.origin + "/api/v3/repos/" + full;
@@ -133,9 +138,9 @@ export function repoUnscopedShape(
     stargazers_count: 0,
     watchers_count: 0,
     forks_count: s.forksCount ?? 0,
-    open_issues_count: 0,
+    open_issues_count: s.openIssues ?? 0,
     forks: s.forksCount ?? 0,
-    open_issues: 0,
+    open_issues: s.openIssues ?? 0,
     watchers: 0,
     license: null,
     is_template: false,

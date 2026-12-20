@@ -201,7 +201,7 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
               <td class="small" data-label="Last commit">
                 <span class="last">
                   <Oid oid={b.oid} href={commitPath(name, b.oid)} />
-                  <span class="by" title={b.account?.login ?? b.author.name}><Who name={b.account?.login ?? b.author.name} kind={b.account?.type ?? "unknown"} link={false} size={16} /></span>
+                  <span class="by" title={b.account?.login ?? b.author.name}><Who name={b.account?.login ?? b.author.name} kind={b.account?.type ?? "unknown"} link={false} size={16} truncate /></span>
                   <span class="muted when"><Time at={b.committedAt} /></span>
                 </span>
               </td>
@@ -218,13 +218,13 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
               </td>
               <td class:list={["small", { nil: !b.pull }]} data-label="Pull request">
                 {b.pull ? (
-                  <span class="pr">
-                    <StateLabel state={b.pull.draft ? "draft" : b.pull.state} size="sm" />{" "}
-                    <a href={pullPath(name, b.pull.number)} title={b.pull.title}>#{b.pull.number}<span class="sr-only"> {b.pull.title}</span></a>
-                  </span>
+                  <a class="pr" href={pullPath(name, b.pull.number)} title={b.pull.title}>
+                    <StateLabel state={b.pull.draft ? "draft" : b.pull.state} size="sm" />
+                    <span>#{b.pull.number}<span class="sr-only"> {b.pull.title}</span></span>
+                  </a>
                 ) : <span class="sr-only">no pull request</span>}
               </td>
-              <td class:list={["actions tools", { writes: canWrite }]}>
+              <td class:list={["actions corner tools", { writes: canWrite }]}>
                 <span class="tools-in">
                   <Button variant="invisible" size="sm" icon="history" href={commitsPath(name, { ref: b.name })} title="History" aria-label={`History of ${refName(b.name)}`} />
                   {base && !b.default && <Button variant="invisible" size="sm" icon="git-compare" href={comparePath(name, base, refName(b.name))} title={`Compare with ${base}`} aria-label={`Compare ${refName(b.name)} with ${base}`} />}
@@ -299,44 +299,32 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
   /* The tip, its author and age on one line: a long author name ends in an ellipsis, the age stays. */
   .last { display: inline-flex; align-items: baseline; vertical-align: baseline; gap: var(--space-2, 0.5rem); min-width: 0; max-width: 100%; }
   .last > .by { display: flex; min-width: 0; flex: 0 1 auto; }
-  .last > .by :global(.who) { min-width: 0; }
-  .last > .by :global(.who > span:not(.mark)) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
   .last > .when, .last > :not(.by) { flex: none; white-space: nowrap; }
   /* The name links to its files; default and protected are said beside it, only where true. */
   .name { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); min-width: 0; max-width: 100%; }
   /* History and compare: quiet icon buttons at the row's end, as GitHub ends a branch row. */
   td.tools { width: 1%; white-space: nowrap; padding-block: 0; vertical-align: middle; }
   .tools-in { display: inline-flex; gap: var(--space-1); }
-  /* On a phone's card they sit at the card's top right, beside the name, as on the desktop row's
-     end: on a line of their own they made every card a line taller. The name gives them room, so
-     a long one truncates before it runs under them. The button's own padding lines its glyph up
-     with the card's inset. */
+  /* On a phone's card they sit at its top right (DataTable's `corner`). */
   @media (max-width: 40rem) {
-    tbody tr { position: relative; }
-    :global(.cards table.data) td.tools {
-      position: absolute;
-      inset-block-start: calc(var(--space-3) - 0.25rem);
-      inset-inline-end: calc(var(--sheet-inset) - var(--space-2));
-      padding: 0;
-    }
     /* A finger's wider button, as one icon: the row holds three, and the card is 358px. */
-    .tools-in :global(.btn) { inline-size: var(--control-sm); padding-inline: 0; justify-content: center; }
+    .tools-in :global(.btn) { inline-size: var(--control-sm); padding-inline: 0; justify-content: center; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (icon buttons sized as squares) */
     /* Room for both, so History stays in one column where a card has no Compare (the default). */
     .tools-in { inline-size: calc(2 * var(--control-sm) + var(--space-1)); }
-    :global(.cards table.data) tbody th { padding-inline-end: 4rem; }
     .writes .tools-in { inline-size: calc(3 * var(--control-sm) + 2 * var(--space-1)); }
-    :global(.cards table.data) tbody tr:has(.writes) th { padding-inline-end: calc(3 * var(--control-sm) + 3 * var(--space-1)); }
-    /* A card says only what's there: no "—" against the default for the default, no "no PR". */
-    :global(.cards table.data) td.nil { display: none; }
+    tr:has(.writes) { --corner-room: calc(3 * var(--control-sm) + 3 * var(--space-1)); }
+    /* A long name wraps on a card, rather than ending in an ellipsis nobody can hover. */
+    .name .ref { max-inline-size: 100%; }
+    .name .ref-t { white-space: normal; overflow-wrap: anywhere; }
   }
   .br-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
   .br-tools > .br-filter { flex: 1 1 14rem; }
-  .br-tools > :global(.br-new) { margin-inline-start: auto; }
+  .br-tools > :global(.br-new) { margin-inline-start: auto; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (the New branch button) */
   .br-del { display: contents; }
   .nb-error { color: var(--fg-danger); font-size: var(--text-sm); }
   /* Search branches: a field the width of a short name, the search glyph inside its start. */
   .br-filter { position: relative; display: flex; gap: var(--space-2); align-items: center; max-inline-size: 28rem; }
-  .br-filter > :global(svg) { position: absolute; inset-inline-start: var(--space-2); color: var(--fg-muted); pointer-events: none; }
+  .br-filter > :global(svg) { position: absolute; inset-inline-start: var(--space-2); color: var(--fg-muted); pointer-events: none; } /* global: an icon this page draws (Icon's svg carries no scope) */
   .br-filter > input { flex: 1; min-inline-size: 0; padding-inline-start: calc(var(--space-2) * 2 + 16px); }
   /* The name column takes what the others leave and never more: a long name ends in an ellipsis
      (its title has it whole) rather than pushing the table past the page's edge. */
@@ -347,7 +335,13 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
   /* Between a phone and a desktop (an iPad), the author is their avatar alone, named on hover and to
      a screen reader, so the row's five columns fit without scrolling sideways. */
   @media (max-width: 64rem) and (min-width: 40.01rem) {
-    .last > .by :global(.who > span:not(.mark)) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    /* global: Who's name, hidden here as .sr-only would hide it: the page's own choice at this width, not a look Who has. */
+    .last > .by :global(.who-name) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* global: Who's name, hidden here as .sr-only hides it: this page's choice at this width */
   }
-  .pr { display: inline-flex; align-items: baseline; gap: var(--space-1, 0.25rem); }
+  /* The pull's state and number are one link: the number alone was a target a finger misses. */
+  .pr { display: inline-flex; align-items: baseline; gap: var(--space-1, 0.25rem); text-decoration: none; }
+  /* A finger's height on a phone's card; on a desktop row it would make the rows with a pull taller. */
+  @media (max-width: 40rem) { .pr { min-block-size: 1.5rem; } }
+  .pr > span:last-child { text-decoration: underline; text-underline-offset: 0.15em; }
+  .pr:is(:hover, :focus-visible) > :global(.state) { filter: brightness(0.97); } /* global: the page's own link, answering hover through the label it holds */
 </style>

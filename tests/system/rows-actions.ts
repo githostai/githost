@@ -14,10 +14,22 @@
 //
 // Then what each answered, cut short. ACTIONS=<words> runs only the actions whose names contain them
 // (ACTIONS=projects: the Projects ones). ROWS_DETAIL=1 prints, on stderr,
-// each use's costliest statements with their rows: where to look.
-import { readRows, summarize, topGrowth, traceNow, useKey } from "./rows.ts";
+// each queued message's rows and each use's costliest statements with theirs: where to look.
+import {
+  actionsQuiet,
+  causedUses,
+  formatLeft,
+  leftQueued,
+  readWindow,
+  statementName,
+  summarize,
+  topGrowth,
+  traceNow,
+  useKey,
+  waitingBefore,
+  wholeRows,
+} from "./rows.ts";
 import { startWorld } from "./rows-world.ts";
-import { alarmsQuiet } from "./subrequests.ts";
 
 const REPEAT = Number(process.env.REPEAT ?? "3");
 const ONLY = process.env.ACTIONS ?? "";
@@ -37,20 +49,27 @@ try {
       `no action's name contains "${ONLY}": ${all.map((a) => a.name).join("; ")}`,
     );
   const per = (total: number): string => String(Math.round(total / REPEAT));
-  for (const { name, act, rows, design } of priced) {
+  for (const { name, act, rows, design, apart } of priced) {
     const answer = await act(); // warm: a first use's own costs (a cache's fill) aren't the action's
     if (answer !== undefined && answer !== "")
       answers.push(`${name}: ${JSON.stringify(answer).slice(0, 600)}`);
-    await alarmsQuiet(world.base);
+    await actionsQuiet(world.base);
     const since = await traceNow(world.base);
+    const before = await waitingBefore(world.base, since);
     for (let i = 0; i < REPEAT; i++) await act();
-    await alarmsQuiet(world.base);
-    const uses = await readRows(world.base, since);
-    const read = uses.reduce((s, u) => s + u.read, 0) / REPEAT;
-    const written = uses.reduce((s, u) => s + u.written, 0) / REPEAT;
+    await actionsQuiet(world.base);
+    // What the action caused (causedUses): background that ran in its window isn't its own.
+    const uses = causedUses(await readWindow(world.base, since));
+    console.error(
+      `${name}: left queued past its ${String(REPEAT)} runs: ${formatLeft(leftQueued(before, uses))}`,
+    );
+    const whole = wholeRows(uses, apart);
+    const read = whole.read / REPEAT;
+    const written = whole.written / REPEAT;
     // A queued message's rows are also inside its alarm's: only the uses themselves here.
     const keys = new Set(uses.map(useKey));
-    const reached = summarize(uses).filter((r) => keys.has(r.key));
+    const every = summarize(uses);
+    const reached = every.filter((r) => keys.has(r.key));
     const what = reached
       .map(
         (r) =>
@@ -68,15 +87,15 @@ try {
       `${name}: ${String(Math.round(read))} read, ${String(Math.round(written))} written`,
     );
     if (DETAIL) {
-      for (const m of summarize(uses).filter((r) => !keys.has(r.key)))
+      for (const r of every.filter(({ key }) => !keys.has(key)))
         console.error(
-          `  ${m.key} ×${String(m.uses)}: at most ${String(m.read.max)} R ${String(m.written.max)} W each`,
+          `  ${r.key} ×${(r.uses / REPEAT).toFixed(1)}: ${per(r.read.total)} R ${per(r.written.total)} W, in its alarm${apart?.(r.key) === true ? ", priced apart" : ""}`,
         );
       for (const { key } of reached) {
         console.error(`  ${key}, per use:`);
-        for (const t of topGrowth([], uses, key))
+        for (const t of topGrowth([], uses, key, 80))
           console.error(
-            `    ${String(t.read)} R ${String(t.written)} W ${t.sql}`,
+            `    ${String(t.read)} R ${String(t.written)} W ${statementName(t)}`,
           );
       }
     }

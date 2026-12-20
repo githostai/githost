@@ -1,4 +1,4 @@
-// The jobs aspect's ops (design/runner-queue.md; the gateway's runner-queue-sql.ts, rekeyed to
+// The jobs aspect's ops (the gateway's runner-queue-sql.ts, rekeyed to
 // account ids): enqueue, take, and the answer to a job, with what each does to its sessions. Each
 // runs inside the caller's transaction and makes no subrequest.
 import type { AgentSize } from "@githost/lib/agent-size";
@@ -6,6 +6,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
+import { MAX_KEPT } from "../runner-queue-parse.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
 import * as ForgetActor from "../boot/forget-actor.ts";
@@ -75,7 +76,8 @@ function enqueue(
   const sql = context.sql;
   const r = context.entity;
   let spec = body.spec;
-  if (r.revokedAt !== null) return refuse("revoked", "This runner was removed");
+  if (r.revokedAt !== null)
+    return refuse("revoked", "Its computer was removed");
   if (r.ownerId !== body.ownerId)
     return refuse("wrong-owner", "A runner runs only its owner's agents");
   if (r.agentId !== null && r.agentId !== body.agentId)
@@ -479,6 +481,28 @@ const failed = (result: RunnerQueue.JobResult): string =>
   "failed: " + (result.error ?? "the runner couldn't start it");
 
 /**
+ * What the runner kept of an ended session's work, with a failed save of its folder added when some
+ * of the work is only in that folder: then it goes with the container. A failed save of a folder
+ * whose work was all pushed loses nothing, and isn't said.
+ */
+function leftOf(
+  result: RunnerQueue.JobResult,
+): readonly RunnerQueue.KeptWork[] | undefined {
+  const { kept, save_failed } = result;
+  if (
+    kept === undefined ||
+    save_failed === undefined ||
+    !kept.some((k) => k.result === "failed" || k.result === "skipped")
+  )
+    return kept;
+  // First: a move too big for a message loses its last entries (outbox-actor.ts).
+  return [
+    { repo: Inbound.WHOLE_FOLDER, result: "failed", notes: [save_failed] },
+    ...kept.slice(0, MAX_KEPT - 1),
+  ];
+}
+
+/**
  * What a job's answer does to its sessions. `up`: the machine it was for is known to be there; false
  * when githost gave up on one that never came.
  */
@@ -583,7 +607,7 @@ function finish(
             ? "stopped"
             : "stopped, not confirmed: " +
               (result.error ?? "the runner couldn't stop it"),
-          kept: result.kept,
+          kept: leftOf(result),
         }),
       );
       break;
@@ -597,7 +621,7 @@ function finish(
     case "retire":
       moved.push(
         move(context, j.session, "ended", now, {
-          kept: result.kept,
+          kept: leftOf(result),
           why: result.ok
             ? "retired"
             : "retired; its folder was kept: " +
@@ -651,8 +675,14 @@ function failWaiting(
   why: string,
   nothingRuns: boolean,
   now: number,
+  /** Leave the wakes queued: their sessions sleep, and say why. */
+  wakesWait = false,
 ): void {
-  for (const job of JobsSql.selectTakeable(context.sql, now))
+  for (const job of JobsSql.selectTakeable(context.sql, now)) {
+    if (wakesWait && job.kind === "wake") {
+      SessionsOps.saySleepsWhy(context, job.session, "failed: " + why, now);
+      continue;
+    }
     finish(
       context,
       job,
@@ -662,6 +692,7 @@ function failWaiting(
       now,
       false,
     );
+  }
 }
 
 /** A job no runner took fails with `why`, as the runner's own answer would (untaken-actor.ts). */

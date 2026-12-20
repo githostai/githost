@@ -1,5 +1,5 @@
 // The Account Domain's Durable Object (backend-domain): one object per account, `a<accountId>`,
-// users, organizations and agents alike (design/account.md). Its routes are routes.ts's
+// users, organizations and agents alike. Its routes are routes.ts's
 // ACCOUNT_ROUTES, and that table drives the edge.
 //
 // The edge, in order: match the route; read the caller once (a raw credential on the exchange
@@ -38,7 +38,6 @@ import * as BudgetDomain from "../budget/budget-domain.ts";
 import * as LedgerSql from "../budget/ledger-sql.ts";
 import * as ClaudeDomain from "../claude/claude-domain.ts";
 import * as CodespacesOps from "../codespaces/codespaces-ops.ts";
-import * as ClaudeSql from "../claude/claude-sql.ts";
 import * as ConnectorDomain from "../connector/connector-domain.ts";
 import * as ConnectorSql from "../connector/connector-sql.ts";
 import * as DeviceDomain from "../device/device-domain.ts";
@@ -56,7 +55,10 @@ import * as RateLimitSql from "../ratelimit/ratelimit-sql.ts";
 import * as RunnerDomain from "../runner/runner-domain.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import * as SessionDomain from "../session/session-domain.ts";
+import * as StopOps from "../stop/stop-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
+import * as JoinDomain from "../join/join-domain.ts";
+import * as JoinSql from "../join/join-sql.ts";
 import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
@@ -99,7 +101,6 @@ const MIGRATIONS: readonly Migration[] = [
   ...RunnerSql.migrations,
   ...ConnectorSql.migrations,
   ...SessionSql.migrations,
-  ...SessionSql.causesMigrations,
   ...SessionSql.fromMigrations,
   ...StopSql.migrations,
   ...GoalSql.migrations,
@@ -109,9 +110,9 @@ const MIGRATIONS: readonly Migration[] = [
   ...PlanSql.migrations,
   ...BillingSql.migrations,
   ...NoticeSql.migrations,
-  ...ClaudeSql.migrations,
   ...CapsSql.migrations,
   ...PlaceSql.migrations,
+  ...JoinSql.migrations,
 ];
 
 /**
@@ -309,18 +310,6 @@ class AccountDomain extends DurableObject<Env> {
           params["tokenId"] ?? "",
           request,
         );
-      case "GET /tokens/:tokenId/runners":
-        return CredentialDomain.getTokenRunners(
-          access,
-          params["tokenId"] ?? "",
-          url.searchParams,
-        );
-      case "POST /tokens/:tokenId/runners":
-        return await CredentialDomain.postTokenRunner(
-          access,
-          params["tokenId"] ?? "",
-          request,
-        );
       case "POST /tokens/replace":
         return await AgentsDomain.postTokensReplace(access);
       case "PUT /tokens/end":
@@ -414,9 +403,30 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /grant":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.putGrant(access, request);
-      case "POST /runners":
-        AccountOps.refuseTokenOpened(access, OWN_PRESS.computer);
-        return await RunnerDomain.postRunners(access, request);
+      case "POST /joins":
+        AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
+        return await JoinDomain.postJoins(access);
+      case "GET /joins/:id":
+        AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
+        return await JoinDomain.getJoin(access, params["id"] ?? "");
+      case "POST /joins/:id/add":
+        AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
+        return await JoinDomain.postAdd(access, params["id"] ?? "", request);
+      case "POST /joins/:id/refuse":
+        AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
+        return await JoinDomain.postRefuse(access, params["id"] ?? "");
+      case "POST /joins/answer":
+        return await JoinDomain.postAnswer(access, request);
+      case "POST /joins/:id/said":
+        return await JoinDomain.postSaid(access, params["id"] ?? "", request);
+      case "POST /joins/:id/collect":
+        return await JoinDomain.postCollect(
+          access,
+          params["id"] ?? "",
+          request,
+        );
+      case "GET /stands":
+        return JoinDomain.getStands(access);
       case "GET /runners":
         return await RunnerDomain.getRunners(access);
       case "GET /runners/:id":
@@ -484,6 +494,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.deleteSession(access, request);
       case "PUT /stop":
         return await SessionDomain.putStop(access, request);
+      case "GET /stop/standing":
+        return Response.json(StopOps.keyStanding(access));
       case "DELETE /stop":
         return await SessionDomain.deleteStop(access);
       case "GET /goal":
@@ -510,6 +522,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.putModel(access, request);
       case "GET /session/runs-on":
         return SessionDomain.getRunsOn(access);
+      case "GET /session/ran":
+        return SessionDomain.getRan(access);
       case "PUT /session/role":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.role);
         return await SessionDomain.putRole(access, request);
@@ -549,6 +563,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postAssign(access, request);
       case "GET /session/ends":
         return SessionDomain.getEnds(access);
+      case "POST /session/limited":
+        return await SessionDomain.postLimited(access, request);
       case "GET /session/start-of":
         return SessionDomain.getStartOf(access);
       case "POST /session/moved":
@@ -639,7 +655,7 @@ class AccountDomain extends DurableObject<Env> {
       case "GET /budget/used":
         return BudgetDomain.getUsed(access, url);
       case "POST /budget/ask":
-        return await BudgetDomain.postAsk(access);
+        return await BudgetDomain.postAsk(access, request);
       case "POST /budget/below/ask":
         return await BudgetDomain.postBelowAsk(access, request);
       case "POST /budget/below/spend":
@@ -823,6 +839,8 @@ class AccountDomain extends DurableObject<Env> {
                 : { placeholder: true, shownCreatedAt: entity.createdAt }),
             },
           });
+          // A restore's stop first, so the first grant its home hears carries it.
+          if (body.stop !== undefined) StopOps.construct(context, body.stop);
           AgentsOps.constructGrant(
             context,
             body.grant,
@@ -882,15 +900,31 @@ class AccountDomain extends DurableObject<Env> {
     );
   }
 
-  /** The account itself changes its profile. */
+  /**
+   * The account itself changes its profile. An agent's is its bio alone, what it's for: the agent
+   * itself, in a session too, since a bio gives nothing to anyone; an owner of its organization; or
+   * whoever may set its goal. Its name isn't changed here: one can pass for somebody else's.
+   */
   async patchAccount(
     access: Account.ContextAccess,
     request: Request,
   ): Promise<Response> {
-    await AccountOps.requireProfileEditor(access);
+    if (access.context.entity.type !== "Bot")
+      await AccountOps.requireProfileEditor(access);
+    else {
+      AccountOps.requireFullCredential(access);
+      if (!AccountOps.isSelf(access) && !(await AccountOps.isOrgOwner(access)))
+        await SessionOps.requireMayRun(access, "change the bio of", Date.now());
+    }
     const change = AccountOps.parseProfileChange(
       await AccountOps.readJson(request),
     );
+    if (access.context.entity.type === "Bot" && change.name !== undefined)
+      throw new HttpError({
+        status: 422,
+        type: "invalid",
+        message: "An agent's name can't be changed here. Its bio can",
+      });
     const context = this.initContext();
     if (context === undefined) throw notFound();
     const entity = AccountOps.setProfile(context, change);

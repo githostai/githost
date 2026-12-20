@@ -1,33 +1,25 @@
 // The reviews aspect's table: the Tenant's repositories' issues and pull requests.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/reviews/0001-reviews.sql";
-import migration0002 from "../../../migrations/reviews/0002-details.sql";
-import migration0003 from "../../../migrations/reviews/0003-search.sql";
-import migration0004 from "../../../migrations/reviews/0004-text.sql";
-import migration0005 from "../../../migrations/reviews/0005-verdicts.sql";
-import migration0006 from "../../../migrations/reviews/0006-waiting.sql";
-import migration0007 from "../../../migrations/reviews/0007-people.sql";
-import migration0008 from "../../../migrations/reviews/0008-labels.sql";
-import migration0009 from "../../../migrations/reviews/0009-dates-queue.sql";
-import migration0010 from "../../../migrations/reviews/0010-parent-type.sql";
-import migration0011 from "../../../migrations/reviews/0011-fts-pgsz.sql";
+import migration0011 from "../../../migrations/reviews/0011-tables.sql";
+import migration0012 from "../../../migrations/reviews/0012-people-waiting.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as ReachSql from "../reach/reach-sql.ts";
 import type * as Reviews from "./reviews.ts";
 
 const reviewsMigrations: readonly Migration[] = [
-  { aspect: "reviews", version: 1, name: "reviews", sql: migration0001 },
-  { aspect: "reviews", version: 2, name: "details", sql: migration0002 },
-  { aspect: "reviews", version: 3, name: "search", sql: migration0003 },
-  { aspect: "reviews", version: 4, name: "text", sql: migration0004 },
-  { aspect: "reviews", version: 5, name: "verdicts", sql: migration0005 },
-  { aspect: "reviews", version: 6, name: "waiting", sql: migration0006 },
-  { aspect: "reviews", version: 7, name: "people", sql: migration0007 },
-  { aspect: "reviews", version: 8, name: "labels", sql: migration0008 },
-  { aspect: "reviews", version: 9, name: "dates-queue", sql: migration0009 },
-  { aspect: "reviews", version: 10, name: "parent-type", sql: migration0010 },
-  { aspect: "reviews", version: 11, name: "fts-pgsz", sql: migration0011 },
+  { aspect: "reviews", version: 11, name: "tables", sql: migration0011 },
+  {
+    aspect: "reviews",
+    version: 12,
+    name: "people-waiting",
+    sql: migration0012,
+  },
 ];
+
+/** An entry's waiting key as its people's rows hold it: its own while an open pull, else null. */
+const PEOPLE_WAITING =
+  "(SELECT CASE WHEN kind = 'pull' AND state = 'open' THEN waiting_since END FROM reviews " +
+  "WHERE repo_id = ? AND number = ?)";
 
 /** review_people's roles: the bits of `roles`. */
 const ASSIGNED = 1;
@@ -45,14 +37,18 @@ function addPeople(
 ): void {
   if (ids.length === 0) return;
   sql.exec(
-    "INSERT INTO review_people (repo_id, number, account_id, roles) " +
-      "SELECT ?, ?, value, ? FROM json_each(?) " +
+    "INSERT INTO review_people (repo_id, number, account_id, roles, waiting_since) " +
+      "SELECT ?, ?, value, ?, " +
+      PEOPLE_WAITING +
+      " FROM json_each(?) " +
       "WHERE EXISTS (SELECT 1 FROM reviews WHERE repo_id = ? AND number = ?) " +
       "ON CONFLICT (repo_id, number, account_id) DO UPDATE SET roles = roles | excluded.roles " +
       "WHERE roles <> roles | excluded.roles",
     repoId,
     number,
     role,
+    repoId,
+    number,
     JSON.stringify([...new Set(ids)]),
     repoId,
     number,
@@ -160,6 +156,24 @@ function putEntry(
       ...changed.map((name) => next[name] ?? null),
       id,
     );
+  // Its people's rows hold its waiting key while it's an open pull: one write each, only when
+  // that key moves, it opens or closes, or it becomes a pull, never on a plain update.
+  if (
+    changed.some(
+      (name) => name === "waiting_since" || name === "state" || name === "kind",
+    )
+  ) {
+    const since = changed.includes("waiting_since")
+      ? next.waiting_since
+      : held["waiting_since"];
+    sql.exec(
+      "UPDATE review_people SET waiting_since = ?1 WHERE repo_id = ?2 AND number = ?3 " +
+        "AND waiting_since IS NOT ?1",
+      next.kind === "pull" && next.state === "open" ? since : null,
+      e.repoId,
+      e.number,
+    );
+  }
   return id;
 }
 
@@ -338,7 +352,10 @@ type ReviewRow = {
   readonly updatedAt: number;
   readonly comments: number;
   readonly pull: string | null;
-  /** Its live labels, as a JSON array of {name, color}, by name. */
+  /**
+   * Its live labels, as a JSON array of {name, color} in no order: ordered by name in memory
+   * (reviews-ops labelsOf), since SQL would sort them in a temporary b-tree (MECHANISMS.md rule 4).
+   */
   readonly labels: string;
   readonly createdAt: number;
   readonly closedAt: number | null;
@@ -549,6 +566,78 @@ function rangeWhere(
   }
 }
 
+/**
+ * The one person a list is narrowed to, whose own rows can drive it: their review requests, their
+ * mentions, what they commented on, what they're assigned, or (`involved`) assigned or asked. The
+ * rest of the filters still apply to each row. Null where none is, or where `involves:` is (it
+ * counts an author, whom review_people doesn't hold).
+ */
+function personOf(q: ReviewFilters): {
+  readonly accountId: number;
+  readonly roles: number;
+  readonly rest: ReviewFilters;
+} | null {
+  const n = q.narrow;
+  if (n.involvesId !== undefined) return null;
+  const one = (
+    accountId: number,
+    roles: number,
+    narrow: Reviews.Narrow,
+  ): ReturnType<typeof personOf> => ({
+    accountId,
+    roles,
+    rest: { ...q, narrow },
+  });
+  if (n.requestedId !== undefined)
+    return one(n.requestedId, REQUESTED, { ...n, requestedId: undefined });
+  if (n.mentionedId !== undefined)
+    return one(n.mentionedId, MENTIONED, { ...n, mentionedId: undefined });
+  if (n.commenterId !== undefined)
+    return one(n.commenterId, COMMENTED, { ...n, commenterId: undefined });
+  if (n.involvedId !== undefined)
+    return one(n.involvedId, ASSIGNED, { ...n, involvedId: undefined });
+  return q.involvedId === null
+    ? null
+    : {
+        accountId: q.involvedId,
+        roles: ASSIGNED | REQUESTED,
+        rest: { ...q, involvedId: null },
+      };
+}
+
+/**
+ * What a listed row reads, each with the reader's rank on its repository: the SELECT, then the FROM
+ * (`v` for reviews), then LISTED_JOINS. Binds the rank's arguments, then the FROM's, then the reader.
+ */
+const listedColumns = (rank: ReachSql.RankSql): string =>
+  "SELECT v.repo_id AS repoId, v.number, v.kind, v.state, v.title, v.author_id AS authorId, " +
+  "v.involved, v.updated_at AS updatedAt, v.comments, v.pull, " +
+  "(SELECT json_group_array(json_object('name', l.name, 'color', l.color)) FROM " +
+  LIVE_LABELS +
+  ") AS labels, v.created_at AS createdAt, v.closed_at AS closedAt, " +
+  "v.merged_at AS mergedAt, q.state AS queueState, q.enqueued_at AS queuedAt, " +
+  "CASE WHEN q.number IS NULL THEN NULL ELSE (SELECT COUNT(*) FROM review_queue a " +
+  "WHERE a.repo_id = q.repo_id AND a.base = q.base AND a.seq <= q.seq) END AS queuePosition, COALESCE((SELECT " +
+  rank.sql +
+  " FROM repos AS r WHERE r.repo_id = v.repo_id), 0) AS rank, " +
+  "v.waiting_since AS waitingSince, mv.state AS myState, mv.revision AS myRevision ";
+
+/** The reader's verdict and the queue entry, for listedColumns: binds the reader. */
+const LISTED_JOINS =
+  "LEFT JOIN review_verdicts AS mv ON mv.repo_id = v.repo_id AND mv.number = v.number AND mv.account_id = ? " +
+  "LEFT JOIN review_queue AS q ON q.repo_id = v.repo_id AND q.number = v.number";
+
+/** One person's entry with the person's rows, for a list read from them (personOf). */
+const PERSON_FROM =
+  "FROM review_people AS p CROSS JOIN reviews AS v ON v.repo_id = p.repo_id AND v.number = p.number ";
+
+/** The person's open entries among their rows (review_people_waiting): binds the account, then the roles. */
+const PERSON_WHERE = [
+  "p.account_id = ?",
+  "p.waiting_since IS NOT NULL",
+  "p.roles & ? != 0",
+];
+
 /** A page of reviews, newest update first, filtered in SQL, each with the reader's rank. */
 function reviewsPage(
   sql: SqlStorage,
@@ -561,34 +650,45 @@ function reviewsPage(
     readonly limit: number;
   },
 ): ReviewRow[] {
-  const { where, args } = reviewsWhere(q);
   const waiting = q.order === "waiting";
+  // The longest waiting of one person's: walked from their own rows, so a page reads a page and
+  // one more however many other pull requests are open. (Their newest first: personUpdated.)
+  const person = waiting ? personOf(q) : null;
+  const { where, args } = reviewsWhere(person?.rest ?? q);
+  const from = person === null ? "FROM reviews AS v " : PERSON_FROM;
+  const order = person === null ? "v" : "p";
+  if (person !== null) {
+    where.unshift(...PERSON_WHERE);
+    args.unshift(person.accountId, person.roles);
+  }
   if (q.after !== null) {
     where.push(
       waiting
-        ? "(v.waiting_since, v.repo_id, v.number) > (?, ?, ?)"
+        ? "(" +
+            order +
+            ".waiting_since, " +
+            order +
+            ".repo_id, " +
+            order +
+            ".number) > (?, ?, ?)"
         : "(v.updated_at, v.repo_id, v.number) < (?, ?, ?)",
     );
     args.push(q.after.key, q.after.repoId, q.after.number);
   }
   return sql
     .exec<ReviewRow>(
-      "SELECT v.repo_id AS repoId, v.number, v.kind, v.state, v.title, v.author_id AS authorId, " +
-        "v.involved, v.updated_at AS updatedAt, v.comments, v.pull, " +
-        "(SELECT json_group_array(json_object('name', name, 'color', color)) FROM (SELECT l.name, l.color FROM " +
-        LIVE_LABELS +
-        " ORDER BY l.name_lc, l.label_id)) AS labels, v.created_at AS createdAt, v.closed_at AS closedAt, " +
-        "v.merged_at AS mergedAt, q.state AS queueState, q.enqueued_at AS queuedAt, " +
-        "CASE WHEN q.number IS NULL THEN NULL ELSE (SELECT COUNT(*) FROM review_queue a " +
-        "WHERE a.repo_id = q.repo_id AND a.base = q.base AND a.seq <= q.seq) END AS queuePosition, COALESCE((SELECT " +
-        q.rank.sql +
-        " FROM repos AS r WHERE r.repo_id = v.repo_id), 0) AS rank, " +
-        "v.waiting_since AS waitingSince, mv.state AS myState, mv.revision AS myRevision FROM reviews AS v " +
-        "LEFT JOIN review_verdicts AS mv ON mv.repo_id = v.repo_id AND mv.number = v.number AND mv.account_id = ? " +
-        "LEFT JOIN review_queue AS q ON q.repo_id = v.repo_id AND q.number = v.number" +
+      listedColumns(q.rank) +
+        from +
+        LISTED_JOINS +
         (where.length === 0 ? "" : " WHERE " + where.join(" AND ")) +
         (waiting
-          ? " ORDER BY v.waiting_since, v.repo_id, v.number LIMIT ?"
+          ? " ORDER BY " +
+            order +
+            ".waiting_since, " +
+            order +
+            ".repo_id, " +
+            order +
+            ".number LIMIT ?"
           : " ORDER BY v.updated_at DESC, v.repo_id DESC, v.number DESC LIMIT ?"),
       ...q.rank.args,
       q.self ?? 0,
@@ -596,6 +696,93 @@ function reviewsPage(
       q.limit,
     )
     .toArray();
+}
+
+/** An entry's place in the update order. */
+type ReviewUpdated = {
+  readonly repoId: number;
+  readonly number: number;
+  readonly updatedAt: number;
+};
+
+/** Newest update first, then the higher repository and number: the update order's keyset. */
+const newestFirst = (a: ReviewUpdated, b: ReviewUpdated): number =>
+  b.updatedAt !== a.updatedAt
+    ? b.updatedAt - a.updatedAt
+    : b.repoId !== a.repoId
+      ? b.repoId - a.repoId
+      : b.number - a.number;
+
+/**
+ * One person's open pull requests that match the filters, newest update first, past `after`; null
+ * when the list isn't one person's open pull requests (personOf), which walks the Tenant's instead.
+ * Read from the person's own rows by review_people_waiting with no ORDER BY and sorted here: a sort
+ * in SQL is billed as its rows read again (MECHANISMS.md rule 4), and here it costs nothing. So the
+ * read is bounded by what the person is on, however many other pull requests are open, and stops at
+ * `cap`: `capped` says more matched, as search's own cap does, and those read are the index's first
+ * (the longest waiting).
+ */
+function personUpdated(
+  sql: SqlStorage,
+  q: ReviewFilters & {
+    readonly after: ReviewKeyset | null;
+    readonly cap: number;
+  },
+): { readonly keys: ReviewUpdated[]; readonly capped: boolean } | null {
+  if (q.state !== "open" || q.kind !== "pull") return null;
+  const person = personOf(q);
+  if (person === null) return null;
+  const { where, args } = reviewsWhere(person.rest);
+  where.unshift(...PERSON_WHERE);
+  args.unshift(person.accountId, person.roles);
+  if (q.after !== null) {
+    where.push("(v.updated_at, v.repo_id, v.number) < (?, ?, ?)");
+    args.push(q.after.key, q.after.repoId, q.after.number);
+  }
+  const rows = sql
+    .exec<ReviewUpdated>(
+      "SELECT v.repo_id AS repoId, v.number, v.updated_at AS updatedAt " +
+        PERSON_FROM +
+        "WHERE " +
+        where.join(" AND ") +
+        " LIMIT ?",
+      ...args,
+      q.cap + 1,
+    )
+    .toArray();
+  return {
+    keys: rows.slice(0, q.cap).sort(newestFirst),
+    capped: rows.length > q.cap,
+  };
+}
+
+/**
+ * The entries `keys` names, as reviewsPage lists them, in the keys' order: one bound argument
+ * however many (DO SQL takes at most 100 a statement), a row of json_each's and the entry's each.
+ */
+function reviewsByKeys(
+  sql: SqlStorage,
+  q: {
+    /** The reader, whose own verdict each row carries; null: none. */
+    readonly self: number | null;
+    readonly rank: ReachSql.RankSql;
+    readonly keys: readonly ReviewUpdated[];
+  },
+): ReviewRow[] {
+  if (q.keys.length === 0) return [];
+  const rows = sql
+    .exec<ReviewRow>(
+      listedColumns(q.rank) +
+        "FROM json_each(?) AS k CROSS JOIN reviews AS v ON v.repo_id = json_extract(k.value, '$[0]') " +
+        "AND v.number = json_extract(k.value, '$[1]') " +
+        LISTED_JOINS,
+      ...q.rank.args,
+      JSON.stringify(q.keys.map((k) => [k.repoId, k.number])),
+      q.self ?? 0,
+    )
+    .toArray();
+  const at = new Map(rows.map((r) => [r.repoId + "/" + r.number, r]));
+  return q.keys.flatMap((k) => at.get(k.repoId + "/" + k.number) ?? []);
 }
 
 /**
@@ -637,16 +824,17 @@ function reviewsCount(
 /**
  * A search's words for MATCH, each quoted so FTS5's syntax in them is only text (at most
  * MAX_WORDS), the last one a prefix when `prefix` ("tid" finds "tide"); null when there are none,
- * so the list doesn't search.
+ * so the list doesn't search. `inTitle`: in the title column alone (in:title).
  */
-function matchOf(q: string, prefix = false): string | null {
+function matchOf(q: string, prefix = false, inTitle = false): string | null {
   const words = q
     .split(/\s+/)
     .filter((w) => w !== "")
     .slice(0, MAX_WORDS)
     .map((w) => '"' + w.replace(/"/g, '""') + '"');
   if (words.length === 0) return null;
-  return words.join(" ") + (prefix ? "*" : "");
+  const all = words.join(" ") + (prefix ? "*" : "");
+  return inTitle ? "title : (" + all + ")" : all;
 }
 
 const MAX_WORDS = 16;
@@ -695,7 +883,13 @@ function anyClosed(sql: SqlStorage): boolean {
   );
 }
 
-export type { ReviewFilters, ReviewKeyset, ReviewOrder, ReviewRow };
+export type {
+  ReviewFilters,
+  ReviewKeyset,
+  ReviewOrder,
+  ReviewRow,
+  ReviewUpdated,
+};
 export {
   addedPeople,
   putLabel,
@@ -705,6 +899,8 @@ export {
   pruneClosed,
   reviewsCount,
   reviewsPage,
+  reviewsByKeys,
+  personUpdated,
   upsertReview,
   removeReview,
   removeRepoReviews,

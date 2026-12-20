@@ -8,84 +8,13 @@
 // removes its memberships and grants; removing a repository removes its grants (directory-sql.ts).
 // So the rule's SQL reads the rows as they are: no tombstones, no `present` flags.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/reach/0001-reach.sql";
-import migration0002 from "../../../migrations/reach/0002-agent-grants.sql";
-import migration0003 from "../../../migrations/reach/0003-lists.sql";
-import migration0004 from "../../../migrations/reach/0004-counts.sql";
-import migration0005 from "../../../migrations/reach/0005-member-logins.sql";
-import migration0006 from "../../../migrations/reach/0006-people-logins.sql";
-import migration0007 from "../../../migrations/reach/0007-invitation-limits.sql";
-import migration0008 from "../../../migrations/reach/0008-agent-homes.sql";
-import migration0009 from "../../../migrations/reach/0009-users.sql";
-import migration0010 from "../../../migrations/reach/0010-team-ids.sql";
-import migration0011 from "../../../migrations/reach/0011-invitations-made.sql";
-import migration0012 from "../../../migrations/reach/0012-role-askers.sql";
-import migration0013 from "../../../migrations/reach/0013-agents-made.sql";
-import migration0014 from "../../../migrations/reach/0014-agent-stops.sql";
-import migration0015 from "../../../migrations/reach/0015-agent-keys.sql";
-import migration0016 from "../../../migrations/reach/0016-audit.sql";
-import migration0017 from "../../../migrations/reach/0017-agent-resumed.sql";
-import migration0018 from "../../../migrations/reach/0018-made-repos.sql";
-import migration0019 from "../../../migrations/reach/0019-maker-only.sql";
-import migration0020 from "../../../migrations/reach/0020-chain-roles.sql";
-import migration0021 from "../../../migrations/reach/0021-askers-in-memory.sql";
-import migration0022 from "../../../migrations/reach/0022-team-maintainers.sql";
-import roleGivers0001 from "../../../migrations/role-givers/0001-role-givers.sql";
+import migration0022 from "../../../migrations/reach/0022-tables.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Reach from "./reach.ts";
 
 const reachMigrations: readonly Migration[] = [
-  { aspect: "reach", version: 1, name: "reach", sql: migration0001 },
-  { aspect: "reach", version: 2, name: "agent-grants", sql: migration0002 },
-  { aspect: "reach", version: 3, name: "lists", sql: migration0003 },
-  { aspect: "reach", version: 4, name: "counts", sql: migration0004 },
-  { aspect: "reach", version: 5, name: "member-logins", sql: migration0005 },
-  { aspect: "reach", version: 6, name: "people-logins", sql: migration0006 },
-  {
-    aspect: "reach",
-    version: 7,
-    name: "invitation-limits",
-    sql: migration0007,
-  },
-  { aspect: "reach", version: 8, name: "agent-homes", sql: migration0008 },
-  { aspect: "reach", version: 9, name: "users", sql: migration0009 },
-  { aspect: "reach", version: 10, name: "team-ids", sql: migration0010 },
-  {
-    aspect: "reach",
-    version: 11,
-    name: "invitations-made",
-    sql: migration0011,
-  },
-  { aspect: "reach", version: 12, name: "role-askers", sql: migration0012 },
-  { aspect: "reach", version: 13, name: "agents-made", sql: migration0013 },
-  { aspect: "reach", version: 14, name: "agent-stops", sql: migration0014 },
-  { aspect: "reach", version: 15, name: "agent-keys", sql: migration0015 },
-  // After the audit log's own (tenant-domain.ts MIGRATIONS): its triggers write there.
-  { aspect: "reach", version: 16, name: "audit", sql: migration0016 },
-  { aspect: "reach", version: 17, name: "agent-resumed", sql: migration0017 },
-  { aspect: "reach", version: 18, name: "made-repos", sql: migration0018 },
-  { aspect: "reach", version: 19, name: "maker-only", sql: migration0019 },
-  { aspect: "reach", version: 20, name: "chain-roles", sql: migration0020 },
-  {
-    aspect: "reach",
-    version: 21,
-    name: "askers-in-memory",
-    sql: migration0021,
-  },
-  {
-    aspect: "reach",
-    version: 22,
-    name: "team-maintainers",
-    sql: migration0022,
-  },
-  // After the audit log's and reach's own: it adds to `access` and reads the log.
-  {
-    aspect: "role-givers",
-    version: 1,
-    name: "role-givers",
-    sql: roleGivers0001,
-  },
+  { aspect: "reach", version: 22, name: "tables", sql: migration0022 },
 ];
 
 const RANKED: readonly Reach.Role[] = [
@@ -129,8 +58,8 @@ type Fact = "owner" | "member" | "direct" | "public";
 const TERMS: Readonly<Record<Fact, ReachTerm>> = {
   owner: {
     // The owner itself, or the person whose agent owns the repository, as main's can() has it. An
-    // owner's agent holds no role from ownership: it holds what it's granted (rev-authority's A-339;
-    // docs/using/agents.md).
+    // owner's agent holds no role from ownership: it holds what it's granted
+    // (docs/using/agents.md).
     sql:
       "(CASE WHEN r.owner_id = ? THEN 5" +
       " WHEN EXISTS (SELECT 1 FROM accounts bo" +
@@ -315,7 +244,7 @@ function otherLinkRank(
  * the repository (agent_made_repos) neither raises nor lowers the rank there: a chain answers for
  * an agent, it doesn't own what the agent makes (product-head), so the maker keeps what it made
  * whatever the agents above it reach. The person at the chain's root still caps it, so an agent
- * whose person leaves loses what it made too (rev-auth).
+ * whose person leaves loses what it made too.
  */
 function chainLinkRank(
   accounts: readonly number[],
@@ -649,18 +578,6 @@ function staleMemberLogins(
     )
     .toArray()
     .map((r) => r.accountId);
-}
-
-/** Whether the directory was asked for this login before. */
-function loginAsked(sql: SqlStorage, accountId: number): boolean {
-  return (
-    sql
-      .exec(
-        "SELECT 1 FROM logins WHERE account_id = ? AND refreshed_at > 0",
-        accountId,
-      )
-      .toArray().length > 0
-  );
 }
 
 /** A person's login as the directory has it now (null: the directory doesn't know it). */
@@ -1123,7 +1040,7 @@ function teamsOf(sql: SqlStorage, accountId: number): number[] {
 
 /**
  * Whether the owner term of the rule can rank any repository here for the account: it owns one, or
- * owns an agent that does. An owner's agent gets nothing from ownership (A-339). Bounded by the
+ * owns an agent that does. An owner's agent gets nothing from ownership. Bounded by the
  * account's own agents.
  */
 function ownsHere(sql: SqlStorage, accountId: number): boolean {
@@ -2443,7 +2360,6 @@ export {
   listMembers,
   listMembersByLogin,
   oldestMemberLogin,
-  loginAsked,
   selectLoginsDue,
   setLoginsDue,
   setMemberLogin,

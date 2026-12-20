@@ -11,7 +11,7 @@
 // is recorded on the run once, however often it comes.
 //
 // A matcher may name no agent but where to find one: `start: {assignee: globs}` or `{reviewer: globs}`
-// (program project/hooks notebooks/api-as-author.md §6). Then `planStart` reads the subject's
+// (docs/contributing/mods.md, "Starting and waking agents"). Then `planStart` reads the subject's
 // assignees or requested reviewers, with who assigned or asked for each and what they were here as
 // then, from this repository's own tables; `receiveStart` names them in the same two directory calls
 // and picks the one agent the globs match that a writer other than itself chose. auth then refuses

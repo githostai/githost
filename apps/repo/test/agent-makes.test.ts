@@ -349,6 +349,21 @@ describe("an agent that makes a repository", () => {
     expect(owner.status).toBe(201);
   });
 
+  it("is refused in words that name no account it can't name by login", async () => {
+    // A creator this organization has never held a row for: known to it only by id.
+    const stranger = 4409;
+    const refused = await make(agent(ORG_AGENT, ORG, [stranger]), "/repos", {
+      owner: { id: ORG },
+      name: "by-a-stranger",
+      visibility: "private",
+    });
+    expect(refused).toMatchObject({ status: 403, type: "forbidden" });
+    expect(refused.message).toBe(
+      "This agent can do only what each account that started it can, and one of them can't create repositories under works: ask an owner of works to make it",
+    );
+    expect(String(refused.message)).not.toContain(String(stranger));
+  });
+
   it("is the admin of a private repository's fork", async () => {
     const parent = await make(scout, "/repos", {
       owner: { id: PERSON },
@@ -558,20 +573,10 @@ describe("an agent that makes a repository", () => {
     expect(await roleOn(made.repoId, lead)).toBe(404);
   });
 
-  it("reads a grant from before makesRepos as what it could do then", () => {
-    const before = {
-      scopes: { contents: "write", administration: "write" },
-      repos: "all",
-      refs: null,
-      paths: null,
-      expiresAt: null,
-    };
-    expect(grantOf(before)?.makesRepos).toBe(true);
-    expect(grantOf({ ...before, repos: [7] })?.makesRepos).toBe(false);
-    expect(
-      grantOf({ ...before, scopes: { contents: "write" } })?.makesRepos,
-    ).toBe(false);
-    expect(grantOf({ ...before, makesRepos: false })?.makesRepos).toBe(false);
-    expect(grantOf({ ...before, makesRepos: "yes" })).toBeUndefined();
+  it("reads no grant that doesn't say whether it makes repositories", () => {
+    const { makesRepos: _, ...unsaid } = WHOLE;
+    expect(grantOf(WHOLE)).toEqual(WHOLE);
+    expect(grantOf(unsaid)).toBeUndefined();
+    expect(grantOf({ ...WHOLE, makesRepos: "yes" })).toBeUndefined();
   });
 });

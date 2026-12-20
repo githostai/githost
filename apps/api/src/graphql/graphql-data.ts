@@ -20,9 +20,12 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import * as MergeClient from "@githost/repo/merge-client";
 import type * as MergeQueue from "@githost/repo/merge-queue";
 import * as MergeQueueClient from "@githost/repo/merge-queue-client";
+import type * as Protection from "@githost/repo/protection";
+import { readRules } from "@githost/repo/protection-client";
 import type * as Pulls from "@githost/repo/pulls";
 import * as PullsClient from "@githost/repo/pulls-client";
 import type * as Repo from "@githost/repo/repo";
+import { LINKS_ELSEWHERE } from "./graphql-sources.ts";
 import {
   readable as readReadable,
   reviews as readReviews,
@@ -37,6 +40,7 @@ import {
   type MentionsIn,
   type Names,
 } from "@githost/rest/names";
+import { MAX_OTHER_REPOS, readable } from "@githost/rest/issues";
 import * as RestPulls from "@githost/rest/pulls";
 import * as RestRepos from "@githost/rest/repos";
 import { narrowOf } from "@githost/rest/search";
@@ -48,8 +52,11 @@ import {
   type Directory,
 } from "@githost/repo/tenant";
 
-/** A repository the request reads: its directory row and the Repo's answer on the caller's seal. */
-interface GraphqlRepo {
+/** A repository the request reads: one it opened, or one its issues link to. */
+type GraphqlRepo = GraphqlOpened | GraphqlOtherRepo;
+
+/** A repository the request opened: its directory row and the Repo's answer on the caller's seal. */
+interface GraphqlOpened {
   readonly dir: DirectoryRepo;
   readonly view: Repo.View;
 }
@@ -67,8 +74,25 @@ type GraphqlRepoAsk =
 
 /** The repositories a request named, opened: a name or id the caller can't read is absent. */
 interface GraphqlScopes {
-  readonly byName: ReadonlyMap<string, GraphqlRepo>;
-  readonly byId: ReadonlyMap<number, GraphqlRepo>;
+  readonly byName: ReadonlyMap<string, GraphqlOpened>;
+  readonly byId: ReadonlyMap<number, GraphqlOpened>;
+}
+
+/** An issue in another repository that a link names, read there as the caller, and that repository. */
+interface GraphqlLinked {
+  readonly scope: GraphqlRepo;
+  readonly issue: Issues.Val;
+}
+
+/** A link's issue; null for one the caller can't open, or `unread` past what one request reads. */
+type GraphqlLinkRead = GraphqlLinked | "unread" | null;
+
+/** A link to read: an issue elsewhere, and for a parent the sub-issue its end must list. */
+interface GraphqlLink {
+  readonly to: Issues.Elsewhere;
+  readonly parentOf: Issues.Elsewhere | null;
+  readonly answer: (found: GraphqlLinkRead) => void;
+  readonly fail: (error: unknown) => void;
 }
 
 /** One `search` in a request: what it asks, and which of its repository's lists its results are in. */
@@ -245,10 +269,16 @@ class GraphqlData {
   private readonly logins = new Memo<ReadonlyMap<string, number>>();
   private readonly forkViews = new Memo<Repo.View | null>();
   private readonly others = new Memo<GraphqlOtherRepo | null>();
+  private othersWaiting: {
+    readonly repoId: number;
+    readonly answer: (o: GraphqlOtherRepo | null) => void;
+    readonly fail: (error: unknown) => void;
+  }[] = [];
   private readonly labelPages = new Memo<Repo.Page<Issues.LabelVal>>();
   private readonly assignablePages = new Memo<Repo.Page<Account>>();
   private readonly labelPicks = new Memo<Issues.Picker<Issues.LabelVal>>();
   private readonly milestonePages = new Memo<Repo.Page<Issues.MilestoneVal>>();
+  private readonly ruleReads = new Memo<readonly Protection.Val[]>();
   private readonly totals = new Memo<number>();
   private readonly filePages = new Memo<
     Awaited<ReturnType<typeof RestCommits.listPullFiles>>
@@ -257,6 +287,17 @@ class GraphqlData {
   private readonly releasePages = new Memo<Releases.List>();
   private readonly releaseReads = new Memo<Releases.Val | null>();
   private readonly ownerRepoPages = new Memo<Directory.ListReposAnswer>();
+  /** The repositories the request can show: those it opened, and others its issues' links reached. */
+  private readonly reached = new Map<number, GraphqlRepo>();
+  private readonly linkReads = new Memo<GraphqlLinkRead>();
+  /** Links asked and not yet read, and whether a read of them is on its way. */
+  private waiting: GraphqlLink[] = [];
+  private gathering = false;
+  /** Family reads on their way: their links join the ones waiting. */
+  private readonly familiesOut = new Set<Promise<unknown>>();
+  /** What's left of the request's calls for links, and the other repositories it has asked for. */
+  private linkCalls = LINKS_ELSEWHERE;
+  private readonly othersAsked = new Set<number>();
   readonly deps: Deps;
 
   constructor(deps: Deps) {
@@ -290,7 +331,7 @@ class GraphqlData {
     const rows = new Map<number, DirectoryRepo>();
     for (const d of found.byName) if (d !== undefined) rows.set(d.id, d);
     for (const d of found.byId.values()) rows.set(d.id, d);
-    const opened = new Map<number, GraphqlRepo>();
+    const opened = new Map<number, GraphqlOpened>();
     await Promise.all(
       [...rows.values()].map(async (dir) => {
         try {
@@ -304,14 +345,17 @@ class GraphqlData {
         }
       }),
     );
-    const byName = new Map<string, GraphqlRepo>();
+    const byName = new Map<string, GraphqlOpened>();
     names.forEach((n, i) => {
       const d = found.byName[i];
       const r = d === undefined ? undefined : opened.get(d.id);
       if (r !== undefined) byName.set(nameKey(n.owner, n.name), r);
     });
-    const byId = new Map<number, GraphqlRepo>();
-    for (const r of opened.values()) byId.set(r.dir.id, r);
+    const byId = new Map<number, GraphqlOpened>();
+    for (const r of opened.values()) {
+      byId.set(r.dir.id, r);
+      this.reached.set(r.dir.id, r);
+    }
     return { byName, byId };
   }
 
@@ -342,21 +386,46 @@ class GraphqlData {
   }
 
   /**
-   * A repository not opened for the request (a fork's parent), as the caller reads it: its Tenant
-   * entry from repo's merged `readable` on the caller's seal (1), and its owner from the
-   * directory's names (1), in parallel (the `repoParent` source, 2). null when the caller can't
-   * read it or the directory no longer names it.
+   * A repository not opened for the request (a fork's parent, a Project item's), as the caller
+   * reads it: its Tenant entry from repo's merged `readable` on the caller's seal (1), and its owner
+   * from the directory's names (1), in parallel (the `repoParent` and `projectItemRepos` sources,
+   * 2). Those asked for together, such as every item's on a page, are read together, up to
+   * OTHER_REPOS_A_READ at once. null when the caller can't read it or the directory no longer
+   * names it.
    */
   otherRepo(repoId: number): Promise<GraphqlOtherRepo | null> {
-    return this.others.once("other " + String(repoId), async () => {
+    return this.others.once(
+      "other " + String(repoId),
+      () =>
+        new Promise((answer, fail) => {
+          this.othersWaiting.push({ repoId, answer, fail });
+          if (this.othersWaiting.length === 1)
+            setTimeout(() => void this.readOthers(), 0);
+        }),
+    );
+  }
+
+  /** Read the repositories waiting, OTHER_REPOS_A_READ at a time. */
+  private async readOthers(): Promise<void> {
+    const some = this.othersWaiting.splice(0, OTHER_REPOS_A_READ);
+    if (this.othersWaiting.length > 0)
+      setTimeout(() => void this.readOthers(), 0);
+    const ids = some.map((w) => w.repoId);
+    try {
       const [found, names] = await Promise.all([
-        readReadable(this.deps.reads, { names: [], ids: [repoId] }),
-        namesOf(this.deps, [repoId], []),
+        readReadable(this.deps.reads, { names: [], ids }),
+        namesOf(this.deps, ids, []),
       ]);
-      const entry = found.found.find((f) => f.repo.repoId === repoId)?.repo;
-      const dir = names.repos.get(repoId);
-      return entry === undefined || dir === undefined ? null : { entry, dir };
-    });
+      for (const w of some) {
+        const entry = found.found.find((f) => f.repo.repoId === w.repoId)?.repo;
+        const dir = names.repos.get(w.repoId);
+        w.answer(
+          entry === undefined || dir === undefined ? null : { entry, dir },
+        );
+      }
+    } catch (error) {
+      for (const w of some) w.fail(error);
+    }
   }
 
   /**
@@ -541,6 +610,14 @@ class GraphqlData {
     );
   }
 
+  /** `rulesetList` source: every protected pattern's rule, in the order they were protected (1). */
+  rulesets(r: GraphqlRepo): Promise<readonly Protection.Val[]> {
+    return this.ruleReads.once(
+      "rules " + r.dir.id,
+      async () => (await readRules(this.deps.collab, r.dir.id, false)).rules,
+    );
+  }
+
   /** `milestoneList` source, its page: milestones in `state`, from `page.cursor` (1). */
   milestones(
     r: GraphqlRepo,
@@ -615,11 +692,154 @@ class GraphqlData {
 
   /** `issueFamily` source: an issue's parent, sub-issues and dependencies as links show them (1); they name nobody. */
   family(r: GraphqlRepo, number: number): Promise<Issues.Family> {
-    return this.families.once(
-      "family " + r.dir.id + " " + number,
-      async () =>
-        await IssuesClient.getFamily(this.deps.collab, r.dir.id, number),
+    return this.families.once("family " + r.dir.id + " " + number, async () => {
+      const read = IssuesClient.getFamily(this.deps.collab, r.dir.id, number);
+      this.familiesOut.add(read);
+      try {
+        return await read;
+      } finally {
+        this.familiesOut.delete(read);
+      }
+    });
+  }
+
+  /**
+   * `linksElsewhere` source: the issue a link names in another repository, read there as the caller;
+   * null when they can't read it, `unread` when it's past what one request reads. `parentOf` asks for it as that
+   * issue's parent, which it is only while its own end lists it. The links a request's issues name
+   * are read together: at most MAX_OTHER_REPOS other repositories and LINKS_ELSEWHERE calls for the
+   * whole request, whatever its depth. Each batch reads its new repositories' entries (1) and names
+   * (1), and each repository's issues (1 for up to 100, 1 for each parent), all at once.
+   */
+  elsewhere(
+    to: Issues.Elsewhere,
+    parentOf: Issues.Elsewhere | null = null,
+  ): Promise<GraphqlLinkRead> {
+    return this.linkReads.once(
+      "link " + JSON.stringify([to.repoId, to.number, parentOf]),
+      () =>
+        new Promise((answer, fail) => {
+          this.waiting.push({ to, parentOf, answer, fail });
+          if (this.gathering) return;
+          this.gathering = true;
+          void this.gather();
+        }),
     );
+  }
+
+  /** Read the links waiting, once every family on its way has named its own. */
+  private async gather(): Promise<void> {
+    do {
+      await Promise.allSettled(this.familiesOut);
+      // The resolvers that waited on those families ask for their links before this.
+      await new Promise((next) => setTimeout(next, 0));
+    } while (this.familiesOut.size > 0);
+    const links = this.waiting;
+    this.waiting = [];
+    this.gathering = false;
+    try {
+      const found = await this.readLinks(links);
+      links.forEach((l, i) => {
+        l.answer(found[i] ?? null);
+      });
+    } catch (error) {
+      for (const l of links) l.fail(error);
+    }
+  }
+
+  private async readLinks(
+    links: readonly GraphqlLink[],
+  ): Promise<readonly GraphqlLinkRead[]> {
+    const { collab } = this.deps;
+    const keyOf = (l: Pick<GraphqlLink, "to" | "parentOf">): string =>
+      JSON.stringify([l.to.repoId, l.to.number, l.parentOf]);
+    const found = new Map<string, Issues.Val>();
+    /** The links whose read was made, whatever it answered. */
+    const asked = new Set<string>();
+    // What to read, parents first: each is one issue, and the way up.
+    const reads: {
+      readonly repoId: number;
+      readonly read: () => Promise<void>;
+    }[] = [];
+    const numbers = new Map<number, number[]>();
+    for (const { to, parentOf } of links)
+      if (parentOf === null)
+        numbers.set(to.repoId, [...(numbers.get(to.repoId) ?? []), to.number]);
+      else
+        reads.push({
+          repoId: to.repoId,
+          read: async () => {
+            asked.add(keyOf({ to, parentOf }));
+            const parent = await readable(
+              IssuesClient.subIssueOf(collab, to.repoId, to.number, parentOf),
+            );
+            if (parent !== undefined)
+              found.set(keyOf({ to, parentOf }), parent);
+          },
+        });
+    for (const [repoId, all] of numbers)
+      for (let i = 0; i < all.length; i += 100) {
+        const some = all.slice(i, i + 100);
+        reads.push({
+          repoId,
+          read: async () => {
+            for (const number of some)
+              asked.add(keyOf({ to: { repoId, number }, parentOf: null }));
+            const list = await readable(
+              IssuesClient.list(collab, repoId, {
+                numbers: some,
+                state: "all",
+                limit: some.length,
+              }),
+            );
+            for (const issue of list?.items ?? [])
+              found.set(
+                keyOf({ to: { repoId, number: issue.number }, parentOf: null }),
+                issue,
+              );
+          },
+        });
+      }
+    // Those the request still has calls and repositories for. The first new repository brings two
+    // calls for all of this batch's: their entries and their names.
+    const fresh: number[] = [];
+    const within = reads.filter(({ repoId }) => {
+      const known = this.reached.has(repoId) || fresh.includes(repoId);
+      const cost = known || fresh.length > 0 ? 1 : 3;
+      if (cost > this.linkCalls) return false;
+      if (!known) {
+        // (One asked for before and not reached is one the caller can't open.)
+        if (
+          this.othersAsked.has(repoId) ||
+          this.othersAsked.size === MAX_OTHER_REPOS
+        )
+          return false;
+        this.othersAsked.add(repoId);
+        fresh.push(repoId);
+      }
+      this.linkCalls -= cost;
+      return true;
+    });
+    const [entries, names] = await Promise.all([
+      fresh.length === 0
+        ? undefined
+        : readReadable(this.deps.reads, { names: [], ids: fresh }),
+      namesOf(this.deps, fresh, []),
+      ...within.map((r) => r.read()),
+    ]);
+    for (const { repo } of entries?.found ?? []) {
+      const dir = names.repos.get(repo.repoId);
+      if (dir !== undefined)
+        this.reached.set(repo.repoId, { entry: repo, dir });
+    }
+    return links.map((l) => {
+      const scope = this.reached.get(l.to.repoId);
+      const issue = found.get(keyOf(l));
+      if (scope !== undefined && issue !== undefined) return { scope, issue };
+      // Not read: past the request's calls or repositories, and not in one it already couldn't open.
+      const hidden = this.othersAsked.has(l.to.repoId) && scope === undefined;
+      return asked.has(keyOf(l)) || hidden ? null : "unread";
+    });
   }
 
   /**
@@ -1360,7 +1580,6 @@ class GraphqlData {
   }
 }
 
-/** A repository read beside the opened ones: its Tenant entry as the caller reads it, and its names. */
 /** A pull request's commits as REST's list has them (rest listPullCommits), and how many it has. */
 type GraphqlPullCommits = Awaited<
   ReturnType<typeof RestCommits.listPullCommits>
@@ -1368,6 +1587,10 @@ type GraphqlPullCommits = Awaited<
 /** One of them. */
 type GraphqlPullCommit = GraphqlPullCommits["items"][number];
 
+/** The most repositories one `readable` read names (repo's MAX_READABLE). */
+const OTHER_REPOS_A_READ = 100;
+
+/** A repository read beside the opened ones: its Tenant entry as the caller reads it, and its names. */
 interface GraphqlOtherRepo {
   readonly entry: ReadableAnswer["found"][number]["repo"];
   readonly dir: DirectoryRepo;

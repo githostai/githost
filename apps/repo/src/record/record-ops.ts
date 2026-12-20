@@ -32,21 +32,13 @@ import * as RecordTips from "./record-tips.ts";
 import * as Record_ from "./record.ts";
 
 const HEADS = "refs/heads/";
-/** An armed mark older than this may have lost its message: arming again looks for it. */
-const ARM_STALE_MS = 60_000;
 
 type Who = (a: RecordPeople.GitAuthor) => Record_.Who;
 
 // ---- keeping it current ----
 
-/**
- * Arm record/compute at `due` unless one is armed. Past ARM_STALE_MS its message was lost, or waits
- * in a queue that's behind: ensure tells which, and queues another only for one that's gone.
- */
-function arm(sql: SqlStorage, due: number, now: number): void {
-  const armed = RecordSql.metaGet(sql, "armed");
-  if (armed !== undefined && Number(armed) > now - ARM_STALE_MS) return;
-  RecordSql.metaSet(sql, "armed", String(due));
+/** Arm record/compute at `due`: one waiting is brought forward if it was due later. */
+function arm(sql: SqlStorage, due: number): void {
   QueueSql.ensure(
     sql,
     { type: "record/compute" },
@@ -92,7 +84,7 @@ function refsMoved(
 ): void {
   const { sql } = access.context;
   RecordTips.moved(sql, moves);
-  arm(sql, now + Record_.COMPUTE_DELAY_MS, now);
+  arm(sql, now + Record_.COMPUTE_DELAY_MS);
 }
 
 /**
@@ -229,6 +221,10 @@ function shape(
         parent: p.path === "" ? null : (p.parent ?? ""),
         statusPath: p.status_path,
         statusLine: p.status_line,
+        statusBranch:
+          p.branch !== null && p.status?.branch === p.branch.name
+            ? p.branch.name
+            : null,
         plan: p.plan,
         last: p.last === null ? null : commit(p.last),
         authors: p.authors.map(who),
@@ -319,7 +315,6 @@ async function ask(
 async function compute(access: Repo.ContextAccess, now: number): Promise<void> {
   const { context } = access;
   const { sql } = context;
-  RecordSql.metaSet(sql, "armed", undefined);
   const g = RecordTips.generation(sql);
   const { tips, total } = currentTips(context);
   let raw: Extract<CodeRecordAnswer, { githost: true }> | null = null;
@@ -358,7 +353,7 @@ async function compute(access: Repo.ContextAccess, now: number): Promise<void> {
       RecordTips.generation(sql) !== g ||
       JSON.stringify(tips) !== JSON.stringify(currentTips(context).tips)
     )
-      arm(sql, now, now);
+      arm(sql, now);
   });
 }
 

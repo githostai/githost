@@ -1,6 +1,6 @@
-// A machine's idle timeout, as githost sets it (MECHANISMS §8, program projects/product/liveness.md): one
-// value per codespace from one rule, carried on each job that begins or resumes work on it, and decided
-// on the machine by githostd from that value (the machine reports transitions only).
+// A machine's idle timeout, as githost sets it (docs/contributing/runners.md,
+// "Sleeping"): one value per codespace from one rule, carried on each job that begins or resumes work on
+// it, and decided on the machine by githostd from that value (the machine reports transitions only).
 //
 // The rule: a machine shuts down when idle only if everything that reaches it can start it again in
 // time. What githost hears (a delivery, a mention, the machine page, `gh codespace ssh`) starts it by the

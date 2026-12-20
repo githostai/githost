@@ -1,4 +1,4 @@
-// The account aspect's ops (design/account.md, "The contract"): construction, the profile, and the
+// The account aspect's ops: construction, the profile, and the
 // caller checks every aspect's routes share. A check reads who is asking from the opened claims,
 // never from a field of the request; authority (an administrator, an owner) is read from rows: this
 // Account's, or the caller's own Account's, asked by auth.
@@ -23,6 +23,7 @@ import * as SignInD1 from "../signin/signin-d1.ts";
 import type * as Account from "./account.ts";
 import * as Agents from "../agents/agents.ts";
 import * as Budget from "../budget/budget.ts";
+import * as Stop from "../stop/stop.ts";
 import * as AccountClient from "./account-client.ts";
 import * as AccountSql from "./account-sql.ts";
 import * as ConnectorSql from "../connector/connector-sql.ts";
@@ -248,7 +249,7 @@ async function isSiteAdmin(access: Account.ContextAccess): Promise<boolean> {
   const principal = principalOf(access);
   if (principal === undefined || principal.kind !== "user") return false;
   // An administrator's authority goes only with a full credential: a fine-grained token of theirs
-  // is as narrow as it says, never an administrator's (rev-authority A1b).
+  // is as narrow as it says, never an administrator's.
   if (principal.token !== null) return false;
   return await isSiteAdminId(access, principal.id);
 }
@@ -287,7 +288,7 @@ async function askSiteAdmin(
 /**
  * Is the caller a site administrator, for a read: as isSiteAdmin, or api's S(api, instance-export)
  * acting `for` an administrator's id: a purpose of its own, so no other S(api, admin) api mints for
- * an id (on any credential, a fine-grained token's included) ever opens these reads (rev-auth; A1b). That claim carries no seal of theirs: api sends it for the instance's
+ * an id (on any credential, a fine-grained token's included) ever opens these reads. That claim carries no seal of theirs: api sends it for the instance's
  * scheduled backup, which holds no credential (api's admin/instance-export.ts), and for its reads
  * alone. The id is held to the same test as a person's (their Account's row, 1), never taken on
  * api's word. Only GET /, /rate, /grant and /plan/usage ask this, the reads whose rows take that
@@ -603,10 +604,31 @@ function parseCreateBody(body: unknown): Account.CreateBody {
         budget: parseStartingBudget(body["budget"]),
         budgetId: parseBudgetId(body["budgetId"]),
         ...parsePlaceholder(body["placeholder"], grant, body["budget"]),
+        ...parseStop(body["stop"]),
       };
     default:
       throw invalid("type: User, Organization or Bot");
   }
+}
+
+/** A restore's stop an agent is constructed with (Stop.Mark); absent or null: none. */
+function parseStop(value: unknown): { stop?: Stop.Mark } {
+  if (value === undefined || value === null) return {};
+  const shape = "stop: {at, by: {id, login, rank}, why}";
+  if (!isRecord(value)) throw invalid(shape);
+  const { at, by, why } = value;
+  if (!isId(at) || !isRecord(by) || typeof why !== "string")
+    throw invalid(shape);
+  const { id, login, rank } = by;
+  if (
+    !isId(id) ||
+    typeof login !== "string" ||
+    login === "" ||
+    (rank !== "agent" && rank !== "person" && rank !== "owner") ||
+    why.length > Stop.MAX_WHY
+  )
+    throw invalid(shape);
+  return { stop: { at, by: { id, login, rank }, why } };
 }
 
 /** A person's choice an agent is constructed with (Agents.Chosen), or null. */
@@ -654,7 +676,7 @@ function isConstructed(error: unknown): boolean {
 }
 
 /**
- * The account's resources in repo, made before its row (design/account.md, "Construction"): a
+ * The account's resources in repo, made before its row: a
  * person's or an organization's Tenant (an agent's home is its owner's), then its Inbox. Each is
  * idempotent, so a create retried after a crash between them finishes the rest.
  */
@@ -751,8 +773,8 @@ function setProfile(
 }
 
 /**
- * May the caller change this profile? The account itself, on a full credential and never a session's
- * token; or, for an
+ * May the caller change this profile, a person's or an organization's? The account itself, on a full
+ * credential and never a session's token; or, for an
  * organization, one of its owners (its Tenant says, 1), whose description (bio) and name it is.
  */
 async function requireProfileEditor(
@@ -914,7 +936,7 @@ async function putSiteAdmin(
   await setSiteAdmin(
     {
       reads: reads(context.env.directory),
-      expected: DIRECTORY_MIGRATIONS.length,
+      expected: DIRECTORY_MIGRATIONS,
     },
     accountId,
     body.siteAdmin,

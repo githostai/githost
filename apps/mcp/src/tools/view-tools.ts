@@ -11,6 +11,7 @@ import { namedByIds, reposByIds } from "@githost/directory/read";
 import * as InboxClient from "@githost/repo/inbox";
 import { reviews as readReviews } from "@githost/repo/reads";
 import * as RecordClient from "@githost/repo/record-client";
+import { pageOf } from "@githost/rest/record";
 import { OPEN_VIEW, PROJECT_VIEW } from "../ui/ui.ts";
 import { CODE_PURPOSE, readText } from "./code-tools.ts";
 import {
@@ -136,11 +137,7 @@ const showProject: Tool = {
     // Mark seen moves the reader's marker to the newest change this view showed, and no further.
     const mark_seen: SeenMark | null =
       newest > 0 ? { thing, at: newest } : null;
-    const repoPage = ctx.links + "/" + names.repo.owner + "/" + names.repo.name;
-    const pageUrl =
-      repoPage +
-      "/projects/" +
-      project.split("/").map(encodeURIComponent).join("/");
+    const pageUrl = pageOf(ctx.links, names.repo, project);
     const opening = openingOf(page.status?.markdown);
     const out = {
       repo: names.repo.owner + "/" + names.repo.name,
@@ -380,13 +377,8 @@ const showOpen: Tool = {
         // Its web page, absolute: the Inbox keeps a by-id path (or none).
         page:
           t.subject.url !== ""
-            ? subjectLinks(
-                ctx.links,
-                repo,
-                t.subject.type,
-                t.subject.url,
-                t.subject.number,
-              ).html_url
+            ? subjectLinks(ctx.links, repo, t.subject.type, t.subject.url)
+                .html_url
             : ctx.links + "/" + repo,
         at: iso(t.updatedAt) ?? "",
       });

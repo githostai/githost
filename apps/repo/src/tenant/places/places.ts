@@ -1,6 +1,8 @@
-// The places aspect's contract (program notebooks/what-runs.md, "The cap"): how much runs at once for
+// The places aspect's contract: how much runs at once for
 // one payer, jobs and agents' sessions counted apart. Nothing is refused for being over the number:
 // it waits, and asks again when it's told a place is free, or on its own a few minutes later.
+
+import type * as MachineTime from "../machine-time/machine-time.ts";
 
 /** What takes a place: a CI job, or an agent's session that's awake. Each kind has its own number. */
 type PlaceKind = "job" | "session";
@@ -17,6 +19,8 @@ interface PlacesAsk {
   readonly holds: readonly string[];
   /** Ready to start, the first first. */
   readonly wants: readonly string[];
+  /** A session's, whose holder is its runner: the cloud machine it runs on, whose time is counted. */
+  readonly machine?: MachineTime.Machine | undefined;
 }
 
 interface PlacesAnswer {
@@ -28,6 +32,8 @@ interface PlacesAnswer {
   readonly taken: number;
   /** When the places just answered for run out unless they're renewed. */
   readonly until: number;
+  /** A cloud machine's: when the payer's monthly limit is reached, ms, past or to come; null: not this month. */
+  readonly limitedAt?: number | null | undefined;
 }
 
 /** The operator's number for a kind; null goes back to the default. */

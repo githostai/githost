@@ -4,6 +4,7 @@
 // speaks it (crates/githostd/src/api.rs):
 //
 //   GET  /api/runner                         → the runner, as githost has it
+//   POST /api/runner/join, /join/answer, /join/collect → how a computer gets its credential (runner-join.ts)
 //   DELETE /api/runner                       → 204: the computer removes itself (githostd's `leave`); then its credential is the one 401
 //   GET  /api/runner/channel (WebSocket)     → a computer's jobs pushed down it, {"kind":"job","job"}; "ping" → "pong"
 //   POST /api/runner/jobs/take {wait}        → {job} or {job: null} after waiting ≤ 50 s; leased (a container's)
@@ -15,16 +16,18 @@
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //        → {bytes, final}; 409 {have} when offset isn't where it ends; 409 {final: true} once closed
 //   POST /api/runner/claude                  → may this container's agent call Claude, and with what key
-//   POST /api/runner/claude/used {agent, call, at, usage} → what one of its calls used: its spend
+//   POST /api/runner/claude/used {agent, stream, seq, call, at, usage} → what one of its calls used: its spend,
+//        counted once by its number; or {agent, over: stream}: every report of that container's is answered
 //   POST /api/runner/ended {cut?, failed?, ran_start?, ran_from?, ran_to?} → {}: this container is gone, and the rest of its run (ms)
 //   POST /api/runner/ran {ran_start, ran_from, ran_to} → {}: a running container's minutes so far
+//   POST /api/runner/limited {ends_at} → {}: a running container stops then (ms), for the month's limit
 //
 // A container githost runs an agent in has no credential. The engine Worker stands between it and here
 // (apps/engine/src/agent-egress.ts) and signs a claim for each call it passes on, naming the agent, with
 // the owner's id in OWNER_HEADER: auth's POST /runner/container at that owner turns it into the same
 // seal. The header grants nothing: another account has no container for that agent. `claude`,
-// `claude/used` and `ended` are the engine's alone: the first's answer holds the key sealed to the
-// engine, the second is the agent's spend, and the last starts the container again.
+// `claude/used`, `ended`, `ran` and `limited` are the engine's alone: the first's answer holds the key sealed to the
+// engine, the second is the agent's spend, and the third starts the container again.
 //
 // Every request first turns the credential into the runner's seal at its owner's Account (auth's
 // POST /runner/verify, 1): the credential's tail names the owner, its hash a runner there not
@@ -45,6 +48,7 @@
 // take is 1, and when it finds nothing and the runner waits, the queue's channel 1 and at most
 // TAKE_RETRIES takes more, each after the channel says something is ready: 6 at most, however long
 // the wait.
+import * as RunnerJoin from "./runner-join.ts";
 import * as SecretsOps from "./secrets-ops.ts";
 import type * as Claude from "@githost/auth/claude";
 import * as ClaudeClient from "@githost/auth/claude-client";
@@ -60,6 +64,7 @@ import { formatAuthorization } from "@githost/lib/domain-fetch";
 import { notForAgent } from "@githost/lib/secret-names";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as RunnerQueue from "@githost/repo/runner-queue";
+import { remoteControlLinkOf } from "@githost/lib/remote-control";
 import { serviceClaim } from "../claims/service-claims.ts";
 import type { Bindings } from "../cloudflare.ts";
 
@@ -161,7 +166,14 @@ async function callOf(request: Request): Promise<Claude.Call | null> {
   // anything else, so a caller whose claim doesn't verify is refused and charged for that.
   if (call === undefined) return null;
   if (typeof call !== "string") throw refuse(400, "Expected {call}");
-  return { call };
+  const named = (name: string): string | null => {
+    const value: unknown = Reflect.get(Object(body), name);
+    if (value === undefined || value === null) return null;
+    if (typeof value !== "string")
+      throw refuse(400, "Expected {" + name + "} as a name");
+    return value;
+  };
+  return { call, model: named("model"), effort: named("effort") };
 }
 
 /** api's claim to an account's keys object, for Claude's two paths there (repo's codespaces-claude aspect). */
@@ -372,7 +384,8 @@ async function secretUse(call: ProtocolCall): Promise<Response> {
 /**
  * POST /api/runner/claude/used: the engine's count of what one call of a container's agent to Claude
  * used, read from Claude's answer: that agent's spend, at its own Account (auth's POST /usage/claude),
- * on the engine's claim for that container alone.
+ * on the engine's claim for that container alone. The engine tells it until it's answered, numbered so
+ * it's counted once (its spend-outbox.ts): a 4xx is never told again, and anything else is.
  */
 async function claudeUsed(call: ProtocolCall): Promise<Response> {
   const container = containerOf(call, credentialOf(call));
@@ -465,12 +478,10 @@ function repositoryOf(url: string | undefined): string | undefined {
   return path.includes("/") ? path : undefined;
 }
 
-/** A job's answer, checked as main checked it: only what the protocol names crosses into storage. */
-function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
-  if (typeof b["ok"] !== "boolean")
-    throw refuse(422, "ok is required: true or false");
-  const kept = Array.isArray(b["kept"])
-    ? b["kept"].slice(0, 50).flatMap((k: unknown) => {
+/** What a runner kept of a session's work, each repository's, or undefined for no list. */
+const keptOf = (value: unknown): RunnerQueue.KeptWork[] | undefined =>
+  Array.isArray(value)
+    ? value.slice(0, 50).flatMap((k: unknown) => {
         const o = fieldsOf(k);
         const repo = str(o["repo"], 300);
         if (repo === undefined) return [];
@@ -498,6 +509,23 @@ function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
         ];
       })
     : undefined;
+
+/**
+ * A renewal's old session, as githostd's `ended` says it: its end's answer where it was there, null
+ * where it wasn't on this runner. Anything else says nothing was ended.
+ */
+function renewedOf(value: unknown): RunnerQueue.RenewedOld | undefined {
+  if (value === null) return { kind: "not-here" };
+  const o = fieldsOf(value);
+  return o["ok"] === true
+    ? { kind: "ended", kept: keptOf(o["kept"]) }
+    : undefined;
+}
+
+/** A job's answer, checked as main checked it: only what the protocol names crosses into storage. */
+function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
+  if (typeof b["ok"] !== "boolean")
+    throw refuse(422, "ok is required: true or false");
   const swept = Array.isArray(b["swept"])
     ? b["swept"].slice(0, 50).flatMap((k: unknown) => {
         const o = fieldsOf(k);
@@ -524,9 +552,16 @@ function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
     error: str(b["error"], 2000),
     resumed: typeof resumed === "boolean" ? resumed : undefined,
     why: str(b["why"], 500),
-    kept,
+    kept: keptOf(b["kept"]),
     swept,
     reclaimed,
+    saved: typeof b["saved"] === "boolean" ? b["saved"] : undefined,
+    // Cut, not dropped: a long reason still says the save failed.
+    save_failed:
+      typeof b["save_failed"] === "string"
+        ? b["save_failed"].slice(0, 500)
+        : undefined,
+    ended: renewedOf(b["ended"]),
   };
 }
 
@@ -568,6 +603,7 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
         state,
         native_id: str(o["native_id"]),
         remote_control_url: linkOf(o["remote_control_url"]),
+        remote_control_link: remoteControlLinkOf(o["remote_control_link"]),
         ran: ranOnOf(o["ran"]),
         why: str(o["why"], 500),
       };
@@ -659,6 +695,8 @@ async function view(call: ProtocolCall, who: Verified): Promise<Response> {
             retired_at: ends.retiredAt,
             stopped_at: ends.stoppedAt,
             spent_at: ends.spentAt,
+            // Its owner's cloud machines' monthly limit: past, or to come at what runs now.
+            limited_at: v.limitedAt,
           },
         }),
   });
@@ -844,9 +882,26 @@ async function state(
   return answer({ session });
 }
 
+/**
+ * A report's `warnings`: what went wrong on the computer since its last one, as its runner says it.
+ * Logged for whoever looks into it, bounded, and kept nowhere: what a person has to hear comes typed,
+ * with the session it's about.
+ */
+function logWarnings(runnerId: string, warnings: unknown): void {
+  if (!Array.isArray(warnings)) return;
+  const said = warnings
+    .filter((w): w is string => typeof w === "string")
+    .slice(0, 20)
+    .map((w) => w.slice(0, 300));
+  if (said.length > 0)
+    console.warn("runner " + runnerId + ": its report warns", said);
+}
+
 /** POST /api/runner/report. */
 async function report(call: ProtocolCall, who: Verified): Promise<Response> {
-  const body = reportOf(await bodyOf(call.request));
+  const said = await bodyOf(call.request);
+  const body = reportOf(said);
+  logWarnings(who.runnerId, said["warnings"]);
   const out = await RunnerQueueClient.report(
     queueAccess(call, who),
     { runnerId: who.runnerId },
@@ -894,6 +949,26 @@ async function ran(call: ProtocolCall, who: Verified): Promise<Response> {
     queueAccess(call, who),
     { runnerId: who.runnerId },
     r,
+  );
+  return answer({});
+}
+
+/**
+ * POST /api/runner/limited: the month's machine time ran out, and this container stops at `ends_at`
+ * (ms): its agent is told, on the engine's claim alone.
+ */
+async function limited(call: ProtocolCall, who: Verified): Promise<Response> {
+  const endsAt = (await bodyOf(call.request))["ends_at"];
+  if (typeof endsAt !== "number" || !Number.isSafeInteger(endsAt))
+    throw refuse(400, "ends_at: a time in ms");
+  const { runner } = await RunnerQueueClient.view(queueAccess(call, who), {
+    runnerId: who.runnerId,
+  });
+  if (runner.agentId === null) throw refuse(404, "Not Found");
+  await SessionClient.machineLimited(
+    { AccountDomain: call.env.AccountDomain, token: who.seal },
+    { accountId: runner.agentId },
+    { endsAt },
   );
   return answer({});
 }
@@ -1007,6 +1082,11 @@ async function dispatch(
   parts: readonly string[],
 ): Promise<Response> {
   const m = call.request.method;
+  if (parts[0] === "join") {
+    const joined = await RunnerJoin.dispatch(call, parts.slice(1));
+    if (joined === undefined) throw refuse(404, "Not Found");
+    return joined;
+  }
   if (parts.length === 1 && parts[0] === "claude" && m === "POST")
     return await claude(call);
   if (
@@ -1039,7 +1119,12 @@ async function dispatch(
   }
   const isEnded = parts.length === 1 && parts[0] === "ended" && m === "POST";
   const isRan = parts.length === 1 && parts[0] === "ran" && m === "POST";
-  if ((isEnded || isRan) && containerOf(call, credentialOf(call)) === undefined)
+  const isLimited =
+    parts.length === 1 && parts[0] === "limited" && m === "POST";
+  if (
+    (isEnded || isRan || isLimited) &&
+    containerOf(call, credentialOf(call)) === undefined
+  )
     throw refuse(404, "Not Found");
   const isLeave = parts.length === 0 && m === "DELETE";
   if (isLeave && containerOf(call, credentialOf(call)) !== undefined)
@@ -1047,6 +1132,7 @@ async function dispatch(
   const who = await verify(call);
   if (isEnded) return await ended(call, who);
   if (isRan) return await ran(call, who);
+  if (isLimited) return await limited(call, who);
   if (isLeave) return await leave(call, who);
   const [p0, p1, p2] = parts;
   if (parts.length === 0) {

@@ -1,6 +1,5 @@
-// A site administrator restores a repository's direct grant from a backup (the gateway's
-// `PUT /api/admin/repos/:r/grants/:login`; scripts/backup.ts's regrant; program tests/parity/engine.ts
-// E-9..E-12):
+// A site administrator restores a repository's direct grant from a backup (scripts/backup.ts's
+// regrant):
 //
 //   PUT /api/admin/repos/<owner%2Fname>/grants/<login> {role, refs?, paths?}
 //     → 200 {name, role, permission, refs, paths, restore: true}
@@ -62,21 +61,11 @@ function isRecord(v: unknown): v is Readonly<Record<string, unknown>> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-/** Old role names (`reader`, `writer`) and the five roles, as main's parseRole took them. */
+/** One of the five roles. */
 function roleOf(v: unknown): Role {
-  if (v === "reader") return "read";
-  if (v === "writer") return "write";
   return TenantClient.Reach.isRole(v)
     ? v
-    : badRequest(
-        "role must be one of read, triage, write, maintain, admin (or reader, writer)",
-      );
-}
-
-/** Today's roles as the old `/api/*` fields show them (main's legacyRole). */
-function legacyRole(r: Role): "reader" | "writer" | "admin" {
-  if (r === "admin") return "admin";
-  return r === "read" || r === "triage" ? "reader" : "writer";
+    : badRequest("role must be one of read, triage, write, maintain, admin");
 }
 
 /** Ref patterns, normalized; null (every ref) when absent; 400 when malformed. */
@@ -242,8 +231,7 @@ async function putRestoredGrant(
     return Response.json({ name: grantee.login, role: null, restore: true });
   return Response.json({
     name: grantee.login,
-    role: legacyRole(grant.role),
-    permission: grant.role,
+    role: grant.role,
     refs: grant.refs,
     paths: grant.paths,
     restore: true,

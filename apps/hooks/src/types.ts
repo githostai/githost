@@ -1,4 +1,4 @@
-// A repository's `.githost/register.ts` (program projects/hooks) registers hooks that run,
+// A repository's `.githost/register.ts` (docs/contributing/mods.md) registers hooks that run,
 // sandboxed: inside a push, which they can refuse, or when something has happened. Named
 // `pushhooks` apart from webhooks, which they need none of.
 // The types every piece shares: the engine's answer, the stored registration, a run's record.

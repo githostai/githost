@@ -31,6 +31,11 @@ pub struct Agent {
     pub model: Option<String>,
     #[serde(default)]
     pub effort: Option<String>,
+    /// The model Claude Code makes its own small calls on (titles, summaries), where githost holds
+    /// the session to models that don't include its usual one: the session's own, so none of those
+    /// calls is refused at githost's door. Not said: Claude Code's own.
+    #[serde(default)]
+    pub small_model: Option<String>,
 }
 
 fn yes() -> bool {
@@ -414,23 +419,80 @@ impl Client {
         }
     }
 
-    /// Register a runner with a person's token (`POST /api/v3/user/runners`).
-    pub fn register(
-        host: &str,
-        person_token: &str,
-        name: &str,
-        capacity: usize,
-    ) -> Res<(String, String)> {
-        let c = Client::new(host, person_token);
-        let v = c.post(
-            "/api/v3/user/runners",
-            &serde_json::json!({ "name": name, "kind": "local", "capacity": capacity }),
-        )?;
-        match (v["id"].as_str(), v["token"].as_str()) {
-            (Some(i), Some(t)) => Ok((i.to_string(), t.to_string())),
-            _ => Err(format!("register: unexpected answer {v}")),
+    /// A call with no credential, for a computer that has none yet: the status and the answer. It goes
+    /// to the host it names and no other: that's the one the person was asked about.
+    fn ask(&self, path: &str, body: &serde_json::Value) -> Res<(u16, serde_json::Value)> {
+        let mut r = self
+            .http
+            .post(format!("{}{path}", self.host))
+            .config()
+            .max_redirects(0)
+            .build()
+            .send_json(body)
+            .map_err(|e| e.to_string())?;
+        let status = r.status().as_u16();
+        let mut s = String::new();
+        r.body_mut()
+            .as_reader()
+            .read_to_string(&mut s)
+            .map_err(|e| e.to_string())?;
+        Ok((status, serde_json::from_str(&s).unwrap_or_default()))
+    }
+
+    /// Offer this computer to the account whose code it has (join.rs). `None`: the code doesn't work,
+    /// and githost doesn't say why.
+    pub fn join(&self, body: &serde_json::Value) -> Res<Option<Offer>> {
+        match self.ask("/api/runner/join", body)? {
+            (200 | 201, v) => serde_json::from_value(v)
+                .map(Some)
+                .map_err(|e| format!("its answer wasn't one this version knows ({e})")),
+            (404, _) => Ok(None),
+            (429, _) => Err("too many tries from here. Wait a few minutes".into()),
+            (status, _) => Err(format!("it answered {status}")),
         }
     }
+
+    /// What the person at this computer said.
+    pub fn join_answer(&self, join: &str, secret: &str, yes: bool) -> Res<()> {
+        let body = serde_json::json!({ "join": join, "secret": secret, "yes": yes });
+        match self.ask("/api/runner/join/answer", &body)? {
+            (200..=299, _) => Ok(()),
+            (404, _) => Err("the code has run out".into()),
+            (status, _) => Err(format!("it answered {status}")),
+        }
+    }
+
+    /// This computer's credential, once the page has said yes too.
+    pub fn join_collect(&self, join: &str, secret: &str) -> Res<Collected> {
+        let body = serde_json::json!({ "join": join, "secret": secret });
+        match self.ask("/api/runner/join/collect", &body)? {
+            (200..=299, v) => match (v["token"].as_str(), v["state"].as_str()) {
+                (Some(t), _) => Ok(Collected::Joined(t.to_string())),
+                (None, Some("waiting")) => Ok(Collected::Waiting),
+                (None, Some("refused")) => Ok(Collected::Refused),
+                _ => Err("its answer wasn't one this version knows".into()),
+            },
+            (status, _) => Err(format!("it answered {status}")),
+        }
+    }
+}
+
+/// What githost answers a computer that offers itself with a code.
+#[derive(Deserialize, Debug)]
+pub struct Offer {
+    pub join: String,
+    /// Whose code it is: the account whose agents would run here.
+    pub account: String,
+    /// The same three on the page, so the person can tell this computer from another.
+    pub words: Vec<String>,
+    /// Seconds until the code runs out: not a time, since this computer's clock may be wrong.
+    pub expires_in: u64,
+}
+
+pub enum Collected {
+    Waiting,
+    Refused,
+    Joined(String),
 }
 
 #[cfg(test)]

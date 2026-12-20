@@ -1,5 +1,5 @@
-//! A whole cover re-headed from the stored packs (program cover-flight.md, "Design: a whole cover
-//! re-headed"): the visible packs back to back under one header, with no object counted, walked,
+//! A whole cover re-headed from the stored packs:
+//! the visible packs back to back under one header, with no object counted, walked,
 //! inflated or delta-searched. A full clone's first byte then waits for the packs' indexes, not for
 //! a count of every object, which is what grows with the repository.
 //!

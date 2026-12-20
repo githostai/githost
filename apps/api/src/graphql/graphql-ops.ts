@@ -38,7 +38,11 @@ import {
 import { GqlFail, GraphqlData } from "./graphql-data.ts";
 import { planOf } from "./graphql-plan.ts";
 import { ProjectData } from "./graphql-projects.ts";
-import { rootValue, type GraphqlContext } from "./graphql-resolvers.ts";
+import {
+  itemRepository,
+  rootValue,
+  type GraphqlContext,
+} from "./graphql-resolvers.ts";
 import { schema } from "./graphql-schema.ts";
 
 const DOCS = "https://docs.github.com/graphql";
@@ -245,6 +249,7 @@ async function postGraphql(call: RestCall): Promise<Response> {
       deps,
       newest: () => newestStatusAccess(call, caller),
     },
+    itemRepository: (repoId) => itemRepository(ctx, repoId),
   };
   const single: DocumentNode = {
     ...doc,

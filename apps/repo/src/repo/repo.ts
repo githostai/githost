@@ -1,5 +1,5 @@
 // The Repo Domain's composing aspect: the repository entity, and the shapes every aspect's routes
-// share (principals, pages, errors). Program design: projects/platform/notebooks/design/repo.md.
+// share (principals, pages, errors). See ARCHITECTURE.md, "Who owns which data".
 //
 // Principals are account ids, never logins. A login is display only, kept in one place
 // (directory.accounts), so a rename never rewrites a repository's rows. A front that shows
@@ -159,6 +159,11 @@ interface RepoView {
   readonly protectedRefs: readonly string[];
   /** Open pull requests (the header's count): one aggregate over the issues table. */
   readonly openPulls: number;
+  /**
+   * Open issues, pull requests left out (the Issues tab's count): one row, kept by triggers.
+   * Always answered by GET /; optional for the views other callers build (tests' fakes).
+   */
+  readonly openIssues?: number;
   /**
    * Its public direct forks not deleted (GitHub's forks_count): one row, kept as forks come and go.
    * Always answered by GET /; optional for the views other callers build (tests' fakes): read as 0.

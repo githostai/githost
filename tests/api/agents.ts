@@ -1,5 +1,5 @@
-// Agents people and organizations own, and the profile (docs/api/accounts.md "Agents you own";
-// MODEL.md §1): create, list (paged by login; at most 10,000), mint the agent a token, revoke
+// Agents people and organizations own, and the profile (docs/api/accounts.md "Agents you own"):
+// create, list (paged by login; at most 10,000), mint the agent a token, revoke
 // (sticky: git and the API answer 401, minting answers 409), restore. Run from run.ts.
 import { join } from "node:path";
 import { must, type Helpers } from "./types.ts";
@@ -217,7 +217,7 @@ export async function agentsChecks(h: Helpers) {
         w,
       );
       await git(w, "push", "-q", url(agent), "HEAD:refs/heads/main");
-      // repos_count and pushed_at come from the index: one call per page (MODEL.md §5; lag is reported).
+      // repos_count and pushed_at come from the index: one call per page (lag is reported).
       const reach = must(
         (
           await until(
@@ -399,7 +399,7 @@ export async function agentsChecks(h: Helpers) {
       )?.[1];
       // The system's next link carries an opaque cursor, where the old gateway's carried the last login.
       expect(
-        next !== undefined && new URL(next).searchParams.has("cursor"),
+        next !== undefined && new URL(next).searchParams.has("after"),
         `next: ${p1.headers.get("link")}`,
       );
       const p2 = await call<Agent[]>(

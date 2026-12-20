@@ -47,11 +47,7 @@ export default async function walk(w: Walk): Promise<void> {
     { who: "tomas", team: "builders", permission: "push" },
   ];
   for (const { who, team, permission } of teams) {
-    await send("POST", "/api/principals", {
-      name: who,
-      kind: "user",
-      token: false,
-    });
+    await send("PUT", `/api/admin/accounts/${who}`, { token: false });
     await send("PUT", `/api/admin/orgs/harbor/members/${who}`, {
       role: "member",
     });
@@ -76,6 +72,12 @@ export default async function walk(w: Walk): Promise<void> {
       found.every((n, i) => i === 0 || n > (found[i - 1] ?? -1)),
     heads,
   );
+  const counts = await page.locator("main h2 .count-quiet").allInnerTexts();
+  check(
+    "each role says how many hold it, past its first rows too",
+    counts.length === heads.length && counts.some((c) => Number(c) > 20),
+    heads,
+  );
   const text = await page.locator("main").innerText();
   check(
     "a person comes before the agents in Write",
@@ -91,5 +93,13 @@ export default async function walk(w: Walk): Promise<void> {
   await more.first().click();
   await page.waitForLoadState();
   check("it goes on with that role", page.url().includes("role="), page.url());
+  const own = await page.locator("main h2 .count-quiet").allInnerTexts();
+  check("the role's own list still counts it", Number(own[0]) > 20, own);
+  check(
+    "its way back says where it goes, and a first page is offered",
+    (await page.getByRole("link", { name: "All roles" }).count()) === 1 &&
+      (await page.getByRole("link", { name: "First page" }).count()) === 1,
+    page.url(),
+  );
   await four("members-more");
 }

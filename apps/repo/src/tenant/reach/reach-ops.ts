@@ -38,6 +38,7 @@ import * as MadeRepos from "./made-repos.ts";
 import * as OwnersOps from "./owners-ops.ts";
 import * as OwnersSql from "./owners-sql.ts";
 import * as ReachSql from "./reach-sql.ts";
+import * as ReachToldOps from "./reach-told-ops.ts";
 import {
   MAX_BULK_GRANTS,
   MAX_CHAIN,
@@ -110,10 +111,15 @@ const refuse = (status: number, type: string, message: string): never => {
 
 /** The display login for an account this Tenant holds, for a refusal's words. */
 function loginOf(context: Tenant.Context, accountId: number): string {
-  return (
-    DirectorySql.selectAccount(context.sql, accountId)?.login ??
-    "account " + String(accountId)
-  );
+  return heldLogin(context, accountId) ?? "account " + String(accountId);
+}
+
+/** An account's login where this Tenant holds its row: undefined for one it knows only by id. */
+function heldLogin(
+  context: Tenant.Context,
+  accountId: number,
+): string | undefined {
+  return DirectorySql.selectAccount(context.sql, accountId)?.login;
 }
 
 /** RoleAnswer.countsAs for `accounts[0]`, the rest being its chain: at most one read a link. */
@@ -195,7 +201,7 @@ function narrowing(
 /**
  * The lowest rank over a principal and its chain (`accounts`, the principal first) here. An
  * organization's agent ranks by its grant here, which a person in its chain caps: one with no person
- * in its chain (none is made so: a person starts every chain) has nothing (rev-authority).
+ * in its chain (none is made so: a person starts every chain) has nothing.
  */
 function judgedRank(
   context: Tenant.Context,
@@ -1597,12 +1603,19 @@ function writeAccess(
       const invite = ReachSql.removeRepoInvitationOf(sql, repoId, accountId);
       if (invite !== undefined)
         ViewsOps.uninvited(context, accountId, invite, now);
+      const from = ReachSql.selectAccess(sql, repoId, accountId)?.role ?? null;
       ReachSql.putAccess(
         sql,
         repoId,
         accountId,
         grant,
         root !== undefined ? root : giverRoot(access),
+      );
+      ReachToldOps.queue(
+        access,
+        repoId,
+        { accountId, from, to: grant.role },
+        now,
       );
       ReachAskersOps.changed(context);
       ViewsOps.standingChanged(context, accountId, now);
@@ -1733,8 +1746,11 @@ function removeAccess(
       invite === undefined
         ? null
         : ViewsOps.uninvited(context, accountId, invite, now);
+    const from =
+      ReachSql.selectAccess(context.sql, repoId, accountId)?.role ?? null;
     const held =
       ReachSql.removeAccess(context.sql, repoId, accountId) !== undefined;
+    ReachToldOps.queue(access, repoId, { accountId, from, to: null }, now);
     // An agent another agent made reaches what its maker does: taken off, it's kept out until it's
     // given a role here again.
     const shut =
@@ -2106,7 +2122,9 @@ const groupAfter = (a: ReachSql.GroupKey, b: ReachSql.GroupKey): boolean =>
  * cursor for the rest; with it, that group alone, `limit` a page after `after`. Either way one window
  * of ROLE_WINDOW people in that order is read, so a group may come back short with `next` to follow,
  * and a role is each one's as it acts here (withLimits). People come first, so a repository's owners
- * are on the first page however many agents it has. Who may ask, and what they see: peopleReader.
+ * are on the first page however many agents it has. A group's `total` is counted in the window from
+ * the start, on its later pages too, so it's null past ROLE_WINDOW people rather than a read that
+ * grows with them. Who may ask, and what they see: peopleReader.
  * Calls: at most one, as people().
  */
 async function peopleByRole(
@@ -2116,14 +2134,23 @@ async function peopleByRole(
   const context = access.context;
   const r = peopleReader(access, q.repoId, "all");
   const after = groupKeyOf(q.after);
-  const found = ReachSql.peopleInOrder(
-    r.sql,
-    q.repoId,
-    r.scope,
-    r.members,
-    after,
-    ROLE_WINDOW + 1,
-  );
+  const read = (from: ReachSql.GroupKey | null) =>
+    ReachSql.peopleInOrder(
+      r.sql,
+      q.repoId,
+      r.scope,
+      r.members,
+      from,
+      ROLE_WINDOW + 1,
+    );
+  // From the start, so a group's later pages can count it too; from the cursor where one window
+  // doesn't hold everyone. At most two reads of ROLE_WINDOW, however many there are.
+  let from: ReachSql.GroupKey | null = null;
+  let found = read(null);
+  if (after !== null && found.length > ROLE_WINDOW) {
+    from = after;
+    found = read(after);
+  }
   const cut = found.length > ROLE_WINDOW;
   const window = found.slice(0, ROLE_WINDOW);
   const keys = new Map<number, ReachSql.GroupKey>(
@@ -2138,7 +2165,7 @@ async function peopleByRole(
     };
     if (
       !keys.has(o.accountId) &&
-      (after === null || groupAfter(k, after)) &&
+      (from === null || groupAfter(k, from)) &&
       (!cut || end === undefined || !groupAfter(k, end))
     )
       keys.set(o.accountId, k);
@@ -2150,20 +2177,26 @@ async function peopleByRole(
   const acting = await actingAsHere(context, r, rows);
   const keyOf = new Map(ordered.map((k) => [k.accountId, k]));
   const windowEnd = cut && end !== undefined ? groupCursorOf(end) : null;
+  const whole = from === null && !cut;
+  const past = (p: Person): boolean => {
+    const k = keyOf.get(p.accountId);
+    return after === null || (k !== undefined && groupAfter(k, after));
+  };
   const roles = q.role === undefined ? GROUP_ROLES : [q.role];
   const shown = q.role === undefined ? GROUP_FIRST : q.limit;
   const groups = roles.flatMap((role) => {
     const all = acting.filter((p) => p.role === role);
-    const page = all.slice(0, shown);
+    const rest = all.filter(past);
+    const page = rest.slice(0, shown);
     const last = page.at(-1);
     const lastKey = last === undefined ? undefined : keyOf.get(last.accountId);
     const next =
-      all.length > shown && lastKey !== undefined
+      rest.length > shown && lastKey !== undefined
         ? groupCursorOf(lastKey)
         : windowEnd;
     return page.length === 0 && next === null
       ? []
-      : [{ role, people: page, next }];
+      : [{ role, people: page, next, total: whole ? all.length : null }];
   });
   return { groups, shutOut, trimmed: r.trimmed };
 }
@@ -2475,37 +2508,45 @@ function requireMayMake(
     });
   // An agent does at most what each of its chain may: an organization's agent whose creator is no
   // longer an owner creates no more, as its creator can't. Agents in it make what it makes (made).
+  // A refusal names only accounts this Tenant holds, by login, and says the others in words: never
+  // an account by its id, which a reader here may not know.
+  const here = (): string => loginOf(context, context.entity.tenantId);
   const barred = agent.chain.find(
     (id) => !isAgentId(id) && !mayCreate(context, id),
   );
-  if (barred !== undefined)
+  if (barred !== undefined) {
+    const who = heldLogin(context, barred);
     refuse(
       403,
       "forbidden",
-      "This agent can do only what " +
-        loginOf(context, barred) +
-        " can, and they can't create repositories under " +
-        loginOf(context, context.entity.tenantId) +
+      (who === undefined
+        ? "This agent can do only what each account that started it can, and one of them can't"
+        : "This agent can do only what " + who + " can, and they can't") +
+        " create repositories under " +
+        here() +
         ": ask an owner of " +
-        loginOf(context, context.entity.tenantId) +
+        here() +
         " to make it",
     );
+  }
   const away = agent.chain.find(
     (id) =>
       isAgentId(id) &&
       DirectorySql.selectAccount(context.sql, id)?.ownerId !==
         context.entity.tenantId,
   );
-  if (away !== undefined)
+  if (away !== undefined) {
+    const who = heldLogin(context, away);
     refuse(
       403,
       "forbidden",
       "This agent was started under " +
-        loginOf(context, away) +
-        ", an agent of another account, which couldn't reach a repository it made here: ask " +
-        loginOf(context, context.entity.tenantId) +
+        (who === undefined ? "an agent" : who + ", an agent") +
+        " of another account, which couldn't reach a repository it made here: ask " +
+        here() +
         " to make it, or to start an agent of its own to",
     );
+  }
   if (grant === null) return;
   if (grant.expiresAt !== null && grant.expiresAt <= now)
     throw new HttpError({
@@ -2513,14 +2554,16 @@ function requireMayMake(
       type: "grant-expired",
       message: "this agent's grant has expired: its creator makes a new agent",
     });
-  if (!grant.makesRepos)
+  if (!grant.makesRepos) {
+    const who = heldLogin(context, whoMayLetMake(context, agent.chain));
     refuse(
       403,
       "forbidden",
       "This agent may not make repositories. Ask " +
-        loginOf(context, whoMayLetMake(context, agent.chain)) +
+        (who ?? "whoever started it") +
         " to let it make repositories (its grant's makesRepos)",
     );
+  }
 }
 
 /**
@@ -2948,6 +2991,15 @@ async function accept(
       return { accountId: m.accountId, role: m.role, state: "active" };
     }
     if (row.repoId !== null && row.role !== "owner" && row.role !== "member") {
+      const from =
+        ReachSql.selectAccess(context.sql, row.repoId, row.inviteeId)?.role ??
+        null;
+      ReachToldOps.queue(
+        access,
+        row.repoId,
+        { accountId: row.inviteeId, from, to: row.role },
+        now,
+      );
       ReachSql.putAccess(
         context.sql,
         row.repoId,

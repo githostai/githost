@@ -5,6 +5,7 @@ import type * as Ledger from "../../src/budget/ledger.ts";
 import type * as Plan from "../../src/plan/plan.ts";
 import type * as Inbound from "@githost/lib/inbound";
 import type * as Session from "../../src/session/session.ts";
+import type * as Stop from "../../src/stop/stop.ts";
 import { ACCOUNTS, type Fixture } from "./fixture.ts";
 
 const start = {
@@ -48,6 +49,7 @@ const start = {
     waitsUntil: null,
     remoteControl: false,
     remoteControlUrl: null,
+    remoteControlLink: null,
     model: null,
     effort: null,
     modelFrom: null,
@@ -145,6 +147,7 @@ const sessionById = {
     waitsUntil: null,
     remoteControl: false,
     remoteControlUrl: null,
+    remoteControlLink: null,
     model: null,
     effort: null,
     modelFrom: null,
@@ -468,6 +471,32 @@ const ends = {
   ],
 } satisfies Fixture<null, Session.Ends>;
 
+const keyStanding = {
+  name: "the engine asks whether the agent may use its saved keys now",
+  method: "GET",
+  route: "/stop/standing",
+  path: "/stop/standing",
+  account: "agent",
+  caller: { kind: "service", iss: "engine", purpose: "key", for: "agent" },
+  body: null,
+  status: 200,
+  answer: { may: true },
+  match: ["may"],
+} satisfies Fixture<null, Stop.KeyStanding>;
+
+const limited = {
+  name: "its owner's runner says when the month's limit stops its container",
+  method: "POST",
+  route: "/session/limited",
+  path: "/session/limited",
+  account: "agent",
+  caller: { kind: "runner", runner: "r1", owner: "person" },
+  body: { endsAt: 600_000 },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<{ readonly endsAt: number }, null>;
+
 const usage = {
   name: "an agent reports a turn's usage",
   method: "POST",
@@ -732,7 +761,7 @@ const land = {
   match: ["state", "resumed"],
 } satisfies Fixture<Budget.LandBody, Budget.Landed>;
 
-/** The engine's question before a call to Claude; the world's agent has no limit. */
+/** The engine's question before a call to Claude, naming what it asks for; the world's agent has no limit. */
 const ask = {
   name: "a call to Claude goes while anything is left of the budget",
   method: "POST",
@@ -740,11 +769,11 @@ const ask = {
   path: "/budget/ask",
   account: "agent",
   caller: { kind: "service", iss: "auth", purpose: "budget", for: "person" },
-  body: null,
+  body: { model: "claude-opus-5-5", effort: "high" },
   status: 200,
   answer: { kind: "go", budgetId: ACCOUNTS.agent },
   match: ["kind", "budgetId"],
-} satisfies Fixture<null, Budget.Asked>;
+} satisfies Fixture<Budget.AskBody, Budget.Asked>;
 
 const standing: Budget.Standing = {
   budgetId: ACCOUNTS.agent,
@@ -1044,6 +1073,8 @@ const SESSION_FIXTURES = {
   retell,
   sessionToken,
   ends,
+  keyStanding,
+  limited,
   usage,
   claudeUsed,
   usageGoals,

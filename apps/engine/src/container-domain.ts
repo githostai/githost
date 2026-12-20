@@ -1,7 +1,8 @@
 // ContainerDomain: one Container githost runs for someone's work, named by that work. An agent's is the
-// first kind (program projects/runner/notebooks/hosted.md); its name is its runner's id, so an agent has
-// one container at most. The kind decides the image, its size, and what answers it at gateway.internal;
-// a CI job could be another (plat-md), which is why nothing here outside `agentStart` says agent.
+// first kind (the wiki's What-we-learned-about-Cloudflare-Containers); its name is its runner's id, so
+// an agent has one container at most. The kind decides the image, its size, and what answers it at
+// gateway.internal; a CI job could be another (plat-md), which is why nothing here outside `agentStart`
+// says agent.
 //
 //   POST /boot {kind, runnerId, ownerId, agentId, size?, image?}   have it up (repo's RunnerQueue,
 //                  `container.boot`); `size` and `image` are kept, and the container's next start is them
@@ -17,6 +18,11 @@
 //     409            the machine isn't running
 //   POST /machine/down             {stopping}: a person's codespace stop, asked of githostd as an idle
 //                  container's is (SIGTERM: it saves and exits); auth sends it only for an asleep agent
+//
+//   owe(of, used)   ContainerEgress, by RPC: what one of the agent's calls to Claude used, kept here until
+//                  githost has counted it (spend-outbox.ts)
+//
+// Its one alarm is the container's life's, the forgetting's and the reports': the earliest any of them asks.
 //
 // The container is on the internet, as its agent would be on a person's computer, and holds no
 // lasting secret: what needs one goes through ContainerEgress (agent-egress.ts).
@@ -41,7 +47,7 @@ import {
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { prefixOf } from "./agent-egress.ts";
-import type * as AgentGithost from "./agent-githost.ts";
+import * as AgentGithost from "./agent-githost.ts";
 import * as AgentKeys from "./agent-keys.ts";
 import * as AgentLogin from "./agent-login.ts";
 import * as CodespaceSecrets from "./codespace-secrets.ts";
@@ -58,6 +64,7 @@ import {
   standInOf,
 } from "./agent-container-stand-in.ts";
 import { pipeShell } from "./machine-shell.ts";
+import { SpendOutbox, checkThenDrain } from "./spend-outbox.ts";
 import { meterRows } from "@githost/lib/row-meter";
 
 /** repo's seal on a boot, acting for the agent (routes.ts CONTAINER_ROUTES). */
@@ -73,6 +80,8 @@ const FORGET_PAGE = 1000;
 /** Between ending the container and the first page, so its last write has landed. */
 const FORGET_AFTER_MS = 10_000;
 const FORGET_AGAIN_MS = 60_000;
+/** When a report kept with no alarm set has one, in case this object restarts before githost answers. */
+const OWED_MS = 60_000;
 /** The life's record, in the object's storage. */
 const RECORD = "container";
 /** The size its next start is, as the last boot that said one asked (lib's agent-size.ts). */
@@ -132,6 +141,12 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   private readonly life: ContainerLife.ContainerLife | undefined;
   /** Local development's Container, where one is configured (agent-container-stand-in.ts). */
   private readonly standIn: AgentContainerStandIn | undefined;
+  private readonly outbox: SpendOutbox;
+  /**
+   * When the life's next check is due; null for none. Undefined in an object that started since it was
+   * set: the alarm it finds may be that one, so it checks.
+   */
+  private checkAt: number | null | undefined;
 
   /** The platform's Container, or local development's stand-in; undefined with neither. */
   private get container(): ContainerOf | undefined {
@@ -143,9 +158,21 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     noteUnnamed("Container", ctx.id);
     this.standIn =
       ctx.container === undefined ? standInOf(env, ctx.id.name) : undefined;
+    const { kv } = ctx.storage;
+    this.outbox = new SpendOutbox({
+      kv,
+      tell: (of, stream, seq, used) =>
+        AgentGithost.used(githostOf(env), of, { ...used, stream, seq }),
+      over: (of, stream) =>
+        AgentGithost.used(githostOf(env), of, { over: stream }),
+      // While the folder's being deleted the alarm is that work's, and what waits is sent as it closes.
+      wakeAt: async (ms) => {
+        if (kv.get(FORGOTTEN) !== "due") await this.alarmBy(ms);
+      },
+      now: () => Date.now(),
+    });
     const container: ContainerOf | undefined = ctx.container ?? this.standIn;
     if (container === undefined) return;
-    const { kv } = ctx.storage;
     const life = new ContainerLife.ContainerLife({
       container,
       start: (of, claude) =>
@@ -165,7 +192,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
               githostOf(env),
               of,
               env.KEYS_PRIVATE_KEYS,
-              AgentKeys.answeredElsewhere([env.RUNNER_GATEWAY, env.CLAUDE_API]),
+              AgentKeys.answeredElsewhere(env, env.CLAUDE_API),
             );
             const secrets = await CodespaceSecrets.forStart(
               githostOf(env),
@@ -173,7 +200,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
               env.KEYS_PRIVATE_KEYS,
             );
             // Held-back codespace secrets (MECHANISMS.md §9): a stand-in each, their hosts on the same door. Only
-            // githost's own hosts are kept from them: a person may hold their model login back toward
+            // githost's own hosts (all of them: githostHosts) are kept from them: a person may hold their model login back toward
             // Anthropic's API, which the agent's commands call directly (Claude Code's own calls go to the
             // gateway, never there).
             const heldBack =
@@ -183,7 +210,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
                     env.KEYS_PRIVATE_KEYS,
                     { kind: "agent", of },
                     secrets.held,
-                    AgentKeys.githostHosts([env.RUNNER_GATEWAY]),
+                    AgentKeys.githostHosts(env),
                   ).catch((error: unknown) => {
                     console.error("held-back secrets: left out", error);
                     return { env: {}, hosts: new Map() };
@@ -227,12 +254,13 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         kv.put(RECORD, record);
       },
       // Once it's being forgotten the alarm is that work's.
-      alarmAt: (ms) =>
-        kv.get(FORGOTTEN) !== undefined
-          ? Promise.resolve()
-          : ms === null
-            ? ctx.storage.deleteAlarm()
-            : ctx.storage.setAlarm(ms),
+      alarmAt: async (ms) => {
+        if (kv.get(FORGOTTEN) !== undefined) return;
+        this.checkAt = ms;
+        if (this.outbox.waits()) await this.alarmBy(ms ?? Date.now() + OWED_MS);
+        else if (ms === null) await ctx.storage.deleteAlarm();
+        else await ctx.storage.setAlarm(ms);
+      },
       now: () => Date.now(),
       maxMs: maxMsOf(env.AGENT_MAX_MINUTES),
       githost: githostOf(env),
@@ -287,12 +315,47 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   }
 
   override async alarm(): Promise<void> {
-    if (this.ctx.storage.kv.get(FORGOTTEN) === "due")
+    const { kv } = this.ctx.storage;
+    if (kv.get(FORGOTTEN) === "due")
       await this.forgetPage().catch(async (error: unknown) => {
         console.error("container forget", this.ctx.id.name, error);
         await this.ctx.storage.setAlarm(Date.now() + FORGET_AGAIN_MS);
       });
-    else await this.life?.check();
+    // Read again: the last page has just said it's done.
+    if (kv.get(FORGOTTEN) === "done") {
+      if (!(await this.outbox.close()))
+        await this.alarmBy(Date.now() + FORGET_AGAIN_MS);
+      return;
+    }
+    if (kv.get(FORGOTTEN) === "due") return;
+    await checkThenDrain({
+      checkAt: this.checkAt,
+      now: Date.now(),
+      check: async () => {
+        await this.life?.check();
+      },
+      checkLater: (ms) => this.alarmBy(ms),
+      drain: () => this.outbox.drain(),
+    });
+  }
+
+  /** Have the alarm go at `ms`, or sooner if it's already set for sooner. */
+  private async alarmBy(ms: number): Promise<void> {
+    const { storage } = this.ctx;
+    const at = await storage.getAlarm();
+    if (at === null || at > ms) await storage.setAlarm(ms);
+  }
+
+  /**
+   * What one of the agent's calls to Claude used: safe once this answers, and told to githost from here
+   * until it's counted.
+   */
+  async owe(of: AgentGithost.Of, used: AgentGithost.Used): Promise<void> {
+    this.outbox.keep(of, used);
+    // A running container's checks keep one set; with none, this report has its own.
+    if ((await this.ctx.storage.getAlarm()) === null)
+      await this.ctx.storage.setAlarm(Date.now() + OWED_MS);
+    this.ctx.waitUntil(this.outbox.drain());
   }
 
   /** End the container, then delete its folder a page at a time, until a list finds nothing. */
@@ -371,8 +434,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       return Response.json({ stopping: asked === "stopping" });
     }
     if (!MachineDoor.isMachineOp(op)) throw new Error("unreachable");
-    // Into the door: a machine holding a person's own (user-level) codespace secrets opens only for that person (rev-auth,
-    // rule 3 on #394): whose they are is what this start opened (SECRETS_OF, set before the container ran),
+    // Into the door: a machine holding a person's own (user-level) codespace secrets opens only for that person
+    // (#394): whose they are is what this start opened (SECRETS_OF, set before the container ran),
     // and who's calling is auth's word, carried by repo (MachineDoor.BY_HEADER). Not a number: refused.
     if (
       !MachineDoor.mayOpenHolding(
@@ -545,6 +608,6 @@ class ContainerDomain extends DurableObject<EngineEnv> {
 }
 
 // Rows read and written per invocation, on a counting serve (lib/row-meter.ts).
-meterRows(ContainerDomain);
+meterRows(ContainerDomain, ["owe"]);
 
 export { ContainerDomain, STAND_IN_EGRESS, githostOf };

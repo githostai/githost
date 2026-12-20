@@ -1,4 +1,4 @@
-// The export aspect's types (design/export-restore.md, docs/selfhost/backup.md): one repository's
+// The export aspect's types (docs/selfhost/backup.md): one repository's
 // tables and objects, copied off this instance a page at a time. api's routes
 // (/api/repos/:r/export/…) call RepoService's /export with S(api, export) on the caller's seal;
 // RepoService asks this Domain for the manifest and the rows, and streams R2's objects itself.
@@ -12,6 +12,7 @@ import {
   type Accept,
   type OpenedClaims,
 } from "@githost/lib/claims";
+import { HttpError } from "@githost/lib/http-error";
 
 /** api's claim for an export, on the caller's seal. */
 const API_EXPORT: Accept = { iss: ["api"], purpose: "export" };
@@ -22,6 +23,24 @@ const API_EXPORT: Accept = { iss: ["api"], purpose: "export" };
  * export and restore one, and nothing else.
  */
 const API_ADMIN: Accept = { iss: ["api"], purpose: "admin" };
+
+/**
+ * api's claim for the instance's own restore (api's admin/instance-restore.ts), acting for the site
+ * administrator who started it. The only claim a restore's writes take: a person's own token, an
+ * administrator's included, never restores into a repository or a Project.
+ */
+const API_RESTORE: Accept = { iss: ["api"], purpose: "instance-restore" };
+
+/** What RepoService's restore routes take before the Domain decides: API_RESTORE, acting for someone. */
+function requireRestoreClaims(opened: OpenedClaims | undefined): void {
+  const c = requireService(opened, API_RESTORE);
+  if (c.acting.kind !== "for")
+    throw new HttpError({
+      status: 403,
+      type: "service-refused",
+      message: "A restore acts for the administrator who started it",
+    });
+}
 
 /** Either claim: what RepoService's export and restore routes take before the Domain decides. */
 function requireExportClaims(opened: OpenedClaims | undefined): void {
@@ -34,7 +53,7 @@ function requireExportClaims(opened: OpenedClaims | undefined): void {
   );
 }
 
-/** The export format. Main's was 1; this instance reads and writes only 2 (export-restore.md). */
+/** The export format. Main's was 1; this instance reads and writes only 2. */
 const EXPORT_FORMAT = 2;
 /** Most bytes of rows one page carries. */
 const PAGE_BYTES = 4 << 20;
@@ -147,7 +166,7 @@ function fillPath(path: string, repoId: number): string {
 
 /**
  * The R2 key a manifest path names for repository `repoId`, or undefined when the path isn't one
- * the export holds: a listed pack, or under one of its prefixes, with no `..` or `//` (B-5). A pack
+ * the export holds: a listed pack, or under one of its prefixes, with no `..` or `//`. A pack
  * resolves to where it lies now (`r2`) when `packs` are an export's, or to `repoId`'s own key.
  */
 function objectKey(
@@ -183,7 +202,9 @@ export type {
 export {
   API_ADMIN,
   API_EXPORT,
+  API_RESTORE,
   requireExportClaims,
+  requireRestoreClaims,
   EXPORT_FORMAT,
   HOLD_MS,
   KEEP_MS,

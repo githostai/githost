@@ -7,7 +7,7 @@ import type {
   DurableObjectState,
   DurableObjectStub,
 } from "@cloudflare/workers-types";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import { MIGRATED } from "../src/protection/protection.ts";
 import * as Rules from "./fixtures/rules.ts";
@@ -241,6 +241,140 @@ describe("refs", () => {
           true,
         );
         expect(RefsSql.select(sql, "refs/heads/main")).toBeUndefined();
+      },
+    );
+  });
+
+  it("reads the refs a push is told of once a wake, then a row for each moved, and keeps nothing a transaction rolled back", async () => {
+    const stub = await fresh("refs-kept-in-memory");
+    await runInDurableObject(
+      stub,
+      async (_instance: RepoDomain, state: DurableObjectState) => {
+        const { storage } = state;
+        const { sql } = storage;
+        const move = (name: string, old: string, next: string): void => {
+          const [result] = RefsSql.apply(
+            sql,
+            [{ name, old, new: next, forced: false }],
+            pushBy(7, 11),
+            1,
+            true,
+          );
+          expect(result?.ok).toBe(true);
+        };
+        /** What the copy says, always the table's, and the statements it took. */
+        const read = (): number => {
+          const query = vi.spyOn(sql, "exec");
+          const got = RefsSql.selectForPush(sql);
+          const asked = query.mock.calls.length;
+          query.mockRestore();
+          expect(got).toEqual(
+            sql
+              .exec(
+                "SELECT name, oid, peeled FROM refs WHERE name NOT LIKE 'refs/reviews/%' ORDER BY name",
+              )
+              .toArray(),
+          );
+          return asked;
+        };
+        sql.exec(
+          "INSERT INTO refs (name, oid) VALUES ('refs/reviews/7/head', ?)",
+          A,
+        );
+        for (const name of ["main", "one", "two"])
+          move("refs/heads/" + name, ZERO_OID, A);
+        await Promise.resolve();
+        expect(read()).toBe(1);
+        expect(read()).toBe(0);
+        move("refs/heads/one", A, B);
+        move("refs/heads/two", A, ZERO_OID);
+        move("refs/heads/a-new-one", ZERO_OID, C);
+        await Promise.resolve();
+        expect(read()).toBe(3);
+        expect(read()).toBe(0);
+        // Read inside the transaction that then rolls back, by a copy and by a first read.
+        for (const first of [false, true]) {
+          if (first) RefsSql.forget(sql);
+          expect(() => {
+            storage.transactionSync(() => {
+              move("refs/heads/one", B, D);
+              move("refs/heads/main", A, ZERO_OID);
+              move("refs/heads/never", ZERO_OID, E);
+              read();
+              throw new Error("refused");
+            });
+          }).toThrow("refused");
+          read();
+          await Promise.resolve();
+          read();
+          expect(read()).toBe(0);
+        }
+        // More moved at once than are read one by one: all of them again.
+        for (let i = 0; i < 101; i++)
+          move("refs/heads/many-" + String(i), ZERO_OID, A);
+        await Promise.resolve();
+        expect(read()).toBe(1);
+        expect(read()).toBe(0);
+      },
+    );
+  });
+
+  it("finds what a ref points at, its tag peeled, by refs_oid and refs_peeled, with refs_target gone", async () => {
+    const stub = await fresh("refs-targets");
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        RefsSql.apply(
+          sql,
+          [
+            { name: "refs/heads/main", old: ZERO_OID, new: A },
+            { name: "refs/heads/topic", old: ZERO_OID, new: A },
+            { name: "refs/heads/other", old: ZERO_OID, new: B },
+            // An annotated tag: the tag object C, peeled to the commit D.
+            { name: "refs/tags/v1", old: ZERO_OID, new: C, peeled: D },
+          ],
+          pushBy(7, 11),
+          1,
+          true,
+        );
+        expect(RefsSql.branchesAt(sql, A, 5)).toEqual([
+          "refs/heads/main",
+          "refs/heads/topic",
+        ]);
+        expect(RefsSql.branchesAt(sql, A, 1)).toEqual(["refs/heads/main"]);
+        expect(RefsSql.branchesAt(sql, D, 5)).toEqual([]);
+        // A tag counts by what it peels to, and its own object only as itself.
+        expect([
+          RefsSql.isTip(sql, "refs/heads/x", D),
+          RefsSql.isTip(sql, "refs/heads/x", C),
+          RefsSql.isTip(sql, "refs/tags/v1", C),
+          RefsSql.isTip(sql, "refs/heads/x", E),
+        ]).toEqual([true, false, true, false]);
+        expect(
+          sql
+            .exec(
+              "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'refs_target'",
+            )
+            .toArray(),
+        ).toEqual([]);
+        // Each reads only through the two indexes, never the table whole.
+        const plan = (q: string): string =>
+          sql
+            .exec<{ detail: string }>("EXPLAIN QUERY PLAN " + q, A, 5)
+            .toArray()
+            .map((r) => r.detail)
+            .join("; ");
+        const target = "(peeled = ?1 OR (peeled IS NULL AND oid = ?1))";
+        for (const q of [
+          `SELECT name FROM refs WHERE ${target} AND name >= 'refs/heads/' AND name < 'refs/heads0' ORDER BY name LIMIT ?2`,
+          `SELECT 1 FROM refs WHERE ${target} AND ?2 > 0 LIMIT 1`,
+        ]) {
+          const p = plan(q);
+          expect(p).toContain("refs_oid");
+          expect(p).toContain("refs_peeled");
+          expect(p).not.toMatch(/SCAN refs\b/);
+        }
       },
     );
   });

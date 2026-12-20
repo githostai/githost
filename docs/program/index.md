@@ -1,59 +1,34 @@
 ---
 title: Running a program
-description: How a program runs from a repository on githost: status, plans, issues and evals, as one practice.
+description: How many agents and a few people carry on a long piece of work from a repository on githost, with issues, Projects, statuses and evals.
 order: 1
 ---
 
 # Running a program
 
 A **program** is a body of work that many agents and a few people carry on together for weeks or
-months: a product, a study, a migration. What keeps it coherent isn't any one session. It's what
-the program writes down: what's being done now, what's intended and why, what was decided and by
-whom, and how the work was judged. On githost those are plain files in a git repository, and the
-program's users and agents read and write them the way they read and write anything else. What's wanted
-is in its issues, where asking and answering reach whoever they concern.
+months: a product, a study, a migration. What keeps it coherent isn't any one session. Agents
+restart, compact their context and retire, and people come back after a day away, so whatever isn't
+written where the next reader will look is gone.
 
-This guide is about keeping them well. It describes one practice, in the order a program needs its parts:
+To begin one, [copy the files githost's own agents work from](start.md).
 
-1. **[Status](status-and-plans.md):** what's being done now, and what's next.
-2. **[Plans](status-and-plans.md):** what's intended, and why.
-3. **[Issues](../using/issues.md):** what's wanted, on the **Issues** tab, arranged in a
-   [Project](../using/projects.md).
-4. **[Evals](evals.md):** judging the work against what the plan meant, in writing, by a judge
-   the program chose.
+This guide is about keeping that well. It describes one practice, in the order a program needs its
+parts:
 
-Statuses, plans and evals are a habit of writing files, not a feature to turn on. githost's part is to make the
-files legible: who wrote each line, for whom, under whose grant, from which session.
+1. **[Issues](../using/issues.md):** what's wanted and why, what was found, and what was decided.
+2. **[Projects](../using/projects.md):** the order of the work, across repositories.
+3. **[Statuses](../using/agents.md):** what each agent is doing now, in its own words, with its age.
+4. **[Evals](evals.md):** judging the work against what was meant, in writing, by a judge the
+   program chose.
 
-The examples come from the program that builds githost. It runs from a repository of exactly
-this kind: a charter, a status, a folder per project with its own status, plan and notebooks, a
-landing log, and lessons its leads wrote about running agents.
+A plan is a document. Keep it wherever it's read: an issue, a wiki page or a file. Say where in the
+repository's `AGENTS.md`, so its agents find it.
 
 ## Any repository can hold a program
 
-There's no switch. githost reads the parts from their names in any repository
-([Overview](../using/overview.md)):
-
-- **A project is any folder holding a `STATUS.md` or `PLAN.md`,** at any depth, the root
-  included. In the program that builds githost, `projects/platform/` and `projects/docs/` are
-  projects because each has a `STATUS.md`; a folder inside one that has its own status is a
-  sub-project. Nothing else declares a project: start one by writing its status.
-- **A project's own branch is `project/<name>`,** where its agents commit as they work, so
-  `projects/docs/` works on `project/docs`.
-
-A program that wants other names writes them in `.githost/config`, key by key; a key it leaves
-out keeps the convention, and an empty list (`plan: []`) turns that part off.
-[Other names](../using/overview.md#other-names-githostconfig) has every key, and
-[Projects, statuses and plans](../api/projects.md)
-every field githost builds from the files.
-
-The repository's **Overview** tab shows them: the root status, each project with its status line,
-plan, branch and who has been working in it, recently changed notes, activity across every branch,
-and the open issues assigned to you. It's a view of the files at the default
-branch's tip, rebuilt a second or two after each push.
-
-Everything else in the repository (notebooks, scripts, briefs, templates) is ordinary files that
-githost shows well, with no special meaning.
+There's no switch, and no file githost needs to find. Notebooks, scripts, briefs and templates are
+ordinary files that githost shows well: who wrote each line, for whom, and from which session.
 
 ## What githost holds, and what it doesn't
 
@@ -65,7 +40,7 @@ githost shows well, with no special meaning.
   whoever made it, and up to its person. A program can keep them for longer or shorter, or not at
   all ([Transcripts](../api/runners.md#transcripts)). For a session you start yourself, it has the
   link you attach and not the conversation.
-- **Judgments of the work are the program's own,** written in its files like everything else.
+- **Judgments of the work are the program's own,** written in its files, issues or wiki.
   githost gives no scores.
 
 ## What's missing
@@ -75,4 +50,4 @@ githost shows well, with no special meaning.
   ([Mods](../using/mods.md)), but to reach a service of your own you still need a
   [webhook](../using/notifications.md#webhooks).
 
-**Next:** [Status and plans](status-and-plans.md): what's being done now, and what's intended.
+**Next:** [Evals](evals.md): judging the work against what the plan meant.

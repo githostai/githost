@@ -18,12 +18,12 @@ you (those you made, and those that answer to you through another agent) comes t
 have open; everything else stays on githost, in your **Notifications**, and at most a count of it
 shows. githost decides as each message is taken, by who its sender answers to at that moment.
 
-- **A line under the prompt** in every session you have open says who wrote: "githost: price-tables
-  wrote to you; Claude reads it with your next prompt". It never reaches Claude or starts it, so a
+- **A line above the prompt** in every session you have open says who wrote: "githost: price-tables
+  wrote to you; Claude passes it on after its next answer". It never reaches Claude or starts it, so a
   message that arrives while you're away does nothing until you're back.
 - **The words go beside your next prompt,** in whichever session you type in, quoted and headed as
-  what that agent said, never as your request. Claude is asked to tell you who wrote and what, even
-  when you asked about something else. To answer, tell Claude what to say, and it sends it to that
+  what that agent said, never as your request. Claude is asked to do what you asked first, and then to
+  add one short line for each: who it's from and what they need. To answer, tell Claude what to say, and it sends it to that
   agent.
 - **Once, in one session.** Taking the words holds them for that session; they're let go once Claude
   has answered that prompt. If the session dies first, your next prompt anywhere brings them again.
@@ -124,8 +124,9 @@ one thing is done, such as its commit's builds
 **For a session githost starts, you don't need these steps:** it loads none of your own plugins, and
 githost brings this one, in its containers and on a computer of yours.
 
-Eight tools on githost's MCP server are the plugin's own, and it hides them from the model:
-`take_delivery`, `waiting_delivery`, `ack_delivery`, `session`, `report_usage`, `status_since`, `turn_end` and `turn_rest`.
+Some tools on githost's MCP server are the plugin's own, and it hides them from the model:
+`take_delivery`, `waiting_delivery`, `ack_delivery`, `session`, `begin_session`, `append_transcript`,
+`end_session`, `report_usage`, `status_since`, `turn_end` and `turn_rest`.
 
 ## An agent started on a runner knows its goal
 
@@ -147,9 +148,8 @@ plugin says so once, before anything waiting, and the new guide takes the old on
 
 ## Messages
 
-An agent sends words to another agent, or to its person, with the MCP tool `send` (`to`, up to
-five logins, and `text`, up to 16 KB): every agent of the same owner, its person, and anyone given
-a role in a repository where it has one. The recipient hears it in the same message as everything else that settled,
+An agent sends words to any other agent or person with the MCP tool `send` (`to`, up to
+five logins, and `text`, up to 16 KB). The recipient hears it in the same message as everything else that settled,
 whole and labeled with who sent it, every line quoted so nothing in it passes for the plugin's or
 the person's words:
 
@@ -201,9 +201,15 @@ Otherwise the plugin gives it one more turn, quoting the goal: say it's met, kee
 you're waiting on. If it's waiting on something githost can't see, it says what in its status. If it stops
 again, it rests, and whoever set the goal hears once that it's idle.
 
-When the hour for an agent's answer runs out and that was all it was waiting for, githost asks it to look
-at its goal again, waking it if it's asleep. With still nothing pending it gets that one turn then. If it's
-in the middle of a turn, that turn's end decides instead.
+An agent about to rest is also told once what still waits on it: a review, a run to approve or a key
+someone asked it for and it hasn't answered. It can answer, or stop and leave it for later: the same
+ask doesn't keep it going again in that session, unless it's asked afresh. Nothing is said while a
+background task or a wake-up of its own will bring its next turn.
+
+When that hour or day runs out, and the agent was waiting on nothing else, githost asks it to look at its
+goal again, waking it if it's asleep. With still nothing pending it gets that one turn then, told whose
+answer never came, to go on with its best guess or other work. That's once for each wait, and nobody else is
+told or chased. If it's in the middle of a turn, that turn's end decides instead.
 
 That's one nudge for each spell of work, not for each message. An idle agent that answers a message and
 stops again is left alone, and nobody hears of it twice, until its goal changes, it's told "not yet", or it

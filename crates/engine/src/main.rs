@@ -117,7 +117,7 @@ struct Cfg {
     wait: std::time::Duration,
 }
 
-/// Whether this process is a reader (`GITHOST_ENGINE_READER=1`, program design/engine-reads.md): it serves
+/// Whether this process is a reader (`GITHOST_ENGINE_READER=1`): it serves
 /// upload-pack, its flights, forget and health, and nothing else, whatever it's asked.
 static READER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
@@ -195,7 +195,7 @@ fn body_grants(cfg: &Cfg, body: &[u8]) -> Cfg {
     }
 }
 
-/// A framed head (`x-githost-framed: 1`, the engine Worker's calls; program design/repo-packs.md):
+/// A framed head (`x-githost-framed: 1`, the engine Worker's calls):
 /// the body opens with a 4-byte big-endian length and that much JSON, then the request's own bytes.
 /// It carries what outgrows a header: the live packs, and the call's egress grants.
 #[derive(serde::Deserialize, Default)]
@@ -302,10 +302,9 @@ fn main() {
             _ => panic!("unknown argument {a}"),
         }
     }
-    // Two keys derived from the gateway's INTERNAL_SECRET (scripts/serve.ts, src/container.ts), never
-    // the secret itself: one the gateway's calls carry, and the image proxy's, which signs URLs.
+    // What EngineDomain's calls carry, derived from the engine Worker's own key ring
+    // (apps/engine/src/egress-auth.ts), never the ring itself.
     let inbound = std::env::var("GITHOST_ENGINE_SECRET").expect("GITHOST_ENGINE_SECRET");
-    let proxy = std::env::var("GITHOST_PROXY_KEY").expect("GITHOST_PROXY_KEY");
     // A reader's Container is started with GITHOST_ENGINE_READER=1 (engine-reader.ts): in its
     // env, beside its keys, so the Dockerfile's arguments are said once.
     let is_reader = std::env::var("GITHOST_ENGINE_READER").is_ok_and(|v| v == "1");
@@ -314,7 +313,6 @@ fn main() {
     sweep_tmp(&data);
     flight::init(&data);
     flight::builds();
-    markdown::init_proxy(&proxy).expect("GITHOST_PROXY_KEY: 64 hex digits");
     let cfg = Cfg { data, gateway, inbound, egress: String::new(), grants: Arc::default(), fill: Arc::default(), wait: crate::flight::WAIT_CAP };
     highlight::warm();
     let server = tiny_http::Server::http(&listen).expect("listen");
@@ -899,14 +897,13 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
                         // The cache filled behind it, as the fetch would have: the next request, of
                         // any kind, finds it warm. A fill already running for a key is waited on
                         // here, off any request's path.
-                        // One a repository: the fetches beside this one leave it to this one's
-                        // (rev-eng).
+                        // One a repository: the fetches beside this one leave it to this one's.
                         static FILLING: std::sync::OnceLock<Mutex<HashSet<String>>> = std::sync::OnceLock::new();
                         let filling = FILLING.get_or_init(Mutex::default);
                         if filling.lock().unwrap_or_else(|e| e.into_inner()).insert(repo.clone()) {
                             let (cfg, repo) = (cfg.clone(), repo.clone());
                             thread::spawn(move || {
-                                // Let go however the fill ends, a panic too (rev-eng).
+                                // Let go however the fill ends, a panic too.
                                 struct Done<'a>(&'a Mutex<HashSet<String>>, String);
                                 impl Drop for Done<'_> {
                                     fn drop(&mut self) {
@@ -2042,7 +2039,7 @@ fn adopt_local(cfg: &Cfg, repo: &str, keys: &[String]) -> Res<()> {
 /// packs already cached, claimed as each pack's length becomes known (its first range). A fill that
 /// can never fit is refused at its first claim past the limit, before its packs are downloaded:
 /// a repository larger than the disk evicted every other repository, filled until ENOSPC and failed
-/// minutes in (program cover-flight.md, "the disk ceiling"). Room is made (eviction) at the first
+/// minutes in. Room is made (eviction) at the first
 /// claim that fits, so a single pack too large for the disk evicts nothing.
 pub(crate) struct Room<'a> {
     cfg: &'a Cfg,
@@ -2249,7 +2246,7 @@ struct ReceiveReq {
     /// FramedHead's `tokens_allow` and `tokens_report`: bypassed tokens, and push protection turned off.
     tokens_allow: Vec<String>,
     tokens_report: bool,
-    /// The pack is already in R2 at `key` (`x-githost-stored: 1`, program push-via-r2.md): read from
+    /// The pack is already in R2 at `key` (`x-githost-stored: 1`): read from
     /// there, never uploaded, never deleted here (the Repo marks a pack no ref took as garbage), and
     /// the same answer however often it's asked, so a call cut short is retried from R2.
     stored: bool,
@@ -2272,7 +2269,7 @@ fn stored_said(r: &ReceiveRes) -> String {
 /// Most refs a receive's done line names; past it, how many more.
 const REFS_SAID: usize = 8;
 
-/// Most characters of one ref name the done line keeps (rev-auth): a hostile name can't bloat the log.
+/// Most characters of one ref name the done line keeps: a hostile name can't bloat the log.
 const REF_SAID_CHARS: usize = 100;
 
 /// A push's refs as its done line names them: `refs/heads/main, refs/tags/v1` and "+N more" past
@@ -2498,8 +2495,8 @@ struct Found {
 /// it is stored, as receive looks through a push: githost's own tokens always (leaked.rs). Indexed into `scratch`
 /// and decoded once. Found clean, `clean` runs (the
 /// pack's upload, so the cache never holds what isn't stored), then its pack and index move into `into`, the
-/// repository's pack folder, and the outcome names them there: indexed once, not again to store it (rev-eng's
-/// note on scan-writes). Refused, or `clean` failing, they're removed with `scratch`.
+/// repository's pack folder, and the outcome names them there: indexed once, not again to store it.
+/// Refused, or `clean` failing, they're removed with `scratch`.
 fn look_made(
     scratch: &Path,
     pack: &Path,
@@ -2731,7 +2728,7 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
     let mut client = BufReader::with_capacity(1 << 20, body);
     std::io::copy(&mut (&mut client).take(r.skip), &mut std::io::sink())?;
     // One receive of a key at a time, and each from nothing: a key is one push's, so a second
-    // receive of it is a retry after a cut (push-via-r2.md), which waits for the cut one still
+    // receive of it is a retry after a cut, which waits for the cut one still
     // running here and then answers as it would have.
     let _turn = valid_key(&r.key, repo).then(|| {
         let turn = ReceiveTurn::take(&r.key);
@@ -3284,7 +3281,7 @@ fn peel_to_commit(db: &impl Odb, mut id: ObjectId, buf: &mut Vec<u8>) -> Res<Opt
 /// Most commits a shallow client's held history is walked for (`shallow_history`): an agent's
 /// depth-50 clone fetched for weeks holds its boundary and everything since. Past it the walk
 /// stops, and only what it found counts as held: every commit in it the client does hold, so the
-/// pack over-sends rather than misses (rev-eng).
+/// pack over-sends rather than misses.
 const SHALLOW_HISTORY_MAX: usize = 200_000;
 
 /// The commits a shallow client has: `haves` and their ancestors, down to its `shallow` commits,
@@ -3518,7 +3515,7 @@ fn new_objects(db: &impl gix::objs::Find, commits: &[ObjectId], prefetch: &dyn F
     let mut seen: HashSet<ObjectId> = HashSet::new();
     let mut out = Vec::new();
     // A batch at a time: a merge's comparison with its other side holds all that side changed, which
-    // is never sent, so every commit's at once held far more than the fetch is weighed at (rev-eng).
+    // is never sent, so every commit's at once held far more than the fetch is weighed at.
     for batch in commits.chunks(NEW_OBJECTS_BATCH) {
         for (c, added) in batch.iter().zip(batch_additions(db, batch, prefetch)?) {
             if seen.insert(*c) {
@@ -3893,8 +3890,8 @@ pub(crate) struct Written {
 /// slower.
 ///
 /// One entry at a time, in this thread, each made just before it's written: an entry carries its
-/// object's compressed bytes, so memory holds about the largest object, whatever the pack's size
-/// (program notebooks/engine-memory.md). gix's `iter_from_counts` does the same work per entry, but
+/// object's compressed bytes, so memory holds about the largest object, whatever the pack's size.
+/// gix's `iter_from_counts` does the same work per entry, but
 /// in chunks it sizes itself from the count (`optimize_chunk_size_and_thread_limit` ignores the
 /// chunk size asked for once it knows how many there are: up to 1000 entries), on every core,
 /// with finished chunks held in order behind a slow one. A clone of a 1 GiB repository peaked at
@@ -4759,7 +4756,7 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
     if plan.fetch && prebuilt.is_none() {
         built.admitted = Some((plan.weight, cfg.wait));
     }
-    // Followed from R2 (program clone-via-r2.md): the parts are planned from the estimate, with no
+    // Followed from R2: the parts are planned from the estimate, with no
     // ceiling (flight.rs part_size): a pack of any size is 40 parts at most.
     let size = flight::part_size(plan.bytes);
     // A flight's file needs its pack's bytes on the disk beside the cache: other repositories'
@@ -5038,7 +5035,7 @@ fn view_packs(pack_dir: &Path) -> Vec<String> {
     entries.flatten().filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".pack")).map(str::to_owned)).collect()
 }
 
-/// An R2 flight's answer (flight.rs, program clone-via-r2.md): the protocol lines, with the flight's
+/// An R2 flight's answer (flight.rs): the protocol lines, with the flight's
 /// hash and part plan in headers, then the response ends; the pack is read from R2. Leading, this
 /// request's thread then builds it into the flight's file while its part writer stores the parts.
 #[allow(clippy::too_many_arguments)]
@@ -5069,7 +5066,7 @@ fn fly(cfg: &Cfg, start: flight::Start, head: &[u8], max: usize, size: u64, req:
 /// flight's file; the last says the pack's total and trailer.
 /// A cover's (`cover`, its prefix `<repo>/cover-<name>`) go to `/internal/packs/<prefix>/<n>`
 /// instead, lasting: never deleted here, nor failed-marked, since its job reports how it ended and
-/// RepoDomain owns its parts (program cover-flight.md).
+/// RepoDomain owns its parts.
 pub(crate) struct GatewayParts<'a>(pub(crate) &'a Cfg, pub(crate) Option<&'a str>);
 
 impl GatewayParts<'_> {
@@ -5784,7 +5781,7 @@ mod drop_merged_tests {
     }
 
     /// A reader's last choice queues until its `x-githost-wait-until`, within bounds; any other
-    /// request, or a writer's, waits the cap (program design/engine-reads.md).
+    /// request, or a writer's, waits the cap.
     #[test]
     fn a_readers_last_choice_waits_until_it_is_told() {
         let now = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
@@ -5996,7 +5993,11 @@ mod drop_merged_tests {
 
     /// A real pack of one blob in the repository's cache under `key` (git writes it) → its name.
     fn put_real(cfg: &Cfg, repo: &str, key: &str, content: &str) -> String {
-        let git = std::env::temp_dir().join(format!("put-real-{}-{content}", std::process::id()));
+        // A folder of its own each call: tests run in parallel in one process, and two that wrote the
+        // same content shared one, which the first to finish deleted under the other.
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let git = std::env::temp_dir().join(format!("put-real-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&git).unwrap();
         let run = |args: &[&str], input: &str| {
             let mut c = std::process::Command::new("git").arg("-C").arg(&git).args(args).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();

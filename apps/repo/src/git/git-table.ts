@@ -4,6 +4,7 @@
 import { COVER_UNFOLLOWED, FOLLOW_SUBREQUESTS } from "@githost/engine/flights";
 import { service, type Route } from "@githost/lib/route-table";
 
+const GIT_FOLLOW = service(["repo"], "git-follow");
 const GIT_ANY = [service(["git"], "fetch"), service(["git"], "push")];
 
 /** RepoService's `/git/*`: the D1 resolve, then the repository's RepoDomain. */
@@ -26,7 +27,7 @@ const GIT_SERVICE_ROUTES: readonly Route[] = [
     accepts: [service(["git"], "fetch")],
     subrequests: 4 + COVER_UNFOLLOWED + FOLLOW_SUBREQUESTS,
     summary:
-      "A fetch (framed FetchHead → NDJSON FetchLines, then the pack): the directory D1, RepoDomain /git/fetch's plan; for a clone that waits for its cover, the cover's flight followed until its first byte (COVER_UNFOLLOWED: its opens, its R2 looks, part 0 and the part fetched ahead) and, when it ends before that byte, RepoDomain's plan again (1); then the engine: EngineService concat of the stored packs (1), which, with a clone's tail beyond its cover (EngineService asks EngineDomain for it), may fail or miss its deadline before its first byte and leave the clone to the build below; or, with no tail to be had or none planned, the build's head on a reader or EngineDomain, its spill to the second reader and its tries after a cut together (HEAD_CALLS), then the flight followed (program clone-via-r2.md): the follow's opens (FOLLOW_OPENS), one R2 GET a part (PARTS_MAX) and R2 HEADs once the engine forgets it (PART_LOOKS). Fixed in @githost/engine/flights, whatever the pack.",
+      "A fetch (framed FetchHead → NDJSON FetchLines, then the pack): the directory D1, RepoDomain /git/fetch's plan; for a clone that waits for its cover, the cover's flight followed until its first byte (COVER_UNFOLLOWED: its opens, its R2 looks, part 0 and the part fetched ahead) and, when it ends before that byte, RepoDomain's plan again (1); then the engine: EngineService concat of the stored packs (1), which, with a clone's tail beyond its cover (EngineService asks EngineDomain for it), may fail or miss its deadline before its first byte and leave the clone to the build below; or, with no tail to be had or none planned, the build's head on a reader or EngineDomain, its spill to the second reader and its tries after a cut together (HEAD_CALLS), then the flight followed: the follow's opens (FOLLOW_OPENS), its reader asked of RepoDomain's /git/still-reads at each of READ_CHECKS_MS, one R2 GET a part (PARTS_MAX) and R2 HEADs once the engine forgets it (PART_LOOKS). Fixed in @githost/engine/flights, whatever the pack.",
   },
   {
     aspect: "git",
@@ -67,12 +68,23 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
   {
     aspect: "git",
     method: "POST",
+    path: "/git/still-reads",
+    whileStopped: true,
+    accepts: [GIT_FOLLOW],
+    subrequests: 2,
+    summary:
+      "Whether the reader a clone was planned for may still read ({reader} → {reads}): RepoService asks while it follows a long clone's pack. The Tenant's role (1), and an agent's grant at its home (1).",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "git",
+    method: "POST",
     path: "/git/receive/start",
     whileStopped: true,
     accepts: [service(["git"], "push")],
     subrequests: 2,
     summary:
-      "A push's start (ReceiveStart → ReceiveStarted): write and each ref authorized (the Tenant's role once), the bytes reserved, the receive opened with its expiry, and the push granted.",
+      "A push's start (ReceiveStart → ReceiveStarted): write and each ref authorized (the Tenant's role once), the bytes reserved, the receive opened (and a page of expired ones swept), and the push granted.",
     rows: { read: 10, written: 9 },
   },
   {
@@ -94,7 +106,10 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "A push's commit (ReceiveCommit → {report}): when the engine found githost credentials, the owner's login (the directory, 1) and their hashes on githost-credential-leaked (one sendBatch, 1); the rest of the bytes reserved when the pack is bigger than its start reserved (the Tenant, ≤1); then the engine's answer checked, the refs applied with their CAS, the pack recorded and the settle enqueued, in one transaction. A refusal for githost tokens writes instead a placeholder for each (≤ 32, each with its 2 index entries: 96) and prunes expired ones (≤ 32, 96).",
-    rows: { read: 130, written: 200 },
+    // A push to a branch with an open pull request reads the most: the pull, its revision, its issue
+    // event and who follows it, on top of a plain push's 100 or so; measured at 178, and 252 beside
+    // 144 branches and 48 pull requests, where the packs table it reads whole is longer.
+    rows: { read: 280, written: 200 },
   },
 ];
 

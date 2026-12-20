@@ -1,5 +1,5 @@
-// A clone's cover in the Workers runtime (packs/cover-ops.ts; program design/clone-cover.md,
-// design/cover-base.md): a full clone of a repository whose live packs can't be streamed asks for a
+// A clone's cover in the Workers runtime (packs/cover-ops.ts): a full clone of a repository whose
+// live packs can't be streamed asks for a
 // base of the default branch, which no clone waits for, then a rest beyond it, which clones wait for
 // on the line stream, and streams both with the packs listed since. A rest is dropped once a pack it
 // was built from leaves the list or any ref moves away from what it holds; a base only once its own
@@ -998,7 +998,7 @@ describe("a clone's cover", () => {
     const req = started.slice(before).find((r) => r.job.kind === "repack");
     if (req?.job.kind !== "repack") return undefined;
     const { key, merge } = req.job;
-    await inRepo(repoId, (c) => {
+    await inRepo(repoId, async (c) => {
       JobsOps.recordReport(c, req.job_id, {
         repo: "r" + String(repoId),
         job_id: req.job_id,
@@ -1009,7 +1009,7 @@ describe("a clone's cover", () => {
           value: { key, objects: 70, bytes: 6000 },
         },
       });
-      JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
+      await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
     });
     return merge;
   }
@@ -1387,7 +1387,7 @@ describe("a clone's cover", () => {
       ).toBe(rest.id);
     });
     expect(asked).toEqual([]);
-    // Its kept tip taken out for good (rev-auth): what only it reached may be given to no one now,
+    // Its kept tip taken out for good: what only it reached may be given to no one now,
     // and the covers may hold it. Every one is dropped at once, and the next clone isn't streamed
     // from them.
     await inRepo(968, (c) => {
@@ -1704,11 +1704,18 @@ describe("a cover built for a tip that has since moved", () => {
     expect(
       await inRepo(989, (c) => CoverSql.selectCoverBuilding(c.sql, "rest")),
     ).toBeUndefined();
-    // A second: 4 of 8. The clone streams the old rest, and the next is asked beside the base, built
-    // while this one serves.
+    // A second: 4 of 8. Within five minutes of the rest's start, nothing is asked: a rest that
+    // can't serve is renewed at most that often, however many clones come.
     const two = await inRepo(989, (c) =>
       pushed(c, 989, 4, "refs/heads/two", MAIN, TOPIC),
     );
+    await clone([MAIN, BASE, OLD, TOPIC]);
+    expect(
+      await inRepo(989, (c) => CoverSql.selectCoverBuilding(c.sql, "rest")),
+    ).toBeUndefined();
+    // Later, the clone streams the old rest, and the next is asked beside the base, built while
+    // this one serves.
+    await inRepo(989, (c) => aged(c, rest.jobId));
     expect(await clone([MAIN, BASE, OLD, TOPIC])).toEqual([
       base.key,
       rest.key,
@@ -1743,6 +1750,7 @@ describe("a cover built for a tip that has since moved", () => {
     await inRepo(988, (c) => {
       pushed(c, 988, 3, "refs/heads/one", MAIN, OLD);
       pushed(c, 988, 4, "refs/heads/two", MAIN, TOPIC);
+      aged(c, rest.jobId);
     });
     const served = await (
       await fetchPlan(988, cloneHead(988, [MAIN, BASE, OLD, TOPIC]), false)
@@ -1870,7 +1878,7 @@ describe("a whole cover built as a flight", () => {
     });
   });
 
-  it("leaves each part garbage when it fails, every part a flight may have when it never said", async () => {
+  it("leaves its parts garbage in one row when it fails, every part a flight may have when it never said", async () => {
     await messy(974, []);
     const w = await asked(974);
     await finish(974, w.jobId, { ok: false, error: "out of disk" });
@@ -1884,9 +1892,9 @@ describe("a whole cover built as a flight", () => {
         )
         .toArray()
         .map((r) => r.key);
-      expect(keys).toHaveLength(40);
-      expect(keys).toContain(prefix + "/0");
-      expect(keys).toContain(prefix + "/39");
+      expect(keys).toEqual([prefix + "/*40"]);
+      // Named still, so the orphan sweep leaves its parts to collect.
+      expect(PacksSql.selectNamed(c.sql, [prefix])).toEqual(new Set([prefix]));
     });
   });
 });

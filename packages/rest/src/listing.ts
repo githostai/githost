@@ -2,29 +2,45 @@
 
 import type { DirectoryAccount } from "@githost/directory/read";
 import { repoListShape } from "@githost/github-shapes/repos";
-import { listRepos } from "@githost/repo/tenant";
+import { listRepos, type Directory } from "@githost/repo/tenant";
 import type { Deps } from "./deps.ts";
 import { cloneUrl, shapeAccount } from "./names.ts";
 import { cursorOf, type Page } from "./page.ts";
 
 /**
- * A Tenant directory page of `owner`'s repositories, by name (GitHub's full_name within one
- * owner), shaped. `after` is the Tenant's own cursor, wrapped as a name cursor. 1 call.
+ * The order GitHub's `sort` and `direction` ask of an owner's repositories: `full_name` is the
+ * Tenant's `name`, as one owner's full names differ only by name. Null direction: the sort's own
+ * default (name ascending, the times descending), as GitHub's.
+ */
+export interface RepoOrder {
+  readonly sort: Directory.RepoSort;
+  readonly direction: Directory.Direction | null;
+}
+
+/** GitHub's default order: by full name, ascending. */
+export const BY_NAME: RepoOrder = { sort: "name", direction: null };
+
+/**
+ * A Tenant directory page of `owner`'s repositories in `order`, shaped. The Tenant pages each order
+ * by a keyset over its own index. `after` is the Tenant's own cursor, bound to the order it was
+ * given for, wrapped as a name cursor. 1 call.
  */
 export async function tenantRepoPage(
   deps: Deps,
   owner: DirectoryAccount,
   after: string | undefined,
+  order: RepoOrder,
   { limit, skip }: { readonly limit: number; readonly skip: number },
 ): Promise<Page<ReturnType<typeof repoListShape>>> {
   const answer = await listRepos(
     deps.tenant,
     { tenantId: owner.id },
     {
-      // The owner's own repositories only: its Tenant also holds its agents'.
+      // A Tenant holds only its own account's repositories (an agent owns none), so this names
+      // the account the list was asked of.
       ownerId: owner.id,
-      sort: "name",
-      direction: null,
+      sort: order.sort,
+      direction: order.direction,
       cursor: after ?? null,
       limit,
       skip,

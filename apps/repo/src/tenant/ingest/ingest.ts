@@ -13,6 +13,7 @@ import type * as Reach from "../reach/reach.ts";
 import type * as Reviews from "../reviews/reviews.ts";
 import type * as Usage from "../usage/usage.ts";
 import type * as WikiText from "../wiki-text/wiki-text.ts";
+import { MAX_DELIVER_EVENTS } from "../tenant-routes.ts";
 
 /** Whose stream: a repository's, or an account's (a person, an org, or an agent the owner owns). */
 type StreamKind = "repo" | "account";
@@ -34,7 +35,7 @@ interface StreamEventBase {
   readonly at: number;
 }
 
-// Account's facts (design/account.md and system-design.md's stream: created, renamed, profile,
+// Account's facts (created, renamed, profile,
 // deleted, plan, revoked, retired, grant; keyed by id).
 
 interface AccountCreatedEvent extends StreamEventBase {
@@ -99,7 +100,7 @@ interface AccountRetiredEvent extends StreamEventBase {
 }
 
 /**
- * An agent's grant, whole, with its version (system-design.md, claims): delivered to the agent's
+ * An agent's grant, whole, with its version: delivered to the agent's
  * home Tenant at the agent's construction (version 0) and on the same call as every change. Every
  * narrowing (a grant narrowed or revoked, an agent token revoked, the agent stopped) bumps the
  * version, so a seal with an older one is refused on the next request (401 grant-stale).
@@ -222,7 +223,7 @@ interface AccountRunEvent extends StreamEventBase {
   readonly state: Listing.RunState;
   readonly since: number | null;
   readonly session: string | null;
-  /** What its live session is on (`owner/name#12`, `owner/name:path`), or null. */
+  /** What its live session is on (`owner/name#12`, or its words in quotes), or null. */
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */
   readonly stopped: AgentStopped | null;
@@ -493,9 +494,9 @@ interface ReviewUpsertEvent extends StreamEventBase {
   readonly added: Reviews.PeopleAdded;
   /**
    * What search finds words in besides the title: the body, then the comments, oldest first, at
-   * most SEARCH_TEXT characters. Absent from an older sender: the title alone is indexed.
+   * most SEARCH_TEXT characters.
    */
-  readonly text?: string;
+  readonly text: string;
 }
 
 /** The characters of an issue's or pull request's body and comments the Tenant's search indexes. */
@@ -542,9 +543,6 @@ interface WikiPageRemovedEvent extends StreamEventBase {
 }
 
 type StreamEvent = AccountEvent | RepoEvent;
-
-/** At most this many events in one delivery (and under DO SQL's 100 KB statement limit, applied per event). */
-const MAX_DELIVER_EVENTS = 100;
 
 interface DeliverBody {
   readonly stream: StreamRef;

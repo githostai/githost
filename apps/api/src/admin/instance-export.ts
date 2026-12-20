@@ -18,7 +18,7 @@
 //
 // What's recorded: downstream, each call acts `for` that administrator: S(api, admin) to repo for the
 // export, and to auth S(api, instance-export) for the four Account reads (a purpose of its own, which
-// no other api call mints: rev-auth) or S(api, tree), so auth's and repo's records show the backup as that administrator's reads
+// no other api call mints) or S(api, tree), so auth's and repo's records show the backup as that administrator's reads
 // (docs/selfhost/backup.md, "Scheduled backups").
 //
 // githost/program#375's `instance_export: read` token, for an operator's backup run outside a
@@ -78,8 +78,6 @@ const EXPORT_READS: readonly (readonly [string, RegExp])[] = [
     "GET",
     new RegExp("^/api/admin/orgs/" + NAME + "/teams/" + NAME + "/members$"),
   ],
-  ["GET", new RegExp("^/api/orgs/" + NAME + "/(members|teams)$")],
-  ["GET", new RegExp("^/api/orgs/" + NAME + "/teams/" + NAME + "/members$")],
   ["POST", new RegExp("^" + EXPORT + "$")],
   ["GET", new RegExp("^" + EXPORT + "/" + ID + "$")],
   ["DELETE", new RegExp("^" + EXPORT + "/" + ID + "$")],
@@ -100,6 +98,8 @@ const EXPORT_READS: readonly (readonly [string, RegExp])[] = [
     "GET",
     new RegExp("^" + EXPORT + "/" + ID + "/keys/(keys|users|used|secrets)$"),
   ],
+  // Each owner's statuses (admin/admin-statuses.ts), a page at a time.
+  ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/statuses$")],
   // Every Project on the instance (admin/admin-projects.ts), by its id: its export, and nothing else of it.
   ["GET", /^\/api\/admin\/projects$/],
   ["POST", new RegExp("^" + PROJECT_EXPORT + "$")],

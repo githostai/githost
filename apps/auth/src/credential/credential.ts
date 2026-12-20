@@ -1,7 +1,7 @@
 // The credential aspect: an account's tokens and sessions, the token format, and the wire types of
 // verify, sign-in and the token routes.
 //
-// The format (scoped-agents.md, phase 2): `gh<k>_` + 43 base64url characters (256 random bits) +
+// The format: `gh<k>_` + 43 base64url characters (256 random bits) +
 // `.<v>.<accountId>`. The id tail routes a token straight to its account's object with no lookup;
 // `v` is the format's version, so a later change is told apart without guessing. The secret is
 // never stored: a token is found by the SHA-256 of its whole text, tail included, hex (256-bit
@@ -587,28 +587,6 @@ interface CredentialTokenAgentBody {
   readonly agentId: number;
 }
 
-/** A runner a token registered, and when. A type, so it is a row. */
-type CredentialTokenRunner = {
-  /** Whose runner it is: this person, or an organization. */
-  readonly ownerId: number;
-  readonly runnerId: string;
-  readonly name: string;
-  readonly at: number;
-};
-
-/** GET /tokens/:tokenId/runners: a page by runner id; `next` is the `after` of the next, null: last. */
-interface CredentialTokenRunners {
-  readonly runners: readonly CredentialTokenRunner[];
-  readonly next: string | null;
-}
-
-/** POST /tokens/:tokenId/runners: the runner the token is registering for an organization. */
-interface CredentialTokenRunnerBody {
-  readonly ownerId: number;
-  readonly runnerId: string;
-  readonly name: string;
-}
-
 /** POST /tokens' answer: the token's text, shown once, and the token. */
 interface CredentialTokenCreated {
   readonly token: string;
@@ -743,9 +721,6 @@ export type {
   CredentialEndingList as EndingList,
   CredentialEndingListed as EndingListed,
   CredentialEndingWarning as EndingWarning,
-  CredentialTokenRunner as TokenRunner,
-  CredentialTokenRunners as TokenRunners,
-  CredentialTokenRunnerBody as TokenRunnerBody,
   TokenExpiry as Expiry,
   CredentialTokenCreated as TokenCreated,
   CredentialTokenRotated as TokenRotated,

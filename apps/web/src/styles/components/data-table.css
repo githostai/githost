@@ -1,0 +1,96 @@
+/* ---- DataTable */
+/* The sheet is the table's own box, which a caption stands outside of: the caption is the head
+   over the sheet, on its inset (tests/ui/rule.ts), not a gray band inside it. Separate borders,
+   so the sheet can take the container radius. */
+.table-wrap {
+  overflow-x: auto;
+  position: relative; /* contains its absolutely placed sr-only text, so that can't widen the page */
+}
+table.data {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--text-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-surface);
+  box-shadow: var(--shadow-card);
+  border-radius: var(--radius-container);
+}
+table.data caption {
+  text-align: left;
+  padding: 0 var(--head-inset) var(--space-2);
+  font-weight: var(--fw-semibold);
+}
+table.data tr:first-child > :first-child {
+  border-top-left-radius: calc(var(--radius-container) - 1px);
+}
+table.data tr:first-child > :last-child {
+  border-top-right-radius: calc(var(--radius-container) - 1px);
+}
+table.data th,
+table.data td {
+  text-align: left;
+  padding: var(--space-2) var(--sheet-inset);
+  border-bottom: 1px solid var(--border-muted);
+  vertical-align: middle;
+}
+table.data td:not(:first-child),
+table.data th:not(:first-child) {
+  padding-left: var(--space-2);
+}
+table.data td:not(:last-child),
+table.data th:not(:last-child) {
+  padding-right: var(--space-2);
+}
+table.data thead th {
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--fg-muted);
+  background: var(--bg-subtle);
+  border-bottom-color: var(--border-default);
+  white-space: nowrap;
+}
+table.data tbody th {
+  font-weight: var(--fw-medium);
+}
+table.data tbody tr:last-child > * {
+  border-bottom: 0;
+}
+table.data tbody tr:hover {
+  background: var(--bg-subtle);
+}
+table.data .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* A cell that gives way: the column takes the remaining width, and what's inside truncates. */
+table.data td.wide {
+  width: 100%;
+  max-width: 0;
+}
+/* Cells that give up width first: their name or ref truncates to whatever the others leave. */
+table.data td.clip {
+  max-width: 0;
+  width: 30%;
+}
+table.data .who > a,
+table.data .ref {
+  max-width: min(16rem, 100%);
+}
+table.data td.clip .who > a,
+table.data td.clip .ref {
+  max-width: 100%;
+}
+/* A row of values in a cell (who, ref, time) shrinks to the cell, so a long ref truncates. */
+table.data .row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+/* Links at least 24px tall (WCAG target size), on the phone cards too. A ref is a chip already. */
+.tall-links :where(table.data) td a:not(:where(.ref)),
+.tall-links :where(table.data) th a:not(:where(.ref)) {
+  display: inline-block;
+  min-height: 1.5rem;
+  line-height: 1.5rem;
+}

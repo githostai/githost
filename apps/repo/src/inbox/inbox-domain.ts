@@ -1,5 +1,5 @@
 // The Inbox Domain's Durable Object (backend-domain): one principal's notifications, `i<accountId>`.
-// Program design: design/inbox.md and ../inbox-domain.md; its routes are inbox-routes.ts, and that
+// Its routes are inbox-routes.ts, and that
 // table drives the edge.
 //
 // The edge, in order: read the claims once (addressed to this object); match the route in
@@ -61,7 +61,6 @@ import type { AgentGrant } from "../tenant/reach/reach.ts";
 import * as ChainSql from "./chain/chain-sql.ts";
 import * as HandoffOps from "./heir/handoff-ops.ts";
 import * as HeirOps from "./heir/heir-ops.ts";
-import decisionsGone0001 from "../../migrations/decisions-gone/0001-dropped.sql";
 import * as InboxActor from "./inbox-actor.ts";
 import type * as Ctx from "./inbox-context.ts";
 import { REASON_NAMES, isReason } from "@githost/github-shapes/notifications";
@@ -78,7 +77,10 @@ import * as MutesSql from "./mutes/mutes-sql.ts";
 import * as PushOps from "./push/push-ops.ts";
 import * as PushSql from "./push/push-sql.ts";
 import * as RetentionSql from "./retention/retention-sql.ts";
+import * as Handed from "./slots/handed.ts";
 import * as SlotsOps from "./slots/slots-ops.ts";
+import * as ReadyOps from "./slots/ready-ops.ts";
+import { ASK_KINDS, isAskKind } from "./slots/asks.ts";
 import * as AsksSql from "./asks/asks-sql.ts";
 import * as SlotsSql from "./slots/slots-sql.ts";
 import * as StreamOps from "./stream/stream-ops.ts";
@@ -110,12 +112,6 @@ const MIGRATIONS: readonly Migration[] = [
   ...WakeSql.migrations,
   ...WatchesSql.migrations,
   ...SubscriptionsSql.migrations,
-  {
-    aspect: "decisions-gone",
-    version: 1,
-    name: "dropped",
-    sql: decisionsGone0001,
-  },
   ...InvolvedSql.migrations,
   ...MutesSql.migrations,
   ...PushSql.migrations,
@@ -170,6 +166,7 @@ const FULL_CREDENTIAL: ReadonlySet<string> = new Set([
   "POST /messages",
   "GET /messages/:messageId",
   "POST /marks/:thing",
+  "POST /visit",
   "PUT /mutes/:kind/:key",
   "DELETE /mutes/:kind/:key",
   "PUT /devices/:deviceId",
@@ -261,6 +258,17 @@ function reasonParam(url: URL): Inbox.Reason | undefined {
   return isReason(v)
     ? v
     : contract("reason is one of " + REASON_NAMES.join(", "));
+}
+
+/** `?kinds=`: the ask kinds a /ready read keeps, comma-separated; null when absent. */
+function askKindsParam(url: URL): ReadonlySet<Inbox.AskKind> | null {
+  const v = url.searchParams.get("kinds");
+  if (v === null || v === "") return null;
+  const kinds = v.split(",");
+  const known = kinds.filter(isAskKind);
+  if (known.length !== kinds.length)
+    return contract("kinds are among failed, " + ASK_KINDS.join(", "));
+  return new Set(known);
 }
 
 /** `?name=` as an integer, or null when absent. */
@@ -419,14 +427,15 @@ class InboxDomain extends DurableObject<Env> {
    */
   initContext(): Ctx.Context | undefined {
     if (!this.schema.built()) return undefined;
-    const entity = InboxSql.select(this.ctx.storage.sql);
-    if (entity === undefined) return undefined;
     const ports = this.portsOf();
+    // The entity row is written only here (made, retired), and each write updates the context, so a
+    // context held keeps it current without reading it again.
     if (this.context !== undefined) {
-      this.context.entity = entity;
       this.context.ports = ports;
       return this.context;
     }
+    const entity = InboxSql.select(this.ctx.storage.sql);
+    if (entity === undefined) return undefined;
     this.context = {
       env: this.env,
       state: this.ctx,
@@ -545,15 +554,22 @@ class InboxDomain extends DurableObject<Env> {
       principal.owner !== null &&
       principal.id === context.entity.accountId
     ) {
-      ChainSql.hear(context.sql, {
+      const chain: Inbox.Chain = {
         owner: principal.owner,
         chain: principal.chain,
         version: principal.grantVersion ?? 0,
-      });
-      ChainSql.hearScope(
-        context.sql,
-        scopeOf({ ...principal, token: null }, grant, context.ports.now()),
+      };
+      const grantScope = scopeOf(
+        { ...principal, token: null },
+        grant,
+        context.ports.now(),
       );
+      const heard = JSON.stringify([chain, grantScope]);
+      if (context.chainHeard !== heard) {
+        ChainSql.hear(context.sql, chain);
+        ChainSql.hearScope(context.sql, grantScope);
+        context.chainHeard = heard;
+      }
     }
     // What a token, or an agent's grant, lets its caller see of this Inbox.
     const scope = scopeOf(principal, grant, context.ports.now());
@@ -573,6 +589,10 @@ class InboxDomain extends DurableObject<Env> {
           InboxSql.retire(context.sql, at);
           HandoffOps.arm(context);
         });
+        context.entity = {
+          ...context.entity,
+          retiredAt: context.entity.retiredAt ?? at,
+        };
         return noContent();
       }
       case "threads":
@@ -588,6 +608,19 @@ class InboxDomain extends DurableObject<Env> {
         return this.channel(context, request, scope);
       case "slots": {
         const now = context.ports.now();
+        if (key === "GET /ready")
+          return json(
+            ReadyOps.ready(
+              context,
+              {
+                limit: intParam(url, "limit", ReadyOps.MAX_READY),
+                since: optionalInt(url, "since"),
+                times: url.searchParams.get("times") === "1",
+                kinds: askKindsParam(url),
+              },
+              scope,
+            ),
+          );
         if (key === "GET /deliveries/waiting")
           return json({
             delivery: SlotsOps.waiting(context, now, scope),
@@ -880,7 +913,7 @@ class InboxDomain extends DurableObject<Env> {
             now,
             access.scope,
           );
-          SlotsOps.readSubjects(context, keys);
+          SlotsOps.readSubjects(context, keys, now);
         });
         return noContent();
       }
@@ -890,7 +923,7 @@ class InboxDomain extends DurableObject<Env> {
           if (ThreadsSql.get(sql, threadId, access.scope) === undefined)
             return notFound();
           const read = ThreadsSql.read(sql, threadId, now) ?? notFound();
-          SlotsOps.readSubjects(context, [read]);
+          SlotsOps.readSubjects(context, [read], now);
         });
         return noContent();
       }
@@ -900,7 +933,7 @@ class InboxDomain extends DurableObject<Env> {
           if (ThreadsSql.get(sql, threadId, access.scope) === undefined)
             return notFound();
           const done = ThreadsSql.done(sql, threadId) ?? notFound();
-          SlotsOps.readSubjects(context, [done]);
+          SlotsOps.readSubjects(context, [done], now, true);
         });
         return noContent();
       }
@@ -941,6 +974,14 @@ class InboxDomain extends DurableObject<Env> {
         };
         return json(answer);
       }
+      case "POST /visit": {
+        const answer: Inbox.VisitAnswer = {
+          since: context.storage.transactionSync(() =>
+            ThreadsSql.visit(sql, Date.now()),
+          ),
+        };
+        return json(answer);
+      }
       default:
         return notFound();
     }
@@ -949,7 +990,7 @@ class InboxDomain extends DurableObject<Env> {
   /**
    * `GET /channel`: the agents' take channel, a Hibernatable WebSocket. Accepted with
    * ctx.acceptWebSocket, so the Inbox hibernates while nothing is ready. It's sent a hello with what's
-   * ready, then a ready frame of it (leased), and later frames as settle makes more takeable.
+   * ready, then a ready frame of it, and later frames as settle makes more takeable.
    */
   async channel(
     context: Ctx.Context,
@@ -966,8 +1007,12 @@ class InboxDomain extends DurableObject<Env> {
     const client = pair[0];
     const server = pair[1];
     this.ctx.acceptWebSocket(server);
-    // The token's scope rides on the socket, so every later offer leases within it.
-    server.serializeAttachment({ scope });
+    // The token's scope rides on the socket, so every later offer is within it, and what's
+    // handed out already rides there too, past a hibernation.
+    server.serializeAttachment({
+      scope,
+      handed: Handed.toAttach(context),
+    });
     const now = context.ports.now();
     context.storage.transactionSync(() => WakeOps.listen(context, now));
     const hello: Inbox.ChannelFrame = {
@@ -1026,9 +1071,15 @@ class InboxDomain extends DurableObject<Env> {
       case "GET /watches/waiting": {
         const now = context.ports.now();
         const answer: Inbox.WatchesWaiting = {
-          waiting: WatchesSql.once(sql, now - WAITS_MS, now, MAX_WAITS).some(
-            (repoId) => reaches(scope, repoId),
-          ),
+          waiting:
+            WatchesSql.once(sql, now - WAITS_MS, now, MAX_WAITS)
+              .filter((w) => reaches(scope, w.repoId))
+              .map(({ repoId, thing, setAt, expiresAt }) => ({
+                repoId,
+                thing,
+                until: Math.min(setAt + WAITS_MS + 1, expiresAt),
+              }))
+              .toSorted((a, b) => b.until - a.until)[0] ?? null,
         };
         return json(answer);
       }
@@ -1234,7 +1285,7 @@ class InboxDomain extends DurableObject<Env> {
             ThreadsSql.get(context.sql, body.threadId, scope) !== undefined
           ) {
             const read = ThreadsSql.read(context.sql, body.threadId, now);
-            if (read !== undefined) SlotsOps.readSubjects(context, [read]);
+            if (read !== undefined) SlotsOps.readSubjects(context, [read], now);
           }
         });
         return noContent();

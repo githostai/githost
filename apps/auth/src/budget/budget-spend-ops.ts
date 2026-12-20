@@ -15,6 +15,7 @@
 // larger. So a total that didn't get there goes with the next, or within five minutes with budget/told,
 // and one sent twice changes nothing. A budget that says who to ask instead says what it has of each total
 // too, and only the rest goes on to the other.
+import { choiceBeyond } from "@githost/lib/grant";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -125,16 +126,18 @@ async function askBudget<A extends object>(
 
 /**
  * This agent's own share, as the budget above says it, in the caller's transaction. One that closed as the
- * agent retired isn't opened again: the budget above hasn't heard yet, and takes what's spent once it has.
+ * agent retired, or was taken away, isn't opened again: the budget above hasn't heard yet, and takes
+ * what's spent once it has.
  */
 function landShare(
   context: Account.Context,
   open: Ledger.Entry | undefined,
 ): void {
-  const { money, self } = LedgerSql.booksOf(context);
   if (
     open === undefined ||
-    money.some((e) => e.kind === "close" && e.agentId === self)
+    LedgerSql.booksOf(context).closedAt !== null ||
+    // It had this one, so it's over: an "own:" names the entry that gave it one.
+    LedgerSql.selectEntry(context, open.id.replace(/^own:/, "")) !== undefined
   )
     throw unreachable();
   BudgetMoneyOps.receive(context, open, Date.now());
@@ -553,10 +556,60 @@ const keptRuns = (
 ): Ledger.Run[] =>
   runs.filter((r, i) => i >= runs.length - KEPT_RUNS || !isTaken(context, r));
 
+/** Whether a container's report is counted: they come in order, so whatever is at or before its mark is. */
+const isMarked = (marks: LedgerSql.Marks, { stream, seq }: Budget.Mark) =>
+  seq <= (marks[stream] ?? 0);
+
+/**
+ * Queue what a call cost until the agent's budget is set up, once: `mark` moves with it, in one
+ * transaction.
+ */
+function spendLater(
+  context: Account.Context,
+  message: Omit<Budget.SpendMessage, "type">,
+  mark: Budget.Mark | undefined,
+): void {
+  const self = context.entity.accountId;
+  context.storage.transactionSync(() => {
+    if (mark !== undefined) {
+      const { marks } = LedgerSql.selectCounting(context.sql, self);
+      if (isMarked(marks, mark)) return;
+      LedgerSql.setMarks(context.sql, self, {
+        ...marks,
+        [mark.stream]: mark.seq,
+      });
+    }
+    queueSpend(context, message);
+  });
+}
+
+/** Whether the report `mark` names is counted here. */
+const isCounted = (context: Account.Context, mark: Budget.Mark): boolean =>
+  isMarked(
+    LedgerSql.selectCounting(context.sql, context.entity.accountId).marks,
+    mark,
+  );
+
+/** A container's reports are over, all of them counted: its mark goes. */
+function forgetStream(context: Account.Context, stream: string): void {
+  const self = context.entity.accountId;
+  context.storage.transactionSync(() => {
+    const { marks } = LedgerSql.selectCounting(context.sql, self);
+    if (marks[stream] === undefined) return;
+    LedgerSql.setMarks(
+      context.sql,
+      self,
+      Object.fromEntries(
+        Object.entries(marks).filter(([name]) => name !== stream),
+      ),
+    );
+  });
+}
+
 /**
  * Count what this agent's calls cost, each once, however often it's told: here, if it's from its own
  * budget, else in the running totals of the budget above. What's counted is safe from then on: a budget
- * that can't be reached gets it later. One transaction.
+ * that can't be reached gets it later. One transaction, `mark` with it, on a row it writes anyway.
  */
 function count(
   context: Account.Context,
@@ -564,10 +617,15 @@ function count(
   to: number,
   letGo: boolean,
   now: number,
+  mark?: Budget.Mark,
 ): void {
   const self = context.entity.accountId;
   context.storage.transactionSync(() => {
-    const { runs, counted } = LedgerSql.selectCounting(context.sql, self);
+    const { runs, counted, marks } = LedgerSql.selectCounting(
+      context.sql,
+      self,
+    );
+    if (mark !== undefined && isMarked(marks, mark)) return;
     const fresh = entries
       .filter(
         (e) =>
@@ -576,13 +634,24 @@ function count(
           LedgerSql.selectEntry(context, e.id) === undefined,
       )
       .map((e) => ({ ...e, at: countsAt(e.at, now) }));
-    if (fresh.length === 0) return;
+    if (fresh.length === 0) {
+      // Counted by its id: the mark moves all the same, so whatever is at or before it is counted.
+      if (mark !== undefined)
+        LedgerSql.setMarks(context.sql, self, {
+          ...marks,
+          [mark.stream]: mark.seq,
+        });
+      return;
+    }
     const change = {
       own: -sumOf(fresh),
       counted: [
         ...(counted ?? []).slice(-KEPT_COUNTED),
         ...fresh.map((e) => e.id),
       ],
+      ...(mark === undefined
+        ? {}
+        : { marks: { ...marks, [mark.stream]: mark.seq } }),
     };
     if (to === self) {
       add(
@@ -772,6 +841,7 @@ async function spend(
   rid: string,
   entries: readonly Ledger.Entry[],
   budgetId: number | null,
+  mark?: Budget.Mark,
 ): Promise<Budget.Standing> {
   const self = context.entity.accountId;
   const { to, letGo } = takerOf(context, budgetId);
@@ -784,7 +854,7 @@ async function spend(
     );
     return await standing(context, rid, 1);
   }
-  count(context, entries, to, letGo, Date.now());
+  count(context, entries, to, letGo, Date.now(), mark);
   if (to === self) return standingHere(context, self);
   try {
     const access = await BudgetOps.budgetAccess(context, self, rid);
@@ -883,13 +953,45 @@ async function tellCalls(
  * session and keeps its work itself, with no call to Claude. Then the one question, of the budget it
  * spends from.
  */
-async function ask(access: Account.ContextAccess): Promise<Budget.Asked> {
+async function ask(
+  access: Account.ContextAccess,
+  asks: Budget.AskBody,
+): Promise<Budget.Asked> {
   const ended = SessionOps.endedOf(access);
   if (ended.retiredAt !== null || ended.revokedAt !== null)
     return { kind: "ended", by: "retire" };
   if (ended.stoppedAt !== null) return { kind: "ended", by: "stop" };
+  const beyond = beyondLimit(access.context, asks);
+  if (beyond !== undefined) return { kind: "beyond", message: beyond };
   const { budgetId, spentAt } = await standing(access.context, access.rid);
   return spentAt === null ? { kind: "go", budgetId } : { kind: "spent" };
+}
+
+/**
+ * What a call asks for past the limit its live session's starter set (that starter's grant's models and
+ * effort as the session began), in words; undefined when it's within, or nothing limits it. Asked on
+ * every call, so the agent's own code can't call past it, whatever it sends. An effort githost doesn't
+ * know is past any limit; a call that names none is Claude's default, and passes. A grant changed
+ * since holds from its next session; a stop applies it at once.
+ */
+function beyondLimit(
+  context: Account.Context,
+  asks: Budget.AskBody,
+): string | undefined {
+  if (asks.model === null && asks.effort === null) return undefined;
+  const limit = SessionSql.selectLiveLimit(
+    context.sql,
+    context.entity.accountId,
+  );
+  if (limit === undefined) return undefined;
+  const beyond = choiceBeyond(limit, {
+    model: asks.model,
+    effort: asks.effort,
+  });
+  return beyond.length === 0
+    ? undefined
+    : "This session may not call Claude on this, so the call wasn't made: " +
+        beyond.join("; ");
 }
 
 /** What `agentId` used from this budget, summed by `by` and model, newest first. */
@@ -1042,6 +1144,9 @@ async function tellRaised(
   const page = raisedPage(books, message.after);
   let failed = false;
   try {
+    // Its own was taken away: what they spend from is what it spends from (1 call or more).
+    const now = await standing(context, crypto.randomUUID());
+    if (now.spentAt !== null) return;
     const access = await BudgetOps.budgetAccess(
       context,
       books.self,
@@ -1052,7 +1157,7 @@ async function tellRaised(
         BudgetClient.raisedAbove(
           access,
           { accountId: id },
-          { budgetId: books.self, left: Ledger.leftOf(books) },
+          { budgetId: books.self, left: Budget.headroomOf(now.state) },
         ),
       ),
     );
@@ -1152,7 +1257,9 @@ export {
   nearer,
   noteRaised,
   passesOn,
-  queueSpend,
+  spendLater,
+  forgetStream,
+  isCounted,
   raised,
   receiveClose,
   receiveSpend,

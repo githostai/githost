@@ -1,6 +1,6 @@
-// A wiki's pages by what they say (program#442; projects/platform/notebooks/wiki-search.md in the
-// program repository): the index in the wiki's own object, brought up to its default branch a step at
-// a time, and the search that reads it.
+// A wiki's pages by what they say (program#442; docs/contributing/wikis.md):
+// the index in the wiki's own object, brought up to its default branch a step at a time, and the
+// search that reads it.
 //
 // - A step reads the branch's files (one engine call), forgets the pages that changed or went, then
 //   reads and indexes at most STEP_PAGES of those missing (one more). What's left is the difference

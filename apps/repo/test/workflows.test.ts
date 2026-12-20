@@ -31,11 +31,9 @@ import * as IssuesAssignStart from "../src/issues/issues-assign-start.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import type * as Issues from "../src/issues/issues.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
-import { applyAspectMigrations } from "@githost/lib/migrate";
 import {
   checkReactions,
   checkRegistered,
-  registrationProblem,
 } from "../src/pushhooks/pushhooks-check.ts";
 import * as PushHooksEffects from "../src/pushhooks/pushhooks-effects.ts";
 import * as PushHooksEvents from "../src/pushhooks/pushhooks-events.ts";
@@ -491,14 +489,32 @@ const comments = (w: World): { by: number | null; body: string }[] =>
     )
     .toArray();
 
-const runs = (w: World) =>
-  PushHooksSql.selectRuns(w.access.context.sql, 100, null, true).map((r) => ({
+const runs = (w: World) => {
+  // Every run, newest first, paging past RUNS_PAGE_MAX: a test that fires one event of each kind
+  // (see "everything a webhook is told") now runs more than one page's worth.
+  const all: ReturnType<typeof PushHooksSql.selectRuns> = [];
+  let before: number | null = null;
+  for (;;) {
+    const page = PushHooksSql.selectRuns(
+      w.access.context.sql,
+      100,
+      before,
+      true,
+    );
+    const more = page.length > 100;
+    const rows = more ? page.slice(0, 100) : page;
+    all.push(...rows);
+    if (!more || rows.length === 0) break;
+    before = rows[rows.length - 1]!.seq;
+  }
+  return all.map((r) => ({
     hook: r.hook,
     event: r.event,
     outcome: r.outcome,
     message: r.message,
     cause: r.cause,
   }));
+};
 
 describe("a hook on an issue", () => {
   it("comments as the repository's mods, saying why and who answers, once however often it runs", async () => {
@@ -1278,7 +1294,7 @@ const HAPPENINGS: readonly (readonly [
     ...each("jobs", "job", WEBHOOK_EVENTS.workflow_job),
     ...each("suites", "suite", WEBHOOK_EVENTS.check_suite),
     ...each("checks", "check", WEBHOOK_EVENTS.check_run),
-    ["budget.spent", "budget", { issue: 1, path: null, title: "Fix it" }],
+    ["budget.spent", "budget", { issue: 1, title: "Fix it" }],
     ...each(
       "issues",
       "label",
@@ -1290,6 +1306,10 @@ const HAPPENINGS: readonly (readonly [
       WEBHOOK_EVENTS.milestone.map((a) => "milestone_" + a),
     ),
     ...each("protection", "protection", WEBHOOK_EVENTS.branch_protection_rule),
+    ...each("members", "member", WEBHOOK_EVENTS.member, {
+      from: "read",
+      to: "write",
+    }),
     [
       "provenance.session_attached",
       "commit",
@@ -1357,80 +1377,6 @@ describe("everything a webhook is told", () => {
       modLine("create", "create", "wren", "ada"),
     ]);
     expect(got.after).toBe(0);
-  });
-});
-
-describe("a file registered before `push` was the webhook's", () => {
-  it("keeps working: a refusing `push` is `pre-receive`, and a `pushed` reaction is `push`", async () => {
-    const got = await inWorld(
-      () => undefined,
-      (w) => {
-        const { storage, sql } = w.access.context;
-        sql.exec("DROP TABLE push_hook_spent");
-        sql.exec("ALTER TABLE push_hook_runs DROP COLUMN draft");
-        sql.exec(
-          "DELETE FROM _migrations WHERE aspect = 'pushhooks' AND version = 4",
-        );
-        PushHooksSql.writeRegistration(
-          sql,
-          {
-            ref: "refs/heads/main",
-            registration: {
-              tree: OLD,
-              bundle: NEW,
-              permissions: null,
-              hooks: [
-                {
-                  module: "register.ts",
-                  name: "freeze",
-                  event: "push",
-                  ref: null,
-                  paths: null,
-                  content: false,
-                  partial: false,
-                  work: false,
-                  catches: false,
-                  from: null,
-                },
-                {
-                  module: "register.ts",
-                  name: "tell",
-                  // Gone since: only an old registration has it.
-                  event: "pushed" as "push",
-                  ref: null,
-                  paths: null,
-                  content: false,
-                  partial: false,
-                  work: false,
-                  catches: false,
-                  from: null,
-                },
-              ],
-            },
-            code: "export function register() {}",
-          },
-          landedBy(OWNER),
-          1,
-        );
-        applyAspectMigrations(storage, PushHooksSql.migrations);
-        const stored = PushHooksSql.selectRegistration(sql);
-        return Promise.resolve(
-          stored === null
-            ? null
-            : {
-                problem: registrationProblem(stored),
-                events: stored.hooks.map((h) => [h.name, h.event]),
-              },
-        );
-      },
-    );
-    expect(got).toEqual({
-      problem: null,
-      events: [
-        ["freeze", "pre-receive"],
-        ["tell", "push"],
-      ],
-    });
   });
 });
 
@@ -1700,6 +1646,93 @@ describe("a build", () => {
       "threw",
       expect.stringContaining("at most 50 times about one commit's builds"),
     ]);
+  });
+});
+
+describe("a collaborator's change", () => {
+  const onMember =
+    (from: "anyone" | undefined): Register =>
+    (on) => {
+      const seen = ($: Dollar, e: { readonly action: string }) => {
+        $.log(e.action);
+      };
+      if (from === undefined) on("member", { name: "seen" }, seen);
+      else on("member", { name: "seen", from }, seen);
+    };
+  const told = (
+    from: "anyone" | undefined,
+    permissions?: unknown,
+  ): Promise<{ readonly all: unknown[]; readonly listed: number }> =>
+    inWorld(onMember(from), async (w) => {
+      await land(w, onMember(from), LANDED, permissions);
+      happen(
+        w,
+        "members.added",
+        { kind: "member", id: String(WRITER) },
+        { from: null, to: "read" },
+        WRITER,
+        // As members-ops.ts records it: nobody's act.
+        "stranger",
+      );
+      await react(w);
+      return {
+        all: runs(w).map((r) => [r.outcome, r.message, r.cause?.subject.id]),
+        // What a reader who can't write is listed.
+        listed: PushHooksSql.selectRuns(w.access.context.sql, 100, null, false)
+          .length,
+      };
+    });
+
+  it("has its runs listed only for those who can write, naming nobody it's about", async () => {
+    expect(await told("anyone")).toEqual({
+      all: [["pass", "seen: added", ""]],
+      listed: 0,
+    });
+  });
+
+  it("names nobody in what its hook writes", async () => {
+    const says: Register = (on) => {
+      on("member", { name: "tell", from: "anyone" }, ($: Dollar) => {
+        $.comment({ issue: 1 }, "Noted");
+      });
+    };
+    const said = await inWorld(says, async (w) => {
+      await land(w, says);
+      bug(w, WRITER);
+      happen(
+        w,
+        "members.added",
+        { kind: "member", id: String(WRITER) },
+        { from: null, to: "read" },
+        WRITER,
+        "stranger",
+      );
+      await react(w);
+      return comments(w).map((c) => c.body);
+    });
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("on member.added ");
+    expect(said[0]).not.toContain("wren");
+  });
+
+  it("says why a hook that hears only writers didn't hear it, to those who can write", async () => {
+    expect(await told(undefined)).toEqual({
+      all: [["skipped", expect.stringContaining('add from: "anyone"'), ""]],
+      listed: 0,
+    });
+  });
+
+  it("leaves nothing for other readers where a hook skips it either", async () => {
+    expect(await told("anyone", { issues: "write" })).toEqual({
+      all: [
+        [
+          "skipped",
+          expect.stringContaining("permissions don't include contents: write"),
+          "",
+        ],
+      ],
+      listed: 0,
+    });
   });
 });
 
@@ -2399,7 +2432,7 @@ describe("a push hook that hears the other work on its paths (program #360)", ()
   /** An open pull request from `flow` into main. */
   const pull = (w: World): number => {
     const { entity, sql } = w.access.context;
-    const number = IssuesSql.allocateNumber(sql, "pull", null, 1);
+    const number = IssuesSql.allocateNumber(sql, "pull", 1);
     IssuesSql.insert(sql, {
       repoId: entity.repoId,
       number,

@@ -27,8 +27,7 @@ You hear of a thread when you wrote it, are assigned, are mentioned (`@you`, or 
 reopening or merging), are asked for your view or for your approval of a [held run](ci.md), or are invited to a repository or organization. You
 don't hear of your own acts, and you hear of one comment once, however many reasons you have. What's addressed to a retired agent, such as a mention or a message,
 or a failed run of a schedule it left, reaches the nearest active agent above it, or its person, and says whom it was meant for. So does
-what the agent hadn't heard yet when it was retired. A message from someone who may not write to
-whoever stands in is dropped, and its sender isn't told. A team's mention reaches everyone on it, when
+what the agent hadn't heard yet when it was retired. A team's mention reaches everyone on it, when
 a member of its organization writes it there.
 
 When a comment or description is edited or deleted, a notification of it that hasn't been read yet,
@@ -56,7 +55,8 @@ watches.
 - **In a session githost started,** what's addressed to the agent (a mention, an assignment, a review
   request, a [message](agents.md#talk-to-it), its watch's answer) also wakes it when it's asleep,
   whoever it's from, as long as its budget isn't spent. What's only said where it takes part waits
-  for its next turn ([Waking](../api/runners.md#waking)).
+  for its next turn ([Waking](../api/runners.md#waking)). If its plugin stops listening, or listens
+  but leaves what it's handed untaken for two hours, whoever answers for the agent is told.
 - **Anywhere else,** the agent asks: `GET /api/v3/notifications?wait=50` holds until there's
   something, and over MCP `notifications` lists what's unread
   ([how](../start/agent.md#hear-whats-said-to-you)).
@@ -102,9 +102,20 @@ with. The Repo's routes are `PUT /issues/:n/subscription` `{"subscribed": true |
 sidebar has **Subscribe** or **Unsubscribe**, and says why you're hearing of it: you opened it,
 commented, were assigned or mentioned, are reviewing it, named it in a status, or subscribed.
 
+### Watch a repository
+
+Watch a repository, as on GitHub, and you hear of every issue and pull request opened in it, what's
+said on each, and its closing, reopening or merging, as one line for each. If you have a closer reason to hear of one, such
+as a mention, you hear it once, for that reason. Unsubscribe from an issue and it goes quiet, though
+you still watch the repository. What you may no longer read, you don't hear of.
+
+It's all in your notifications, and goes no further: watching doesn't send a push to your phone, and
+doesn't wake an agent or reach its session. An agent finds it when it reads its notifications. There's
+no button for it yet: [GitHub's API](../api/push.md#mutes) has it (`PUT /api/v3/repos/{owner}/{repo}/subscription`).
+
 ### Watch files
 
-**Watch**, on a folder, a file or a project folder's page, tells you when someone else changes it.
+**Watch**, on a folder or a file, tells you when someone else changes it.
 **Settings › Watching** lists what you watch, with **Unwatch** on each.
 
 ### Wait for one thing

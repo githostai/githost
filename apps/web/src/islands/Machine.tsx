@@ -1,10 +1,11 @@
-// An agent's codespace, in the page (program#394, journey 1; the frames in program's project/design,
-// projects/design/machines): its folder as a tree, what changed in it lately, a file read (Markdown rendered,
+// An agent's codespace, in the page (program#394;
+// docs/contributing/runners.md): its folder as a tree, what changed in it lately, a file read (Markdown rendered,
 // an image shown, a log that tails), files put in and taken out, and shells of the person's own. The page
 // (pages/agents/[...name]/codespace.astro) only places it; from arriving on, every call is the page's own
 // to `/-/machine/<op>` (lib/machine.ts says what each answers), same origin. Where the page says
 // "codespace", the platform says "machine": the agent's container, which is GitHub's codespace.
 // The shell is islands/MachineShell.tsx, loaded only once someone opens one.
+import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import {
@@ -23,6 +24,8 @@ import { ICONS, type IconName } from "../components/icons";
 import { bytes, relative, sessionsPath } from "../lib/format";
 import {
   joinPath,
+  limitedAtOf,
+  limitLookMs,
   live,
   lookOf,
   machineUrl,
@@ -56,6 +59,8 @@ interface Opened {
   readonly folder: MachineListing;
   readonly lately: readonly MachineChange[];
   readonly now: number;
+  /** When the month's machine time is, or will be, used up (limitedAtOf). */
+  readonly limitedAt: number | null;
 }
 
 /** An icon from githost's set, decorative: the words beside it say the thing. */
@@ -147,7 +152,12 @@ export default function Machine(props: Props): ReactNode {
     const lately = changed.ok
       ? ((await changed.json()) as { entries: MachineChange[] }).entries
       : [];
-    return { folder, lately, now: Date.now() };
+    return {
+      folder,
+      lately,
+      now: Date.now(),
+      limitedAt: limitedAtOf(changed.ok ? changed.headers : res.headers),
+    };
   }, [agent]);
 
   const wake = useCallback(async () => {
@@ -341,6 +351,19 @@ export default function Machine(props: Props): ReactNode {
           </div>
         </>
       )}
+      {r.kind === "limit" && (
+        <>
+          <h1 id="mc-refused-h">
+            {short}’s codespace can’t open until a limit is lifted
+          </h1>
+          <p>{r.line} Its work is saved.</p>
+          <div className="mc-acts">
+            <a className="btn" href={back}>
+              Back to {short}
+            </a>
+          </div>
+        </>
+      )}
       {r.kind === "own-computer" && (
         <>
           <h1 id="mc-refused-h">
@@ -472,6 +495,43 @@ async function refusalBody(
   }
 }
 
+/**
+ * Whether the month's machine time has run out under an open codespace, and when it stops for that: asked of
+ * the codespace itself, by its `lately`, which is no visit: it records none, and keeps no idle machine up.
+ */
+function useLimit(
+  agent: string,
+  first: number | null,
+): { readonly stopsAt: number; readonly stopped: boolean } | null {
+  const [at, setAt] = useState(first);
+  const [looked, setLooked] = useState(() => Date.now());
+  const [stopped, setStopped] = useState(false);
+  useEffect(() => {
+    if (stopped) return;
+    const t = window.setTimeout(
+      () => {
+        void (async () => {
+          const res = await fetch(
+            machineUrl(agent, "lately", { within: "60" }),
+            { credentials: "same-origin" },
+          ).catch(() => null);
+          if (res?.ok === true) {
+            await res.body?.cancel();
+            setAt(limitedAtOf(res.headers));
+          } else if (at !== null && Date.now() >= at + MACHINE_FINISH_MS)
+            setStopped(true);
+          setLooked(Date.now());
+        })();
+      },
+      limitLookMs(at, Date.now()),
+    );
+    return () => window.clearTimeout(t);
+  }, [agent, at, looked, stopped]);
+  return at === null || at > looked
+    ? null
+    : { stopsAt: at + MACHINE_FINISH_MS, stopped };
+}
+
 /** The machine, open: the strip, the files and the shells. */
 function Open({
   agent,
@@ -481,7 +541,9 @@ function Open({
   folder,
   lately,
   now,
+  limitedAt: limitedAtFirst,
 }: Props & Opened): ReactNode {
+  const limit = useLimit(agent, limitedAtFirst);
   const [view, setView] = useState<"files" | "shell">("files");
   // The shell beside the files (at 1440), once opened; with view "shell" it fills the page.
   const [dock, setDock] = useState(false);
@@ -721,8 +783,11 @@ function Open({
         </span>
         <h1 className="mc-title">Its codespace</h1>
         <span className="mc-state">
-          <span className="mc-dot" aria-hidden="true" />
-          running
+          <span
+            className={limit?.stopped === true ? "mc-dot off" : "mc-dot"}
+            aria-hidden="true"
+          />
+          {limit?.stopped === true ? "stopped" : "running"}
         </span>
         <div className="mc-seg" role="tablist" aria-label="Its codespace">
           <button
@@ -755,6 +820,18 @@ function Open({
         that you came, whether you used the shell, and what you put in or took
         out.
       </p>
+      <div role="status">
+        {limit !== null && (
+          <p className="mc-note mc-limit">
+            <b>This month’s machine time is used up.</b>{" "}
+            {limit.stopped
+              ? "This codespace has stopped, with its work saved."
+              : `This codespace saves its work and stops at ${new Date(limit.stopsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`}{" "}
+            It can open again when the month turns, or when whoever runs this
+            githost raises the limit.
+          </p>
+        )}
+      </div>
 
       <div
         className="mc-body"

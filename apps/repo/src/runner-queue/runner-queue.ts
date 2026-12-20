@@ -1,4 +1,4 @@
-// The RunnerQueue Domain's contract (program design/runner-queue.md, ../runner-queue-domain.md):
+// The RunnerQueue Domain's contract:
 // one per registered runner, holding the runner row, its jobs and their leases, its view of the
 // sessions on it, the folders it last reported, and the outbox of session moves for Account.
 //
@@ -9,6 +9,7 @@
 
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
+import type { RemoteControlLink } from "@githost/lib/remote-control";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { JobDevcontainer } from "@githost/lib/devcontainer";
 import type { MachineState } from "@githost/lib/machine-state";
@@ -21,7 +22,7 @@ interface RunnerQueueRef {
 
 /**
  * What a runner is: a computer somebody registered (`local`), or a container githost starts for one
- * agent when a job waits (`container`; program projects/runner/notebooks/hosted.md).
+ * agent when a job waits (`container`; the wiki's What-we-learned-about-Cloudflare-Containers).
  */
 const RUNNER_KINDS = ["local", "container"] as const;
 type RunnerKind = (typeof RUNNER_KINDS)[number];
@@ -100,16 +101,11 @@ const JOB_KINDS = [
 ] as const;
 type JobKind = (typeof JOB_KINDS)[number];
 
-/** A goal: an issue (a number in a repository), an issue file (a path in one), or words alone; either of the first two may carry words too. */
+/** A goal: an issue (a number in a repository), which may carry words too, or words alone. */
 type Goal =
   | {
       readonly repo: string;
       readonly number: number;
-      readonly text?: string | undefined;
-    }
-  | {
-      readonly repo: string;
-      readonly path: string;
       readonly text?: string | undefined;
     }
   | { readonly text: string };
@@ -128,6 +124,8 @@ interface JobAgent {
   /** The model its session runs on and its effort, in its harness's own words. Absent: the runner's own setting. */
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
+  /** The model its harness's own small calls go to, where its session's limit leaves out the usual one. */
+  readonly small_model?: string | undefined;
 }
 
 /** One repository's work at a session's end, as the runner kept it (or couldn't). */
@@ -270,6 +268,11 @@ interface JobResult {
   /** A remove's: whether its saved home was saved again without the folder; false says `why`. */
   readonly saved?: boolean | undefined;
   /**
+   * In a container: why the agent's folder couldn't be saved before this was answered, so what's only
+   * in it goes with the container.
+   */
+  readonly save_failed?: string | undefined;
+  /**
    * A renewal's (`fresh`) old session, as its runner answered for it: ended there, or not on that
    * runner at all. Absent when the runner never said: no answer (a lease that lapsed, a boot given
    * up), or an answer that failed before it got that far. Only a runner that says it ended the old
@@ -350,6 +353,8 @@ interface Report {
     readonly native_id?: string | undefined;
     /** Its Remote Control link (isRemoteControlUrl), once it has one: a link can come after the start's ack. */
     readonly remote_control_url?: string | undefined;
+    /** Whether that link is live, since when and why not, once its terminal has said. */
+    readonly remote_control_link?: RemoteControlLink | undefined;
     /** What its newest answer really ran on, once a turn has said. */
     readonly ran?: RanOn | undefined;
     readonly state: "running" | "asleep" | "ended";
@@ -442,6 +447,8 @@ interface ViewAnswer {
   readonly jobs: readonly StoredJob[];
   /** Jobs queued or leased, not done: with none, and no session up, the runner has nothing to do. */
   readonly openJobs: number;
+  /** A container's: when its owner's cloud machines reach the month's limit, ms, past or to come. */
+  readonly limitedAt: number | null;
   /** Done jobs at or before this (ms) may be gone. */
   readonly jobsPrunedBefore: number | null;
   /** When the runner last asked for work (ms); null if it never has. */

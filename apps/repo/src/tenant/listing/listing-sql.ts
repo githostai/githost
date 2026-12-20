@@ -6,61 +6,42 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import { isAgentId } from "@githost/directory/read";
 import * as CreatorPath from "@githost/lib/creator-path";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../../migrations/listing/0001-listing.sql";
-import migration0002 from "../../../migrations/listing/0002-names.sql";
-import incident0001 from "../../../migrations/listing-incident/0001-incidents.sql";
-import spend0001 from "../../../migrations/listing-spend/0001-spend.sql";
-import spendGone0001 from "../../../migrations/agent-spend-gone/0001-dropped.sql";
-import spendRow0001 from "../../../migrations/listing-spend-row/0001-row.sql";
-import said0001 from "../../../migrations/listing-said/0001-said.sql";
-import retired0001 from "../../../migrations/listing-retired/0001-retired.sql";
-import machine0001 from "../../../migrations/listing-machine/0001-machine.sql";
+import migration0002 from "../../../migrations/listing/0002-tables.sql";
+import migration0003 from "../../../migrations/listing/0003-no-path.sql";
+import listingIncident0001 from "../../../migrations/listing-incident/0001-tables.sql";
+import listingSpend0001 from "../../../migrations/listing-spend/0001-tables.sql";
+import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.sql";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isMachineState } from "@githost/lib/machine-state";
 import * as RetiredSql from "./retired-sql.ts";
 import * as SpendSql from "./spend-sql.ts";
 import type * as Ingest from "../ingest/ingest.ts";
 import * as IncidentSql from "./incident-sql.ts";
-import goal0001 from "../../../migrations/listing-goal/0001-goal.sql";
 import { isObject } from "../tenant-parse.ts";
 import type * as Listing from "./listing.ts";
 import * as ListingGoal from "./listing-goal.ts";
 
 const listingMigrations: readonly Migration[] = [
-  { aspect: "listing", version: 1, name: "listing", sql: migration0001 },
-  { aspect: "listing", version: 2, name: "names", sql: migration0002 },
-  // Columns of agent_listing, and the tables added up from them: aspects of their own, after it.
+  { aspect: "listing", version: 2, name: "tables", sql: migration0002 },
+  { aspect: "listing", version: 3, name: "no-path", sql: migration0003 },
   {
     aspect: "listing-incident",
     version: 1,
-    name: "incidents",
-    sql: incident0001,
+    name: "tables",
+    sql: listingIncident0001,
   },
-  { aspect: "listing-spend", version: 1, name: "spend", sql: spend0001 },
-  // Spend as one row an agent: its listing row's columns, then the rows a day carried into them.
   {
-    aspect: "listing-spend-row",
+    aspect: "listing-spend",
     version: 1,
-    name: "row",
-    sql: spendRow0001,
+    name: "tables",
+    sql: listingSpend0001,
   },
   {
-    aspect: "listing-spend-row",
-    version: 2,
-    name: "carry",
-    run: SpendSql.carry,
-  },
-  // The rows a day, once they're carried.
-  {
-    aspect: "agent-spend-gone",
+    aspect: "listing-retired",
     version: 1,
-    name: "dropped",
-    sql: spendGone0001,
+    name: "tables",
+    sql: listingRetired0001,
   },
-  { aspect: "listing-said", version: 1, name: "said", sql: said0001 },
-  { aspect: "listing-retired", version: 1, name: "retired", sql: retired0001 },
-  { aspect: "listing-goal", version: 1, name: "goal", sql: goal0001 },
-  { aspect: "listing-machine", version: 1, name: "machine", sql: machine0001 },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -81,7 +62,7 @@ const COLUMNS =
   "run_session AS runSession, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
   "stopped_why AS stoppedWhy, spent, budget, allotted, exhausted_at AS exhaustedAt, " +
   "status_id AS statusId, status_text AS statusText, status_repo AS statusRepo, " +
-  "status_repo_id AS statusRepoId, status_number AS statusNumber, status_path AS statusPath, " +
+  "status_repo_id AS statusRepoId, status_number AS statusNumber, " +
   "status_at AS statusAt, model, effort, models_allowed AS modelsAllowed, " +
   "effort_max AS effortMax, incident_cause AS incidentCause, incident_about AS incidentAbout, " +
   "incident_since AS incidentSince, incident_until AS incidentUntil, " +
@@ -119,7 +100,6 @@ type Row = {
   readonly statusRepo: string | null;
   readonly statusRepoId: number | null;
   readonly statusNumber: number | null;
-  readonly statusPath: string | null;
   readonly statusAt: number | null;
   readonly model: string | null;
   readonly effort: string | null;
@@ -197,10 +177,15 @@ function goalOf(r: Row): Listing.Goal | null {
 
 /** Its machine as setMachine wrote it; null while it has none. */
 function machineOf(r: Row): Listing.Machine | null {
-  if (!isAgentSize(r.machineSize)) return null;
+  if (
+    !isAgentSize(r.machineSize) ||
+    !isMachineState(r.machineState) ||
+    r.machineSince === null
+  )
+    return null;
   return {
     size: r.machineSize,
-    state: isMachineState(r.machineState) ? r.machineState : null,
+    state: r.machineState,
     since: r.machineSince,
     idleMinutes: r.machineIdleMinutes,
     repoId: r.machineRepoId,
@@ -257,19 +242,15 @@ function fromRow(r: Row): Listing.Row {
             id: r.statusId,
             text: r.statusText ?? "",
             issue:
-              r.statusRepo === null || r.statusRepoId === null
+              r.statusRepo === null ||
+              r.statusRepoId === null ||
+              r.statusNumber === null
                 ? null
-                : r.statusNumber !== null
-                  ? {
-                      repo: r.statusRepo,
-                      repoId: r.statusRepoId,
-                      number: r.statusNumber,
-                    }
-                  : {
-                      repo: r.statusRepo,
-                      repoId: r.statusRepoId,
-                      path: r.statusPath ?? "",
-                    },
+                : {
+                    repo: r.statusRepo,
+                    repoId: r.statusRepoId,
+                    number: r.statusNumber,
+                  },
             at: r.statusAt,
           },
     changedAt: r.changedAt,
@@ -720,8 +701,7 @@ function setStatus(
       status_text: status?.text ?? null,
       status_repo: issue?.repo ?? null,
       status_repo_id: issue?.repoId ?? null,
-      status_number: issue !== null && "number" in issue ? issue.number : null,
-      status_path: issue !== null && "path" in issue ? issue.path : null,
+      status_number: issue?.number ?? null,
       status_at: status?.at ?? null,
       said_at: status?.at ?? held.createdAt ?? 0,
     }),
@@ -798,8 +778,8 @@ function fill(sql: SqlStorage, ownerId: number, accountId: number): void {
     .exec(
       "INSERT INTO agent_listing (account_id, login, name, path, creator_id, head_id, revoked_at, " +
         "stopped_at, stopped_by, changed_at, ready, status_id, status_text, status_repo, " +
-        "status_repo_id, status_number, status_path, status_at, said_at) " +
-        "SELECT v.*, s.seq, s.text, s.issue_repo, s.issue_repo_id, s.issue_number, s.issue_path, s.at, " +
+        "status_repo_id, status_number, status_at, said_at) " +
+        "SELECT v.*, s.seq, s.text, s.issue_repo, s.issue_repo_id, s.issue_number, s.at, " +
         "coalesce(s.at, 0) " +
         "FROM (SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?) v LEFT JOIN status s ON s.seq = (" +
         "SELECT seq FROM status WHERE agent_id = ? AND removed_at IS NULL ORDER BY seq DESC LIMIT 1) " +

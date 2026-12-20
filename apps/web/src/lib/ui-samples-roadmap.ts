@@ -253,8 +253,8 @@ export function roadmapSample(today: string): {
       closedAt: null,
       creator: ines,
       baseRole: "write",
-      folder: null,
       template: false,
+      status: null,
       createdAt: T,
       updatedAt: T,
     },
@@ -285,6 +285,7 @@ export function roadmapSample(today: string): {
     groupsMore: 0,
     groupsPrevious: null,
     total: groups.reduce((n, g) => n + g.count, 0),
+    unasked: false,
     iterations: [{ fieldId: SPRINT, name: "Sprint", iterations: sprints }],
     milestones: [{ title: "GA release", dueOn: d(26), repo: "acme/orbit" }],
   };

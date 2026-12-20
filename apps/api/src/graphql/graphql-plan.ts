@@ -36,7 +36,7 @@ import {
 import { parseNodeId, parseProjectNodeId } from "@githost/github-shapes/ids";
 import { MAX_STATUS } from "@githost/repo/pulls";
 import { loginsIn, reposNamed } from "@githost/rest/search";
-import { issueQuery } from "@githost/rest/search-query";
+import { accountLogin, issueQuery } from "@githost/rest/search-query";
 import { CALLER_CALLS, GRAPHQL_SUBREQUESTS } from "../routes.ts";
 import {
   searchKey,
@@ -50,8 +50,11 @@ import {
   COMMIT_INFO,
   CALLS_LAST,
   FREE_WITH,
+  ITEM_REPO_FIELDS,
+  ITEM_REPO_PARENTS,
   LEVEL_IMPLIES,
   LEVEL_WITHIN,
+  LINK_FIELDS,
   NEEDED_UNLESS,
   NEEDS,
   PAGE_CALLS,
@@ -120,7 +123,9 @@ const filterLoginsOf = (filter: unknown): readonly string[] => {
   if (typeof filter !== "object" || filter === null) return [];
   const f: Readonly<Record<string, unknown>> = { ...filter };
   return [f["assignee"], f["createdBy"], f["mentioned"]].flatMap((l) =>
-    typeof l === "string" && l !== "" && l !== "*" && l !== "none" ? [l] : [],
+    typeof l === "string" && l !== "" && l !== "*" && l !== "none"
+      ? [accountLogin(l)]
+      : [],
   );
 };
 
@@ -529,10 +534,24 @@ function planOf(
           ),
           argsKey,
         );
+      // A Project item's repository asked more than its names: every item's read together, once.
+      if (
+        owner === "Repository" &&
+        w.have.has("itemRepo") &&
+        name !== "__typename" &&
+        !ITEM_REPO_FIELDS.has(name)
+      )
+        chargeOnce(sourceOf("projectItemRepos"), "");
       const paging = PAGE_CALLS.get(key);
       // (`first: 0` asks a count alone: there's no page to read.)
       if (paging !== undefined && w.have.has(paging.on) && w.mult > 0)
         chargeOnce(sourceOf(paging.source), "");
+      // An issue's links to other repositories: gathered for the whole request, so charged once.
+      if (LINK_FIELDS.has(key) && !sources.includes("linksElsewhere")) {
+        const links = sourceOf("linksElsewhere");
+        routeCost += links.cost;
+        sources.push(links.name);
+      }
       const after = CALLS_AFTER.get(key);
       if (after !== undefined && (call === undefined || free) && cursor)
         charge(sourceOf(after), argsKey);
@@ -664,6 +683,13 @@ function planOf(
             ? w.have
             : new Set<string>();
       for (const l of STICKY) if (w.have.has(l)) childHave.add(l);
+      if (
+        ITEM_REPO_PARENTS.has(key) &&
+        (owner === "ProjectV2ItemFieldRepositoryValue" ||
+          w.have.has("itemContent") ||
+          w.have.has("linkedPull"))
+      )
+        childHave.add("itemRepo");
       if (listed && key === "PullRequest.commits") childHave.add("countsOnly");
       // A pull request's commits past its head are its list of commits, each with its message,
       // dates and authors: one read for the pull, whatever page is asked.

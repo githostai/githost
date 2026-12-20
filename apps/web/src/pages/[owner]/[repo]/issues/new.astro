@@ -89,12 +89,12 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
       <form method="post" class="stack">
         <div class="field">
           <label for="title">Title</label>
-          <input id="title" name="title" type="text" required maxlength="1024" value={values.title} autocomplete="off" />
+          <input id="title" name="title" data-keep="title" type="text" required maxlength="1024" value={values.title} autocomplete="off" />
           <SimilarIssues client:idle input="title" endpoint={`${repoPath(name)}/similar`} repoBase={repoPath(name)} />
         </div>
         <div class="field">
           <label for="body">Description</label>
-          <textarea id="body" name="body" rows="10" aria-describedby="body-hint">{values.body}</textarea>
+          <textarea id="body" name="body" data-keep="body" rows="10" aria-describedby="body-hint">{values.body}</textarea>
           <span class="hint" id="body-hint">Markdown. Mention someone with @name to notify them.</span>
         </div>
         {can.can_label.ok ? (
@@ -102,7 +102,7 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
             {labels !== undefined && moreLabels ? (
               <div class="field">
                 <label for="labels">Labels</label>
-                <input id="labels" name="labels" type="text" value={values.labels} autocomplete="off" list="labels-known" aria-describedby="labels-hint" />
+                <input id="labels" name="labels" data-keep="labels" type="text" value={values.labels} autocomplete="off" list="labels-known" aria-describedby="labels-hint" />
                 <datalist id="labels-known">{labels.items.map((l) => <option value={l.name} />)}</datalist>
                 <span class="hint" id="labels-hint">Names, separated by commas. Start typing to see suggestions.</span>
               </div>
@@ -114,7 +114,7 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
             {morePeople ? (
   <div class="field">
     <label for="assignees_text">Assignees</label>
-    <input id="assignees_text" name="assignees_text" type="text" value={values.assignees.join(", ")} autocomplete="off" list="assignees-known" aria-describedby="assignees-hint" />
+    <input id="assignees_text" name="assignees_text" data-keep="assignees" type="text" value={values.assignees.join(", ")} autocomplete="off" list="assignees-known" aria-describedby="assignees-hint" />
     <datalist id="assignees-known">{people.items.map((u) => <option value={u.login} />)}</datalist>
     <span class="hint" id="assignees-hint">Logins, separated by commas. Start typing to see suggestions.</span>
   </div>
@@ -122,7 +122,7 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
             {milestones !== undefined && moreMilestones ? (
               <div class="field">
                 <label for="milestone">Milestone</label>
-                <input id="milestone" name="milestone" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" list="milestones-known" aria-describedby="milestone-hint" />
+                <input id="milestone" name="milestone" data-keep="milestone" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" list="milestones-known" aria-describedby="milestone-hint" />
                 <datalist id="milestones-known">{milestones.items.map((m) => <option value={String(m.number)} label={m.title} />)}</datalist>
                 <span class="hint" id="milestone-hint">Its number, or leave it empty. Start typing to see suggestions.</span>
               </div>
@@ -136,7 +136,7 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
         ) : <p class="hint">{can.can_label.why}</p>}
         <div class="btn-group">
           <Button type="submit" variant="primary">Open issue</Button>
-          <Button href={repoIssuesPath(name)}>Cancel</Button>
+          <Button href={repoIssuesPath(name)} data-keep-cancel="">Cancel</Button>
         </div>
       </form>
   </div>
@@ -145,6 +145,6 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
   .narrow-form { max-width: 48rem; }
   .triage { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--space-4); }
   /* The island's hint, under the title; empty (and taking no room) when there's nothing like it. */
-  .field :global(.similar-h) { margin: var(--space-1) 0 0; }
-  .field :global(.similar-list) { list-style: none; margin: var(--space-1) 0 0; padding: 0; display: grid; gap: var(--space-1); }
+  .field :global(.similar-h) { margin: var(--space-1) 0 0; } /* global: an island's markup, which carries no scope (SimilarIssues) */
+  .field :global(.similar-list) { list-style: none; margin: var(--space-1) 0 0; padding: 0; display: grid; gap: var(--space-1); } /* global: an island's markup, which carries no scope (SimilarIssues) */
 </style>

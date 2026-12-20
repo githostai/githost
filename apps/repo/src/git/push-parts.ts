@@ -1,4 +1,4 @@
-// A push's pack written to R2 as a multipart upload (program projects/platform/notebooks/push-via-r2.md):
+// A push's pack written to R2 as a multipart upload (docs/contributing/git.md, Taking a push):
 // once git's bytes are in R2, nothing short of losing R2 loses them, and every later step (the engine's
 // index and checks, the commit) is short and retried from there.
 //

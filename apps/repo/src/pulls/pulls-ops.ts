@@ -416,7 +416,7 @@ function insertOpened(
   const { context } = access;
   const { sql } = context;
   const { title, body, head, base, draft } = pull;
-  const number = IssuesSql.allocateNumber(sql, "pull", null, now);
+  const number = IssuesSql.allocateNumber(sql, "pull", now);
   IssuesSql.insert(sql, {
     repoId: context.entity.repoId,
     number,
@@ -561,18 +561,18 @@ function dismissApprovals(
   decide(access, row.number);
 }
 
-/** 422 for a new base the pull couldn't have been opened into (openPull's rules). */
-function mayMoveTo(
+/** Why the pull can't have `base`, which it couldn't have been opened into (openPull's rules); null when it can. */
+function whyNotInto(
   sql: SqlStorage,
   here: number,
   row: PullsSql.PullRow,
   authorId: Repo.AccountId,
   base: Pulls.Branch,
-): void {
+): string | null {
   if (row.topic === null && row.headRepoId === here && row.headRef === base.ref)
-    invalid("head and base are the same branch");
+    return "head and base are the same branch";
   if (row.headOid === base.oid)
-    invalid("no commits between " + base.ref + " and the pull request's head");
+    return "no commits between " + base.ref + " and the pull request's head";
   if (row.topic !== null) {
     // A push to refs/for updates its author's newest one with this base and topic: one of two would
     // take the other's commits.
@@ -582,24 +582,105 @@ function mayMoveTo(
       base.ref,
       row.topic,
     );
-    if (open !== undefined)
-      invalid(
-        "#" +
+    return open === undefined
+      ? null
+      : "#" +
           String(open) +
           " is already its author's open proposal into " +
           base.ref +
-          (row.topic === "" ? "" : " with the topic " + row.topic),
-      );
-    return;
+          (row.topic === "" ? "" : " with the topic " + row.topic);
   }
-  for (const n of PullsSql.selectOpenPullsWithHead(
+  const taken = PullsSql.selectOpenPullsWithHead(
     sql,
     row.headRepoId,
     row.headRef,
     Pulls.MAX_TRACKING + 1,
-  ))
-    if (n !== row.number && PullsSql.selectRow(sql, n)?.baseRef === base.ref)
-      invalid("a pull request already exists for " + row.headRef);
+  ).some(
+    (n) => n !== row.number && PullsSql.selectRow(sql, n)?.baseRef === base.ref,
+  );
+  return taken ? "a pull request already exists for " + row.headRef : null;
+}
+
+/** Give the pull another base: the old one is kept, and its approvals, given to what it changed there, go. */
+function changeBase(
+  access: Repo.ContextAccess,
+  acting: Issues.Acting | null,
+  row: PullsSql.PullRow,
+  base: Pulls.Branch,
+  data: Issues.EventData,
+  now: number,
+): void {
+  keep(
+    access,
+    acting,
+    "pull/" + String(row.number) + "/base",
+    { ref: row.baseRef, oid: row.baseOid },
+    "edit",
+    now,
+  );
+  PullsSql.update(access.context.sql, { number: row.number, base });
+  dismissApprovals(access, row, now);
+  happened(access, acting, row.number, data, "pulls.base_changed", now);
+}
+
+/** Where a pull request goes when its base branch is deleted: where pull request `pull` merged that branch. */
+interface Onward {
+  readonly base: Pulls.Branch;
+  readonly pull: number;
+}
+
+/**
+ * `number`'s base branch was deleted, by `by`: it moves `onward`, or closes when there's nowhere, or when
+ * it couldn't have been opened there. The base it has now, or null once it's closed.
+ */
+function baseDeleted(
+  access: Repo.ContextAccess,
+  by: Issues.Acting | null,
+  number: number,
+  onward: Onward | null,
+  now: number,
+): string | null {
+  const { sql, entity } = access.context;
+  const row = mustPullRow(access, number);
+  const issue = mustIssueRow(access, number);
+  const to =
+    onward !== null &&
+    whyNotInto(sql, entity.repoId, row, issue.authorId, onward.base) === null
+      ? onward
+      : null;
+  if (to === null) {
+    IssuesSql.insertEvent(
+      sql,
+      number,
+      by?.actor ?? null,
+      { event: "base_ref_deleted", ref: row.baseRef },
+      now,
+    );
+    IssuesOps.setState(
+      access,
+      by,
+      issue,
+      { state: "closed", stateReason: null },
+      now,
+    );
+  } else {
+    changeBase(
+      access,
+      by,
+      row,
+      to.base,
+      {
+        event: "automatic_base_change_succeeded",
+        from: row.baseRef,
+        to: to.base.ref,
+        pull: to.pull,
+      },
+      now,
+    );
+    touch(access, number, now);
+  }
+  refreshWaiting(access, number);
+  return to?.base.ref ?? null;
 }
 
 /**
@@ -650,8 +731,10 @@ function editPull(
         : asked.repoId !== here
           ? invalid("base must be a branch of this repository")
           : tipOf(context.sql, here, { ref: asked.ref, repoId: here }, "base");
-    if (base !== undefined)
-      mayMoveTo(context.sql, here, row, issue.authorId, base);
+    if (base !== undefined) {
+      const why = whyNotInto(context.sql, here, row, issue.authorId, base);
+      if (why !== null) invalid(why);
+    }
     // Reopening's merged and MAX_TRACKING checks are applyIssueEdit's, for every route.
     IssuesOps.applyIssueEdit(
       access,
@@ -664,26 +747,15 @@ function editPull(
       },
       now,
     );
-    if (base !== undefined) {
-      keep(
+    if (base !== undefined)
+      changeBase(
         access,
         acting,
-        "pull/" + String(edit.number) + "/base",
-        { ref: row.baseRef, oid: row.baseOid },
-        "edit",
-        now,
-      );
-      PullsSql.update(context.sql, { number: edit.number, base });
-      dismissApprovals(access, row, now);
-      happened(
-        access,
-        acting,
-        edit.number,
+        row,
+        base,
         { event: "base_ref_changed", from: row.baseRef, to: base.ref },
-        "pulls.base_changed",
         now,
       );
-    }
     if (patch.draft !== undefined && patch.draft !== (row.draft !== 0)) {
       keep(
         access,
@@ -1450,6 +1522,15 @@ function settleReview(
   refreshWaiting(access, row.number);
 }
 
+/** A locked conversation takes words from those who can write here. */
+function mustBeUnlocked(
+  issue: { readonly locked: number },
+  acting: Issues.Acting,
+): void {
+  if (issue.locked !== 0 && !IssuesOps.atLeast(acting, "write"))
+    forbidden("this conversation is locked");
+}
+
 /**
  * POST /pulls/:n/reviews. With an event, the review is submitted with its comments; without, it
  * becomes the reviewer's pending review (one per person per pull). An author can't approve or
@@ -1478,6 +1559,7 @@ function submitReview(
     const { sql } = context;
     const row = mustPullRow(access, number);
     const issue = mustIssueRow(access, number);
+    mustBeUnlocked(issue, acting);
     if (row.mergedAt !== null || issue.state === "closed")
       if (create.event !== undefined && create.event !== "COMMENT")
         invalid("this pull request is closed");
@@ -1527,11 +1609,16 @@ function submitReview(
     const state = stateOfVerdict(create.event);
     if (state !== "COMMENTED" && isAuthor(acting, authorOf(sql, issue, row)))
       invalid(OWN_VERDICT);
-    // The gate weighs at most MAX_VERDICTS reviewers: a new one past them comments instead, as
-    // main refused it, rather than leave the pull blocked (merge-gate's verdictsCut).
+    // The gate weighs at most MAX_VERDICTS reviewers: a new one past them comments instead, rather than
+    // leave the pull blocked (merge-gate's verdictsCut). As many readers again may say what they think.
     if (
       state !== "COMMENTED" &&
-      PullsSql.verdictsFull(sql, number, acting.actor.accountId)
+      PullsSql.verdictsFull(
+        sql,
+        number,
+        acting.actor.accountId,
+        IssuesOps.atLeast(acting, "write"),
+      )
     )
       invalid(
         "at most " +
@@ -1778,6 +1865,7 @@ function submitPending(
       notFound("you have no pending review on this pull request");
     const row = mustPullRow(access, number);
     const issue = mustIssueRow(access, number);
+    mustBeUnlocked(issue, acting);
     const state = stateOfVerdict(event);
     const text = IssuesOps.checkBody(body ?? p.body);
     const comments = PullsSql.selectPendingComments(sql, p.reviewId);
@@ -1785,11 +1873,16 @@ function submitPending(
       forbidden(OUTSIDE_VERDICT);
     if (state !== "COMMENTED" && isAuthor(acting, authorOf(sql, issue, row)))
       invalid(OWN_VERDICT);
-    // The gate weighs at most MAX_VERDICTS reviewers: a new one past them comments instead, as
-    // main refused it, rather than leave the pull blocked (merge-gate's verdictsCut).
+    // The gate weighs at most MAX_VERDICTS reviewers: a new one past them comments instead, rather than
+    // leave the pull blocked (merge-gate's verdictsCut). As many readers again may say what they think.
     if (
       state !== "COMMENTED" &&
-      PullsSql.verdictsFull(sql, number, acting.actor.accountId)
+      PullsSql.verdictsFull(
+        sql,
+        number,
+        acting.actor.accountId,
+        IssuesOps.atLeast(acting, "write"),
+      )
     )
       invalid(
         "at most " +
@@ -1990,8 +2083,7 @@ function commentOnLine(
     const now = turnAt(access, number, clock);
     const row = mustPullRow(access, number);
     const issue = mustIssueRow(access, number);
-    if (issue.locked !== 0 && !IssuesOps.atLeast(acting, "write"))
-      forbidden("this conversation is locked");
+    mustBeUnlocked(issue, acting);
     if (
       comment.inReplyTo === undefined &&
       comment.commitOid !== undefined &&
@@ -2049,8 +2141,7 @@ function reactOnLine(
 ): boolean {
   const comment = mustReviewComment(access, commentId);
   const issue = mustIssueRow(access, comment.number);
-  if (issue.locked !== 0 && !IssuesOps.atLeast(acting, "write"))
-    forbidden("this conversation is locked");
+  mustBeUnlocked(issue, acting);
   return IssuesOps.react(
     access,
     acting,
@@ -2258,8 +2349,7 @@ function resolveThread(
     )
       forbidden("only the pull request's author or someone with write access");
     // A locked conversation is settled by those who write here, its author no more (main: triage).
-    if (issue.locked !== 0 && !IssuesOps.atLeast(acting, "write"))
-      forbidden("this conversation is locked");
+    mustBeUnlocked(issue, acting);
     if ((thread.resolvedAt !== null) === resolved) return;
     keep(
       access,
@@ -2781,17 +2871,12 @@ function pullAllowances(
   const write = IssuesOps.atLeast(acting, "write");
   return {
     review,
-    // A verdict (approve or request changes) is pulls:review's, which asks write (actions.ts).
+    // A reader's verdict is shown and doesn't count toward a merge (PullsSql COUNTS).
     approve: !review.allowed
       ? review
       : isAuthor(acting, author)
         ? refused("You can't approve your own pull request.", null)
-        : !write
-          ? refused(
-              "Only people with write access to the base branch can approve or request changes.",
-              null,
-            )
-          : ALLOWED,
+        : ALLOWED,
     dismiss: write
       ? ALLOWED
       : refused("Dismissing a review needs write access.", null),
@@ -2949,6 +3034,7 @@ function readPullPage(
 }
 
 export type {
+  Onward,
   SweepStep,
   PullOpen as Open,
   PullEdit as Edit,
@@ -2972,6 +3058,7 @@ export {
   openPull,
   openProposal,
   editPull,
+  baseDeleted,
   mayJudge,
   moveHead,
   recordFacts,

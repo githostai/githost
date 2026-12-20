@@ -82,6 +82,7 @@ import type * as PullsClient from "@githost/repo/pulls-client";
 import type {
   Feed,
   Listing,
+  MachineTime,
   Places,
   Reach,
   Status,
@@ -244,6 +245,10 @@ function actsAnonymously(opened: OpenedClaims): boolean {
 
 const ACCEPTANCE: Accept = { iss: ["api"], purpose: "acceptance" };
 const CREATE: Accept = { iss: ["api"], purpose: "create" };
+/** A code a computer joins with, and the join it answers. */
+const JOIN_CODE = "7QK2M4XD9TWH";
+const JOIN_ID = "101-" + "0".repeat(32);
+const JOIN: Accept = { iss: ["api"], purpose: "join" };
 const IMPORTS: Accept = { iss: ["api"], purpose: "imports" };
 const EXPORT: Accept = { iss: ["api"], purpose: "export" };
 /** A site administrator's export and restore, as RepoService takes it beside EXPORT. */
@@ -447,9 +452,9 @@ async function reportSeal(repoId: number, job: number): Promise<string> {
   });
 }
 
-/** The engine's claim for one of its containers' agents, or another issuer's or purpose's like it. */
+/** The engine's claim for one of its containers' agents (or naming none), or another issuer's or purpose's like it. */
 async function keyUseSeal(
-  agentId: number,
+  agentId: number | undefined,
   {
     iss = "engine",
     purpose = "key",
@@ -460,8 +465,11 @@ async function keyUseSeal(
     ring: "service",
   });
   return await signClaims(key, {
-    sub: { kind: "service", purpose, for: agentId },
-    aud: ["api", "repo"],
+    sub:
+      agentId === undefined
+        ? { kind: "service", purpose, anonymous: true }
+        : { kind: "service", purpose, for: agentId },
+    aud: ["api", "auth", "repo"],
     exp: Date.now() + 60_000,
     rid: "test-" + String(++sealsSigned),
   });
@@ -692,6 +700,25 @@ async function fakeRateLate(s: Sent): Promise<Answer> {
 const TAKEN_AGENT = "taken";
 
 /** auth's `POST /service/acceptance/agents`: S(api, acceptance), acting for no one. */
+/** The code a computer joins with here (JOIN_CODE), at person 101's: anything else is the one 404. */
+async function fakeServiceJoin(s: Sent): Promise<Answer> {
+  const opened = await claimsOr(s, "auth", JOIN);
+  if (isAnswer(opened)) return opened;
+  if (!actsAnonymously(opened))
+    return { status: 403, body: { message: "not anonymous" } };
+  if (field(s.body, "code") !== JOIN_CODE)
+    return { status: 404, body: { type: "not-found", message: "Not Found" } };
+  return {
+    status: 200,
+    body: {
+      join: JOIN_ID,
+      account: "mona",
+      words: ["apple", "river", "stone"],
+      expiresIn: 899,
+    },
+  };
+}
+
 async function fakeAcceptanceAgent(s: Sent): Promise<Answer> {
   const opened = await claimsOr(s, "auth", ACCEPTANCE);
   if (isAnswer(opened)) return opened;
@@ -858,6 +885,8 @@ async function fakeAuth(
     return await fakeVerify(s, accounts);
   if (s.method === "POST" && s.path === "/service/acceptance/agents")
     return await fakeAcceptanceAgent(s);
+  if (s.method === "POST" && s.path === "/service/join")
+    return await fakeServiceJoin(s);
   if (s.path.startsWith("/service/signin/links"))
     return await fakeSignInLinks(s);
   if (
@@ -895,6 +924,28 @@ async function fakeAuth(
     return await fakeSignInSettings(s);
   if (s.method === "GET" && s.path === "/service/site-admin")
     return await fakeSiteAdmin(s);
+  if (s.method === "POST" && s.path === "/service/restore-seal") {
+    const opened = await claimsOr(s, "auth", {
+      iss: ["api"],
+      purpose: "instance-restore",
+    });
+    if (isAnswer(opened)) return opened;
+    const mona = accounts.find((a) => a.principal.id === 101);
+    if (mona === undefined) return { status: 403, body: {} };
+    const restore = String(field(s.body, "restore"));
+    return {
+      status: 200,
+      body: {
+        seal: await sealFor(
+          {
+            ...mona.principal,
+            credential: { kind: "instance-restore", restore },
+          },
+          ["api", "auth", "repo"],
+        ),
+      },
+    };
+  }
   if (
     s.method === "POST" &&
     /^\/service\/signin\/accounts\/[^/]+\/identities$/.test(s.path)
@@ -928,6 +979,7 @@ const SIGN_IN_INFO = {
   join: "invite",
   providers: [{ id: "github", name: "GitHub" }],
   claimOpen: false,
+  machines: false,
   plans: null,
   billing: false,
 } satisfies Service.SignInInfo;
@@ -981,7 +1033,7 @@ function fakePitr(s: Sent): Answer | undefined {
   };
 }
 
-/** An administrator's reads of an account (B-17..B-20): mona (101) and her agent scout. */
+/** An administrator's reads of an account: mona (101) and her agent scout. */
 function fakeAdminAccount(s: Sent): Answer | undefined {
   const id = Number(s.name.replace(/^\D+/, ""));
   const agent = id === SCOUT_ID;
@@ -1238,6 +1290,8 @@ function fakeAccount(s: Sent): Answer {
             stop: null,
             changedAt: 0,
             readyForYou: false,
+            spendWithheld: false,
+            budgetSpentAt: null,
             path: "",
             depth: 0,
             created: 0,
@@ -1908,6 +1962,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       ownerId: 1,
       ownerLogin: "acceptance",
       visibility: "public",
+      archived: false,
       createdAt: 1,
       description: "The pin",
       defaultBranch: "main",
@@ -2329,7 +2384,7 @@ function fakeOrgPeople(s: Sent): Answer | undefined {
         };
   if (s.method === "DELETE" && s.path === "/reach/teams/7")
     return { status: 204, body: null };
-  // A team's grant on the org's repository pin (501): B-13.
+  // A team's grant on the org's repository pin (501).
   if (s.method === "PUT" && s.path === "/reach/teams/7/grants/501")
     return { status: 204, body: null };
   if (s.method === "DELETE" && s.path === "/reach/teams/7")
@@ -2464,6 +2519,7 @@ async function fakeTenant(
             saidAt: 0,
             readyForYou: false,
             statusWithheld: true,
+            budgetSpentAt: null,
             goalWithheld: false,
             mayCall: false,
             creatorLeft: false,
@@ -2633,7 +2689,19 @@ async function fakeTenant(
             ],
             next: null,
           }
-        : { statuses: [said], next: 4 },
+        : {
+            // The second names an issue in a repository the caller doesn't read: it's shown without it.
+            statuses: [
+              said,
+              {
+                ...said,
+                id: 3,
+                text: "In the vault",
+                issue: { repoId: 502, repo: "acceptance/vault", number: 2 },
+              },
+            ],
+            next: 3,
+          },
     };
   }
   // A grant and an invitation on the caller's seal, as the owner's Tenant makes them: a person
@@ -3058,6 +3126,7 @@ const CHECKED: Omit<Extract<CheckState, { objects: number }>, "id"> = {
   missing: [{ id: "9".repeat(40), root: "1".repeat(40), is_root: false }],
   set_apart_total: 0,
   set_apart: [],
+  names: { dot_git: 0, linked_gitmodules: 0, too_long: 0, other: 0 },
 };
 
 /** Reclaim's state as repo's GET /packs/reclaim answers it (Packs.ReclaimState). */
@@ -3065,6 +3134,20 @@ const CHECKED: Omit<Extract<CheckState, { objects: number }>, "id"> = {
 const PLACES_STATE: Places.State = {
   job: { places: 20, taken: 3, waiting: 1 },
   session: { places: 20, taken: 0, waiting: 0 },
+};
+/** What a payer's cloud machines cost, as its Tenant answers it. */
+const MACHINES_STATE: MachineTime.State = {
+  period: "2026-12",
+  endsAt: Date.UTC(2027, 0, 1),
+  limitMicros: 50_000_000,
+  usedMicros: 12_340_000,
+  running: 2,
+  rates: {
+    "standard-1": 100_000,
+    "standard-2": 200_000,
+    "standard-3": 300_000,
+    "standard-4": 400_000,
+  },
 };
 const RECLAIM_STATE: ReclaimState = {
   packs: [
@@ -3099,6 +3182,7 @@ const RECORD_PROJECTS: RecordPage.ProjectList = {
       parent: null,
       statusPath: "STATUS.md",
       statusLine: null,
+      statusBranch: null,
       plan: null,
       last: RECORD_COMMIT,
       authors: [],
@@ -3112,6 +3196,7 @@ const RECORD_PROJECTS: RecordPage.ProjectList = {
       parent: "",
       statusPath: "web/STATUS.md",
       statusLine: "Shipping the header.",
+      statusBranch: null,
       plan: null,
       last: null,
       authors: [{ accountId: 101, name: "Mona" }],
@@ -3140,6 +3225,19 @@ async function fakeRepo(
     return { status: 200, body: editedRepo(s.body) };
   if (s.method === "DELETE" && s.path === "/")
     return { status: 204, body: null };
+  // Its code index built again: nothing held until then (search-http.ts).
+  if (s.method === "POST" && s.path === "/code/index/rebuild")
+    return {
+      status: 202,
+      body: {
+        indexed: null,
+        updatedAt: null,
+        segments: 0,
+        documents: 0,
+        bytes: 0,
+        stats: null,
+      } satisfies CodeAnswer<"searchIndex">["value"],
+    };
   // Watching it: nobody does until they ask to.
   if (s.path === "/subscription") {
     if (s.method === "DELETE") return { status: 204, body: null };
@@ -3702,8 +3800,22 @@ function fakeCi(s: Sent): Answer | undefined {
         status: 200,
         body: { items: [run], next: null, total: 1 } satisfies Ci.RunsPage,
       };
-    if (s.path.startsWith("/ci/workflows/3"))
+    if (s.path === "/ci/workflows/3" || s.path === "/ci/workflows/files/ci.yml")
       return { status: 200, body: workflow };
+    if (s.path === "/ci/workflows/files/none.yml")
+      return {
+        status: 404,
+        body: { type: "not-found", message: "workflow none.yml not found" },
+      };
+    // One past the list's first page: only asking for it finds it.
+    if (s.path === "/ci/workflows/files/past-the-page.yml")
+      return {
+        status: 200,
+        body: {
+          ...workflow,
+          path: ".github/workflows/past-the-page.yml",
+        } satisfies Ci.WorkflowVal,
+      };
     if (/^\/ci\/workflows(\?|$)/.test(s.path))
       return {
         status: 200,
@@ -3744,6 +3856,8 @@ function fakeCi(s: Sent): Answer | undefined {
       status: 200,
       body: { runId: 8, attempt: 2, dispatchId: "d-8" } satisfies Ci.Rerun,
     };
+  if (s.method === "DELETE" && s.path === "/ci/runs/8")
+    return { status: 204, body: null };
   if (s.method === "POST" && s.path === "/ci/runs/8/cancel")
     return { status: 202, body: run };
   // Job 7, running, its log live in three parts; any other id is a check run, not a job.
@@ -4456,9 +4570,7 @@ function fakeIssues(s: Sent): Answer | undefined {
       status: 201,
       body: {
         ...issue,
-        kept: "no-files",
-        refused: null,
-      } satisfies Issues.Opened,
+      } satisfies Issues.Val,
     };
   if (/^\/issues\/\d+$/.test(s.path))
     return {
@@ -4666,6 +4778,7 @@ function fakeIssues(s: Sent): Answer | undefined {
                 number: 4,
                 title: "Fix it",
                 isPull: i === 0,
+                author: null,
                 state: i === 0 ? "closed" : null,
                 draft: null,
                 mergedAt: i === 0 ? 1_700_000_000_000 : null,
@@ -4829,7 +4942,6 @@ const FAKE_PROJECT_ROW = {
   public: 1,
   closed: 0,
   template: 0,
-  folder: null,
   short_description: null,
   readme: null,
   items: 2,
@@ -5270,10 +5382,7 @@ interface FakeOptions {
 interface FakeReach {
   readonly session: {
     readonly state: "starting" | "running" | "asleep" | "stopping";
-    readonly goal:
-      | { readonly repo: string; readonly number: number }
-      | { readonly repo: string; readonly path: string }
-      | null;
+    readonly goal: { readonly repo: string; readonly number: number } | null;
     readonly machine: boolean;
   } | null;
   readonly exhausted: boolean;
@@ -5548,17 +5657,19 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
               options.tenant?.(s) ??
               (s.path === "/places"
                 ? { status: 200, body: PLACES_STATE }
-                : s.path === "/reach/roles"
-                  ? await fakeTenantRoles(s, options.reach ?? REACH_DEFAULT)
-                  : s.path.startsWith("/reach/mentioned?")
-                    ? await fakeTenantMentioned(
-                        s,
-                        options.reach ?? REACH_DEFAULT,
-                      )
-                    : ((options.orgReads === true
-                        ? await fakeOrgReach(s)
-                        : undefined) ??
-                      (await fakeTenant(s, grantFailures, options.granted)))),
+                : s.path === "/usage/machines"
+                  ? { status: 200, body: MACHINES_STATE }
+                  : s.path === "/reach/roles"
+                    ? await fakeTenantRoles(s, options.reach ?? REACH_DEFAULT)
+                    : s.path.startsWith("/reach/mentioned?")
+                      ? await fakeTenantMentioned(
+                          s,
+                          options.reach ?? REACH_DEFAULT,
+                        )
+                      : ((options.orgReads === true
+                          ? await fakeOrgReach(s)
+                          : undefined) ??
+                        (await fakeTenant(s, grantFailures, options.granted)))),
           ),
       },
       RepoDomain: {
@@ -5640,6 +5751,8 @@ export type { AccountName, Answer, FakeReach, FakeWorld, Sent };
 export {
   ADMIN,
   DIRECTORY,
+  JOIN_CODE,
+  JOIN_ID,
   MADE_ACCOUNT_ID,
   NEW_REPO_ID,
   REPO_VIEW,

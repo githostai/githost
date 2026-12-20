@@ -224,21 +224,19 @@ export async function getRecord(
   return recordShape(summary, named, pageOf(deps.origin, repo, project), brief);
 }
 
-/** A record page's URL: the repository's Record tab, or a project's. */
+/**
+ * A record page's URL on the web: the root's is the repository's Overview, a project folder's is
+ * that folder in the code, at the default branch.
+ */
 export function pageOf(
   origin: string,
   repo: { readonly owner: string; readonly name: string },
   project: string,
 ): string {
-  return (
-    origin +
-    "/" +
-    repo.owner +
-    "/" +
-    repo.name +
-    "/record" +
-    (project === "" ? "" : "?project=" + encodeURIComponent(project))
-  );
+  const at = origin + "/" + repo.owner + "/" + repo.name;
+  return project === ""
+    ? at
+    : at + "/tree?" + new URLSearchParams({ path: project }).toString();
 }
 
 /**

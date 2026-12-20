@@ -66,6 +66,7 @@ function queue(s: Sent): Answer | undefined {
         folders: [],
         jobs: [],
         openJobs: 0,
+        limitedAt: null,
         jobsPrunedBefore: null,
       },
     };
@@ -82,23 +83,14 @@ const outside = (w: ReturnType<typeof world>) =>
     .map((s) => [s.to, s.method, s.path]);
 
 describe("REST v3 runners", () => {
-  it("registers a runner, answering its credential once, and constructs its queue", async () => {
+  it("adds none on a token: a computer is added with a code", async () => {
     const w = world();
     const r = await call(w, "POST", "/api/v3/user/runners", {
       auth: "Bearer " + w.accounts.person.token,
-      body: { name: " box ", capacity: 4 },
+      body: { name: "box", capacity: 4 },
     });
-    expect(r.status, JSON.stringify(r.body)).toBe(201);
-    expect(r.body).toMatchObject({ id: ID, name: "box", token: "ghn_secret" });
-    expect(outside(w)).toEqual([
-      ["account", "POST", "/runners"],
-      ["runner-queue", "POST", "/"],
-    ]);
-    const sent = w.sent.find(
-      (s) => s.to === "account" && s.path === "/runners",
-    );
-    expect(sent?.body).toEqual({ name: "box", kind: "local", capacity: 4 });
-    expect(w.sent.find((s) => s.to === "runner-queue")?.name).toBe("r" + ID);
+    expect(r.status).toBe(405);
+    expect(outside(w)).toEqual([]);
   });
 
   it("lists the live runners, shows one with its queue's view, sizes and removes it on both", async () => {

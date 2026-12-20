@@ -15,7 +15,7 @@ const docs = defineCollection({
     root,
     // docs/API.md and docs/api/record.md list where old API sections went, for the file view only.
     files: () => [
-      ...markdownFiles(root, "docs", ["screenshots", "shots"]).filter(
+      ...markdownFiles(root, "docs", ["shots"]).filter(
         (f) => f !== "docs/API.md" && f !== "docs/api/record.md",
       ),
       "ARCHITECTURE.md",
@@ -47,8 +47,7 @@ const docs = defineCollection({
   }),
 });
 
-// The changelog (/changelog): one Markdown file per change a person or an agent would notice
-// (githost-product's rule, project/product notebooks/changelog-2026-12-13.md), named
+// The changelog (/changelog): one Markdown file per change a person or an agent would notice, named
 // <yyyy-mm-dd>-<slug>.md. lib/changelog.ts derives the days, their numbers and the totals.
 const changelog = defineCollection({
   loader: glob({ pattern: "*.md", base: "./src/content/changelog" }),

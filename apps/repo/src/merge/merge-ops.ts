@@ -1,5 +1,5 @@
 // The merge aspect's ops: the gate over the Domain's own rows, keeping mergeability current
-// (merge/compute, coalesced per pull; merge/base pages a moved base's pulls), auto-merge, and the
+// (merge/compute, coalesced per pull; merge-walk.ts looks at a moved base's pulls), auto-merge, and the
 // merge box the pull page reads. The merge itself is plat-actors' MergePath, which runs `gate`
 // before the engine and PullsOps.recordMerged after, and is what merge/auto calls.
 //
@@ -37,8 +37,6 @@ import { evaluate, type GateVerdicts } from "./merge-gate.ts";
 import * as MergeSql from "./merge-sql.ts";
 import type * as Merge from "./merge.ts";
 
-/** Open pulls into a moved base that one merge/base step marks for a compute. */
-const BASE_PAGE = 25;
 /** Pulls with auto-merge at one head that a check finishing reconsiders. */
 const AUTO_AT_HEAD = 20;
 
@@ -97,7 +95,7 @@ function gate(
     notFound("pull request " + String(number) + " not found");
   const protection = ruleFor(sql, pull.baseRef);
   const tip = RefsSql.select(sql, fullRef(pull.baseRef))?.oid ?? null;
-  const check = MergeSql.selectCheck(sql, number);
+  const check = checkNow(sql, number, pull, tip);
   const opened = ActsSql.select(sql, pull.act);
   return evaluate({
     number,
@@ -159,70 +157,90 @@ function requestCompute(
   );
 }
 
+/** Base `baseRef`'s tip now; undefined when there's no such branch. */
+function baseTip(
+  sql: Repo.Context["sql"],
+  baseRef: string,
+): Repo.Oid | undefined {
+  return RefsSql.select(sql, fullRef(baseRef))?.oid;
+}
+
+/** Whether `check` stood at the tip `walk` covered: made there, or looked at on the way and left. */
+function stoodAt(check: Merge.Check, walk: Merge.Walk): boolean {
+  return (
+    walk.covered !== null &&
+    (check.tip === walk.covered || check.at <= walk.began)
+  );
+}
+
 /**
- * A base branch moved: page its open pulls into merge/compute (merge/base), never all at once. A walk
- * that hasn't started covers this move too, so a busy branch has one waiting. A base no open pull
- * is into queues nothing: one that opens later computes itself.
+ * Pull `number`'s stored check, if it holds for its head and its base's tip now: made there, or the base
+ * moved since in nothing it changes (merge-walk.ts). Then a fast-forward no longer is one: the base
+ * has commits the head lacks, and a strict rule asks for them.
+ */
+function checkNow(
+  sql: Repo.Context["sql"],
+  number: number,
+  pull: { readonly headOid: Repo.Oid; readonly baseRef: string },
+  tip: Repo.Oid | null,
+): Merge.Check | undefined {
+  const check = MergeSql.selectCheck(sql, number);
+  if (check === undefined || tip === null || check.head !== pull.headOid)
+    return undefined;
+  if (check.tip === tip) return check;
+  const walk = MergeSql.selectWalk(sql, pull.baseRef);
+  if (walk?.covered !== tip || !stoodAt(check, walk)) return undefined;
+  const moved = (m: Merge.MethodState): Merge.MethodState =>
+    m.state === "fast-forward" ? { ...m, state: "clean" } : m;
+  const { merge, squash, rebase } = check.methods;
+  return {
+    ...check,
+    tip,
+    methods: {
+      merge: moved(merge),
+      squash: moved(squash),
+      rebase: moved(rebase),
+    },
+  };
+}
+
+/**
+ * A base branch moved from `from` (null: not known): its open pulls are walked (merge/base), and those
+ * the move can have changed are computed again. A walk that hasn't started covers this move too, so a
+ * busy branch has one waiting. A base no open pull is into queues nothing: one that opens later computes
+ * itself.
  */
 function baseMoved(
   access: Repo.ContextAccess,
   baseRef: string,
+  from: Repo.Oid | null,
   now: number,
 ): void {
-  if (MergeSql.selectOpenPage(access.context.sql, baseRef, 0, 1).length === 0)
+  const { sql } = access.context;
+  if (MergeSql.selectOpenPage(sql, baseRef, 0, 1).length === 0) {
+    MergeSql.deleteWalk(sql, baseRef);
     return;
+  }
+  MergeSql.beginWalks(sql, baseRef, from);
   QueueSql.ensure(
-    access.context.sql,
-    { type: "merge/base", baseRef, after: 0 },
+    sql,
+    { type: "merge/base", baseRef },
     { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
   );
 }
 
-/** One merge/base step: the next BASE_PAGE open pulls into `baseRef`, and the rest as a next step. */
-function baseStep(
-  access: Repo.ContextAccess,
-  baseRef: string,
-  after: number,
-  now: number,
-): void {
-  const { context } = access;
-  context.storage.transactionSync(() => {
-    const { sql } = context;
-    const numbers = MergeSql.selectOpenPage(sql, baseRef, after, BASE_PAGE + 1);
-    for (const n of numbers.slice(0, BASE_PAGE)) {
-      // A pull closed or merged since it was listed leaves the list here (bounded by the page).
-      const pull = PullsSql.selectRow(sql, n);
-      const open =
-        pull !== undefined &&
-        pull.mergedAt === null &&
-        IssuesSql.selectRow(sql, n)?.state === "open";
-      if (open) requestCompute(access, n, now);
-      else MergeSql.deleteOpen(sql, n);
-    }
-    const last = numbers[BASE_PAGE - 1];
-    if (numbers.length > BASE_PAGE && last !== undefined)
-      QueueSql.ensure(
-        context.sql,
-        { type: "merge/base", baseRef, after: last },
-        { priority: Queue.PRIORITY_BACKGROUND },
-      );
-  });
-}
-
 /**
- * Whether pull `number`'s stored check is for its head and its base's tip, and the pull shows it: of
+ * Whether pull `number`'s stored check holds for its head and its base's tip, and the pull shows it: of
  * several computes queued by several pushes, all but the first find nothing to do. A head that moved
  * and came back lost its size (PullsSql.update), so it's computed again.
  */
 function isComputed(access: Repo.ContextAccess, number: number): boolean {
   const { sql } = access.context;
-  const check = MergeSql.selectCheck(sql, number);
   const pull = PullsSql.selectRow(sql, number);
   return (
-    check !== undefined &&
     pull !== undefined &&
-    check.head === pull.headOid &&
-    check.tip === RefsSql.select(sql, fullRef(pull.baseRef))?.oid &&
+    checkNow(sql, number, pull, baseTip(sql, pull.baseRef) ?? null) !==
+      undefined &&
     pull.mergeable !== "unknown" &&
     pull.changedFiles !== null
   );
@@ -236,7 +254,7 @@ function computeParams(
   readonly head: Repo.Oid;
   readonly tip: Repo.Oid;
   readonly owners: boolean;
-  /** The head is a fork's, not stored here: the engine counts what a merge would carry (forks.md, "Merge"). */
+  /** The head is a fork's, not stored here: the engine counts what a merge would carry. */
   readonly carry: boolean;
 } | null {
   const { sql } = access.context;
@@ -381,13 +399,17 @@ function mergedByPush(
 
 // ---- what the pulls' routes and MergePath call, inside their cause's transaction ----
 
-/** A pull opened, reopened or rebased onto `baseRef`: listed under its base, and computed. */
+/**
+ * A pull opened, reopened or rebased onto `baseRef`: listed under its base, and computed. A check it has
+ * goes: it was made for another base, or for one no walk kept it up with.
+ */
 function opened(
   access: Repo.ContextAccess,
   number: number,
   baseRef: string,
   now: number,
 ): void {
+  MergeSql.deleteCheck(access.context.sql, number);
   MergeSql.putOpen(access.context.sql, number, baseRef);
   requestCompute(access, number, now, true);
 }
@@ -749,7 +771,9 @@ function autoMergeRefused(
  * merge/auto's question: is pull `number` ready to merge as its auto-merge's enabler now? The
  * enabler's role is MergePath's to ask can() for; this asks the gate with no bypass (auto-merge
  * waits for the rule, as GitHub's does), so only `you`-scoped blockers of the enabler are left
- * to MergePath. Clears the attempt mark first, so a cause meanwhile queues another.
+ * to MergePath. Clears the attempt mark first, so a cause meanwhile queues another. Where its check
+ * isn't for the base's tip (turned on while the base's walk is under way), it asks for one, which
+ * tries it again.
  */
 function attemptDue(
   access: Repo.ContextAccess,
@@ -760,6 +784,7 @@ function attemptDue(
   MergeSql.clearAttempt(sql, number);
   const auto = MergeSql.selectAutoMerge(sql, number);
   if (auto === null) return null;
+  ensureChecked(access, number);
   const g = gate(access, { acting: null, bypass: false, reviewers }, number);
   return g.mergeableState === "clean" || g.mergeableState === "unstable"
     ? { auto, gate: g }
@@ -776,7 +801,25 @@ function attemptQueued(
 ): Pulls.AutoMerge | null {
   const { sql } = access.context;
   MergeSql.clearAttempt(sql, number);
-  return MergeSql.selectAutoMerge(sql, number);
+  const auto = MergeSql.selectAutoMerge(sql, number);
+  if (auto !== null) ensureChecked(access, number);
+  return auto;
+}
+
+/**
+ * merge/compute for pull `number` unless its check holds now. A refused check (mergeability that can't be
+ * worked out) is one that holds, so an attempt after it asks for nothing more.
+ */
+function ensureChecked(access: Repo.ContextAccess, number: number): void {
+  const { sql } = access.context;
+  const pull = PullsSql.selectRow(sql, number);
+  const tip = pull === undefined ? undefined : baseTip(sql, pull.baseRef);
+  if (
+    pull !== undefined &&
+    tip !== undefined &&
+    checkNow(sql, number, pull, tip) === undefined
+  )
+    requestCompute(access, number, Date.now());
 }
 
 // ---- the merge box ----
@@ -786,6 +829,9 @@ function pullVal(access: Repo.ContextAccess, pull: Pulls.Stored): Pulls.Val {
   const { sql } = access.context;
   return {
     ...pull,
+    // Its base deleted, there's nothing it merges cleanly into, whatever the last check found.
+    mergeable:
+      baseTip(sql, pull.base.ref) === undefined ? "unknown" : pull.mergeable,
     autoMerge: MergeSql.selectAutoMerge(sql, pull.number),
     // The queue is stage 4's: no entry yet, but whether the base requires one is the rule's.
     queue: null,
@@ -864,12 +910,28 @@ function mergeBox(
   const writer = who.acting !== null && IssuesOps.atLeast(who.acting, "write");
   return {
     gate: g,
+    notCounted: notCounted(access.context.sql, number, who.reviewers),
     allowed: allowedMethods(access.context.entity),
     autoMerge: MergeSql.selectAutoMerge(access.context.sql, number),
     canMerge: writer && g.blockers.length === 0,
     canAutoMerge: writer && access.context.entity.settings.allowAutoMerge,
     codeOwners: ownersNow(access, number),
   };
+}
+
+/** Whose approval or change request the gate leaves out for want of write access, then or (as `reviewers` says) now. */
+function notCounted(
+  sql: Repo.Context["sql"],
+  number: number,
+  reviewers: Merge.Who["reviewers"],
+): Repo.AccountId[] {
+  const left = PullsSql.selectVerdicts(sql, number).filter(
+    (v) => v.state !== "DISMISSED" && reviewers?.get(v.authorId) === false,
+  );
+  return [
+    ...PullsSql.selectNotCounted(sql, number),
+    ...left.map((v) => v.authorId),
+  ].sort((a, b) => a - b);
 }
 
 /** The stored owners, when they're for the pull's current head and its base's current tip. */
@@ -879,11 +941,9 @@ function ownersNow(
 ): Merge.Owners | null {
   const { sql } = access.context;
   const pull = PullsSql.selectRow(sql, number);
-  const check = MergeSql.selectCheck(sql, number);
-  if (pull === undefined || check === undefined || check.owners === null)
-    return null;
-  const tip = RefsSql.select(sql, fullRef(pull.baseRef))?.oid ?? null;
-  return check.head === pull.headOid && check.tip === tip ? check.owners : null;
+  if (pull === undefined) return null;
+  const tip = baseTip(sql, pull.baseRef) ?? null;
+  return checkNow(sql, number, pull, tip)?.owners ?? null;
 }
 
 // ---- retention ----
@@ -914,14 +974,15 @@ function sweep(
 }
 
 export {
-  BASE_PAGE,
   ruleFor,
   emitFor,
   whoOf,
   gate,
   requestCompute,
+  baseTip,
+  stoodAt,
+  checkNow,
   baseMoved,
-  baseStep,
   isComputed,
   computeParams,
   recordCheck,

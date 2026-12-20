@@ -51,8 +51,11 @@ type AgentSpend =
   | {
       readonly may: false;
       readonly message: string;
-      /** The budget it draws on is spent: it waits for funds (the cause `budget`). */
-      readonly spent?: boolean | undefined;
+      /**
+       * What the runner reads the cause from: the budget it draws on is spent, so it waits for funds
+       * (`budget`), or its owner keeps no Claude secret it may use (`no-key`).
+       */
+      readonly why?: "budget" | "no-key" | undefined;
     };
 
 /** What a call to Claude used, as its answer said. */
@@ -98,6 +101,7 @@ async function callAs(
   method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<Response> {
   return await githost.send(
     new Request(new URL(path, githost.origin), {
@@ -108,29 +112,49 @@ async function callAs(
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       redirect: "manual",
+      ...(signal === undefined ? {} : { signal }),
     }),
   );
 }
 
+/** How long one report of what a call used waits for githost's answer before it's tried again. */
+const USED_MS = 30_000;
+
 /**
  * What one call to Claude used, as Claude's answer said, told to the agent's record: the agent's
- * spend (claude-usage.ts). One call. Throws when githost doesn't take it.
+ * spend (claude-usage.ts), numbered `seq` in `stream` (spend-outbox.ts), so it's counted once
+ * however often it's told; or that the stream is over, and its number needn't be kept. One call.
+ * "refused" when githost won't take it, however often it's told, "unproven" when it's the claim it
+ * doesn't take; throws when it's away or busy.
  */
 async function used(
   githost: AgentGithost,
   of: AgentOf,
-  what: AgentUsed,
-): Promise<void> {
+  what:
+    | (AgentUsed & { readonly stream: string; readonly seq: number })
+    | { readonly over: string },
+): Promise<"taken" | "refused" | "unproven"> {
   const response = await callAs(
     githost,
     of,
     "POST",
     "/api/runner/claude/used",
     { agent: of.agentId, ...what },
+    AbortSignal.timeout(USED_MS),
   );
   await response.body?.cancel();
-  if (!response.ok)
-    throw new Error("githost answered " + String(response.status));
+  const { status } = response;
+  if (response.ok) return "taken";
+  if (status === 401 || status === 403) return "unproven";
+  if (
+    status >= 400 &&
+    status < 500 &&
+    status !== 408 &&
+    status !== 425 &&
+    status !== 429
+  )
+    return "refused";
+  throw new Error("githost answered " + String(status));
 }
 
 /** What an account's codespace secret is bound to: as repo's Codespaces.boxContext, at an account's level. */
@@ -179,14 +203,18 @@ function onlyToAnthropic(githost: AgentGithost, spend: AgentSpend): AgentSpend {
 async function spendOf(
   githost: AgentGithost,
   of: AgentOf,
-  call?: string,
+  call?: {
+    readonly call: string;
+    readonly model: string | null;
+    readonly effort: string | null;
+  },
 ): Promise<AgentSpend> {
   const response = await callAs(
     githost,
     of,
     "POST",
     "/api/runner/claude",
-    call === undefined ? undefined : { call },
+    call,
   );
   if (!response.ok) {
     await response.body?.cancel();
@@ -196,13 +224,14 @@ async function spendOf(
   const part = (name: string): unknown => Reflect.get(Object(answer), name);
   if (part("may") !== true) {
     const message = part("message");
+    const why = part("why");
     return {
       may: false,
       message:
         typeof message === "string"
           ? message
           : "This agent may not call Claude",
-      spent: part("why") === "budget",
+      why: why === "budget" || why === "no-key" ? why : undefined,
     };
   }
   const budgetId = part("budgetId");
@@ -227,6 +256,7 @@ async function spendOf(
         "githost can't open this agent's " +
         name +
         " codespace secret: set it again",
+      why: "no-key",
     };
   return from(
     onlyToAnthropic(githost, {

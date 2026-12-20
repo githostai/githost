@@ -1,4 +1,4 @@
-// EngineReader (program design/engine-reads.md): a pool of read-only engines, `reader-<i>`, each
+// EngineReader: a pool of read-only engines, `reader-<i>`, each
 // fronting its own Container, that build fetches for any repository a valid fetch grant names.
 // Writes stay with each repository's EngineDomain; reads don't need one place. RepoService picks
 // the reader (by the fork network, rendezvous-hashed), and RepoDomain's plan already carries all a
@@ -13,7 +13,7 @@
 // - admission by each build's estimated memory (reader-admission.ts), as a fast pre-check before
 //   the client's request is read. A full reader answers 503 `reader-busy` at once to a try that
 //   has a second choice; a last choice (`x-githost-last-choice: 1`) waits for room until shortly
-//   before its grant expires. A build that goes to R2 as a flight (program clone-via-r2.md) holds
+//   before its grant expires. A build that goes to R2 as a flight holds
 //   its room until the flight ends, as a follow through this reader sees it (`done`, `inline` or
 //   `failed`), or FLIGHT_HOLD_MS after its head at most: its head answers at once, and releasing
 //   there would admit every build and never spill. A second build of a flight already held takes

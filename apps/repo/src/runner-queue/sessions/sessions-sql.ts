@@ -1,35 +1,19 @@
 // The sessions aspect's tables: the queue's view of the sessions on its runner, and the agents'
 // folders the runner last reported. Only this module writes them.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/runner-queue/sessions/0001-sessions.sql";
-import migration0002 from "../../../migrations/runner-queue/sessions/0002-cuts.sql";
-import migration0003 from "../../../migrations/runner-queue/sessions/0003-limit-waits.sql";
-import migration0004 from "../../../migrations/runner-queue/sessions/0004-remote-control.sql";
-import ran0001 from "../../../migrations/runner-queue/ran/0001-ran.sql";
+import migration0004 from "../../../migrations/runner-queue/sessions/0004-tables.sql";
+import migration0005 from "../../../migrations/runner-queue/sessions/0005-link.sql";
 import { ranOnOf, type RanOn } from "@githost/lib/agent-model";
 import type { Migration } from "@githost/lib/migrate";
+import {
+  remoteControlLinkOf,
+  type RemoteControlLink,
+} from "@githost/lib/remote-control";
 import type * as RunnerQueue from "../runner-queue.ts";
 
 const sessionsMigrations: readonly Migration[] = [
-  { aspect: "sessions", version: 1, name: "sessions", sql: migration0001 },
-  { aspect: "sessions", version: 2, name: "cuts", sql: migration0002 },
-  {
-    aspect: "sessions",
-    version: 3,
-    name: "limit-waits",
-    sql: migration0003,
-  },
-  {
-    aspect: "sessions",
-    version: 4,
-    name: "remote-control",
-    sql: migration0004,
-  },
-];
-
-/** Columns of sessions and of the outbox's table: an aspect of its own, after both. */
-const ranMigrations: readonly Migration[] = [
-  { aspect: "ran", version: 1, name: "ran", sql: ran0001 },
+  { aspect: "sessions", version: 4, name: "tables", sql: migration0004 },
+  { aspect: "sessions", version: 5, name: "link", sql: migration0005 },
 ];
 
 /** Most sessions not ended on one runner (live ones, and those starting or stopping). */
@@ -52,6 +36,8 @@ type SessionRow = {
   readonly limitWaits: number;
   /** Its Remote Control link as its runner last said it; null without one. */
   readonly remoteControlUrl: string | null;
+  /** Whether that link is live, as kept (a RemoteControlLink's JSON); null until its runner says. */
+  readonly remoteControlLink: string | null;
   /** What its newest answer really ran on, as kept (a RanOn's JSON); null until a turn said. */
   readonly ran: string | null;
 };
@@ -59,7 +45,7 @@ type SessionRow = {
 const COLUMNS =
   "session_id AS id, agent_id AS agentId, agent_login AS agentLogin, state, " +
   "native_id AS nativeId, since, why, cuts, limit_waits AS limitWaits, " +
-  "remote_control_url AS remoteControlUrl, ran";
+  "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran";
 
 const view = (r: SessionRow): RunnerQueue.QueueSession => ({
   id: r.id,
@@ -167,6 +153,30 @@ function setRan(
       said,
     )
     .toArray()[0];
+}
+
+/** Note whether its Remote Control link is live: the session, only when that's new to it. */
+function setRemoteControlLink(
+  sql: SqlStorage,
+  id: string,
+  link: RemoteControlLink,
+): SessionRow | undefined {
+  const said = JSON.stringify(link);
+  return sql
+    .exec<SessionRow>(
+      "UPDATE sessions SET remote_control_link = ? " +
+        "WHERE session_id = ? AND remote_control_link IS NOT ? RETURNING " +
+        COLUMNS,
+      said,
+      id,
+      said,
+    )
+    .toArray()[0];
+}
+
+/** A link's state, as a row keeps it. */
+function linkOfRow(link: string | null): RemoteControlLink | null {
+  return link === null ? null : (remoteControlLinkOf(JSON.parse(link)) ?? null);
 }
 
 /** What ran, as a row keeps it. */
@@ -284,8 +294,9 @@ function selectFolders(sql: SqlStorage): FolderRow[] {
 
 export type { SessionRow };
 export {
-  ranMigrations,
+  linkOfRow,
   ranOfRow,
+  setRemoteControlLink,
   setRan,
   ENDED_KEEP_MS,
   MAX_LIVE_SESSIONS,

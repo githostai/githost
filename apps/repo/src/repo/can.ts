@@ -1,4 +1,4 @@
-// can(): the one authorization of every Repo route (program design/repo.md, "The edge"), ported from
+// can(): the one authorization of every Repo route, ported from
 // the gateway's auth/can.ts. The decision's order and words are the gateway's. What moved is where the
 // facts come from:
 // - the role, capped by an agent's chain, and the collaborator grants' ref and path limits come from
@@ -244,6 +244,7 @@ const READ_ONLY_WHEN_ARCHIVED: ReadonlySet<Action> = new Set<Action>([
   "issues:triage",
   "pulls:write",
   "pulls:triage",
+  "pulls:judge",
   "pulls:review",
   "pulls:merge",
   "checks:write",
@@ -396,7 +397,7 @@ async function factsOf(
   // action checks no ref, so the owner's Tenant can't change the yes (a role here is the higher of
   // its answer and the floor, and its refs, paths and teams only narrow ref writes): it isn't
   // asked. Without this every signed-in read of a public repository, from every tenant, went
-  // through the owner's one Tenant object (program projects/platform/notebooks/choke-points.md).
+  // through the owner's one Tenant object (docs/contributing/requests.md, Counting calls).
   // An agent's grant still bounds it: read from its own home, where the load follows the caller.
   const owned = subject.ownerId !== null && subject.ownerId === repo.ownerId;
   if (
@@ -431,7 +432,7 @@ async function factsOf(
     floor !== null,
   );
   // An owner's agent holds no role from ownership, as on main: the Tenant's answer, what it was
-  // granted (rev-authority's A-339), or the visibility's floor.
+  // granted, or the visibility's floor.
   const role: Role | null = rank(reach.role) > rank(floor) ? reach.role : floor;
   return {
     ...base,
@@ -607,8 +608,8 @@ const heldBy = new WeakMap<object, Map<string, HeldReach>>();
  * only what a repository it couldn't reach would wait. An agent's grant narrowed at a home that
  * isn't this Tenant is the one change it isn't told of: still on its old seal, the agent reads as
  * before until the held answer expires, since both name the old version. Without holding each request
- * by a member or collaborator asked the Tenant again (program
- * projects/platform/notebooks/choke-points.md).
+ * by a member or collaborator asked the Tenant again (docs/contributing/requests.md,
+ * Counting calls).
  *
  * "No role" is held only where the repository's own visibility lets the caller read (`open`), so
  * a public one's many signed-in readers don't each ask; made private, it's asked again. A refusal
@@ -815,9 +816,9 @@ function lacking(rule: ActionRule, f: CanFacts): CanLacks | null {
 }
 
 /**
- * An agent's ended work (program projects/runner/notebooks/server.md): when its session stops, the
- * runner keeps what wasn't pushed at `refs/heads/ended/<login>/<time>`. An agent may only create its
- * own there, never update, force or delete one, and only where it may write at all; there its
+ * An agent's ended work (docs/contributing/runners.md): when its session stops,
+ * the runner keeps what wasn't pushed at `refs/heads/ended/<login>/<time>`. An agent may only create
+ * its own there, never update, force or delete one, and only where it may write at all; there its
  * grant's and chain's ref limits don't apply (a fine-grained token's own refs, branch protection and
  * path grants do).
  */
@@ -861,8 +862,10 @@ function checkEnded(s: CanSubject, ref: string, params: CanParams): void {
 }
 
 /**
- * What a stopped agent may do here, as a list of what's allowed: read, and save its work to a new
- * ended/ branch (checkEnded, at each ref). Anything else is refused, whatever its role.
+ * What a stopped agent may do here, as a list of what's allowed: save its work to a new ended/
+ * branch (checkEnded, at each ref), which its runner does with its token as the session ends.
+ * Anything else is refused, whatever its role, reads included: a stop ends what its tokens can do
+ * at once, wherever they are. Saving needs no read: receive-pack's advertisement is a write.
  */
 function checkStopped(
   f: CanFacts,
@@ -870,7 +873,6 @@ function checkStopped(
   action: Action,
   params: CanParams,
 ): void {
-  if (action.endsWith(":read")) return;
   // Without a ref it's the coarse check: the push names each ref next. Work acting without a seal
   // names none after it, so for that a write without a ref is refused.
   if (
@@ -1045,7 +1047,13 @@ function actOfMaker(c: ClaimsPrincipal): Acts.Def {
 
 /** Which credential it was: a token by its id, a connected app by its name; null for any other. */
 const credentialIdOf = (c: ClaimsPrincipal["credential"]): string | null =>
-  c.kind === "token" ? c.id : c.kind === "connector" ? c.app : null;
+  c.kind === "token"
+    ? c.id
+    : c.kind === "connector"
+      ? c.app
+      : c.kind === "instance-restore"
+        ? c.restore
+        : null;
 
 /** The program a person acts through, as an act's credential keeps it (lib's viaOf). */
 const viaFrom = (
@@ -1223,7 +1231,7 @@ function checkRef(
     p.bypassTeams.some((t) => teams.includes(t)) ||
     (role === "admin" && !p.enforceAdmins);
   // Force pushes past the rule are an admin's alone where admins aren't enforced, as on GitHub: a
-  // pull request bypass doesn't cover them (rev-git's G-git-41).
+  // pull request bypass doesn't cover them.
   if (
     params.force === true &&
     !p.forcePushes &&
@@ -1245,8 +1253,8 @@ function checkRef(
       refuse(
         403,
         "forbidden",
-        "protected: creating it is not allowed",
-        "a maintainer allows it in its protection rule (block_creations)",
+        `protected: new branches named ${p.pattern.replace(/^refs\/heads\//, "")} aren't allowed here`,
+        "use another name, or ask an administrator",
         "branch_protected",
       );
     return p.pattern;
@@ -1335,8 +1343,9 @@ async function can(
  * can(), for a route that needs only the yes: it refuses exactly as can() does, but where the
  * repository's floor (public, or internal and signed in) already gives what the action needs and
  * it checks no ref, the owner's Tenant isn't asked, so every tenant's reads of a public repository
- * don't pass through one Tenant object (program projects/platform/notebooks/choke-points.md). An
- * agent's grant is still read, at its own home. 0 subrequests for a person there, 1 for an agent.
+ * don't pass through one Tenant object (docs/contributing/requests.md,
+ * Counting calls). An agent's grant is still read, at
+ * its own home. 0 subrequests for a person there, 1 for an agent.
  * Answers whom the read is for, no one where it's a visitor's: what a route filters by, never
  * subjectOf(access), which a credential that doesn't reach this repository would widen.
  */
@@ -1347,6 +1356,14 @@ async function allows(
 ): Promise<CanSubject> {
   return (await canAs(access, subjectOf(access), action, params, false))
     .subject;
+}
+
+/** allows(), answering the act the caller reads as: what canStill() judges it by later. */
+async function allowsAs(
+  access: Repo.ContextAccess,
+  action: Action,
+): Promise<Acts.Def> {
+  return (await canAs(access, subjectOf(access), action, {}, false)).act;
 }
 
 /**
@@ -1436,7 +1453,7 @@ function sameCaller(
 /**
  * can() for a caller of another repository, with the claims it presented there (callerOf): its
  * token, its seal's grant version and its chain hold here as they would on its own request, which
- * canNow's account alone doesn't (rev-git's G-fork-18: a token scoped to a fork, or an agent whose
+ * canNow's account alone doesn't (a token scoped to a fork, or an agent whose
  * chain lost the parent, still read the parent). The claims' signatures were checked where they
  * were presented; repo's own seal carries them here.
  */
@@ -1566,7 +1583,7 @@ async function canAs(
   const capped = f.reach?.cappedBy ?? null;
   // An agent its chain leaves nothing here is told who, not that there's no such repository, only
   // where its grant names this one: it was told of it. Any wider grant (all, or none) would let it
-  // probe for private names its chain can't see (rev-authority), so that stays a 404.
+  // probe for private names its chain can't see, so that stays a 404.
   if (role === null) {
     if (
       capped !== null &&
@@ -1679,6 +1696,7 @@ export {
   actOfMaker,
   BRANCH_LOCKED,
   allows,
+  allowsAs,
   forgetRoles,
   forgetStanding,
   callerOf,

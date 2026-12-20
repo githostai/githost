@@ -1,4 +1,4 @@
-// The credential aspect's ops (design/account.md, "Verify"): verify, the one place a principal seal is
+// The credential aspect's ops: verify, the one place a principal seal is
 // minted, and sealRunner, the one place a runner's is; tokens; and web sessions. A raw credential is
 // hashed and found by its hash: its text is never stored. Every refusal of a credential is the same
 // 401, so none says more than another, but for one: a token an ended agent really held is told that
@@ -368,7 +368,7 @@ async function verify(
 /**
  * Who a token's seal is addressed to: as asked, but an `instance_export` token's only to api, where
  * exportReader takes it, and to auth, which api's charge of a cached seal presents it at. So mcp,
- * git, repo and the rest never take it (rev-auth). A front other than api asking is the one 401.
+ * git, repo and the rest never take it. A front other than api asking is the one 401.
  */
 function audienceOf(
   token: Credential.Val,
@@ -2127,7 +2127,7 @@ function revokeToken(
 
 /**
  * The live tokens `madeBy` made for this account end, with the sessions their sign-ins opened: they
- * left the organization that owns it (rev-authority A2b). Whether an agent's grant version went up,
+ * left the organization that owns it. Whether an agent's grant version went up,
  * for the route to deliver; false when there was nothing of theirs.
  */
 function revokeMadeBy(

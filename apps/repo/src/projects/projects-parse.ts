@@ -336,6 +336,32 @@ function parseArchiveSet(b: Json): Projects.ArchiveSet {
   };
 }
 
+function parseValuesSet(b: Json): Projects.ValuesSet {
+  const sets = b["sets"];
+  if (
+    !Array.isArray(sets) ||
+    sets.length === 0 ||
+    sets.length > Projects.MAX_PASTE
+  )
+    return contract(
+      "sets must be a list of 1 to " + String(Projects.MAX_PASTE),
+    );
+  const parsed = sets.map((v: unknown) => {
+    if (!isObject(v)) return contract("each set must be an object");
+    // `was` has to be said, null for none: a write that leaves it out would overwrite anything.
+    if (v["was"] === undefined) return contract("each set says what it was");
+    return {
+      itemId: id(v["itemId"], "itemId"),
+      value: value(v["value"]),
+      was: value(v["was"]),
+      reopen: reopenOf(v["reopen"]) ?? null,
+    };
+  });
+  if (new Set(parsed.map((x) => x.itemId)).size !== parsed.length)
+    return contract("each item at most once");
+  return { fieldId: id(b["fieldId"], "fieldId"), sets: parsed };
+}
+
 function parseItemsAdd(b: Json): Projects.ItemsAdd {
   const ns = b["numbers"];
   if (
@@ -392,21 +418,8 @@ function isIssueVal(v: unknown): v is Issues.Val {
   );
 }
 
-/** PUT /folder: a repository and a folder in it (its Repo checks the folder's form). */
-function parseFolder(b: Json): {
-  readonly repoId: number;
-  readonly path: string;
-} {
-  // As its Repo keeps it: no slash at either end (the Repo refuses what isn't a folder).
-  const path = str(b["path"], "path").replace(/^\/+|\/+$/g, "");
-  return { repoId: id(b["repoId"], "repoId"), path };
-}
-
-/** PUT /items/facts, from an item's Repo (project-items-ops.ts). */
-/** An item's extras; a Repo from before them sends none, read as none. */
+/** An item's extras, as its Repo sends them. */
 function extrasOf(v: unknown): Projects.ContentExtras {
-  if (v === undefined)
-    return { parentTitle: null, draft: false, linkedPulls: [], reviewers: [] };
   if (!isObject(v)) return contract("extras must be an object");
   return {
     parentTitle: strOrNull(v["parentTitle"], "extras.parentTitle"),
@@ -564,7 +577,19 @@ function parseItemPatch(b: Json): Projects.ItemPatch {
     expect: expectOf(b["expect"]),
     assignees: assigneesOf(b["assignees"]),
     reopen: reopenOf(b["reopen"]),
+    holds: holdsOf(b["holds"]),
   };
+}
+
+/** ItemPatch's `holds`: values, as `values` are; absent or null for none. */
+function holdsOf(v: unknown): Projects.ValueSet[] | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (!Array.isArray(v) || v.length > 50)
+    return contract("holds must be a list of at most 50");
+  return v.map((h: unknown) => {
+    if (!isObject(h)) return contract("each held value must be an object");
+    return { fieldId: id(h["fieldId"], "fieldId"), value: value(h["value"]) };
+  });
 }
 
 /** ItemPatch's `reopen`: the time of the close it takes back. */
@@ -1045,7 +1070,89 @@ function parseBurnupQuery(url: URL): Projects.BurnupQuery {
   };
 }
 
+/** A status update's day: YYYY-MM-DD, a real one; null or absent for none. */
+function statusDay(v: unknown, name: string): string | null {
+  if (v === null || v === undefined) return null;
+  return typeof v === "string" &&
+    DAY_RE.test(v) &&
+    new Date(v + "T00:00:00Z").toISOString().slice(0, 10) === v
+    ? v
+    : contract(name + " must be YYYY-MM-DD or null");
+}
+
+function statusOf(v: unknown): Projects.StatusUpdateStatus | null {
+  if (v === null || v === undefined) return null;
+  return (
+    Projects.STATUS_UPDATE_STATUSES.find((s) => s === v) ??
+    contract(
+      "status must be one of " +
+        Projects.STATUS_UPDATE_STATUSES.join(", ") +
+        ", or null",
+    )
+  );
+}
+
+function statusBody(v: unknown): string {
+  if (v === undefined || v === null) return "";
+  const body = str(v, "body");
+  return body.length > Projects.MAX_STATUS_UPDATE_BODY
+    ? contract(
+        "body is at most " +
+          String(Projects.MAX_STATUS_UPDATE_BODY) +
+          " characters",
+      )
+    : body;
+}
+
+/** POST /status-updates: status, startDate, targetDate and body, each absent for none. */
+function parseStatusUpdateSave(b: Json): Projects.StatusUpdateSave {
+  return {
+    status: statusOf(b["status"]),
+    startDate: statusDay(b["startDate"], "startDate"),
+    targetDate: statusDay(b["targetDate"], "targetDate"),
+    body: statusBody(b["body"]),
+  };
+}
+
+/** PATCH /status-updates/:id: what's present changes; present and null clears it. */
+function parseStatusUpdatePatch(b: Json): Partial<Projects.StatusUpdateSave> {
+  const out: {
+    -readonly [
+      K in keyof Projects.StatusUpdateSave
+    ]?: Projects.StatusUpdateSave[K];
+  } = {};
+  if (b["status"] !== undefined) out.status = statusOf(b["status"]);
+  if (b["startDate"] !== undefined)
+    out.startDate = statusDay(b["startDate"], "startDate");
+  if (b["targetDate"] !== undefined)
+    out.targetDate = statusDay(b["targetDate"], "targetDate");
+  if (b["body"] !== undefined) out.body = statusBody(b["body"]);
+  return out;
+}
+
+/** GET /status-updates: `first` (1..MAX_STATUS_UPDATES_PAGE, 10 absent) and `after`, a page's cursor. */
+function parseStatusUpdatesQuery(url: URL): Projects.StatusUpdatesQuery {
+  const p = url.searchParams;
+  const raw = p.get("first");
+  const first = raw === null ? 10 : Number(raw);
+  if (
+    !Number.isSafeInteger(first) ||
+    first < 1 ||
+    first > Projects.MAX_STATUS_UPDATES_PAGE
+  )
+    return contract(
+      "first must be 1 to " + String(Projects.MAX_STATUS_UPDATES_PAGE),
+    );
+  const after = p.get("after");
+  if (after !== null && !/^[1-9]\d{0,15}$/.test(after))
+    return contract("after must be a page's cursor");
+  return { first, after };
+}
+
 export {
+  parseStatusUpdateSave,
+  parseStatusUpdatePatch,
+  parseStatusUpdatesQuery,
   parseBurnupQuery,
   parseGridQuery,
   parseCollaborators,
@@ -1072,8 +1179,8 @@ export {
   parseOptionPatch,
   parseArchiveQuery,
   parseArchiveSet,
+  parseValuesSet,
   parseFactsTold,
-  parseFolder,
   parseItemAdd,
   parseItemsAdd,
   parseItemPatch,

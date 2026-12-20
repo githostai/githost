@@ -1,4 +1,4 @@
-// A clone's cover (program design/clone-cover.md, design/cover-base.md): when a full clone can't
+// A clone's cover: when a full clone can't
 // stream the live packs as they are (planClone: too many, a duplicate, a stray tip), it streams stored
 // packs the engine built as Container jobs into R2, through concat: a base, a rest, and the packs
 // listed since (planStream from the rest's heads). No clone builds a pack of its own.
@@ -11,7 +11,7 @@
 // - The rest: what the advertised refs reach beyond the base's tip, less what the base holds, so the
 //   two are one pack with nothing twice. It's served under the rules a whole cover had: while every
 //   pack it was built from is still live (the packs listed since were counted against them) and no
-//   ref has moved away since its roots were read (it holds nothing no ref reaches: clone-carries.md).
+//   ref has moved away since its roots were read (it holds nothing no ref reaches).
 //   A busy repository moves a ref away every few minutes; a rest is a fetch's work, so the clone after
 //   one waits for the next, told so every few seconds (git-routes.ts, the line stream). A rest with no
 //   base, where the default branch doesn't exist, is a whole cover, and no clone waits for it either.
@@ -113,7 +113,7 @@ const CLONE_PREFIXES: readonly string[] = ["refs/heads/", "refs/tags/"];
 
 /**
  * The refs a re-headed whole cover answers to: every one, since it holds whatever any visible pack
- * does, which pull and review refs reach too (rev-auth). Wider than what's advertised (review refs
+ * does, which pull and review refs reach too. Wider than what's advertised (review refs
  * aren't), so it only ever checks more: a move away of one is checked against every advertised tip.
  */
 const EVERY_REF: readonly string[] = [""];
@@ -127,7 +127,7 @@ const ROOT_LINE = 41;
 
 /**
  * A whole cover's parts are its estimate over this many, so a stored cover is about 16 parts and a
- * concat beside it stays within MAX_CONCAT_GETS (program cover-flight.md): larger than a clone's
+ * concat beside it stays within MAX_CONCAT_GETS: larger than a clone's
  * flight's, whose parts are planned for the follow alone.
  */
 const COVER_PARTS = 16;
@@ -180,11 +180,13 @@ const readyOf = (c: CoverSql.Cover | undefined): Ready | undefined =>
  * Whether a clone served `c` should also ask for the next cover, built while this one serves: once
  * its packs since are half of what a clone streams beside it, by count or by bytes. Asked only by a
  * clone refused, the next cover would make that clone wait for a build on a busy repository: here
- * it's asked while the old one still serves, and swaps in when ready (rev-eng: no clone waits on a
+ * it's asked while the old one still serves, and swaps in when ready (no clone waits on a
  * cover about to be replaced). Not after a rest that failed (reheadWhy's way): only a clone refused
- * asks again then, as before, so a rest that keeps failing can't keep its engine building.
+ * asks again then, as before, so a rest that keeps failing can't keep its engine building. Nor within
+ * RENEW_MIN_MS of the last rest's start: a rest that builds but can't serve (its packs since never
+ * stream, a tail the engine can't build) is asked at most that often however many clones come.
  */
-function renewDue(sql: SqlStorage, c: Covered): boolean {
+function renewDue(sql: SqlStorage, c: Covered, now: number): boolean {
   if (c.since.length === 0 && c.tail === undefined) return false;
   const stored =
     (c.base === undefined ? 0 : 1) + (c.rest === undefined ? 0 : 1);
@@ -195,11 +197,15 @@ function renewDue(sql: SqlStorage, c: Covered): boolean {
     bytes < MAX_STREAM_BYTES / 2
   )
     return false;
+  const last = CoverSql.selectPrevious(sql, "rest", Number.MAX_SAFE_INTEGER);
   return (
-    CoverSql.selectPrevious(sql, "rest", Number.MAX_SAFE_INTEGER)?.state !==
-    "failed"
+    last === undefined ||
+    (last.state !== "failed" && last.startedAt <= now - RENEW_MIN_MS)
   );
 }
+
+/** The least time between rests a serving cover's clones ask for (renewDue). */
+const RENEW_MIN_MS = 5 * 60_000;
 
 /**
  * The ready base, unless its ref has moved away since it was built: then it's dropped, with the rest
@@ -419,7 +425,7 @@ function restCovered(
 /**
  * Why `cover` no longer holds what it did when asked for, as far as its packs say: one it was built
  * from left the list, or, re-headed, one it copied is hidden now (a removal's: what only unadvertised
- * refs reach, perhaps a secret), which drops it, never suspends it (rev-auth). Undefined: neither.
+ * refs reach, perhaps a secret), which drops it, never suspends it. Undefined: neither.
  */
 function sourceLost(
   cover: CoverSql.Cover,
@@ -520,7 +526,7 @@ function askedOf(cover: CoverSql.Cover, base: Ready | undefined): Asked {
 
 /**
  * What a full clone that found nothing to stream asks for: with no base serving, a whole cover built
- * as a flight, which every clone in its build follows (program cover-flight.md), and a base once one
+ * as a flight, which every clone in its build follows, and a base once one
  * is ready (swap); with a base, a rest beside it. The one of that kind being built, or a new one of
  * the refs as they are now. → its job, or undefined when there's nothing to cover (no packs, no
  * refs) or the repository is being deleted. One transaction, no call.
@@ -536,7 +542,7 @@ function ask(
     // A whole cover is the whole answer only to a clone whose wants are all its heads (no packs
     // since are followed beside it): another, whose refs moved as it was asked, has the engine's.
     const cover = CoverSql.selectCoverByJob(context.sql, asked.jobId);
-    // Nor to any clone once a clone ref has moved away since its roots were read (rev-auth): it may
+    // Nor to any clone once a clone ref has moved away since its roots were read: it may
     // hold what no ref reaches now. Checked at its swap (suspend), as a ready rest is; clones already
     // following it started before the move, as any clone in progress did.
     if (
@@ -595,7 +601,7 @@ function askIn(context: Repo.Context, now: number): Asked | undefined {
   ];
   if (heads.length === 0) return undefined;
   // With no base, a whole cover: re-headed from the visible packs when they're clean, so its first
-  // byte waits for their indexes rather than a count of every object (program cover-flight.md).
+  // byte waits for their indexes rather than a count of every object.
   const declined = base === undefined ? reheadWhy(sql, packs) : "a base serves";
   const visible = packs.filter((p) => !p.hidden);
   const reheaded = declined === undefined;
@@ -664,7 +670,7 @@ function refsMoved(context: Repo.Context, now: number): void {
  * serves (no `readable` limit, nothing lent: the clone path) may read that by id (98, plan.ts
  * holdsUnreadable), so it serves on; a kept tip taken out for good drops every cover at once
  * (ReclaimOps.noteExpired), as a removal does. A re-headed one, the stored packs as they were,
- * answers to every move away (rev-auth: no unadvertised ref vouches for it).
+ * answers to every move away (no unadvertised ref vouches for it).
  */
 function keptCounts(cover: CoverSql.Cover): boolean {
   return cover.reheaded;
@@ -739,7 +745,7 @@ async function reach(
       MAX_REACH,
       keptCounts(rest),
     ).filter((r) => r.seq <= through);
-    // Re-headed, what the advertised refs reach (rev-auth): no unadvertised ref vouches for anything.
+    // Re-headed, what the advertised refs reach: no unadvertised ref vouches for anything.
     // Nor a pull's head, read from the pulls table, which moves or is let go with no ref write, so
     // no ref_log row would ever ask again (plat-mainfix's 97, the same subset).
     const tips = [
@@ -1279,8 +1285,9 @@ function partedOf(
 }
 
 /**
- * What `cover` stored is garbage: its pack, or built as a flight, each of its parts (every part a
- * flight may have, when it never said how many). In the caller's transaction.
+ * What `cover` stored is garbage: its pack, or built as a flight, its parts (every part a flight may
+ * have, when it never said how many), in one row that collect takes apart (PacksSql.garbageParts).
+ * In the caller's transaction.
  */
 function garbage(
   sql: SqlStorage,
@@ -1288,13 +1295,14 @@ function garbage(
   why: string,
   now: number,
 ): void {
-  if (cover.flightSize === null) {
-    PacksSql.insertGarbage(sql, cover.key, why, now);
-    return;
-  }
-  const parts = cover.parts ?? PARTS_MAX;
-  for (let n = 0; n < parts; n++)
-    PacksSql.insertGarbage(sql, `${cover.key}/${String(n)}`, why, now);
+  PacksSql.insertGarbage(
+    sql,
+    cover.flightSize === null
+      ? cover.key
+      : PacksSql.garbageParts(cover.key, cover.parts ?? PARTS_MAX),
+    why,
+    now,
+  );
 }
 
 /** Cover `cover` failed: what it may have stored is garbage. In the caller's transaction. */

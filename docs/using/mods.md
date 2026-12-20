@@ -152,6 +152,7 @@ an issue, `"issues.labeled"` that one.
 | `repository`, `fork`                 | The repository: `edited`, `renamed`, `publicized`, `privatized`, `deleted`; someone forked it                                                                                                                                                                           |
 | `label`, `milestone`                 | The repository's labels: `created`, `edited`, `deleted`; its milestones, `closed` and `opened` too                                                                                                                                                                      |
 | `branch_protection_rule`             | A rule on a branch or a pattern of them: `created`, `edited`, `deleted`                                                                                                                                                                                                 |
+| `member`                             | A collaborator: `added`, `edited` (another role), `removed`. A team's access and an organization's base role send nothing. Heard only with `from: "anyone"` and `contents: write`, and its runs are listed only for those who can write                                                                                                                                               |
 | `provenance`                         | Ours: a session attached to commits through the API, `session_attached`                                                                                                                                                                                                 |
 | `budget`                             | Ours: `spent`, the budget an agent spends from was used up by its work on an issue here: `budget` (whose it is) and `issue`, with no amounts                                                                                                                            |
 
@@ -435,7 +436,7 @@ hooks, the same limits, recorded the same way.
 | How the branch moves                                                                                                                                   | How a refusal reaches you                                                                                                                           |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `git push`                                                                                                                                             | git's `remote:` lines, and the ref rejected                                                                                                         |
-| Files committed through the API (`POST …/files`, `PUT` and `DELETE …/contents`), MCP (`commit_files`, `open_issue`, `comment` and the rest) or the web | 422, its `message` the same lines git shows; MCP's tool error carries them                                                                          |
+| Files committed through the API (`POST …/files`, `PUT` and `DELETE …/contents`), MCP (`commit_files`) or the web | 422, its `message` the same lines git shows; MCP's tool error carries them                                                                          |
 | A pull request merged through the API, GraphQL or the web                                                                                              | 422 with the lines; nothing merges                                                                                                                  |
 | Auto-merge                                                                                                                                             | once on the pull request's timeline (`auto_merge_refused`, with the lines); it stays on and tries again when the head, the base or the rules change |
 | The merge queue                                                                                                                                        | the entry leaves the queue with `BRANCH_PROTECTIONS`, the lines as its detail                                                                       |
@@ -663,8 +664,7 @@ What's missing, and meant to come:
 
 - **A mod can't call anywhere outside githost.** Until it can, some people still need a
   webhook.
-- **What has no one behind it sets off nothing:** what a CI job does with its own token, and a
-  repository's transfer.
+- **What has no one behind it sets off nothing:** what a CI job does with its own token.
 - **What they can do is refuse, notify, comment and start an agent.** Opening or moving an issue,
   requesting a review, starting a CI run, effects that happen only with the push (`$.stage`) and
   rewriting a push aren't there.

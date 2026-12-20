@@ -8,7 +8,7 @@ import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as DeputyOps from "../agents/deputy-ops.ts";
-import type * as Stop from "./stop.ts";
+import * as Stop from "./stop.ts";
 import * as StopSql from "./stop-sql.ts";
 
 const RANKS: readonly Stop.Rank[] = ["agent", "person", "owner"];
@@ -21,7 +21,7 @@ const RANKS: readonly Stop.Rank[] = ["agent", "person", "owner"];
  * same owner outside its chain with agents: write (DeputyOps.deputyOf, 2) stops and starts it,
  * whatever its own grant holds (#105).
  * 404 for anyone else, the agent included, as if there were no such agent. Never on a fine-grained
- * token (rev-authority A1b).
+ * token.
  */
 async function standingOf(
   access: Account.ContextAccess,
@@ -169,6 +169,15 @@ function putStop(
 }
 
 /**
+ * A restored agent's stop, as the backup had it, in the transaction that constructs it (under its
+ * construction's act), before its first grant is recorded: so it's never there unstopped.
+ */
+function construct(context: Account.Context, mark: Stop.Mark): void {
+  StopSql.putMark(context.sql, context.entity.accountId, mark);
+  auditStop(context, null, mark);
+}
+
+/**
  * Lift the stop that stands, from a start (`sessionId`, the session it starts) or a lift (''). True
  * when one stood. Call it under an act (AuditActs), in the transaction that raises the grant version.
  */
@@ -217,6 +226,34 @@ function auditStop(
     before: state(before),
     after: state(after),
   });
+}
+
+/**
+ * Is the stop that stands the one its organization put when the person at the top of its chain left
+ * (SessionOps.stopCreatorLeft)?
+ */
+function isCreatorLeft(context: Account.Context): boolean {
+  const mark = markOf(context);
+  return (
+    mark !== undefined &&
+    mark.by.id === context.entity.ownerId &&
+    mark.by.rank === "owner" &&
+    mark.why === Stop.CREATOR_LEFT_WHY
+  );
+}
+
+/**
+ * The agent's chain moves from `before` to `after`: an adopt, or one above it adopted. When the person
+ * at its top changes, a stop its creator's leaving put is lifted, since it answers to someone else
+ * now. True when one was. Call it under an act, in the transaction that raises the grant version.
+ */
+function liftCreatorLeft(
+  context: Account.Context,
+  before: readonly number[],
+  after: readonly number[],
+): boolean {
+  if (before.at(-1) === after.at(-1) || !isCreatorLeft(context)) return false;
+  return lift(context, "");
 }
 
 /**
@@ -285,10 +322,35 @@ function requireSameStop(
     });
 }
 
+/**
+ * GET /stop/standing: whether this agent may use its saved keys now, from its own rows. On the engine's claim
+ * for it alone: any other agent's is 404, as if this one weren't here.
+ */
+function keyStanding(access: Account.ContextAccess): Stop.KeyStanding {
+  const { caller, context } = access;
+  const { entity } = context;
+  const asked =
+    caller.kind === "claims" &&
+    caller.opened.claims.kind === "service" &&
+    caller.opened.claims.acting.kind === "for"
+      ? caller.opened.claims.acting.id
+      : undefined;
+  if (entity.type !== "Bot" || asked !== entity.accountId) throw notFound();
+  if (entity.revokedAt !== null || entity.retiredAt !== null)
+    return { may: false, why: "agent" };
+  return markOf(context) === undefined
+    ? { may: true }
+    : { may: false, why: "stopped" };
+}
+
 export {
+  construct,
   factOf,
   homeFactOf,
+  isCreatorLeft,
+  keyStanding,
   lift,
+  liftCreatorLeft,
   markOf,
   putRetired,
   putStop,

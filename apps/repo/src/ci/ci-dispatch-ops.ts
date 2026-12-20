@@ -1,4 +1,4 @@
-// CI dispatch (design/repo.md, ci): an event that can start workflows becomes a pending dispatch, in
+// CI dispatch: an event that can start workflows becomes a pending dispatch, in
 // the transaction that records the event, and `ci/dispatch` plans what's due, at most DISPATCH_BATCH
 // a step. Each is admitted at the payer's Tenant first, so a payer over its CI minutes starts
 // nothing. The engine reads the workflow files at the commit and its planner says which of them the

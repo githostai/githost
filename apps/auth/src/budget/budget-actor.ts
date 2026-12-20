@@ -25,6 +25,7 @@ const budgetPolicies: Queue.Policies<BudgetMessage> = {
     kind: "must-not-be-lost",
     why: "Money that left one budget and hasn't reached the other: lost, it's in neither. Queued in the transaction that took it out. Landing is by the entry's id, so a retry counts once. The receiver never throws, and queues itself again until it lands.",
     cost: BudgetSpendOps.MAX_PASSES,
+    rows: { read: 20, written: 4 },
   },
   "budget/spend": {
     kind: "must-not-be-lost",
@@ -35,6 +36,7 @@ const budgetPolicies: Queue.Policies<BudgetMessage> = {
     kind: "must-not-be-lost",
     why: "Nothing says it again before the money is gone, or, once it's spent, again at all. Queued because it asks each account above in turn, and the spend that found it low makes no call for it. The receiver never throws: a call that fails queues its own successor, and an account that can't be reached is passed over in the end.",
     cost: 3,
+    rows: { read: 20, written: 4 },
   },
   "budget/spent": {
     kind: "may-be-dropped",
@@ -43,13 +45,14 @@ const budgetPolicies: Queue.Policies<BudgetMessage> = {
   },
   "budget/raised": {
     kind: "must-not-be-lost",
-    why: "A raise is all that wakes the agents that the spent budget stopped; nothing else tells them. Queued because they may be many: a page at a time, each its own message, of 8 (budget-spend-ops.ts RAISED_PAGE), one call each. The receiver never throws: a page that fails queues itself again, and is passed over in the end.",
-    cost: 8,
+    why: "A raise is all that wakes the agents that the spent budget stopped; nothing else tells them. Queued because they may be many: a page at a time, each its own message, of 8 (budget-spend-ops.ts RAISED_PAGE), one call each, after asking how the budget this one spends from stands, when its own was taken away. The receiver never throws: a page that fails queues itself again, and is passed over in the end.",
+    cost: 8 + BudgetSpendOps.MAX_PASSES,
   },
   "budget/tell": {
     kind: "must-not-be-lost",
     why: "A fund, set or lowering is told to the agent only by this, and a plugin stopped on its own count goes on only when it hears it. Queued so the act answers without waiting on the agent's Inbox. The receiver never throws: a failed tell queues itself again, and is passed over in the end.",
     cost: 1,
+    rows: { read: 20, written: 4 },
   },
   "budget/told": {
     kind: "must-not-be-lost",

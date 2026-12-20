@@ -44,7 +44,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -84,22 +83,20 @@ import {
   type RunOptions,
 } from "./selfhost/cf.ts";
 import { loadConfig, validHost } from "./selfhost/config.ts";
-import { takenHosts, type DnsRecord } from "./selfhost/dns.ts";
+import {
+  addressProblems,
+  type DnsRecord,
+  type Holder,
+} from "./selfhost/dns.ts";
 import { deployInOrder } from "./selfhost/deploy-in-order.ts";
 import {
   askSignIn,
   checkSignedIn,
+  pickRepo,
   gitToken,
   type Checked,
 } from "./selfhost/sign-in.ts";
-import {
-  builtShape,
-  readLive,
-  uploadProblems,
-  type BuiltConfig,
-  type Shape,
-} from "./selfhost/drops.ts";
-import { readServing, servingProblems } from "./selfhost/serving.ts";
+import { isLive, readServing, servingProblems } from "./selfhost/serving.ts";
 import {
   keptSecrets,
   readLiveVersion,
@@ -219,10 +216,10 @@ if (flags.remove) {
       const name = `${prefix}-${role}`;
       const target = `${prefix}-${to}`;
       const [here, there] = await Promise.all([
-        readLive((a) => cf.run(a), name).catch(() => undefined),
-        readLive((a) => cf.run(a), target).catch(() => undefined),
+        isLive((a) => cf.run(a), name).catch(() => false),
+        isLive((a) => cf.run(a), target).catch(() => false),
       ]);
-      if (here === undefined || there === undefined) continue;
+      if (!here || !there) continue;
       const file = join(
         root,
         ".cloudflare/selfhost-system",
@@ -384,6 +381,44 @@ if (cfg.accountId !== undefined && cfg.accountId !== accountId)
 cf.setAccount(accountId);
 say(`  the account holding ${zoneName}; instance ${host}, prefix ${prefix}`);
 
+// The address, before anything is made or changed, on every deploy (scripts/selfhost/dns.ts).
+{
+  const account: Holder[] = [];
+  for (let page = 1; ; page++) {
+    const batch = await mustJson<
+      {
+        name: string;
+        references?: { domains?: { hostname: string }[] | null } | null;
+      }[]
+    >(["workers", "list", "--page", String(page), "--per-page", "100"]);
+    for (const w of batch)
+      account.push({
+        name: w.name,
+        hostnames: (w.references?.domains ?? []).map((d) => d.hostname),
+      });
+    if (batch.length < 100) break;
+  }
+  const problems = await addressProblems(
+    [host, `www.${host}`, `api.${host}`, `mcp.${host}`],
+    { web: workerName("web"), all: WORKERS.map((w) => workerName(w.role)) },
+    account,
+    (name) =>
+      mustJson<DnsRecord[]>([
+        "dns",
+        "records",
+        "list",
+        "--zone",
+        zoneName,
+        "--name-exact",
+        name,
+      ]),
+  );
+  if (problems.length > 0)
+    fail(
+      `prefix ${prefix} can't have ${host}:\n  ${problems.join("\n  ")}\nCheck --host and --prefix. If a DNS record is in the way and nothing needs it, delete it in the Cloudflare dashboard (${zoneName} › DNS › Records) and rerun.`,
+    );
+}
+
 // Scripted clients (scripts/selfhost/scripted.ts): the zone's Browser Integrity Check refuses some of
 // them before githost sees the request, so it's turned off, every deploy, so nothing undoes it.
 {
@@ -463,7 +498,7 @@ for (const w of WORKERS)
       name: rn(d.name),
       migrations: resolve(roleDir(w.role), d.migrationsDir),
     });
-// The first deploy (no database yet) must not take over a name something else answers at.
+// A first deploy has no database yet.
 const anyD1 = d1s[0]?.name ?? fail("no Worker declares a database");
 const first = !(
   await mustJson<{ name: string }[]>(["d1", "list", "--name", anyD1])
@@ -472,25 +507,6 @@ if (first && keepLive)
   fail(
     `--keep-live: ${host} has no database ${anyD1}, so there's nothing live to keep.`,
   );
-if (first) {
-  const taken = await takenHosts(
-    [host, `www.${host}`, `api.${host}`, `mcp.${host}`],
-    (name) =>
-      mustJson<DnsRecord[]>([
-        "dns",
-        "records",
-        "list",
-        "--zone",
-        zoneName,
-        "--name-exact",
-        name,
-      ]),
-  );
-  if (taken.length > 0)
-    fail(
-      `these names already have DNS records, and a deploy would replace them:\n  ${taken.join("\n  ")}\nChoose another --host, or, if nothing needs them, delete them in the Cloudflare dashboard (${zoneName} › DNS › Records) and rerun.`,
-    );
-}
 for (const d of d1s) {
   const have = (
     await mustJson<{ uuid: string; name: string }[]>([
@@ -531,9 +547,9 @@ if (packsName !== undefined) {
   const day = 86400;
   const want: LifecycleRule[] = [
     // Archives the engine builds (apps/engine/src/packstore.ts), a cache it rebuilds, and an import's
-    // object whose delete failed. A fetch's pack is streamed and never stored here.
+    // object whose delete failed.
     expire("expire-fetch-tmp", "tmp/", 1 * day),
-    // A clone's pack in parts (crates/engine flight.rs, program clone-via-r2.md), deleted once its
+    // A clone's pack in parts (crates/engine flight.rs), deleted once its
     // followers are done, at most about 20 minutes on; a flight its engine's restart cut is never
     // deleted, so this takes it. A part past one request's body is a multipart upload: one a crash
     // left incomplete goes after a day too, not R2's seven (EngineDomain's owner aborts it at the
@@ -560,7 +576,7 @@ if (packsName !== undefined) {
       ])
     ).rules ?? [];
   // Imports, restores, artifacts, caches and the engine upload in parts. Each upload's owner aborts
-  // it once it fails or is abandoned (docs/selfhost/deploy.md); this rule is the backstop for an
+  // it once it fails or is abandoned (docs/contributing/storage.md); this rule is the backstop for an
   // abort R2 refused. Put one back if it's gone.
   if (
     !rules.some(
@@ -1068,43 +1084,10 @@ for (const role of order) {
   say(`  ${workerName(role)}: built`);
 }
 
-// Cloudflare checks each upload against what's live at that moment, and a refusal partway leaves the
-// instance on two releases. So walk the uploads first, from what's live (scripts/selfhost/drops.ts).
-step("Each upload against what's live");
-const liveShapes = new Map<string, Shape>();
-const plannedShapes = new Map<string, Shape>();
-for (const role of order) {
-  const name = workerName(role);
-  let now: Shape | undefined;
-  try {
-    now = await readLive(run, name);
-  } catch (e) {
-    fail(`couldn't read what ${name} serves: ${(e as Error).message}`);
-  }
-  if (now !== undefined) liveShapes.set(name, now);
-  const built = join(
-    roleDir(role),
-    ".cloudflare/output/v1/workers/default/worker.config.json",
-  );
-  if (!existsSync(built))
-    fail(`${name}'s build left no ${relative(root, built)} to check.`);
-  plannedShapes.set(
-    name,
-    builtShape(name, JSON.parse(readFileSync(built, "utf8")) as BuiltConfig),
-  );
-}
-const refused = uploadProblems(
-  order.map(workerName),
-  liveShapes,
-  plannedShapes,
-);
-if (refused.length > 0)
-  fail(
-    `nothing was uploaded, but Cloudflare would refuse an upload partway:\n  ${refused.join("\n  ")}`,
-  );
-say(
-  `  every upload goes through: ${liveShapes.size} of ${order.length} Workers live, no Durable Object class dropped while bound`,
-);
+// Which Workers are live already: on a fresh instance, the first to go up can't bind those that aren't yet.
+const live = new Set<Role>();
+for (const role of order)
+  if (await isLive(run, workerName(role))) live.add(role);
 
 step("D1 migrations");
 for (const d of d1s) {
@@ -1126,8 +1109,8 @@ for (const d of d1s) {
 // The deploying agent's token, to ask for sign-in with (scripts/selfhost/sign-in.ts). It has to work before the
 // upload: one already refused (an account suspended, a token revoked) would read as the deploy breaking sign-in.
 const tokenFound = gitToken(host);
-const askWith = (token: string) =>
-  askSignIn({ probe: () => checkSignedIn(host, token), say });
+const askWith = (token: string, repo?: string) =>
+  askSignIn({ probe: () => checkSignedIn(host, token, repo), say });
 const refusedBefore =
   tokenFound === undefined ? undefined : await askWith(tokenFound);
 const token = refusedBefore === undefined ? tokenFound : undefined;
@@ -1138,6 +1121,16 @@ say(
       ? `  !! git has no credential for https://${host}: nothing checks sign-in`
       : `  !! the deploying agent's token is refused before anything is uploaded (${refusedBefore.name}, ${refusedBefore.detail}): nothing checks sign-in. If nobody can sign in now, that isn't this deploy's doing.`,
 );
+// A repository that token reads now, to read again after each upload.
+const picked = token === undefined ? undefined : await pickRepo(host, token);
+const askRepo =
+  picked !== undefined && "repo" in picked ? picked.repo : undefined;
+if (picked !== undefined)
+  say(
+    "repo" in picked
+      ? `  after each upload it also reads ${picked.repo}`
+      : `  !! no repository to read with that token (${picked.why}): after each upload only sign-in and MCP's whoami are asked, so clone one yourself at the end`,
+  );
 
 step("Deploy");
 const deployStart = new Date().toISOString();
@@ -1171,7 +1164,7 @@ const buildFor = async (role: Role, env: Record<string, string> = {}) => {
 };
 // A fresh instance: a Worker whose edge against the order binds one that isn't live yet (engine → api) goes up
 // once without that edge, so its target can bind it, and again with it after its target (scripts/selfhost/order.ts).
-const firsts = upFirst(order, (role) => liveShapes.has(workerName(role)));
+const firsts = upFirst(order, (role) => live.has(role));
 for (const role of firsts) {
   say(
     `  ${workerName(role)}: first without its binding against the order, which isn't live yet; again with it later`,
@@ -1200,7 +1193,7 @@ const deployed = await deployInOrder(afterFirst(order, firsts).map(deployOf), {
   ...(token !== undefined
     ? {
         uploaded: async (worker: string) => {
-          failing = await askWith(token);
+          failing = await askWith(token, askRepo);
           say(
             failing === undefined
               ? `  ${worker}: sign-in held after its upload`

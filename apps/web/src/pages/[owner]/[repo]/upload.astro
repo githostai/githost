@@ -74,7 +74,7 @@ if (posted) {
   fields = postedFields(form);
   const opened = form.get("opened");
   // With JavaScript each file went up on its own first (upload/file.ts), and the form names them; without,
-  // the files come in the form, within the 1 MiB one request carries.
+  // the files come in the form, within the 1 MB one request carries.
   const sent = stagedOf(form.get("staged"));
   const files: { name: string; size: number; file?: File; staged?: string }[] =
     sent ?? form.getAll("files").flatMap((f) => (typeof f !== "string" && f.name !== "" ? [{ name: f.name, size: f.size, file: f }] : []));
@@ -85,7 +85,7 @@ if (posted) {
   else if (misnamed !== undefined) error = misnamed;
   else if ("refused" in target) error = target.refused;
   else if (files.length > MAX_UPLOAD_FILES) error = `That's ${files.length} files. One upload commits at most ${MAX_UPLOAD_FILES}: take some off, or push them with git.`;
-  else if (sent === undefined && files.reduce((n, f) => n + f.size, 0) > MAX_COMMIT_BYTES) error = "Those come to more than 1 MiB, the most the page carries without JavaScript. Push larger files with git.";
+  else if (sent === undefined && files.reduce((n, f) => n + f.size, 0) > MAX_COMMIT_BYTES) error = "Those come to more than 1 MB, the most the page carries without JavaScript. Push larger files with git.";
   else if (typeof opened !== "string" || !/^[0-9a-f]{40}$/.test(opened)) error = "This page lost track of which version of the folder it opened. Commit again to add your files to the folder as it is now.";
   else {
     try {
@@ -163,7 +163,7 @@ const parts = dir === "" ? [] : dir.split("/");
           </nav>
           <span class="up-in">in <span class="ref"><span class="ref-t">{branch}</span></span></span>
         </div>
-        <FileChooser id="up-files" name="files" required drag="Drag files here to add them to the repository">Up to 25 MiB a file, {MAX_UPLOAD_FILES} files at a time.<noscript> Without JavaScript, up to 1 MiB in all.</noscript></FileChooser>
+        <FileChooser id="up-files" name="files" required drag="Drag files here to add them to the repository">Up to 25 MB a file, {MAX_UPLOAD_FILES} files at a time.<noscript> Without JavaScript, up to 1 MB in all.</noscript></FileChooser>
         <CommitBox branch={branch} direct={offer.direct} fields={fields} fallback="Add files via upload" cancel={treePath(name, branch, dir)} />
       </form>
     )}
@@ -195,16 +195,16 @@ const parts = dir === "" ? [] : dir.split("/");
     const tooBig = (f: File): boolean => f.size > maxFile;
     const files = chooser(root, {
       taken: () => new Set(JSON.parse(form.querySelector<HTMLElement>("[name=opened]")?.dataset["taken"] ?? "[]") as string[]),
-      refuse: (f) => (tooBig(f) ? "more than 25 MiB" : undefined),
+      refuse: (f) => (tooBig(f) ? "more than 25 MB" : undefined),
       // A file too big is named alone: its row already says its size.
       problem(all) {
         const big = all.find(tooBig);
-        if (big !== undefined) return `${big.name} is over the 25 MiB the page takes per file. Remove it, or push it with git.`;
+        if (big !== undefined) return `${big.name} is over the 25 MB the page takes per file. Remove it, or push it with git.`;
         return all.length > maxFiles ? `${all.length} files: one upload commits at most ${maxFiles}. Remove some, or push them with git.` : undefined;
       },
       changed(all, problem) {
         const bigs = [...all.values()].filter(tooBig).length;
-        blocked.textContent = bigs > 0 ? `Take off ${bigs === 1 ? "the file" : `the ${bigs} files`} over 25 MiB first.` : problem !== undefined ? `Take off ${all.size - maxFiles} first.` : "";
+        blocked.textContent = bigs > 0 ? `Take off ${bigs === 1 ? "the file" : `the ${bigs} files`} over 25 MB first.` : problem !== undefined ? `Take off ${all.size - maxFiles} first.` : "";
         blocked.hidden = problem === undefined;
         if (busy) return;
         go.disabled = problem !== undefined;
@@ -220,7 +220,7 @@ const parts = dir === "" ? [] : dir.split("/");
       busy = true;
       lost.hidden = true;
       const commit = async (): Promise<void> => {
-        // Each file goes up on its own first, so one of any size within 25 MiB is stored as it arrives;
+        // Each file goes up on its own first, so one of any size within 25 MB is stored as it arrives;
         // the commit then names them. One sent already, by an earlier try, isn't sent again.
         const all = [...files.files.values()];
         for (const [i, f] of all.entries()) {
@@ -289,5 +289,5 @@ const parts = dir === "" ? [] : dir.split("/");
   .up-path a:hover { text-decoration: underline; }
   .up-in { color: var(--fg-muted); font-size: var(--text-sm); }
   /* Made by the script, so outside this page's scoped styles. */
-  :global(.up-blocked) { font-size: var(--text-sm); color: var(--fg-danger); align-self: center; }
+  :global(.up-blocked) { font-size: var(--text-sm); color: var(--fg-danger); align-self: center; } /* global: markup this page's own script makes, which carries no scope (the blocked note) */
 </style>

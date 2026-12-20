@@ -36,6 +36,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { servePort } from "../port.ts";
+import { joinComputer, makeCode, writeRunnerHome } from "./join.ts";
 import {
   claimFirstAdminSession,
   claimIdp,
@@ -64,6 +65,17 @@ const home = mkdtempSync(join(shortBase, "gd-"));
 
 let failed = 0;
 const children: ChildProcess[] = [];
+
+/** A person's terminal on a computer joining with `home`: not under Claude Code, with the stand-ins. */
+function joinEnv(home: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    PATH: `${join(tmp, "stand-ins")}:${process.env.PATH ?? ""}`,
+    CLAUDE_CONFIG_DIR: join(home, "claude"),
+  };
+  delete env["CLAUDECODE"];
+  return env;
+}
 
 async function check(name: string, f: () => Promise<void>): Promise<void> {
   const t = Date.now();
@@ -288,12 +300,14 @@ interface Sessions {
 async function main(): Promise<void> {
   children.push(await serve());
 
-  // githostd, as the person will have built it.
-  execFileSync("cargo", ["build", "--offline", "-q", "-p", "githostd"], {
-    cwd: root,
-    stdio: "inherit",
-  });
-  const githostd = join(root, "target", "debug", "githostd");
+  // The program as a person has it: one installed, which GITHOSTD names (release.yml), or else built here.
+  const installed = process.env["GITHOSTD"];
+  if (installed === undefined)
+    execFileSync("cargo", ["build", "--offline", "-q", "-p", "githostd"], {
+      cwd: root,
+      stdio: "inherit",
+    });
+  const githostd = installed ?? join(root, "target", "debug", "githost-runner");
 
   // The person, as an administrator hands one in: made, then signed in once through their link.
   // A sign-in link is made in the administrator's signed-in session, never with a token.
@@ -363,38 +377,31 @@ async function main(): Promise<void> {
   const dir = repo.full_name.split("/")[1] ?? "work";
   const sessionsPath = `/api/v3/users/${agent.login}/sessions`;
 
-  // Register this machine (the person's token, as the owner's run does), then point githostd at
-  // the fake claude. This sandbox refuses Unix sockets, so the helpers listen on loopback.
-  // A Claude Code login that has run once: register marks the agents' folder trusted in it
+  // Add this machine with a code, as the person and the computer do (tests/runner/join.ts), then point
+  // githostd at the fake claude. This sandbox refuses Unix sockets, so the helpers listen on loopback.
+  // A Claude Code login that has run once: trust marks the agents' folder trusted in it, as join does
   // (the fake, like `claude --bg`, refuses an untrusted folder).
   mkdirSync(join(home, "claude"), { recursive: true });
   writeFileSync(join(home, "claude", ".claude.json"), '{"numStartups": 1}');
-  execFileSync(
-    githostd,
-    [
-      "register",
-      "--home",
-      home,
-      "--host",
-      BASE,
-      "--name",
-      `test-${R}`,
-      "--capacity",
-      "2",
-    ],
-    {
-      env: {
-        ...process.env,
-        GITHOST_TOKEN: person.token,
-        CLAUDE_CONFIG_DIR: join(home, "claude"),
-      },
-      stdio: "inherit",
-    },
-  );
+  const joined = await joinComputer(BASE, {
+    session: webSession,
+    name: `test-${R}`,
+    capacity: 2,
+  });
+  writeRunnerHome(home, {
+    host: BASE,
+    token: joined.token,
+    account: joined.account,
+    capacity: 2,
+  });
+  execFileSync(githostd, ["trust", "--home", home], {
+    env: { ...process.env, CLAUDE_CONFIG_DIR: join(home, "claude") },
+    stdio: "inherit",
+  });
   const cfg = JSON.parse(
     readFileSync(join(home, "config.json"), "utf8"),
   ) as Record<string, unknown>;
-  Object.assign(cfg, {
+  const ours = {
     claude: fake,
     helper: "tcp:127.0.0.1:0",
     tick_secs: 1,
@@ -403,7 +410,8 @@ async function main(): Promise<void> {
     pass_env: ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"],
     // A mode githostd replaces on a person's computer: the computer's page says so while it stands.
     permission_mode: "auto",
-  });
+  };
+  Object.assign(cfg, ours);
   writeFileSync(join(home, "config.json"), JSON.stringify(cfg, null, 2));
   const runners = await ok<{ runners: Runner[] }>(
     "GET",
@@ -473,7 +481,7 @@ async function main(): Promise<void> {
     must(r.status === 200, `the computer's page → ${r.status}`);
     return text;
   };
-  const SAYS = "githostd on this computer says";
+  const SAYS = "githost-runner on this computer says";
 
   let session = "";
   const state = async (): Promise<Sessions> =>
@@ -782,8 +790,9 @@ async function main(): Promise<void> {
         `the ended commit's author is ${author}; the agent's own commit's is ${own}`,
       );
       must(
-        git(check, "log", "-1", "--format=%cn", "refs/e2e/kept") === "githostd",
-        "the ended commit's committer isn't githostd",
+        git(check, "log", "-1", "--format=%cn", "refs/e2e/kept") ===
+          "githost-runner",
+        "the ended commit's committer isn't githost-runner",
       );
       // Create-only: the agent can't move or delete its ended work, even with the same ref name.
       const topic = git(check, "rev-parse", "origin/topic");
@@ -1033,15 +1042,23 @@ async function main(): Promise<void> {
   let secondSession = "";
 
   await check(
-    "where it runs: an agent its person made has their computer, says what it lacks for githost, and changes back",
+    "where it runs: an agent nobody chose for has its person's computer, says what it lacks for githost, and changes back",
     async () => {
-      const choose = (place: string | null) =>
-        call<{ runs_on: unknown; runs_on_now: { place: string } | null }>(
-          "PATCH",
-          `/api/v3/user/agents/${encodeURIComponent(second.login)}`,
-          person.token,
-          { runs_on: place === null ? null : { place } },
-        );
+      // A person chooses on the agent's page, signed in: a token can't (auth's sign-in-required).
+      const choose = async (where: string): Promise<string> => {
+        const r = await fetch(new URL(`/agents/${second.login}`, BASE), {
+          method: "POST",
+          redirect: "manual",
+          headers: {
+            cookie: `githost_session=${webSession}`,
+            origin: BASE,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          body: new URLSearchParams({ action: "where", where }),
+        });
+        await r.body?.cancel();
+        return `${String(r.status)} ${r.headers.get("location") ?? ""}`;
+      };
       const page = async (): Promise<string> =>
         (
           await fetch(new URL(`/agents/${second.login}?tab=sessions`, BASE), {
@@ -1049,14 +1066,11 @@ async function main(): Promise<void> {
           })
         ).text();
       must(
-        (await page()).includes("Runs on your computers"),
-        "its page doesn't say it runs on your computers",
+        (await page()).includes("Its next start is on "),
+        "its page doesn't say where its next start is",
       );
       const cloud = await choose("githost");
-      must(
-        cloud.status === 200 && cloud.json.runs_on_now?.place === "githost",
-        `choosing githost: ${String(cloud.status)} ${cloud.text}`,
-      );
+      must(cloud.includes("Saved"), `choosing githost: ${cloud}`);
       // No Claude credential is kept here, so a start on githost is refused, never sent to the computer.
       const refused = await call("POST", secondPath, person.token, {
         message: "Nowhere to go.",
@@ -1066,7 +1080,7 @@ async function main(): Promise<void> {
         `a start on githost with no credential: ${String(refused.status)}`,
       );
       const back = await choose("computer-or-githost");
-      must(back.status === 200, `choosing both: ${String(back.status)}`);
+      must(back.includes("Saved"), `choosing both: ${back}`);
     },
   );
 
@@ -1108,7 +1122,7 @@ async function main(): Promise<void> {
       });
       const r = leave();
       must(
-        r.status === 2 && r.stderr.includes("githostd is running with"),
+        r.status === 2 && r.stderr.includes("githost-runner is running with"),
         `leave beside a running githostd: ${String(r.status)} ${r.stderr}`,
       );
       must(
@@ -1221,6 +1235,228 @@ async function main(): Promise<void> {
       must(
         twice.status === 2 && twice.stderr.includes("nothing to leave"),
         `leave again: ${String(twice.status)} ${twice.stderr}`,
+      );
+    },
+  );
+
+  // The other way off: the person removes the computer on githost while an agent is at work there. The
+  // same folder joins again as a new computer, githostd having taken its own things off it.
+  await check(
+    "removed on githost while an agent works: its session ends there at once, no push of its lands, and githost-runner stops it here by itself",
+    async () => {
+      const again = await joinComputer(BASE, {
+        session: webSession,
+        name: `again-${R}`,
+        capacity: 2,
+      });
+      writeRunnerHome(home, {
+        host: BASE,
+        token: again.token,
+        account: again.account,
+        capacity: 2,
+      });
+      writeFileSync(
+        join(home, "config.json"),
+        JSON.stringify(
+          {
+            ...(JSON.parse(
+              readFileSync(join(home, "config.json"), "utf8"),
+            ) as Record<string, unknown>),
+            ...ours,
+          },
+          null,
+          2,
+        ),
+      );
+      const { runners: now } = await ok<{
+        runners: (Runner & { name: string })[];
+      }>("GET", "/api/v3/user/runners", person.token);
+      const rejoined = must1(
+        now.find((x) => x.name === `again-${R}`),
+        "the computer that joined again isn't listed",
+      );
+      // At work until it's told to go on, then it pushes, as an agent in the middle of its turn would.
+      const inFolder = (name: string): string | undefined => {
+        try {
+          return readFileSync(join(secondFolder, name), "utf8").trim();
+        } catch {
+          return undefined;
+        }
+      };
+      writeFileSync(
+        join(secondFolder, ".fake-claude.json"),
+        JSON.stringify({
+          sh: [
+            `echo $PPID > claude.pid`,
+            `cd ${dir} && git checkout -qB second && echo late > late.txt && git add late.txt && git commit -qm late`,
+            `touch ready; n=0; while [ ! -f go ] && [ $n -lt 600 ]; do sleep 0.2; n=$((n+1)); done`,
+            `cd ${dir} && { git push origin second > ../push.out 2>&1; echo $? > ../push.code; }`,
+          ],
+          leave: ["sleep", "600"],
+          idleMs: 600_000,
+        }),
+      );
+      const proc = startGithostd();
+      current = proc;
+      const s = await ok<Session>("POST", secondPath, person.token, {
+        runner: rejoined.id,
+        repos: [repo.full_name],
+        message: "Push when you're told to.",
+      });
+      await until("at work", 120, async () => inFolder("ready"));
+      const pid = Number(inFolder("claude.pid"));
+      const alive = (): boolean => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      must(pid > 0 && alive(), `the agent's process: ${String(pid)}`);
+
+      const at = Date.now();
+      await ok("DELETE", `/api/v3/user/runners/${rejoined.id}`, person.token);
+      type Ended = Session & {
+        ending: { cause: string; why: string } | null;
+      };
+      const ended = await until(
+        "its session ended on githost",
+        30,
+        async () => {
+          const all = await ok<{ sessions: Ended[] }>(
+            "GET",
+            secondPath,
+            person.token,
+          );
+          const mine = all.sessions.find((x) => x.id === s.id);
+          return mine?.state === "ended" ? mine : undefined;
+        },
+      );
+      console.log(`    ended on githost ${String(Date.now() - at)} ms after`);
+      must(
+        ended.ending?.cause === "computer-removed" &&
+          ended.ending.why === "its computer was removed",
+        `its ending: ${JSON.stringify(ended.ending)}`,
+      );
+      // It's told to push. githost-runner may stop it before it tries, and a push it tries is refused.
+      writeFileSync(join(secondFolder, "go"), "");
+      // githost refuses the computer's credential from then on, so githost-runner stops the agent
+      // itself, keeps its folder, and goes: it exits cleanly, so its service doesn't start it again.
+      await until("its process gone", 90, async () =>
+        alive() ? undefined : true,
+      );
+      console.log(`    stopped here ${String(Date.now() - at)} ms after`);
+      const pushed = inFolder("push.code");
+      console.log(
+        `    its push: ${pushed === undefined ? "stopped before it ended" : `exit ${pushed}`}`,
+      );
+      must(
+        pushed !== "0" &&
+          git(tmp, "ls-remote", authed(url, owner), "refs/heads/second") === "",
+        `its push after the removal: ${String(inFolder("push.out"))}`,
+      );
+      const exited = await until("githost-runner gone", 30, async () =>
+        proc.exitCode === null ? undefined : proc.exitCode,
+      );
+      must(exited === 0, `githost-runner's exit: ${String(exited)}`);
+      must(
+        inFolder(join(dir, "late.txt")) === "late",
+        "its folder wasn't kept",
+      );
+    },
+  );
+
+  await check(
+    "join with a code, at a terminal: the person says yes there and on the page, and the computer is on githost",
+    async () => {
+      // A second computer, joined by the program itself as a person does it: it has to be asked at a
+      // terminal, so it runs under `script`. Claude Code is a stand-in that says its version.
+      const second = mkdtempSync(join(shortBase, "gj-"));
+      writeFileSync(
+        join(stand, "claude"),
+        "#!/bin/sh\necho '2.9999.0 (Claude Code)'\n",
+        { mode: 0o755 },
+      );
+      mkdirSync(join(second, "claude"), { recursive: true });
+      writeFileSync(
+        join(second, "claude", ".claude.json"),
+        '{"numStartups": 1}',
+      );
+      const page = await makeCode(BASE, { session: webSession });
+      must(
+        page.command === `githost-runner join --host ${BASE} ${page.code}`,
+        `the page's command: ${page.command}`,
+      );
+      const args = ["join", page.code, "--host", BASE, "--home", second];
+      // A Mac's script refuses a socket for its input, which is what this gets; a shell's pipe it takes.
+      const c =
+        process.platform === "darwin"
+          ? spawn(
+              "sh",
+              ["-c", 'cat | script -q /dev/null "$0" "$@"', githostd, ...args],
+              {
+                env: joinEnv(second),
+              },
+            )
+          : spawn(
+              "script",
+              ["-qec", [githostd, ...args].join(" "), "/dev/null"],
+              {
+                env: joinEnv(second),
+              },
+            );
+      let shown = "";
+      let asked = 0;
+      let words = "";
+      c.stdout.on("data", (d: Buffer) => {
+        shown += d.toString().replaceAll("\r", "");
+        const questions = shown.split("[y/N]").length - 1;
+        // Yes to the first question, whose agents may run here; no to running in the background.
+        // The second answer ends the input too: a Mac's `cat | script` lasts as long as it does.
+        if (questions > asked) {
+          if (asked === 0) c.stdin.write("y\n");
+          else setTimeout(() => c.stdin.end("\n"), 300);
+          asked = questions;
+        }
+        words ||= /three words:\n\n\s+(\S+ \S+ \S+)\n/.exec(shown)?.[1] ?? "";
+      });
+      c.stderr.on("data", (d: Buffer) => (shown += d.toString()));
+      const ended = new Promise<number | null>((done) => c.on("close", done));
+      await until("the words in the terminal", 60, async () =>
+        words !== "" ? true : undefined,
+      );
+      must(
+        shown.includes("Let ") &&
+          shown.includes(" start agents on this computer"),
+        `the question: ${shown}`,
+      );
+      must(await page.add(words), `the page didn't add it: ${words}`);
+      const late = setTimeout(() => c.kill(), 60_000);
+      const code = await ended;
+      clearTimeout(late);
+      must(code === 0, `join ended ${String(code)}: ${shown}`);
+      must(shown.includes("This computer is on "), `joined: ${shown}`);
+      const token = readFileSync(join(second, "runner-token"), "utf8");
+      must(!shown.includes(token), "the credential was shown");
+      const listed = await ok<{ runners: Runner[] }>(
+        "GET",
+        "/api/v3/user/runners",
+        person.token,
+      );
+      // The walk's first computer has left by now: this one is the person's only computer.
+      must(
+        listed.runners.length === 1 && listed.runners[0]?.id !== runner.id,
+        `listed: ${JSON.stringify(listed.runners.map((r) => r.id))}`,
+      );
+      // And it takes itself off again, as anyone's would.
+      const off = spawnSync(githostd, ["leave", "--home", second], {
+        env: joinEnv(second),
+        encoding: "utf8",
+      });
+      must(
+        off.status === 0 && off.stdout.includes("took this computer off"),
+        `leave: ${String(off.status)} ${off.stderr}`,
       );
     },
   );

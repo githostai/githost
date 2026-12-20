@@ -1,8 +1,8 @@
-// The pack aspect's contracts (program projects/platform/notebooks/design/repo-packs.md): what git
+// The pack aspect's contracts (docs/contributing/git.md, Reclaiming what nothing reaches): what git
 // sends repo to serve the git protocol, and what repo answers. git owns the protocol (pkt-lines, v0
 // and v2 advertisement, negotiation, side-band, report-status); repo sees structured data and pack
 // bytes (settled with plat-d1, 2026-12-14). git calls RepoService only; RepoService resolves the
-// repository in D1 and forwards to its RepoDomain (system-design.md's paths table). The surfaces'
+// repository in D1 and forwards to its RepoDomain. The surfaces'
 // code reads (web, api, mcp) take the same path: RepoService authorizes in the Repo DO and calls
 // the engine, so no surface holds a pack grant. Types only, until the bodies land; each call's
 // request and answer are in test/fixtures/packs/, which callers' tests replay.
@@ -89,7 +89,7 @@ export interface RefsResult {
   capabilities: string[];
 }
 
-// --- RepoService POST /git/fetch: the whole fetch, piped back (system-design.md's clone table) ---
+// --- RepoService POST /git/fetch: the whole fetch, piped back ---
 
 /**
  * The request's JSON head (framed: a 4-byte big-endian length, the head, then the client's
@@ -260,7 +260,7 @@ export interface CodeReadRequest<
   headRepo?: RepoName | undefined;
   /**
    * The pull request the read is for, on its page: when its head is a fork's, the read's grant
-   * borrows the head's packs (forks.md, fork reads). With no base or head (diff, compare,
+   * borrows the head's packs. With no base or head (diff, compare,
    * rawdiff), the read is of the pull itself: its head against its base, as GitHub caps a pull's
    * files (3000), commits (250) and text (300 files, 3 MiB). Absent for any other read.
    */
@@ -276,7 +276,7 @@ export interface CodeStreamRequest<
   params: CodeStreams[A];
   /**
    * The pull request the read is for, on its page: when its head is a fork's, the read's grant
-   * borrows the head's packs (forks.md, fork reads). With no base or head (diff, compare,
+   * borrows the head's packs. With no base or head (diff, compare,
    * rawdiff), the read is of the pull itself: its head against its base, as GitHub caps a pull's
    * files (3000), commits (250) and text (300 files, 3 MiB). Absent for any other read.
    */

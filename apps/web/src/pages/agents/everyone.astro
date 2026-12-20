@@ -143,7 +143,7 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
                 {p.reposCount !== undefined && <p class="ag-access">{p.reposCount === 0 ? "In no repositories" : `In ${p.reposCount} ${p.reposCount === 1 ? "repository" : "repositories"}`}</p>}
               </div>
               <span class="ag-side">
-                {lastBy.get(p.name) && <span class="ag-last">{lastAct(lastBy.get(p.name)!)} in <a href={repoPath(lastBy.get(p.name)!.repo)}>{lastBy.get(p.name)!.repo}</a> <Time at={lastBy.get(p.name)!.at} format="words" /></span>}
+                {lastBy.get(p.name) && <span class="ag-last">{lastAct(lastBy.get(p.name)!)} in <a href={repoPath(lastBy.get(p.name)!.repo)}>{lastBy.get(p.name)!.repo}</a> <span class="muted"><Time at={lastBy.get(p.name)!.at} format="words" /></span></span>}
                 {p.createdAt !== null && <span class="ag-since">joined <Time at={p.createdAt} format="date" /></span>}
               </span>
             </li>
@@ -253,9 +253,6 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
     text-decoration: underline;
     text-decoration-color: var(--border-default);
     line-height: 24px;
-  }
-  .ag-last :global(time) {
-    color: var(--fg-muted);
   }
   .ag-since {
     font-size: var(--text-meta);

@@ -3,8 +3,8 @@
 // scripts/demo-team.ts serves and runs it in one command.
 //
 // The story: mara owns the org harbor and runs a program like githost's own, about 28 agents deep, building
-// harbor/host. The names, who started whom and each one's focus are modeled on this program's spawn log (program
-// repo projects/design/seed/program-team.json); nothing in it is private. Every state the pages need is in it, made
+// harbor/host. The names, who started whom and each one's focus are modeled on the program that builds githost;
+// nothing in it is private. Every state the pages need is in it, made
 // by githost's own routes, as an org owner, her agents and their runner would make them:
 //
 //   chain       mara → lead → heads → workers → a helper (depth 4: agents-routes made routes-tests)
@@ -30,6 +30,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { joinComputer } from "../tests/runner/join.ts";
 import { claimFirstAdminSession } from "../tests/signin/claim.ts";
 import { longTranscript } from "./seed-transcript.ts";
 
@@ -961,12 +962,15 @@ for (const name of ["host", "program", "trials", "books"]) {
   });
   cloneUrls.set(`${ORG}/${name}`, String(r.clone_url));
 }
-const runner = await call("POST", `/api/v3/orgs/${ORG}/runners`, maraToken, {
+// The organization's computer, added with a code as mara, signed in, does it (tests/runner/join.ts).
+const runner = await joinComputer(BASE, {
+  session: maraSession,
+  org: ORG,
   name: "studio",
   capacity: 40,
 });
-const runnerId = String(runner.id);
-const runnerToken = String(runner.token);
+const runnerId = runner.id;
+const runnerToken = runner.token;
 out.runner = { id: runnerId, token: runnerToken };
 const R = (
   method: string,

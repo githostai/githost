@@ -1,6 +1,5 @@
-// promote (the gateway's; program tests/parity/authority.ts A-708): POST /issues/:n/promote on
-// S(mcp, collab) for the caller's seal, issues:write (the author or triage). The directory batch and
-// one write.
+// promote: POST /issues/:n/promote on S(mcp, collab) for the caller's seal, issues:write (the
+// author or triage). The directory batch and one write.
 import { mentionsAmong } from "@githost/rest/names";
 import * as IssuesClient from "@githost/repo/issues-client";
 import {
@@ -67,7 +66,7 @@ const promote: Tool = {
         ...mentionsAmong(names, body, full),
       }),
     );
-    const n = made.number ?? 0;
+    const n = made.number;
     return toolResult(
       false,
       {

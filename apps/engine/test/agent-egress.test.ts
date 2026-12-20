@@ -67,6 +67,8 @@ const claude: Seen[] = [];
 /** What githost says to "may it spend", and what Claude's stand-in answers. */
 let spend: Answering = { status: 200, body: "{}" };
 let says: Answering = { status: 200, body: "hello" };
+/** What githost says to what a call used. */
+let takes: Answering = { status: 200, body: "answer" };
 let servers: Server[] = [];
 let mf: Miniflare;
 
@@ -169,7 +171,11 @@ async function engineOf(): Promise<Miniflare> {
 
 before(async () => {
   githostAt = await standIn(asked, (path) =>
-    path === "/api/runner/claude" ? spend : { status: 200, body: "answer" },
+    path === "/api/runner/claude"
+      ? spend
+      : path === "/api/runner/claude/used"
+        ? takes
+        : { status: 200, body: "answer" },
   );
   claudeAt = await standIn(claude, () => says);
   mf = await engineOf();
@@ -185,6 +191,7 @@ beforeEach(async () => {
   logged.length = 0;
   claude.length = 0;
   says = { status: 200, body: "hello" };
+  takes = { status: 200, body: "answer" };
   spend = await signs(KEY);
 });
 
@@ -290,6 +297,7 @@ void describe("ContainerEgress", () => {
       ["POST", "/api/runner/claude"],
       ["POST", "/api/runner/claude/used"],
       ["POST", "/api/runner/ended"],
+      ["POST", "/api/runner/limited"],
       ["POST", "/api/runner/report/../ended"],
       ["POST", "/api/runner/%65nded"],
       ["POST", "/api/runner/ci/dispatches/d/runs"],
@@ -342,6 +350,7 @@ void describe("ContainerEgress", () => {
       model: "claude-opus-5-5",
       max_tokens: 8000,
       thinking: { type: "enabled", budget_tokens: 4000 },
+      output_config: { effort: "high" },
       messages: [],
     });
     await call("POST", "/claude/v1/messages", { ...SENT, body });
@@ -349,7 +358,10 @@ void describe("ContainerEgress", () => {
       await new Promise((ok) => setTimeout(ok, 20));
     assert.equal(claude.at(-1)?.body, body);
     const ask: unknown = JSON.parse(asked[0]?.body ?? "null");
-    assert.deepEqual(Object.keys(ask ?? {}), ["call"]);
+    // The model and effort it asks for, which githost holds to what its session may use, on every call.
+    assert.deepEqual(Object.keys(ask ?? {}), ["call", "model", "effort"]);
+    assert.equal(Reflect.get(Object(ask), "model"), "claude-opus-5-5");
+    assert.equal(Reflect.get(Object(ask), "effort"), "high");
     const told: unknown = JSON.parse(asked[1]?.body ?? "null");
     assert.equal(asked[1]?.path, "/api/runner/claude/used");
     assert.equal(
@@ -479,6 +491,37 @@ void describe("ContainerEgress", () => {
     });
   });
 
+  void it("keeps what a call used while githost is away, and tells it again, numbered as it was, with the next", async () => {
+    says = {
+      status: 200,
+      body: JSON.stringify({
+        model: "claude-opus-5-5",
+        usage: { input_tokens: 3, output_tokens: 4 },
+      }),
+      type: "application/json",
+    };
+    const told = async (n: number): Promise<readonly unknown[]> => {
+      const all = (): readonly Seen[] =>
+        asked.filter((a) => a.path === "/api/runner/claude/used");
+      for (let i = 0; i < 100 && all().length < n; i++)
+        await new Promise((ok) => setTimeout(ok, 20));
+      return all().map((a): unknown => JSON.parse(a.body));
+    };
+    takes = { status: 503, body: "away" };
+    await call("POST", "/claude/v1/messages", SENT);
+    const [first] = await told(1);
+    takes = { status: 200, body: "answer" };
+    await call("POST", "/claude/v1/messages", SENT);
+    const [, again, next] = await told(3);
+    assert.deepEqual(again, first);
+    const of = (v: unknown, name: string): unknown =>
+      Reflect.get(Object(v), name);
+    assert.match(String(of(first, "stream")), /^[0-9a-f-]{36}$/);
+    assert.equal(of(next, "stream"), of(first, "stream"));
+    assert.equal(of(next, "seq"), Number(of(first, "seq")) + 1);
+    assert.notEqual(of(next, "call"), of(first, "call"));
+  });
+
   void it("tells githost nothing of a call that used nothing: counting tokens, or a refusal", async () => {
     says = {
       status: 200,
@@ -532,10 +575,13 @@ void describe("ContainerEgress", () => {
       status: 400,
       body: JSON.stringify({
         type: "error",
-        error: { type: "invalid_request_error", message: "Give a key" },
+        error: {
+          type: "no_key_error",
+          message: "This agent has no Claude secret it can use. Give a key",
+        },
       }),
     });
-    // A spent budget is typed, so the runner reads its cause and not its words.
+    // So is a spent budget: the runner reads the cause from the type.
     spend = {
       status: 200,
       body: JSON.stringify({ may: false, why: "budget", message: "Spent" }),
@@ -545,6 +591,25 @@ void describe("ContainerEgress", () => {
       body: JSON.stringify({
         type: "error",
         error: { type: "budget_exceeded_error", message: "Spent" },
+      }),
+    });
+    // So is a model or effort its session may not use: the turn ends, and nothing is tried again.
+    spend = {
+      status: 200,
+      body: JSON.stringify({
+        may: false,
+        why: "model",
+        message: "This session may not call Claude on this",
+      }),
+    };
+    assert.deepEqual(await call("POST", "/claude/v1/messages", SENT), {
+      status: 400,
+      body: JSON.stringify({
+        type: "error",
+        error: {
+          type: "invalid_request_error",
+          message: "This session may not call Claude on this",
+        },
       }),
     });
     for (const status of [401, 500]) {

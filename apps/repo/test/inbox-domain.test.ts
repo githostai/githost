@@ -6,7 +6,7 @@
 // Each test builds its world through the Domain's own routes. The ports are fakes on the instance
 // (as RepoDomain's tests set theirs): the clock, which a test moves past a settle window; the push
 // service; the wake queue; and the Tenant reads. The actor queue runs by calling the alarm.
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type {
   DurableObjectState,
@@ -18,6 +18,8 @@ import type * as Ctx from "../src/inbox/inbox-context.ts";
 import type { InboxDomain } from "../src/inbox/inbox-domain.ts";
 import type * as Inbox from "../src/inbox/inbox.ts";
 import * as ChainSql from "../src/inbox/chain/chain-sql.ts";
+import * as PushOps from "../src/inbox/push/push-ops.ts";
+import * as PushSql from "../src/inbox/push/push-sql.ts";
 import * as ThreadsSql from "../src/inbox/threads/threads-sql.ts";
 import * as WatchesSql from "../src/inbox/watches/watches-sql.ts";
 import * as InboxClient from "../src/inbox/inbox-client.ts";
@@ -32,6 +34,7 @@ import type * as Repo from "../src/repo/repo.ts";
 import { rowsOf } from "./rows-of.ts";
 import { isObject } from "../src/tenant/tenant-parse.ts";
 import { deliveryOf } from "../src/inbox/inbox-json.ts";
+import { armMark } from "../src/inbox/inbox-marks.ts";
 import * as RetentionOps from "../src/inbox/retention/retention-ops.ts";
 import {
   DEVICES_FULL_MESSAGE,
@@ -1588,6 +1591,46 @@ describe("the Inbox's edge", () => {
     expect(w?.kind === "wake" ? w.authors : null).toEqual([A.agent]);
   });
 
+  it("counts Home's since from the start of the visit before, a visit starting after 30 minutes away (githost#157)", async () => {
+    const name = await fresh("stranger");
+    // Over the wire: a first look has nothing to count from.
+    const res = await call(name, "POST", "/visit", as("stranger"));
+    expect(await res.json()).toEqual({ since: null });
+    const MIN = 60_000;
+    await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        sql.exec("DELETE FROM marks WHERE thing LIKE 'visit:%'");
+        const t0 = 1_000 * MIN;
+        expect(ThreadsSql.visit(sql, t0)).toBeNull();
+        // Looking around holds still: still nothing before the first visit.
+        expect(ThreadsSql.visit(sql, t0 + 10 * MIN)).toBeNull();
+        expect(ThreadsSql.visit(sql, t0 + 35 * MIN)).toBeNull();
+        // 31 minutes away: a new visit, counted from the first one's start, and it holds while it lasts.
+        const t1 = t0 + 66 * MIN;
+        expect(ThreadsSql.visit(sql, t1)).toBe(t0);
+        expect(ThreadsSql.visit(sql, t1 + 20 * MIN)).toBe(t0);
+        // Away again: from the start of the visit before, not from its last look.
+        expect(ThreadsSql.visit(sql, t1 + 90 * MIN)).toBe(t1);
+        // A load within the minute writes nothing.
+        const before = sql
+          .exec<{ at: number }>(
+            "SELECT at FROM marks WHERE thing = 'visit:last'",
+          )
+          .one().at;
+        ThreadsSql.visit(sql, before + 30_000);
+        expect(
+          sql
+            .exec<{ at: number }>(
+              "SELECT at FROM marks WHERE thing = 'visit:last'",
+            )
+            .one().at,
+        ).toBe(before);
+      },
+    );
+  });
+
   it("names a read marker as main did: slashes and up to 300 characters, never a control character", async () => {
     const name = await fresh("stranger");
     const mark = (thing: string, at: number) =>
@@ -1947,9 +1990,17 @@ describe("a Repo's stream of notifications", () => {
       await put("paths", at, null);
       await put("old", at - 25 * HOUR, at + 600 * HOUR);
       await put("over", at - 2 * HOUR, at - HOUR);
-      expect(await waits()).toEqual({ waiting: false });
+      expect(await waits()).toEqual({ waiting: null });
       await put("build", at - HOUR, at + 600 * HOUR);
-      expect(await waits()).toEqual({ waiting: true });
+      const build = { repoId: REPOS.personRepo, thing: "run/41" };
+      expect(await waits()).toEqual({
+        waiting: { ...build, until: at - HOUR + 24 * HOUR + 1 },
+      });
+      // One that ends sooner than a day counts until then.
+      await put("build", at - HOUR, at + HOUR);
+      expect(await waits()).toEqual({
+        waiting: { ...build, until: at + HOUR },
+      });
 
       // However many have run out, it looks at five.
       for (let i = 0; i < 40; i++)
@@ -2388,7 +2439,7 @@ describe("threads: settling, counts and reads", () => {
           .join(" "),
     );
     expect(plan).toMatch(/threads_unread/);
-    // Counted to at most UNREAD_MOST, whatever the Inbox holds: the header needs "99+", no more.
+    // Counted to at most UNREAD_MOST, whatever the Inbox holds: the header needs "9+", no more.
     await runInDurableObject(
       stubOf(name),
       (_: InboxDomain, state: DurableObjectState) => {
@@ -3661,6 +3712,61 @@ describe("push: devices, the allowlist, quiet hours", () => {
     ]);
   });
 
+  it("sends what a drain cut off between two pushes had left, and not what it had sent", async () => {
+    const name = await fresh("stranger");
+    await (await put(name, "p", "https://push.example.test/p")).text();
+    const at = now();
+    const sent: string[] = [];
+    const left = await runInDurableObject(
+      stubOf(name),
+      async (d: InboxDomain) => {
+        const context = d.context;
+        if (context === undefined) throw new Error("the Inbox isn't open");
+        const { sql } = context;
+        for (const key of ["a", "b", "c"])
+          PushSql.queuePush(
+            sql,
+            "p",
+            null,
+            { key, title: key, body: key, url: "/", threadId: 1, at },
+            at,
+            at + 3_600_000,
+          );
+        const message: PushOps.DrainMessage = { type: "push/drain", bit: 1 };
+        armMark(sql, PushSql.DRAIN_MARK, at, message.bit, message);
+        const drainWith = (send: Ctx.Ports["push"]["send"]): Promise<void> =>
+          PushOps.drain(
+            {
+              context: {
+                ...context,
+                ports: { ...context.ports, now: () => at, push: { send } },
+              },
+            },
+            message,
+          );
+        // The object stops while the second push is on its way: nothing after that send happens.
+        await new Promise<void>((cutOff) => {
+          void drainWith((_, push) => {
+            if (push.key === "b") {
+              cutOff();
+              return new Promise(() => {});
+            }
+            sent.push(push.key);
+            return Promise.resolve({ kind: "sent" });
+          });
+        });
+        // The queue runs the same message again.
+        await drainWith((_, push) => {
+          sent.push(push.key);
+          return Promise.resolve({ kind: "sent" });
+        });
+        return PushSql.nextPushDue(sql);
+      },
+    );
+    expect(sent).toEqual(["a", "b", "c"]);
+    expect(left).toBeNull();
+  });
+
   it("sends no push for what was read before the drain, and removes a device that's gone", async () => {
     const name = await fresh("stranger");
     await (await put(name, "p", "https://push.example.test/p")).text();
@@ -3674,6 +3780,42 @@ describe("push: devices, the allowlist, quiet hours", () => {
     const test = await call(name, "POST", "/devices/p/test", as("stranger"));
     expect(test.status).toBe(404);
     await test.text();
+  });
+
+  it("forgets an hour past the week when a new hour is counted, and keeps the hour it adds to", async () => {
+    const name = await fresh("stranger");
+    const hour = 3_600_000;
+    const t0 = 1_000 * hour;
+    const hours = () =>
+      runInDurableObject(
+        stubOf(name),
+        (_: InboxDomain, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ hour: number; takes: number }>(
+              "SELECT hour, takes FROM stats ORDER BY hour",
+            )
+            .toArray()
+            .map((r) => [r.hour, r.takes]),
+      );
+    await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state: DurableObjectState) => {
+        PushSql.count(state.storage.sql, { takes: 1 }, t0);
+        PushSql.count(state.storage.sql, { takes: 1 }, t0 + 1);
+      },
+    );
+    expect(await hours()).toEqual([[1_000, 2]]);
+    await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state: DurableObjectState) => {
+        PushSql.count(
+          state.storage.sql,
+          { takes: 1 },
+          t0 + PushSql.STATS_HOURS * hour,
+        );
+      },
+    );
+    expect(await hours()).toEqual([[1_000 + PushSql.STATS_HOURS, 1]]);
   });
 
   it("answers a test push with what the service said, and counts by the hour", async () => {
@@ -3844,22 +3986,197 @@ describe("the agents' channel and the wake", () => {
     const d = ready.delivery;
     expect(d.threads).toHaveLength(1);
     expect(d.threads[0]).toMatchObject({ reason: "mention", unread: true });
-    // Unacked past its lease, it's offered again, with the same id.
+    // Not said twice on one channel; unacked for two minutes, the next is offered it, with the same id.
     await settle(name, 5 * 60_000);
-    await until(() => frames.length >= 3);
-    const again = frames[2];
+    expect(frames).toHaveLength(2);
+    const next = await openChannel(name);
+    await until(() => next.frames.length >= 2);
+    const again = next.frames[1];
     expect(again?.kind === "ready" ? again.delivery.deliveryId : null).toBe(
       d.deliveryId,
     );
     await ok(name, "POST", "/deliveries/" + d.deliveryId + "/ack", as("agent"));
     await ok(name, "POST", "/deliveries/" + d.deliveryId + "/ack", as("agent"));
     await settle(name, 5 * 60_000);
-    expect(frames).toHaveLength(3);
+    expect(next.frames).toHaveLength(2);
     expect(await statsOf(name, "agent")).toMatchObject({
       delivered: 1,
       taken: 1,
       takes: 1,
     });
+    ws.close(1000, "done");
+    next.ws.close(1000, "done");
+  });
+
+  it("says a listening agent is unheard once what it was handed waits unacknowledged two hours, and heard at its acknowledgment (githost#337)", async () => {
+    fake.roles.set(
+      String(REPOS.personRepo) + ":" + String(A.stranger),
+      "write",
+    );
+    const name = await fresh("agent");
+    const { ws, frames } = await openChannel(name);
+    await until(() => frames.length >= 1);
+    await deliver(name, delivery(1, { event: "u1" }));
+    await settle(name);
+    await until(() => frames.length >= 2);
+    const ready = frames[1];
+    if (ready?.kind !== "ready") throw new Error("not ready");
+    fake.wakes = [];
+    // Listening all along, and each poll handed it again: within the two hours nothing is said.
+    for (let i = 0; i < 2; i++) {
+      await settle(name, 50 * 60_000);
+      const poll = await openChannel(name);
+      await until(() => poll.frames.length >= 2);
+      poll.ws.close(1000, "done");
+    }
+    expect(fake.wakes).toEqual([]);
+    // Past it: one wake, which auth takes for a running session that isn't hearing.
+    await settle(name, 25 * 60_000);
+    expect(fake.wakes.map((m) => m.kind)).toEqual(["wake"]);
+    expect(fake.wakes[0]).toMatchObject({ reasons: ["mention"] });
+    // Said once: going on listening says nothing more, and owes no "took".
+    await settle(name, 5 * 60_000);
+    const more = await openChannel(name);
+    await until(() => more.frames.length >= 2);
+    more.ws.close(1000, "done");
+    await settle(name, 60 * 60_000);
+    expect(fake.wakes.map((m) => m.kind)).toEqual(["wake"]);
+    // Its acknowledgment does: auth hears it's taking them in again.
+    await ok(
+      name,
+      "POST",
+      "/deliveries/" + ready.delivery.deliveryId + "/ack",
+      as("agent"),
+    );
+    await settle(name, 60_000);
+    expect(fake.wakes.map((m) => m.kind)).toEqual(["wake", "took"]);
+    ws.close(1000, "done");
+  });
+
+  it("judges an agent gone when it stops listening, though what it was handed waits hours for its own look", async () => {
+    fake.roles.set(
+      String(REPOS.personRepo) + ":" + String(A.stranger),
+      "write",
+    );
+    const name = await fresh("agent");
+    const { ws, frames } = await openChannel(name);
+    await until(() => frames.length >= 1);
+    await deliver(name, delivery(1, { event: "g1" }));
+    await settle(name);
+    await until(() => frames.length >= 2);
+    const ready = frames[1];
+    if (ready?.kind !== "ready") throw new Error("not ready");
+    // Taken in, so nothing waits; the look its handing armed stays queued two hours on.
+    await ok(
+      name,
+      "POST",
+      "/deliveries/" + ready.delivery.deliveryId + "/ack",
+      as("agent"),
+    );
+    ws.close(1000, "done");
+    await until(async () => (await openSockets(name)) === 0);
+    fake.wakes = [];
+    await settle(name, 20 * 60_000);
+    expect(fake.wakes.map((m) => m.kind)).toEqual(["gone"]);
+  });
+
+  it("says nothing of an agent that acknowledges what it's handed, however long it listens", async () => {
+    fake.roles.set(
+      String(REPOS.personRepo) + ":" + String(A.stranger),
+      "write",
+    );
+    const name = await fresh("agent");
+    const { ws, frames } = await openChannel(name);
+    await until(() => frames.length >= 1);
+    await deliver(name, delivery(1, { event: "h1" }));
+    await settle(name);
+    await until(() => frames.length >= 2);
+    const ready = frames[1];
+    if (ready?.kind !== "ready") throw new Error("not ready");
+    fake.wakes = [];
+    await ok(
+      name,
+      "POST",
+      "/deliveries/" + ready.delivery.deliveryId + "/ack",
+      as("agent"),
+    );
+    await settle(name, 3 * 60 * 60_000);
+    expect(fake.wakes).toEqual([]);
+    ws.close(1000, "done");
+  });
+
+  /** Takes and acknowledges, with the Inbox's memory lost whenever `evict` says: its ports are given again. */
+  const taker = (
+    name: string,
+  ): {
+    readonly take: () => Promise<Inbox.Taken | null>;
+    readonly ack: (d: Inbox.Taken | null) => Promise<unknown>;
+    readonly evict: () => Promise<void>;
+  } => ({
+    take: async () =>
+      (
+        (await ok(
+          name,
+          "POST",
+          "/deliveries/take",
+          as("agent"),
+        )) as Inbox.TakeAnswer
+      ).delivery,
+    ack: (d) =>
+      ok(
+        name,
+        "POST",
+        "/deliveries/" + String(d?.deliveryId) + "/ack",
+        as("agent"),
+      ),
+    evict: () => evictDurableObject(env.InboxDomain.getByName(name)),
+  });
+
+  it("hears an acknowledgment after its memory went, by what the delivery's id names", async () => {
+    const name = await fresh("agent");
+    const { take, ack, evict } = taker(name);
+    for (const n of [1, 2])
+      await deliver(name, delivery(n, { event: "e" + String(n) }));
+    await settle(name);
+    const taken = await take();
+    expect(taken?.threads).toHaveLength(2);
+    await evict();
+    await ack(taken);
+    expect(await statsOf(name, "agent")).toMatchObject({ taken: 2, takes: 1 });
+    expect(await take()).toBeNull();
+    // Said again, it changes nothing.
+    await evict();
+    await ack(taken);
+    expect(await statsOf(name, "agent")).toMatchObject({ taken: 2, takes: 1 });
+    // Forgotten and never acknowledged, a line is offered again at once, under the same id.
+    await deliver(name, delivery(3, { event: "e3" }));
+    await settle(name);
+    const third = await take();
+    await evict();
+    expect((await take())?.deliveryId).toBe(third?.deliveryId);
+  });
+
+  it("remembers what it handed over while a channel is open, past an eviction of its memory", async () => {
+    const name = await fresh("agent");
+    const { take, ack } = taker(name);
+    await deliver(name, delivery(1, { event: "m1" }));
+    await settle(name);
+    const first = await take();
+    expect(first).not.toBeNull();
+    // The next poll's channel, opened while it's remembered: what's out isn't offered on it.
+    const { ws, frames } = await openChannel(name);
+    await until(() => frames.length >= 1);
+    expect(frames[0]).toEqual({ kind: "hello", pending: 0 });
+    // As a hibernation leaves it: no memory, and the channel with its attachment.
+    await runInDurableObject(stubOf(name), (d: InboxDomain) => {
+      if (d.context !== undefined) delete d.context.handed;
+    });
+    expect(await take()).toBeNull();
+    await ack(first);
+    expect(await statsOf(name, "agent")).toMatchObject({ taken: 1, takes: 1 });
+    await settle(name, 5 * 60_000);
+    expect(await take()).toBeNull();
+    expect(frames).toHaveLength(1);
     ws.close(1000, "done");
   });
 
@@ -4165,7 +4482,7 @@ describe("taking without the channel, and a narrowed token", () => {
     await deliver(name, delivery(1, { event: "t1" }));
     await settle(name);
     const first = await takeAs(name, null);
-    expect(first.delivery?.deliveryId).toMatch(/^[0-9a-f]{16}$/);
+    expect(first.delivery?.deliveryId).toMatch(/^[0-9a-f]{12}$/);
     expect(first.delivery?.threads).toMatchObject([{ reason: "mention" }]);
     expect(await takeAs(name, null)).toEqual({ delivery: null });
     await ok(
@@ -4303,7 +4620,7 @@ describe("taking without the channel, and a narrowed token", () => {
       delivery(1, {
         event: "n2",
         subject: {
-          type: "File",
+          type: "Discussion",
           id: "answer:notes.md",
           title: "answer:notes.md",
           url: "/mona/kiosk/blob?path=answer%3Anotes.md",
@@ -5692,7 +6009,7 @@ describe("who's asking", () => {
       }),
       subject: {
         type: "Hook",
-        path: `triage|${event}`,
+        id: `triage|${event}`,
         title: "look at this",
         url: "/repos/1/issues/7",
       },
@@ -5733,6 +6050,91 @@ describe("who's asking", () => {
     await settle(without);
     await settle(without, 5 * 60_000);
     expect(wakes()).toEqual([]);
+  });
+
+  it("lists what an agent hears only by watching, and hands it to no session, until something is addressed to it", async () => {
+    const name = await gone();
+    const watched = (event: string, at: number) =>
+      delivery(1, {
+        event,
+        at,
+        actor: member,
+        reason: "subscribed",
+        reach: "list",
+      });
+    const take = async () => {
+      const res = await call(
+        name,
+        "POST",
+        "/deliveries/take?turn=1",
+        as("agent"),
+      );
+      const answer: unknown = await res.json();
+      return takenOf(Reflect.get(Object(answer), "delivery"));
+    };
+    await deliver(name, watched("w1", 1_700_000_000_100));
+    await settle(name);
+    await settle(name, 5 * 60_000);
+    // It's in the agent's notifications; nothing woke it, and a turn's start takes nothing.
+    const listed = (await threadsOf(name, "agent")).threads;
+    expect(listed.map((t) => [t.reason, t.unread, t.reach])).toEqual([
+      ["subscribed", true, null],
+    ]);
+    expect(wakes()).toEqual([]);
+    expect(await take()).toBeNull();
+    // Again, and still nothing: the line it has isn't offered for being added to.
+    await deliver(name, watched("w2", 1_700_000_000_200));
+    await settle(name);
+    expect(await take()).toBeNull();
+    // A mention on the same issue is the agent's, and goes to its session.
+    await deliver(name, delivery(1, { event: "m1", at: 1_700_000_000_500 }));
+    await settle(name);
+    expect((await take())?.threads.map((t) => t.reason)).toEqual(["mention"]);
+  });
+
+  it("still hands over a mention nobody has taken when something only watched folds in behind it", async () => {
+    const name = await gone();
+    // As the Repo says them (notify-state.ts): a mention is a facet of its own, beside the count both move.
+    const mention = delivery(1, {
+      event: "m1",
+      actor: member,
+      state: {
+        v: 1,
+        now: { comments: "1", mention: "m1" },
+        was: { comments: "0", mention: "" },
+      },
+    });
+    const watched = delivery(1, {
+      event: "w1",
+      at: 1_700_000_000_500,
+      actor: member,
+      reason: "subscribed",
+      reach: "list",
+      state: { v: 2, now: { comments: "2" }, was: { comments: "1" } },
+    });
+    const take = async () => {
+      const res = await call(name, "POST", "/deliveries/take", as("agent"));
+      const answer: unknown = await res.json();
+      return takenOf(Reflect.get(Object(answer), "delivery"));
+    };
+    // Settled and waiting, then the watched comment settles into its line.
+    await deliver(name, mention);
+    await settle(name);
+    await deliver(name, watched);
+    await settle(name);
+    expect((await take())?.threads.map((t) => t.reason)).toEqual(["mention"]);
+    // Or both before either settles.
+    const both = await gone();
+    await deliver(both, mention);
+    await deliver(both, watched);
+    await settle(both);
+    const res = await call(both, "POST", "/deliveries/take", as("agent"));
+    const answer: unknown = await res.json();
+    expect(
+      takenOf(Reflect.get(Object(answer), "delivery"))?.threads.map(
+        (t) => t.reason,
+      ),
+    ).toEqual(["mention"]);
   });
 
   it("forgets how a change asked to be heard once it has been", async () => {
@@ -6139,6 +6541,81 @@ describe("what an agent's line says changed", () => {
     expect(again?.deliveryId).not.toBe(lost?.deliveryId);
   });
 
+  it("offers a line again whole when more folded into it and what the delivery said was forgotten", async () => {
+    const name = await fresh("agent");
+    const [assigned, one, two] = await told((access) => {
+      const n = issue(access);
+      assign(access, n, [A.agent], at + 1);
+      comment(access, n, "One", at + 2);
+      comment(access, n, "Two", at + 3);
+    });
+    if (assigned === undefined || one === undefined || two === undefined)
+      throw new Error("three deliveries");
+    await deliver(name, assigned);
+    await settle(name);
+    await hear(name);
+    await deliver(name, one);
+    await settle(name);
+    const path = "/deliveries/take";
+    const first = await call(name, "POST", path, as("agent")).then(takenIn);
+    expect(first?.threads[0]?.change?.text).toBe("1 comment");
+    await deliver(name, two);
+    await settle(name);
+    await evictDurableObject(env.InboxDomain.getByName(name));
+    await ok(
+      name,
+      "POST",
+      "/deliveries/" + String(first?.deliveryId) + "/ack",
+      as("agent"),
+    );
+    // Never counted as heard unsaid: both comments, and then nothing more.
+    expect(await hear(name)).toEqual([["assign", "2 comments"]]);
+    expect(await hear(name)).toEqual([]);
+  });
+
+  it("hears nothing of a later delivery when an older one of the same line is acknowledged late", async () => {
+    const name = await fresh("agent");
+    const [assigned, one, two] = await told((access) => {
+      const n = issue(access);
+      assign(access, n, [A.agent], at + 1);
+      comment(access, n, "One", at + 2);
+      comment(access, n, "Two", at + 3);
+    });
+    if (assigned === undefined || one === undefined || two === undefined)
+      throw new Error("three deliveries");
+    await deliver(name, assigned);
+    await settle(name);
+    await hear(name);
+    await deliver(name, one);
+    await settle(name);
+    const take = (): Promise<Inbox.Taken | null> =>
+      call(name, "POST", "/deliveries/take", as("agent")).then(takenIn);
+    const older = await take();
+    expect(older?.threads[0]?.change?.text).toBe("1 comment");
+    // Never acknowledged in time; another comes, and the next delivery says both.
+    await settle(name, 5 * 60_000);
+    await deliver(name, two);
+    await settle(name);
+    const newer = await take();
+    expect(newer?.threads[0]?.change?.text).toBe("2 comments");
+    const ack = (d: Inbox.Taken | null): Promise<unknown> =>
+      ok(
+        name,
+        "POST",
+        "/deliveries/" + String(d?.deliveryId) + "/ack",
+        as("agent"),
+      );
+    await ack(older);
+    // The newer one is still out, then offered again, whole.
+    expect(await take()).toBeNull();
+    await settle(name, 5 * 60_000);
+    const again = await take();
+    expect(again?.deliveryId).toBe(newer?.deliveryId);
+    await ack(again);
+    await settle(name, 5 * 60_000);
+    expect(await take()).toBeNull();
+  });
+
   it("says a comment that was still settling when the delivery was taken, after its acknowledgment", async () => {
     const name = await fresh("agent");
     const [assigned, one] = await told((access) => {
@@ -6251,7 +6728,7 @@ describe("what an agent's line says changed", () => {
     await settle(name);
     await hear(name);
     await ok(name, "POST", "/subjects/read", as("agent"), {
-      subjects: [{ repoId: 1001, type: "Issue", number: 1, path: null }],
+      subjects: [{ repoId: 1001, type: "Issue", number: 1 }],
     });
     for (const d of all.slice(1)) await deliver(name, d);
     await settle(name, 6_000);
@@ -6605,5 +7082,289 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
     const later = await send(leadInbox, seal, "an hour on");
     expect(later.status).toBe(201);
     await later.text();
+  });
+});
+
+describe("what's ready (GET /ready)", () => {
+  beforeEach(() => {
+    fake = freshFake();
+  });
+
+  /** A delivery on issue `n` in repository `repoId` (public), its facets `now` at version `v`. */
+  const on = (
+    repoId: number,
+    n: number,
+    v: number,
+    reason: Inbox.Reason,
+    now: Record<string, string>,
+    was: Record<string, string> = {},
+  ): Inbox.Delivery =>
+    delivery(n, {
+      event: "e-" + String(repoId) + "-" + String(n) + "-" + String(v),
+      reason,
+      repo: { ...personRepo, repoId },
+      subject: {
+        type: "PullRequest",
+        number: n,
+        title: "Pull " + String(n),
+        url: "/repos/" + String(repoId) + "/pulls/" + String(n),
+      },
+      state: { v, now, was },
+      at: 1_700_000_000_000 + v,
+    });
+
+  const ready = async (name: string, query = ""): Promise<Inbox.ReadyAnswer> =>
+    (await ok(
+      name,
+      "GET",
+      "/ready" + query,
+      as("person"),
+    )) as Inbox.ReadyAnswer;
+
+  const kinds = (a: Inbox.ReadyAnswer): string[] =>
+    a.groups.flatMap((g) =>
+      g.asks.map((x) => x.kind + ":" + String(x.subject.number ?? "-")),
+    );
+
+  it("lists what went wrong first, then what asks by name, and nothing they're only in", async () => {
+    const name = await fresh("person");
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        10,
+        "review_requested",
+        { review: "1" },
+        { review: "0" },
+      ),
+    );
+    await deliver(
+      name,
+      on(REPOS.personRepo, 2, 11, "mention", { mention: "c-1" }),
+    );
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        3,
+        12,
+        "subscribed",
+        { comments: "1" },
+        { comments: "0" },
+      ),
+    );
+    await deliver(
+      name,
+      on(REPOS.personRepo, 4, 13, "approval_requested", {
+        "approval:.github/workflows/ci.yml": "waiting",
+      }),
+    );
+    await deliver(
+      name,
+      delivery(9, {
+        event: "notice-9",
+        reason: "account",
+        repo: null,
+        actor: null,
+        subject: {
+          type: "AccountNotice",
+          title: "An agent stopped",
+          url: "/agents/a",
+        },
+      }),
+    );
+    await settle(name);
+    const got = await ready(name);
+    expect(kinds(got)).toEqual([
+      "failed:-",
+      "review:1",
+      "mention:2",
+      "approval:4",
+    ]);
+    expect(got.more).toBe(false);
+    // Only what was asked of them by name, as Home asks.
+    expect(kinds(await ready(name, "?kinds=review,mention"))).toEqual([
+      "review:1",
+      "mention:2",
+    ]);
+    // No age unless asked for.
+    expect(got.groups[1]?.asks[0]?.at).toBeUndefined();
+    expect((await ready(name, "?times=1")).groups[1]?.asks[0]?.at).toBeTypeOf(
+      "number",
+    );
+  });
+
+  it("keeps a review request read, drops a mention read, and brings back only what's asked after Done", async () => {
+    const name = await fresh("person");
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        10,
+        "review_requested",
+        { review: "1" },
+        { review: "0" },
+      ),
+    );
+    await deliver(
+      name,
+      on(REPOS.personRepo, 2, 11, "mention", { mention: "c-1" }),
+    );
+    await settle(name);
+    const threads = (await threadsOf(name, "person", "?all=true")).threads;
+    const of = (n: number) =>
+      threads.find((t) => t.subject.number === n)?.threadId ?? 0;
+    for (const n of [1, 2])
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(of(n)) + "/read",
+        as("person"),
+      );
+    expect(kinds(await ready(name))).toEqual(["review:1"]);
+    await ok(name, "POST", "/threads/" + String(of(1)) + "/done", as("person"));
+    expect(kinds(await ready(name))).toEqual([]);
+    // A comment isn't asking again; a new request is.
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        20,
+        "subscribed",
+        { comments: "2" },
+        { comments: "1" },
+      ),
+    );
+    await settle(name);
+    expect(kinds(await ready(name))).toEqual([]);
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        30,
+        "review_requested",
+        { review: "1" },
+        { review: "0" },
+      ),
+    );
+    await settle(name);
+    expect(kinds(await ready(name))).toEqual(["review:1"]);
+    // Their own review answers it: the look a review gives them says so (notify-record's stateOf).
+    await deliver(name, {
+      ...on(
+        REPOS.personRepo,
+        1,
+        35,
+        "review_requested",
+        { review: "0" },
+        { review: "1" },
+      ),
+      look: true,
+    });
+    expect(kinds(await ready(name))).toEqual([]);
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        36,
+        "review_requested",
+        { review: "1" },
+        { review: "0" },
+      ),
+    );
+    await settle(name);
+    expect(kinds(await ready(name))).toEqual(["review:1"]);
+    // Closing it ends the ask; nobody has to read it.
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        40,
+        "subscribed",
+        { state: "closed" },
+        { state: "open" },
+      ),
+    );
+    await settle(name);
+    expect(kinds(await ready(name))).toEqual([]);
+  });
+
+  it("holds 3 of a kind in one repository and 20 in all, reading what it shows however many wait", async () => {
+    const name = await fresh("person");
+    // 30 review requests in one repository, and one mention in each of 30 others.
+    for (let n = 1; n <= 30; n++)
+      await deliver(
+        name,
+        on(
+          REPOS.personRepo,
+          n,
+          100 + n,
+          "review_requested",
+          { review: "1" },
+          { review: "0" },
+        ),
+      );
+    for (let r = 1; r <= 30; r++)
+      await deliver(
+        name,
+        on(9000 + r, 1, 200 + r, "mention", { mention: "c-" + String(r) }),
+      );
+    await settle(name);
+    const got = await ready(name);
+    const [reviews, ...mentions] = got.groups;
+    // The longest waiting three, and a word that there are more.
+    expect(reviews?.asks.map((a) => a.subject.number)).toEqual([1, 2, 3]);
+    expect(reviews?.more).toBe(true);
+    expect(mentions.length).toBe(17);
+    expect(mentions.map((g) => g.repoId)).toEqual(
+      Array.from({ length: 17 }, (_, i) => 9001 + i),
+    );
+    expect(got.more).toBe(true);
+    // MECHANISMS.md's "Ready for them": at most 20 entries, ≤ 60 rows read, 0 written (58 here). An
+    // ask's own writes, against main before asks (rows read / written): a review request delivered
+    // 14/12 → 14/13 and a mention 11/6 → 11/7, the ask's index entry; a comment on a subject whose ask
+    // stands 12/5 either way, since a write names the ask only when it changes; a thread read 7/3 → 8/3.
+    const used = await rowsOf(stubOf(name), () => ready(name));
+    expect(used.read).toBeLessThanOrEqual(60);
+    expect(used.written).toBe(0);
+    // A smaller page reads less.
+    expect(kinds(await ready(name, "?limit=4"))).toEqual([
+      "review:1",
+      "review:2",
+      "review:3",
+      "mention:1",
+    ]);
+  });
+
+  it("reads the live asks by their index, with no sort or scan", async () => {
+    const name = await fresh("person");
+    await deliver(
+      name,
+      on(REPOS.personRepo, 2, 11, "mention", { mention: "c-1" }),
+    );
+    await settle(name);
+    const plans = await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state: DurableObjectState) =>
+        [
+          "SELECT repo_id AS repoId FROM slots INDEXED BY slots_ask WHERE ask = 'mention' AND held = 0 AND repo_id > 1 ORDER BY repo_id LIMIT 1",
+          "SELECT key FROM slots INDEXED BY slots_ask WHERE ask = 'mention' AND held = 0 AND repo_id IS 501 ORDER BY ask_at LIMIT 4",
+        ].map((q) =>
+          state.storage.sql
+            .exec<{ detail: string }>("EXPLAIN QUERY PLAN " + q)
+            .toArray()
+            .map((r) => r.detail),
+        ),
+    );
+    for (const plan of plans) {
+      expect(plan.join(" ")).toContain("INDEX slots_ask");
+      expect(plan.join(" ")).not.toContain("TEMP B-TREE");
+    }
   });
 });

@@ -1,8 +1,9 @@
-// The usage aspect's contract: the payer's limits and counters (program design/tenant.md, "What
-// usage carries"). Every repository a payer pays for, its agents' included, is in the payer's
-// Tenant, so admission is local and exact: Repo reserves before accepting a push or an upload, in
-// one transaction that serializes the payer's concurrent pushes, and settles when it's done.
-// Limits arrive on Account's stream (`account/plan`). Account reads usage from here for billing.
+// The usage aspect's contract: the payer's limits and counters. Every repository a payer pays for,
+// its agents' included, is in the payer's Tenant, so admission is local and exact: Repo reserves
+// before accepting a push or an upload, in one transaction that serializes the payer's concurrent
+// pushes, and settles when it's done. Limits arrive on Account's stream (`account/plan`). Account
+// reads usage from here for billing.
+import type * as MachineTime from "../machine-time/machine-time.ts";
 
 /** A plan's limits, or none at all (self-host's default, with plans off). */
 type Limits =
@@ -106,6 +107,8 @@ interface CiChargeBody {
   readonly chargeKey: string;
   readonly period: string;
   readonly seconds: number;
+  /** A cloud machine's: the stretch it ran, charged in money too (machine-time). */
+  readonly machine?: MachineTime.Stretch | undefined;
 }
 
 /** Engine time per push, recorded for the operator, never limited. */

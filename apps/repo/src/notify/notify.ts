@@ -1,8 +1,7 @@
-// The notify aspect's contract (program notebooks/notify-at-ingest.md, event-path.md piece D):
-// when an issue or pull request event is appended to Repo's log, its recipients are computed in
-// that transaction, and each one's notification is put on Repo's outbox for that principal's
-// Inbox. The outbox (piece A) numbers each destination's events and sends them; the recorder only
-// puts, and makes no call.
+// The notify aspect's contract: when an issue or pull request event is appended to Repo's log,
+// its recipients are computed in that transaction, and each one's notification is put on Repo's
+// outbox for that principal's Inbox. The outbox numbers each destination's events and sends them;
+// the recorder only puts, and makes no call.
 import type * as Inbox from "../inbox/inbox.ts";
 
 /** A notification on its way to one Inbox, before the outbox gives it its seq. */
@@ -83,4 +82,7 @@ export type {
  */
 const PARTICIPANT_PAGE = 25;
 
-export { PARTICIPANT_PAGE, inboxDest };
+/** How many of a repository's watchers one notify/watcher-page tells: its turn's work is fixed, however many watch. */
+const WATCHER_PAGE = 100;
+
+export { PARTICIPANT_PAGE, WATCHER_PAGE, inboxDest };

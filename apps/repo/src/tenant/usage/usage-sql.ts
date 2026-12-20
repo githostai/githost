@@ -2,20 +2,12 @@
 // object is one Tenant, so no row carries the tenant. Every RETURNING cursor is read (`.one()` /
 // `.toArray()`): in workerd an unread one fails the object's commit.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/usage/0001-usage.sql";
-import migration0002 from "../../../migrations/usage/0002-limits-words.sql";
-import migration0003 from "../../../migrations/usage/0003-instance-caps.sql";
-import migration0005 from "../../../migrations/usage/0005-heard.sql";
-import migration0004 from "../../../migrations/usage/0004-reservation-ids.sql";
+import migration0005 from "../../../migrations/usage/0005-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Usage from "./usage.ts";
 
 const migrations: readonly Migration[] = [
-  { aspect: "usage", version: 1, name: "usage", sql: migration0001 },
-  { aspect: "usage", version: 2, name: "limits-words", sql: migration0002 },
-  { aspect: "usage", version: 3, name: "instance-caps", sql: migration0003 },
-  { aspect: "usage", version: 4, name: "reservation-ids", sql: migration0004 },
-  { aspect: "usage", version: 5, name: "heard", sql: migration0005 },
+  { aspect: "usage", version: 5, name: "tables", sql: migration0005 },
 ];
 
 // ---- the instance's caps ----
@@ -272,10 +264,11 @@ function deleteRepoBytes(sql: SqlStorage, repoId: number): number {
 }
 
 /** The payer's `n` largest repositories by stored bytes (their names are the directory's). */
+/** The largest by bytes, ties by id downward: the index's own order, so only these are read. */
 function selectLargest(sql: SqlStorage, n: number): RepoBytesRow[] {
   return sql
     .exec<RepoBytesRow>(
-      "SELECT repo_id AS repoId, bytes FROM usage_repos WHERE bytes > 0 ORDER BY bytes DESC, repo_id LIMIT ?",
+      "SELECT repo_id AS repoId, bytes FROM usage_repos WHERE bytes > 0 ORDER BY bytes DESC, repo_id DESC LIMIT ?",
       n,
     )
     .toArray();

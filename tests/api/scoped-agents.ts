@@ -1,4 +1,4 @@
-// Scoped agents (program project/platform issues/scoped-agents.md; ARCHITECTURE.md "Agents"): an
+// Scoped agents (ARCHITECTURE.md "Agents"): an
 // agent a user or organization owns is `owner/name`. What its owner and the agent rely on:
 // - POST /user/agents {name: "rev"} makes `owner/rev`, a Bot with agent_owner; a name that is one
 //   of GitHub's /users/{u}/… endpoints is refused;
@@ -367,8 +367,6 @@ export async function run(t: Helpers): Promise<void> {
         "mention",
         "as a mention",
       );
-      // The old check that the issue's HTML links the agents' pages read /api/repos/R/issues/N/page,
-      // which the system doesn't serve (G-464's shapes); agents' pages aren't API.
     },
   );
 }

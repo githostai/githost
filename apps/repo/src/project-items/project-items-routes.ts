@@ -29,9 +29,24 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     // can() for issues and for pull requests, 2 each at most; the org's issue types 2.
     subrequests: 6,
     summary:
-      "A Project adding up to MAX_BATCH_ADD issues and pull requests here at once (Projects.BatchJoin {projectId, items: [{number, itemId, status}]}): each is read as the person may read it (issues:read or pulls:read), and its membership recorded with its Status, in one transaction; to a folder's Project, the person's paths must cover its folder (the path rule; 403 for the whole batch). Projects.BatchJoinAnswer: those joined, and the numbers that aren't there or the person can't read, together.",
+      "A Project adding up to MAX_BATCH_ADD issues and pull requests here at once (Projects.BatchJoin {projectId, items: [{number, itemId, status}]}): each is read as the person may read it (issues:read or pulls:read), and its membership recorded with its Status, in one transaction. Projects.BatchJoinAnswer: those joined, and the numbers that aren't there or the person can't read, together.",
     // Three issues measured 25 read and 6 written, about 3 and 2 an issue: so for MAX_BATCH_ADD, 50.
     rows: { read: 240, written: 150 },
+  },
+  {
+    aspect: "project-items",
+    method: "PUT",
+    path: "/project-items/statuses/:projectId(\\d+)",
+    accepts: [PROJECT_ITEMS],
+    // can() 2, once for them all, only with a `close` or a `reopen`.
+    subrequests: 2,
+    summary:
+      "A Project telling many of its items' Statuses here at once (a table's paste): {items: ≤ MAX_PASTE of {number, itemId, status, close, reopen}}, each as PUT /project-items/:number/:projectId takes one. Projects.StatusesTold: one StatusTold each, in order; one that fails says so and stops none of the others.",
+    // Each item's membership written, and its issue closed or reopened with its event, its version and
+    // what hangs off it. Measured for MAX_PASTE, 50, each closed and then each reopened
+    // (tests/system/rows-projects.ts pasteAction): 84 read and 16 written an issue, 4,181 and 801 in
+    // all, plus a fifth.
+    rows: { read: 5_050, written: 970 },
   },
   {
     aspect: "project-items",
@@ -40,7 +55,7 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     accepts: [RESTORED],
     subrequests: 0,
     summary:
-      "A restored Project's items here {items: [{number, itemId, status}], folder, autoAdd}, at most a Project's: the memberships recorded, the folder it's the board of, and whether an auto-add of its that's on takes from here. A number with no issue or pull request here is passed over. 204.",
+      "A restored Project's items here {items: [{number, itemId, status}], autoAdd}, at most a Project's: the memberships recorded, and whether an auto-add of its that's on takes from here. A number with no issue or pull request here is passed over. 204.",
     // At most a Project's items (Projects.MAX_ITEMS, 50,000): each one's issue looked up and its membership written.
     rows: { read: 150_010, written: 150_010 },
   },
@@ -61,8 +76,8 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     accepts: READ,
     // can() 2.
     subrequests: 2,
-    // The numbers (≤ 20) and the memberships they find, at most PROJECTS_OF_ROWS, by key.
-    rows: { read: 240, written: 0 },
+    // The numbers (≤ 20) and the memberships they find, at most PROJECTS_OF_ROWS (40), by key.
+    rows: { read: 80, written: 0 },
     summary:
       "Which Projects the issues ?numbers= (comma-separated, at most 20) are items of (issues:read): each Project id with the numbers it holds, most first (ProjectItemsSql.ProjectsOf). One read for Home's \"What comes first\", whatever the number of Projects; which of them the caller may see is the Projects' to say.",
   },
@@ -74,7 +89,7 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     // can() 2, only with `close` or `reopen`.
     subrequests: 2,
     summary:
-      "A Project telling its item's Status {itemId, status: {optionId, name} | null, close, reopen}, after a write set or cleared it; nothing is made for a membership not here. With `close` (its \"Auto-close issue\" workflow), an open issue is closed as completed by the person, when they may close it here (issues:write; its author or triage; the path rule). With `reopen` (that close's closedAt: Undo), the issue is reopened by the person, under the same rule, while nothing about it has changed since. Projects.StatusTold {autoClose, reopened, issue}: closed or refused (the Status is kept either way), reopened, changed or refused, each null for nothing to do; and the issue's state after.",
+      "A Project telling its item's Status {itemId, status: {optionId, name} | null, close, reopen}, after a write set or cleared it; nothing is made for a membership not here. With `close` (its \"Auto-close issue\" workflow), an open issue is closed as completed by the person, when they may close it here (issues:write; its author or triage; the path rule). With `reopen` (that close's closedAt: Undo), the issue is reopened by the person, under the same rule, while it is still closed as completed at that time (an edit, label or comment since doesn't stop it; a reopen, a close again or not planned does). Projects.StatusTold {autoClose, reopened, issue}: closed or refused (the Status is kept either way), reopened, changed or refused, each null for nothing to do; and the issue's state after.",
   },
   {
     aspect: "project-items",
@@ -84,17 +99,16 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     // can() 2, the org's issue types 2, as GET /issues/:n.
     subrequests: 4,
     summary:
-      "A Project adding the issue or pull request as item {projectId, itemId}: it's read as the person may read it (issues:read or pulls:read); to a folder's Project, the person's paths must cover its folder (the path rule; 403). The membership is recorded in the same transaction, so later changes reach the Project (project-items/facts). Issues.Val.",
+      "A Project adding the issue or pull request as item {projectId, itemId}: it's read as the person may read it (issues:read or pulls:read). The membership is recorded in the same transaction, so later changes reach the Project (project-items/facts). Issues.Val.",
   },
   {
     aspect: "project-items",
     method: "DELETE",
     path: "/project-items/:number(\\d+)/:projectId(\\d+)",
     accepts: [PROJECT_ITEMS],
-    // can() 2, only when the Project is a folder's here.
-    subrequests: 2,
+    subrequests: 0,
     summary:
-      "A Project deleting its item for the issue or pull request: the membership ends. From a folder's Project, the person's paths must cover its folder (the path rule; 403). 204, whether or not there was one.",
+      "A Project deleting its item for the issue or pull request: the membership ends. 204, whether or not there was one.",
   },
   {
     aspect: "project-items",
@@ -104,7 +118,7 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     // can() 4: issues:read and pulls:read, 2 each.
     subrequests: 4,
     summary:
-      "A Project adding from here by itself (GitHub's auto-add), as the person who sets it reads the issues and pull requests here (issues:read, pulls:read); to a folder's Project, their paths must cover its folder. From then on each issue or pull request opened or changed is offered to it (project-items/offer). 204; 422 past 20 Projects.",
+      "A Project adding from here by itself (GitHub's auto-add), as the person who sets it reads the issues and pull requests here (issues:read, pulls:read). From then on each issue or pull request opened or changed is offered to it (project-items/offer). 204; 422 past 20 Projects.",
   },
   {
     aspect: "project-items",
@@ -113,36 +127,6 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     accepts: [PROJECT_ITEMS],
     subrequests: 0,
     summary: "A Project no longer adding from here by itself. 204.",
-  },
-  {
-    aspect: "project-items",
-    method: "PUT",
-    path: "/project-items/folders/:projectId(\\d+)",
-    accepts: [PROJECT_ITEMS],
-    // can() 2.
-    subrequests: 2,
-    summary:
-      "A Project becoming the board of folder {path} here (its admin's link): the person writes the repository (contents:write), within paths covering the folder, and the folder it replaces here if any. From then on the path rule holds its items' writers to the folder. 204.",
-  },
-  {
-    aspect: "project-items",
-    method: "DELETE",
-    path: "/project-items/folders/:projectId(\\d+)",
-    accepts: [PROJECT_ITEMS],
-    // can() 2, when it was a folder's here.
-    subrequests: 2,
-    summary:
-      "A Project no longer the board of a folder here: it lifts the folder's narrowing, so the person writes the repository within paths covering that folder (403 else). 204.",
-  },
-  {
-    aspect: "project-items",
-    method: "POST",
-    path: "/project-items/folders/:projectId(\\d+)/writes",
-    accepts: [PROJECT_ITEMS],
-    // can() 2, when it's a folder's here.
-    subrequests: 2,
-    summary:
-      "Whether the person may write the items of a folder's Project (values, Status, position, drafts): their paths here must cover its folder (the path rule; 403). Someone with no role here isn't narrowed by it. 204.",
   },
 ];
 

@@ -12,15 +12,11 @@ import {
 } from "@githost/directory/d1";
 import type * as Service from "../service/service.ts";
 
-/** The migrations this code was written against (the schema guard counts them). */
-const SIGNIN_MIGRATIONS: readonly string[] = [
-  "0001-signin.sql",
-  "0002-joins.sql",
-  "0003-links.sql",
-  "0004-device.sql",
-  "0005-role-compare.sql",
-  "0006-role-compare-faults.sql",
-];
+/**
+ * The migrations this code was written against: the schema guard looks for the last. The first makes
+ * the tables as they stood at githost/githost#377's fold, under the last name it replaced.
+ */
+const SIGNIN_MIGRATIONS: readonly string[] = ["0007-computer-joins.sql"];
 
 /** Most identities one person may link, and most invites listed. */
 const MAX_IDENTITIES = 10;
@@ -28,7 +24,7 @@ const MAX_INVITES = 1000;
 
 /** A writer for the signin database, for the request's reads. */
 function writer(reads: Reads): Writer {
-  return { reads, expected: SIGNIN_MIGRATIONS.length };
+  return { reads, expected: SIGNIN_MIGRATIONS };
 }
 
 /** An external identity: the provider, its issuer and the provider's stable id for the person. */

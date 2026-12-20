@@ -1,4 +1,4 @@
-// The pull request tools (program design/mcp.md, "Pulls"): pull_request, open_pull_request,
+// The pull request tools: pull_request, open_pull_request,
 // update_pull_request and review_pull_request, onto the repository object's pulls routes
 // (repo/pulls-client.ts) with S(mcp, collab) on the caller's seal. A pull's conversation is its
 // issue part: `issue` reads it and `comment` adds to it, with the pull's number.
@@ -369,7 +369,7 @@ const pullRequest: Tool = {
           { InboxDomain: ctx.bindings.InboxDomain, token },
           { accountId: ctx.principal.id },
           {
-            subjects: [{ repoId, type: "PullRequest", number, path: null }],
+            subjects: [{ repoId, type: "PullRequest", number }],
           },
         ),
       INBOX_PURPOSE,
@@ -402,7 +402,7 @@ const openPullRequest: Tool = {
   name: "open_pull_request",
   title: "Open a pull request",
   description:
-    "Opens a pull request as you, from a branch of this repository (`head`: push it first) into `base`. `head` may be `owner:branch` for a branch of your fork. `draft` opens it as a draft, which can't merge until marked ready (update_pull_request). Refused if one is already open for the same branches, or a branch doesn't exist. @mentions in the body notify who they name.",
+    "Opens a pull request as you, from a branch of this repository (`head`: push it first) into `base`. `head` may be `owner:branch` for a branch of your fork. `draft` opens it as a draft, which can't merge until marked ready (update_pull_request). Refused if one is already open for the same branches, or a branch doesn't exist. @mentions in the body notify who they name. Opening it asks only the code owners for a review: when you want someone to look at it, or to merge it because you can't, name them in update_pull_request's `reviewers`.",
   inputSchema: object(
     {
       repo: S.repo,

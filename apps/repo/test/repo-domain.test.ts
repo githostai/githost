@@ -20,6 +20,8 @@ import { testSeal } from "./seal.ts";
 import * as PacksActor from "../src/packs/packs-actor.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as ReplicationOps from "../src/replication/replication-ops.ts";
+import * as RepoActor from "../src/repo/repo-actor.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 
 const ZERO = "0".repeat(40);
@@ -174,7 +176,6 @@ function fakes(
             );
           return { acked: b.events.at(-1)?.seq ?? 0, refused: [] };
         },
-        linkStatuses: async () => [],
         removeStatus: () => Promise.resolve(),
         audit: async (home, { origin, copies }) => {
           if (!tenant.audits) throw new Error("tenant unreachable");
@@ -235,7 +236,7 @@ function fakes(
             : "moved";
         },
         ids: async () => new Map<string, number>(),
-        siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
+        siteAdmins: () => Promise.resolve({ owner: "acme", ids: [71] }),
         askHearers: () =>
           Promise.resolve({ owner: null, saver: null, people: [] }),
         takenNames: async (_owners, names) => {
@@ -603,7 +604,7 @@ describe("Repo shell", () => {
     });
     expect(described.status).toBe(200);
     await described.text();
-    // Nor can they be deleted, by any admin (main's rule; rev-authority's A-338).
+    // Nor can they be deleted, by any admin.
     const deleted = await stub.fetch("https://repo/", {
       method: "DELETE",
       headers: await as(OWNER),
@@ -614,7 +615,7 @@ describe("Repo shell", () => {
     });
   });
 
-  it("sets the default branch only to a branch that exists (rev-authority's A-337)", async () => {
+  it("sets the default branch only to a branch that exists", async () => {
     const f = fakes(new Map([[OWNER, "admin"]]));
     const { stub } = await repo("private", f);
     await runInDurableObject(
@@ -1032,7 +1033,7 @@ describe("Repo shell", () => {
       const f = fakes();
       const { stub, repoId } = await repo("private", f);
       storePacks(f, repoId);
-      // A flight's parts (clone-via-r2.md), and another repository's.
+      // A flight's parts, and another repository's.
       f.stored.add(`flights/r${String(repoId)}/f1/0`);
       f.stored.add(`flights/r${String(repoId)}/f1/1`);
       f.stored.add("flights/r999999/f2/0");
@@ -1118,6 +1119,121 @@ describe("Repo shell", () => {
     }
   });
 
+  it("tells the site administrators once a purge has waited a day, and again each week it goes on waiting", async () => {
+    const f = fakes();
+    const { stub } = await repo("private", f);
+    await stub.fetch("https://repo/", {
+      method: "DELETE",
+      headers: await as(OWNER),
+    });
+    await drain(stub);
+    const purge = await stub.fetch("https://repo/purge", {
+      method: "POST",
+      headers: await as(OWNER),
+    });
+    expect(purge.status).toBe(202);
+    const DAY = 24 * 3600_000;
+    /** One look at a purge begun `days` ago, with a copy of its audit log still to send: what it told, and when it looks next. */
+    const look = (
+      days: number,
+    ): Promise<{ readonly titles: string[]; readonly next: number }> =>
+      runInDurableObject(
+        stub,
+        async (instance: RepoDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          sql.exec("DELETE FROM actor_queue");
+          const now = Date.now();
+          sql.exec(
+            "UPDATE repo_deletion SET purged_at = ?, purge_drained = 1",
+            now - Math.round(days * DAY),
+          );
+          QueueSql.forgetAll();
+          const context = instance.initContext();
+          if (context === undefined) throw new Error("no repository");
+          const inbox = () =>
+            ReplicationOps.pending(context)
+              .filter((r) => r.dest === "inbox:71")
+              .map((r) => r.event);
+          const before = inbox();
+          await RepoActor.receive({ context }, { type: "repo/delete" });
+          return {
+            titles: inbox()
+              .slice(before.length)
+              .map((e) => {
+                const told = JSON.parse(e) as {
+                  delivery: { subject: { title: string } };
+                };
+                return told.delivery.subject.title;
+              }),
+            next:
+              (sql
+                .exec<{ scheduled: number }>(
+                  "SELECT scheduled FROM actor_queue WHERE type = 'repo/delete'",
+                )
+                .toArray()[0]?.scheduled ?? now) - now,
+          };
+        },
+      );
+    await runInDurableObject(stub, (_i, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "INSERT OR IGNORE INTO audit_out (seq, home) SELECT MAX(seq), 11 FROM audit_log",
+      );
+    });
+    // A tenth of how long it has waited, in whole milliseconds, though the wait isn't a multiple of ten.
+    const early = await look(864_005 / DAY);
+    expect(early.titles).toEqual([]);
+    expect(early.next).toBeGreaterThanOrEqual(86_400);
+    expect(early.next).toBeLessThan(90_000);
+    expect(await look(0.5)).toMatchObject({ titles: [] });
+    const day = await look(1);
+    expect(day.titles).toEqual([
+      expect.stringMatching(
+        /^acme\/.+ \(repository \d+\) still isn't deleted for good after a day: githost is still saving its audit log to acme's account\.$/,
+      ),
+    ]);
+    // Waiting this long, it looks once an hour, not each 5 seconds.
+    expect(day.next).toBeGreaterThan(3500_000);
+    expect((await look(3)).titles).toEqual([]);
+    await runInDurableObject(stub, (_i, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "UPDATE repo_deletion SET told_at = told_at - ?",
+        7 * DAY,
+      );
+    });
+    expect((await look(8)).titles).toEqual([
+      expect.stringContaining("after 8 days"),
+    ]);
+    // The copy arrives. The same line says it's done, and the object goes only once that's delivered.
+    await runInDurableObject(stub, (_i, state: DurableObjectState) => {
+      state.storage.sql.exec("DELETE FROM audit_out");
+    });
+    const made = (): Promise<boolean> =>
+      runInDurableObject(
+        stub,
+        (_i, state: DurableObjectState) =>
+          state.storage.sql
+            .exec("SELECT 1 FROM sqlite_master WHERE name = 'repo_deletion'")
+            .toArray().length > 0,
+      );
+    let last: string[] = [];
+    for (let i = 0; i < 12 && last.length === 0; i++)
+      last = (await look(8)).titles;
+    expect(last).toEqual([
+      expect.stringMatching(
+        / \(repository \d+\) has now been deleted for good\.$/,
+      ),
+    ]);
+    expect(await made()).toBe(true);
+    const done = await runInDurableObject(stub, (instance: RepoDomain) => {
+      const context = instance.initContext();
+      if (context === undefined) throw new Error("no repository");
+      const before = RepoActor.deletionDone(context);
+      ReplicationOps.forgetPending(context);
+      return [before, RepoActor.deletionDone(context)];
+    });
+    expect(done).toEqual([false, true]);
+  });
+
   it("keeps its packs and its storage while it's still telling its pulls' bases, though that's held", async () => {
     const f = fakes();
     const { stub, repoId } = await repo("private", f);
@@ -1155,7 +1271,7 @@ describe("Repo shell", () => {
         );
         QueueSql.enqueue(
           sql,
-          { type: "forks/head-gone", cursor: 0 },
+          { type: "forks/head-gone", cursor: 0, by: null, seq: 0 },
           { priority: Queue.PRIORITY_BACKGROUND, scheduled: 0 },
         );
         sql.exec(
@@ -1478,7 +1594,7 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
     stub: DurableObjectStub<RepoDomain>,
     agentId: number,
     ownerId: number,
-    issue: { number: number } | { path: string },
+    issue: { number: number },
     microUsd: number,
     purpose = "usage/goal",
     chain: readonly number[] = [],
@@ -1613,9 +1729,6 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       status: 200,
       accepted: false,
     });
-    expect(
-      await tell(stub, MINE, OWNER, { path: "issues/none.md" }, 300),
-    ).toEqual({ status: 200, accepted: false });
     // Another owner's agent aiming its goal at an issue in a private repository it can't read.
     expect(
       await tell(stub, STRANGER, STRANGER_OWNER, { number: 1 }, 300),
@@ -1738,6 +1851,10 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       runInDurableObject(stub, (_i, state: DurableObjectState) =>
         state.storage.sql.exec("UPDATE cost_days SET day = day - ?", days),
       );
+    expect(await spent()).toEqual([
+      [STRANGER, 900, 900],
+      [MINE, 300, 300],
+    ]);
     // A day's spend is what the sum grew by: told 500 so far, 200 of it is new, on another day.
     await daysAgo(6);
     expect(await tellRule(MINE, { ...rule, microUsd: 500 })).toBe(204);
@@ -1871,7 +1988,7 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       actor_id: MINE,
       subject_kind: "budget",
       subject_id: String(BUDGET),
-      payload: JSON.stringify({ issue: 1, path: null, title: "t" }),
+      payload: JSON.stringify({ issue: 1, title: "t" }),
     };
     expect(await events()).toEqual([said]);
     // Told again, or of an older funding: nothing more.
@@ -1903,7 +2020,7 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
     const { stub } = await repo("private", f);
     await runInDurableObject(stub, (_i, state: DurableObjectState) => {
       state.storage.sql.exec(
-        "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('#1', 5, 5, 40, 300, 9), (':issues/x.md', 5, 5, 40, 50, 7)",
+        "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('#1', 5, 5, 40, 300, 9), ('#3', 5, 5, 40, 50, 7)",
       );
       state.storage.sql.exec(
         "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('#1', 6, 5, 40, 900, 8)",
@@ -1911,10 +2028,6 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       // A rule's, and one that spent nothing: no issue's.
       state.storage.sql.exec(
         "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('mod/stale', 6, 5, 40, 5000, 8), ('#1', 7, 5, 40, 0, 8)",
-      );
-      // Issue 2 is an issue file's: kept by its number, answered by its path.
-      state.storage.sql.exec(
-        "INSERT INTO issue_numbers (number, kind, path, at) VALUES (2, 'file', 'issues/held.md', 1)",
       );
       state.storage.sql.exec(
         "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('#2', 6, 5, 40, 20, 6)",
@@ -1950,8 +2063,8 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       rows: [
         {},
         {},
-        { issue: { path: "issues/x.md" }, microUsd: 50 },
-        { issue: { path: "issues/held.md" }, microUsd: 20 },
+        { issue: { number: 3 }, microUsd: 50 },
+        { issue: { number: 2 }, microUsd: 20 },
       ],
       more: false,
     });
@@ -1960,7 +2073,6 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       rows: [],
       more: false,
     });
-    expect((await readAs(stub, "?number=1&path=x", OWNER)).status).toBe(400);
     // Someone who can't read this private repository learns nothing of it.
     expect((await readAs(stub, "", 4242)).status).toBe(404);
     // Only a front's page reads it: the rows are unfiltered, so never on the caller's own credential.
@@ -1976,46 +2088,5 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
         })
       ).status,
     ).toBe(401);
-  });
-
-  it("keeps an imported issue's spend from when it was a file, and a goal that still names the file counts on it", async () => {
-    const f = fakes(new Map([[MINE, "admin"]]));
-    const { stub } = await repo("private", f);
-    await unrestricted(stub, f);
-    const sql = (...statements: string[]): Promise<void> =>
-      runInDurableObject(stub, (_i, state: DurableObjectState) => {
-        for (const s of statements) state.storage.sql.exec(s);
-      });
-    await sql(
-      "INSERT INTO issue_numbers (number, kind, path, at) VALUES (1, 'file', 'issues/plan.md', 1)",
-    );
-    await tell(stub, MINE, OWNER, { number: 1 }, 300);
-    // The import: the file's number is an issue's now, and its path stays beside it.
-    await sql(
-      "UPDATE issue_numbers SET kind = 'issue' WHERE number = 1",
-      "INSERT INTO issues (number, is_pull, title, author_id, author_relation, state, created_at, updated_at) VALUES (1, 0, 'Plan', 11, 'owner', 'open', 1, 1)",
-    );
-    expect(
-      await tell(stub, MINE, OWNER, { path: "issues/plan.md" }, 450),
-    ).toEqual({ status: 200, accepted: true });
-    const answer = {
-      status: 200,
-      body: {
-        rows: [
-          {
-            issue: { number: 1 },
-            title: "Plan",
-            agentId: MINE,
-            budgetId: MINE,
-            ownerId: OWNER,
-            microUsd: 450,
-            at: 5,
-          },
-        ],
-        more: false,
-      },
-    };
-    for (const query of ["", "?number=1", "?path=issues/plan.md"])
-      expect(await readAs(stub, query, OWNER)).toEqual(answer);
   });
 });

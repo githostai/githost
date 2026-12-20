@@ -57,11 +57,7 @@ export default async function walk(w: Walk): Promise<void> {
 
   // ines owns quarry alone, and harbor beside mara. Three agents are hers: scribe, her own; relay,
   // harbor's; and relay-two, harbor's, which relay made. keeper is harbor's too, and mara's.
-  await send("POST", "/api/principals", seed.token, {
-    name: "ines",
-    kind: "user",
-    token: false,
-  });
+  await send("PUT", "/api/admin/accounts/ines", seed.token, { token: false });
   const link = await send("POST", "/api/admin/signin/links", seed.session, {
     login: "ines",
   });

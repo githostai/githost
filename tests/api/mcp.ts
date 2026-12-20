@@ -1,5 +1,4 @@
-// githost's MCP server for agents (apps/mcp/src/, program repository
-// projects/platform/notebooks/mcp.md). What an agent relies on:
+// githost's MCP server for agents (apps/mcp/src/). What an agent relies on:
 // - the official MCP client (@modelcontextprotocol/client) works against it, as a 2026-07-28
 //   client and as a 2025 client with the handshake, with nothing but its githost token;
 // - every `page` a tool returns opens on the web (Claude Code draws no views: the link is what a person gets);
@@ -71,6 +70,8 @@ const TOOLS = [
   "project_add_item",
   "project_set_item",
   "project_save_view",
+  "project_status_updates",
+  "project_save_status_update",
   "overlaps",
   "pull_request",
   "pull_files",
@@ -91,6 +92,7 @@ const TOOLS = [
   "receipts",
   "session",
   "whoami",
+  "set_bio",
   "report_usage",
   "status_since",
   "begin_session",
@@ -137,6 +139,7 @@ const WRITES = [
   "project_add_item",
   "project_set_item",
   "project_save_view",
+  "project_save_status_update",
   "open_pull_request",
   "update_pull_request",
   "review_pull_request",
@@ -147,6 +150,7 @@ const WRITES = [
   "read_notification",
   "ack_delivery",
   "send",
+  "set_bio",
   "report_usage",
   "begin_session",
   "end_session",
@@ -489,145 +493,148 @@ export async function run(t: Helpers): Promise<void> {
     );
   });
 
-  await check("mcp: a project is its route; an issue is opened, spoken on and its comments edited", async () => {
-    // The shapes this check reads (docs/api/record.md, docs/api/mcp.md).
-    type Page = {
-      built_from: string | null;
-      project: { path: string } | null;
-      status: { markdown: string | null } | null;
-      page: string;
-    };
-    const poll = async <T>(
-      f: () => Promise<T>,
-      okf: (v: T) => boolean,
-      what: string,
-    ): Promise<T> => {
-      for (let i = 0; ; i++) {
-        const v = await f();
-        if (okf(v)) return v;
-        if (i > 200)
-          throw new Error(
-            `${what}: not after 20 s: ${JSON.stringify(v).slice(0, 400)}`,
-          );
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    };
-    // Issues: list, comment as the agent, read it back; a reader may speak, and not delete another's.
-    const { out: first } = await tool<{ number: number }>(w, "open_issue", {
-      repo,
-      title: "The first card",
-    });
-    expect(first.isError !== true, `open_issue: ${first.content[0]?.text}`);
-    const firstNo = first.structuredContent.number;
-    const { out: listed } = await tool<{ issues: { number: number }[] }>(
-      rd,
-      "issues",
-      { repo, state: "all" },
-    );
-    expect(
-      listed.isError !== true &&
-        listed.structuredContent.issues.some((x) => x.number === firstNo),
-      `issues: ${listed.content[0]?.text}`,
-    );
-    type Timeline = {
-      timeline: {
-        items: { kind: string; id?: number; body?: string }[];
+  await check(
+    "mcp: a project is its route; an issue is opened, spoken on and its comments edited",
+    async () => {
+      // The shapes this check reads (docs/api/record.md, docs/api/mcp.md).
+      type Page = {
+        built_from: string | null;
+        project: { path: string } | null;
+        status: { markdown: string | null } | null;
+        page: string;
       };
-    };
-    const comments = async (as: Principal) =>
-      (await tool<Timeline>(as, "issue", { repo, number: firstNo })).out;
-    const commentsOf = (o: Awaited<ReturnType<typeof comments>>) =>
-      o.isError === true
-        ? []
-        : o.structuredContent.timeline.items.filter(
-            (i) => i.kind === "comment",
-          );
-    const { out: said } = await tool<{ id: number }>(w, "comment", {
-      repo,
-      number: firstNo,
-      markdown: "On it.",
-    });
-    expect(said.isError !== true, `comment: ${said.content[0]?.text}`);
-    await poll(
-      () => comments(rd),
-      (o) => commentsOf(o).length === 1,
-      "the comment read back",
-    );
-    // edit_comment, then delete_comment, by the id `comment` answered.
-    const { out: edited } = await tool<{ id: number }>(w, "edit_comment", {
-      repo,
-      comment: said.structuredContent.id,
-      markdown: "On it, today.",
-    });
-    expect(
-      edited.isError !== true &&
-        edited.structuredContent.id === said.structuredContent.id,
-      `edit_comment: ${edited.content[0]?.text}`,
-    );
-    await poll(
-      () => comments(rd),
-      (o) =>
-        commentsOf(o).some(
-          (e) =>
-            e.id === said.structuredContent.id &&
-            (e.body ?? "").includes("On it, today."),
-        ),
-      "the edit read back",
-    );
-    const { out: notYours } = await tool(rd, "delete_comment", {
-      repo,
-      comment: said.structuredContent.id,
-    });
-    expect(
-      notYours.isError === true,
-      "a reader may not delete another's comment",
-    );
-    const { out: gone } = await tool(w, "delete_comment", {
-      repo,
-      comment: said.structuredContent.id,
-    });
-    expect(gone.isError !== true, `delete_comment: ${gone.content[0]?.text}`);
-    await poll(
-      () => comments(rd),
-      (o) => commentsOf(o).length === 0,
-      "the deletion read back",
-    );
-    const { out: heard } = await tool(rd, "comment", {
-      repo,
-      number: firstNo,
-      markdown: "Me too.",
-    });
-    expect(
-      heard.isError !== true,
-      `a reader's comment: ${heard.content[0]?.text}`,
-    );
-    // promote: a checklist item the issue doesn't have is refused, naming it.
-    const { out: noItem } = await tool(w, "promote", {
-      repo,
-      number: firstNo,
-      item: "No such item",
-    });
-    expect(
-      noItem.isError === true &&
-        /no unticked checklist item "No such item"/.test(
-          noItem.content[0]?.text ?? "",
-        ),
-      `promote: ${noItem.content[0]?.text}`,
-    );
-    await same(
-      "project",
-      { repo, path: "projects/alpha" },
-      `${R}/record?project=projects/alpha`,
-      (o: Page) => [o.project?.path, o.status?.markdown],
-      (j: Page) => [j.project?.path, j.status?.markdown],
-    );
-    const pj = (await tool<Page>(rd, "project", { repo, path: "" })).out
-      .structuredContent;
-    expect(
-      pj.page.endsWith(`/acceptance/${name}/record`),
-      `the root's page ${pj.page}`,
-    );
-  });
+      const poll = async <T>(
+        f: () => Promise<T>,
+        okf: (v: T) => boolean,
+        what: string,
+      ): Promise<T> => {
+        for (let i = 0; ; i++) {
+          const v = await f();
+          if (okf(v)) return v;
+          if (i > 200)
+            throw new Error(
+              `${what}: not after 20 s: ${JSON.stringify(v).slice(0, 400)}`,
+            );
+          await new Promise((r) => setTimeout(r, 100));
+        }
+      };
+      // Issues: list, comment as the agent, read it back; a reader may speak, and not delete another's.
+      const { out: first } = await tool<{ number: number }>(w, "open_issue", {
+        repo,
+        title: "The first card",
+      });
+      expect(first.isError !== true, `open_issue: ${first.content[0]?.text}`);
+      const firstNo = first.structuredContent.number;
+      const { out: listed } = await tool<{ issues: { number: number }[] }>(
+        rd,
+        "issues",
+        { repo, state: "all" },
+      );
+      expect(
+        listed.isError !== true &&
+          listed.structuredContent.issues.some((x) => x.number === firstNo),
+        `issues: ${listed.content[0]?.text}`,
+      );
+      type Timeline = {
+        timeline: {
+          items: { kind: string; id?: number; body?: string }[];
+        };
+      };
+      const comments = async (as: Principal) =>
+        (await tool<Timeline>(as, "issue", { repo, number: firstNo })).out;
+      const commentsOf = (o: Awaited<ReturnType<typeof comments>>) =>
+        o.isError === true
+          ? []
+          : o.structuredContent.timeline.items.filter(
+              (i) => i.kind === "comment",
+            );
+      const { out: said } = await tool<{ id: number }>(w, "comment", {
+        repo,
+        number: firstNo,
+        markdown: "On it.",
+      });
+      expect(said.isError !== true, `comment: ${said.content[0]?.text}`);
+      await poll(
+        () => comments(rd),
+        (o) => commentsOf(o).length === 1,
+        "the comment read back",
+      );
+      // edit_comment, then delete_comment, by the id `comment` answered.
+      const { out: edited } = await tool<{ id: number }>(w, "edit_comment", {
+        repo,
+        comment: said.structuredContent.id,
+        markdown: "On it, today.",
+      });
+      expect(
+        edited.isError !== true &&
+          edited.structuredContent.id === said.structuredContent.id,
+        `edit_comment: ${edited.content[0]?.text}`,
+      );
+      await poll(
+        () => comments(rd),
+        (o) =>
+          commentsOf(o).some(
+            (e) =>
+              e.id === said.structuredContent.id &&
+              (e.body ?? "").includes("On it, today."),
+          ),
+        "the edit read back",
+      );
+      const { out: notYours } = await tool(rd, "delete_comment", {
+        repo,
+        comment: said.structuredContent.id,
+      });
+      expect(
+        notYours.isError === true,
+        "a reader may not delete another's comment",
+      );
+      const { out: gone } = await tool(w, "delete_comment", {
+        repo,
+        comment: said.structuredContent.id,
+      });
+      expect(gone.isError !== true, `delete_comment: ${gone.content[0]?.text}`);
+      await poll(
+        () => comments(rd),
+        (o) => commentsOf(o).length === 0,
+        "the deletion read back",
+      );
+      const { out: heard } = await tool(rd, "comment", {
+        repo,
+        number: firstNo,
+        markdown: "Me too.",
+      });
+      expect(
+        heard.isError !== true,
+        `a reader's comment: ${heard.content[0]?.text}`,
+      );
+      // promote: a checklist item the issue doesn't have is refused, naming it.
+      const { out: noItem } = await tool(w, "promote", {
+        repo,
+        number: firstNo,
+        item: "No such item",
+      });
+      expect(
+        noItem.isError === true &&
+          /no unticked checklist item "No such item"/.test(
+            noItem.content[0]?.text ?? "",
+          ),
+        `promote: ${noItem.content[0]?.text}`,
+      );
+      await same(
+        "project",
+        { repo, path: "projects/alpha" },
+        `${R}/record?project=projects/alpha`,
+        (o: Page) => [o.project?.path, o.status?.markdown],
+        (j: Page) => [j.project?.path, j.status?.markdown],
+      );
+      const pj = (await tool<Page>(rd, "project", { repo, path: "" })).out
+        .structuredContent;
+      expect(
+        pj.page.endsWith(`/acceptance/${name}`),
+        `the root's page ${pj.page}`,
+      );
+    },
+  );
 
   await check(
     "mcp: a pull request, its files, and code search are their routes too",
@@ -1742,8 +1749,6 @@ export async function run(t: Helpers): Promise<void> {
         [author, author, author],
         "a draft waits on its author: MCP, GET pull, the list",
       );
-      // Retired: the review index behind GET /api/pulls (parity G-372, A-267: the route is gone;
-      // GitHub's pulls list, read above, says the same waiting_on).
       const dup = await refused(
         w,
         "open_pull_request",
@@ -1920,12 +1925,16 @@ export async function run(t: Helpers): Promise<void> {
         422,
         "the author can't approve their own",
       );
-      await refused(
-        rd,
-        "review_pull_request",
-        { number: n, event: "APPROVE" },
-        403,
-        "a reader can't review",
+      // A reader's approval is kept and doesn't count: the merge below still waits for one.
+      const { out: readers } = await tool<Review>(rd, "review_pull_request", {
+        repo: pr,
+        number: n,
+        event: "APPROVE",
+      });
+      eq(
+        readers.structuredContent.state,
+        "APPROVED",
+        `a reader approves ${readers.content[0]?.text}`,
       );
 
       const blocked = await refused(

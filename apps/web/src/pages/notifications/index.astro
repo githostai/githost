@@ -22,7 +22,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Inbox from "../../lib/inbox/read";
 import { myOrgs } from "../../lib/account/orgs";
 import CouldntRead from "../../components/CouldntRead.astro";
-import { readyOrder, readyTier, threadKind } from "../../lib/ready-list";
+import { asksWhenArchived, readyOrder, readyTier, threadKind } from "../../lib/ready-list";
 import { READY_WORDS } from "../../lib/ready";
 import { notificationsPath, ownerObvious, repoPath } from "../../lib/format";
 import { flash, load } from "../../lib/page";
@@ -138,8 +138,15 @@ const shown = [...listed.items, ...readyRead.items.filter((t) => !onPage.has(t.i
 const tierOf = (t: Inbox.Thread): number => readyTier(threadKind(t), true);
 const sinceOf = (t: Inbox.Thread): number => (t.updated_at === null ? 0 : Date.parse(t.updated_at));
 const isMessage = (t: Inbox.Thread): boolean => t.repository === null && t.subject.type === "Message";
-const ready = shown.filter((t) => !aside(t) && (t.tier === "ready_for_you" || isNotice(t)) && !isMessage(t));
-const info = shown.filter((t) => (aside(t) || (t.tier !== "ready_for_you" && !isNotice(t))) && !isMessage(t));
+const asks = shown.filter((t) => !aside(t) && (t.tier === "ready_for_you" || isNotice(t)) && !isMessage(t));
+/**
+ * What waits in a repository since archived asks nothing (asksWhenArchived): it's information, with no
+ * button. One more read, of the asks' repositories; where it fails, they stay ready.
+ */
+const archivedRepos = await Inbox.archivedAmong(s, asks.flatMap((t) => (t.repository === null ? [] : [t.repository.id]))).catch((): ReadonlySet<number> => new Set());
+const over = new Set(asks.filter((t) => t.repository !== null && archivedRepos.has(t.repository.id) && !asksWhenArchived(t.subject)).map((t) => t.id));
+const ready = asks.filter((t) => !over.has(t.id));
+const info = shown.filter((t) => (over.has(t.id) || aside(t) || (t.tier !== "ready_for_you" && !isNotice(t))) && !isMessage(t));
 /**
  * Messages, one line per sender: a team of agents sends enough that a line each would bury
  * everything below them on a phone. An agent's report is information; what it asks of a person belongs on its issue, where
@@ -291,7 +298,7 @@ const self = here();
     <div class="nt-nav">
       <nav aria-label="Notification filters" class="nt-views">
         <ul>
-          {views.map((v) => <li><a href={v.href} aria-current={v.current ? "page" : undefined}><Icon name={v.icon} /><span>{v.label}</span>{v.label === "Unread" && unreadAll > 0 && <span class="nt-count" title={countTitle}>{countText(unreadAll)}</span>}</a></li>)}
+          {views.map((v) => <li><a href={v.href} aria-current={v.current ? "page" : undefined}><Icon name={v.icon} inline /><span>{v.label}</span>{v.label === "Unread" && unreadAll > 0 && <span class="nt-count" title={countTitle}>{countText(unreadAll)}</span>}</a></li>)}
         </ul>
       </nav>
       {inbox.length > 0 && (
@@ -383,7 +390,7 @@ const self = here();
             <span class="nt-group-n">{infoLines.length}</span>
           </div>
           <ul class="nt-rows">
-            {infoLines.map(([t, also]) => <NoticeRow thread={t} also={also} back={self} whose={whose} short={short} mutable={t.repository !== null || t.repository_hidden !== undefined} />)}
+            {infoLines.map(([t, also]) => <NoticeRow thread={t} also={also} back={self} whose={whose} short={short} archived={over.has(t.id)} mutable={t.repository !== null || t.repository_hidden !== undefined} />)}
           </ul>
         </section>
       )}
@@ -452,7 +459,6 @@ const self = here();
        No wrapping: a phone keeps the icon, words and count on one line. */
     padding-block: max(0px, calc((2rem - 1lh) / 2));
   }
-  .nt-nav a > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
   .nt-nav a > span:first-of-type {
     flex: 1;
     min-width: 0;
@@ -460,7 +466,7 @@ const self = here();
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .nt-nav a :global(svg) {
+  .nt-nav a :global(svg) { /* global: an icon this page draws (Icon's svg carries no scope) */
     color: var(--fg-muted);
   }
   .nt-nav a:hover {
@@ -536,17 +542,18 @@ const self = here();
   .nt-waiting .n-said-by {
     margin: 0;
     color: var(--fg-muted);
-    line-height: 1.45;
+    /* As NoticeRow's: wrapped lines' 24px targets don't overlap. */
+    line-height: 1.7;
     overflow-wrap: anywhere;
     text-wrap: pretty;
   }
-  .nt-waiting .n-said-by :global(.who) {
+  .nt-waiting .n-said-by :global(.who) { /* global: ink for the name in this page's muted sentence: not a look Who has */
     color: var(--fg-default);
   }
   .nt-waiting .n-title,
-  .nt-waiting .n-said-by :global(.who a) {
-    padding-block: 2px;
-    margin-block: -2px;
+  .nt-waiting .n-said-by :global(.who a) { /* global: this sentence's own line height sets the links' 24px targets: not a look Who has */
+    padding-block: 3px;
+    margin-block: -3px;
   }
   .nt-waiting .n-title {
     color: var(--fg-default);
@@ -572,7 +579,7 @@ const self = here();
     margin-inline-start: var(--space-2);
     color: var(--fg-subtle);
   }
-  .nt-waiting .n-actions :global(.n-ask) {
+  .nt-waiting .n-actions :global(.n-ask) { /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (the row's Button) */
     white-space: nowrap;
   }
   @media (max-width: 599.98px) {

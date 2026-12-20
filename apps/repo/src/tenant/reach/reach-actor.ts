@@ -1,15 +1,18 @@
 // The reach aspect's queued work: filling and refreshing members' logins (reach-logins-ops.ts),
 // one bounded step at a time behind member_logins_state's mark; and telling auth a member left, so
-// the credentials they made for the organization's agents end (rev-authority A2b); and an invitation's
+// the credentials they made for the organization's agents end; and an invitation's
 // notice to the Inbox of whoever answers it (reach-invited-ops.ts).
+import { MAX_LOOKUP } from "@githost/directory/read";
 import type { MemberLeftMessage } from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
+import * as AuditNames from "../audit-names.ts";
 import type * as Tenant from "../tenant.ts";
 import { TOLD_AT_ONCE } from "./reach-askers.ts";
 import * as OwnersOps from "./owners-ops.ts";
 import * as ReachAskersOps from "./reach-askers-ops.ts";
 import * as ReachInvitedOps from "./reach-invited-ops.ts";
 import * as ReachLoginsOps from "./reach-logins-ops.ts";
+import * as ReachToldOps from "./reach-told-ops.ts";
 
 interface ReachLoginsMessage {
   readonly type: "reach/logins";
@@ -34,41 +37,58 @@ interface ReachOwnersMessage {
 
 type ReachMessage =
   | ReachLoginsMessage
+  | AuditNames.Message
   | ReachMemberLeftMessage
   | ReachForgetMessage
   | ReachOwnersMessage
-  | ReachInvitedOps.InvitedMessage;
+  | ReachInvitedOps.InvitedMessage
+  | ReachToldOps.ToldMessage;
 
 const reachPolicies: Queue.Policies<ReachMessage> = {
   "reach/logins": {
     kind: "must-not-be-lost",
     why: "Scheduled: a new member's login waits for it, and the daily sweep is how a rename reaches the order. The receiver never throws: a failed directory read queues its own successor a minute on, and a mark whose message was lost stops blocking after a day.",
     cost: 1,
+    rows: {
+      read: 18,
+      // 4 of them queue the day's check of the audit log's names (audit-names.ts), when none waits.
+      written: 12,
+      each: { read: 6, written: 3, most: ReachLoginsOps.LOGINS_STEP },
+    },
+  },
+  "reach/audit-names": {
+    kind: "must-not-be-lost",
+    why: "The only way a deleted account's name leaves the audit log when the account was never a member here. A failed directory read throws, and the drain tries it again; the last page queues the next day's walk.",
+    cost: 1,
+    // Its items are the names it checks: 1 read each, and a renamed or deleted one's rows besides.
+    rows: {
+      read: 12,
+      written: 6,
+      each: { read: 4, written: 3, most: AuditNames.NAMES_STEP },
+    },
   },
   "reach/member-left": {
     kind: "must-not-be-lost",
     why: "Queued in the removal's transaction: the only way auth hears that the tokens this member made for the organization's agents must end. A failed send throws, and the drain tries it again.",
     cost: 1,
+    rows: { read: 20, written: 4 },
   },
   "reach/forget": {
     kind: "must-not-be-lost",
     why: "Queued in the change's transaction, one page of repositories a message: until a repository is told, a removed member's reads of it go on for up to a minute. A failed call throws, and the drain tries it again.",
     cost: TOLD_AT_ONCE,
+    rows: { read: 20, written: 4 },
   },
   "reach/owners": {
     kind: "must-not-be-lost",
     why: "Queued with a change of owners: until it runs, a revoke may not say it leaves this organization without one. The receiver never throws: a failed write queues the next try a minute on, and one that was lost is queued again when the object next wakes.",
     cost: 1,
-    // The owners, 100 at most (OwnersSql.selectOwnerIds); measured at 111 and 2 with 150.
-    rows: { read: 115, written: 2 },
-  },
-  // Its older name: kept for the ones still waiting (reach-invited-ops.ts).
-  "reach/invited": {
-    kind: "must-not-be-lost",
-    why: "Queued in the invitation's transaction: the only way the invitee, or an invited agent's person, hears of it in their Inbox (it still lists, unannounced, if lost). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
-    cost: 1,
-    // At most six rows, each by its key, and the queue's own. Worked out from the code, not measured.
-    rows: { read: 12, written: 2 },
+    // Its items are the page of owners it sends (OwnersSql.selectOwnerIds): 111 and 2 at a full one.
+    rows: {
+      read: 12,
+      written: 4,
+      each: { read: 2, written: 0, most: MAX_LOOKUP },
+    },
   },
   "told/invited": {
     kind: "must-not-be-lost",
@@ -76,6 +96,13 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     cost: 1,
     // At most six rows, each by its key, and the queue's own. Worked out from the code, not measured.
     rows: { read: 12, written: 2 },
+  },
+  "told/role": {
+    kind: "must-not-be-lost",
+    why: "Queued in a direct grant's transaction: the only way the repository's webhooks hear that a collaborator was added, changed or removed. A failed call throws, and the drain tries it again; the repository records one.",
+    cost: 1,
+    // One call, with what to say in the message: the Tenant's own tables aren't read.
+    rows: { read: 5, written: 2 },
   },
 };
 
@@ -87,15 +114,20 @@ async function receiveReachMessage(
     case "reach/logins":
       await ReachLoginsOps.step(access.context, Date.now());
       return;
+    case "reach/audit-names":
+      await AuditNames.step(access.context, message.after, Date.now());
+      return;
     case "reach/forget":
       await ReachAskersOps.tellQueued(access.context);
       return;
     case "reach/owners":
       await OwnersOps.tellQueued(access.context, Date.now());
       return;
-    case "reach/invited":
     case "told/invited":
       await ReachInvitedOps.tell(access.context, message);
+      return;
+    case "told/role":
+      await ReachToldOps.tell(access.context, message);
       return;
     case "reach/member-left": {
       const { context } = access;

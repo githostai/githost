@@ -1,5 +1,5 @@
 // The RunnerQueue Domain's Durable Object (backend-domain): one per registered runner, `r<runnerId>`.
-// Program design: design/runner-queue.md; its routes are runner-queue-routes.ts, which drive the
+// Its routes are runner-queue-routes.ts, which drive the
 // edge.
 //
 // The edge, in order: read the claims once (addressed to this object); match the route and check
@@ -46,10 +46,12 @@ import { readObject } from "../tenant/tenant-parse.ts";
 import * as BootActor from "./boot/boot-actor.ts";
 import * as Minutes from "./boot/minutes.ts";
 import * as CutOps from "./boot/cut-ops.ts";
+import * as LimitOps from "./limit/limit-ops.ts";
 import * as ForgetActor from "./boot/forget-actor.ts";
 import * as BootSql from "./boot/boot-sql.ts";
 import * as JobsOps from "./jobs/jobs-ops.ts";
 import * as JobsSql from "./jobs/jobs-sql.ts";
+import * as RemovedOps from "./jobs/removed-ops.ts";
 import * as UnansweredActor from "./jobs/unanswered-actor.ts";
 import * as UntakenActor from "./jobs/untaken-actor.ts";
 import * as AnswerActor from "./jobs/answer-actor.ts";
@@ -78,9 +80,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...JobsSql.migrations,
   ...SessionsSql.migrations,
   ...OutboxSql.migrations,
-  ...OutboxSql.causesMigrations,
   ...OutboxSql.cutMigrations,
-  ...SessionsSql.ranMigrations,
   ...BootSql.migrations,
 ];
 
@@ -299,6 +299,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (entity !== undefined)
           context.entity = SessionsOps.withHeard(entity, context.heard);
         LinkOps.removed(context, now);
+        storage.transactionSync(() => RemovedOps.endAll(context, now));
         return noContent();
       }
       case "PUT /capacity": {
@@ -313,6 +314,20 @@ class RunnerQueueDomain extends DurableObject<Env> {
       }
       case "POST /jobs": {
         if (enqueued === undefined) return notFound();
+        // A removed computer's: the job is refused below, and what it still holds ends first.
+        if (context.entity.revokedAt !== null)
+          storage.transactionSync(() => RemovedOps.endAll(context, now));
+        // A person is waiting for it to open, so a limit that keeps it shut is said now, not at its boot.
+        if (enqueued.spec.kind === "open") {
+          const { ownerId, runnerId } = context.entity;
+          const refused = await context.ports.admitMinutes(ownerId, runnerId);
+          if (refused !== null)
+            throw new HttpError({
+              status: 403,
+              type: "over-limit",
+              message: refused.why,
+            });
+        }
         const answer = storage.transactionSync(() => {
           const queued = JobsOps.enqueue(context, enqueued, now);
           BootActor.queueAsk(context, now);
@@ -426,6 +441,9 @@ class RunnerQueueDomain extends DurableObject<Env> {
           );
         return json(out.answer);
       }
+      case "POST /limit/lifted":
+        storage.transactionSync(() => LimitOps.lifted(context, now));
+        return noContent();
       case "POST /ran": {
         const ran = Parse.parseRan(
           Reflect.get(await readObject(request), "ran"),
@@ -433,7 +451,12 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (context.entity.agentId !== null)
           await context.ports.chargeMinutes(
             context.entity.ownerId,
-            Minutes.minutesCharge(context.entity.runnerId, ran, false),
+            Minutes.minutesCharge(
+              context.entity.runnerId,
+              Minutes.machineOf(context.entity.agentId, context.entity.size),
+              ran,
+              false,
+            ),
           );
         return noContent();
       }
@@ -446,7 +469,12 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (ran !== undefined && context.entity.agentId !== null)
           await context.ports.chargeMinutes(
             context.entity.ownerId,
-            Minutes.minutesCharge(context.entity.runnerId, ran, true),
+            Minutes.minutesCharge(
+              context.entity.runnerId,
+              Minutes.machineOf(context.entity.agentId, context.entity.size),
+              ran,
+              true,
+            ),
           );
         const moved = storage.transactionSync(() => {
           // A container's githostd is gone with it, and so is any job it had taken and not answered:
@@ -469,7 +497,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
           }
           return [
             // Before the reconcile, which would put them to sleep as if they'd finished.
-            ...(cut === undefined ? [] : CutOps.cutOff(context, cut, now)),
+            ...(cut === undefined
+              ? ran === undefined
+                ? []
+                : LimitOps.stopped(context, now)
+              : CutOps.cutOff(context, cut, now)),
             // A container's githostd always has the plugin: what it last said stands.
             ...SessionsOps.reconcile(
               context,
@@ -513,7 +545,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         type: "wrong-runner",
         message: "The body names another runner.",
       });
-    await this.requireOwner(opened, def.ownerId, def.ownerType);
+    if (!this.actsForOwner(opened, def)) return notFound();
     this.schema.build();
     const sql = this.ctx.storage.sql;
     const made = this.ctx.storage.transactionSync(() =>
@@ -558,11 +590,17 @@ class RunnerQueueDomain extends DurableObject<Env> {
       });
     if (row.agentId === null || claims.acting.id !== row.agentId)
       return notFound();
-    return await context.ports.machine(
+    const answer = await context.ports.machine(
       { runnerId: row.runnerId, agentId: row.agentId },
       op,
       request,
     );
+    // Whoever is in it hears when the month's limit stops it, on what they ask for anyway.
+    const limitedAt = BootSql.selectLimitedAt(context.sql);
+    if (limitedAt === null || answer.status === 101) return answer;
+    const said = new Response(answer.body, answer);
+    said.headers.set("x-limited-at", String(limitedAt));
+    return said;
   }
 
   /**
@@ -651,7 +689,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
   /** Whether a service seal is auth's acting for `row`'s owner. */
   actsForOwner(
     opened: OpenedClaims | undefined,
-    row: RunnerQueue.Val,
+    row: Pick<RunnerQueue.Def, "ownerId">,
   ): boolean {
     const c = opened?.claims;
     return (
@@ -699,6 +737,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
       folders: context.heard?.folders ?? SessionsSql.selectFolders(sql),
       jobs: JobsSql.selectRecent(sql, 20).map(JobsSql.stored),
       openJobs: JobsSql.countOpen(sql),
+      limitedAt: BootSql.selectLimitedAt(sql),
       jobsPrunedBefore: JobsSql.selectPrunedBefore(sql),
       askedAt: this.askedAt ?? context.entity.askedAt,
       online,

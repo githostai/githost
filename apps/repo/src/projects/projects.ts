@@ -1,4 +1,4 @@
-// The Project Domain's contract (program projects/design/idb-projects/PROJECTS-V2.md): GitHub's Projects
+// The Project Domain's contract (docs/contributing/projects.md): GitHub's Projects
 // (v2), one object per Project, `p<id>`. A Project is owned by a person or an organization, holds its
 // fields (Title and Status built in; text, number, date, single select and iteration), and its items:
 // issues and pull requests from any repository its owner's people can read, and drafts. Each item keeps
@@ -50,6 +50,11 @@ interface StandingAnswer {
   readonly standing: ProjectStanding;
   readonly readable: readonly number[];
   /**
+   * Of the repositories asked about, those whose owners weren't asked (projects-domain.ts portsOf:
+   * MAX_OWNERS_ASKED): their items are hidden, and say only why.
+   */
+  readonly unasked: readonly number[];
+  /**
    * The highest Project role an agent's grant and token let a collaborator's role give it, by their
    * organization_projects ("none" without it); null for anyone else, and for an agent neither bounds.
    */
@@ -58,6 +63,28 @@ interface StandingAnswer {
 
 /** The most repositories one standing call asks about. */
 const MAX_STANDING_REPOS = 1000;
+/**
+ * The most owners whose Tenants a standing call asks which of their repositories the caller reads:
+ * the Project's owner, and the two others with the most repositories among the items asked about. A
+ * Tenant answers only for its own, so an item from a fourth owner's repository is hidden, unless
+ * that owner's answer is remembered (OWNER_ANSWER_MS): POST /owners/check asks the next ones.
+ */
+const MAX_OWNERS_ASKED = 3;
+
+/**
+ * How long another owner's answer for one caller's credential is remembered, in the Project object's
+ * memory, from when it answered: a page asks fresh only MAX_OWNERS_ASKED, and checking more owners
+ * (POST /owners/check) lets the next page show their items. The Project's owner is never remembered.
+ */
+const OWNER_ANSWER_MS = 30_000;
+
+/** The most remembered answers one Project object holds, the oldest dropped first. */
+const MAX_OWNER_ANSWERS = 1000;
+
+/** What checking the next owners did: how many owners with items here are still unchecked for the caller. */
+interface OwnersChecked {
+  readonly left: number;
+}
 
 /** An account as a Project shows it: a creator, an assignee. */
 interface ProjectPerson {
@@ -284,7 +311,11 @@ type StoredContent =
 type ItemContent =
   | StoredContent
   /** An issue or pull request in a repository the caller doesn't read: GitHub's REDACTED item, as it's answered (never stored). */
-  | { readonly type: "Redacted" };
+  | {
+      readonly type: "Redacted";
+      /** Hidden because its repository's owner wasn't asked (MAX_OWNERS_ASKED), not because the caller can't read it. */
+      readonly unasked?: true;
+    };
 
 /** An item's value for one custom field. */
 type ItemValue =
@@ -368,6 +399,12 @@ interface ItemPatch {
    * caller, if it's still as that close left it. The value is the close's own time, its `closedAt`.
    */
   readonly reopen?: number | undefined;
+  /**
+   * githost's web alone (Undo): the values the item must still hold, the ones the write it takes back
+   * set, in place of `expect`; another is a 409. A change to its issue, or to another field, doesn't
+   * stop it.
+   */
+  readonly holds?: readonly ValueSet[] | undefined;
 }
 
 /** People put on an issue and taken off it, by account id. */
@@ -380,6 +417,26 @@ interface AssigneesChange {
 interface ArchiveSet {
   readonly items: readonly number[];
   readonly archived: boolean;
+}
+
+/** One item's part of a ValuesSet. */
+interface ItemValueSet {
+  readonly itemId: number;
+  /** What it takes; null clears it. */
+  readonly value: ValueSet["value"];
+  /** What the page showed it holding: an item that holds something else now is left as it is. */
+  readonly was: ValueSet["value"];
+  /** Undo of a write that closed the issue: as ItemPatch.reopen. */
+  readonly reopen: number | null;
+}
+
+/**
+ * POST /items/values: one field's value on many items in one write, each its own (a table's paste,
+ * its clear, its Undo). At most MAX_PASTE.
+ */
+interface ValuesSet {
+  readonly fieldId: number;
+  readonly sets: readonly ItemValueSet[];
 }
 
 /** GET /archive: a page of the archived items, the latest archived first, and the words they match. */
@@ -702,6 +759,64 @@ const CHART_LAYOUTS: readonly ChartLayout[] = [
   "line",
 ];
 
+/** GitHub's ProjectV2StatusUpdateStatus: where a Project stands, as a status update says. */
+type StatusUpdateStatus =
+  | "INACTIVE"
+  | "ON_TRACK"
+  | "AT_RISK"
+  | "OFF_TRACK"
+  | "COMPLETE";
+const STATUS_UPDATE_STATUSES: readonly StatusUpdateStatus[] = [
+  "ON_TRACK",
+  "AT_RISK",
+  "OFF_TRACK",
+  "INACTIVE",
+  "COMPLETE",
+];
+
+/**
+ * A status update (GitHub's ProjectV2StatusUpdate): where the Project stands, in its writer's words
+ * (markdown), with the dates it's working to. Anyone who may change the Project posts one; its writer
+ * or an admin edits or deletes it.
+ */
+interface StatusUpdateVal {
+  /** From 1 in the Project, never given out twice; the newest is the highest. */
+  readonly id: number;
+  readonly status: StatusUpdateStatus | null;
+  /** YYYY-MM-DD, or null. */
+  readonly startDate: string | null;
+  readonly targetDate: string | null;
+  readonly body: string;
+  readonly creator: ProjectPerson;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** POST /status-updates, PATCH /status-updates/:id: what a writer says. */
+type StatusUpdateSave = Pick<
+  StatusUpdateVal,
+  "status" | "startDate" | "targetDate" | "body"
+>;
+
+/** GET /status-updates: `first` (1..MAX_STATUS_UPDATES_PAGE) older than the cursor `after`. */
+interface StatusUpdatesQuery {
+  readonly first: number;
+  readonly after: string | null;
+}
+
+/** A page of status updates, newest first, with what the caller may do. */
+interface FramedStatusUpdates {
+  readonly project: ProjectVal;
+  readonly role: ProjectRole;
+  readonly updates: readonly StatusUpdateVal[];
+  readonly total: number;
+  readonly after: string | null;
+}
+
+/** The longest body a status update keeps (GitHub's comment body), and the most one page reads. */
+const MAX_STATUS_UPDATE_BODY = 65_536;
+const MAX_STATUS_UPDATES_PAGE = 50;
+
 /** A chart: a field across X, optionally one it's grouped by, items counted or a number field summed. */
 interface ChartVal {
   /** Its number in the Project, from 1; 0 for the chart a Project shows before any is saved. */
@@ -854,10 +969,10 @@ interface ProjectVal {
   readonly creator: ProjectPerson;
   /** What an organization's members may do here (GitHub's base role); a person's Project has none. */
   readonly baseRole: ProjectRole | "none";
-  /** The repository folder it's the board of, `<repoId>:<path>`; null for none. */
-  readonly folder: string | null;
   /** An organization's template, offered to start new Projects from (markProjectV2AsTemplate). */
   readonly template: boolean;
+  /** Its newest status update (GitHub's ProjectV2.statusUpdates' first), which its header says; null for none. */
+  readonly status: StatusUpdateVal | null;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -1227,6 +1342,8 @@ interface GridRow {
   readonly position: number;
   /** "Redacted": an item in a repository the caller doesn't read, titled to say so, with nothing of its content. */
   readonly type: "Issue" | "PullRequest" | "DraftIssue" | "Redacted";
+  /** A Redacted row's owner wasn't asked (MAX_OWNERS_ASKED): checking more owners may show it. */
+  readonly unasked?: true;
   readonly title: string;
   readonly number: number | null;
   readonly repo: { readonly owner: string; readonly name: string } | null;
@@ -1309,6 +1426,12 @@ interface Grid {
   } | null;
   /** Items the filter (and the slice) match, each once. */
   readonly total: number;
+  /**
+   * Some of the items read are from owners who weren't asked (MAX_OWNERS_ASKED), so this may be
+   * partial: hidden before the filter, such an item matches almost none and is in no row. Judged
+   * before the filter too, so it never says whether a hidden item would match.
+   */
+  readonly unasked: boolean;
   /** The view's slice panel; null when it slices by nothing. */
   readonly slice: Slice | null;
 }
@@ -1525,6 +1648,18 @@ interface StatusTold {
   /** The issue's state now, when this closed or reopened it. */
   readonly issue: IssueState | null;
 }
+/** One item's part of a Project telling a Repo many Statuses: what StatusTold answers for one. */
+interface StatusTell {
+  readonly number: number;
+  readonly itemId: number;
+  readonly status: ItemStatus;
+  readonly close: boolean;
+  readonly reopen: number | null;
+}
+/** The Repo's answer to them (PUT /project-items/statuses/:projectId), one each, in their order. */
+interface StatusesTold {
+  readonly told: readonly StatusTold[];
+}
 /**
  * A write's answer: the item now, what it changed as it was (ItemBefore), and what auto-close did,
  * null when it had nothing to do (off, another Status, a pull request, an issue closed already).
@@ -1545,9 +1680,40 @@ type FramedViewItems = FramedItems & {
   readonly views: readonly ViewVal[];
 };
 /** The archived items, and what the caller may do here: a writer brings them back. */
-type FramedArchive = FramedItems & { readonly role: ProjectRole };
+type FramedArchive = FramedItems & {
+  readonly role: ProjectRole;
+  /**
+   * Some of the repositories read are from owners who weren't asked (MAX_OWNERS_ASKED), so a search
+   * may be partial. Judged by the repositories, never by what matched.
+   */
+  readonly unasked: boolean;
+};
 /** The items a POST /archive changed, as they are now; one gone, or already so, isn't among them. */
 type FramedArchived = Framed & { readonly items: readonly ItemVal[] };
+/** An item a POST /items/values left holding what was asked, and what that did to its issue. */
+interface ItemValueWas {
+  readonly itemId: number;
+  /** What it held before: its Undo's `value`. */
+  readonly value: ValueSet["value"];
+  readonly autoClose: AutoClose | null;
+  /** When this write closed its issue: its Undo's `reopen`. */
+  readonly closedAt: number | null;
+  readonly reopened: Reopened | null;
+}
+
+/**
+ * What a POST /items/values did: the items that hold what was asked, as they are now, with what each
+ * held (`before`, in the same order; one that held it already is among them, unwritten). Left as they
+ * were: `changed`, which held something other than `was`, and `waiting`, whose issues are in more
+ * repositories than one write tells of a Status (MAX_PASTE_REPOS); asked again, they're next. One
+ * gone, or in a repository the caller doesn't read, is in none of them.
+ */
+type FramedValuesSet = Framed & {
+  readonly items: readonly ItemVal[];
+  readonly before: readonly ItemValueWas[];
+  readonly changed: readonly number[];
+  readonly waiting: readonly number[];
+};
 
 /** A page of a list: `after` the cursor of the last row shown; null at the end. */
 interface Page<T> {
@@ -1588,6 +1754,13 @@ const tooLarge = (open: number): string =>
   " for now. Views in the Project's order work.";
 /** The most issues one POST /items/batch adds (GitHub's Add item from repository). */
 const MAX_BATCH_ADD = 50;
+/** The most items one POST /items/values sets. */
+const MAX_PASTE = 50;
+/**
+ * The most repositories one POST /items/values tells of a Status, one call each: the route's calls
+ * stay fixed however many items are set.
+ */
+const MAX_PASTE_REPOS = 5;
 /** The longest title and body, GitHub's: an issue's. */
 const MAX_TITLE = 256;
 const MAX_BODY = 65_536;
@@ -1670,6 +1843,11 @@ export type {
   ChartLayout,
   ChartSave,
   ChartVal,
+  StatusUpdateStatus,
+  StatusUpdateVal,
+  StatusUpdateSave,
+  StatusUpdatesQuery,
+  FramedStatusUpdates,
   Insights,
   ItemState,
   BurnupRange,
@@ -1704,6 +1882,12 @@ export type {
   FramedItem,
   ArchiveQuery,
   ArchiveSet,
+  ItemValueSet,
+  ValuesSet,
+  ItemValueWas,
+  FramedValuesSet,
+  StatusTell,
+  StatusesTold,
   FramedArchive,
   FramedArchived,
   FramedItems,
@@ -1711,6 +1895,7 @@ export type {
   ItemAdd,
   ItemContent,
   StandingAnswer,
+  OwnersChecked,
   StoredContent,
   AssigneesChange,
   ItemBefore,
@@ -1752,6 +1937,9 @@ export {
   MAX_AUTO_ADDS,
   CHART_LAYOUTS,
   MAX_CHARTS,
+  STATUS_UPDATE_STATUSES,
+  MAX_STATUS_UPDATE_BODY,
+  MAX_STATUS_UPDATES_PAGE,
   MAX_CHART_KEYS,
   MAX_COPIED_DRAFTS,
   MAX_GROUPS,
@@ -1778,6 +1966,8 @@ export {
   MAX_ITEMS,
   FIELD_USE_COUNTED,
   MAX_BATCH_ADD,
+  MAX_PASTE,
+  MAX_PASTE_REPOS,
   MAX_OPTIONS,
   MAX_PAGE,
   MAX_TITLE,
@@ -1785,6 +1975,9 @@ export {
   REPO_RANK,
   MAX_COLLABORATORS,
   MAX_STANDING_REPOS,
+  MAX_OWNERS_ASKED,
+  OWNER_ANSWER_MS,
+  MAX_OWNER_ANSWERS,
   MAX_TEXT_REPOS,
   withinTextRepos,
   contentFacts,

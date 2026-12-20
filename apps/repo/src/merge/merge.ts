@@ -69,10 +69,25 @@ interface Owners {
 interface Check {
   readonly head: Repo.Oid;
   readonly tip: Repo.Oid;
+  /** The commit the head and the tip share; absent, not known. */
+  readonly base?: Repo.Oid | null | undefined;
   readonly methods: Methods;
   /** null until resolved (or when the base's rule doesn't ask for code owners). */
   readonly owners: Owners | null;
   readonly at: Repo.Millis;
+}
+
+/**
+ * How far base branch's walk has come (merge-walk.ts; migrations/merge-walk): the tip the last one
+ * reached, null when none has, and when it began; and the one under way, `tip` null between walks.
+ */
+interface Walk {
+  readonly covered: Repo.Oid | null;
+  readonly began: Repo.Millis;
+  readonly tip: Repo.Oid | null;
+  readonly tipBegan: Repo.Millis | null;
+  /** The last pull request the one under way looked at. */
+  readonly after: number;
 }
 
 /** The setting that blocks a merge. */
@@ -179,6 +194,11 @@ interface AutoMergeEnable {
 /** The merge box: the pull page's merge section, read beside the conversation. */
 interface MergeBox {
   readonly gate: Gate;
+  /**
+   * Whose latest verdict approves or asks for changes and counts for nothing, since they couldn't write
+   * here when they gave it, or (where the base's rule asks for reviews) can't now.
+   */
+  readonly notCounted: readonly Repo.AccountId[];
   /** The methods the repository allows. */
   readonly allowed: readonly Pulls.MergeMethod[];
   readonly autoMerge: Pulls.AutoMerge | null;
@@ -239,7 +259,7 @@ interface MergeRefused {
     | "paths"
     | "over-limit"
     | "unavailable"
-    /** The push hooks refused the merged tip (A-473): `message` is their lines. */
+    /** The push hooks refused the merged tip: `message` is their lines. */
     | "hooks"
     /**
      * Secret scanning: what the merge made (its message) holds githost credentials, sent to their holders'
@@ -279,6 +299,7 @@ export type {
   Blocker,
   MergeableState,
   Reviewers,
+  Walk,
   Who,
   Gate,
   CheckState,

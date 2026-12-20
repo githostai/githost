@@ -16,7 +16,7 @@ const HOUR_SLOTS = 12;
 /** The slots in a day. */
 const DAY_SLOTS = 288;
 
-/** A row of the ledger (migrations/ledger/0001-ledger.sql). */
+/** A row of the ledger (migrations/ledger). */
 interface LedgerEntry {
   readonly id: string;
   readonly kind: "open" | "transfer" | "close" | "spend";
@@ -148,6 +148,12 @@ interface LedgerBooks {
 
 /** An entry of many calls: its id starts so. */
 const CLOSED = "day:";
+/** The entry that takes an agent's own budget away while it works on: its id starts so. */
+const REMOVED = "removed:";
+
+/** Whether an entry of this agent's own takes its budget away, where a retirement's close ends it. */
+const isRemoval = (self: number, e: LedgerEntry): boolean =>
+  e.kind === "close" && e.agentId === self && e.id.startsWith(REMOVED);
 
 const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 10);
 
@@ -235,7 +241,8 @@ function add(books: LedgerBooks, e: LedgerEntry, merged = false): void {
   else {
     books.money.push(e);
     if (e.agentId === books.self) {
-      if (e.kind === "close") {
+      if (isRemoval(books.self, e)) books.limited = false;
+      else if (e.kind === "close") {
         books.closedAt = e.at;
         return;
       }
@@ -354,10 +361,11 @@ interface LedgerPart {
   readonly since: number;
 }
 
-/** Whose money it is now, oldest first: what came from each, less what went back. */
+/** Whose money it is now, oldest first: what came from each, less what went back, since it last had none. */
 function partsOf(books: LedgerBooks): LedgerPart[] {
   const parts = new Map<number | null, LedgerPart>();
   for (const e of books.money) {
+    if (isRemoval(books.self, e)) parts.clear();
     if (e.agentId !== books.self || e.kind === "close") continue;
     const was = parts.get(e.otherId);
     parts.set(e.otherId, {
@@ -446,6 +454,7 @@ function linesOf(books: LedgerBooks): Budget.Line[] {
 function kindOf(self: number, e: LedgerEntry): Budget.Kind {
   if (e.kind === "spend") return "spend";
   if (e.agentId === self) {
+    if (isRemoval(self, e)) return "removed";
     if (e.kind === "open") return "set";
     if (e.kind === "close") return "return";
     if (e.microUsd >= 0) return "fund";
@@ -466,7 +475,12 @@ function lineOf(
     id: e.id,
     at: e.at,
     kind,
-    amount: kind === "set" ? (after.budget ?? 0) : Math.abs(e.microUsd),
+    amount:
+      kind === "set"
+        ? (after.budget ?? 0)
+        : kind === "removed"
+          ? Math.max(0, -e.microUsd)
+          : Math.abs(e.microUsd),
     by: e.byId,
     other:
       e.agentId === self ? (e.kind === "spend" ? null : e.otherId) : e.agentId,
@@ -515,6 +529,7 @@ export {
   MAX_RUNS,
   SPEND_EVERY_MS,
   CLOSED,
+  REMOVED,
   DAY_MS,
   SLOT_MS,
   add,

@@ -7,6 +7,7 @@ import * as DirectoryActor from "./directory/directory-actor.ts";
 import * as FactsActor from "./facts/facts-actor.ts";
 import * as IngestActor from "./ingest/ingest-actor.ts";
 import * as ListingActor from "./listing/listing-actor.ts";
+import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
 import * as PlacesActor from "./places/places-actor.ts";
 import * as ReachActor from "./reach/reach-actor.ts";
 import * as RetentionActor from "./retention/retention-actor.ts";
@@ -19,6 +20,7 @@ type TenantMessage =
   | FactsActor.Message
   | IngestActor.Message
   | ListingActor.Message
+  | MachineTimeActor.Message
   | PlacesActor.Message
   | ReachActor.Message
   | RetentionActor.Message
@@ -42,14 +44,17 @@ async function receiveTenantMessage(
     case "listing/spend":
       ListingActor.receive(access, message);
       return;
+    case "machines/lifted":
+      return MachineTimeActor.receive(access, message);
     case "places/free":
       return PlacesActor.receive(access, message);
     case "reach/logins":
+    case "reach/audit-names":
     case "reach/member-left":
     case "reach/forget":
-    case "reach/invited":
     case "reach/owners":
     case "told/invited":
+    case "told/role":
       return ReachActor.receive(access, message);
     case "retention/prune":
       return RetentionActor.receive(access, message);
@@ -68,6 +73,7 @@ const tenantPolicies: Queue.Policies<TenantMessage> = {
   ...FactsActor.policies,
   ...IngestActor.policies,
   ...ListingActor.policies,
+  ...MachineTimeActor.policies,
   ...PlacesActor.policies,
   ...ReachActor.policies,
   ...RetentionActor.policies,

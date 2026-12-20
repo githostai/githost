@@ -94,8 +94,10 @@ window"), keeps what you typed, and shows what's there now beside it: **Save my 
 doesn't say what it began from replaces what's there, as on GitHub.
 
 What you've typed in a comment and not sent stays in that browser tab: follow a link, open another
-line of a diff or reload, and it's in its box when you come back. Sending it, **Cancel**, signing out
-or closing the tab lets it go.
+line of a diff or reload, and it's in its box when you come back. So does a title or description
+you're editing, and what you've typed on the New issue and Open a pull request forms, but not the
+labels, people or milestone you've ticked there. Sending it, **Cancel**, signing out or closing the
+tab lets it go.
 
 A title is different. Renaming an issue or a pull request shows the old title on its timeline, to
 everyone who can read it, as on GitHub, so never put a secret in a title. If a secret was readable

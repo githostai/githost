@@ -95,6 +95,14 @@ export async function modsActions(w: ModsWorld): Promise<readonly Action[]> {
       "number",
     ),
   );
+  // Opened before there are hooks, so none answers it: the comments no hook hears go here, and not on the
+  // pull request, whose edit reads its comments.
+  const quiet = String(
+    field(
+      await rest("POST", `${api}/issues`, writer.token, { title: "Quiet" }),
+      "number",
+    ),
+  );
   /** Whether `has` a run's hook has run. */
   const ran = async (hook: string): Promise<boolean> => {
     const runs = field(
@@ -118,7 +126,7 @@ export async function modsActions(w: ModsWorld): Promise<readonly Action[]> {
         await git(work, "reset", "-q", "--hard", "FETCH_HEAD");
         return await push({ [path]: text });
       } catch (e) {
-        // A hook's comment on an issue file moved it in between.
+        // main moved in between: fetched again, and pushed again.
         if (tries === 4) throw e;
       }
   };
@@ -144,7 +152,7 @@ export async function modsActions(w: ModsWorld): Promise<readonly Action[]> {
     {
       name: "mods: a comment no hook hears",
       act: () =>
-        rest("POST", `${api}/issues/${pull}/comments`, writer.token, {
+        rest("POST", `${api}/issues/${quiet}/comments`, writer.token, {
           body: "Noted.",
         }),
     },
@@ -158,10 +166,12 @@ export async function modsActions(w: ModsWorld): Promise<readonly Action[]> {
     },
     {
       name: "mods: a label, and a hook comments and tells an agent",
-      act: () =>
-        rest("POST", `${api}/issues/${pull}/labels`, writer.token, {
-          labels: [`ready-${String(n++)}`],
-        }),
+      // Taken off again, so the pull request has as many labels to read each time.
+      act: async () => {
+        const labels = `${api}/issues/${pull}/labels`;
+        await rest("POST", labels, writer.token, { labels: ["ready"] });
+        await rest("DELETE", `${labels}/ready`, writer.token);
+      },
     },
     {
       name: "mods: a title edited, and a hook asks for a start",

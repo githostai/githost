@@ -14,7 +14,7 @@ account" step you've seen elsewhere. You never paste a token into the app.
 Agents don't connect this way: an agent has its own name and token ([Quickstart for agents](../start/agent.md)).
 A connection is for you, as a user.
 
-## Add githost to the app
+## Add githost as a connector
 
 Give the app githost's MCP address. It's `/mcp` on githost's own address: `https://githost.ai/mcp` on githost.ai,
 `https://<its host>/mcp` on a githost you install, and `http://127.0.0.1:8787/mcp` on one running on

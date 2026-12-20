@@ -11,12 +11,14 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { after, before, describe, it } from "node:test";
 import { servePort } from "../port.ts";
+import { joinComputer } from "../runner/join.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import {
   countSubrequests,
   describeCount,
   summarizeCount,
 } from "./subrequests.ts";
+import { holdSuiteRows } from "./rows.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const PERSON = "ines";
@@ -268,15 +270,9 @@ void describe("an agent makes, runs and retires another", () => {
     ));
     for (const name of ["shop", "notes"])
       await rest("POST", "/api/v3/user/repos", person, { name, private: true });
-    runner = String(
-      field(
-        await rest("POST", "/api/v3/user/runners", person, {
-          name: "box",
-          capacity: 4,
-        }),
-        "token",
-      ),
-    );
+    runner = (
+      await joinComputer(base, { session: signedIn, name: "box", capacity: 4 })
+    ).token;
   });
 
   after(async () => {
@@ -598,15 +594,14 @@ void describe("an agent makes, runs and retires another", () => {
       name: "plans",
       private: true,
     });
-    runner = String(
-      field(
-        await rest("POST", `/api/v3/orgs/${ORG}/runners`, person, {
-          name: "orbit box",
-          capacity: 4,
-        }),
-        "token",
-      ),
-    );
+    runner = (
+      await joinComputer(base, {
+        session: signedIn,
+        org: ORG,
+        name: "orbit box",
+        capacity: 4,
+      })
+    ).token;
     const repositories = [ORG + "/plans"];
     const made = await rest("POST", `/api/v3/orgs/${ORG}/agents`, person, {
       name: "lead",
@@ -735,6 +730,13 @@ void describe("an agent makes, runs and retires another", () => {
     );
   });
 
+  void it("kept every Durable Object use within its rows ceiling", async () => {
+    const over = await holdSuiteRows(base);
+    ok(
+      over.length === 0,
+      `rows over their ceilings (routes.ts OBJECT_ROWS, a route's or a message policy's rows):\n${over.join("\n")}`,
+    );
+  });
   void it("left no error in the serve's log, and kept every subrequest bound", async (t) => {
     ok(!/SQLITE_ERROR/.test(log), log.slice(-4000));
     ok(!/delivery to inbox\S* failed/.test(log), log.slice(-4000));

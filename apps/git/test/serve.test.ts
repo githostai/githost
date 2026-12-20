@@ -17,7 +17,6 @@ import {
   basicCredential,
   type Charged,
   failedResponse,
-  unverifiedKind,
   MALFORMED,
   gitRoute,
   type GitDeps,
@@ -83,6 +82,8 @@ function world(o: {
   admitVerify?: boolean;
   /** What the CredentialLimiter answers a seal-cached credential. */
   admitCredential?: boolean;
+  /** The seals that open as a CI job's token. */
+  jobSeals?: readonly string[];
   /** What auth answers when a seal-cached credential is charged to its account. */
   charge?: (n: number) => Charged;
 }) {
@@ -135,6 +136,9 @@ function world(o: {
           exp: Date.now() + 60_000,
         }))
       )(credential, asked.verify.length);
+    },
+    async isJobSeal(seal) {
+      return o.jobSeals?.includes(seal) ?? false;
     },
     async claim(purpose, seal) {
       const c = `${purpose}:${seal ?? "anonymous"}`;
@@ -243,52 +247,44 @@ describe("who's asked for credentials", () => {
     expect(asked.claims).toEqual(["fetch:anonymous"]);
   });
 
-  it("a CI job's or dispatch's seal goes to repo as what git acts on, unverified here; any other seal is challenged", async () => {
-    const seal = (kind: string) =>
-      "v2." +
-      btoa(JSON.stringify({ iss: "repo", sub: { kind }, aud: ["repo"] }))
-        .replace(/\+/g, "-")
-        .replace(/\//g, "_")
-        .replace(/=+$/, "") +
-      ".c2ln";
-    const job = seal("job");
-    const ok = world({});
-    const res = await serveGit(
+  it("a CI job's seal goes to repo as what git acts on, on a bucket of its own", async () => {
+    const job = "v2.am9i.c2ln";
+    for (const authorization of [
+      basic("x-access-token", job),
+      `Bearer ${job}`,
+    ]) {
+      const { deps, asked } = world({ jobSeals: [job] });
+      const res = await serveGit(
+        new Request(URL_REFS, { headers: { authorization } }),
+        deps,
+        "r",
+      );
+      expect(res.status).toBe(200);
+      expect(asked.verify).toEqual([]);
+      expect(asked.verifyIp).toBe(0);
+      expect(asked.credential).toEqual([job]);
+      expect(asked.claims).toEqual([`fetch:${job}`]);
+    }
+  });
+
+  it("any other seal is charged to its address and challenged, then told to wait, with repo never asked", async () => {
+    const req = () =>
       new Request(URL_REFS, {
-        headers: { authorization: basic("x-access-token", job) },
-      }),
-      ok.deps,
-      "r",
-    );
-    expect(res.status).toBe(200);
-    expect(ok.asked.verify).toEqual([]);
-    expect(ok.asked.credential).toEqual([job]);
-    expect(ok.asked.claims).toEqual([`fetch:${job}`]);
-    // The runner's checkout of its dispatch's commit, on the dispatch's seal as a bearer.
-    const dispatch = seal("dispatch");
-    const runner = world({});
-    const checkout = await serveGit(
-      new Request(URL_REFS, {
-        headers: { authorization: `Bearer ${dispatch}` },
-      }),
-      runner.deps,
-      "r",
-    );
-    expect(checkout.status).toBe(200);
-    expect(runner.asked.verify).toEqual([]);
-    expect(runner.asked.claims).toEqual([`fetch:${dispatch}`]);
-    const other = world({});
-    const refused = await serveGit(
-      new Request(URL_REFS, {
-        headers: { authorization: `Bearer ${seal("user")}` },
-      }),
-      other.deps,
-      "r",
-    );
+        headers: { authorization: basic("x-access-token", "v2.b3RoZXI.c2ln") },
+      });
+    const { deps, asked } = world({});
+    const refused = await serveGit(req(), deps, "r");
     expect(refused.status).toBe(401);
-    expect(other.asked.verify).toEqual([]);
-    expect(other.asked.claims).toEqual([]);
-    expect(unverifiedKind("v2.!!!.x")).toBeNull();
+    const spent = world({ admitVerify: false });
+    const waits = await serveGit(req(), spent.deps, "r");
+    expect(await waits.text()).toMatch(/Too many new credentials/);
+    for (const a of [asked, spent.asked]) {
+      expect(a.verifyIp).toBe(1);
+      expect(a.credential).toEqual([]);
+      expect(a.verify).toEqual([]);
+      expect(a.claims).toEqual([]);
+      expect(a.refs).toEqual([]);
+    }
   });
 
   it("a signed-out push is challenged before repo is asked, and spends no limiter", async () => {
@@ -512,7 +508,7 @@ describe("shedding (platform-lead: only a credential that verifies earns its own
     expect(asked.verifyIp).toBe(1);
     // Once verified, it's charged to its own bucket instead, each time.
     expect(asked.credential).toEqual(["ghp_x", "ghp_x"]);
-    // And to its account, on the seal it was cached under (A-615).
+    // And to its account, on the seal it was cached under.
     expect(asked.charged).toEqual(["seal-1", "seal-1"]);
   });
 
@@ -539,7 +535,7 @@ describe("shedding (platform-lead: only a credential that verifies earns its own
 
   it("a refusal at the charge that isn't for the credential or the rate keeps its status: a stopped agent's push says why, never a 500", async () => {
     const why =
-      "mona stopped you at 2026-12-16T05:20:00Z. You can read, and save your work to a new branch under ended/helper/";
+      "mona stopped you at 2026-12-16T05:20:00Z. You can save your work to a new branch under ended/helper/";
     const { deps, asked } = world({
       // The first request verifies; the second is served on the cached seal, charged at auth.
       charge: () => {
@@ -1307,7 +1303,7 @@ describe("failedResponse", () => {
         status: 403,
         type: "agent-stopped",
         message:
-          "mona stopped you at 2026-12-16T05:20:00Z. You can read, and save your work to a new branch under ended/helper/",
+          "mona stopped you at 2026-12-16T05:20:00Z. You can save your work to a new branch under ended/helper/",
       }),
     );
     expect(stopped.status).toBe(403);

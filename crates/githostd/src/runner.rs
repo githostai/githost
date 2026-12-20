@@ -205,6 +205,12 @@ enum Given {
     Unheard,
 }
 
+/// Whether githost took this computer off: a 401 to the runner's own call or its socket, or the
+/// socket closed as removed (4003, docs/api/runners.md).
+fn credential_refused(error: &str) -> bool {
+    error.contains("answered 401") || error.contains("closed it: 4003")
+}
+
 /// What an answer's failure means. One githost refuses for good is settled: said again, it would be
 /// refused again.
 fn given(error: &str) -> Given {
@@ -321,7 +327,7 @@ fn kept_note(folder: &Path) -> String {
         .map(|(n, len)| format!("\n- {}/{n} ({})", ended::KEPT_DIR, disk::human(*len)))
         .collect();
     format!(
-        "\n\nAn earlier session ended with work githost wouldn't take as a push, so githostd kept it \
+        "\n\nAn earlier session ended with work githost wouldn't take as a push, so githost-runner kept it \
          in your folder as git bundles:{}\n`git bundle list-heads <file>` names the branch in each; \
          `git fetch <file> <branch>` in the clone takes it back. Push what you want to keep, then \
          delete the bundle: it's saved with your folder until you do.",
@@ -528,6 +534,11 @@ const UNCOUNTED: &str = "uncounted.json";
 /// long after it has no work (apps/engine container-life.ts).
 const LAST_SAVE: Duration = Duration::from_secs(8 * 60);
 
+/// How long an ended session's pushes to `ended/` are tried again while githost says to wait. What
+/// still isn't pushed is then kept in the agent's folder, and it's inside [`LAST_SAVE`], so a
+/// container has time left to save that folder.
+const ENDED_PUSHES: Duration = Duration::from_secs(5 * 60);
+
 /// The most jobs in flight at once, each on its own thread.
 const MAX_JOBS: usize = 16;
 
@@ -562,6 +573,8 @@ pub struct Runner {
     /// take turns. Different agents never wait on each other: a slow clone holds only its own.
     agents: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     pub stopping: AtomicBool,
+    /// githost refused this computer's own credential (401): it was removed there.
+    removed: AtomicBool,
     git_http: ureq::Agent,
     last_report: Mutex<i64>,
     /// Held while answers are given, so the loop never asks for a job past one on its way.
@@ -730,7 +743,7 @@ struct Login {
     spent: bool,
     /// A session not under Remote Control was launched in this container start: unsandboxed, it
     /// could leave something asking the login door before githostd does, so the login isn't asked
-    /// for here (rev-auth's condition on #56) and a launch under Remote Control needs a new
+    /// for here (#56) and a launch under Remote Control needs a new
     /// container, as when spent.
     others: bool,
 }
@@ -842,7 +855,7 @@ pub fn exports(vars: &[(String, String)]) -> String {
 /// take an agent as retired and delete its saved folder in time, its work never pushed. Unanswered, the
 /// job goes to the next container, whose githostd still has the session; a stop is done as the
 /// container ends, and the folder stays saved.
-const LEFT_TO_NEXT: &str = "this githostd was stopped before the agent's clones were back from its saved \
+const LEFT_TO_NEXT: &str = "this githost-runner was stopped before the agent's clones were back from its saved \
                        folder, so the job is left to the next one";
 
 /// How long a visit to the machine keeps an idle container up after the door was last used.
@@ -1123,7 +1136,7 @@ pub fn remember(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
     let person = PathBuf::from(std::env::var_os("HOME").ok_or("HOME isn't set")?);
     if !home.starts_with(&person) {
         return Err(format!(
-            "githostd's home {} has to be in {}, which is what's saved",
+            "githost-runner's home {} has to be in {}, which is what's saved",
             home.display(),
             person.display()
         ));
@@ -1231,7 +1244,7 @@ fn shm_root(home: &Path) -> PathBuf {
 
 /// A fresh folder `name`, mode 0700, in `root`: `root` made 0700 if it isn't there, and trusted
 /// only if it's a real folder (never a link), ours, and 0700, since /dev/shm is anyone's to write
-/// and `root`'s name can be guessed (rev-auth on #138). `name` is made new: anything there is
+/// and `root`'s name can be guessed (#138). `name` is made new: anything there is
 /// removed first. None when any of that doesn't hold; the caller falls back to its own folder.
 fn private_dir_in(root: &Path, name: &str) -> Option<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
@@ -1425,19 +1438,7 @@ impl Runner {
             no_caps: std::sync::atomic::AtomicBool::new(false),
         };
         let api = Client::new(cfg.runner_host(), runner_token);
-        let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("githostd"));
-        let named = crate::util::run_as(
-            exe.clone(),
-            &std::env::args_os().next().unwrap_or_default(),
-            &std::env::current_dir().unwrap_or_default(),
-            &std::env::var_os("PATH").unwrap_or_default(),
-        );
-        // Not a link an agent could point elsewhere: what's at that path guards the agents.
-        let exe = if crate::walls::agents_can_write(&named, &home, &cfg.root(&home)) {
-            exe
-        } else {
-            named
-        };
+        let exe = crate::walls::this_program(&home, &cfg.root(&home));
         // A refusal's body says why (stopped, not in the grant): ended.rs reads it.
         let git_http: ureq::Agent = ureq::Agent::config_builder()
             .user_agent(crate::util::USER_AGENT)
@@ -1460,6 +1461,7 @@ impl Runner {
             tokens: Mutex::default(),
             agents: Mutex::default(),
             stopping: AtomicBool::new(false),
+            removed: AtomicBool::new(false),
             git_http,
             last_report: Mutex::new(0),
             answering: Mutex::new(()),
@@ -1551,7 +1553,7 @@ impl Runner {
             Ok(s) => {
                 if s.sent > 0 {
                     eprintln!(
-                        "githostd: saved {} of {} files, {} bytes sent, {} ms",
+                        "githost-runner: saved {} of {} files, {} bytes sent, {} ms",
                         s.changed,
                         s.files,
                         s.sent,
@@ -1613,7 +1615,7 @@ impl Runner {
                 // A limit or an outage: a plain sleep, so what it's sent next wakes it, and its
                 // backoff bounds the wakes while the limit holds. The harness's words stay in this
                 // machine's record; githost hears the cause's sentence.
-                (Some(e), _) if e.passing() => {
+                (Some(e), _) if e.passing() && e.cause != Cause::NoKey => {
                     record(
                         &self.home,
                         json!({ "session": session, "asleep": e.cause.name(), "harness_said": e.text }),
@@ -1626,14 +1628,17 @@ impl Runner {
                     report = Report::waiting(Some(e.cause), e.until);
                     None
                 }
-                // Failed for good: said, and githost doesn't wake it again (it would fail again).
+                // Failed until someone puts it right: said to whoever made it. A message or a start
+                // wakes it; what waits for it already doesn't (it would fail again).
                 (Some(e), _) => {
                     record(
                         &self.home,
                         json!({ "session": session, "asleep": e.cause.name(), "harness_said": e.text }),
                     );
+                    let sentence = e.cause.sentence_on(s.agent.model.as_deref());
                     report = Report::waiting(Some(e.cause), None);
-                    Some(format!("its last turn failed: {}", e.cause.sentence()))
+                    report.message = Some(sentence.clone());
+                    Some(format!("its last turn failed: {sentence}"))
                 }
                 // Not a failure: whatever cut it short (it was stopped before its first turn, say),
                 // what it's sent next wakes it. Said here only, so githost's Inbox hears it's asleep;
@@ -1698,7 +1703,7 @@ impl Runner {
 
     /// SIGTERM or SIGINT: stop, saving at once rather than when the jobs and the long poll are done.
     /// Cloudflare's stop for inactivity kills the container about 5 s after its SIGTERM (measured
-    /// 2026-12-15; program projects/runner/notebooks/reliability.md).
+    /// 2026-12-15; the wiki's What-we-learned-about-Cloudflare-Containers).
     pub fn stop_by_signal(&self) {
         self.stopping.store(true, Ordering::Relaxed);
         self.save();
@@ -2109,13 +2114,22 @@ impl Runner {
             // Git asks the runner for the agent's credential on githost, and only there. The
             // empty helper first clears every helper configured before it (system, global, the
             // repository's), so nothing else, like the person's keychain, answers for githost.
-            ("GIT_CONFIG_COUNT", "3".into()),
+            // And what git would otherwise start from a repository's own config, whoever runs git in
+            // the session's folders, Claude Code included: this outranks the repository's.
+            ("GIT_CONFIG_COUNT", "6".into()),
             ("GIT_CONFIG_KEY_0", "credential.helper".into()),
             ("GIT_CONFIG_VALUE_0", String::new()),
             ("GIT_CONFIG_KEY_1", format!("credential.{host}.helper")),
             ("GIT_CONFIG_VALUE_1", helper),
             ("GIT_CONFIG_KEY_2", format!("credential.{host}.useHttpPath")),
             ("GIT_CONFIG_VALUE_2", "false".into()),
+            ("GIT_CONFIG_KEY_3", "core.fsmonitor".into()),
+            ("GIT_CONFIG_VALUE_3", "false".into()),
+            ("GIT_CONFIG_KEY_4", "core.pager".into()),
+            ("GIT_CONFIG_VALUE_4", "cat".into()),
+            ("GIT_CONFIG_KEY_5", "protocol.ext.allow".into()),
+            ("GIT_CONFIG_VALUE_5", "never".into()),
+            ("GIT_PAGER", "cat".into()),
             ("GIT_AUTHOR_NAME", name.clone()),
             ("GIT_AUTHOR_EMAIL", email.clone()),
             ("GIT_COMMITTER_NAME", name),
@@ -2347,6 +2361,12 @@ impl Runner {
                 }
             }
         }
+        // Claude Code's small calls on a model the session may use (ANTHROPIC_SMALL_FAST_MODEL is the
+        // older name for the same thing).
+        if let Some(m) = &s.agent.small_model {
+            settings["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = json!(m);
+            settings["env"]["ANTHROPIC_SMALL_FAST_MODEL"] = json!(m);
+        }
         let container = self.cfg.container.is_some();
         let settings = crate::kit::settings(settings, &s.kit, container);
         let mcp = crate::kit::mcp(
@@ -2421,7 +2441,7 @@ impl Runner {
         } else if self.cfg.container.is_some() {
             // The owner's login here, from a session under Remote Control: an unsandboxed session
             // could read it. It's given back first (the file gone, the lease let go, spent), and
-            // this launch goes to a new container (rev-auth's reverse case on #56).
+            // this launch goes to a new container (#56).
             if self.holds_login() {
                 self.give_back_login();
                 return Err(SPENT.into());
@@ -2440,7 +2460,7 @@ impl Runner {
             let moved = self.set_aside(&s.workdir)?;
             if !moved.is_empty() {
                 prompt += &format!(
-                    "\n\ngithostd was updated, and now keeps the agents on this computer to their own \
+                    "\n\ngithost-runner was updated, and now keeps the agents on this computer to their own \
                      files. Claude Code no longer takes settings, hooks, skills or servers from your \
                      folder, so what was there has been moved, once: {}. It's yours to read.",
                     moved.join(", ")
@@ -2990,8 +3010,8 @@ impl Runner {
         self.budget_plugin().map_err(|why| {
             format!(
                 "{login} has a budget, and nothing here would count what it spends or stop it: {why}. \
-                 Take `plugin_dir` out of config.json, so githostd uses the one it carries, and \
-                 restart githostd"
+                 Take `plugin_dir` out of config.json, so githost-runner uses the one it carries, and \
+                 restart githost-runner"
             )
         })
     }
@@ -3002,16 +3022,7 @@ impl Runner {
         if self.cfg.container.is_some() {
             return Ok(());
         }
-        let env = self.base_env();
-        let version = std::process::Command::new(&self.cfg.claude)
-            .arg("--version")
-            .env_clear()
-            .envs(env.iter().map(|(k, v)| (k, v)))
-            .stdin(std::process::Stdio::null())
-            .output()
-            .map_err(|e| format!("{}: {e}", self.cfg.claude))?;
-        crate::walls::new_enough(&String::from_utf8_lossy(&version.stdout))?;
-        crate::walls::sandbox_works(&env)
+        crate::walls::agents_can_start(&self.cfg.claude, &self.base_env())
     }
 
     // ---- jobs ----
@@ -3106,7 +3117,7 @@ impl Runner {
                     .unwrap_or("a panic");
                 let v = crate::cause::failure(
                     &job.kind,
-                    &format!("githostd failed on this job: {why}"),
+                    &format!("githost-runner failed on this job: {why}"),
                 );
                 record(
                     &self.home,
@@ -3451,14 +3462,14 @@ impl Runner {
                     );
                     note += &format!(
                         "\n\n{} was a clone that never finished (no branches, nothing checked out), \
-                         saved as it was when it was cut off. githostd took it away: clone it again \
+                         saved as it was when it was cut off. githost-runner took it away: clone it again \
                          if you need it.",
                         repo.display()
                     );
                 } else {
                     wake = true;
                     note += &format!(
-                        "\n\n{} came back from your saved folder without its history, and githostd \
+                        "\n\n{} came back from your saved folder without its history, and githost-runner \
                          is fetching it back now, in the background, so git there fails until it's \
                          done. It's done when {} exists; if it can't be, {} says why, and what you \
                          have there is kept.",
@@ -3489,7 +3500,7 @@ impl Runner {
             );
         }
         if !clones.is_empty() {
-            note += "\n\ngithostd is cloning these for you now, in the background, so you can begin \
+            note += "\n\ngithost-runner is cloning these for you now, in the background, so you can begin \
                      meanwhile:";
             for c in &clones {
                 note += &format!("\n- {} into {}", c.url, c.dest.display());
@@ -3580,7 +3591,7 @@ impl Runner {
                     let _ = std::fs::write(
                         failed_note(&home),
                         format!(
-                            "githostd couldn't put this clone back from your saved folder: {e}\n\
+                            "githost-runner couldn't put this clone back from your saved folder: {e}\n\
                              It's still saved, as you left it, and comes back at your next wake.\n"
                         ),
                     );
@@ -3606,7 +3617,7 @@ impl Runner {
         let _ = std::fs::write(
             failed_note(repo),
             "This was a clone that never finished (no branches, nothing checked out), saved as it was \
-             when it was cut off. githostd took it away: clone it again if you need it.\n",
+             when it was cut off. githost-runner took it away: clone it again if you need it.\n",
         );
     }
 
@@ -3998,7 +4009,7 @@ impl Runner {
                     let _ = crate::util::write_private(
                         &failed_note(&c.dest),
                         format!(
-                            "githostd couldn't clone {} here ({tried} tries): {e}\nClone it yourself: \
+                            "githost-runner couldn't clone {} here ({tried} tries): {e}\nClone it yourself: \
                              git clone {} {}\n",
                             c.url,
                             c.url,
@@ -4146,11 +4157,17 @@ impl Runner {
                 )
             }
             Err(e) => {
-                // claude couldn't continue it: start fresh in the same folder, and say why.
                 self.with_state(|st| {
                     st.sessions.remove(&session);
                 });
                 self.tokens.lock().unwrap().remove(&session);
+                // Its conversation is still here: the start fails and says why, and the next one goes
+                // on with it. Started fresh, the agent would lose it for good.
+                if !e.contains("No conversation found") {
+                    return Err(format!(
+                        "it couldn't go on with its conversation, which is kept for its next start: {e}"
+                    ));
+                }
                 if let Some(f) = &s.files_of {
                     let _ = std::fs::remove_dir_all(self.home.join("sessions").join(f));
                     self.remove_tmp(f);
@@ -4209,6 +4226,8 @@ impl Runner {
         // What it was started on, which a session taken back from githost doesn't know.
         s.agent.model = job.agent.model.clone().or(s.agent.model);
         s.agent.effort = job.agent.effort.clone().or(s.agent.effort);
+        // Where its small calls go, as githost says each time: the limit it's held to may differ.
+        s.agent.small_model = job.agent.small_model.clone();
         let plugin = self.resumes_with_plugin(s.plugin);
         if job.agent.budget && !plugin {
             return Err(format!(
@@ -4574,6 +4593,7 @@ impl Runner {
                     why: &format!("Session {} {why}.", s.session),
                     now: now(),
                     limits: ended::Limits::default(),
+                    until: Instant::now() + ENDED_PUSHES,
                 };
                 // A clone still without its objects (the container came up for this stop, with no
                 // session to wake them) has nothing to push until they're back.
@@ -5194,6 +5214,9 @@ impl Runner {
                 self.unresumable.lock().unwrap().extend(gone);
                 self.warnings.lock().unwrap().splice(0..0, noted);
                 record(&self.home, json!({ "warning": format!("report: {e}") }));
+                if credential_refused(&e) {
+                    self.removed.store(true, Ordering::Relaxed);
+                }
                 return Err(e);
             }
         }
@@ -5582,6 +5605,34 @@ impl Runner {
         self.unresumable.lock().unwrap().push(v);
     }
 
+    /// githost refused this computer's credential: it was removed there, and githost has ended its
+    /// sessions. Each is stopped here too, with what it left running, and its folder left as it is,
+    /// as `leave --without-saving` does. Nothing is pushed: the agents' tokens no longer work.
+    fn stop_removed(&self) {
+        let env = self.base_env();
+        let mut stopped = Vec::new();
+        for s in self.sessions() {
+            let r = self.claude.stop(&s.native, &env);
+            sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
+            if self.gone(&s, &r, &env).is_ok() {
+                self.with_state(|st| st.sessions.remove(&s.session));
+            }
+            stopped.push(s.agent.login.clone());
+        }
+        eprintln!(
+            "githost-runner: this computer was removed from githost, so it stopped{}. The agents' \
+             folders are still under {}. To add it again, make a new code under Settings › Where \
+             agents run; to take githost-runner off, run `githost-runner leave`.",
+            if stopped.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", stopped.join(", "))
+            },
+            self.root().display()
+        );
+        record(&self.home, json!({ "removed": true, "stopped": stopped }));
+    }
+
     /// `githostd leave`'s first half: end every session this computer holds, and tell githost.
     ///
     /// With `save`, each is ended as a stop ends it (`end`): Claude Code's session stopped, what it
@@ -5695,7 +5746,7 @@ impl Runner {
         let root = self.root().canonicalize().unwrap_or_else(|_| self.root());
         if !crate::trust::trusted(&crate::trust::state_file(), &root) {
             let w = format!(
-                "{NOT_TRUSTED} {} yet, so `claude --bg` will refuse to start sessions there: run `githostd trust`",
+                "{NOT_TRUSTED} {} yet, so `claude --bg` will refuse to start sessions there: run `githost-runner trust`",
                 root.display()
             );
             record(&self.home, json!({ "warning": w }));
@@ -5704,8 +5755,8 @@ impl Runner {
         if let Some(was) = &self.claude.mode_changed_from {
             let w = format!(
                 "sessions here run in acceptEdits, not the {was} this computer was set to: on a \
-                 person's own computer githostd uses acceptEdits for every session. Set \
-                 permission_mode to acceptEdits in config.json, or remove it, and restart githostd \
+                 person's own computer githost-runner uses acceptEdits for every session. Set \
+                 permission_mode to acceptEdits in config.json, or remove it, and restart githost-runner \
                  to stop this warning"
             );
             record(&self.home, json!({ "warning": w }));
@@ -5715,7 +5766,7 @@ impl Runner {
         self.machine_is("Available");
         // Said before anyone starts an agent here, not only when one can't.
         if let Err(w) = self.check_sandbox() {
-            eprintln!("githostd: {w}");
+            eprintln!("githost-runner: {w}");
             record(&self.home, json!({ "warning": w }));
             self.conditions.lock().unwrap().push(homeless(&w));
         }
@@ -5747,7 +5798,7 @@ impl Runner {
             })
         });
         println!(
-            "githostd ready: {} (capacity {})",
+            "githost-runner ready: {} (capacity {})",
             self.cfg.host(),
             self.cfg.capacity
         );
@@ -5788,6 +5839,9 @@ impl Runner {
                 for p in
                     std::mem::take(&mut *ch.problems.lock().unwrap_or_else(PoisonError::into_inner))
                 {
+                    if credential_refused(&p) {
+                        self.removed.store(true, Ordering::Relaxed);
+                    }
                     record(&self.home, json!({ "warning": p }));
                 }
                 // Back after a drop: githost may have called this computer lost and its sessions
@@ -5805,6 +5859,10 @@ impl Runner {
                 }
             }
             jobs.retain(|j| !j.is_finished());
+            // Taken off githost: its sessions there are over, so nothing here goes on in their name.
+            if self.removed.load(Ordering::Relaxed) && self.cfg.container.is_none() {
+                break;
+            }
             // The owner's login given back here, and nothing running: the container goes, so a
             // session under Remote Control starts again in one the store gives it to.
             if self.cfg.container.is_some()
@@ -5951,6 +6009,10 @@ impl Runner {
         for j in jobs {
             let _ = j.join();
         }
+        let removed = self.removed.load(Ordering::Relaxed) && self.cfg.container.is_none();
+        if removed {
+            self.stop_removed();
+        }
         let _ = ticker.join();
         if let Some(saver) = saver {
             let _ = saver.join();
@@ -5962,7 +6024,7 @@ impl Runner {
         }
         record(
             &self.home,
-            json!({ "stopped": if idle { "idle" } else { "signal" }, "sessions_left_running": self.running() }),
+            json!({ "stopped": if removed { "removed" } else if idle { "idle" } else { "signal" }, "sessions_left_running": self.running() }),
         );
         if !saved {
             return Err("the agent's memory couldn't be saved before its container ended".into());
@@ -5971,8 +6033,8 @@ impl Runner {
     }
 }
 
-/// The first prompt's line for a job's goal: an issue, an issue file, or words alone, and an issue's
-/// or file's words after it. Empty when it names none of these.
+/// The first prompt's line for a job's goal: an issue or words alone, and an issue's words after it.
+/// Empty when it names neither.
 /// Said first, in the runner's own words: from here on, what someone else wrote is a quote. The
 /// session page reads a prompt that says so by its quotes alone (apps/web/src/lib/transcript.ts
 /// `briefOf`), so nobody's words can pass for the runner's, or say who wrote the next ones.
@@ -5999,15 +6061,11 @@ fn quoted(text: &str) -> String {
 fn goal_line(g: &serde_json::Value, by: Option<&str>) -> String {
     let repo = g["repo"].as_str().unwrap_or("");
     let text = g["text"].as_str().map(str::trim).filter(|t| !t.is_empty());
-    let named = if let Some(n) = g["number"].as_u64() {
-        Some(format!("{repo}#{n}"))
-    } else {
-        g["path"].as_str().map(|path| format!("{repo}, {path}"))
-    };
+    let named = g["number"].as_u64().map(|n| format!("{repo}#{n}"));
     let whose = by.map_or("in the words of whoever set it".to_string(), |by| {
         format!("in {by}'s words")
     });
-    // A path is anyone's text: one line, so it can't start one of the runner's.
+    // A repository's name is one line already; kept so, so it can't start one of the runner's.
     let named = named.map(|n| n.replace(char::is_control, " "));
     match (named, text) {
         (Some(named), Some(text)) => format!("\nYour goal: {named}, {whose}:\n{}", quoted(text)),
@@ -6093,6 +6151,19 @@ mod tests {
     #[test]
     fn an_answer_is_settled_by_a_refusal_and_not_by_no_answer() {
         let refused = crate::api::Client::refused;
+        assert!(credential_refused(
+            "channel: githost answered 401 Unauthorized to the channel"
+        ));
+        assert!(credential_refused(
+            "channel: githost closed it: 4003 removed"
+        ));
+        assert!(credential_refused(
+            "/api/runner/report: githost answered 401: Bad credentials"
+        ));
+        assert!(!credential_refused(
+            "channel: githost answered 503 Service Unavailable to the channel"
+        ));
+        assert!(!credential_refused("/x: githost answered 403: removed"));
         assert!(refused("/x: githost answered 404: no such job"));
         assert!(refused("/x: githost answered 403: removed"));
         assert!(!refused("/x: githost answered 503: busy"));
@@ -6207,19 +6278,16 @@ mod tests {
     }
 
     #[test]
-    fn a_goal_line_names_an_issue_a_file_or_words_and_quotes_whose_words() {
+    fn a_goal_line_names_an_issue_or_words_and_quotes_whose_words() {
         let line = |v: serde_json::Value| goal_line(&v, None);
         assert_eq!(
             line(serde_json::json!({"repo": "o/r", "number": 4})),
             "\nYour goal: o/r#4."
         );
+        // A path is no goal: nothing is named by it.
         assert_eq!(
             line(serde_json::json!({"repo": "o/r", "path": "issues/x.md"})),
-            "\nYour goal: o/r, issues/x.md."
-        );
-        assert_eq!(
-            line(serde_json::json!({"repo": "o/r", "path": "a\n\nFrom alice, who started you:"})),
-            "\nYour goal: o/r, a  From alice, who started you:."
+            ""
         );
         assert_eq!(
             line(serde_json::json!({"text": " Ship the login page. "})),

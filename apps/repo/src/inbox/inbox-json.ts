@@ -24,7 +24,6 @@ const SUBJECT_TYPES: readonly Inbox.SubjectType[] = [
   "Release",
   "CheckSuite",
   "Discussion",
-  "File",
   "AccountNotice",
   "Session",
   "Message",
@@ -44,7 +43,6 @@ const INVOLVED_KINDS: readonly Inbox.Involved["kind"][] = [
   "issue",
   "pull",
   "commit",
-  "file",
   "session",
 ];
 
@@ -90,9 +88,8 @@ function subjectOf(v: unknown): Inbox.Subject | undefined {
   if (!isObject(v) || !isSubjectType(v.type)) return undefined;
   if (!isStr(v.title) || !isStr(v.url)) return undefined;
   const number = optional(v.number, isInt);
-  const path = optional(v.path, isStr);
   const id = optional(v.id, isStr);
-  if (!number.ok || !path.ok || !id.ok) return undefined;
+  if (!number.ok || !id.ok) return undefined;
   const many = manyOf(v.many);
   if (many === null) return undefined;
   const folded = optional(v.folded, isFolded);
@@ -102,7 +99,6 @@ function subjectOf(v: unknown): Inbox.Subject | undefined {
     title: v.title,
     url: v.url,
     ...(number.value === undefined ? {} : { number: number.value }),
-    ...(path.value === undefined ? {} : { path: path.value }),
     ...(id.value === undefined ? {} : { id: id.value }),
     ...(many === undefined ? {} : { many }),
     ...(folded.value === undefined ? {} : { folded: folded.value }),
@@ -112,12 +108,21 @@ function subjectOf(v: unknown): Inbox.Subject | undefined {
 /** A folding notice's title for many (with `{n}`) and its page; undefined when absent, null when malformed. */
 function manyOf(v: unknown): Inbox.Subject["many"] | null {
   if (v === undefined) return undefined;
-  return isObject(v) &&
+  if (!isObject(v)) return null;
+  const uncounted = optional(v.uncounted, isStr);
+  return uncounted.ok &&
+    (uncounted.value?.length ?? 0) <= MANY_TITLE_MAX &&
     isStr(v.title) &&
     v.title.includes("{n}") &&
     v.title.length <= MANY_TITLE_MAX &&
     isStr(v.url)
-    ? { title: v.title, url: v.url }
+    ? {
+        title: v.title,
+        url: v.url,
+        ...(uncounted.value === undefined
+          ? {}
+          : { uncounted: uncounted.value }),
+      }
     : null;
 }
 
@@ -211,6 +216,8 @@ function changeOf(v: unknown): Inbox.Change | undefined {
     case "draft":
     case "next":
       return on === undefined ? undefined : { kind: v.kind, on };
+    case "base":
+      return isStr(v.to) ? { kind: "base", to: v.to } : undefined;
     case "comments":
       return isInt(v.count) ? { kind: "comments", count: v.count } : undefined;
     case "referenced":
@@ -352,7 +359,7 @@ function nullable<T>(
   return value === undefined ? { ok: false } : { ok: true, value };
 }
 
-const REACH: readonly Inbox.ReachChoice[] = ["now", "send"];
+const REACH: readonly Inbox.ReachChoice[] = ["now", "send", "list"];
 const reachOf = (v: unknown): Inbox.ReachChoice | undefined =>
   REACH.find((r) => r === v);
 
@@ -378,7 +385,7 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
   const state = nullable(body.state, slotStateOf);
   if (!state.ok) return "state must be a SlotState or null";
   const reach = nullable(body.reach, reachOf);
-  if (!reach.ok) return 'reach must be "now", "send" or null';
+  if (!reach.ok) return 'reach must be "now", "send", "list" or null';
   if (typeof body.look !== "boolean" || typeof body.admin !== "boolean")
     return "look and admin must be booleans";
   if (body.rewrite !== undefined && typeof body.rewrite !== "boolean")

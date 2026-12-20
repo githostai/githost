@@ -2,10 +2,11 @@
 // branch row from mergeability's paths (+0 engine calls) and its `overlaps` check run, by
 // githost[bot], neutral either way; the first of two pull requests hears of the second without a
 // push; a merge takes its row away and the other's check stops naming it; one line of work never
-// overlaps; past a page the check goes on in a queued step; a measure unchanged writes nothing.
+// overlaps; past a page the check compares the newest and says so; a measure unchanged writes nothing.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import { GITHOST_ID } from "@githost/directory/read";
 import type { CodeActions } from "@githost/engine/contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as CiSql from "../src/ci/ci-sql.ts";
 import type * as Ci from "../src/ci/ci.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
@@ -13,6 +14,7 @@ import type * as Inbox from "../src/inbox/inbox.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as MergeActor from "../src/merge/merge-actor.ts";
+import migration0004 from "../migrations/overlaps/0004-no-backfill.sql";
 import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as Overlaps from "../src/overlaps/overlaps.ts";
 import * as OverlapsActor from "../src/overlaps/overlaps-actor.ts";
@@ -414,26 +416,38 @@ describe("overlaps: the check run on pull requests", () => {
     });
   });
 
-  it("past a page of rows, the check goes on in a queued step and counts every branch", async () => {
+  it("past a page of branches, compares the most recently pushed and says so", async () => {
     await withCollab(async (plain) => {
-      const access = measuring(plain, { [B]: paths("hot.ts") }, []);
-      seed(access, { "zz-mine": B });
-      // 150 other open branches, the last of them changing the same file.
+      const access = measuring(
+        plain,
+        { [B]: paths("hot.ts"), [C]: paths("old.ts") },
+        [],
+      );
+      const { sql } = access.context;
+      seed(access, { "zz-mine": B, "zz-none": C });
+      // 150 other open branches, b149 pushed last. The oldest changes one file here, the newest the other.
       for (let i = 0; i < 150; i++)
-        access.context.sql.exec(
-          "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths) VALUES (?, 'main', ?, ?)",
+        sql.exec(
+          "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, pushed_at) VALUES (?, 'main', ?, ?, ?)",
           "refs/heads/b" + String(i).padStart(3, "0"),
           D,
-          i === 149 ? "hot.ts" : "cold" + String(i) + ".ts",
+          i === 149
+            ? "hot.ts"
+            : i === 0
+              ? "old.ts"
+              : "cold" + String(i) + ".ts",
+          i,
         );
-      const n = openPull(access, "zz-mine", B);
-      await compute(access, n);
-      expect(checkAt(access, B)).toBeUndefined();
-      expect(await drainChecks(access)).toBe(1);
+      OverlapsSql.forget(sql);
+      await compute(access, openPull(access, "zz-mine", B));
+      expect(await drainChecks(access)).toBe(0);
       expect(titleAt(access, B)).toBe("Overlaps b149 on hot.ts");
       expect(checkAt(access, B)?.output.summary).toContain(
-        "Compared with every other open branch",
+        "Compared with the 100 branches pushed to most recently.",
       );
+      // Only work older than those shares its file: no check, not even to say that.
+      await compute(access, openPull(access, "zz-none", C));
+      expect(checkAt(access, C)).toBeUndefined();
     });
   });
 
@@ -474,15 +488,17 @@ describe("overlaps: the words (pure)", () => {
   it("names at most five in the title and counts the rest", () => {
     const me = row({ paths: ["f.ts"] });
     const others = Array.from({ length: 30 }, (_, i) =>
-      row({ ref: "refs/heads/o" + String(i), pull: 100 + i, paths: ["f.ts"] }),
+      row({
+        ref: "refs/heads/o" + String(i).padStart(2, "0"),
+        pull: 100 + i,
+        paths: ["f.ts"],
+      }),
     );
-    const t = OverlapsOps.tallied(me, others, {
-      found: [],
-      more: 0,
-    });
+    // Named by ref, whatever order they were pushed in.
+    const t = OverlapsOps.tallied(me, others.toReversed());
     expect(t.found).toHaveLength(Overlaps.LISTED);
     expect(t.more).toBe(30 - Overlaps.LISTED);
-    expect(OverlapsOps.outputOf(me, t, () => null).title).toBe(
+    expect(OverlapsOps.outputOf(me, t, false, () => null).title).toBe(
       "Overlaps #100, #101, #102, #103, #104 and 25 more on f.ts",
     );
   });
@@ -565,11 +581,17 @@ function queuedTypes(access: Repo.ContextAccess): string[] {
 
 type Held = CodeActions["overlap-paths"]["answer"]["answers"][number];
 
-/** `access` whose engine answers overlap-paths with each head's `held`, recording calls. */
+type Moved = CodeActions["base-moved"]["answer"];
+
+/**
+ * `access` whose engine answers overlap-paths with each head's `held`, and base-moved with `moved`
+ * (422 without one), recording calls.
+ */
 function holding(
   access: Repo.ContextAccess,
   byHead: Record<string, Held>,
   calls: EngineCall[],
+  moved?: Omit<Moved, "bases">,
 ): Repo.ContextAccess {
   const engine: Engine.Port = {
     ...noEngine,
@@ -579,6 +601,15 @@ function holding(
       params: Engine.Params,
     ): Promise<Engine.Answer<T>> {
       calls.push({ action: action as EngineCall["action"], params });
+      if (action === "base-moved")
+        return Promise.resolve(
+          (moved === undefined
+            ? { ok: false, status: 422, message: "refused" }
+            : {
+                ok: true,
+                value: { ...moved, bases: [] },
+              }) as Engine.Answer<T>,
+        );
       if (action !== "overlap-paths")
         return Promise.reject(new Error("unexpected engine call: " + action));
       const pairs = (params as { pairs: { theirs: string }[] }).pairs;
@@ -595,13 +626,13 @@ function holding(
   };
 }
 
-/** Run every queued overlaps/sweep and overlaps/measure step, in order. */
+/** Run every queued step that measures branches, in order. */
 async function drainSweeps(access: Repo.ContextAccess): Promise<number> {
   let ran = 0;
   for (let round = 0; round < 100; round++) {
     const row = access.context.sql
       .exec<{ messageId: number; payload: string }>(
-        "SELECT messageId, payload FROM actor_queue WHERE type IN ('overlaps/sweep', 'overlaps/measure') ORDER BY messageId LIMIT 1",
+        "SELECT messageId, payload FROM actor_queue WHERE type IN ('overlaps/sweep', 'overlaps/moved', 'overlaps/touched', 'overlaps/measure') ORDER BY messageId LIMIT 1",
       )
       .toArray()[0];
     if (row === undefined) return ran;
@@ -661,7 +692,7 @@ describe("overlaps: pushes", () => {
     });
   });
 
-  it("a force-push is measured whole in a queued step; a default-branch move queues the sweep", async () => {
+  it("a force-push is measured whole in a queued step; the default branch's queues the sweep, and one that doesn't say all it changed asks the engine, then sweeps where it can't tell", async () => {
     const calls: EngineCall[] = [];
     await withCollab(async (plain) => {
       const access = holding(
@@ -676,12 +707,20 @@ describe("overlaps: pushes", () => {
       expect(await drainSweeps(access)).toBe(1);
       expect(calls).toHaveLength(1);
       expect(rowOf(access, "feature")?.paths).toBe("only.ts");
-      push(access, "main", D, changed(["main.ts"]));
-      expect(queuedTypes(access)).toEqual(["overlaps/sweep"]);
+      const cut = { ...changed(["main.ts"]), truncated: true };
+      for (const [next, what, forced, queues, steps] of [
+        [D, changed(["main.ts"]), true, "overlaps/sweep", 1],
+        [E, cut, false, "overlaps/moved", 2],
+        [D, null, false, "overlaps/moved", 2],
+      ] as const) {
+        push(access, "main", next, what, forced);
+        expect(queuedTypes(access)).toEqual([queues]);
+        expect(await drainSweeps(access)).toBe(steps);
+      }
     });
   });
 
-  it("the sweep drops a branch whose work the default branch now holds, and re-measures the rest; a pull request's branch is left to its merge/compute", async () => {
+  it("a push to the default branch measures again the branches whose files it changed, dropping one whose work it now holds; a pull request's branch is left to its merge/compute", async () => {
     const calls: EngineCall[] = [];
     await withCollab(async (plain) => {
       const access = holding(
@@ -699,9 +738,15 @@ describe("overlaps: pushes", () => {
         "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, pull, pushed_at) VALUES ('refs/heads/pr', 'main', ?, 'p.ts', 7, 1)",
         D,
       );
-      push(access, "main", E, changed(["x.ts"]));
+      push(access, "aside", "6".repeat(40), changed(["aside.ts"]));
+      // No branch changes it: nothing queued, and no engine call.
+      push(access, "main", D, changed(["elsewhere.ts"]));
+      expect(queuedTypes(access)).toEqual([]);
+      push(access, "main", E, changed(["x.ts", "p.ts"], ["taken.ts"]));
+      expect(queuedTypes(access)).toEqual(["overlaps/touched"]);
       await drainSweeps(access);
       expect(calls).toHaveLength(1);
+      expect(rowOf(access, "aside")?.paths).toBe("aside.ts");
       const asked = calls[0]?.params as
         | { pairs: { theirs: string }[] }
         | undefined;
@@ -711,6 +756,52 @@ describe("overlaps: pushes", () => {
       expect(rowOf(access, "pr")?.paths).toBe("p.ts");
     });
   });
+
+  it.each([3, 30])(
+    "a merge costs one engine call with %i branches open, and one more only for those it touched",
+    async (count) => {
+      const calls: EngineCall[] = [];
+      await withCollab(async (plain) => {
+        const oid = (i: number): string => String(i).padStart(40, "0");
+        const told = { forward: true, paths: ["merged.ts"], truncated: false };
+        const access = holding(
+          plain,
+          { [oid(2)]: { paths: [], truncated: false } },
+          calls,
+          told,
+        );
+        seed(access, {});
+        for (let i = 1; i <= count; i++)
+          push(access, `b${String(i)}`, oid(i), changed([`f${String(i)}.ts`]));
+        push(access, "main", D, null);
+        expect(queuedTypes(access)).toEqual(["overlaps/moved"]);
+        expect(await drainSweeps(access)).toBe(1);
+        expect(calls.splice(0)).toEqual([
+          {
+            action: "base-moved",
+            params: expect.objectContaining({
+              from: A,
+              to: D,
+              heads: [],
+            }) as unknown,
+          },
+        ]);
+        // One that changed a branch's file: that branch alone.
+        told.paths = ["f2.ts", "merged.ts"];
+        push(access, "main", E, null);
+        expect(await drainSweeps(access)).toBe(2);
+        expect(calls.map((c) => c.action)).toEqual([
+          "base-moved",
+          "overlap-paths",
+        ]);
+        expect(calls[1]?.params).toMatchObject({
+          pairs: [{ theirs: oid(2) }],
+        });
+        expect(rowOf(access, "b2")).toBeUndefined();
+        expect(rowCount(access)).toBe(count - 1);
+      });
+    },
+  );
 
   it("the sweep backfills every open branch that has no row, a page at a time, at the time it last moved", async () => {
     const calls: EngineCall[] = [];
@@ -731,7 +822,7 @@ describe("overlaps: pushes", () => {
         ZERO_OID,
         oid(1),
       );
-      push(access, "main", E, changed(["x.ts"]));
+      push(access, "main", E, null, true);
       expect(rowCount(access)).toBe(0);
       expect(await drainSweeps(access)).toBe(2);
       expect(calls).toHaveLength(2);
@@ -787,7 +878,7 @@ describe("overlaps: pushes", () => {
       fill(access, Overlaps.PAGE);
       const later = OverlapsOps.pushLines(access.context, [second], other, T0);
       expect(later.lines.at(-1)).toContain(
-        "a pull request's overlaps check compares every one",
+        "compared with the 100 branches pushed to most recently",
       );
     });
   });
@@ -844,7 +935,128 @@ function fill(access: Repo.ContextAccess, n: number): void {
       D,
       T0 + 100 + i,
     );
+  OverlapsSql.forget(access.context.sql);
 }
+
+describe("overlaps: the page kept in memory", () => {
+  /** A branch's row at `head`: pushed again, it has another, or nothing is written. */
+  const rowAt = (ref: string, pushedAt: number, head = B) => ({
+    ref: "refs/heads/" + ref,
+    baseRef: "main",
+    headOid: head,
+    paths: [ref + ".ts"],
+    wide: null,
+    pull: null,
+    pushedAt,
+    agentId: AGENT,
+    ownerId: null,
+  });
+  /** The page as the table has it, read afresh, and what's kept: always the same. */
+  const same = (sql: SqlStorage): void => {
+    const kept = OverlapsSql.selectRecent(sql);
+    const refs = sql
+      .exec<{ ref: string }>(
+        "SELECT ref FROM overlap_branches ORDER BY pushed_at DESC, ref LIMIT ?",
+        Overlaps.PAGE + 1,
+      )
+      .toArray()
+      .map((r) => r.ref);
+    expect(kept.map((r) => r.ref)).toEqual(refs);
+    for (const r of kept)
+      expect(r).toEqual(OverlapsSql.selectBranch(sql, r.ref));
+  };
+
+  it("is read once, then a row for each branch written since", async () => {
+    await withCollab(async (access) => {
+      const { sql, storage } = access.context;
+      for (let i = 0; i < 60; i++)
+        OverlapsSql.putMeasure(sql, rowAt("b" + String(i), i));
+      await Promise.resolve();
+      OverlapsSql.selectRecent(sql);
+      const read = (act: () => void): number => {
+        const query = vi.spyOn(sql, "exec");
+        act();
+        const n = query.mock.calls.length;
+        query.mockRestore();
+        return n;
+      };
+      expect(read(() => OverlapsSql.selectRecent(sql))).toBe(0);
+      storage.transactionSync(() => {
+        OverlapsSql.putMeasure(sql, rowAt("b7", 900, C));
+      });
+      await Promise.resolve();
+      expect(read(() => OverlapsSql.selectRecent(sql))).toBe(1);
+      expect(read(() => OverlapsSql.selectRecent(sql))).toBe(0);
+      expect(OverlapsSql.selectRecent(sql)[0]?.ref).toBe("refs/heads/b7");
+      same(sql);
+    });
+  });
+
+  it("isn't kept past its size, and answers the same", async () => {
+    await withCollab(async (access) => {
+      const { sql } = access.context;
+      const long = "d/" + "x".repeat(1_000);
+      for (let i = 0; i < 20; i++)
+        OverlapsSql.putMeasure(sql, {
+          ...rowAt("b" + String(i), i),
+          paths: Array.from({ length: 450 }, (_, n) => long + String(n)),
+        });
+      await Promise.resolve();
+      same(sql);
+      const query = vi.spyOn(sql, "exec");
+      OverlapsSql.selectRecent(sql);
+      expect(query.mock.calls).toHaveLength(1);
+      query.mockRestore();
+      same(sql);
+    });
+  });
+
+  it("holds nothing a transaction rolled back, though it was read inside it", async () => {
+    await withCollab(async (access) => {
+      const { sql, storage } = access.context;
+      OverlapsSql.putMeasure(sql, rowAt("stays", 1));
+      OverlapsSql.putMeasure(sql, rowAt("moves", 2));
+      await Promise.resolve();
+      same(sql);
+      expect(() =>
+        storage.transactionSync(() => {
+          OverlapsSql.putMeasure(sql, rowAt("never", 9));
+          OverlapsSql.putMeasure(sql, rowAt("moves", 10, C));
+          OverlapsSql.deleteBranch(sql, "refs/heads/stays");
+          same(sql);
+          throw new Error("rolled back");
+        }),
+      ).toThrow("rolled back");
+      same(sql);
+      await Promise.resolve();
+      same(sql);
+      expect(OverlapsSql.selectRecent(sql).map((r) => r.ref)).toEqual([
+        "refs/heads/moves",
+        "refs/heads/stays",
+      ]);
+    });
+  });
+
+  it("is the newest of more than a page, as branches come, move and go", async () => {
+    await withCollab(async (access) => {
+      const { sql } = access.context;
+      for (let i = 0; i < Overlaps.PAGE + 30; i++)
+        OverlapsSql.putMeasure(sql, rowAt("b" + String(i), i));
+      same(sql);
+      await Promise.resolve();
+      // One in the page goes, so one past its end comes in.
+      OverlapsSql.deleteBranch(sql, "refs/heads/b100");
+      same(sql);
+      // One past its end is pushed, and one is changed where it stands.
+      OverlapsSql.putMeasure(sql, rowAt("b3", 900, C));
+      OverlapsSql.keepMeasured(sql, "refs/heads/b5", B, ["new.ts"], null);
+      OverlapsSql.keepMeasured(sql, "refs/heads/b90", B, ["new.ts"], null);
+      same(sql);
+      await Promise.resolve();
+      same(sql);
+    });
+  });
+});
 
 describe("overlaps: asked for", () => {
   it("by path: every open branch changing it, newest first, with its pull request and who pushed it", async () => {
@@ -958,8 +1170,8 @@ describe("overlaps: asked for", () => {
   });
 });
 
-describe("overlaps: branches open before their rows were kept", () => {
-  it("a wake queues the sweep and the open pull requests' computes, once; the sweep leaves a pull request's branch to its merge/compute", async () => {
+describe("overlaps: branches with no row yet", () => {
+  it("a sweep makes the rows a restore left out, and leaves a pull request's branch to its merge/compute", async () => {
     const calls: EngineCall[] = [];
     await withCollab(async (plain) => {
       const access = holding(
@@ -981,23 +1193,8 @@ describe("overlaps: branches open before their rows were kept", () => {
       // Opening lists it under its base (MergeOps, from the route).
       MergeSql.putOpen(sql, n, "main");
       sql.exec("DELETE FROM actor_queue");
-      OverlapsOps.backfill(context, T0);
-      const asked = [
-        { type: "overlaps/sweep", after: "" },
-        { type: "overlaps/pulls", after: 0 },
-      ];
-      expect(queue()).toEqual(asked);
-      OverlapsOps.backfill(context, T0 + 1);
-      expect(queue()).toEqual(asked);
-      await OverlapsActor.receive(
-        { context },
-        { type: "overlaps/pulls", after: 0 },
-      );
-      expect(queue()).toContainEqual({
-        type: "merge/compute",
-        number: n,
-        fresh: true,
-      });
+      OverlapsOps.requestSweep(context, T0);
+      expect(queue()).toEqual([{ type: "overlaps/sweep", after: "" }]);
       await drainSweeps(access);
       expect(rowOf(access, "plain")?.paths).toBe("plain.ts");
       expect(rowOf(access, "pr")).toBeUndefined();
@@ -1006,17 +1203,76 @@ describe("overlaps: branches open before their rows were kept", () => {
       ).toHaveLength(1);
     });
   });
+});
 
-  it("a backfill that can't be queued stops nothing, and the next wake tries again", async () => {
-    await withCollab((access) => {
-      const { context } = access;
-      context.sql.exec("ALTER TABLE actor_queue RENAME TO elsewhere");
-      OverlapsOps.backfill(context, T0);
-      expect(OverlapsSql.backfilled(context.sql)).toBe(false);
-      context.sql.exec("ALTER TABLE elsewhere RENAME TO actor_queue");
-      OverlapsOps.backfill(context, T0);
-      expect(OverlapsSql.backfilled(context.sql)).toBe(true);
+describe("overlaps migration 4", () => {
+  it("takes the backfill's mark and its queued pages away, from a group too, and leaves the rest of the queue", async () => {
+    const out = await withCollab((access) => {
+      const { sql, storage } = access.context;
+      sql.exec("DELETE FROM actor_queue");
+      sql.exec(
+        "CREATE TABLE overlaps_backfill (one INTEGER PRIMARY KEY CHECK (one = 1), at INTEGER NOT NULL)",
+      );
+      let id = 0;
+      const put = (type: string, payload: unknown): void => {
+        sql.exec(
+          "INSERT INTO actor_queue (type, payload, messageId, priority, scheduled) VALUES (?, ?, ?, 1, ?)",
+          type,
+          JSON.stringify(payload),
+          ++id,
+          T0,
+        );
+      };
+      const step = (message: object, messageId: number): object => ({
+        message,
+        messageId,
+        priority: 1,
+      });
+      const sweep = { type: "overlaps/sweep", after: "" };
+      const pulls = { type: "overlaps/pulls", after: 0 };
+      put("overlaps/pulls", { type: "overlaps/pulls", after: 7 });
+      const other = { type: "overlaps/check", number: 4, head: "h" };
+      put("queue/group", {
+        steps: [step(sweep, 900), step(pulls, 901), step(other, 903)],
+      });
+      // Two of nothing else: each goes whole, rather than both becoming one empty group's key.
+      put("queue/group", { steps: [step(pulls, 902)] });
+      put("queue/group", { steps: [step({ ...pulls, after: 5 }, 904)] });
+      put("merge/compute", { type: "merge/compute", number: 1 });
+      storage.transactionSync(() => sql.exec(migration0004));
+      return {
+        queue: sql
+          .exec<{ type: string; payload: string }>(
+            "SELECT type, payload FROM actor_queue ORDER BY messageId",
+          )
+          .toArray()
+          .map((r) => [r.type, JSON.parse(r.payload) as unknown]),
+        mark: sql
+          .exec("SELECT 1 FROM sqlite_master WHERE name = 'overlaps_backfill'")
+          .toArray().length,
+      };
     });
+    expect(out.queue).toEqual([
+      [
+        "queue/group",
+        {
+          steps: [
+            {
+              message: { type: "overlaps/sweep", after: "" },
+              messageId: 900,
+              priority: 1,
+            },
+            {
+              message: { type: "overlaps/check", number: 4, head: "h" },
+              messageId: 903,
+              priority: 1,
+            },
+          ],
+        },
+      ],
+      ["merge/compute", { type: "merge/compute", number: 1 }],
+    ]);
+    expect(out.mark).toBe(0);
   });
 });
 
@@ -1117,6 +1373,7 @@ describe("overlaps: the watch on the files every agent works by", () => {
         "UPDATE overlap_branches SET pushed_at = ? WHERE ref = 'refs/heads/nav'",
         T0 - Overlaps.OPEN_MS - 1,
       );
+      OverlapsSql.forget(access.context.sql);
       push(access, "main", B, changed(["CLAUDE.md"]), false, person);
       await drainWatched(access);
       expect(notices(access, AGENT3)).toEqual([]);

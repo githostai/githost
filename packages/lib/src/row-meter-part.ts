@@ -1,7 +1,8 @@
 // The row meter's running count (row-meter.ts), apart from the runtime: what the actor queue needs to
-// label a stretch of an invocation, importable where `cloudflare:workers` isn't (Node's tests).
+// label a stretch of an invocation and say what it queued and ran, importable where `cloudflare:workers` isn't (Node's tests).
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PlanKind } from "./query-plan.ts";
+import type { RowCeiling } from "./route-table.ts";
 
 /** Rows and statements, a whole invocation's or one part's. */
 export interface Tally {
@@ -16,7 +17,13 @@ export interface Tally {
 /** A part's count: its rows, how many times it ran (messages of one type), and what it's held to. */
 export interface Part extends Tally {
   runs: number;
-  readonly ceiling: { read: number; written: number } | undefined;
+  /** The batch items its runs counted (countItems). */
+  items: number;
+  readonly ceiling: RowCeiling | undefined;
+  /** The queued messages its runs ran, each as `messageHash` gives it: what links a message to what queued it. */
+  readonly ran: string[];
+  /** The messages its runs queued (joined ones too), as `messageHash` gives them. */
+  readonly queued: string[];
 }
 
 /** One invocation's count while it runs. */
@@ -52,14 +59,26 @@ export interface Meter {
         readonly sql: object;
       }
     | undefined;
-  /** Rows FTS5 wrote for each statement, by text, for `rows.top` beside the cursors' counts. */
-  readonly hidden: Map<string, Tally>;
+  /** Rows FTS5 wrote for a statement, for `rows.top` beside the cursors' counts. */
+  readonly hidden: {
+    readonly part: Tally | undefined;
+    readonly query: string;
+    readonly rows: number;
+  }[];
+  /** Whether it's its object's first invocation since construction: it wakes it, and fills what it keeps. */
+  readonly first: boolean;
+  /** Whether it recorded a migration: once per object, whichever invocation runs it. */
+  migrated: boolean;
+  /** The batch items it counted outside its parts (countItems). */
+  items: number;
+  /** The messages it queued outside its parts (joined ones too), as `messageHash` gives them. */
+  readonly queued: string[];
 }
 
 /** What the store carries: the invocation's meter, and the part it's in. */
 export interface Slot {
   readonly meter: Meter;
-  readonly part: Tally | undefined;
+  readonly part: Part | undefined;
 }
 
 /** A cursor's counts, as SqlStorageCursor has them. */
@@ -85,17 +104,56 @@ export const tally = (): Tally => ({
 function meterPart<T>(
   label: string,
   fn: () => T,
-  ceiling?: { read: number; written: number },
+  ceiling?: RowCeiling,
+  /** The queued message it runs, by its type and key (its payload's JSON). */
+  ran?: { readonly type: string; readonly key: string },
 ): T {
   const slot = store.getStore();
   if (slot === undefined) return fn();
   let part = slot.meter.parts.get(label);
   if (part === undefined) {
-    part = { ...tally(), runs: 0, ceiling };
+    part = { ...tally(), runs: 0, items: 0, ceiling, ran: [], queued: [] };
     slot.meter.parts.set(label, part);
   }
   part.runs++;
+  if (ran !== undefined) part.ran.push(messageHash(ran.type, ran.key));
   return store.run({ meter: slot.meter, part }, fn);
 }
 
-export { meterPart };
+/**
+ * A queued message's identity in the trace: its type and key (its payload's JSON), hashed short
+ * (FNV-1a, 32 bits), so a span names what it queued and a part what it ran without carrying payloads.
+ */
+function messageHash(type: string, key: string): string {
+  let h = 0x811c9dc5;
+  const text = `${type}\n${key}`;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+/**
+ * Say that the running use asked for the message of `type` at `key` to run (queued it, or joined one
+ * waiting): what it runs is then counted to what this use was counted to (tests/system/rows.ts follows
+ * it). Nothing when no meter runs.
+ */
+function noteQueued(type: string, key: string): void {
+  const slot = store.getStore();
+  if (slot === undefined) return;
+  const into = (slot.part ?? slot.meter).queued;
+  const h = messageHash(type, key);
+  if (!into.includes(h)) into.push(h);
+}
+
+/**
+ * Say that the running use was given `n` items in a batch: its ceiling's `each` (route-table's
+ * RowCeiling) allows for that many. Nothing when no meter runs.
+ */
+function countItems(n: number): void {
+  const slot = store.getStore();
+  if (slot !== undefined) (slot.part ?? slot.meter).items += n;
+}
+
+export { countItems, messageHash, meterPart, noteQueued };

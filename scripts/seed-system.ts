@@ -1,10 +1,10 @@
 // `pnpm demo:seed:system <workdir>`: seed a running githost (pnpm serve:system) with realistic data for UI review
 // and screenshots, through its REST v3 (GitHub's paths and bodies).
 //
-// Its center is a program's repository, orbit: a small team launching reverse geocoding with its agents, over a week
-// (program repo projects/product/notebooks/demo-seed-2026-12-13.md). Code lives in atlas, where the agents' pull requests
-// go; it also carries the breadth UI review needs (reviews in every state, a merge queue, long names, a busy
-// agent, a revoked one, an empty repository), earlier in the week, so the last days read as the program's work.
+// Its center is a program's repository, orbit: a small team launching reverse geocoding with its agents, over a week.
+// Code lives in atlas, where the agents' pull requests go; it also carries the breadth UI review needs (reviews in every
+// state, a merge queue, long names, a busy agent, a revoked one, an empty repository), earlier in the week, so the last
+// days read as the program's work.
 // Writes <workdir>/seed.json.
 //
 // Who acts: ines, the instance's first site administrator (claimed, firstAdmin below), makes the other
@@ -209,7 +209,7 @@ async function firstAdmin(): Promise<FirstAdmin> {
     process.env.ADMIN_CLAIM,
     "ADMIN_CLAIM (or SEED_ADMIN_TOKEN)",
   );
-  const claimed = await claimFirstAdminSession(BASE, code, name);
+  const claimed = await claimFirstAdminSession(BASE, code, name, "laptop");
   adminSession = claimed.session;
   return { name, token: claimed.token, session: claimed.session };
 }
@@ -722,6 +722,19 @@ await api(
   },
   sam.token,
 );
+/**
+ * What ines hands work out with: a fine-grained token, as a person's triage tool would hold. Assigning with
+ * her full token would start each agent then and there, and tell her each time that nothing runs one yet
+ * (docs/api/runners.md "What started it"); scripts/seed-runners.ts adds the computers and starts them.
+ */
+const triage: string = (
+  await api(
+    "POST",
+    "/api/v3/user/tokens",
+    { name: "triage", permissions: { issues: "write" }, repositories: "all" },
+    adminSession,
+  )
+).token;
 // ---- Issues and a branch pull request (collab): labels, milestones, assignees, reactions, a
 // closed issue each way, line threads with a suggestion and a reply. ----
 for (const [name, color, description] of [
@@ -772,7 +785,7 @@ await api(
     assignees: [builder.name],
     milestone: m1.number,
   },
-  human.token,
+  triage,
 );
 await api(
   "POST",
@@ -833,7 +846,7 @@ await api(
   "PATCH",
   `${AT}/issues/${i3.number}`,
   { labels: ["docs"], assignees: [docs.name] },
-  human.token,
+  triage,
 );
 const i4 = await api(
   "POST",
@@ -848,7 +861,7 @@ await api(
   "PATCH",
   `${AT}/issues/${i4.number}`,
   { assignees: [builder.name] },
-  human.token,
+  triage,
 );
 await api(
   "PATCH",
@@ -1496,8 +1509,7 @@ await api(
   { event: "APPROVE", body: "Readable at 15 now. Merge it with the release." },
   ines.token,
 );
-// ---- orbit, the program's repository, over the week (program repo
-// projects/product/notebooks/demo-seed-2026-12-13.md). Its .githost/config names its places, so it has a
+// ---- orbit, the program's repository, over the week. Its .githost/config names its places, so it has a
 // Record home; its projects hold their plans, statuses, issues (files, with a schema in billing;
 // a question for a person is one too) and notebooks. The week's events come in their order, so the feeds read as the team's work.
 SHIFT = 0;
@@ -1829,7 +1841,7 @@ for (const work of LAUNCH) {
     "PATCH",
     `${OT}/issues/${made.number}`,
     { assignees: work.on, labels: [work.label] },
-    ines.token,
+    triage,
   );
   tracked.push({ work, number: made.number, id: made.node_id });
 }
@@ -2340,7 +2352,7 @@ const ci = await failedRun();
 note(0);
 const runners = await seedRunners({
   base: BASE,
-  human: { name: human.name, token: human.token },
+  human: { name: human.name, token: human.token, session: human.session },
   org: ORG,
   issue: i1.number,
   orbitIssue: issueOf("diacritics"),

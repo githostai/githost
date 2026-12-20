@@ -9,6 +9,7 @@ import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
+import type * as Runner from "../runner/runner.ts";
 import type * as Session from "./session.ts";
 
 /** `POST /session`: start the agent's session. */
@@ -204,6 +205,17 @@ async function getEnds(
   return response.json<Session.Ends>();
 }
 
+/** `POST /session/limited`: its container stops at `endsAt` for the month's limit, from its owner's runner. */
+async function machineLimited(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: { readonly endsAt: number },
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/limited", {
+    json: body,
+  });
+}
+
 /** `PUT /session/model`: choose the model and effort its next session starts on. */
 async function setSessionModel(
   access: Client.AccountAccess,
@@ -248,6 +260,21 @@ async function getRunsOn(
     null,
   );
   return response.json<ModelChoice>();
+}
+
+/** `GET /session/ran`: the runner the agent's last session ran on, null for none (auth `session`). */
+async function getLastRan(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<{ readonly ran: Runner.LastRan | null }> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/session/ran",
+    null,
+  );
+  return response.json<{ readonly ran: Runner.LastRan | null }>();
 }
 
 /** `GET /session/start-of`: what an agent's container start's codespace secrets are chosen by (auth `start-secrets`). */
@@ -434,7 +461,7 @@ async function reportUsage(
 
 /**
  * `POST /usage/claude`: what one call to Claude used, counted at the engine's door, on the engine's
- * claim for the agent's container (`access.token`). `body` goes as it came; the agent's object reads it.
+ * claim for the agent's container (`access.token`), or that its reports are over. `body` goes as it came; the agent's object reads it.
  */
 async function claudeUsed(
   access: Client.AccountAccess,
@@ -753,7 +780,9 @@ export {
   listSessions,
   getSessionToken,
   getEnds,
+  machineLimited,
   getRunsOn,
+  getLastRan,
   getSessionModel,
   getStartOf,
   setSessionModel,

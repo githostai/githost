@@ -247,7 +247,11 @@ export async function run(t: Helpers): Promise<void> {
       );
       const stop = (reopened = false) =>
         plugin.stopping({ background: false }, reopened);
-      const waiting = async () => (await tool("turn_end", {})).waiting;
+      const waiting = async () => {
+        const now = (await tool("turn_end", {})).waiting;
+        if (!Array.isArray(now)) throw new Error("no waiting");
+        return now.map((w) => obj(w)).map(({ on, person }) => ({ on, person }));
+      };
       const waitsOn = (what: unknown[]) =>
         t.until(
           waiting,
@@ -279,6 +283,21 @@ export async function run(t: Helpers): Promise<void> {
         });
         await waitsOn([{ on: "mention", person: true }]);
         eq(await stop(), undefined, "asked someone: it rests");
+        // Whoever made it can see whom it waits for, and where.
+        // The plugin doesn't wait for its rest to be heard: it's read once it has been.
+        const lastRest = () =>
+          obj(seen.filter((c) => c.tool === "turn_rest").at(-1)?.args);
+        const asked = await t.until(
+          async () => lastRest(),
+          (r) => r.as === "waiting",
+          "its rest, waiting",
+        );
+        eq(
+          (asked.what as Record<string, unknown>[]).map((w) => [w.on, w.thing]),
+          [["mention", `issue/${issue.number}`]],
+          "said back with the rest",
+        );
+        expect(typeof asked.look_at === "string", "and when to look again");
         await ok("POST", comments, {
           ...as(owner.token),
           body: { body: "The first." },

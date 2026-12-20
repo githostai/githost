@@ -12,6 +12,7 @@
 //    verified, and restored into a new repository on the same instance; the whole instance is backed
 //    up (accounts too) and restored onto a second, empty one. Each copy is read as the original was
 //    (snapshot.ts) and compared, and so are the accounts.
+import { keysIn } from "../../config/keys.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -67,6 +68,12 @@ interface Served {
  * Serve this code on `state` and claim it: once it prints "ready", ROOT signs in through a mock
  * IdP with the setup's claim code and takes a full token, as an operator does.
  */
+/** Both instances' plans: one besides the default, so an assignment is a choice. */
+const PLANS = {
+  default: "free",
+  plans: { free: { label: "Free" }, team: { label: "Team" } },
+};
+
 async function serve(state: string, label: string): Promise<Served> {
   const port = await servePort();
   const base = `http://127.0.0.1:${String(port)}`;
@@ -84,6 +91,9 @@ async function serve(state: string, label: string): Promise<Served> {
         ACCEPTANCE_TOKEN: TOKEN,
         GITHOST_STATE_DIR: state,
         ADMIN_CLAIM: code,
+        // Plans on, with no limits: an administrator's assignment is in the backup and comes back
+        // (round-trip.ts seedRestoreCases), as on an instance that has them.
+        GITHOST_PLANS: JSON.stringify(PLANS),
         ...idp.env,
       },
       detached: true,
@@ -200,9 +210,13 @@ async function main(): Promise<void> {
       await exportRestoreCheck({
         base: host.base,
         admin: host.admin,
+        engineKeys: keysIn(join(state, "keys.json")).service.engine ?? "",
         manifest,
         work: join(work, "export"),
-        serveEmpty: () => serve(empty, "empty"),
+        serveEmpty: async () => ({
+          ...(await serve(empty, "empty")),
+          engineKeys: keysIn(join(empty, "keys.json")).service.engine ?? "",
+        }),
       }),
     );
   } finally {

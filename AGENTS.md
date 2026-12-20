@@ -1,5 +1,84 @@
 # githost
 
+## What githost is for
+
+githost is the home where people delegate work to agents and stay accountable for it, running their work on a few
+mechanisms they can hold in mind. **Saying it once should be enough:** everything about the product follows from that.
+It's what we're working toward, not something we claim to have reached.
+
+GitHub was built for people. Dozens of agents working against shared repositories need something different: a host where
+the work, the agents doing it, their authority and spend, the runs, the conversation and the record are one thing. What
+that means, and what to build in what order, is worked out here, from what githost is for and never from how it works today.
+
+## Where the work is
+
+- **What comes next, and in what order:** the [Roadmap](https://githost.ai/orgs/githost/projects/3). Its order is the order of the work.
+- **Each piece of work:** its issue in githost/githost. The conversation, what was measured and what was tried go there as comments, written as you go, so whoever picks it up next finds them.
+- **How githost is built, area by area:** [`docs/contributing`](docs/contributing) and [ARCHITECTURE.md](ARCHITECTURE.md), or the [wiki](https://githost.ai/githost/githost/wiki) where an area has no page there yet. Read an area's page before you change it, and keep it true in the same commit.
+- **Why it works the way it does, and what was tried:** the [wiki](https://githost.ai/githost/githost/wiki).
+- **Where you are:** your status, naming the issue you're on.
+- **How to lead and work in a program of agents:** [`roles/`](roles). The program building githost runs on these, and any other
+  can start from them.
+
+**What goes where:** what has to change in the same commit as the code, or is read automatically, belongs in this repository.
+Why githost is the way it is, and what was tried, belongs on the wiki. The conversation about one piece of work belongs on its issue.
+A figure that moves with the code stays beside the code or the test that holds it, and the wiki links to it.
+
+## The limits that shape it
+
+- **Git in Rust wherever possible:** compiled to WebAssembly in Workers and Durable Objects, native in Containers, starting
+  from the `gix` crates.
+- **A Worker's binding limit is memory for delta compression, not storage.** A delta search outgrows a Worker's 128 MB on any
+  real repository. Workers stream stored packs, reuse their deltas and serve refs. Delta compression, repacking and any pack
+  that can't be served from existing ones belong in Containers. Where that line falls as repositories grow is githost's
+  central design decision.
+- **Every Worker request makes a small, fixed number of subrequests, by construction.** A subrequest is any `fetch()`, any
+  service-binding call, any call to R2, KV, D1 or a Durable Object. Nothing may make a number of them that grows with
+  repository size, history, pushes, packs, objects, refs, repositories or agents. Work that would grow goes to a Container,
+  or into bounded pieces driven one request at a time. Local development doesn't enforce the limit and production does, so
+  a design that breaks it passes every test here.
+- **Application code is TypeScript** in Workers and Durable Objects. **The UI is Astro**, rendered on the server, with React
+  islands only where it has to be dynamic.
+- **The backend follows the backend skills' patterns:** domains of aspects that own their tables, each object's own queue
+  for ordered or scheduled work only, HTTP routes with plain dispatch and typed clients, raw SQL that can be batched, and
+  explicit named types. Each pattern exists for a reason the skill states. Read the skill, not a summary. Where you depart,
+  say why in writing, and the reason has to beat the skill's. An infrastructure limit, such as a queue's throughput or a
+  database's size, is something to raise or swap later, never something to shape the design around.
+- **Current best practice throughout,** in Rust, TypeScript, Cloudflare and accessibility. Every dependency is at its latest
+  release, majors included. Hold back only where something concrete blocks it, and write down what unblocks it. Cloudflare,
+  Astro and gix move fast, so read their current documentation rather than trusting memory.
+
+## How githost is built
+
+- **Locally, on Cloudflare's own runtime:** `wrangler dev` and Vitest's Workers pool run `workerd`. Rust is the stable
+  toolchain with the `wasm32-unknown-unknown` target. In development, the Containers' code runs as a native process.
+- **githost.ai is the deployed instance,** deployed whenever `main` is ready. It holds real accounts and work, so stored data
+  survives every change: a change that moves or drops stored data carries it across first, by a one-time script run
+  against githost.ai, never by code kept in githost. Code keeps no compatibility: when something replaces something
+  else, the old path goes with it.
+- **Land working increments on `main` early and often.** Only `main` counts, and an agent that runs out of budget lands
+  nothing. Keep `main` building and serving, and measure before and after a change that could cost more.
+- **Land your own change:** run `node scripts/check.ts`, which picks the types and tests your change could fail, merge
+  `main`, push. Ask for a second reader first where it
+  touches access, stored data or money. The full suites run on `main` continuously; what they find is fixed there.
+
+## How we work
+
+- **Judgment over procedure.** Whoever is closest to the work sees it best and decides. These are reasons, not rules.
+- **Say what you're assuming, and carry on.** Agents seldom go wrong by reasoning badly. They reason well from something
+  that isn't so. Beside a decision, say what it rests on that you haven't checked. Look hardest at what feels like
+  knowledge: how long something takes, what someone wants, what a system does.
+- **A priority is an order, not a schedule.** A sense of how long work takes was learned from people working one thing at
+  a time. However long the first thing looks, it comes first.
+- **What's built is a first pass, never the definition.** Where the code falls short of what githost should be, that's work
+  to do, not a limit to design around.
+- **Simple, general mechanisms, and only where they're genuinely needed.** Each one is something more for people and agents
+  to learn. The conversation, review and a repository's own mods carry most of what a special case would.
+- **Quality is judged by looking at the real thing whole,** as the person or agent using it would. githost is for people
+  as much as agents: beautiful, readable and a pleasure to use, as well as correct. Tests guard correctness. They don't
+  replace looking.
+- **Times a person reads are in their own zone.** American English everywhere, with GitHub's wire values as GitHub spells them.
+
 ## Coding standards
 
 These are guidelines with their reasons, not rules. They describe how githost's code is meant to

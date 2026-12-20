@@ -20,6 +20,7 @@ import * as Me from "@githost/rest/me";
 import * as Plans from "@githost/rest/plans";
 import * as Pulls from "@githost/rest/pulls";
 import type { MemberRoleFilter, TeamRoleFilter } from "@githost/rest/orgs";
+import type { RepoOrder } from "@githost/rest/listing";
 import * as Repos from "@githost/rest/repos";
 import * as Users from "@githost/rest/users";
 import { authenticate, chargeAfter } from "../caller/caller-ops.ts";
@@ -32,6 +33,7 @@ import {
 import { bearerOf, malformedAuthorization } from "../caller/caller.ts";
 import { chargeAddress, chargeNow, NOW_LIMIT } from "@githost/lib/shed";
 import { exportReader } from "../admin/instance-export.ts";
+import { restoreWriter } from "../admin/instance-restore.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { exportTokenReader } from "../admin/export-token.ts";
 import type { Bindings } from "../cloudflare.ts";
@@ -114,8 +116,8 @@ interface RestCaller {
   readonly job?: JobClaims | undefined;
   /**
    * The instance's scheduled backup, on the engine's claim (admin/instance-export.ts): no seal and
-   * no principal, acting for site administrator `adminId`. Only its reads get here, and the two
-   * that serve them (export-ops.ts claimFor, org-people-ops.ts standingOf) look for it first.
+   * no principal, acting for site administrator `adminId`. Only its reads get here, and the one
+   * that serves them (export-ops.ts claimFor) looks for it first.
    */
   readonly instanceExport?:
     | {
@@ -188,6 +190,15 @@ async function callerOf(call: RestCall, asked: Meter): Promise<RestCaller> {
         },
         rid: reader.req.rid,
         now: reader.req.now,
+      };
+    // A restore's request, as the administrator who started it (admin/instance-restore.ts).
+    const writer = await restoreWriter(call);
+    if (writer !== undefined)
+      return {
+        seal: writer.caller.seal,
+        principal: writer.caller.principal,
+        rid: writer.req.rid,
+        now: writer.req.now,
       };
     return await jobCaller(call, credential, meter, { ip, rid, now });
   }
@@ -407,6 +418,7 @@ async function depsFor(call: RestCall, caller: RestCaller): Promise<Deps> {
             ownerId: caller.principal.owner,
           },
     job: caller.job !== undefined,
+    searchPages: env.searchPages,
   };
 }
 
@@ -425,6 +437,38 @@ function roleOf(url: URL): MemberRoleFilter | undefined {
     type: "validation",
     message: "role must be all, admin or member",
   });
+}
+
+/**
+ * `?sort=` and `?direction=` of an account's repositories, as GitHub names them: `full_name`,
+ * `created`, `updated` or `pushed` (absent: the list's own default, `full_name` for a user's and
+ * the caller's own, `created` for an org's, as GitHub's), and `asc` or `desc` (absent: the sort's own default). The
+ * Link header's next keeps them, and the cursor it carries is good only for them.
+ */
+function repoOrderOf(url: URL, fallback: RepoOrder["sort"]): RepoOrder {
+  const s = url.searchParams.get("sort");
+  const d = url.searchParams.get("direction");
+  const sort =
+    s === null
+      ? fallback
+      : s === "full_name"
+        ? "name"
+        : s === "created" || s === "updated" || s === "pushed"
+          ? s
+          : undefined;
+  if (sort === undefined)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: "sort must be full_name, created, updated or pushed",
+    });
+  if (d !== null && d !== "asc" && d !== "desc")
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: "direction must be asc or desc",
+    });
+  return { sort, direction: d };
 }
 
 /** `?role=` of a team's members: all, member or maintainer. */
@@ -462,14 +506,23 @@ async function getViewerPlan(call: RestCall): Promise<Response> {
 /** @route GET /api/v3/users/:username/repos */
 async function getUserRepos(call: RestCall, login: string): Promise<Response> {
   const deps = await depsOf(call);
-  const page = await Users.userRepos(deps, login, pageQueryOf(call.url));
+  const page = await Users.userRepos(
+    deps,
+    login,
+    pageQueryOf(call.url),
+    repoOrderOf(call.url, "name"),
+  );
   return pageResponse(deps.origin, call.url, page);
 }
 
 /** @route GET /api/v3/user/repos */
 async function getViewerRepos(call: RestCall): Promise<Response> {
   const deps = await depsOf(call);
-  const page = await Users.accountRepos(deps, pageQueryOf(call.url));
+  const page = await Users.accountRepos(
+    deps,
+    pageQueryOf(call.url),
+    repoOrderOf(call.url, "name"),
+  );
   return pageResponse(deps.origin, call.url, page);
 }
 
@@ -488,7 +541,12 @@ async function getOrg(call: RestCall, login: string): Promise<Response> {
 /** @route GET /api/v3/orgs/:org/repos */
 async function getOrgRepos(call: RestCall, login: string): Promise<Response> {
   const deps = await depsOf(call);
-  const page = await Orgs.orgRepos(deps, login, pageQueryOf(call.url));
+  const page = await Orgs.orgRepos(
+    deps,
+    login,
+    pageQueryOf(call.url),
+    repoOrderOf(call.url, "created"),
+  );
   return pageResponse(deps.origin, call.url, page);
 }
 

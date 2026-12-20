@@ -30,6 +30,7 @@ const VIEW: Session.View = {
   waitsUntil: null,
   remoteControl: false,
   remoteControlUrl: null,
+  remoteControlLink: null,
   model: null,
   effort: null,
   modelFrom: null,
@@ -82,6 +83,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         sessions: [DETAIL],
         next: 1000,
         chosen: { model: null, effort: null },
+        yourLogin: false,
         prunedBefore: null,
       } satisfies Session.List,
     };

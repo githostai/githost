@@ -55,6 +55,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   collaborators: { account_id: "account" },
   workflows: {},
   charts: {},
+  status_updates: {},
   auto_adds: { repo_id: "repo", by_id: "account" },
   auto_archive: {},
   auto_archive_kept: {},
@@ -65,6 +66,7 @@ const PEOPLE_IN: readonly string[] = [
   "SELECT creator ->> '$.id' AS id FROM project",
   "SELECT creator ->> '$.id' AS id FROM items",
   "SELECT creator ->> '$.id' AS id FROM views",
+  "SELECT creator ->> '$.id' AS id FROM status_updates",
   "SELECT facts ->> '$.author.id' AS id FROM items",
   "SELECT a.value ->> '$.id' AS id FROM items, json_each(items.facts, '$.assignees') a",
 ];
@@ -193,31 +195,6 @@ function openExport(
 const manifest = (sql: SqlStorage, id: string): ProjectManifest =>
   openExport(sql, id).manifest;
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-
-/**
- * An items row without the text of its issue or pull request, which a Project keeps no copy of
- * (projects/0007) and one from before that may hold: an export and a restore both leave it out. A
- * draft's row stays whole.
- */
-function withoutContentText(
-  columns: readonly string[],
-  row: readonly unknown[],
-): readonly unknown[] {
-  const at = columns.indexOf("facts");
-  const text = row[at];
-  if (
-    row[columns.indexOf("content_type")] === "DraftIssue" ||
-    typeof text !== "string"
-  )
-    return row;
-  const facts: unknown = JSON.parse(text);
-  if (!isObject(facts) || !("body" in facts)) return row;
-  const { body: _, ...rest } = facts;
-  return row.with(at, JSON.stringify(rest));
-}
-
 /** A page of `table` as it was at the snapshot's moment, after row `after`. The directory for a list's names (1). */
 async function page(
   env: Env,
@@ -268,13 +245,7 @@ async function page(
   }
   const top = open.tops[table];
   if (top === undefined) return noSuchExport();
-  const got = ExportSql.selectPage(sql, t, top, after);
-  return table === "items"
-    ? {
-        ...got,
-        rows: got.rows.map((r) => withoutContentText(got.columns, r)),
-      }
-    : got;
+  return ExportSql.selectPage(sql, t, top, after);
 }
 
 /** End the snapshot `id`, if it's the one open. */
@@ -307,5 +278,4 @@ export {
   requireAdministrator,
   start,
   wakeBy,
-  withoutContentText,
 };

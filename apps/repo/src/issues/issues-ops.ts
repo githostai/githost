@@ -25,7 +25,6 @@ import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as StoredSql from "../stored/stored-sql.ts";
-import * as ProjectItemsGate from "../project-items/project-items-gate.ts";
 import * as RecordEvent from "../events/record.ts";
 import type * as Events from "../events/events.ts";
 import { HttpError } from "@githost/lib/http-error";
@@ -39,6 +38,7 @@ import * as IssuesAssignStart from "./issues-assign-start.ts";
 import * as IssuesSql from "./issues-sql.ts";
 import * as IssuesTypes from "./issues-types.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
+import * as RefsSql from "../refs/refs-sql.ts";
 import { MAX_TRACKING } from "../pulls/pulls.ts";
 import * as IssuesXref from "./issues-xref.ts";
 import * as IssuesReach from "./issues-reach.ts";
@@ -193,16 +193,6 @@ function emit(
   mentions?: readonly Repo.AccountId[],
   teamMentions?: Notify.TeamMentions,
 ): void {
-  // The path rule, on every write to an issue (its own events, and its comments' by `issue`): in
-  // the write's transaction, so a refusal leaves nothing written.
-  const issue =
-    subject.kind === "issue" || subject.kind === "pull"
-      ? Number(subject.id)
-      : typeof payload["issue"] === "number"
-        ? payload["issue"]
-        : undefined;
-  if (issue !== undefined)
-    ProjectItemsGate.mayWriteIssue(access.context.sql, acting?.paths, issue);
   const event: Events.Def = {
     type,
     actor: acting?.actor ?? null,
@@ -229,10 +219,18 @@ function issueSubject(number: number): Events.Subject {
   return { kind: "issue", id: String(number) };
 }
 
+/**
+ * One end of a link across repositories, changed because the other end told it: by whoever changed it
+ * there (null for githost's own, such as a repository turning private), who is this end's actor too.
+ */
+interface Told {
+  readonly told: Repo.Actor | null;
+}
+
 /** A timeline event and its Repo event, for an issue or a pull request's issue part. */
 function happened(
   access: Repo.ContextAccess,
-  acting: Issues.Acting | null,
+  acting: Issues.Acting | Told | null,
   row: IssuesSql.IssueRow,
   data: Issues.EventData,
   type: Events.Type,
@@ -240,13 +238,23 @@ function happened(
   /** What the feed's event says beside the timeline's. */
   more: { readonly [key: string]: Events.Json } = {},
 ): void {
-  IssuesSql.insertEvent(
-    access.context.sql,
-    row.number,
-    acting?.actor ?? null,
-    data,
-    now,
-  );
+  const actor =
+    acting === null ? null : "told" in acting ? acting.told : acting.actor;
+  IssuesSql.insertEvent(access.context.sql, row.number, actor, data, now);
+  const subject =
+    row.isPull !== 0
+      ? { kind: "pull" as const, id: String(row.number) }
+      : issueSubject(row.number);
+  if (acting !== null && "told" in acting) {
+    // Done at the other end, on that end's credential: here it's nobody's act.
+    RecordEvent.event(
+      access.context,
+      { type, actor, subject, payload: { ...data, ...more } },
+      now,
+      { act: Acts.NOBODY },
+    );
+    return;
+  }
   emit(
     access,
     acting,
@@ -593,100 +601,6 @@ function setState(
   );
 }
 
-/** A numbered issue moved on the repository's board: where to (undefined: stays), and its order. */
-interface BoardPlace {
-  readonly number: number;
-  /** The column; null takes it out of the one it was moved to (where its state stands it). */
-  readonly column?: string | null | undefined;
-  /** Its order in the column, a number as text, as a file's rank; null clears it. */
-  readonly rank?: string | null | undefined;
-  /** Whom it's for, replacing who was (a move between assignees' lanes), checked by the caller. */
-  readonly assignees?: readonly Repo.AccountId[] | undefined;
-}
-
-/**
- * PATCH /record/cards' numbered issues (projects-ux, agreed with product-head 2026-12-16): each
- * issue's column and rank on the repository's board, kept on the issue as GitHub Projects keeps its
- * Status. Moving into `closed` (the board's closed column) closes it and moving out of it reopens
- * it, as a file's state does, through setState, so its events and the reopen rules are the Close
- * button's; any other column change says so in its timeline; a lane move sets its assignees, as
- * the issue's own do. Triage, as labels are. One transaction for them all.
- */
-function placeOnBoard(
-  access: Repo.ContextAccess,
-  acting: Issues.Acting,
-  places: readonly BoardPlace[],
-  /** The board's closed column, and its first open one: where an open issue never moved stands. */
-  columns: { readonly closed: string | null; readonly first: string | null },
-  now: number,
-): void {
-  const { closed } = columns;
-  if (!atLeast(acting, "triage"))
-    forbidden("moving an issue on the board needs triage access");
-  const { sql } = access.context;
-  access.context.storage.transactionSync(() => {
-    for (const p of places) {
-      let row = mustIssueRow(access, p.number);
-      if (row.isPull !== 0)
-        invalid(`#${String(p.number)} is a pull request, which isn't a card`);
-      const column = p.column;
-      if (column !== undefined) {
-        const closing = column !== null && column === closed;
-        if (closing !== (row.state === "closed")) {
-          if (!closing) mayReopen(access, row);
-          setState(
-            access,
-            acting,
-            row,
-            closing
-              ? { state: "closed", stateReason: "completed" }
-              : { state: "open", stateReason: null },
-            now,
-          );
-          row = mustIssueRow(access, p.number);
-        }
-        const kept = closing ? null : column;
-        if (kept !== row.boardState) {
-          IssuesSql.update(sql, {
-            number: row.number,
-            boardState: kept,
-            updatedAt: now,
-          });
-          if (kept !== null && row.state === "open")
-            IssuesSql.insertEvent(
-              sql,
-              row.number,
-              acting.actor,
-              {
-                event: "moved_columns_in_project",
-                column: kept,
-                from: row.boardState ?? columns.first,
-              },
-              now,
-            );
-        }
-      }
-      if (p.assignees !== undefined)
-        setAssignees(
-          access,
-          acting,
-          mustIssueRow(access, p.number),
-          p.assignees,
-          now,
-        );
-      if (p.rank !== undefined) {
-        if (p.rank !== null && !Number.isFinite(Number(p.rank)))
-          invalid(`a rank is a number: ${p.rank}`);
-        IssuesSql.update(sql, {
-          number: p.number,
-          boardRank: p.rank,
-          updatedAt: now,
-        });
-      }
-    }
-  });
-}
-
 /** The stored state fields, as a version keeps them. */
 interface StoredState {
   readonly state: string;
@@ -716,7 +630,7 @@ interface IssueOpen {
   readonly teamMentions?: Notify.TeamMentions | undefined;
 }
 
-/** What any new issue needs, in a file or here: issues turned on, a title, and text within bounds. */
+/** What any new issue needs: issues turned on, a title, and text within bounds. */
 function checkOpen(
   context: Repo.Context,
   create: Issues.Create,
@@ -742,7 +656,7 @@ function openIssue(
   const { create } = open;
   const { title, body } = checkOpen(context, create);
   return context.storage.transactionSync(() => {
-    const number = IssuesSql.allocateNumber(context.sql, "issue", null, now);
+    const number = IssuesSql.allocateNumber(context.sql, "issue", now);
     IssuesSql.insert(context.sql, {
       repoId: context.entity.repoId,
       number,
@@ -902,8 +816,8 @@ function promoteItem(
 /**
  * Reopening a pull request, by any route (PATCH /issues/:n or /pulls/:n): never a merged one, nor
  * one whose commits a removal let go of (packs/removal-ops.ts: it keeps none of them, so open it
- * would show what isn't there), and not past MAX_TRACKING open pulls on its head branch (a push
- * moves each, all in that push).
+ * would show what isn't there), nor one whose base branch is gone, and not past MAX_TRACKING open
+ * pulls on its head branch (a push moves each, all in that push).
  */
 function mayReopen(access: Repo.ContextAccess, row: IssuesSql.IssueRow): void {
   const { sql } = access.context;
@@ -914,6 +828,11 @@ function mayReopen(access: Repo.ContextAccess, row: IssuesSql.IssueRow): void {
   if (PullsSql.isLetGo(sql, row.number))
     invalid(
       "this pull request's commits were removed for good: it cannot be reopened",
+    );
+  if (RefsSql.select(sql, "refs/heads/" + pull.baseRef) === undefined)
+    invalid(
+      pull.baseRef +
+        " was deleted: push it again before reopening this pull request",
     );
   // A proposal heads no branch, so no push moves it with others.
   if (pull.topic !== null) return;
@@ -2307,6 +2226,7 @@ function withhold(
         number: source.number,
         title: null,
         isPull: null,
+        author: null,
         state: null,
         draft: null,
         mergedAt: null,
@@ -2446,7 +2366,7 @@ function readLists(
 }
 
 export type {
-  BoardPlace,
+  Told,
   SweepStep,
   IssueOpen as Open,
   IssueEdit as Edit,
@@ -2460,7 +2380,6 @@ export {
   keep,
   happened,
   setAssignees,
-  placeOnBoard,
   checkOpen,
   openIssue,
   editIssue,

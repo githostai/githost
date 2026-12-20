@@ -1,4 +1,4 @@
-// The ledger aspect's DO SQL (migrations/ledger/0001-ledger.sql), at an agent's own object: its
+// The ledger aspect's DO SQL (migrations/ledger), at an agent's own object: its
 // budget's entries, and whose budget it spends from. The entries are added up in memory (ledger.ts)
 // the first time they're asked for after the object wakes, and kept added up as more are written: a
 // budget is asked before every call its agents make, and reading it whole each time would cost more
@@ -7,21 +7,15 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
-import migration0001 from "../../migrations/ledger/0001-ledger.sql";
-import migration0002 from "../../migrations/ledger/0002-spend-told.sql";
-import migration0003 from "../../migrations/ledger/0003-ledger-order.sql";
-import own0001 from "../../migrations/ledger-own/0001-own.sql";
-import runs0001 from "../../migrations/ledger-runs/0001-runs.sql";
+import migration0003 from "../../migrations/ledger/0003-tables.sql";
+import marks0001 from "../../migrations/ledger-marks/0001-marks.sql";
 import * as Ledger from "./ledger.ts";
 
 /** The ledger aspect's migrations, spread into the Domain's list. Append only. */
 const ledgerMigrations: readonly Migration[] = [
-  { aspect: "ledger", version: 1, name: "ledger", sql: migration0001 },
-  { aspect: "ledger", version: 2, name: "spend-told", sql: migration0002 },
-  { aspect: "ledger", version: 3, name: "ledger-order", sql: migration0003 },
-  // Columns of SpendTold: an aspect of its own, after the table it adds to.
-  { aspect: "ledger-own", version: 1, name: "own", sql: own0001 },
-  { aspect: "ledger-runs", version: 1, name: "runs", sql: runs0001 },
+  { aspect: "ledger", version: 3, name: "tables", sql: migration0003 },
+  // How far each container's reports are counted: a column of SpendTold, an aspect of its own.
+  { aspect: "ledger-marks", version: 1, name: "marks", sql: marks0001 },
 ];
 
 const COLUMNS =
@@ -132,7 +126,11 @@ interface Counting {
   readonly runs: readonly Ledger.Run[];
   /** undefined: it has counted none. */
   readonly counted: readonly string[] | undefined;
+  readonly marks: Marks;
 }
+
+/** The last report counted of each container's, by its stream: {stream: seq}. */
+type Marks = Readonly<Record<string, number>>;
 
 /** What a change to the ledger writes with the sums, on their one row. */
 interface Change {
@@ -140,12 +138,17 @@ interface Change {
   readonly own?: number | undefined;
   readonly runs?: readonly Ledger.Run[] | undefined;
   readonly counted?: readonly string[] | undefined;
+  readonly marks?: Marks | undefined;
 }
 
 function selectCounting(sql: SqlStorage, accountId: number): Counting {
   const row = sql
-    .exec<{ runs: string | null; counted: string | null }>(
-      "SELECT runs, counted FROM SpendTold WHERE accountId = ?",
+    .exec<{
+      runs: string | null;
+      counted: string | null;
+      marks: string | null;
+    }>(
+      "SELECT runs, counted, marks FROM SpendTold WHERE accountId = ?",
       accountId,
     )
     .toArray()[0];
@@ -155,27 +158,39 @@ function selectCounting(sql: SqlStorage, accountId: number): Counting {
       row === undefined || row.counted === null
         ? undefined
         : (JSON.parse(row.counted) as readonly string[]),
+    marks: JSON.parse(row?.marks ?? "{}") as Marks,
   };
+}
+
+/** Write the marks alone, for what's counted or let go with no change to the ledger: one row. */
+function setMarks(sql: SqlStorage, accountId: number, marks: Marks): void {
+  sql.exec(
+    "INSERT INTO SpendTold (accountId, marks) VALUES (?, ?) " +
+      "ON CONFLICT (accountId) DO UPDATE SET marks = excluded.marks",
+    accountId,
+    JSON.stringify(marks),
+  );
 }
 
 /** Write what stands beside the entries, and `change`: one row. In the caller's transaction. */
 function save(
   context: Account.Context,
   books: Ledger.Books,
-  { own = 0, runs, counted }: Change = {},
+  { own = 0, runs, counted, marks }: Change = {},
 ): void {
   const now = Date.now();
   const { rev } = context.sql
     .exec<{ rev: number }>(
-      "INSERT INTO SpendTold (accountId, own, ownSince, runs, counted, books, rev) VALUES (?, ?, ?, ?, ?, ?, 1) " +
+      "INSERT INTO SpendTold (accountId, own, ownSince, runs, counted, marks, books, rev) VALUES (?, ?, ?, ?, ?, ?, ?, 1) " +
         "ON CONFLICT (accountId) DO UPDATE SET own = own + excluded.own, " +
         "ownSince = coalesce(ownSince, excluded.ownSince), runs = coalesce(excluded.runs, runs), " +
-        "counted = coalesce(excluded.counted, counted), books = excluded.books, rev = rev + 1 RETURNING rev",
+        "counted = coalesce(excluded.counted, counted), marks = coalesce(excluded.marks, marks), books = excluded.books, rev = rev + 1 RETURNING rev",
       context.entity.accountId,
       own,
       own > 0 ? now : null,
       runs === undefined ? null : JSON.stringify(runs),
       counted === undefined ? null : JSON.stringify(counted),
+      marks === undefined ? null : JSON.stringify(marks),
       JSON.stringify(Ledger.standingOf(books, now)),
     )
     .one();
@@ -312,28 +327,6 @@ function append(context: Account.Context, e: Ledger.Entry): boolean {
   return true;
 }
 
-/** The ledger as it stood once `id` was written: its entries up to it, added up. */
-function booksAt(
-  context: Account.Context,
-  e: Ledger.Entry,
-  through: boolean,
-): Ledger.Books {
-  const books = Ledger.newBooks(context.entity.accountId);
-  for (const row of context.sql.exec<EntryRow>(
-    "SELECT " +
-      COLUMNS +
-      " FROM Ledger WHERE accountId = ? AND (at < ? OR (at = ? AND id " +
-      (through ? "<=" : "<") +
-      " ?)) ORDER BY at, id",
-    context.entity.accountId,
-    e.at,
-    e.at,
-    e.id,
-  ))
-    Ledger.add(books, fromRow(row));
-  return books;
-}
-
 /** Spends from before `until` that aren't closed into their days yet. */
 const OPEN =
   "accountId = ? AND kind = 'spend' AND at < ? AND id NOT LIKE '" +
@@ -420,26 +413,30 @@ function setFrom(
 
 /** Every budget it has spent from, the one it spends from now first. */
 function selectAllFrom(sql: SqlStorage, accountId: number): number[] {
-  return sql
-    .exec<{ budgetId: number }>(
-      "SELECT budgetId FROM SpendsFrom WHERE accountId = ? GROUP BY budgetId ORDER BY max(since) DESC",
-      accountId,
-    )
-    .toArray()
-    .map((row) => row.budgetId);
+  return (
+    sql
+      .exec<{ budgetId: number }>(
+        "SELECT budgetId FROM SpendsFrom WHERE accountId = ? ORDER BY since DESC",
+        accountId,
+      )
+      .toArray()
+      .map((row) => row.budgetId)
+      // Each once, where it was newest: read in the key's order, so nothing is sorted.
+      .filter((id, i, all) => all.indexOf(id) === i)
+  );
 }
 
-export type { Change };
+export type { Change, Marks };
 export {
   merge,
   save,
   selectCounting,
+  setMarks,
   forgetTold,
   selectTold,
   setTold,
   setToldDue,
   append,
-  booksAt,
   booksOf,
   closeDays,
   from,

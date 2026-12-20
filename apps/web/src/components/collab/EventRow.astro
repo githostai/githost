@@ -17,6 +17,7 @@ import type { Pushes } from "../../lib/entries";
 import Icon from "../Icon.astro";
 import type { IconName } from "../icons";
 import Oid from "../Oid.astro";
+import Ref from "../Ref.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
 import Bypassed from "./Bypassed.astro";
@@ -56,6 +57,8 @@ const KINDS: Record<string, IconName | null> = {
   edited: null,
   // The repository holding the head (a fork) was deleted: the pull keeps its head here.
   head_ref_deleted: "trash",
+  // Its base branch: another one, or deleted, which moves it to where that branch merged, or closes it.
+  base_ref_changed: "git-branch", automatic_base_change_succeeded: "git-branch", base_ref_deleted: "trash",
   // Not drawn as rows yet: turning auto-merge on says itself in the merge box, and a review thread's
   // resolution shows on the thread itself.
   auto_merge_enabled: null, review_thread_resolved: null, review_thread_unresolved: null,
@@ -124,7 +127,7 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
       {ev === "unassigned" && e.assignee && <>unassigned <Who name={e.assignee.login} kind={kindOf(e.assignee)} size={16} saidFor={said(e.assignee)} /></>}
       {ev === "closed" && <>closed this{e.state_reason === "not_planned" ? " as not planned" : e.state_reason === "completed" ? " as completed" : ""}{e.pull_request ? <> in <a href={pullPath(repo, e.pull_request.number)}>#{e.pull_request.number}</a>{e.commit_id && <>, merged as <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}</> : e.commit_id && <> in <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}</>}
       {ev === "cross-referenced" && src && <>{crossed ? "Mentioned" : "mentioned this"} in {src.pull_request ? "pull request" : "issue"} <a href={srcHref}><span class="ev-ref-title">{src.title}</span> <span class="muted">{srcRef}</span></a></>}
-      {ev === "referenced" && <>referenced this{e.commit_id && <> in commit <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}{e.held_open && <>, which closes it; githost left it open<span class="ev-why">{e.held_open}</span></>}</>}
+      {ev === "referenced" && <>referenced this{e.commit_id && <> in commit <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}</>}
       {ev === "reopened" && <>reopened this</>}
       {ev === "sub_issue_added" && e.related && <>added <a href={relHref}>{relRef}</a> as a sub-issue</>}
       {ev === "sub_issue_removed" && e.related && <>removed the sub-issue <a href={relHref}>{relRef}</a></>}
@@ -149,6 +152,9 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
         : <>pushed {pushes.n} times{e.commit_id && <>, up to <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} />{pushes.from !== null && <> · <a href={comparePath(repo, pushes.from, e.commit_id)}>Compare</a></>}</>}</>)}
       {ev === "head_ref_force_pushed" && <>force-pushed{e.commit_id && <> <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}{e.before && <> over <Oid oid={e.before} /></>}</>}
       {ev === "head_ref_deleted" && <>deleted the repository this pull request's head came from</>}
+      {ev === "base_ref_changed" && <>changed the base from <Ref name={e.from ?? ""} /> to <Ref name={e.to ?? ""} /></>}
+      {ev === "automatic_base_change_succeeded" && <>deleted <Ref name={e.from ?? ""} />{e.pull_request && <> (merged in <a href={pullPath(repo, e.pull_request.number)}>#{e.pull_request.number}</a>)</>}, so this merges into <Ref name={e.to ?? ""} /> now</>}
+      {ev === "base_ref_deleted" && <>deleted this pull request's base, <Ref name={e.from ?? ""} /></>}
       {ev === "locked" && <>locked the conversation</>}
       {ev === "unlocked" && <>unlocked the conversation</>}
       {ev === "ready_for_review" && <>marked this ready for review</>}

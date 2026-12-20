@@ -215,12 +215,18 @@ interface Resolved {
 
 /**
  * An abbreviated id's commit, from the engine's candidates: 404 for none, and for two or more the
- * 422 git gives, naming them (`git rev-parse`'s "short object ID … is ambiguous").
+ * 422 git gives, naming them (`git rev-parse`'s "short object ID … is ambiguous"), or saying there
+ * are too many to (null).
  */
 function byPrefix(
   want: string,
-  candidates: readonly string[] | undefined,
+  candidates: readonly string[] | null | undefined,
 ): { ref: string; oid: string; byId: true } {
+  if (candidates === null)
+    return fail(
+      422,
+      `short SHA ${want} is ambiguous: too many objects start with it to name them, so give more of the id`,
+    );
   const [oid, other] = candidates ?? [];
   if (oid === undefined) return fail(404, `unknown ref ${want}`);
   if (other !== undefined)
@@ -239,7 +245,7 @@ function byPrefix(
 async function lookUp(
   call: CodeCall,
   prefixes: readonly string[],
-): Promise<Record<string, string[]>> {
+): Promise<Record<string, string[] | null>> {
   const { context } = call;
   const readable = readableFor(context, [], true);
   const params: Engine.Params = {
@@ -645,7 +651,8 @@ const SEARCH_MAX_QUERY = 256;
 /**
  * Code search over HEAD's branch: the index's manifest read, and a build asked for when it's behind
  * (SearchOps.ask, at most once per SEARCH_ASK_MS); then one engine call over its segments, under a
- * code grant. Nothing indexed yet: no call, no matches, `behind`.
+ * code grant. Nothing indexed yet: no call, no matches, `behind`. The engine finds a segment gone or
+ * damaged (410): the index starts over, and the answer is the same as with nothing indexed yet.
  */
 async function search(call: CodeCall, p: Params): Answer<"search"> {
   const q = needString(p, "q").trim();
@@ -690,6 +697,22 @@ async function search(call: CodeCall, p: Params): Answer<"search"> {
   } catch (error) {
     if (error instanceof HttpError && error.status === 422)
       return fail(422, error.message);
+    if (error instanceof HttpError && error.status === 410) {
+      context.storage.transactionSync(() => {
+        SearchOps.foundBroken(
+          context,
+          manifest.segments,
+          error.message,
+          Date.now(),
+        );
+      });
+      return {
+        ...empty,
+        incomplete_results: true,
+        indexed: null,
+        behind: true,
+      };
+    }
     throw error;
   }
   return {
@@ -701,16 +724,19 @@ async function search(call: CodeCall, p: Params): Answer<"search"> {
 }
 
 /** What the code index holds: the Repo's own manifest (search/search-sql.ts), no engine call. */
-function searchIndex(call: CodeCall): Answer<"searchIndex"> {
-  const m = SearchSql.selectStatus(call.context.sql);
-  return Promise.resolve({
+const searchIndex = (call: CodeCall): Answer<"searchIndex"> =>
+  Promise.resolve(indexHeld(call.context.sql));
+
+function indexHeld(sql: SqlStorage): CodeActions["searchIndex"]["answer"] {
+  const m = SearchSql.selectStatus(sql);
+  return {
     indexed: m.indexed,
     updatedAt: m.updatedAt,
     segments: m.segments.length,
     documents: m.segments.reduce((n, x) => n + x.docs, 0),
     bytes: m.segments.reduce((n, x) => n + x.bytes, 0),
     stats: m.stats,
-  });
+  };
 }
 
 /** Commit search over the Repo's own index of HEAD's branch's history (search/commits-ops.ts). */
@@ -1587,4 +1613,4 @@ async function planStream(
 }
 
 export type { CodeCall };
-export { MAX_TIPS, codeGrant, grantWith, planStream, readAction };
+export { MAX_TIPS, codeGrant, grantWith, indexHeld, planStream, readAction };

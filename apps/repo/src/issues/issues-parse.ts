@@ -7,7 +7,6 @@ import type * as CrossRefsPort from "../repo/cross-refs-port.ts";
 import type * as Repo from "../repo/repo.ts";
 import { MAX_MENTION_TEAMS } from "../tenant/reach/reach.ts";
 import * as Issues from "./issues.ts";
-import * as IssuesImportLinksSql from "./issues-import-links-sql.ts";
 import type * as IssuesSql from "./issues-sql.ts";
 
 type Body = Readonly<Record<string, unknown>>;
@@ -263,7 +262,6 @@ function parseIssueOpen(body: unknown): {
     create: {
       title: str(b["title"], "title"),
       body: optStr(b["body"], "body"),
-      project: optStr(b["project"], "project")?.replace(/^\/+|\/+$/g, ""),
       labels: optStrs(b["labels"], "labels"),
       assignees: optIds(b["assignees"], "assignees"),
       milestone: milestone === null ? null : optId(milestone, "milestone"),
@@ -372,32 +370,6 @@ function parseSaid(v: unknown): CrossRefsPort.Said {
     title,
     sentence: str(s["sentence"], "said.sentence").slice(0, MAX_SENTENCE),
   };
-}
-
-/** POST /issues/import: `{path}`, an issue file's path in the repository. */
-function parseImport(body: unknown): { readonly path: string } {
-  const b = record(body);
-  const path = str(b["path"], "path");
-  if (
-    path === "" ||
-    path.length > MAX_PATH ||
-    path.startsWith("/") ||
-    path.split("/").includes("..")
-  )
-    contract("path must be an issue file's path in the repository");
-  return { path };
-}
-
-/** POST /issues/import/links: the last answer's `next`, or nothing to begin. */
-function parseImportLinks(body: unknown): IssuesImportLinksSql.From {
-  if (body === null) return IssuesImportLinksSql.START;
-  const b = record(body);
-  if (Object.keys(b).length === 0) return IssuesImportLinksSql.START;
-  const part = IssuesImportLinksSql.PARTS.find((p) => p === b["part"]);
-  const after = b["after"];
-  if (part === undefined || typeof after !== "number" || !(after >= 0))
-    contract("{part, after}: the last answer's `next`, or nothing to begin");
-  return { part, after };
 }
 
 /** PUT /issues/:n/lock (an empty body locks without a reason). */
@@ -516,14 +488,42 @@ function parseSubIssueElsewhereAdd(body: unknown): Issues.SubIssueElsewhereAdd {
   };
 }
 
-/** DELETE /issues/:n/sub-issue-link: {end, repo_id, number}, from the other end's repository. */
+const isAccountId = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+
+/**
+ * A told link's `actor`, who changed it at the other end ({accountId, ownerId, via?, viaApp?}), or
+ * null: githost's own, or a message queued before the actor was sent.
+ */
+function parseToldActor(v: unknown): Repo.Actor | null {
+  if (v === undefined || v === null) return null;
+  const a = record(v);
+  const { accountId, via, viaApp } = a;
+  const ownerId = a["ownerId"] ?? null;
+  if (!isAccountId(accountId) || (ownerId !== null && !isAccountId(ownerId)))
+    throw new HttpError({
+      status: 400,
+      type: "validation",
+      message: "actor must be {accountId, ownerId}",
+    });
+  return {
+    accountId,
+    ownerId,
+    ...(typeof via === "string" ? { via } : {}),
+    ...(isAccountId(viaApp) ? { viaApp } : {}),
+  };
+}
+
+/** DELETE /issues/:n/sub-issue-link: {end, repo_id, number, actor}, from the other end's repository. */
 function parseSubLinkDrop(body: unknown): {
   readonly end: "parent" | "sub";
   readonly other: Issues.Elsewhere;
+  readonly actor: Repo.Actor | null;
 } {
   return {
     end: oneOf(["parent", "sub"] as const, record(body)["end"], "end"),
     other: parseElsewhere(body),
+    actor: parseToldActor(record(body)["actor"]),
   };
 }
 
@@ -554,13 +554,14 @@ function parseDependencyElsewhere(body: unknown): {
   };
 }
 
-/** POST /issues/:n/dependency-link: {side, repo_id, number, open: boolean | null}, from the other end. */
+/** POST /issues/:n/dependency-link: {side, repo_id, number, open: boolean | null, actor}, from the other end. */
 function parseDependencyTell(body: unknown): Issues.DependencyTell {
   const b = record(body);
   return {
     side: oneOf(DEPENDENCY_SIDES, b["side"], "side"),
     other: parseElsewhere(body),
     open: b["open"] === null ? null : bool(b["open"], "open"),
+    actor: parseToldActor(b["actor"]),
   };
 }
 
@@ -685,7 +686,6 @@ function parseIssueQuery(url: URL): Issues.Query {
     sort: queryOneOf(url, "sort", ["created", "updated", "comments"]),
     direction: queryOneOf(url, "direction", ["asc", "desc"]),
     pulls: q.get("pulls") === "true",
-    files: q.get("files") === "true",
     cursor: q.get("cursor") ?? undefined,
   };
 }
@@ -726,8 +726,6 @@ function parseSubscribed(body: unknown): boolean {
 }
 
 export {
-  parseImport,
-  parseImportLinks,
   parseSubscribed,
   MAX_TEXT,
   MAX_PATH,

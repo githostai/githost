@@ -1,8 +1,7 @@
-// The repo Worker's resources (config/resources.ts; program design/secrets.md, "Each Worker's
-// list"). It declares the shared D1 databases (it writes repositories to `directory` and is the
-// only writer of `facts`; auth writes accounts to `directory`). It consumes the queues whose
-// Domains it defines (system-design.md: consumers run where what they write is defined), each as
-// its route table bounds it (src/routes.ts CONSUMERS).
+// The repo Worker's resources (config/resources.ts). It declares the shared D1 databases (it writes
+// repositories to `directory` and is the only writer of `facts`; auth writes accounts to
+// `directory`). It consumes the queues whose Domains it defines (consumers run where what they
+// write is defined), each as its route table bounds it (src/routes.ts CONSUMERS).
 import {
   DEAD,
   NONE,
@@ -114,6 +113,9 @@ export const resources: ResourcesOf = (mode) => {
       // Imports' direct parts (src/imports): "" is unset, and parts come through RepoService.
       R2_S3_ENDPOINT: "",
       R2_BUCKET: "",
+      // What an hour of each size of cloud machine costs, in dollars, as the operator sets it
+      // (src/tenant/machine-time); "": the default rates.
+      MACHINE_RATES: "",
       // How many readers build fetches (src/git/readers.ts); "" or "0": none, each repository's
       // EngineDomain builds its own.
       ENGINE_READERS: "",

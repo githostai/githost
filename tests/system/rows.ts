@@ -4,7 +4,8 @@
 // alarm and by queued message kind. Rows are what Durable Objects bill, and nothing else bounds
 // them: the charter bounds subrequests by construction, and this is where a use whose rows grow,
 // with history or with a change, shows before production (tests/system/rows.test.ts holds them).
-import { COUNT_QUERY } from "../../scripts/workers.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import * as Auth from "../../apps/auth/src/routes.ts";
 import * as Engine from "../../apps/engine/src/routes.ts";
 import * as Mcp from "../../apps/mcp/src/routes.ts";
@@ -13,7 +14,8 @@ import type {
   ObjectRows,
   RowCeiling,
 } from "../../packages/lib/src/route-table.ts";
-import { literals, pathPattern } from "./subrequests.ts";
+import { COUNT_QUERY } from "../../scripts/workers.ts";
+import { alarmsQuiet, literals, pathPattern } from "./subrequests.ts";
 
 /** What matching and holding need of a route. */
 interface Route {
@@ -60,12 +62,32 @@ export interface Use extends Rows {
   /** Subtotals by label within it: `message <type>` for each kind of queued message an alarm ran. */
   readonly parts: Readonly<Record<string, Part>>;
   /** Its costliest statements (text cut short), with their rows: where to look when a use grows. */
-  readonly top: readonly (Rows & { readonly sql: string })[];
+  readonly top: readonly Statement[];
   /** Its statements whose plans sort, group or scan a table without an index (lib query-plan.ts). */
   readonly plans: readonly Plan[];
+  /** Its object's first invocation since construction: it wakes it, and fills what it keeps. */
+  readonly first: boolean;
+  /** It recorded a migration, which an object does once: held to nothing. */
+  readonly migrated: boolean;
+  /** The batch items it counted outside its parts (lib countItems): what its ceiling's `each` is for. */
+  readonly items: number;
+  /** The trace it ran in: an action's requests and every call they made share one; each alarm starts its own. */
+  readonly trace?: string | undefined;
+  /**
+   * In the trace of a Workers Queue's batch: the trace its message was sent in, null when that was
+   * before the window (readWindow). Undefined in any other trace.
+   */
+  readonly sentBy?: string | null | undefined;
+  /** The messages it asked to run outside its parts, queued or joined (lib row-meter-part messageHash). */
+  readonly queued?: readonly string[] | undefined;
+  /** What waited in its object's actor queue when it ended, by message type; undefined for an object without one. */
+  readonly waiting?: Waiting | undefined;
   /** The trace's start, ms. */
   readonly start: number;
 }
+
+/** Queued messages by type, and how many of each. */
+export type Waiting = Readonly<Record<string, number>>;
 
 /** A statement a plan flags: its text (one line, cut short) and what it does without an index. */
 export interface Plan {
@@ -106,7 +128,13 @@ export function planProblems(
 /** A part of a use: its rows over `runs` runs (messages of one type), and what each run is held to. */
 export interface Part extends Rows {
   readonly runs: number;
+  /** The batch items those runs counted. */
+  readonly items: number;
   readonly ceiling: RowCeiling | undefined;
+  /** The queued messages those runs ran (lib row-meter-part messageHash). */
+  readonly ran?: readonly string[] | undefined;
+  /** The messages those runs asked to run, queued or joined (messageHash). */
+  readonly queued?: readonly string[] | undefined;
 }
 
 /** What a use is counted under: its class and route, or its class and kind. */
@@ -149,20 +177,41 @@ const plus = (a: RowCeiling, b: RowCeiling): RowCeiling => ({
   written: a.written + b.written,
 });
 
-const over = (r: Rows, c: RowCeiling, times = 1): boolean =>
-  r.read > c.read * times || r.written > c.written * times;
+/** What `c` allows `runs` uses given `items` batch items between them, up to its `most` a use. */
+const allowed = (c: RowCeiling, runs = 1, items = 0): RowCeiling => {
+  const counted = Math.min(items, (c.each?.most ?? 0) * runs);
+  return {
+    read: c.read * runs + (c.each?.read ?? 0) * counted,
+    written: c.written * runs + (c.each?.written ?? 0) * counted,
+  };
+};
+
+const over = (r: RowCeiling, c: RowCeiling): boolean =>
+  r.read > c.read || r.written > c.written;
+
+/** What a wake may read and write where its class declares no more (MECHANISMS.md §0). */
+const WAKE: RowCeiling = { read: 5, written: 0 };
+const NONE: RowCeiling = { read: 0, written: 0 };
 
 const said = (r: RowCeiling, c: RowCeiling): string =>
   `read ${String(r.read)} of ${String(c.read)}, written ${String(r.written)} of ${String(c.written)}`;
 
-/** A statement with its rows: in a finding, where the rows went. */
-export type Statement = Rows & { readonly sql: string };
+/** A statement with its rows: in a finding, where the rows went. `part`: the queued message that ran it. */
+export type Statement = Rows & {
+  readonly sql: string;
+  readonly part?: string;
+};
+
+/** A statement as a line names it: its message first, where one ran it. */
+export const statementName = (s: Statement): string =>
+  s.part === undefined ? s.sql : `[${s.part}] ${s.sql}`;
 
 /**
  * One use the gate fails on, as data: what tests/system/rows.test.ts prints and the pull request's
  * rows check lays out, one line per use (key, measured, ceiling).
  *
- * - `over`: past its declared ceiling (`ceiling`; for a queued message, per message times `runs`).
+ * - `over`: past its declared ceiling (`ceiling`: for a queued message, what its `runs` may together,
+ *   and for a batch, its items counted in).
  * - `undeclared`: reached with no ceiling to hold it to: its class declares no ObjectRows, or its
  *   route or message policy declares no `rows`.
  * - `unrouted`: a request in no route of its class's table.
@@ -189,7 +238,9 @@ const costliestFirst = (a: RowCeiling, b: RowCeiling): number =>
  * use, for each use over its ceiling or reached with none. A request: its class's `request` rows
  * plus its route's own. An alarm, outside its messages: its class's `alarm` rows. Each queued
  * message: its type's `rows`, per message. Any other entry point (WebSocket handlers, RPC, rows
- * outside any): its class's `other` rows.
+ * outside any): its class's `other` rows. An object's first invocation since it woke may also read
+ * and write its class's `wake`, wherever in it the wake falls. One that records a migration is left
+ * out: that's paid once per object, at its size then.
  */
 export function findCeilings(uses: readonly Use[]): Finding[] {
   const found = new Map<string, Finding>();
@@ -198,12 +249,23 @@ export function findCeilings(uses: readonly Use[]): Finding[] {
     const had = found.get(id);
     if (had === undefined || costliestFirst(had, f) > 0) found.set(id, f);
   };
-  const top = (u: Use): Statement[] =>
-    [...u.top].sort(costliestFirst).slice(0, 3);
+  // Over on reads alone, the statements that read most: the writes beside them explain nothing.
+  const top = (u: Use, rows: RowCeiling, ceiling?: RowCeiling, part?: string) =>
+    u.top
+      .filter((t) => part === undefined || t.part === part)
+      .sort(
+        ceiling !== undefined && rows.written <= ceiling.written
+          ? (a, b) =>
+              b.read === a.read ? b.written - a.written : b.read - a.read
+          : costliestFirst,
+      )
+      .slice(0, 3);
   for (const u of uses) {
     const key = useKey(u);
+    if (u.migrated) continue;
     const own = OBJECT_ROWS[u.class];
-    const measured = { key, read: u.read, written: u.written, top: top(u) };
+    const wake = u.first ? (own?.wake ?? WAKE) : NONE;
+    const measured = { key, read: u.read, written: u.written, top: top(u, u) };
     if (own === undefined) add({ ...measured, kind: "undeclared" });
     else if (u.kind === "fetch") {
       const route = routeFor(u.class, u.method ?? "", u.path ?? "");
@@ -211,35 +273,53 @@ export function findCeilings(uses: readonly Use[]): Finding[] {
       else if (route.rows === undefined)
         add({ ...measured, kind: "undeclared" });
       else {
-        const ceiling = plus(own.request, route.rows);
-        if (over(u, ceiling)) add({ ...measured, kind: "over", ceiling });
+        const ceiling = plus(
+          plus(own.request, allowed(route.rows, 1, u.items)),
+          wake,
+        );
+        if (over(u, ceiling))
+          add({ ...measured, top: top(u, u, ceiling), kind: "over", ceiling });
       }
     } else if (u.kind === "alarm") {
       const outside = alarmOwn(u);
-      if (over(outside, own.alarm))
+      const ceiling = plus(own.alarm, wake);
+      if (over(outside, ceiling))
         add({
           ...measured,
           key: `${key}, outside its messages`,
           read: outside.read,
           written: outside.written,
+          top: top(u, outside, ceiling),
           kind: "over",
-          ceiling: own.alarm,
+          ceiling,
         });
     } else if (own.other === undefined)
       add({ ...measured, kind: "undeclared" });
-    else if (over(u, own.other))
-      add({ ...measured, kind: "over", ceiling: own.other });
+    else if (over(u, plus(own.other, wake)))
+      add({
+        ...measured,
+        top: top(u, u, plus(own.other, wake)),
+        kind: "over",
+        ceiling: plus(own.other, wake),
+      });
     for (const [label, p] of Object.entries(u.parts)) {
+      const outside = {
+        read: p.read - wake.read,
+        written: p.written - wake.written,
+      };
+      const ceiling =
+        p.ceiling === undefined
+          ? undefined
+          : allowed(p.ceiling, p.runs, p.items);
       const part = {
         key: `${u.class} ${label}`,
         read: p.read,
         written: p.written,
         runs: p.runs,
-        top: [],
+        top: top(u, outside, ceiling, label),
       };
-      if (p.ceiling === undefined) add({ ...part, kind: "undeclared" });
-      else if (over(p, p.ceiling, p.runs))
-        add({ ...part, kind: "over", ceiling: p.ceiling });
+      if (ceiling === undefined) add({ ...part, kind: "undeclared" });
+      else if (over(outside, ceiling)) add({ ...part, kind: "over", ceiling });
     }
   }
   return [...found.values()];
@@ -367,7 +447,7 @@ export function formatFinding(f: Finding): string {
     f.kind === "grows" && f.was !== undefined
       ? `${f.key}: read ${String(f.was.read)} → ${String(f.read)}, written ${String(f.was.written)} → ${String(f.written)}`
       : f.kind === "over" && f.ceiling !== undefined
-        ? `${f.key}${runs}: ${said(f, { read: f.ceiling.read * (f.runs ?? 1), written: f.ceiling.written * (f.runs ?? 1) })}`
+        ? `${f.key}${runs}: ${said(f, f.ceiling)}`
         : f.kind === "unrouted"
           ? `${f.key}: in no route table (read ${String(f.read)}, written ${String(f.written)})`
           : `${f.key}${runs}: no rows ceiling (read ${String(f.read)}, written ${String(f.written)})`;
@@ -376,7 +456,7 @@ export function formatFinding(f: Finding): string {
     head,
     ...f.top.map(
       (t) =>
-        `    ${sign}${String(t.read)} R ${sign}${String(t.written)} W${(t.fts ?? 0) > 0 ? ` (${sign}${String(t.fts)} FTS5)` : ""} ${t.sql}`,
+        `    ${sign}${String(t.read)} R ${sign}${String(t.written)} W${(t.fts ?? 0) > 0 ? ` (${sign}${String(t.fts)} FTS5)` : ""} ${statementName(t)}`,
     ),
   ].join("\n");
 }
@@ -394,9 +474,45 @@ export function declaredRoutes(): string[] {
   ];
 }
 
-/** findCeilings, as the gate's lines. */
-export function holdCeilings(uses: readonly Use[]): string[] {
-  return findCeilings(uses).map(formatFinding);
+/**
+ * The routes that declare rows and that `uses` (the round on the grown repository) never reached.
+ * Another system suite may hold them to their ceilings, but on a small repository: whether their
+ * rows grow with history is untested.
+ */
+export function growthUntested(uses: readonly Use[]): string[] {
+  const reached = new Set(uses.map(useKey));
+  return Object.entries(CLASS_ROUTES).flatMap(([cls, routes]) =>
+    routes
+      .filter((r) => r.rows !== undefined)
+      .map((r) => `${cls} ${r.method} ${r.path}`)
+      .filter((k) => !reached.has(k)),
+  );
+}
+
+/**
+ * findCeilings, as the rows suite's lines: a use with no ceiling fails here, and one over its ceiling
+ * fails unless it's within rows-over.json's figure, as in every suite.
+ */
+export function holdCeilings(
+  uses: readonly Use[],
+  /** A use or queued message, by key, not held here (one that grows where these uses ran). */
+  skip: (key: string) => boolean = () => false,
+): string[] {
+  const listed = readOver();
+  return findCeilings(uses)
+    .filter((f) => !withinListed(f, listed) && !skip(f.key))
+    .map(formatFinding);
+}
+
+/** Whether a use over its ceiling is within the figure `listed` (rows-over.json) gives it. */
+function withinListed(
+  f: Finding,
+  listed: Readonly<Record<string, RowCeiling>>,
+): boolean {
+  const may = listed[f.key];
+  if (f.kind !== "over" || may === undefined) return false;
+  const runs = f.runs ?? 1;
+  return f.read <= may.read * runs && f.written <= may.written * runs;
 }
 
 /**
@@ -413,18 +529,107 @@ export interface ActionCost {
   readonly rows: RowCeiling;
   /** The design's figure, where the action costs more today (Action's `design`). */
   readonly design?: RowCeiling | undefined;
+  /** What each use and message of it came to, the most first. */
+  readonly shares?: readonly Share[];
 }
 
-/** Everything `uses` read and wrote, together: an action's whole cost. */
-export function wholeRows(uses: readonly Use[]): {
-  read: number;
-  written: number;
-} {
+/**
+ * Everything `uses` read and wrote, together: an action's whole cost. Without the uses, and the
+ * queued messages inside an alarm, whose keys `apart` names: those are priced on their own.
+ */
+export function wholeRows(
+  uses: readonly Use[],
+  apart: (key: string) => boolean = () => false,
+): RowCeiling {
+  const shares = wholeShares(uses, apart);
   return {
-    read: sum(uses.map((u) => u.read)),
-    written: sum(uses.map((u) => u.written)),
+    read: sum(shares.map((s) => s.read)),
+    written: sum(shares.map((s) => s.written)),
   };
 }
+
+/** What one use or queued message came to within an action, over all its runs there. */
+export interface Share extends RowCeiling {
+  readonly key: string;
+  readonly runs: number;
+}
+
+/**
+ * An action's whole cost by use and by queued message, the most rows first, adding up to
+ * `wholeRows`: an alarm's share is what it did outside its messages.
+ */
+export function wholeShares(
+  uses: readonly Use[],
+  apart: (key: string) => boolean = () => false,
+): Share[] {
+  const by = new Map<string, Share>();
+  const add = (key: string, runs: number, r: RowCeiling): void => {
+    if (apart(key)) return;
+    const was = by.get(key);
+    by.set(key, {
+      key,
+      runs: (was?.runs ?? 0) + runs,
+      read: (was?.read ?? 0) + r.read,
+      written: (was?.written ?? 0) + r.written,
+    });
+  };
+  for (const u of uses) {
+    // A use priced apart takes its messages with it.
+    if (apart(useKey(u))) continue;
+    add(useKey(u), 1, alarmOwn(u));
+    for (const [label, p] of Object.entries(u.parts))
+      add(`${u.class} ${label}`, p.runs, p);
+  }
+  return [...by.values()].sort(
+    (a, b) => b.read + b.written - (a.read + a.written),
+  );
+}
+
+/**
+ * An action's cost over several runs: each use and message at the least it cost in any run, and
+ * nothing for one that some run didn't have. Work on its own timer that lands in a run's window
+ * (another object's alarm, a pass delayed from the run before) is left out that way, where the
+ * cheapest run as a whole would keep whatever landed in it. `sometimes` names what was left out, at
+ * the most it cost, so it's seen: the action's own work that only some runs do (a pass a burst
+ * shares) is among it.
+ */
+export function leastEach(runs: readonly (readonly Share[])[]): {
+  readonly read: number;
+  readonly written: number;
+  readonly shares: Share[];
+  readonly sometimes: Share[];
+} {
+  const keys = new Set(runs.flatMap((r) => r.map((s) => s.key)));
+  const shares: Share[] = [];
+  const sometimes: Share[] = [];
+  const size = (s: Share): number => s.read + s.written;
+  for (const key of keys) {
+    const each = runs.map((r) => r.find((s) => s.key === key));
+    const had = each.filter((s): s is Share => s !== undefined);
+    if (had.length < runs.length)
+      sometimes.push(had.reduce((a, b) => (size(b) > size(a) ? b : a)));
+    else shares.push(had.reduce((a, b) => (size(b) < size(a) ? b : a)));
+  }
+  const most = (a: Share, b: Share): number => size(b) - size(a);
+  return {
+    read: sum(shares.map((s) => s.read)),
+    written: sum(shares.map((s) => s.written)),
+    shares: shares.sort(most),
+    sometimes: sometimes.sort(most),
+  };
+}
+
+/** How many of an action's shares a failure names. */
+const SHARES = 12;
+
+const formatShares = (shares: readonly Share[] = []): string =>
+  shares
+    .slice(0, SHARES)
+    .map(
+      (s) =>
+        `\n    ${String(s.read)} R ${String(s.written)} W  ${s.key}${s.runs === 1 ? "" : ` ×${String(s.runs)}`}`,
+    )
+    .join("");
 
 /** Each action over its own ceiling, as a line. */
 export function actionsOver(costs: readonly ActionCost[]): string[] {
@@ -432,7 +637,7 @@ export function actionsOver(costs: readonly ActionCost[]): string[] {
     .filter((c) => c.read > c.rows.read || c.written > c.rows.written)
     .map(
       (c) =>
-        `${c.name}: read ${String(c.read)} of ${String(c.rows.read)}, written ${String(c.written)} of ${String(c.rows.written)}`,
+        `${c.name}: read ${String(c.read)} of ${String(c.rows.read)}, written ${String(c.written)} of ${String(c.rows.written)}${formatShares(c.shares)}`,
     );
 }
 
@@ -441,11 +646,11 @@ export function actionsOver(costs: readonly ActionCost[]): string[] {
  * close, listed every run so it shrinks visibly. Not a failure: its own ceiling is what holds it.
  */
 export function actionsAboveDesign(costs: readonly ActionCost[]): string[] {
-  return costs.flatMap(({ name, read, written, design }) =>
+  return costs.flatMap(({ name, read, written, design, shares }) =>
     design === undefined
       ? []
       : [
-          `${name}: ${String(read)} R ${String(written)} W, where the design says ${String(design.read)} R ${String(design.written)} W`,
+          `${name}: ${String(read)} R ${String(written)} W, where the design says ${String(design.read)} R ${String(design.written)} W${formatShares(shares)}`,
         ],
   );
 }
@@ -503,6 +708,36 @@ export function suggestCeilings(uses: readonly Use[]): string[] {
     );
 }
 
+/**
+ * What each batch cost by how many items it brought (lib countItems), a line each, past its class's
+ * floor: the figures a ceiling's fixed part and `each` are read from.
+ */
+export function batchCosts(uses: readonly Use[]): string[] {
+  const most = new Map<string, RowCeiling>();
+  const take = (key: string, items: number, r: RowCeiling): void => {
+    const k = `${key}, ${String(items)} item(s)`;
+    const m = most.get(k);
+    most.set(k, {
+      read: Math.max(m?.read ?? 0, r.read),
+      written: Math.max(m?.written ?? 0, r.written),
+    });
+  };
+  for (const u of uses) {
+    const floor =
+      u.kind === "fetch" ? (OBJECT_ROWS[u.class]?.request ?? NONE) : NONE;
+    if (u.items > 0)
+      take(useKey(u), u.items, {
+        read: Math.max(0, u.read - floor.read),
+        written: Math.max(0, u.written - floor.written),
+      });
+    for (const [label, p] of Object.entries(u.parts))
+      if (p.items > 0 && p.runs === 1) take(`${u.class} ${label}`, p.items, p);
+  }
+  return [...most]
+    .sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }))
+    .map(([k, r]) => `${k}: ${String(r.read)} R ${String(r.written)} W`);
+}
+
 /** Each attribute a `rows` span carries, as a column of its own (the collector keeps them as JSON). */
 const ATTRIBUTES = [
   "class",
@@ -517,24 +752,89 @@ const ATTRIBUTES = [
   "parts",
   "top",
   "plans",
+  "first",
+  "migrated",
+  "items",
+  "waiting",
+  "queued",
 ] as const;
 
+/** The most spans readRows reads at once, well under the trace query's 10,000. */
+const PAGE = 5_000;
+
 const SQL = `
-SELECT start_ms AS start, ${ATTRIBUTES.map((a) => `json_extract(attributes, '$."rows.${a}"') AS "${a}"`).join(", ")}
-FROM spans WHERE name = 'rows' AND start_ms >= ? ORDER BY start_ms`;
+SELECT start_ms AS start, trace_id AS trace, ${ATTRIBUTES.map((a) => `json_extract(attributes, '$."rows.${a}"') AS "${a}"`).join(", ")}
+FROM spans WHERE name = 'rows' AND start_ms >= ? ORDER BY start_ms LIMIT ${String(PAGE)}`;
 
 /**
- * The most rows the serve's trace query answers (Miniflare's collector MAX_QUERY_ROWS): it stops there
- * and says nothing, so an answer that long may be cut short.
- */
-const TRACE_ROWS = 10_000;
-
-/**
- * Every `rows` span on the counting serve at `base` from `since` (trace ms) on, in order. Throws when
- * the trace answers TRACE_ROWS of them: the rest were cut off, and a use missing from a cut answer
- * would pass unmeasured.
+ * Every `rows` span on the counting serve at `base` from `since` (trace ms) on, in order, read PAGE at
+ * a time: the trace query answers at most 10,000 (Miniflare's collector MAX_QUERY_ROWS) and says
+ * nothing when it stops there, so one answer for a whole suite would leave uses out unmeasured.
  */
 export async function readRows(base: string, since = 0): Promise<Use[]> {
+  const uses: Use[] = [];
+  for (let from = since; ;) {
+    const page = await readPage(base, from);
+    if (page.length < PAGE) return [...uses, ...page];
+    // A full page may end partway through its last millisecond: keep what's before it, and read that
+    // millisecond again from the start of the next page.
+    const last = page[page.length - 1]?.start ?? from;
+    const before = page.filter((u) => u.start < last);
+    if (before.length === 0)
+      throw new Error(
+        `the serve's trace has ${String(PAGE)} or more rows spans in the one millisecond ${String(last)}: they can't be read in pages`,
+      );
+    uses.push(...before);
+    from = last;
+  }
+}
+
+/** Each Workers Queue send and batch from `since` on: a batch's root span is `queue`, in a trace of its own. */
+const QUEUE_SQL = `
+SELECT name, trace_id AS trace FROM spans
+WHERE name IN ('queue', 'queue_send') AND start_ms >= ? ORDER BY start_ms, name DESC LIMIT ${String(PAGE)}`;
+
+/**
+ * The trace each batch's message was sent in, by the batch's own. The collector keeps no message's id
+ * and no queue's name, so it's the nearest send before the batch, which starts a few ms after it on a
+ * local serve: two sends within those few ms may be taken for each other.
+ */
+export function batchSenders(
+  spans: readonly { readonly name: string; readonly trace: string }[],
+): Map<string, string | null> {
+  const senders = new Map<string, string | null>();
+  let sent: string | null = null;
+  for (const s of spans)
+    if (s.name === "queue_send") sent = s.trace;
+    else senders.set(s.trace, sent);
+  return senders;
+}
+
+/** readRows for an action's window, with what sent each queue's batch (Use.sentBy), for causedUses. */
+export async function readWindow(base: string, since: number): Promise<Use[]> {
+  const uses = await readRows(base, since);
+  const res = await fetch(base + COUNT_QUERY, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sql: QUEUE_SQL, params: [since] }),
+  });
+  const body: unknown = await res.json();
+  const rows = field(field(body, "result"), "rows");
+  if (!Array.isArray(rows) || rows.length >= PAGE)
+    throw new Error(
+      `the serve's trace answered ${String(res.status)} for a window's queues: ${JSON.stringify(body).slice(0, 300)}`,
+    );
+  const senders = batchSenders(
+    rows.map((row: unknown) => {
+      const cells: readonly unknown[] = Array.isArray(row) ? row : [];
+      return { name: String(cells[0]), trace: String(cells[1]) };
+    }),
+  );
+  return uses.map((u) => ({ ...u, sentBy: senders.get(u.trace ?? "") }));
+}
+
+/** One page of readRows: at most PAGE spans from `since` (trace ms) on, in order of start. */
+async function readPage(base: string, since: number): Promise<Use[]> {
   const res = await fetch(base + COUNT_QUERY, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -547,10 +847,6 @@ export async function readRows(base: string, since = 0): Promise<Use[]> {
   if (!Array.isArray(columns) || !Array.isArray(rows))
     throw new Error(
       `the serve's trace answered ${String(res.status)}: ${JSON.stringify(body).slice(0, 300)} (is it a counting serve, GITHOST_COUNT_SUBREQUESTS=1?)`,
-    );
-  if (rows.length >= TRACE_ROWS)
-    throw new Error(
-      `the serve's trace answered ${String(rows.length)} rows spans from ${String(since)} on, as many as it gives: later ones were cut off. Read a narrower window (readRows's since).`,
     );
   const at = (name: string): number => columns.indexOf(name);
   const uses: Use[] = [];
@@ -579,10 +875,63 @@ export async function readRows(base: string, since = 0): Promise<Use[]> {
       parts: parts === undefined ? {} : partsOf(JSON.parse(parts)),
       top: topOf(str("top")),
       plans: plansOf(str("plans")),
+      first: num("first") === 1,
+      migrated: num("migrated") === 1,
+      items: num("items"),
+      waiting: waitingOf(str("waiting")),
+      trace: str("trace"),
+      queued: (() => {
+        const q = str("queued");
+        return q === undefined ? [] : hashesOf(JSON.parse(q));
+      })(),
       start,
     });
   }
   return uses;
+}
+
+/**
+ * Uses over their declared ceilings in a system suite, the rows round among them, each with the most a
+ * suite measured and a fifth, until its owner fixes the use or raises its ceiling with the case: a list
+ * that only shrinks. A listed use past even that still fails.
+ */
+const OVER = join(import.meta.dirname, "rows-over.json");
+
+function readOver(): Readonly<Record<string, RowCeiling>> {
+  const v: unknown = JSON.parse(readFileSync(OVER, "utf8"));
+  const over: unknown =
+    typeof v === "object" && v !== null ? Reflect.get(v, "over") : undefined;
+  return typeof over === "object" && over !== null
+    ? (over as Record<string, RowCeiling>)
+    : {};
+}
+
+/**
+ * What a system suite's serve did, held to its ceilings as the rows suite's is (findCeilings): the
+ * lines of each use over its ceiling (or rows-over.json's figure) or in no route table; none when
+ * every use is within. A route with no ceiling is left to its package's unit tests and
+ * rows-undeclared.json; with ROWS_CEILINGS=1 the suite logs what it would declare.
+ */
+export async function holdSuiteRows(base: string): Promise<string[]> {
+  const uses = await readRows(base);
+  if (process.env.ROWS_CEILINGS === "1") {
+    const awake = uses.filter((u) => !u.first && !u.migrated);
+    console.log(
+      `ceilings from this suite:\n${suggestCeilings(awake).join("\n")}\nbatches, past their floor:\n${batchCosts(awake).join("\n")}`,
+    );
+  }
+  return suiteFindings(uses, readOver()).map(formatFinding);
+}
+
+/** holdSuiteRows' judgment of `uses`, with rows-over.json's `listed`: what a suite fails on. */
+export function suiteFindings(
+  uses: readonly Use[],
+  listed: Readonly<Record<string, RowCeiling>>,
+): Finding[] {
+  return findCeilings(uses).filter(
+    (f) =>
+      f.kind !== "undeclared" && f.kind !== "grows" && !withinListed(f, listed),
+  );
 }
 
 /** The trace's latest time, ms: a mark to read only what follows it (readRows's `since`). */
@@ -678,16 +1027,20 @@ function partsOf(v: unknown): Record<string, Part> {
       written: n("written"),
       statements: n("statements"),
       runs: Math.max(1, n("runs")),
+      items: n("items"),
       ceiling:
-        typeof c === "object" && c !== null
-          ? {
-              read: Number(field(c, "read")),
-              written: Number(field(c, "written")),
-            }
-          : undefined,
+        typeof c === "object" && c !== null ? (c as RowCeiling) : undefined,
+      ran: hashesOf(field(r, "ran")),
+      queued: hashesOf(field(r, "queued")),
     };
   }
   return out;
+}
+
+function hashesOf(v: unknown): string[] {
+  return Array.isArray(v)
+    ? v.filter((h): h is string => typeof h === "string")
+    : [];
 }
 
 function plansOf(text: string | undefined): Plan[] {
@@ -708,7 +1061,7 @@ function plansOf(text: string | undefined): Plan[] {
   });
 }
 
-function topOf(text: string | undefined): (Rows & { sql: string })[] {
+function topOf(text: string | undefined): Statement[] {
   if (text === undefined) return [];
   const v: unknown = JSON.parse(text);
   if (!Array.isArray(v)) return [];
@@ -718,8 +1071,10 @@ function topOf(text: string | undefined): (Rows & { sql: string })[] {
       return typeof x === "number" ? x : 0;
     };
     const sql = field(t, "sql");
+    const part = field(t, "part");
     return {
       sql: typeof sql === "string" ? sql : "",
+      ...(typeof part === "string" ? { part } : {}),
       read: n("read"),
       written: n("written"),
       statements: n("statements"),
@@ -730,23 +1085,37 @@ function topOf(text: string | undefined): (Rows & { sql: string })[] {
 
 /**
  * Where two runs of a use differ: each statement's rows per use in `after` less in `before`, the
- * largest first (three at most). What a growth failure names, so its cause is in the message.
+ * largest first (`most` at most). What a growth failure names, so its cause is in the message.
  */
 export function topGrowth(
   before: readonly Use[],
   after: readonly Use[],
   key: string,
+  most = 3,
 ): Statement[] {
-  const per = (uses: readonly Use[]): Map<string, Rows> => {
-    const of = uses.filter((u) => useKey(u) === key);
-    const m = new Map<string, Rows>();
+  const per = (uses: readonly Use[]): Map<string, Statement> => {
+    // A use's statements, or a queued message's: those its alarms ran for it, over its runs.
+    const of = uses.flatMap((u) => {
+      if (useKey(u) === key) return [{ top: u.top, runs: 1 }];
+      return Object.entries(u.parts)
+        .filter(([label]) => `${u.class} ${label}` === key)
+        .map(([label, p]) => ({
+          top: u.top.filter((t) => t.part === label),
+          runs: p.runs,
+        }));
+    });
+    const runs = sum(of.map((u) => u.runs));
+    const m = new Map<string, Statement>();
     for (const u of of)
       for (const t of u.top) {
-        const had = m.get(t.sql) ?? { read: 0, written: 0, statements: 0 };
-        m.set(t.sql, {
-          read: had.read + t.read / of.length,
-          written: had.written + t.written / of.length,
-          statements: had.statements + t.statements / of.length,
+        const name = statementName(t);
+        const had = m.get(name) ?? { read: 0, written: 0, statements: 0 };
+        m.set(name, {
+          sql: t.sql,
+          ...(t.part === undefined ? {} : { part: t.part }),
+          read: had.read + t.read / runs,
+          written: had.written + t.written / runs,
+          statements: had.statements + t.statements / runs,
         });
       }
     return m;
@@ -754,10 +1123,11 @@ export function topGrowth(
   const b = per(before);
   const none: Rows = { read: 0, written: 0, statements: 0 };
   return [...per(after)]
-    .map(([sql, n]): Statement => {
-      const was = b.get(sql) ?? none;
+    .map(([name, n]): Statement => {
+      const was = b.get(name) ?? none;
       return {
-        sql,
+        sql: n.sql,
+        ...(n.part === undefined ? {} : { part: n.part }),
         read: Math.round(n.read - was.read),
         written: Math.round(n.written - was.written),
         statements: Math.round(n.statements - was.statements),
@@ -765,7 +1135,7 @@ export function topGrowth(
     })
     .filter((s) => s.read + s.written > 0)
     .sort((x, y) => y.read + y.written - (x.read + x.written))
-    .slice(0, 3);
+    .slice(0, most);
 }
 
 /** What's at `keys` within `v`, or undefined where the way there isn't objects. */
@@ -776,4 +1146,261 @@ export function field(v: unknown, ...keys: readonly string[]): unknown {
     at = Reflect.get(at, k);
   }
   return at;
+}
+
+/**
+ * How long no alarm may have run before a timed action starts and ends: past the shortest delay the
+ * code queues its own work at (a record pass, 1.5 s after a push), so the run before doesn't leak
+ * into it, and long enough between the steps an action sets off (a push to a base computes each of
+ * its open pull requests' merges, each with its Engine call) that none is left out of it.
+ */
+export const QUIET_MS = 2_000;
+
+/** Wait for the serve at `base` to be quiet for QUIET_MS: an action whose work runs on past two minutes fails, rather than being measured cut short. */
+export async function actionsQuiet(base: string): Promise<void> {
+  if (!(await alarmsQuiet(base, QUIET_MS, 120_000)))
+    throw new Error(
+      `the serve's alarms ran on for two minutes without a ${String(QUIET_MS)} ms gap: an action's work would be measured cut short`,
+    );
+}
+
+function waitingOf(text: string | undefined): Waiting | undefined {
+  if (text === undefined) return undefined;
+  const v: unknown = JSON.parse(text);
+  if (typeof v !== "object" || v === null) return undefined;
+  const out: Record<string, number> = {};
+  for (const [k, n] of Object.entries(v))
+    if (typeof n === "number" && n > 0) out[k] = n;
+  return out;
+}
+
+/** An object's key among the uses: its class and name (or id). */
+const objectKey = (u: Pick<Use, "class" | "object">): string =>
+  `${u.class} ${u.object}`;
+
+/**
+ * What waited in each object's actor queue before trace time `since`, as its last invocation before
+ * then left it: the state an action's window starts from.
+ */
+export async function waitingBefore(
+  base: string,
+  since: number,
+): Promise<Map<string, Waiting>> {
+  const sql = `
+SELECT cls, obj, waiting FROM (
+  SELECT json_extract(attributes, '$."rows.class"') AS cls, json_extract(attributes, '$."rows.object"') AS obj,
+    json_extract(attributes, '$."rows.waiting"') AS waiting,
+    ROW_NUMBER() OVER (PARTITION BY json_extract(attributes, '$."rows.class"'), json_extract(attributes, '$."rows.object"') ORDER BY start_ms DESC) AS n
+  FROM spans WHERE name = 'rows' AND start_ms < ? AND json_extract(attributes, '$."rows.waiting"') IS NOT NULL
+) WHERE n = 1`;
+  const res = await fetch(base + COUNT_QUERY, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sql, params: [since] }),
+  });
+  const body: unknown = await res.json();
+  const result: unknown = field(body, "result");
+  const columns = field(result, "columns");
+  const rows = field(result, "rows");
+  if (!Array.isArray(columns) || !Array.isArray(rows))
+    throw new Error(
+      `the serve's trace answered ${String(res.status)}: ${JSON.stringify(body).slice(0, 300)}`,
+    );
+  const at = (name: string): number => columns.indexOf(name);
+  const out = new Map<string, Waiting>();
+  for (const row of rows) {
+    if (!Array.isArray(row)) continue;
+    const cls: unknown = row[at("cls")];
+    const obj: unknown = row[at("obj")];
+    const waiting: unknown = row[at("waiting")];
+    const w = waitingOf(typeof waiting === "string" ? waiting : undefined);
+    if (typeof cls === "string" && w !== undefined)
+      out.set(
+        objectKey({ class: cls, object: typeof obj === "string" ? obj : "" }),
+        w,
+      );
+  }
+  return out;
+}
+
+/**
+ * What a window's `uses` left queued, by message type: for each object they ran in, what waited when
+ * its last invocation of them ended, past what waited before them (`before`, waitingBefore). A message
+ * queued before the window and still waiting is its own, not this window's; one that ran is gone.
+ */
+export function leftQueued(
+  before: ReadonlyMap<string, Waiting>,
+  uses: readonly Use[],
+): Record<string, number> {
+  const after = new Map<string, Waiting>();
+  for (const u of [...uses].sort((a, b) => a.start - b.start))
+    if (u.waiting !== undefined) after.set(objectKey(u), u.waiting);
+  const left: Record<string, number> = {};
+  for (const [key, now] of after) {
+    const was = before.get(key) ?? {};
+    for (const [type, n] of Object.entries(now)) {
+      const more = n - (was[type] ?? 0);
+      if (more > 0) left[type] = (left[type] ?? 0) + more;
+    }
+  }
+  return left;
+}
+
+/** `left` as a line: each type with its count, sorted, or "nothing". */
+export function formatLeft(left: Readonly<Record<string, number>>): string {
+  const entries = Object.entries(left).sort(([a], [b]) => a.localeCompare(b));
+  return entries.length === 0
+    ? "nothing"
+    : entries.map(([t, n]) => `${t} ×${String(n)}`).join(", ");
+}
+
+/**
+ * What of a window's `uses` the action caused: every invocation in the traces its own requests began
+ * (an action's request and every call it made share a trace; an alarm begins one of its own), and,
+ * through the alarms, each queued message one of those asked to run, followed through what those
+ * messages ask for in turn. An alarm that ran any such message is counted with the other objects its
+ * trace reached; its messages that something else asked for are left out, and so is an alarm none of
+ * whose messages the action asked for: background that happened to run in the window. A Workers Queue's
+ * batch has a trace of its own too, and counts when what sent its message did. Errs high: a
+ * message the action joined counts as its own, and a mixed alarm's calls elsewhere count whole. It can
+ * err low in one way: a batch carries no name for its sender, so it's put to the nearest send before
+ * it, and one put to the wrong send is left out of the action that caused it.
+ */
+export function causedUses(uses: readonly Use[]): Use[] {
+  const alarmTraces = new Set(
+    uses.filter((u) => u.kind === "alarm").map((u) => u.trace),
+  );
+  const own = (u: Use): boolean =>
+    u.trace !== undefined &&
+    u.sentBy === undefined &&
+    !alarmTraces.has(u.trace);
+  const batchTraces = new Set(
+    uses.filter((u) => u.sentBy !== undefined).map((u) => u.trace),
+  );
+  const asked = new Set<string>();
+  const ask = (hs: readonly string[] | undefined): void => {
+    for (const h of hs ?? []) asked.add(h);
+  };
+  for (const u of uses)
+    if (own(u)) {
+      ask(u.queued);
+      for (const p of Object.values(u.parts)) ask(p.queued);
+    }
+  // An alarm's message counts once the action asked for it; what it asks for counts in turn, so go
+  // round until nothing more is found.
+  const causedTraces = new Set<string | undefined>();
+  const causedParts = new Map<Use, Set<string>>();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const u of uses) {
+      if (u.kind !== "alarm") continue;
+      for (const [label, p] of Object.entries(u.parts)) {
+        const mine = causedParts.get(u) ?? new Set<string>();
+        if (mine.has(label) || !(p.ran ?? []).some((h) => asked.has(h)))
+          continue;
+        mine.add(label);
+        causedParts.set(u, mine);
+        causedTraces.add(u.trace);
+        ask(p.queued);
+        grew = true;
+      }
+    }
+    for (const u of uses) {
+      const by = u.sentBy ?? undefined;
+      if (by === undefined || causedTraces.has(u.trace)) continue;
+      // Sent by a request of the action's, whether or not it reached a metered object itself, or by
+      // an alarm or another batch that counts.
+      if (
+        causedTraces.has(by) ||
+        (!alarmTraces.has(by) && !batchTraces.has(by))
+      ) {
+        causedTraces.add(u.trace);
+        grew = true;
+      }
+    }
+    for (const u of uses)
+      if (
+        u.kind !== "alarm" &&
+        causedTraces.has(u.trace) &&
+        !own(u) &&
+        (u.queued ?? []).some((h) => !asked.has(h))
+      ) {
+        ask(u.queued);
+        for (const p of Object.values(u.parts)) ask(p.queued);
+        grew = true;
+      }
+  }
+  return uses.flatMap((u): Use[] => {
+    if (own(u)) return [u];
+    if (!causedTraces.has(u.trace)) return [];
+    if (u.kind !== "alarm") return [u];
+    const mine = causedParts.get(u);
+    if (mine === undefined) return [];
+    // The alarm with only the messages the action asked for, and its own share beside them.
+    const parts = Object.fromEntries(
+      Object.entries(u.parts).filter(([label]) => mine.has(label)),
+    );
+    const left = Object.entries(u.parts).filter(([label]) => !mine.has(label));
+    return [
+      {
+        ...u,
+        parts,
+        read: u.read - sum(left.map(([, p]) => p.read)),
+        written: u.written - sum(left.map(([, p]) => p.written)),
+        statements: u.statements - sum(left.map(([, p]) => p.statements)),
+      },
+    ];
+  });
+}
+
+/** The uses of `uses` that `caused` (causedUses) leaves out, whole, or an alarm's messages it didn't count. */
+export function notCaused(uses: readonly Use[], caused: readonly Use[]): Use[] {
+  const kept = new Map(
+    caused.map((u) => [`${u.trace ?? ""} ${useKey(u)} ${String(u.start)}`, u]),
+  );
+  return uses.flatMap((u): Use[] => {
+    const c = kept.get(`${u.trace ?? ""} ${useKey(u)} ${String(u.start)}`);
+    if (c === undefined) return [u];
+    const parts = Object.fromEntries(
+      Object.entries(u.parts).filter(([label]) => !(label in c.parts)),
+    );
+    if (Object.keys(parts).length === 0) return [];
+    // Only the left-out messages: the alarm's own share went with the action.
+    const ps = Object.values(parts);
+    return [
+      {
+        ...u,
+        parts,
+        read: sum(ps.map((p) => p.read)),
+        written: sum(ps.map((p) => p.written)),
+        statements: sum(ps.map((p) => p.statements)),
+      },
+    ];
+  });
+}
+
+/**
+ * An action's cost over several runs, each counted by cause: the most any run read and the most any
+ * wrote (each its own run's), with the shares of the run that cost the most in all.
+ */
+export function mostOf(runs: readonly (readonly Share[])[]): {
+  readonly read: number;
+  readonly written: number;
+  readonly shares: Share[];
+} {
+  const totals = runs.map((r) => ({
+    read: sum(r.map((s) => s.read)),
+    written: sum(r.map((s) => s.written)),
+    shares: [...r],
+  }));
+  const top = totals.reduce<(typeof totals)[number] | undefined>(
+    (a, b) =>
+      a === undefined || b.read + b.written > a.read + a.written ? b : a,
+    undefined,
+  );
+  return {
+    read: Math.max(0, ...totals.map((t) => t.read)),
+    written: Math.max(0, ...totals.map((t) => t.written)),
+    shares: top?.shares ?? [],
+  };
 }

@@ -1,5 +1,5 @@
-// A Domain's actor queue: types (the owner's backend-actor; program
-// projects/platform/notebooks/do-convention.md §2, notes/review-domain-module-2026-12-14.md).
+// A Domain's actor queue: types (the owner's backend-actor;
+// docs/contributing/queues.md).
 //
 // Only work that must be ordered or scheduled goes on the queue; requests stay off it. Producers
 // enqueue synchronously, in the transaction of the change that causes the work; the alarm is the
@@ -41,7 +41,7 @@
 // it returns, so an invocation that dies in between runs the message again. Every receiver reaches
 // the same end when run twice, and each Domain's tests show it.
 //
-// Versions (do-convention.md §2): a gradual deploy or a rollback runs old code on messages new code
+// Versions: a gradual deploy or a rollback runs old code on messages new code
 // enqueued. So a new type's receiver ships one deploy before anything produces it, and a type is
 // retired only after its producers have been gone a deploy.
 //
@@ -114,8 +114,8 @@ interface QueueRetry {
 }
 
 /**
- * One policy for every type: 6 attempts from 2 s, doubling (about two minutes, as Cloudflare's own
- * alarm retries). Only unexpected failures throw, and a bug doesn't fix itself in an hour.
+ * One policy for every type: 6 attempts from 2 s, doubling (five waits, about a minute). Only
+ * unexpected failures throw, and a bug doesn't fix itself in an hour.
  */
 const QUEUE_RETRY: QueueRetry = { attempts: 6, baseMs: 2_000, capMs: 60_000 };
 

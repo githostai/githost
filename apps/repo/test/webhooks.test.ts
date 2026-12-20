@@ -1,11 +1,14 @@
 // Repository webhooks in the Workers runtime: the Repo object's routes with a fake Tenant (roles
 // from a map) and a fake webhooks port that records each send and name lookup, and the
 // githost-hook-deliveries consumer with a fake send. Every call outside the object is counted
-// against the route's or the consumer's bound. Covers main's checks (tests/parity/git.ts
-// G-497..G-515): hooks:admin or 404, the hook's fields, the SSRF guard at create and before each
-// send, the secret sealed and masked, MAX_HOOKS, the fan-out, signed delivery, retries and their
-// backoff, the response excerpt, redelivery and its 422, and the log's caps.
+// against the route's or the consumer's bound. Covers hooks:admin or 404, the hook's fields, the
+// SSRF guard at create and before each send, the secret sealed and masked, MAX_HOOKS, the fan-out,
+// signed delivery, retries and their backoff, the response excerpt, redelivery and its 422, and the
+// log's caps.
 import { issueOf } from "@githost/github-shapes/ids";
+import * as MembersOps from "../src/repo/members-ops.ts";
+import * as Members from "../src/repo/members.ts";
+import * as ReplicationOps from "../src/replication/replication-ops.ts";
 import { actOf, byOf } from "./fixtures/acts.ts";
 import * as Acts from "../src/acts/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
@@ -19,10 +22,10 @@ import type {
 import { describe, expect, it } from "vitest";
 import { hubSignature } from "@githost/github-shapes/webhooks";
 import * as AuditSql from "@githost/lib/audit-sql";
-import { applyAspectMigrations } from "@githost/lib/migrate";
 import type { Principal, Sub } from "@githost/lib/claims";
 import * as RecordEvent from "../src/events/record.ts";
 import { RepoDomain } from "../src/repo/repo-domain.ts";
+import { REPO_ROUTES } from "../src/repo/repo-routes.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import type * as Webhooks from "../src/webhooks/webhooks.ts";
 import {
@@ -449,7 +452,7 @@ async function deliveries(stub: Stub, webhookId: number): Promise<unknown[]> {
   return list(field(a.body, "items"));
 }
 
-describe("who may see a repository's hooks (G-497, G-498)", () => {
+describe("who may see a repository's hooks", () => {
   it("is hooks:admin; a writer, a stranger and a signed-out caller get Not Found", async () => {
     const { stub, calls } = await repository();
     const id = await hookId(stub, { url: HOOK_URL });
@@ -479,7 +482,7 @@ describe("who may see a repository's hooks (G-497, G-498)", () => {
     expect(calls.log).toEqual(["role " + String(ADMIN)]);
   });
 
-  it("answers 404 for a hook id that isn't a positive integer (G-509)", async () => {
+  it("answers 404 for a hook id that isn't a positive integer", async () => {
     const { stub } = await repository();
     for (const id of ["0", "abc", "-1", "1.5", "99999999999999999999"])
       expect((await as(stub, OWNER, "GET", "/webhooks/" + id)).status).toBe(
@@ -498,8 +501,8 @@ describe("who may see a repository's hooks (G-497, G-498)", () => {
   });
 });
 
-describe("a hook's fields (G-500..G-507)", () => {
-  it("refuses a URL that isn't public http(s), at create and on change (G-500..G-503)", async () => {
+describe("a hook's fields", () => {
+  it("refuses a URL that isn't public http(s), at create and on change", async () => {
     const { stub } = await repository();
     const refused: [string, string][] = [
       ["not a url", "config.url is not a URL"],
@@ -599,7 +602,7 @@ describe("a hook's fields (G-500..G-507)", () => {
     });
   });
 
-  it("never answers the secret, and keeps it sealed at rest (G-506)", async () => {
+  it("never answers the secret, and keeps it sealed at rest", async () => {
     const { stub } = await repository();
     const id = await hookId(stub, { url: HOOK_URL, secret: SECRET });
     for (const path of ["/webhooks", "/webhooks/" + String(id)]) {
@@ -679,36 +682,7 @@ describe("a hook's fields (G-500..G-507)", () => {
     expect(text).not.toContain(SECRET);
   });
 
-  it("says which hooks stood when the audit log began, by nobody", async () => {
-    const { stub } = await repository();
-    const id = await hookId(stub, { url: HOOK_URL, events: ["push"] });
-    const entries = await inObject(
-      stub,
-      (_i: RepoDomain, state: DurableObjectState) => {
-        const { storage } = state;
-        storage.sql.exec(
-          "DELETE FROM _migrations WHERE aspect = 'webhooks' AND version = 3",
-        );
-        applyAspectMigrations(storage, WebhooksSql.migrations);
-        applyAspectMigrations(storage, WebhooksSql.migrations);
-        // The repository's own making, then the hook's, then what stood.
-        return AuditSql.selectAfter(storage.sql, 0, 10)
-          .map((r) => r.entry)
-          .filter((e) => e.what === "webhook")
-          .slice(1);
-      },
-    );
-    expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({
-      by: null,
-      from: { act: null, why: "already-there" },
-      what: "webhook",
-      before: null,
-      after: { webhookId: id, host: "hooks.example.com" },
-    });
-  });
-
-  it("holds at most MAX_HOOKS hooks (G-508)", async () => {
+  it("holds at most MAX_HOOKS hooks", async () => {
     const { stub } = await repository();
     for (let i = 0; i < MAX_HOOKS; i++)
       expect(
@@ -803,7 +777,7 @@ describe("fan-out", () => {
   });
 });
 
-describe("delivery (G-512..G-515)", () => {
+describe("delivery", () => {
   it("signs the body with the hook's secret, sends it, and logs it; 3 subrequests a message", async () => {
     const { stub, calls } = await repository();
     const id = await hookId(stub, {
@@ -875,7 +849,7 @@ describe("delivery (G-512..G-515)", () => {
     });
   });
 
-  it("checks the URL again before each send: a stored private one is refused, logged, not retried (G-512)", async () => {
+  it("checks the URL again before each send: a stored private one is refused, logged, not retried", async () => {
     const { stub, calls } = await repository();
     const id = await hookId(stub, { url: HOOK_URL, events: ["push"] });
     await inObject(stub, (_i: RepoDomain, state: DurableObjectState) => {
@@ -895,7 +869,7 @@ describe("delivery (G-512..G-515)", () => {
     expect(field(d, "status")).toBe("refused: the URL is not a public address");
   });
 
-  it("withholds a failure's detail, and retries no response and 5xx with backoff, then gives up (G-513, G-515)", async () => {
+  it("withholds a failure's detail, and retries no response and 5xx with backoff, then gives up", async () => {
     const { stub, calls } = await repository();
     const id = await hookId(stub, { url: HOOK_URL, events: ["push"] });
     calls.sent.length = 0;
@@ -944,7 +918,7 @@ describe("delivery (G-512..G-515)", () => {
     );
   });
 
-  it("keeps at most RESPONSE_EXCERPT characters of a response (G-514)", async () => {
+  it("keeps at most RESPONSE_EXCERPT characters of a response", async () => {
     const { stub, calls } = await repository();
     const id = await hookId(stub, { url: HOOK_URL, events: ["push"] });
     calls.sent.length = 0;
@@ -1009,7 +983,7 @@ describe("delivery (G-512..G-515)", () => {
   });
 });
 
-describe("redelivery (G-511)", () => {
+describe("redelivery", () => {
   it("sends the logged body again under its guid, and refuses one cut whose event has gone", async () => {
     const { stub, calls } = await repository();
     const id = await hookId(stub, { url: HOOK_URL, events: ["push"] });
@@ -1154,7 +1128,7 @@ describe("what keeps a hook from sending at will", () => {
   });
 });
 
-describe("the delivery log's caps (G-510, G-514)", () => {
+describe("the delivery log's caps", () => {
   it("keeps each hook's newest KEEP_DELIVERIES, none older than 30 days, and pages them", async () => {
     const { stub, repoId } = await repository();
     const a = await hookId(stub, { url: HOOK_URL, active: false });
@@ -1824,7 +1798,8 @@ describe("delivery bodies are GitHub's", () => {
 });
 
 /** Now: what's deleted at a time long past is cleaned up before its delivery is prepared. */
-const T = Date.now();
+/** Past, so that what's queued a few seconds after it is due already. */
+const T = Date.now() - 60_000;
 
 describe("a repository's own settings", () => {
   it("label: created, edited with what it replaced, and deleted, named as each left it", async () => {
@@ -1914,6 +1889,101 @@ describe("a repository's own settings", () => {
     expect(at(ds[2]?.body, "milestone.closed_at")).not.toBeNull();
     expect(at(ds[3]?.body, "milestone.state")).toBe("open");
     expect(at(ds[3]?.body, "milestone.closed_at")).toBeNull();
+  });
+
+  it("records a collaborator's change within its rows, past a hundred newer events", async () => {
+    const made = await conversation();
+    let rows = { read: 0, written: 0 };
+    await delivered(made, (access) => {
+      const { sql } = access.context;
+      const tell = (accountId: number, at: number): void => {
+        const change = Members.parse({
+          accountId,
+          from: null,
+          to: "triage",
+          by: { accountId: ADMIN, ownerId: null },
+          at,
+        });
+        if (change === null) throw new Error("not a change");
+        MembersOps.changed(access.context, change, at);
+      };
+      for (let i = 0; i < 120; i += 1) tell(1000 + i, 3000 + i);
+      const cursors: {
+        readonly rowsRead: number;
+        readonly rowsWritten: number;
+      }[] = [];
+      const exec = sql.exec.bind(sql);
+      sql.exec = ((query: string, ...bindings: unknown[]) => {
+        const c = exec(query, ...bindings);
+        cursors.push(c);
+        return c;
+      }) as typeof sql.exec;
+      try {
+        tell(WRITER, 9000);
+      } finally {
+        sql.exec = exec;
+      }
+      rows = {
+        read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+        written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
+      };
+      return Promise.resolve();
+    });
+    console.log(
+      `POST /roles/changed: ${String(rows.read)} R / ${String(rows.written)} W`,
+    );
+    const route = REPO_ROUTES.find((r) => r.path === "/roles/changed");
+    expect(rows.read).toBeLessThanOrEqual(route?.rows?.read ?? 0);
+    expect(rows.written).toBeLessThanOrEqual(route?.rows?.written ?? 0);
+  });
+
+  it("member: a collaborator added, changed and removed, as the owner's Tenant tells it, once each", async () => {
+    const made = await conversation();
+    let feed = -1;
+    const ds = await delivered(made, async (access) => {
+      const tell = async (
+        from: string | null,
+        to: string | null,
+        at: number,
+      ): Promise<number> => {
+        const change = Members.parse({
+          accountId: WRITER,
+          from,
+          to,
+          by: { accountId: ADMIN, ownerId: null },
+          at,
+        });
+        if (change === null) throw new Error("not a change");
+        MembersOps.changed(access.context, change, at);
+        return at;
+      };
+      const before = ReplicationOps.pending(access.context).length;
+      await tell(null, "triage", 3000);
+      await tell("triage", "maintain", 4000);
+      // Told again: its answer was lost.
+      await tell("triage", "maintain", 4000);
+      await tell("maintain", null, 5000);
+      feed = ReplicationOps.pending(access.context).length - before;
+    });
+    expect(named(ds)).toEqual([
+      ["member", "added"],
+      ["member", "edited"],
+      ["member", "removed"],
+    ]);
+    expect(ds.map((d) => at(d.body, "changes"))).toEqual([
+      { permission: { to: "read" }, role_name: { to: "triage" } },
+      {
+        old_permission: { from: "read" },
+        permission: { from: "read", to: "write" },
+      },
+      undefined,
+    ]);
+    for (const d of ds) {
+      expect(at(d.body, "member.login")).toBe("wren");
+      expect(at(d.body, "sender.login")).toBe("ada");
+    }
+    // Who collaborates here is said to no feed and no Inbox.
+    expect(feed).toBe(0);
   });
 
   it("branch_protection_rule: the rule as each event left it, and never who may bypass it", async () => {
@@ -2077,7 +2147,7 @@ describe("push bodies", () => {
           type: "budget.spent",
           actor: { accountId: AGENT, ownerId: ADMIN },
           subject: { kind: "budget", id: String(AGENT) },
-          payload: { issue: 1, path: null, title: "Fix it" },
+          payload: { issue: 1, title: "Fix it" },
         },
         3000,
         byOf(access.context.sql),
@@ -2093,7 +2163,6 @@ describe("push bodies", () => {
     });
     expect(at(d?.body, "issue")).toEqual({
       number: 1,
-      path: null,
       title: "Fix it",
     });
   });

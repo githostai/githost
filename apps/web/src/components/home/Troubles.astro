@@ -23,7 +23,7 @@ interface Props {
   failing?: readonly Failing[];
   /** How many causes there are past these. */
   more: number;
-  /** What each agent last said, by login. */
+  /** What each agent last said, by login: its words alone (lib/status-html.ts statusWords). */
   said: ReadonlyMap<string, string>;
 }
 const { troubles, more, said } = Astro.props;
@@ -42,6 +42,7 @@ const actOf = (t: Trouble) =>
   t.act === null ? null
   : t.act.kind === "fund" ? { text: `Fund ${nameOf(t.act.agent)}`, href: sessionsPath(t.act.agent, { fund: "1" }) }
   : t.act.kind === "restart" ? { text: `Restart ${nameOf(t.act.agent)}`, href: sessionsPath(t.act.agent, { start: "1" }) }
+  : t.agent !== null ? { text: `Open ${nameOf(t.agent)}`, href: agentPath(t.agent) }
   : { text: t.incident.agents_count === 1 ? "See it on Agents" : "See them on Agents", href: "/agents" };
 /** One trouble is the page's opening line word for word: its entry says the rest, and its title only to a screen reader. */
 const alone = troubles.length + failing.length === 1 && more === 0;
@@ -59,7 +60,7 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
             <p class="tr-why ink-links"><Time at={f.since} format="words" />.{" "}{f.check !== null ? <><a href={checkHref(f)}>{f.check.name}</a> failed.</> : "Its checks failed."}{f.checking && " A newer commit is being checked."}</p>
             <p class="tr-said ink-links">{f.on !== null
               ? <>On it: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
-              : "Nothing open names it yet."}</p>
+              : "No open issue or pull request mentions it yet."}</p>
             <p class="tr-act">{f.on !== null
               ? <a class="btn btn-sm" href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>Open #{f.on.number}</a>
               : <a class="btn btn-sm" href={checkHref(f)}>See why</a>}</p>

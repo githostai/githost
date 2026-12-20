@@ -313,7 +313,7 @@ for (const c of CASES) {
           );
           strictEqual(b.env[c], undefined, `${spec.role} still binds ${c}`);
         }
-        // Its cached entrypoints, and only those, have Workers Caching on (edge-cache.md).
+        // Its cached entrypoints, and only those, have Workers Caching on.
         for (const e of spec.cached ?? [])
           deepStrictEqual(
             b.exports[e],
@@ -667,8 +667,9 @@ void it("MCP_ORIGIN is the instance's own host, and an instance can't set it for
 void it("OWN_HOSTS, which keys never go to, names every host the instance answers on, and only config sets it", () => {
   const base = readInstance({ GITHOST_INSTANCE: instanceFile() });
   ok(base !== undefined);
-  // KeysDomain is repo's: it reads the set.
+  // KeysDomain is repo's, and the engine's key door keeps held-back secrets and keys off them: both read the set.
   ok(OWN_HOSTS in RESOURCES.repo("production").vars);
+  ok(OWN_HOSTS in RESOURCES.engine("production").vars);
   const own = new Set(ownHostsOf("repo", base).split(","));
   ok(own.has(base.host), base.host);
   for (const w of WORKERS) {

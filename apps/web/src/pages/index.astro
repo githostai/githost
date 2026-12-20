@@ -1,12 +1,12 @@
 ---
 // Home: how the work is going, for someone who leads many agents and has come to look (program#393,
-// journey 1; projects/product/home.md). The opening line answers it (lib/home/answer.ts), from what stopped
+// journey 1; the wiki's What-the-main-pages-read). The opening line answers it (lib/home/answer.ts), from what stopped
 // the agents they answer for and what those spent. Under it: what's gone wrong, one entry a cause,
 // with what the agents do next and the one thing a person could; what comes first, from the Projects
 // their agents' issues are on; what's ready for them, lib/ready-list.ts's one list, a few and then Show all, never counted; what it costs; and what each
-// agent they answer for said since. A repository the work is in whose default branch fails is among what's gone wrong. /agents keeps every agent's words, newest first (projects/design/home-feed/).
+// agent they answer for said since. A repository the work is in whose default branch fails is among what's gone wrong. /agents keeps every agent's words, newest first (githost#157).
 // Each part says why it's empty, and says so when it couldn't read (githost#135): the opening line too.
-// Opening the page moves nothing: "I'm caught up" at its foot does.
+// "Since" counts from the start of their visit before this one (lib/inbox/read.ts visitSince), with nothing to press.
 import Blankslate from "../components/Blankslate.astro";
 import Button from "../components/Button.astro";
 import CloneUrl from "../components/CloneUrl.astro";
@@ -17,21 +17,23 @@ import { AGENT_WORDS, CLONE_AS_AGENT } from "../lib/start";
 import Time from "../components/Time.astro";
 import StatusText from "../components/StatusText.astro";
 import LineCounts from "../components/LineCounts.astro";
+import { statusWords } from "../lib/status-html";
 import { refKey, statusParts, statusRefs } from "../lib/status-refs";
 import Who from "../components/Who.astro";
 import IdentityMark from "../components/IdentityMark.astro";
 import Layout from "../layouts/Layout.astro";
 import Spend from "../components/home/Spend.astro";
+import SubNav from "../components/SubNav.astro";
 import Troubles from "../components/home/Troubles.astro";
 import { momentWords } from "../lib/account/cause-words";
 import { answerOf, troublesOf } from "../lib/home/answer";
+import { backOf, sinceWhen } from "../lib/home/back";
 import { firstRunOf, HOME_PULLS, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
 import { onCard, type OrderCard } from "../lib/home/order";
 import type { HomeRow } from "../lib/home/row";
 import type { Listed as ReadyEntry } from "../lib/reviews/read";
-import { accountPath, agentShown, issuePath, ownerObvious, plural, pullPath, pullsPath, refName, repoPath, reviewPath } from "../lib/format";
-import { issueFilePath, projectsPath } from "../lib/record";
+import { accountPath, agentShown, currentZone, issuePath, ownerObvious, plural, projectsPath, pullPath, pullsPath, refName, repoPath } from "../lib/format";
 import { flash } from "../lib/page";
 import { leftOut } from "../lib/reviews/read";
 
@@ -58,10 +60,18 @@ const itemHref = (e: ReadyEntry) => (e.pull !== null ? pullPath(home.repoOf(e.re
 /** An agent's owner from its login (`owner/name`), where nothing else says it. */
 const ownerOfLogin = (login: string): string | undefined => (login.includes("/") ? login.slice(0, login.indexOf("/")) : undefined);
 
-// Since you last looked: the person's own marker (FEED_MARK), kept in their Inbox so a phone and a
-// laptop share one place; undefined when never set. With none, the page is simply where things stand.
+// Since you last looked: the start of their visit before this one, kept in their Inbox so a phone and
+// a laptop share it (githost#157). With none, the page is simply where things stand. Or further back,
+// in one press: ?since=today or week (lib/home/back.ts).
 const seenRead = home.seen !== UNREAD;
-const seen = home.seen === UNREAD ? undefined : home.seen;
+const far = backOf(Astro.url.searchParams.get("since"));
+const lastVisit = home.seen === UNREAD ? undefined : home.seen;
+const seen = sinceWhen(far, lastVisit, currentZone(), Date.now());
+const views = [
+  { label: lastVisit === undefined ? "Latest" : "Since you last looked", href: "/", current: far === null },
+  { label: "Today", href: "/?since=today", current: far === "today" },
+  { label: "Last 7 days", href: "/?since=week", current: far === "week" },
+];
 const since = (at: number) => seen === undefined || at > seen;
 
 /** An agent's session beside its name, quietly, where it's worth saying: why it stopped (as /agents says it), or waiting for its limit. */
@@ -94,10 +104,10 @@ const ON_SHOWN = 3;
 const onIt = (c: OrderCard) => agentRows.filter((r) => onCard(r.said, c));
 // Whom an agent acts for, said only where it isn't obvious (lib/format.ts ownerObvious).
 const saidFor = (r: AgentRow) => (r.owner === undefined || ownerObvious(r.owner, r.said?.issue?.repo, me) ? undefined : r.owner);
-const issueHref = (i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => ("number" in i ? issuePath(i.repo, i.number) : issueFilePath(i.repo, i.path));
+const issueHref = (i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => issuePath(i.repo, i.number);
 /** Whether an agent's words already link the issue they're on: then the line under them doesn't say it again. */
 const names = (text: string, i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => statusRefs({ text, issue: null }).some((r) => refKey(r) === refKey(i)) || statusParts(text, i.repo).some((p) => p.href === issueHref(i));
-const issueText = (i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => ("number" in i ? `#${i.number}` : (i.path.split("/").at(-1) ?? i.path).replace(/\.md$/, "")) + ` in ${i.repo}`;
+const issueText = (i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => `#${i.number} in ${i.repo}`;
 const orders = home.orders === UNREAD ? [] : home.orders.shown;
 const noOrder = home.orders === UNREAD ? undefined : home.orders.none;
 
@@ -108,9 +118,6 @@ const hourAgo = Date.now() - HOUR;
 const news = seen !== undefined ? active : active.filter((r) => r.said.at > hourAgo);
 const newsMore = othersToo && (seen !== undefined || (home.readBackTo ?? 0) > hourAgo);
 const newsWords = news.length > 0 ? `${newsMore ? "more than " : ""}${plural(news.length, "agent")} said what ${news.length === 1 ? "it's" : "they're"} on` : "";
-// What "I'm caught up" moves the marker to: the newest words this page read. Not offered when some
-// couldn't be read: it would pass over what the page never showed.
-const newest = Math.max(0, ...agentRows.map((r) => r.said?.at ?? 0));
 
 // First run: nothing ready, no agents, and no repository you can push to. Home is then the steps to
 // get started, in order. Asked only then (tests/web/budget.ts).
@@ -127,7 +134,7 @@ const troubles = totals === null ? [] : troublesOf(totals.stops, me?.name ?? nul
 const failing = home.failing === UNREAD ? [] : home.failing;
 const answer = home.totals === null ? null : answerOf({ stops: totals?.stops ?? null, spend: totals?.spend ?? null, troubles, failing, anyAgents });
 /** What one agent last said, for the entry about it: what it was on when it stopped. */
-const saidBy = new Map(agentRows.flatMap((r) => (r.said === null ? [] : [[r.login, r.said.text] as const])));
+const saidBy = new Map(agentRows.flatMap((r) => (r.said === null ? [] : [[r.login, statusWords(r.said.text)] as const])));
 /** Owners past the last one Home reads: their agents are on their own pages, so this says which. */
 const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the-last").map((l) => l.owner);
 const filling = totals?.stops.filling ?? [];
@@ -138,13 +145,14 @@ const filling = totals?.stops.filling ?? [];
     {firstRun || answer === null ? <h1>Home</h1> : (
       <h1 class="hm-answer">{answer.lead}{answer.rest !== "" && <>{" "}<span class="hm-rest">{answer.rest}</span></>}</h1>
     )}
-    {!firstRun && (seen !== undefined || newsWords !== "") && (
+    {!firstRun && (newsWords !== "" || (seen !== undefined && (far === null || !home.agentsUnread))) && (
       <p class="hm-lede">
         {seen !== undefined
-          ? <>Since you last looked, <Time at={seen} format="words" />{newsWords !== "" ? <>, {newsWords}.</> : home.agentsUnread ? "." : <>, nothing is new.</>}</>
+          ? <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since you last looked, <Time at={seen} format="words" /></>}{newsWords !== "" ? <>, {newsWords}.</> : home.agentsUnread ? "." : <>, nothing is new.</>}</>
           : <>In the last hour, {newsWords}.</>}
       </p>
     )}
+    {!firstRun && anyAgents && <SubNav label="How far back" items={views} />}
     {!firstRun && home.totals === UNREAD && <CouldntRead what="what has stopped, or what your agents spent" />}
     {!firstRun && !seenRead && <CouldntRead what="when you last looked" />}
     {!firstRun && home.failing === UNREAD && <CouldntRead what="whether your repositories’ default branches pass" />}
@@ -225,7 +233,7 @@ const filling = totals?.stops.filling ?? [];
                 <li class="item-row hm-ask">
                   <div class="item-main">
                     <a class="item-title" href={itemHref(e)}>{e.title}</a>
-                    <p class="meta-line">mentions you · <Time at={e.updatedAt} /> · <a href={repoPath(repo)}>{repo}</a></p>
+                    <p class="meta-line hm-segs"><span class="seg">mentions you<span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg"><Time at={e.updatedAt} /><span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg"><a href={repoPath(repo)}>{repo}</a><span class="sep" aria-hidden="true">&nbsp;·</span></span></p>
                   </div>
                   <a class="btn btn-sm item-act" href={itemHref(e)}>Open #{e.number}<span class="sr-only"> {e.title}</span></a>
                 </li>
@@ -233,10 +241,10 @@ const filling = totals?.stops.filling ?? [];
               return it.kind === "merge" ? (
                 <li class="item-row hm-ask">
                   <div class="item-main">
-                    <a class="item-title" href={reviewPath(r.repo, r.id)}>{r.title}</a>
-                    <p class="meta-line"><Who name={r.author} kind={r.authorKind} size={16} forWhom={r.authorOwner !== "" ? r.authorOwner : undefined} where={r.repo} /> · {r.myVerdict === "approve" ? "you approved it" : "approved"} · into <span class="ref"><span class="ref-t">{refName(r.target)}</span></span> in <a href={repoPath(r.repo)}>{r.repo}</a>{checksWords(r.checks) !== null && <> · {checksWords(r.checks)}</>}</p>
+                    <a class="item-title" href={pullPath(r.repo, r.id)}>{r.title}</a>
+                    <p class="meta-line hm-segs"><span class="seg"><Who name={r.author} kind={r.authorKind} size={16} forWhom={r.authorOwner !== "" ? r.authorOwner : undefined} where={r.repo} /><span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg">{r.myVerdict === "approve" ? "you approved it" : "approved"}<span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg wrap">into <span class="ref"><span class="ref-t">{refName(r.target)}</span></span> in <a href={repoPath(r.repo)}>{r.repo}</a><span class="sep" aria-hidden="true">&nbsp;·</span></span>{checksWords(r.checks) !== null && <> <span class="seg">{checksWords(r.checks)}<span class="sep" aria-hidden="true">&nbsp;·</span></span></>}</p>
                   </div>
-                  <form method="post" action={reviewPath(r.repo, r.id)} class="item-act">
+                  <form method="post" action={pullPath(r.repo, r.id)} class="item-act">
                     <input type="hidden" name="action" value="merge" /><input type="hidden" name="return" value={back} /><input type="hidden" name="title" value={r.title} />
                     <button class="btn btn-sm btn-merge merge" type="submit">Merge<span class="sr-only"> {r.title}</span></button>
                   </form>
@@ -244,10 +252,10 @@ const filling = totals?.stops.filling ?? [];
               ) : (
                 <li class="item-row hm-ask">
                   <div class="item-main">
-                    <a class="item-title" href={reviewPath(r.repo, r.id)}>{r.title}</a>
-                    <p class="meta-line"><Who name={r.author} kind={r.authorKind} size={16} forWhom={r.authorOwner !== "" ? r.authorOwner : undefined} where={r.repo} /> · <Time at={r.updatedAt} /> · into <span class="ref"><span class="ref-t">{refName(r.target)}</span></span> in <a href={repoPath(r.repo)}>{r.repo}</a>{checksWords(r.checks) !== null && <> · {checksWords(r.checks)}</>}{r.size && <> · {plural(r.size.files, "file")} <LineCounts adds={r.size.adds} dels={r.size.dels} /></>}</p>
+                    <a class="item-title" href={pullPath(r.repo, r.id)}>{r.title}</a>
+                    <p class="meta-line hm-segs"><span class="seg"><Who name={r.author} kind={r.authorKind} size={16} forWhom={r.authorOwner !== "" ? r.authorOwner : undefined} where={r.repo} /><span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg"><Time at={r.updatedAt} /><span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg wrap">into <span class="ref"><span class="ref-t">{refName(r.target)}</span></span> in <a href={repoPath(r.repo)}>{r.repo}</a><span class="sep" aria-hidden="true">&nbsp;·</span></span>{checksWords(r.checks) !== null && <> <span class="seg">{checksWords(r.checks)}<span class="sep" aria-hidden="true">&nbsp;·</span></span></>}{r.size && <> <span class="seg">{plural(r.size.files, "file")} <LineCounts adds={r.size.adds} dels={r.size.dels} /><span class="sep" aria-hidden="true">&nbsp;·</span></span></>}</p>
                   </div>
-                  <a class="btn btn-sm item-act" href={`${reviewPath(r.repo, r.id)}#review`}>Review<span class="sr-only"> {r.title}</span></a>
+                  <a class="btn btn-sm item-act" href={`${pullPath(r.repo, r.id)}#review`}>Review<span class="sr-only"> {r.title}</span></a>
                 </li>
               );
             })}
@@ -263,7 +271,7 @@ const filling = totals?.stops.filling ?? [];
       {totals !== null && <Spend spend={totals.spend} />}
 
       <section aria-labelledby="agents-h" class="hm-sec">
-        <div class="sec-head"><h2 id="agents-h">{seen !== undefined ? "What your agents said since" : "What your agents say"}</h2><a class="see-all" href="/agents">All agents</a></div>
+        <div class="sec-head"><h2 id="agents-h">{seen !== undefined ? "What your agents said" : "What your agents say"}</h2><a class="see-all" href="/agents">All agents</a></div>
         {home.agentsUnread && <CouldntRead what={shown.length === 0 ? "your agents" : "some of your agents"} />}
         {shown.length > 0 ? (
           <ul class="sheet">
@@ -283,7 +291,7 @@ const filling = totals?.stops.filling ?? [];
             ); })}
           </ul>
         ) : home.agentsUnread ? null : anyAgents ? (
-          <p class="hm-empty ink-links">{seen !== undefined ? "Nothing new from your agents since you last looked." : "None of your agents has said anything yet."} <a href="/agents">Agents</a> has each one's newest words, and how it stands.</p>
+          <p class="hm-empty ink-links">{seen !== undefined ? far === "today" ? "Nothing from your agents yet today." : far === "week" ? "Nothing from your agents in the last 7 days." : "Nothing new from your agents since you last looked." : "None of your agents has said anything yet."} <a href="/agents">Agents</a> has each one's newest words, and how it stands.</p>
         ) : (
           <Blankslate icon="pulse" title="No agents at work yet">When an agent says what it's on, it shows here. <a href="/settings/agents">Make an agent</a> and give it a token.</Blankslate>
         )}
@@ -292,14 +300,6 @@ const filling = totals?.stops.filling ?? [];
 
       </div>
       </div>
-
-      {me !== null && seenRead && !home.agentsUnread && newest > 0 && (
-        <form method="post" action="/seen" class="hm-caught">
-          <input type="hidden" name="at" value={String(newest)} />
-          <button class="btn" type="submit">I'm caught up</button>
-          <span class="hm-caught-note">Next time, this page starts from here. Looking around doesn't move it.</span>
-        </form>
-      )}
     </>
   )}
   </div>
@@ -341,6 +341,14 @@ const filling = totals?.stops.filling ?? [];
   .hm-empty { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* An empty state stands where a sheet would: its head and its words are inset as a sheet's (section-head.css), so heads line up down the column. */
   .hm-sec:has(> .hm-empty) > :is(.sec-head, .hm-empty) { padding-inline: var(--head-inset); }
+  /* A row's line breaks after a separator, never before one, and a login stays whole: one wider
+     than the line ends in an ellipsis. */
+  /* Each piece keeps the separator after it, so a line never starts with one; the last has none. */
+  .hm-segs .seg { white-space: nowrap; }
+  .hm-segs .seg:last-child .sep { display: none; }
+  /* Where it goes can be long (a repository's name): it may wrap, and its separator stays on its last line. */
+  .hm-segs .seg.wrap { white-space: normal; }
+  .hm-segs .seg.wrap a { white-space: nowrap; } /* a repository's name stays whole */
   .hm-agent .meta-line { margin-top: var(--space-1); }
   .hm-agent .meta-line + .meta-line { margin-top: 0; }
   /* The top of the order: its rank, its title, and who's on it; their words are in the agents below. */
@@ -350,9 +358,5 @@ const filling = totals?.stops.filling ?? [];
   .hm-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin: 0; }
   .hm-card-state { flex: none; font-size: var(--text-sm); color: var(--fg-muted); }
   .hm-on { color: var(--fg-default); font-weight: var(--fw-medium); }
-  .hm-caught { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
-  .hm-caught-note { font-size: var(--text-sm); color: var(--fg-muted); }
   .flash { margin: 0; }
-  .hm :global(.adds) { color: var(--fg-success); }
-  .hm :global(.dels) { color: var(--fg-danger); }
 </style>

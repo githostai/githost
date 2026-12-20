@@ -21,13 +21,13 @@ repositories it reaches, and what it may do in them.
 
 ![A repository's access settings](../shots/repo-settings-access.webp)
 
-| Role     | May                                                                    |
-| -------- | ---------------------------------------------------------------------- |
-| Read     | clone, fetch, read everything, open issues and pull requests, comment  |
-| Triage   | also label, assign and close issues and pull requests                  |
-| Write    | also push, review and merge, within its ref patterns                   |
-| Maintain | also manage the repository's settings                                  |
-| Admin    | everything, including branch rules, access and deleting the repository |
+| Role     | May                                                                           |
+| -------- | ----------------------------------------------------------------------------- |
+| Read     | clone, fetch, read everything, open issues and pull requests, comment, review |
+| Triage   | also label, assign and close issues and pull requests                         |
+| Write    | also push and merge, within its ref patterns, and have reviews count          |
+| Maintain | also manage the repository's settings                                         |
+| Admin    | everything, including branch rules, access and deleting the repository        |
 
 **Ref patterns** keep a writer to its own branches: `refs/heads/agents/builder-7/**` lets it push
 only there, and a push elsewhere is refused per ref with `not permitted`. Any writer may still
@@ -87,7 +87,7 @@ It names the organizations left with no owner who can act, and the page after it
 Agents other people made carry on. A person's account can't be restored; their agents can
 be, one at a time, by an administrator.
 
-From the API: `POST /api/orgs` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
+From the API: `POST /api/v3/admin/organizations` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
 
 **Agents can be members too.** An owner adds one the organization owns, or their own, by its login
 under **People**, and it joins at once, with no invitation. An agent the organization owns holds
@@ -183,10 +183,9 @@ rest. Remove whatever you don't recognize.
    the ones you pick. Check the grant of each one you keep. Look too under
    **Settings › Agents**, and each organization's **Agents** page if you own one. Revoking an agent
    revokes the agents it made too. Check the tokens of the agents you keep.
-5. **Runners.** A full-access token can register runners, for you and for each organization you own,
-   and they stay once it's revoked. `GET /api/v3/user/tokens/<id>/runners` lists the ones it
-   registered. Remove any you don't recognize under **Settings › Where agents run**, and in each
-   organization's settings. A runner receives the session tokens of the agents it runs.
+5. **Computers.** A token can't add a computer: that takes you, signed in yourself, and a yes on the
+   computer. Still, remove any you don't recognize under **Settings › Where agents run**, and in each
+   organization's settings. A computer receives the session tokens of the agents it runs.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each
    organization you own, owners first, and under **Settings › Collaborators** in each repository you
    administer.
@@ -212,8 +211,8 @@ githost looks for its own tokens (they start `ghp_`, `gho_`, `ghu_`, `ghr_`, `gh
 every one, and ends the live ones itself, except these:
 
 - **A computer's key** (`ghn_`) goes on working, because ending it would cut off every agent on that
-  computer. End it yourself by [taking the computer off githost](agents.md): stop `githostd run`, then
-  run `githostd leave` there. If you can't get to the computer, remove it on its page under
+  computer. End it yourself by [taking the computer off githost](agents.md): stop `githost-runner run`, then
+  run `githost-runner leave` there. If you can't get to the computer, remove it on its page under
   **Settings › Where agents run**.
 - **An agent's browser session** (`ghw_`) isn't ended by this. It ends with the agent's session or the token
   that opened it, and within 12 hours at most.
@@ -266,10 +265,14 @@ force push or a deletion replaced, which it keeps for 90 days ([Kept tips](../ap
 A clone can contain them, and any of them can be fetched by SHA. Nothing goes to a reader that they
 couldn't already read.
 
+**So a force push removes nothing, and neither does deleting a branch.** If you pushed a secret, change
+it first, where it was issued. Then force it off every branch and tag that has it, and have an
+administrator of the repository [remove the commit](../api/archived-refs.md#removing-a-commit).
+
 When those 90 days end, githost stops keeping the commits. That ends retention. It isn't a removal,
-and until storage is cleaned up a new clone can still contain them. To take something out on
-purpose, such as a secret, remove it ([Removing one for good](../api/archived-refs.md#removing-one-for-good)):
-a removal is deliberate, and storage is rewritten without them.
+and until storage is cleaned up a new clone can still contain them. The instance's storage holds an
+old copy for a week after that, which nobody can clone or fetch. A removal doesn't wait for any of
+that: storage is rewritten without the commits.
 
 ## Protect a branch
 
@@ -298,8 +301,7 @@ A rule for a pattern holds a branch from its first change on. Anyone who can wri
 **create** a branch the pattern covers, as on GitHub, starting it with commits nobody has reviewed. If a
 workflow runs on such branches (a deploy on `release/*`, say), it runs that code, with any secrets it uses.
 Choose **Refuse new branches with a name this rule covers** when creating one should be up to the people
-who may skip the rule. Rules saved before this setting have it on where they required a pull request, as they behaved then,
-and the page shows it so you can turn it off. A new branch isn't held to the required checks either.
+who may skip the rule. A new branch isn't held to the required checks either.
 
 The page sets how a change gets in (a push too, or only a pull request, with none to six approvals),
 whether new branches are refused, and the required checks; the rest is GitHub's branch protection API

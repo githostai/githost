@@ -88,21 +88,19 @@ const WHY: Readonly<Record<string, string>> = {
   "no-owner": "as no owner could act",
   "organization-made": "as the organization was made",
   "repository-made": "as the repository was made",
+  // In entries reach's 0019 and 0020 migrations wrote; nothing writes it now.
   "chain-roles-removed": "chain roles taken back",
   "repository-purged": "as the repository was purged",
   "repository-transferred": "with a transfer",
   "window-ended": "as a deleted repository's 90 days ended",
   "with-repository": "with the repository it belongs to",
-  "key-deleted": "as the key was deleted",
   "maker-shut-out": "as its maker was shut out",
   "maker-left": "as its maker left the organization",
+  "adopted-above": "as an agent above it was adopted",
   retired: "as the agent was retired",
-  // As entries from before the causes table have it.
   "agent-retired": "as the agent was retired",
   "agent-ended": "as the agent was revoked or retired",
-  "revoked-above": "as an agent above it was revoked",
   budget: "as its budget ran out",
-  "budget-spent": "as its budget ran out",
   "supervisor-stopped": "as its supervisor was stopped",
   "start-undone": "as its start was undone",
   "project-made": "as its creator made the Project",
@@ -360,6 +358,10 @@ function sentenceOf(
     }
     case "bypass":
       return `${by} went past a branch rule on ${r.on}`;
+    case "run": {
+      const n = before?.["number"];
+      return `${by} deleted workflow run${typeof n === "number" ? ` #${String(n)}` : ""} from ${r.on}`;
+    }
     case "token":
       return `${by} ${made ? "made" : gone ? "revoked" : "changed"} a token for ${who}`;
     case "grant":

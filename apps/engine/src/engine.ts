@@ -1,4 +1,4 @@
-// The engine Worker's contracts (program projects/platform/notebooks/design/repo-packs.md): what
+// The engine Worker's contracts (docs/contributing/git.md, Reclaiming what nothing reaches): what
 // repo sends EngineDomain and EngineService, what they answer, what the Container sends EngineEgress,
 // and the pack-job report repo's queue consumer receives. Types only, until the bodies land; each
 // route's request and response are in test/fixtures/, which callers' tests replay.
@@ -38,7 +38,8 @@ export interface GrantScope {
   keys: string[];
   /**
    * Packs a rewrite replaced whose engine copies aren't confirmed gone: the engine retires each
-   * and tombstones its key before serving the call, and echoes them in `forgotten`.
+   * and tombstones its key before serving the call, and echoes them in `forgotten`. One `keys`
+   * lists too was put back (the update's guard): the engine lifts its tombstone instead.
    */
   forget: string[];
 }
@@ -102,7 +103,7 @@ export interface ReceiveHead extends Granted, Sizing {
   /** A path-limited writer's scopes (pathgrant.rs Spec: `{s: paths[][], n: paths[]}`), for one only. */
   pathGrant: { s: string[][]; n?: string[] } | null;
   /**
-   * The pack is already in R2 at `key` (push-via-r2.md): the body holds only the commands, and the
+   * The pack is already in R2 at `key`: the body holds only the commands, and the
    * engine reads the pack from there, writes only its index, and answers the same when asked again.
    * Absent: false, the pack follows in the body.
    */
@@ -320,8 +321,8 @@ export interface UploadPackHead extends Granted {
   /** The wants repo couldn't vouch for, checked before any is served (main.rs upload_pack). */
   readable?: Readable;
   /**
-   * The pack goes to R2 as a flight, which the caller follows (`x-githost-follow: 1`,
-   * clone-via-r2.md); absent or false, it streams in the answer.
+   * The pack goes to R2 as a flight, which the caller follows (`x-githost-follow: 1`);
+   * absent or false, it streams in the answer.
    */
   follow?: boolean | undefined;
   /**
@@ -349,8 +350,8 @@ export type UploadPackResult =
     }
   | {
       /**
-       * The pack goes to R2 as the engine builds it, in parts, and the caller follows it there
-       * (program clone-via-r2.md): the answer ends after the protocol lines, so a reset of the
+       * The pack goes to R2 as the engine builds it, in parts, and the caller follows it there:
+       * the answer ends after the protocol lines, so a reset of the
        * Durable Object between cuts nothing a client is reading.
        */
       kind: "flight";
@@ -409,7 +410,7 @@ export interface FollowRequest {
   hash: string;
   from: number;
   /**
-   * A cover's follow (program cover-flight.md), opened as its clone is told to wait, perhaps before
+   * A cover's follow, opened as its clone is told to wait, perhaps before
    * its job reaches the engine: the engine holds it open, saying `{}`, until the flight is known, and
    * ends it with nothing said after a minute, to be opened again. Absent: unknown is a 404 at once.
    */
@@ -817,11 +818,12 @@ export interface CodeActions {
   /**
    * The commits whose ids start with each of `prefixes` (code.rs commits_by_prefix): 7 to 39 hex
    * digits, at most 10. Each answers at most 10 commits, sorted: one is the commit, more are
-   * ambiguous, none is no such commit (or none the caller may read by its id).
+   * ambiguous, none is no such commit (or none the caller may read by its id). Null: more objects
+   * the caller may read start with it than the engine looks at, so it's ambiguous, unnamed.
    */
   prefix: {
     params: { prefixes: string[] };
-    answer: { commits: Record<string, string[]> };
+    answer: { commits: Record<string, string[] | null> };
   };
   /**
    * Files' text at a commit (code.rs blobs): each path's blob id (null: no file there) and its text
@@ -1557,17 +1559,79 @@ export interface CodeStreams {
 }
 
 /**
- * What a clone may be given, of a reclaim job's roots and packs (program design/clone-carries.md,
- * step 2). Absent: every root is visible and no pack hidden, as before it.
+ * A job's roots as a change from the roots object at its `rootsKey` (repo's reclaim-ops.ts
+ * syncRoots): the object lists `base` visible roots first, then the rest; the job's roots are the
+ * object's less `removed`, with `visible` added after the visible part and `kept` after the rest.
+ * EngineDomain applies it as it streams the object into the engine's body, so the engine sees one
+ * list, visible first, as without it. Repo stores a new object once the change outgrows
+ * MAX_ROOTS_DELTA, so a job never carries more ids than that.
  */
+export interface RootsDelta {
+  base: number;
+  visible: string[];
+  kept: string[];
+  removed: string[];
+}
+
+/** The most ids a job's RootsDelta carries, its three lists together. */
+export const MAX_ROOTS_DELTA = 8192;
+
+/**
+ * A reclaim job's roots: the roots object at `key`, with `delta` applied when there is one, `count`
+ * roots in all. Sent as `roots`, never `rootsKey`: an EngineDomain from before it requires
+ * `rootsKey`, so it refuses the job rather than walk the object alone and miss the delta (a deploy
+ * or a rollback that leaves the two Workers at different versions). An older Repo sends `rootsKey`,
+ * the whole list, which EngineDomain still takes, as `{key}` with no count.
+ */
+export interface JobRoots {
+  key: string;
+  count?: number;
+  delta?: RootsDelta;
+}
+
+/**
+ * What EngineDomain gave the engine for a job's roots (PackJobReport's `roots`): the object it read,
+ * how many roots it sent (checked as they streamed: a list of another length fails the job), and
+ * rootsDigest of the roots it was asked for. Repo replaces nothing unless all three are what it
+ * sent: the decision sits in the code that deletes, not in how another version behaves.
+ */
+export interface RootsRead {
+  key: string;
+  count: number | null;
+  digest: string;
+}
+
+/**
+ * The SHA-256 of a job's roots as asked for: the object's key, the count, and the delta's lists in
+ * the order sent. A count alone can match by accident (one root added and one left out).
+ */
+export async function rootsDigest(roots: JobRoots): Promise<string> {
+  const d = roots.delta;
+  const text = JSON.stringify([
+    roots.key,
+    roots.count ?? null,
+    d?.base ?? null,
+    d?.visible ?? [],
+    d?.kept ?? [],
+    d?.removed ?? [],
+  ]);
+  const sum = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(text),
+  );
+  return [...new Uint8Array(sum)]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 export interface Split {
   /**
    * How many of the roots, from the first, a clone or fetch may reach (refs, pull request heads);
    * the rest only keep what they reach (kept tips, drafts, the queue).
    */
-  visible?: number;
+  visible: number;
   /** Listed packs no clone or fetch is given. */
-  hidden?: string[];
+  hidden: string[];
 }
 
 /** A Container job: repo's pack maintenance, reported by queue (PackJobReport). */
@@ -1575,7 +1639,7 @@ export type Job =
   /** Merge `merge` (of the live `keys`) into one pack stored under `key`. */
   | { kind: "repack"; merge: string[]; key: string }
   /**
-   * Reachability from the roots stored at `rootsKey`: each live pack's live, unreachable and
+   * Reachability from the job's `roots` (JobRoots): each live pack's live, unreachable and
    * duplicated bytes. A job's roots are an object of their own, `<repo>/<id>.roots` (packstore.ts
    * validRootsKey), each a 40-hex object id and a newline, which repo stores through EngineService
    * /packs/put under the job's grant before it starts the job (at most MAX_PUT bytes: 2.5 million
@@ -1584,12 +1648,12 @@ export type Job =
    */
   | ({
       kind: "scan";
-      rootsKey: string;
+      roots: JobRoots;
       /**
        * Key for the reachable set the engine stores (`<repo>/<id>.reach`, packstore.ts
-       * validReachKey): what a read by id may be given (readable.rs). Absent: not stored.
+       * validReachKey): what a read by id may be given (readable.rs).
        */
-      reach?: string;
+      reach: string;
     } & Split)
   /**
    * Copy `pack`'s live entries into a new pack under `key`; what roots that moved since the
@@ -1600,20 +1664,20 @@ export type Job =
   | ({
       kind: "rewrite";
       pack: string;
-      rootsKey: string;
+      roots: JobRoots;
       key: string;
       extra: string;
       /**
        * Key for a pack of the live entries only roots past `visible` reach, which repo lists
-       * hidden: stored only when there are some. Only with `visible`.
+       * hidden: stored only when there are some.
        */
-      kept?: string;
+      kept: string;
       /**
        * Key for a pack of what kept roots (past `visible`) that moved since the engine's record
        * newly reach and only `pack` holds, which repo lists hidden (reclaim.rs collect): stored only
-       * then. Only with `visible`; without it such a collect fails rather than list them for clones.
+       * then.
        */
-      extraKept?: string;
+      extraKept: string;
     } & Split)
   /**
    * A read-only connectivity check from the roots stored at `rootsKey` (reclaim.rs check), over
@@ -1621,7 +1685,7 @@ export type Job =
    * every object a visible root reaches that only a hidden pack holds (set apart), each named with
    * its root. Writes nothing; an administrator's, to say of a repository which objects it lost.
    */
-  | ({ kind: "check"; rootsKey: string } & Split)
+  | ({ kind: "check"; roots: JobRoots } & Split)
   /**
    * What still holds `commit`, of the roots stored at `rootsKey` (reaches.rs): read-only, for
    * removing a commit for good. With `files`, also exact copies of the files it brought in, held by
@@ -1630,7 +1694,7 @@ export type Job =
    */
   | { kind: "reaches"; rootsKey: string; commit: string; files: boolean }
   /**
-   * A clone's cover (cover.rs; program design/clone-cover.md, design/cover-base.md): one pack of what
+   * A clone's cover (cover.rs): one pack of what
    * the roots at `rootsKey` reach, stored at `key` (`<repo>/cover-<name>.pack`) for full clones to
    * stream when the live packs can't be. A base (`index`) has its pack index stored beside it; a rest
    * (`beyond`) leaves out what the base at `beyond.key` holds and what `beyond.tip` reaches, so the
@@ -1643,7 +1707,7 @@ export type Job =
       index?: true;
       beyond?: { key: string; tip: string };
       /**
-       * A whole cover built as a flight (program cover-flight.md): its parts at `<prefix>/<n>`,
+       * A whole cover built as a flight: its parts at `<prefix>/<n>`,
        * each after part 0 (PART0) `size` bytes, so the clones waiting for it follow it as it's
        * written. Its flight's hash is sha256 of `<prefix>\nr2`. Never with `index` or `beyond`.
        * `sources`: re-headed from these stored packs, oldest first, each with its length (the
@@ -1659,7 +1723,8 @@ export type Job =
    * Build the code search index of `target` (search.rs index): from `base` and its `segments`
    * when given, adding what changed since, else whole. New segments go to R2 under `prefix`
    * (`search/<repo>/<id>`), at most SEARCH_MAX_SEGMENTS in all, merged geometrically, so a query
-   * reads a bounded number. One build per repository at a time: another answers "indexing".
+   * reads a bounded number. One build per repository at a time: another answers "indexing". A segment
+   * it merges that's gone or damaged fails it with an error that starts "index broken".
    */
   | {
       kind: "index";
@@ -1726,7 +1791,10 @@ export interface SearchCodeRequest extends Granted {
   page: number;
   per_page: number;
 }
-/** The engine's answer (the gateway's search/api.ts EngineQueryResult); a query it can't read is a 422. */
+/**
+ * The engine's answer (the gateway's search/api.ts EngineQueryResult). A query it can't read is a 422;
+ * a segment gone from storage or damaged is a 410: the index has to be built again from nothing.
+ */
 export interface SearchCodeResult {
   total_count: number;
   incomplete_results: boolean;
@@ -1771,15 +1839,15 @@ export interface CheckResult {
   missing: { id: string; root: string; is_root: boolean }[];
   /**
    * Objects a visible root reaches that only a hidden pack holds: stored, but a clone or a push that
-   * needs one fails. 0 and [] from an engine from before the split's check.
+   * needs one fails.
    */
   set_apart_total: number;
   set_apart: { id: string; root: string; is_root: boolean }[];
   /**
    * The walked trees' entries whose names a push is now refused for (githost_commit's check_name), by
-   * kind: counts alone, never a name or a path. Absent from an engine from before the count.
+   * kind: counts alone, never a name or a path.
    */
-  names?: NameCounts | undefined;
+  names: NameCounts;
 }
 /** Entries by the rule their names break (githost_commit's NameFault). */
 export interface NameCounts {
@@ -1875,18 +1943,16 @@ export interface ScanResult {
     live: number;
     /** Bytes of entries nothing reaches. */
     unreachable: number;
-    /** Of `live`, the bytes only roots past `visible` reach. Absent from an engine before it. */
-    hidden?: number;
+    /** Of `live`, the bytes only roots past `visible` reach. */
+    hidden: number;
     /** Entries an older pack holds (exact). */
     duplicates: number;
   }[];
   reachable: number;
   /** Roots the engine couldn't find. */
   missing: number;
-  /** Whether it was asked for `hidden` (an engine before it never says). */
-  split?: boolean;
-  /** The key its reachable set was stored under: the job's `reach`; absent from an engine before it. */
-  reach?: string;
+  /** The key its reachable set was stored under: the job's `reach`. */
+  reach: string;
 }
 /** `objects: 0`: nothing of the pack is live, nothing stored. */
 export interface RewriteResult extends RepackResult {
@@ -1898,10 +1964,9 @@ export interface RewriteResult extends RepackResult {
    */
   extras: (RepackResult & { hidden?: boolean })[];
   /**
-   * The pack of what only roots past `visible` reach, null when there was none: present only when
-   * the job asked for it (`kept`) and the engine knows how. Absent, the output holds it all.
+   * The pack of what only roots past `visible` reach (the job's `kept`), null when there was none.
    */
-  kept?: RepackResult | null;
+  kept: RepackResult | null;
 }
 
 /**
@@ -1971,7 +2036,6 @@ export function jobDeadlineMs(bytes: number): number {
  * The largest engine disk (standard-4, a reader's too; engine-size.ts ENGINE_DISK says it from
  * here): a repository whose packs are larger can't be filled onto any engine, so RepoDomain never
  * sends its clone there (the engine refuses one at its first range anyway: main.rs `Room`).
- * Program cover-flight.md, "the disk ceiling".
  */
 export const LARGEST_ENGINE_DISK = 20e9;
 
@@ -1990,8 +2054,9 @@ export const MAX_STREAM_BYTES = 32 * 2 ** 30;
 
 /**
  * CPU a streamed fetch costs the busiest Worker on its path per GiB it carries (ms), measured on
- * the system in workerd under Miniflare, over what handing the body on untouched costs (program
- * projects/platform/tools/stream-cpu, 2026-12-15): EngineService's concat, 1 MiB BYOB slices and
+ * the system in workerd under Miniflare, over what handing the body on untouched costs
+ * (docs/contributing/git.md, What runs where; 2026-12-15): EngineService's concat,
+ * 1 MiB BYOB slices and
  * DigestStream SHA-1, 1.3 s; git's side-band framing on 1 MiB slices (apps/git/src/sliced.ts),
  * 0.5 s; RepoService's pipe, none to measure. git stepping once a 4 KiB piece cost 8 s, and
  * hashing in wasm cost 2.1 s on the gateway. Each Worker is held to this alone.
@@ -2050,7 +2115,7 @@ export interface ImportResult extends ReceiveResult {
 
 /**
  * A pack stored in parts, `<prefix>/<n>` for n below `parts`, `total` bytes together: a cover
- * written as a flight (program cover-flight.md). Its prefix is the scope's key for it.
+ * written as a flight. Its prefix is the scope's key for it.
  */
 export interface PartedPack {
   prefix: string;
@@ -2107,7 +2172,7 @@ export interface TailRequest extends Granted {
  * Most bytes a clone's tail is written to (the engine's tail.rs MAX_TAIL_BYTES). Nothing holds a
  * tail whole (EngineService streams it), so this bounds the engine's work, not memory: a tail past
  * it is a cover fallen far behind, and the engine's build of the clone, its fallback, costs no more
- * (rev-eng: unbounded, it was written whole and then built again beside the fallback).
+ * (unbounded, it would be written whole and then built again beside the fallback).
  */
 export const MAX_TAIL_BYTES = 256 * 2 ** 20;
 
@@ -2226,7 +2291,7 @@ export interface ListRequest extends Granted {
   /**
    * What it lists under the grant's write prefix: its packs (absent), its code search segments,
    * whose keys come back whole (`search/<repo>/<name>.seg`, as delete takes them), or its flights'
-   * parts (`flights/<repo>/<flight>/<part>`, whole too: clone-via-r2.md).
+   * parts (`flights/<repo>/<flight>/<part>`, whole too).
    */
   area?: "search" | "flights" | undefined;
 }
@@ -2238,14 +2303,16 @@ export interface ListPage {
 // --- The pack-job report (Workers Queue githost-pack-jobs, engine → repo) ---
 
 /**
- * What the Container reports when a job ends, sent unsigned (the queue binding authenticates it;
- * plat-d1, design/secrets.md). repo's consumer rechecks `job_id` against its pack_jobs row.
+ * What the Container reports when a job ends, sent unsigned (the queue binding authenticates it).
+ * repo's consumer rechecks `job_id` against its pack_jobs row.
  */
 export interface PackJobReport {
   /** The repository's storage key, which names its RepoDomain. */
   repo: string;
   job_id: string;
   kind: Job["kind"];
+  /** A scan's, rewrite's or check's roots as EngineDomain gave them (RootsRead); absent before it. */
+  roots?: RootsRead;
   /** The job's answer, or why it failed. */
   result:
     | { ok: true; kind: "repack"; value: RepackResult }
@@ -2381,7 +2448,7 @@ export interface EngineDomainClient {
   ): Promise<ReadableStream<Uint8Array> | "unknown">;
   /** POST /code/:action. */
   code(access: DomainAccess, req: CodeRequest): Promise<CodeResult>;
-  /** A code search; an HttpError 422 when the engine can't read the query. */
+  /** A code search; an HttpError 422 when the engine can't read the query, 410 when the index is broken. */
   searchCode(
     access: DomainAccess,
     req: SearchCodeRequest,

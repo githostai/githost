@@ -23,6 +23,8 @@ interface GridInput {
   /** The caller's role, and every view (for its tabs). */
   readonly role: Projects.ProjectRole;
   readonly views: readonly Projects.ViewVal[];
+  /** An export's (projects-ops.ts exportView): each cell whole, not a page of MAX_PER_CELL. */
+  readonly whole?: true;
 }
 
 const lc = (s: string): string => s.toLowerCase();
@@ -324,6 +326,8 @@ function sorted(
 
 /** A redacted item's title, as GitHub's own board words it. */
 const REDACTED_TITLE = "You don't have permission to access this item";
+/** An item hidden because its repository's owner wasn't asked (Projects.MAX_OWNERS_ASKED): only why. */
+const UNASKED_TITLE = "Not checked yet: from another owner's repository";
 
 function rowOf(
   i: Projects.ItemVal,
@@ -359,7 +363,8 @@ function rowOf(
       itemId: i.itemId,
       position: i.position,
       type: "Redacted",
-      title: REDACTED_TITLE,
+      ...(i.content.unasked === true ? { unasked: true as const } : {}),
+      title: i.content.unasked === true ? UNASKED_TITLE : REDACTED_TITLE,
       number: null,
       repo: null,
       state: null,
@@ -626,7 +631,10 @@ function build(input: GridInput): {
     allHeads.length === 1 || cells.has(NONE)
       ? allHeads
       : allHeads.filter((h) => h.key !== NONE);
-  const perCell = Math.max(1, Math.min(Projects.MAX_PER_CELL, query.perCell));
+  const perCell =
+    input.whole === true
+      ? items.length
+      : Math.max(1, Math.min(Projects.MAX_PER_CELL, query.perCell));
   const cellOf = (g: string, c: string, from: number): Projects.GridCell => {
     const all = cells.get(g)?.get(c) ?? [];
     const page = all.slice(from, from + perCell);
@@ -672,6 +680,9 @@ function build(input: GridInput): {
     fields,
     columns,
     total: items.length,
+    unasked: input.items.some(
+      (i) => i.content.type === "Redacted" && i.content.unasked === true,
+    ),
     slice,
   };
   const page = query.page;

@@ -1,9 +1,10 @@
-// The stream aspect's contract (program notebooks/notify-at-ingest.md): a Repo's notifications for
+// The stream aspect's contract: a Repo's notifications for
 // this principal, delivered in seq order by the Repo's fan-out from its log (replication-ops.ts)
 // with `POST /replication/deliver`. The wire is the Tenant's (tenant/ingest/ingest.ts): a batch in
 // increasing seq order (with gaps: the Repo numbers items by its log) is applied in one transaction
 // and acked; what's at or below the ack is acked again.
 import type * as Inbox from "../inbox.ts";
+import { MAX_EVENTS as MAX_STREAM_EVENTS } from "../inbox-routes.ts";
 
 /**
  * Whose stream: a repository's, at an epoch (its transfer generation; absent on the wire means 0).
@@ -56,9 +57,6 @@ type StreamEvent =
   | WatchPutEvent
   | WatchDeleteEvent
   | SubscriptionEvent;
-
-/** The most events one batch carries (the sender's cap; more is refused 413). */
-const MAX_STREAM_EVENTS = 100;
 
 interface StreamBody {
   readonly stream: StreamRef;

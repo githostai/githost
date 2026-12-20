@@ -1,5 +1,5 @@
 // githost as its own OAuth authorization server for /mcp: the owner's connector (apps/auth/src/
-// oauth/, connector/; program projects/platform/notebooks/mcp.md). What an owner and a
+// oauth/, connector/). What an owner and a
 // client like claude.ai rely on:
 // - discovery: /mcp's 401 names the protected-resource metadata, which names githost as the
 //   authorization server, whose metadata says S256 PKCE, public clients, client ID metadata documents;
@@ -1137,7 +1137,7 @@ export async function run(t: Helpers): Promise<void> {
       const p1 = await project();
       expect(
         p1.status.opening.includes("Alpha is measuring.") &&
-          p1.page.endsWith(`/${repo}/projects/projects/alpha`),
+          p1.page.endsWith(`/${repo}/tree?path=projects%2Falpha`),
         `the project's opening and link: ${JSON.stringify(p1).slice(0, 400)}`,
       );
       eq(p1.plan.outline, ["Measure", "Ship"], "the plan's outline");
