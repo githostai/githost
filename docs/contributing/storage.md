@@ -83,7 +83,7 @@ A Domain holds a `Schema` (`packages/lib/src/migrate.ts`). The first request aft
 - **Anything that grows with a repository** is exported and restored in bounded steps. The tests' repositories have a few hundred rows and a real one has hundreds of thousands, so one request for all of it passes every test.
 - **A list the backup reads** pages by id, and refuses an `after` that names nothing. Paged by name, a rename between two pages skips a row.
 
-After changing the export, the restore or the backup's scripts, run `node tests/backup/run.ts`, `node tests/backup/plain.ts` and `node tests/backup/scheduled.ts`. The first fills an instance through its own API and git, exports it, restores it onto the same instance and an empty one, and compares everything it reads back. The second does a round trip on an instance without the interface our tests use, which is what nearly every self-hoster has. A backup once asked for an account that only that interface makes, and no other test could see it fail.
+After changing the export, the restore or the backup's scripts, run `node tests/backup/run.ts`, `node tests/backup/plain.ts` and `node tests/backup/scheduled.ts`. The first fills an instance through its own API and git, exports it, restores it onto the same instance and an empty one, and compares everything it reads back. The second does a round trip on an instance without the interface our tests use, which is what nearly every self-hoster has. It's the only test that fails if a backup asks for something only that interface makes.
 
 ## What rows cost
 

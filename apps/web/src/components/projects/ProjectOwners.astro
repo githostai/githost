@@ -21,7 +21,8 @@ const { action, reload = false } = Astro.props;
 ---
 <div data-pj-owners={reload ? "reload" : "swap"}>
   <Flash>
-    Some items are from other owners' repositories this page hasn't checked yet.
+    Some items may be hidden: they're in other owners' repositories, and this page hasn't checked yet whether you can
+    read them.
     <form slot="actions" method="post" action={action}>
       <input type="hidden" name="op" value="check-owners" />
       <button type="submit" class="btn btn-sm">Check other owners</button>

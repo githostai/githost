@@ -81,6 +81,23 @@ interface SaidList {
   readonly next: number | null;
 }
 
+/**
+ * `POST /statuses/names`: which repository here each one that restored statuses name is (said-restore-ops.ts).
+ * `seqs` are the statuses' rows, the same here as in the backup.
+ */
+interface SaidRestoredNames {
+  readonly seqs: readonly number[];
+  readonly repositories: readonly {
+    /** Its id in the backup. */
+    readonly was: number;
+    /** Its id here. */
+    readonly is: number;
+  }[];
+}
+
+/** The most statuses, and the most repositories, one `POST /statuses/names` gives. */
+const MAX_RESTORED = 100;
+
 /** The most agents `GET /agents/now` answers, those who spoke last. */
 const NOW_AGENTS = 100;
 
@@ -111,5 +128,6 @@ export type {
   SaidQuery as Query,
   SaidList as List,
   SaidNow as Now,
+  SaidRestoredNames as RestoredNames,
 };
-export { MAX_ISSUES, MAX_PAGE, NOW_AGENTS, RESTORED };
+export { MAX_ISSUES, MAX_PAGE, MAX_RESTORED, NOW_AGENTS, RESTORED };

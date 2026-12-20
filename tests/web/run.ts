@@ -4307,11 +4307,13 @@ jobs:
           `${path}: ${current} not current`,
         );
         // General has the About form (admins); Access and Branches change only through their own steps.
-        // Branches has "Add a rule" (it opens a rule's page, branches/[...pattern].astro).
+        // Branches has "Add a rule" (it opens a rule's page, branches/[...pattern].astro). Read past the
+        // side nav: the header above it has Watch's form.
         if (current === "Collaborators")
           expect(
             !/<form[^>]*method="post"/i.test(
-              r.html.split('id="main"')[1] ?? "",
+              r.html.split('aria-label="Repository settings"')[1] ??
+                '<form method="post"',
             ),
             `${path}: settings page has a form`,
           );
@@ -8353,6 +8355,52 @@ jobs:
       );
       await only("state=closed", ["Pick the routes"], [tab]);
       await only("milestone=1", [], [tab]);
+    },
+  );
+
+  await check(
+    "Watch a repository from its header: all activity, ignore and back, on every page; Settings › Watching lists it; signed out it leads to sign in (githost/githost#205)",
+    async () => {
+      await brd();
+      const page = "/acceptance/brd/issues";
+      const now = (html: string) =>
+        /name="hears" value="(\w+)"[^>]*aria-current="true"/.exec(html)?.[1] ??
+        "none";
+      const set = async (hears: string) => {
+        const r = await b.post("/acceptance/brd/subscription", {
+          hears,
+          back: page,
+        });
+        expect(
+          r.status === 303 && r.location === page,
+          `${hears}: ${r.status} ${r.location}`,
+        );
+        return b.get(page);
+      };
+      const before = await b.get(page);
+      expect(now(before.html) === "participating", now(before.html));
+      const all = await set("all");
+      expect(now(all.html) === "all", `watching: ${now(all.html)}`);
+      const v = await audit(page, all.html);
+      expect(v.length === 0, v.join("\n    "));
+      // The Inbox hears of it from the repository's stream, a moment after.
+      let list = await b.get("/settings/watching");
+      for (let i = 0; i < 50 && !list.html.includes("unwatch-repo"); i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        list = await b.get("/settings/watching");
+      }
+      expect(
+        list.html.includes("unwatch-repo") &&
+          list.html.includes("acceptance/brd"),
+        "Settings › Watching lists the repository",
+      );
+      const lv = await audit("/settings/watching", list.html);
+      expect(lv.length === 0, lv.join("\n    "));
+      // Ignoring ends the watch, and participating ends the ignoring.
+      const off = await set("ignore");
+      expect(now(off.html) === "ignore", `ignoring: ${now(off.html)}`);
+      const back = await set("participating");
+      expect(now(back.html) === "participating", now(back.html));
     },
   );
 
