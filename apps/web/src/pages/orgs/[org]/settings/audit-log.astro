@@ -28,7 +28,7 @@ const narrowed = what !== null || why !== null;
   <div class="stack-lg">
     <div class="al-head">
       <h1 class="al-h">Audit log</h1>
-      <p class="al-d">Who changed who may reach what in {o.login} and its repositories, newest first: roles, members, teams, branch rules and when one was skipped, repositories made. Only owners see it.</p>
+      <p class="al-d">Who changed what in {o.login} and its repositories, newest first: people, teams and roles, agents and what they may do, tokens and keys, branch rules and when one was skipped. Only owners see it.</p>
       {narrowed && <p class="al-d">Only {what !== null && <strong>{what}</strong>}{what !== null && why !== null && ", "}{why !== null && <strong>{why}</strong>}. <a href={Astro.url.pathname}>Show everything</a></p>}
     </div>
     <section class="set-sec" aria-label="Entries">

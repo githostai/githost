@@ -230,6 +230,11 @@ void describe("threads", () => {
       url: ORIGIN + "/api/v3/repos/octo/cat/compare/a1...b2",
       html_url: ORIGIN + "/octo/cat/compare/a1...b2",
     });
+    // A release by its tag, which may hold slashes.
+    assert.deepEqual(links("Release", "/repos/42/releases/tags/app/v2"), {
+      url: ORIGIN + "/api/v3/repos/octo/cat/releases/tags/app/v2",
+      html_url: ORIGIN + "/octo/cat/releases/tag/app/v2",
+    });
     // An overlap has a page and no API resource.
     assert.deepEqual(links("Commit", "/repos/42/overlaps?ref=feature"), {
       url: null,

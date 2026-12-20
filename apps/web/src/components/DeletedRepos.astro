@@ -19,18 +19,20 @@ interface Props {
   /** Whose: a login. */
   owner: string;
   rows: readonly DeletedRow[];
+  /** The page's title says "Deleted repositories" already, so the list's heading is only for screen readers. */
+  titled?: boolean | undefined;
   /** The page's own path, where Restore… links and posts. */
   here: string;
   /** What's being confirmed, of which repository; `typed`, what was typed when it didn't match. */
   confirming: { readonly id: number; readonly action: "restore" | "purge"; readonly typed: string | null } | null;
 }
-const { owner, rows, here, confirming } = Astro.props;
+const { owner, rows, here, confirming, titled = false } = Astro.props;
 ---
 <section class="set-sec" aria-labelledby="deleted-h">
-  <h2 id="deleted-h">Deleted repositories</h2>
+  <h2 id="deleted-h" class:list={{ "sr-only": titled }}>Deleted repositories</h2>
   <div class="set-sheet">
     {rows.length === 0 ? (
-      <p class="set-empty"><Icon name="repo" /> No deleted repositories. A deleted repository stays here for 90 days, where it can be restored, and counts toward storage until it's gone for good.</p>
+      <p class="set-empty"><Icon name="repo" /> No deleted repositories.</p>
     ) : (
       <ul class="set-rows" aria-labelledby="deleted-h">
         {rows.map((r) => (
