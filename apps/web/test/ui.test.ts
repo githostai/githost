@@ -753,7 +753,7 @@ void describe("server rendering", () => {
     assert.match(team, /\$4\.50<span class="muted"[^>]*> of \$20\.00/);
     assert.match(
       team,
-      /helper<\/a>[\s\S]*?You can(?:'|&#39;)t read its statuses\.[\s\S]*?>Stopped</,
+      /helper<\/a>[\s\S]*?You can(?:'|&#39;)t read its statuses or what it spends\.[\s\S]*?>Stopped</,
     );
     // The confirm names the agents revoking it revokes too, and the way back.
     const confirm = await (

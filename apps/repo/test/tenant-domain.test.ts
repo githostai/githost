@@ -3630,7 +3630,7 @@ describe("lists", () => {
           "&role=admin&limit=1&after=" + encodeURIComponent(after),
         ),
       ),
-    ).toEqual([null]);
+    ).toEqual([2]);
     expect(
       groups(
         await byRole(
