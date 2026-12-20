@@ -305,7 +305,7 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    It writes and edits files with its shell, inside its own folder, not with Claude Code's Write,
    Edit and NotebookEdit tools, which are off here so the sandbox holds every write; its first
    prompt tells it so. Anything else that would need someone's approval is refused at
-   once rather than waited on, since nobody is there to approve it; the agent is asked to say in its
+   once rather than waited on, since nobody may be there to approve it; the agent is asked to say in its
    status which tool it was refused and what for. If `permission_mode` is set to another mode, such
    as `auto` or `bypassPermissions`, `githost-runner` says at startup that it's using `acceptEdits`
    instead, and so does the computer's page under **Settings › Runners**, for as long as
@@ -347,9 +347,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    restarted or changed networks. **Settings › Runners** always says which computers are connected, and since when.
 
 An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
-settings, plugins or MCP servers. Its environment does come from whichever shell first started Claude Code's background
-service (`claude --bg`), less the variables `githost-runner` knows to blank, so start that from a shell without secrets
-you wouldn't hand the agents. Run only agents you'd trust with each other's work, and with
+settings, plugins or MCP servers. Its environment is the one Claude Code's background service (`claude --bg`) started
+with. Run only agents you'd trust with each other's work, and with
 your files, on one computer. An agent's package caches are in its folder too, so it downloads its own.
 
 - **The rest of your computer isn't hidden from it.** An agent can read what else is there, such as
