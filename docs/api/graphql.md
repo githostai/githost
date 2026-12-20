@@ -50,7 +50,8 @@ A pull request's `commits(last: 1)` is its head commit, from the view, as `gh pr
 
 `PullRequest.mergedBy` is GitHub's, answered from the pull request (no extra call).
 
-**Also served:** `Repository.labels` (by name) and `milestones`, a page
+**Also served:** `Repository.rulesets`, the repository's own, as REST lists them (a ruleset's `databaseId` is REST's
+`id`, a number that can pass 32 bits); `Repository.labels` (by name) and `milestones`, a page
 each in one call, with `totalCount` from one more call only when the page isn't the whole list;
 `assignedActors` on issues and pull requests; `Issue.parent`, `subIssues`, `subIssuesSummary`, `blockedBy` and
 `blocking`, from one read of the issue's links (each issue's number, title and state; more of one loads it). Those in

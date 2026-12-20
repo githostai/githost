@@ -202,6 +202,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     agents: {},
     agent: { agent: "mona/scout" },
     set_goal: { agent: "scout", goal: null },
+    set_bio: { agent: "scout", bio: "Keeps clones fast." },
     goal_done: { evidence: [{ kind: "pull_request", ref: "mona/kiosk#8" }] },
     answer_goal: { agent: "scout", answer: "not_yet", reason: "It's slow." },
     cancel_session: { agent: "scout" },
@@ -660,6 +661,8 @@ function accountAnswer(s: Sent): Answer {
     };
   if (s.path === "/goal/rest") return { status: 204, body: null };
   if (s.path === "/whoami") return { status: 200, body: WHO };
+  if (s.path === "/" && s.method === "PATCH")
+    return { status: 200, body: s.body };
   if (s.path === "/session/machine")
     return {
       status: 200,
@@ -808,7 +811,13 @@ function accountAnswer(s: Sent): Answer {
           status: 200,
           body: {
             set: true,
-            state: { ...FIVE_DOLLARS, budget: Number(at(s.body, "budget")) },
+            state: {
+              ...FIVE_DOLLARS,
+              budget:
+                at(s.body, "budget") === null
+                  ? null
+                  : Number(at(s.body, "budget")),
+            },
             floor: false,
             back: 1_000_000,
             resumed: false,
@@ -5560,6 +5569,18 @@ describe("the supervisor tools", () => {
       w.repoCalls().find((c) => c.path === "/budget" && c.method === "PUT")
         ?.body,
     ).toEqual({ budget: 3_000_000, was: 5_000_000 });
+    const none = await callTool(w, token, "set_budget", {
+      agent: "scout",
+      budget_usd: null,
+      was_usd: 5,
+    });
+    expect(at(none.body, "result", "structuredContent")).toMatchObject({
+      set: true,
+      budget_usd: null,
+    });
+    expect(JSON.stringify(at(none.body, "result", "content"))).toContain(
+      "has no budget of its own now",
+    );
     const stale = await callTool(w, token, "set_budget", {
       agent: "scout",
       budget_usd: 3,
@@ -5747,6 +5768,34 @@ describe("receipts", () => {
       messages: [{ to: "mona/scout" }],
     });
     expect(at(none.body, "result", "isError")).toBe(true);
+  });
+});
+
+describe("set_bio", () => {
+  it("writes your own line at your own Account, or one of your agents'; a person names whose", async () => {
+    const w = fakeWorld({ account: accountAnswer });
+    const bio = "Keeps clones fast.";
+    const own = await callTool(w, w.accounts.agent.token, "set_bio", { bio });
+    expect(at(own.body, "result", "structuredContent")).toEqual({
+      agent: "mona-bot",
+      bio,
+    });
+    expect(w.repoCalls().map((c) => [c.to, c.method, c.path, c.body])).toEqual([
+      ["account", "PATCH", "/", { bio }],
+    ]);
+    const person = w.accounts.person.token;
+    const one = await callTool(w, person, "set_bio", {
+      agent: "scout",
+      bio: "",
+    });
+    expect(at(one.body, "result", "structuredContent")).toEqual({
+      agent: "mona/scout",
+      bio: null,
+    });
+    for (const bad of [{ bio }, { agent: "scout", bio: "x".repeat(161) }]) {
+      const r = await callTool(w, person, "set_bio", bad);
+      expect(at(r.body, "result", "isError")).toBe(true);
+    }
   });
 });
 

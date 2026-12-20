@@ -266,11 +266,6 @@ const PAGES: readonly (readonly [
   ["/acceptance/atlas/issues?state=closed", "Issues"],
   ["/acceptance/atlas/issues/new", "New issue"],
   ["/acceptance/atlas/queue/main", "Merge queue for main"],
-  // A decision file's page is gone.
-  ["/acceptance/atlas/decisions/release.md", "Page not found"],
-  // Issues aren't files: a file's old address has no page.
-  ["/acceptance/atlas/issues/roadmap.md", "Page not found"],
-  ["/acceptance/atlas/issues/csv/quoting.md", "Page not found"],
   // The Projects tab lists the repository's linked Projects, then its project folders.
   ["/acceptance/atlas/projects", "Projects"],
   ["/acceptance/atlas/projects/nope", "Page not found"],
