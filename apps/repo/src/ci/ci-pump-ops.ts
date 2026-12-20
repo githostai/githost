@@ -18,6 +18,7 @@
 //
 // Nothing here throws, as in ci-step-ops.ts: a call that fails is made again later.
 import { capPerms } from "@githost/lib/claims";
+import { countItems } from "@githost/lib/row-meter-part";
 import type * as Plan from "@githost/engine/plan";
 import type * as Keys from "../keys/keys.ts";
 import type * as Jobs from "../repo/jobs-port.ts";
@@ -26,6 +27,7 @@ import type * as Repo from "../repo/repo.ts";
 import * as KeysClient from "../keys/keys-client.ts";
 import * as KeysTold from "../keys/keys-told.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
+import * as CiCancelOps from "./ci-cancel-ops.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
 import type * as Plans from "./ci-plans.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
@@ -45,9 +47,16 @@ const STOPS = 3;
 const PUMP_COST = 1 + 3 * STARTS + 2 * STOPS;
 /** The most jobs past a limit one pump ends. */
 const TROUBLES = 16;
+/** What a start, a stop or a cancel reads and writes, in the items a pump counts (countItems). */
+const SENT_ITEMS = 10;
+/** What ending a job reads and writes, in them: its events and why it ended, as ci/step's. */
+const ENDED_ITEMS = 16;
 /** Most jobs of one repository that hold or ask for a place: what one ask may name (places-ops). */
 const MAX_ACTIVE = 1500;
 const MAX_WANTS = 256;
+/** The most items a pump counts: each job in flight, and what it starts, stops and ends. */
+const PUMP_ITEMS =
+  MAX_ACTIVE + SENT_ITEMS * (STARTS + STOPS) + ENDED_ITEMS * TROUBLES;
 
 /** A running job reports every 30 s, written down every 5 minutes: not heard from in this long, it's gone. */
 const SILENT_MS = 15 * 60_000;
@@ -125,6 +134,12 @@ async function pump(context: Repo.Context, now: number): Promise<void> {
 
   storage.transactionSync(() => {
     const next = CiPlansSql.selectNext(sql);
+    // Each look at the jobs in flight reads each of them, the waiting ones too: a row or two each.
+    countItems(
+      next.inFlight +
+        SENT_ITEMS * (starts.length + stops.length + cancels.length) +
+        ENDED_ITEMS * ended.length,
+    );
     const at: number[] = [];
     if (next.active) at.push(now + LOOK_MS);
     if (next.due !== null) at.push(next.due);
@@ -156,7 +171,8 @@ function fail(
 
 /**
  * Jobs past a limit end, in the caller's transaction: what they hold is stopped as any job's is. Returns
- * the jobs it ended, whose keys the caller ends next.
+ * the jobs it ended, whose keys the caller ends next. Each run is settled once, after the last of its
+ * jobs ended here: settling reads every job it has.
  */
 function endTroubled(context: Repo.Context, now: number): number[] {
   const { sql } = context;
@@ -166,16 +182,25 @@ function endTroubled(context: Repo.Context, now: number): number[] {
     stubborn: now - STUBBORN_MS,
   };
   const ended: number[] = [];
+  const runs = new Set<number>();
+  const end = (jobId: number, failure: CiJobsOps.Failure): void => {
+    const found = CiStopOps.liveJob(context, jobId);
+    if (found === undefined) return;
+    const { check, run } = found;
+    CiJobsOps.putFailed(accessOf(context), check, run, failure, now);
+    runs.add(run.runId);
+  };
   for (const { jobId, what } of CiPlansSql.selectTrouble(sql, at, TROUBLES)) {
     ended.push(jobId);
-    if (what === "silent") fail(context, jobId, LOST, now);
+    if (what === "silent") end(jobId, LOST);
     else if (what === "never") {
       const job = CiPlansSql.selectJob(sql, jobId);
-      fail(context, jobId, never(job?.sentAt ?? null, job?.error ?? null), now);
-    } else fail(context, jobId, UNCONFIRMED, now);
+      end(jobId, never(job?.sentAt ?? null, job?.error ?? null));
+    } else end(jobId, UNCONFIRMED);
     // One whose check run is over already, however that came about, isn't in flight.
     CiPlansSql.setOver(sql, jobId, now);
   }
+  CiCancelOps.settleRuns(accessOf(context), runs, now);
   return ended;
 }
 
@@ -409,6 +434,7 @@ async function endKeys(context: Repo.Context, jobId: number): Promise<void> {
 
 export {
   LOOK_MS,
+  PUMP_ITEMS,
   MUTE_MS,
   PUMP_COST,
   RESEND_MS,

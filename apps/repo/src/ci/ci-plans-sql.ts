@@ -504,6 +504,8 @@ function selectTrouble(
 /** When the pump next has something to do: the soonest start or stop due, and the first cancel asked. */
 function selectNext(sql: SqlStorage): {
   readonly active: boolean;
+  /** How many jobs are in flight. */
+  readonly inFlight: number;
   readonly due: number | null;
   readonly cancelAt: number | null;
   readonly untold: boolean;
@@ -523,6 +525,7 @@ function selectNext(sql: SqlStorage): {
     .one();
   return {
     active: r.active > 0,
+    inFlight: r.active,
     due: r.due,
     cancelAt: r.cancelAt,
     untold: r.untold > 0,

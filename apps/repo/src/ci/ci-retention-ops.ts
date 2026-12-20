@@ -12,6 +12,7 @@
 // the next at once, any other the next expiry, again no sooner than a day on; a shortened setting
 // arms it at once. So a step makes 0 or 1 subrequests whatever the backlog.
 import { HttpError } from "@githost/lib/http-error";
+import { countItems } from "@githost/lib/row-meter-part";
 import { storageKey } from "../git/git-fetch.ts";
 import { mintPacksGrant, REQUEST_GRANT_MS } from "../repo/mint.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -109,6 +110,7 @@ async function prune(context: Repo.Context, now: number): Promise<void> {
       ],
     };
   });
+  countItems(batch.keys.length);
   if (batch.keys.length === 0) {
     context.storage.transactionSync(() =>
       CiLogsOps.armPrune(sql, now + CiLogsOps.PRUNE_EVERY_MS),
