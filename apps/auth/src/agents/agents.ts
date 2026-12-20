@@ -402,11 +402,21 @@ interface TreeCreatorBody {
   readonly creatorId: number;
 }
 
-/** PUT /creator's answer: the agent's new creator, and the chain it now heads. */
+/** PUT /creator's answer: the agent's new creator, the chain it now heads, and its working tokens. */
 interface TreeAdopted {
   readonly accountId: number;
   readonly creatorId: number;
   readonly chain: readonly number[];
+  /** They go on working whoever adopts it, so whoever does is told who may hold one. Newest first. */
+  readonly tokens: readonly TreeWorkingToken[];
+}
+
+/** A personal token of an agent's that works now. */
+interface TreeWorkingToken {
+  readonly name: string;
+  /** Who made it; null: nobody named. */
+  readonly madeBy: number | null;
+  readonly expiresAt: number | null;
 }
 
 /**
@@ -747,6 +757,7 @@ export type {
   TreeRetireBody as RetireBody,
   TreeCreatorBody as CreatorBody,
   TreeAdopted as Adopted,
+  TreeWorkingToken as WorkingToken,
   TreeChildBody as ChildBody,
   TreeMoveKind as MoveKind,
   TreeRechainMove as RechainMove,

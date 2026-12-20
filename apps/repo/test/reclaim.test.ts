@@ -290,8 +290,11 @@ describe("reclaim and repack", () => {
     await step(9266);
     expect(started.map((r) => r.job.kind)).toEqual(["scan"]);
     started.length = 0;
-    // The last job was a reclaim step, and a repack is due and queued: reclaim waits its turn.
-    await inRepo(9266, (c) => {
+    // The last job was a reclaim step, and a repack is due and queued: reclaim waits its turn. In one
+    // visit, with the object's own alarm off: between two, it could take the repack first, and reclaim
+    // would rightly go.
+    await inRepo(9266, async (c) => {
+      await c.storage.deleteAlarm();
       c.sql.exec("DELETE FROM pack_jobs");
       ended(c.sql, "s-1", "scan", 1);
       QueueSql.enqueue(
@@ -299,8 +302,9 @@ describe("reclaim and repack", () => {
         { type: "packs/repack" },
         { priority: Queue.PRIORITY_BACKGROUND },
       );
+      ReclaimOps.markReclaim(c.sql, Date.now());
+      await ReclaimOps.reclaim(c);
     });
-    await step(9266);
     expect(started).toEqual([]);
     // The repack went (here, as one that ended): reclaim goes now.
     await inRepo(9266, (c) => {

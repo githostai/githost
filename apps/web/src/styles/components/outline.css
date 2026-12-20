@@ -9,8 +9,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) 0 var(--space-3);
+  gap: var(--space-inline);
+  padding: var(--space-inline) var(--space-inline) 0 var(--space-parts);
 }
 .outline-head h2 {
   margin: 0;
@@ -21,7 +21,7 @@
   display: block;
   width: calc(100% - 2 * var(--space-3));
   min-height: var(--control-sm);
-  margin: var(--space-2) var(--space-3) 0;
+  margin: var(--space-inline) var(--space-parts) 0;
 }
 .outline-list,
 .outline-list ol {
@@ -30,15 +30,15 @@
   padding: 0;
 }
 .outline-list {
-  padding: var(--space-2) var(--space-2) var(--space-3);
+  padding: var(--space-inline) var(--space-inline) var(--space-parts);
 }
 /* Each level in by a step; a 24px target at the least (WCAG 2.5.8). */
 .outline-list ol {
-  padding-left: var(--space-4);
+  padding-left: var(--gap-rows);
 }
 .outline-list a {
   display: block;
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-pair) var(--space-inline);
   min-height: 1.5rem;
   border-radius: var(--radius-control);
   color: var(--fg-default);
@@ -70,7 +70,7 @@
 }
 .outline-none:not(.sr-only) {
   margin: 0;
-  padding: 0 var(--space-3) var(--space-3);
+  padding: 0 var(--space-parts) var(--space-parts);
 }
 .outline-btn-icon {
   width: var(--control-sm);
@@ -91,14 +91,14 @@
   padding: 0;
 }
 .outline-aside .outline-list {
-  padding: var(--space-1) 0 0;
+  padding: var(--space-pair) 0 0;
 }
 .outline.outline-aside .outline-filter {
   width: 100%;
   margin-inline: 0;
 }
 .outline-aside .outline-none:not(.sr-only) {
-  padding: var(--space-2) 0 0;
+  padding: var(--space-inline) 0 0;
 }
 
 /* Where it stands: `.with-outline` is the room the document has. With 58rem or more, the panel sits

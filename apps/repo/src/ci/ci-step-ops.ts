@@ -111,7 +111,7 @@ async function step(
   });
   if (asked === undefined) return;
   const { plan, run, jobs } = asked;
-  const vars = CiSecretsOps.varsOf(context);
+  const vars = CiSecretsOps.varsOf(context, plan.orgVars);
   countItems(Math.ceil(Object.keys(vars).length / VARS_AN_ITEM));
   try {
     const answer = await ports.planner.step({

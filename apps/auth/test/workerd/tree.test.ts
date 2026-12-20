@@ -359,6 +359,8 @@ describe("revoking and restoring an agent", () => {
       accountId: id,
       creatorId: ACCOUNTS.person,
       chain: [ACCOUNTS.person],
+      // Still working, and whose: the stranger was shown it when they made the agent.
+      tokens: [{ name: "first", madeBy: ACCOUNTS.stranger, expiresAt: null }],
     });
     const children = async (who: "person" | "stranger") =>
       runInDurableObject(stubOf(who), (_i, state) =>

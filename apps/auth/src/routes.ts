@@ -679,7 +679,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 120, written: 2 },
     summary:
-      "{words}: the page's yes, to the computer that showed those words and whose person has said yes there. Again, it's as it was. 404 for anything else.",
+      "{words, others}: the page's yes, to the computer that showed those words and whose person has said yes there, and who else may start agents on it (at most 10 account ids; none: only whoever says yes). Again, it's as it was. 404 for anything else.",
   },
   {
     aspect: "join",
@@ -718,7 +718,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "join")],
     // Whether whoever said yes still owns the organization (1) and is still somebody (1), the computer's queue (1).
     subrequests: 3,
-    rows: { read: 120, written: 8 },
+    rows: { read: 120, written: 48 },
     summary:
       "{secret}: the computer's credential, made now and shown this once, when both sides have said yes; `waiting`, writing nothing, until then; `refused` once either said no. Collected again before it's used, another takes its place.",
   },

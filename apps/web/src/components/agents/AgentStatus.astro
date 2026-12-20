@@ -132,46 +132,46 @@ const by = trouble?.kind === "chosen" ? trouble : null;
   {said !== null && namedInView < named && <div class="sr-links sr-opened"><StatusLinks said={said} links={links} within={within} /></div>}
 </li>
 <style>
-  .said-row { display: grid; grid-template-columns: 12.25rem minmax(0, 1fr) 19.25rem; gap: var(--space-5); padding: 1.125rem var(--sheet-inset); scroll-margin-top: var(--space-5); }
+  .said-row { display: grid; grid-template-columns: 12.25rem minmax(0, 1fr) 19.25rem; gap: var(--gap-columns); padding: var(--pad-sheet); scroll-margin-top: var(--space-5); }
   .said-row p { margin: 0; }
-  .sr-who { display: flex; gap: 0.625rem; align-items: flex-start; min-width: 0; }
+  .sr-who { display: flex; gap: var(--space-inline); align-items: flex-start; min-width: 0; }
   .sr-id { display: flex; flex-direction: column; min-width: 0; font-size: var(--text-meta); line-height: 1.4; }
   /* A standalone link: a 24px line, the least target (WCAG 2.5.8). */
-  .sr-name { width: fit-content; max-width: 100%; min-height: 24px; line-height: 24px; margin-top: -3px; font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-agent); text-decoration: none; overflow-wrap: anywhere; }
+  .sr-name { width: fit-content; max-width: 100%; min-height: 24px; line-height: 24px; margin-top: -3px; font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-agent); text-decoration: none; overflow-wrap: anywhere; } /* spacing: gives back the room its target's padding takes */
   .sr-name:is(:hover, :focus-visible) { text-decoration: underline; }
-  .sr-meta { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); color: var(--fg-muted); }
+  .sr-meta { display: flex; flex-wrap: wrap; gap: 0 var(--space-inline); color: var(--fg-muted); }
   .sr-on { color: var(--fg-success); white-space: nowrap; }
-  .sr-on::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+  .sr-on::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: var(--radius-full); background: currentColor; vertical-align: 1px; } /* spacing: sets it on the line beside it by eye */
   .sr-said { position: relative; min-width: 0; }
   /* The way to write sits beside the words, always there: shown on hover, a phone wouldn't have it. */
-  .sr-writes { padding-right: 44px; }
+  .sr-writes { padding-right: 44px; } /* spacing: room for the control set over it */
   .sr-write { position: absolute; top: -6px; right: 0; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-control); color: var(--fg-muted); }
   .sr-write:is(:hover, [aria-expanded="true"]) { background: var(--bg-hover); color: var(--fg-default); }
-  .sr-writes > :is(.sr-steer, .sr-box) { margin-right: -44px; }
-  .sr-box { max-width: 40rem; margin-top: var(--space-3); }
+  .sr-writes > :is(.sr-steer, .sr-box) { margin-right: -44px; } /* spacing: room for the control set over it */
+  .sr-box { max-width: 40rem; margin-top: var(--space-parts); }
   /* With the box open, the box says who can read it: once. */
   .sr-said:has(.sr-box) :global(.st-who) { display: none; }
-  .sr-start { margin-top: var(--space-2) !important; font-size: var(--text-sm); color: var(--fg-muted); }
+  .sr-start { margin-top: var(--space-inline) !important; font-size: var(--text-sm); color: var(--fg-muted); }
   .sr-words { max-width: 40rem; overflow-wrap: anywhere; text-wrap: pretty; }
   .sr-lead { font-size: var(--text-md); line-height: var(--lh-normal); font-weight: var(--fw-semibold); letter-spacing: -0.005em; }
   .sr-rest { font-size: var(--text-body); line-height: 1.55; }
-  .sr-lead + .sr-rest { margin-top: 2px; }
+  .sr-lead + .sr-rest { margin-top: var(--space-line); }
   .sr-words :global(a) { font-weight: var(--fw-semibold); text-decoration: underline; text-decoration-color: var(--link-underline); text-underline-offset: 3px; }
   /* Folded, it's one run (content.css, status-fold), so a list or blank lines don't use up the lines it has. Open, all of it as a comment reads. */
   .status-fold:not(:has(+ [open])) { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-  .sr-all summary { width: fit-content; list-style: none; cursor: pointer; padding: var(--space-1) 0; min-height: 24px; color: var(--fg-accent); font-size: var(--text-sm); font-weight: var(--fw-medium); }
+  .sr-all summary { width: fit-content; list-style: none; cursor: pointer; padding: var(--space-pair) 0; min-height: 24px; color: var(--fg-accent); font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .sr-all summary::-webkit-details-marker { display: none; }
   .sr-all:not([open]) .sr-less, .sr-all[open] .sr-more { display: none; }
   .sr-none { font-size: var(--text-body); line-height: var(--lh-normal); }
   .sr-none a, .sr-why a { color: var(--fg-agent); font-weight: var(--fw-semibold); }
-  .sr-chosen { margin-top: var(--space-2) !important; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
-  .sr-fault { display: flex; gap: 0.625rem; align-items: flex-start; max-width: 40rem; margin-top: var(--space-3); padding: 0.625rem var(--space-3); border-radius: var(--radius-control); background: var(--bg-danger-subtle); font-size: var(--text-sm); line-height: var(--lh-normal); }
-  .sr-fault > :global(.octicon) { flex: none; margin-top: 3px; color: var(--fg-danger); }
+  .sr-chosen { margin-top: var(--space-inline) !important; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .sr-fault { display: flex; gap: var(--space-inline); align-items: flex-start; max-width: 40rem; margin-top: var(--space-parts); padding: var(--space-inline) var(--space-parts); border-radius: var(--radius-control); background: var(--bg-danger-subtle); font-size: var(--text-sm); line-height: var(--lh-normal); }
+  .sr-fault > :global(.octicon) { flex: none; margin-top: 3px; color: var(--fg-danger); } /* spacing: sets it on the line beside it by eye */
   .sr-wait { background: var(--bg-attention-subtle); }
   .sr-wait > :global(.octicon) { color: var(--fg-attention); }
   .sr-why { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .sr-why strong { font-weight: var(--fw-semibold); }
-  .sr-act { flex: none; display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--space-3); border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--bg-canvas); color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; white-space: nowrap; }
+  .sr-act { flex: none; display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--space-3) /* spacing: a control's own padding */; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--bg-canvas); color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; white-space: nowrap; } /* spacing: in line with the words after the mark above */
   .sr-act:hover { background: var(--bg-hover); }
   .sr-links { min-width: 0; }
   .said-row:has(.sr-all[open]) .sr-folded, .said-row:not(:has(.sr-all[open])) .sr-opened { display: none; }
@@ -180,22 +180,22 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     .sr-links { grid-column: 2; }
   }
   @container status (max-width: 42rem) {
-    .said-row { grid-template-columns: minmax(0, 1fr); gap: 0.625rem; padding: var(--space-4); }
+    .said-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-inline); padding: var(--gap-rows); }
     .sr-links { grid-column: 1; }
     .said-row { position: relative; }
-    .said-row:has(.sr-write) .sr-who { padding-right: 44px; }
+    .said-row:has(.sr-write) .sr-who { padding-right: 44px; } /* spacing: room for the control set over it */
     .sr-said { position: static; }
     .sr-writes { padding-right: 0; }
     .sr-writes > :is(.sr-steer, .sr-box) { margin-right: 0; }
     .sr-write { top: 6px; right: 6px; width: 44px; height: 44px; }
     .sr-who { align-items: center; }
-    .sr-id { flex-flow: row wrap; align-items: baseline; gap: 0 var(--space-2); }
+    .sr-id { flex-flow: row wrap; align-items: baseline; gap: 0 var(--space-inline); }
     .sr-name { margin-top: 0; }
     .status-fold:not(:has(+ [open])) { -webkit-line-clamp: 4; line-clamp: 4; }
     .sr-all summary { min-height: 44px; display: flex; align-items: center; }
     .sr-fault { flex-wrap: wrap; }
     .sr-why { flex-basis: calc(100% - 1.625rem); }
-    .sr-act { margin-left: 1.625rem; min-height: 40px; }
+    .sr-act { margin-left: 1.625rem; min-height: 40px; } /* spacing: in line with the words after the mark above */
   }
 </style>
 <style is:global>
