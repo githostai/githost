@@ -35,11 +35,11 @@ const start = p.repos[0] ?? "";
         <input class="input" type="text" name="in" value={start} placeholder="owner/name" autocomplete="off" required list="pjn-repos" spellcheck="false" autocapitalize="off" aria-describedby="pjn-repo-note" data-pjr-repo />
       </label>
       <datalist id="pjn-repos">{p.repos.map((r) => <option value={r} />)}</datalist>
-      <p id="pjn-repo-note" class="small muted pjn-note">{p.linked > 0 ? `${p.linked === 1 ? "The repository" : "Repositories"} linked to this project come first.` : "Any repository you can open issues in."}</p>
+      <p id="pjn-repo-note" class="small muted pjn-note">{p.linked === 1 ? "The repository linked to this project comes first." : p.linked > 1 ? "The repositories linked to this project come first." : "Any repository you can open issues in."}</p>
       <label class="pjn-l">Title
         <input class="input" type="text" name="title" value={p.title} required maxlength="256" autocomplete="off" autofocus={p.title === "" && start !== ""} />
       </label>
-      <label class="pjn-l">Body <span class="pjn-opt">(optional)</span>
+      <label class="pjn-l"><span>Body <span class="pjn-opt">(optional)</span></span>
         <textarea class="input pjn-body" name="body" rows="8" maxlength={MAX_BODY} placeholder="What needs doing, and why. Markdown works."></textarea>
       </label>
       <div class="pjn-go">
