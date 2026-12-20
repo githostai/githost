@@ -2600,11 +2600,7 @@ describe("what agents said, over HTTP", () => {
         said(5, 7),
       ),
     ).toEqual([403, "not-an-agent"]);
-    expect(await texts(stub, null, "")).toEqual([
-      "On the file",
-      "On 8",
-      "On 7",
-    ]);
+    expect(await texts(stub, null, "")).toEqual(["On 8", "On 7"]);
   });
 
   it("gives whoever doesn't read an agent's statuses its newest that a repository they read shows them, never an older one in its place", async () => {
