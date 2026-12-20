@@ -24,7 +24,7 @@ import { issuePath, profilePath, pullPath } from "../../lib/format";
 import IdentityMark from "../IdentityMark.astro";
 import Time from "../Time.astro";
 // A draft has no repository to render it, so it's rendered as the Project's README is, here.
-import { readmeHtml } from "../../lib/projects/readme";
+import { readmeHtml } from "@githost/lib/project-markdown";
 
 interface Props {
   item: Pane;

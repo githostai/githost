@@ -54,6 +54,20 @@ const describe = description !== undefined && !described && viewerCan(repo, "adm
 // The totals past a page (repo's GET /refs/counts, read when a page is capped); without them "100+".
 const count = (n: number, more: boolean | undefined, total: number | undefined) => (more === true ? (total === undefined ? `${n}+` : `${total}`) : `${n}`);
 const verb = { created: "created", deleted: "deleted", updated: "pushed to" } as const;
+// How a change came that wasn't a push, said as what happened: "when forked from mara/harbor", not "by fork".
+const how = (reason: LogEntry["reason"]): string | undefined =>
+  ({
+    push: undefined,
+    pull_request: undefined,
+    merge: "by merging a pull request",
+    review: "from a review",
+    release: "by publishing a release",
+    fork: repo.forked_from === undefined || repo.forked_from === null ? "when forked" : `when forked from ${repo.forked_from}`,
+    suggestion: "by applying a suggestion",
+    bypass: "past a rule",
+    restore: "by a restore",
+    expired: "when it expired",
+  })[reason];
 // Work, not machinery: branches and tags and pull requests; the merge queue's, a runner's ended/
 // branches and refs outside heads and tags (land.ts's refs/landing/…) are left out, as on Home.
 const pushed = log.filter((l) => l.pull_request !== undefined || workRef(l.ref)).slice(0, 5);
@@ -96,8 +110,8 @@ const ACCESS_SHOWN = 8;
     <ul class="activity">
       {pushed.map((l) => (
         <li>
-          <Who name={l.agent} kind={l.kind} /> <span class="muted">{l.pull_request ? (describeUpdate(l.old, l.new) === "created" ? "opened" : "pushed to") : verb[describeUpdate(l.old, l.new)]}</span> {l.pull_request ? <a href={pullPath(name, l.pull_request)}>#{l.pull_request}</a> : <Ref name={l.ref} max={20} />}
-          <div class="small muted"><Time at={l.at} />{l.reason !== "push" && !l.pull_request && <> · by {l.reason}</>}</div>
+          <Who name={l.agent} kind={l.kind} you /> <span class="muted">{l.pull_request ? (describeUpdate(l.old, l.new) === "created" ? "opened" : "pushed to") : verb[describeUpdate(l.old, l.new)]}</span> {l.pull_request ? <a href={pullPath(name, l.pull_request)}>#{l.pull_request}</a> : <Ref name={l.ref} max={20} />}
+          <div class="small muted"><Time at={l.at} />{l.pull_request === undefined && how(l.reason) !== undefined && <> · {how(l.reason)}</>}</div>
         </li>
       ))}
     </ul>

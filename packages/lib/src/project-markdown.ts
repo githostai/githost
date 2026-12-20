@@ -1,9 +1,10 @@
-// A Project's README as HTML. A Project has no repository, and the engine's renderer works on a
-// repository's grant, so the page renders it itself, with no subrequest. Its text is whoever may
-// write the Project's, and a public Project's is read by anyone, so nothing in it becomes markup of
-// its own: raw HTML is shown as written, a link goes only to http, https, mailto or this site, and
-// an image is a link to it, so reading a README never makes the reader's browser call elsewhere.
-
+// A Project's Markdown as HTML: its README, a status update's body, an agent's goal. A Project has no
+// repository, and the engine's renderer works on a repository's grant, so whoever shows it renders it
+// here, with no subrequest: web's pages, and api's GraphQL (ProjectV2StatusUpdate.bodyHTML), alike.
+// Its text is whoever may write the Project's, and a public Project's is read by anyone, so nothing in
+// it becomes markup of its own: raw HTML is shown as written, a link goes only to http, https, mailto
+// or this site, and an image is a link to it, so reading it never makes the reader's browser call
+// elsewhere.
 import { Marked } from "marked";
 
 /** Text as HTML shows it, in an element or a quoted attribute. */

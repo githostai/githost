@@ -285,6 +285,19 @@ try {
         head.includes("forked from mara/harbor"),
         head,
       );
+      const recent = await p
+        .locator("#activity-h")
+        .locator("xpath=../..")
+        .innerText()
+        .then((x) => x.replace(/\s+/g, " "))
+        .catch(() => "");
+      check(
+        "the fork's Recent activity says what ole did as You, and how",
+        recent.includes("You created main") &&
+          recent.includes("when forked from mara/harbor") &&
+          !recent.includes("by fork"),
+        recent,
+      );
       check(
         "the fork offers Sync fork",
         (await p.getByRole("button", { name: "Sync fork" }).count()) > 0,
@@ -381,6 +394,12 @@ try {
     act: async (p) => {
       const t = await p.locator("main").innerText();
       check(
+        "mara reads her own releases as You",
+        t.replace(/\s+/g, " ").includes("You drafted") &&
+          t.replace(/\s+/g, " ").includes("You released"),
+        t.slice(0, 600),
+      );
+      check(
         "the list has the release and the draft, marked Draft",
         t.includes("Harbor 1.0") &&
           t.includes("Harbor 1.1") &&
@@ -421,6 +440,16 @@ try {
         "the rule's page names its branches",
         t.includes("release/*"),
         t.slice(0, 300),
+      );
+      check(
+        "the rule's page is headed with what it covers",
+        (await p.locator("h1").innerText()).trim() === "release/*",
+      );
+      check(
+        "the rule's page marks Code › Branches",
+        (await p.locator('[aria-current="page"]').allInnerTexts()).some((x) =>
+          x.includes("Branches"),
+        ),
       );
     },
   });
