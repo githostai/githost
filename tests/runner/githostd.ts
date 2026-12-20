@@ -425,10 +425,13 @@ async function main(): Promise<void> {
     account: joined.account,
     capacity: 2,
   });
-  execFileSync(githostd, ["trust", "--home", home], {
-    env: { ...process.env, CLAUDE_CONFIG_DIR: join(home, "claude") },
-    stdio: "inherit",
-  });
+  const trust = (): void => {
+    execFileSync(githostd, ["trust", "--home", home], {
+      env: { ...process.env, CLAUDE_CONFIG_DIR: join(home, "claude") },
+      stdio: "inherit",
+    });
+  };
+  trust();
   const cfg = JSON.parse(
     readFileSync(join(home, "config.json"), "utf8"),
   ) as Record<string, unknown>;
@@ -1367,7 +1370,8 @@ async function main(): Promise<void> {
       );
       const twice = leave();
       must(
-        twice.status === 2 && twice.stderr.includes("nothing to leave"),
+        twice.status === 2 &&
+          twice.stderr.includes("hasn't joined a githost yet"),
         `leave again: ${String(twice.status)} ${twice.stderr}`,
       );
     },
@@ -1402,6 +1406,8 @@ async function main(): Promise<void> {
           2,
         ),
       );
+      // As join does: leave took it back.
+      trust();
       const { runners: now } = await ok<{
         runners: (Runner & { name: string })[];
       }>("GET", "/api/v3/user/runners", person.token);
