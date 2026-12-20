@@ -41,6 +41,7 @@ import {
   PROXY_PREFIX,
   imageMarkerSigner,
   importImageProxyRing,
+  type OwnSite,
 } from "./lib/image-proxy/sign";
 
 import {
@@ -151,10 +152,10 @@ const boundEnv = (): ReturnType<typeof workerEnv> => (bound ??= workerEnv());
  * `res` with the renderer's image markers signed as it streams (lib/image-proxy/sign.ts), when it's
  * HTML or JSON: pages, and the islands' reads, which carry rendered Markdown. Signing at serve
  * time keeps every cache of rendered HTML free of MACs, so no cached copy outlives its URLs. An
- * image of this instance's own (`own`, the request's origin) that its reader may read goes to its
+ * image of this instance's own (`own`: the request's origin and githost's reserved first segments) that its reader may read goes to its
  * plain path instead, loaded with the reader's access (ownImagePath).
  */
-async function signImages(res: Response, own: string): Promise<Response> {
+async function signImages(res: Response, own: OwnSite): Promise<Response> {
   const type = res.headers.get("content-type") ?? "";
   if (res.body === null || !/^(text\/html|application\/json)/.test(type))
     return res;
@@ -562,10 +563,10 @@ const handle = async (
             });
       if (forwarded !== null) {
         // Signed here, never in the kept copy (signImages); the browser keeps nothing.
-        const out = await signImages(
-          new Response(forwarded.body, forwarded),
-          ctx.url.origin,
-        );
+        const out = await signImages(new Response(forwarded.body, forwarded), {
+          origin: ctx.url.origin,
+          reserved: TOP,
+        });
         out.headers.set("cache-control", "private, no-store");
         out.headers.set("x-githost-cache", "pages");
         const rendered = forwarded.headers.get("x-githost-web-subrequests");
@@ -674,7 +675,7 @@ const handle = async (
   const res =
     ctx.isPrerendered || rendering
       ? rendered
-      : await signImages(rendered, ctx.url.origin);
+      : await signImages(rendered, { origin: ctx.url.origin, reserved: TOP });
   // A redirect carrying a form's outcome stamps it, so the page after may show it (lib/flash.ts).
   const flashed =
     res.status >= 300 && res.status < 400

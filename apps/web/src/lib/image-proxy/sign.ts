@@ -139,9 +139,15 @@ const OWN_IMAGE = new RegExp(
 );
 const OWN_RAW = new RegExp(`^${REPO_PATH}/raw$`);
 
+/** This instance, as the link pass knows it: its origin, and the first path segments that are its own pages, not an owner's. */
+export interface OwnSite {
+  readonly origin: string;
+  readonly reserved: ReadonlySet<string>;
+}
+
 /**
- * The path a page loads an image `url` by directly, when it's one of this instance's (`own`, its
- * origin) that its own reader may read: an image stored with a repository (`/<o>/<r>/images/<id>`)
+ * The path a page loads an image `url` by directly, when it's one of this instance's (`own`) that
+ * its own reader may read: an image stored with a repository (`/<o>/<r>/images/<id>`)
  * or a repository's raw file (`/<o>/<r>/raw?ref=&path=`). The reader's browser then fetches it with
  * their own access, so a private repository's image shows to whoever may see it, and a deleted one
  * is gone at once. Any other URL on this instance stays on the proxy, which fetches as nobody: a
@@ -151,15 +157,17 @@ const OWN_RAW = new RegExp(`^${REPO_PATH}/raw$`);
  * The answer is rebuilt from what was checked, so it holds no character that could leave an
  * attribute or a JSON string: `&` is written `&amp;`, as HTML wants it, which JSON carries as is.
  */
-export function ownImagePath(url: string, own: string): string | undefined {
+export function ownImagePath(url: string, own: OwnSite): string | undefined {
   let u: URL;
   try {
     u = new URL(url);
   } catch {
     return undefined;
   }
-  if (u.origin !== own || u.username !== "" || u.password !== "")
+  if (u.origin !== own.origin || u.username !== "" || u.password !== "")
     return undefined;
+  // A reserved first segment is githost's own page (/settings, /api), never an owner's repository.
+  if (own.reserved.has(u.pathname.split("/")[1] ?? "")) return undefined;
   if (OWN_IMAGE.test(u.pathname))
     return u.search === "" ? u.pathname : undefined;
   if (!OWN_RAW.test(u.pathname)) return undefined;
@@ -174,7 +182,7 @@ export function ownImagePath(url: string, own: string): string | undefined {
 
 /**
  * `html` with every image marker signed, but this instance's own images (ownImagePath, when `own`
- * names its origin), which become their plain paths. Without a key the rest are returned as they
+ * is given), which become their plain paths. Without a key the rest are returned as they
  * are: the markers then get the proxy's 403 placeholder, never an outside fetch. Each distinct URL
  * is worked out once.
  */
@@ -182,7 +190,7 @@ export async function signImageMarkers(
   html: string,
   ring: ImageProxyRing,
   now: number,
-  own?: string,
+  own?: OwnSite,
 ): Promise<string> {
   if (!html.includes(MARKER)) return html;
   const signed = new Map<string, string>();
@@ -224,7 +232,7 @@ export function safeCut(text: string): number {
 export function imageMarkerSigner(
   ring: ImageProxyRing,
   now: number,
-  own?: string,
+  own?: OwnSite,
 ): TransformStream<string, string> {
   let carry = "";
   return new TransformStream<string, string>({
