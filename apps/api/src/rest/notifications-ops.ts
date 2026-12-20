@@ -28,7 +28,7 @@ function timeOf(raw: string, key: string): number {
   return ms;
 }
 
-/** `?all=&participating=&reason=&since=&before=&per_page=&cursor=`, as GitHub's list takes them. */
+/** `?all=&participating=&reason=&since=&before=&per_page=&after=`, as GitHub's list takes them. */
 function queryOf(url: URL): Notifications.NotificationsQuery {
   const p = url.searchParams;
   const since = p.get("since");

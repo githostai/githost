@@ -216,8 +216,8 @@ export const NOT_STARTED_RETRY_S = 5;
 
 /**
  * `starts.ready`, or the 503 a refused start answers, with Retry-After: the account's Containers are
- * all in use, or this one never became healthy. Never a bare 500 (main's readyOrRefused;
- * rev-engine's E-48): a caller retries it, and repo hands git's client the same.
+ * all in use, or this one never became healthy. Never a bare 500:
+ * a caller retries it, and repo hands git's client the same.
  */
 export async function readyOrRefused<Egress>(
   starts: StartOnce,

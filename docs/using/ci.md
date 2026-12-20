@@ -52,8 +52,8 @@ results.
 
 ![A failed run](../shots/run-failed.webp)
 
-A pull request shows its checks in the merge panel, and a failed run notifies whoever started it
-and the pull request's author.
+A pull request shows its checks in the merge panel, and a failed run notifies whoever started it,
+or whoever re-ran it.
 
 From the API, GitHub's paths work under `/api/v3/repos/<owner>/<repo>/`, as do `gh run` and
 Octokit:
@@ -181,8 +181,6 @@ repository keeps the runs and starts each job when its turn comes, and each job 
 (`crates/runner`) in a container of its own. Both are Rust. [Runs, checks, logs and the API](#runs-checks-logs-and-the-api)
 says what the repository does.
 
-<!-- The section below is the runner's (crates/runner/src/workflow). -->
-
 ## Workflow files: the supported subset
 
 A file that doesn't parse, or uses a key githost doesn't know, still produces a run: one job
@@ -194,7 +192,7 @@ named **Invalid workflow file**, failed, whose log lists every error as
 | Key            | Supported                                                                           | Notes                                                                                                                            |
 | -------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `name`         | yes                                                                                 | Defaults to the file's path.                                                                                                     |
-| `on`           | push, pull_request, merge_group, workflow_dispatch, schedule, issues, issue_comment | See [Triggers](#triggers).                                                                                                       |
+| `on`           | GitHub's events that githost has                                                    | See [Triggers](#triggers) for which, and their filters.                                                                          |
 | `env`          | yes                                                                                 | Strings, numbers and booleans (become strings). May use `${{ }}`.                                                                |
 | `defaults.run` | `shell`, `working-directory`                                                        |                                                                                                                                  |
 | `jobs`         | yes                                                                                 |                                                                                                                                  |
@@ -536,8 +534,8 @@ unless the step sets it itself or points `GH_HOST` elsewhere. A token given insi
   `permissions:` (the job's, else the workflow's). Without either it may read contents and
   metadata (GitHub's restricted default). `read-all` and `write-all` cover githost's scopes:
   `contents`, `issues`, `pull-requests`, `checks` (`statuses` grants it too: commit statuses
-  live there), `actions` and `metadata`. GitHub's other scopes (`packages`, `id-token`,
-  `deployments`, ...) grant nothing here; no job token can reach secrets, webhooks or
+  live there), `actions`, `deployments` and `metadata`. GitHub's other scopes (`packages`, `id-token`
+  and the rest) grant nothing here; no job token can reach secrets, webhooks or
   administration.
 - It can't create or change a file in `.github/workflows/`, whatever `permissions:` gives it, as on
   GitHub, nor `.githost/register.ts`, the hooks that judge pushes, nor `.githost/config`, the
@@ -633,10 +631,10 @@ leaves there goes with the container when it ends. A re-run is another job, so a
   port. So a job can send out anything its workflow was given, its secrets included: give a workflow
   only what you'd trust everyone who can change it with. A pull request from a fork gets no secrets.
 - **Limits:** six hours for a job, or its `timeout-minutes`. A timeout or cancel sends SIGTERM to what
-  a step started, then SIGKILL after 2.5 s. The runner reports at least once a minute, and a container
-  that githost hears nothing from for 5 minutes is stopped.
+  a step started, then SIGKILL after 2.5 s. A job githost hears nothing from for 15 minutes fails.
 
-**A runner on a machine of your own** runs many jobs side by side, so it puts each in a sandbox (macOS
+**If you run your own githost, you can start the runner yourself,** on a machine of yours, in place of the
+containers. (On githost.ai you can't yet: `self-hosted` is refused.) It runs many jobs side by side, so it puts each in a sandbox (macOS
 `sandbox-exec`, Linux `bwrap`). A job gets a fresh directory, removed afterwards, writes only there,
 can't read home directories, the runner's data or other jobs' workspaces, and reaches only loopback
 unless the runner was started with `GITHOST_RUNNER_NETWORK=1`. It can't become root or use Docker.
@@ -662,13 +660,8 @@ log's first lines name them.
 
 **What that runner holds.** `GITHOST_RUNNER_SECRET`, which its own door (`POST /job`, `/cancel`) takes
 and which opens nothing in githost, and for each job it has, a credential for that job's reports alone.
-It refuses to start with `GITHOST_INTERNAL_SECRET` set.
-
-**Change, when each job got its own container.** Before, one container ran all of a run's jobs that
-arrived together, and spoke to githost about the whole batch. githost and the runner changed that
-together, in one release, with no overlap: a run still going on a shared container when the release
-came lost its reports: the run ended failed, and its unfinished jobs cancelled. Re-run it. A runner you start yourself has to be
-from the same release as the instance it serves; an older one can't run the new one's jobs.
+It refuses to start with `GITHOST_INTERNAL_SECRET` set. The runner has to be from the same release as
+the instance it serves.
 
 ### Differences from GitHub, in short
 
@@ -698,16 +691,15 @@ API reference: [Actions API](../api/ci.md); for agents: [Quickstart for agents](
 
 ### What starts a run
 
-Pushes, pull requests and merge groups reach CI as the repository's events, through platform's router and
-the `ci` queue; `workflow_dispatch` comes through the API.
-
 | Event                     | When                                                                                                 | `sha` / `ref` the run sees                                           |
 | ------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | `push`                    | a branch or tag is created or moved (not deleted; not `refs/reviews/*`, `refs/for/*`)                | the new tip / that ref                                               |
 | `pull_request`            | the PR is `opened`, `synchronize`d (new head) or `reopened`                                          | the PR's **head commit** / `refs/pull/<n>/head`                      |
+| `pull_request_target`     | as `pull_request`, where [the repository allows it](#secrets-and-forks)                               | the default branch's tip / that branch                               |
 | `merge_group`             | the merge queue asks for checks (`checks_requested`) on a group it formed                            | the group's merge commit / `refs/heads/gh-readonly-queue/<base>/...` |
 | `workflow_dispatch`       | `POST …/actions/workflows/<file>/dispatches`                                                         | the tip of the `ref` asked for                                       |
 | `schedule`                | a `cron` line of a workflow on the default branch comes due                                          | the default branch's tip / that branch                               |
+| `release`                 | a release is made, published, edited or deleted, for the `types` a workflow names                    | the commit of the release's tag / that tag                           |
 | `issues`, `issue_comment` | an issue or a conversation's comment changes, for the `types` a workflow on the default branch names | the default branch's tip / that branch                               |
 
 githost reads every workflow file at that commit and starts the ones whose `on:` filters match
@@ -751,6 +743,8 @@ within 6 hours fails, saying why.
   the rest keep their results and logs. **Re-run this job**, on a job's page, does the same for
   that one job. As on GitHub, a run can be re-run for 30 days after it was made, and not while its
   workflow is disabled.
+- **Delete** a run that has finished with `gh run delete <id>`, or with the [API](../api/ci.md): its logs and
+  artifacts go with it, and it can't be undone. It takes write access, as re-running does. There's no button for it yet.
 - **Cancel** ends at once the jobs that haven't started. One that's running has 5 minutes for its
   `always()` steps, as on GitHub, and then its container is stopped.
 - **When an agent's act started a run**, its jobs that haven't started yet ask whether that agent may
@@ -856,11 +850,8 @@ starts and no secrets or token go out.
   run then runs as its next attempt, with no secrets and a read-only
   `GITHUB_TOKEN`. Its re-runs stay that way. Readers get 403 and outsiders 404; approving it again gets 409 while it
   waits to start, and 403 after.
-- **What counts as a fork**: a pull request whose head is in another repository, as collab's
-  `pull_request` events say (`pull_request.head.repo` with `fork: true`, or another `full_name`).
-  `head.repo: null` (the fork has since been deleted) still counts as a fork. An event without
-  `head.repo` counts as the same repository, so this relies on collab's events carrying it for
-  forks; the fork checks in tests/api pin that shape.
+- **What counts as a fork**: a pull request whose head is in another repository, even if that fork has
+  since been deleted.
 - **On record**: the run's `approved_by` and `approved_at` (ours), and a `workflow_run` event with
   action `approved` whose actor is the approver. A re-run of a held run is refused (403), so every
   run that went ahead from a fork was approved by someone.

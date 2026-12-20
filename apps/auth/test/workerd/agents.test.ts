@@ -412,7 +412,7 @@ describe("the acceptance interface's agents", () => {
   });
 });
 
-describe("a site administrator's restore of an agent from a backup (B-23)", () => {
+describe("a site administrator's restore of an agent from a backup", () => {
   async function rebuild(
     owner: "person" | "org",
     body: Record<string, unknown>,
@@ -632,7 +632,7 @@ describe("a site administrator's restore of an agent from a backup (B-23)", () =
   });
 });
 
-describe("a site administrator sets a restored agent's grant once (B-22)", () => {
+describe("a site administrator sets a restored agent's grant once", () => {
   async function at(
     id: number,
     method: string,

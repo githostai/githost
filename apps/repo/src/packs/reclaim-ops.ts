@@ -161,7 +161,7 @@ const isOid = (o: string): boolean => /^[0-9a-f]{40}$/.test(o);
 /**
  * Bring reclaim's roots up to date for a job about to start that walks every root (a scan, a
  * rewrite, a check): from what changed, never by reading every root
- * (githost's wiki, How-storage-clean-up-works).
+ * (docs/contributing/git.md, Reclaiming what nothing reaches).
  *
  * 1. Each table the root queries read logs its changes (pack_roots_changed, by trigger), but for a
  *    branch or tag moved, which ref_log has already (PacksSql.selectChanged). They're folded into pack_roots a page at a time: each id logged is asked of the root queries (an index
@@ -514,8 +514,8 @@ async function noteRootsSent(
  * The table is kept between jobs, not cleared: the roots that are gone leave it, the new ones join
  * it, and the rest are only read. Cleared and copied whole, every job wrote each root twice over,
  * with its index entry (about 18,000 rows a job on githost/githost, and a job every 20 s); brought up
- * to date, a job writes as many rows as roots changed since the last (githost's wiki,
- * How-storage-clean-up-works). Reading every root once a job stays: the roots object
+ * to date, a job writes as many rows as roots changed since the last (docs/contributing/git.md,
+ * Reclaiming what nothing reaches). Reading every root once a job stays: the roots object
  * the engine walks from names them all.
  *
  * One copy at a time for an object: a caller that finds one of the same `queries` under way joins
@@ -677,7 +677,7 @@ function noteExpired(sql: SqlStorage, now: number): void {
   noteMarked(sql, now);
   // A clone's cover outlives a deletion (cover-ops keptCounts): it may hold what only the kept tips
   // taken out reached, which no reader may be given now, and no ref_log row says which. Dropped,
-  // before the next clone could stream it (rev-auth).
+  // before the next clone could stream it.
   CoverOps.dropAll(sql, "kept tips taken out for good", now);
 }
 
@@ -877,7 +877,7 @@ function olderThan(packs: readonly PacksSql.Val[], pick: string): string[] {
  * Why a rewrite's stored output can't replace its pack, or undefined when it still can. The engine
  * left out of it every reachable object a pack listed before the pick held; a repack that merged
  * one of those packs since left out of its output what the pick still held (a kept pack), so
- * swapping the rewrite in would drop the object from every pack (rev-engine's E1). So the output
+ * swapping the rewrite in would drop the object from every pack. So the output
  * is good only while its pack and every pack older than it at planning are still listed.
  */
 function staleOf(
@@ -1003,13 +1003,8 @@ async function reclaim(context: Repo.Context): Promise<void> {
     const hidden = packs.filter((p) => p.hidden).map((p) => p.key);
     const split = { visible, hidden };
     // A scan's reachable set (readable.rs), garbage unless its swap puts it in force.
-    const reach =
-      pick === undefined
-        ? {
-            key: `${storageKey(context.entity.repoId)}/${String(now)}-${crypto.randomUUID()}.reach`,
-            seq,
-          }
-        : null;
+    const reachKey = `${storageKey(context.entity.repoId)}/${String(now)}-${crypto.randomUUID()}.reach`;
+    const reach = pick === undefined ? { key: reachKey, seq } : null;
     if (reach !== null)
       PacksSql.insertGarbage(
         sql,
@@ -1023,7 +1018,7 @@ async function reclaim(context: Repo.Context): Promise<void> {
             kind: "scan",
             ...roots.job,
             ...split,
-            ...(reach === null ? {} : { reach: reach.key }),
+            reach: reachKey,
           }
         : {
             kind: "rewrite",
@@ -1066,7 +1061,7 @@ async function reclaim(context: Repo.Context): Promise<void> {
         key: job.key,
         extras: collect?.extras ?? [],
         older: collect?.older ?? olderThan(packs, job.pack),
-        ...(job.kept === undefined ? {} : { kept: job.kept }),
+        kept: job.kept,
       });
     }
     QueueSql.enqueue<SwapMessage>(
@@ -1119,22 +1114,10 @@ function swapScan(
   // Each pack the report names is an item: its counts read, and written where they changed (replaceLive).
   countItems(value.packs.length);
   const listed = new Set(packs.map((p) => p.key));
-  const hidden = new Set(packs.filter((p) => p.hidden).map((p) => p.key));
-  // An engine from before the split says nothing of what's hidden: a hidden pack is then taken to
-  // hold only what it should, and a pack that isn't, nothing it shouldn't. Its scan clears only a
-  // refused ref's marks (unreachable, so it sees them), never a deletion's or a move's.
-  const split = value.split === true;
-  const clear =
-    marksClear(sql, job.jobId) &&
-    (split || PacksSql.selectWork(sql, MARKED) === undefined);
+  const clear = marksClear(sql, job.jobId);
   PacksSql.replaceLive(
     sql,
-    value.packs
-      .filter((p) => listed.has(p.key))
-      .map((p) => ({
-        ...p,
-        hidden: split ? (p.hidden ?? 0) : hidden.has(p.key) ? p.live : 0,
-      })),
+    value.packs.filter((p) => listed.has(p.key)),
     now,
     clear,
   );
@@ -1153,12 +1136,12 @@ function swapScan(
 /**
  * A scan's reachable set, in force from its swap: what a read by id is checked against from then
  * on (selectReadable), the one it replaces garbage. Only one the job asked for, and never one older
- * than the set in force. An engine from before it stores none, and the set in force stays.
+ * than the set in force.
  */
 function adoptReach(
   sql: SqlStorage,
   job: PacksSql.JobVal,
-  reported: string | undefined,
+  reported: string,
   now: number,
 ): void {
   const reach = job.reach;
@@ -1189,7 +1172,7 @@ function swapRewrite(
   now: number,
 ): boolean {
   const [pick] = job.inputs;
-  const kept = value.kept ?? null;
+  const { kept } = value;
   const stored = [
     value.key,
     ...value.extras.map((x) => x.key),
@@ -1252,17 +1235,9 @@ function swapRewrite(
     markReclaim(sql, now + (listWrong ? RECLAIM_RETRY_MS : RECLAIM_COLLECT_MS));
     return false;
   }
-  // Asked to keep apart what only kept roots reach, by an engine that didn't (one from before
-  // it): the output may hold it, so it's marked until a scan says otherwise.
-  const unsplit = collect?.kept !== undefined && value.kept === undefined;
-  if (value.objects > 0) {
+  if (value.objects > 0)
     PacksSql.replaceInPlace(sql, pick, value, kept !== null);
-    if (unsplit) {
-      PacksSql.markUnknown(sql, "all");
-      // In doubt what the output holds: no cover vouches for it either (rev-auth).
-      CoverOps.dropAll(sql, "a rewrite in doubt of what it kept", now);
-    }
-  } else {
+  else {
     PacksSql.deletePack(sql, pick);
     PacksSql.insertGarbage(sql, value.key, "the rewrite kept nothing", now);
   }

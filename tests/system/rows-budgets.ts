@@ -124,9 +124,14 @@ export async function budgetActions({
     iss: "engine",
     ring: "service",
   });
+  // As the engine's outbox numbers an agent's reports (apps/engine/src/spend-outbox.ts).
+  const streams = new Map<number, { readonly id: string; seq: number }>();
   /** One call to Claude by `agent`, let go by `budgetId`, as the engine tells what it used. */
   const called = async (agent: number, budgetId: number): Promise<void> => {
     const now = Date.now();
+    const stream = streams.get(agent) ?? { id: crypto.randomUUID(), seq: 0 };
+    streams.set(agent, stream);
+    stream.seq++;
     const claim = await signClaims(
       engineKey,
       {
@@ -146,6 +151,8 @@ export async function budgetActions({
       },
       body: JSON.stringify({
         agent,
+        stream: stream.id,
+        seq: stream.seq,
         call: crypto.randomUUID(),
         at: now,
         budgetId,
@@ -182,7 +189,9 @@ export async function budgetActions({
     },
     {
       name: "budget: a call to Claude, from the budget above",
-      rows: { read: 31, written: 4 },
+      // At its costliest run: the call that queues what its home is told (budget/told), at most one
+      // every five minutes, 32 R 7 W. Any other, 4 W.
+      rows: { read: 35, written: 8 },
       act: () => called(below.id, keeper.id),
     },
     {
@@ -224,7 +233,10 @@ export async function budgetActions({
     },
     {
       name: "budget: an agent with a share retires",
-      rows: { read: 360, written: 140 },
+      // Counted by cause, at its costliest run (2026-12-20): 356 R / 141 W; 338 R / 134 W on average.
+      // The count of each agent's repositories (views/agent-reach), which the retirement causes, runs
+      // on its own timer, so it lands in some runs and not in others.
+      rows: { read: 425, written: 170 },
       act: async () => {
         await tool({ name: keeper.login, token: keeping }, "retire_agent", {
           agent: leaving.pop() ?? (await leaver()),

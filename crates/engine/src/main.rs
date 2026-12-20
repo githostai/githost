@@ -897,14 +897,13 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
                         // The cache filled behind it, as the fetch would have: the next request, of
                         // any kind, finds it warm. A fill already running for a key is waited on
                         // here, off any request's path.
-                        // One a repository: the fetches beside this one leave it to this one's
-                        // (rev-eng).
+                        // One a repository: the fetches beside this one leave it to this one's.
                         static FILLING: std::sync::OnceLock<Mutex<HashSet<String>>> = std::sync::OnceLock::new();
                         let filling = FILLING.get_or_init(Mutex::default);
                         if filling.lock().unwrap_or_else(|e| e.into_inner()).insert(repo.clone()) {
                             let (cfg, repo) = (cfg.clone(), repo.clone());
                             thread::spawn(move || {
-                                // Let go however the fill ends, a panic too (rev-eng).
+                                // Let go however the fill ends, a panic too.
                                 struct Done<'a>(&'a Mutex<HashSet<String>>, String);
                                 impl Drop for Done<'_> {
                                     fn drop(&mut self) {
@@ -2270,7 +2269,7 @@ fn stored_said(r: &ReceiveRes) -> String {
 /// Most refs a receive's done line names; past it, how many more.
 const REFS_SAID: usize = 8;
 
-/// Most characters of one ref name the done line keeps (rev-auth): a hostile name can't bloat the log.
+/// Most characters of one ref name the done line keeps: a hostile name can't bloat the log.
 const REF_SAID_CHARS: usize = 100;
 
 /// A push's refs as its done line names them: `refs/heads/main, refs/tags/v1` and "+N more" past
@@ -2496,8 +2495,8 @@ struct Found {
 /// it is stored, as receive looks through a push: githost's own tokens always (leaked.rs). Indexed into `scratch`
 /// and decoded once. Found clean, `clean` runs (the
 /// pack's upload, so the cache never holds what isn't stored), then its pack and index move into `into`, the
-/// repository's pack folder, and the outcome names them there: indexed once, not again to store it (rev-eng's
-/// note on scan-writes). Refused, or `clean` failing, they're removed with `scratch`.
+/// repository's pack folder, and the outcome names them there: indexed once, not again to store it.
+/// Refused, or `clean` failing, they're removed with `scratch`.
 fn look_made(
     scratch: &Path,
     pack: &Path,
@@ -3282,7 +3281,7 @@ fn peel_to_commit(db: &impl Odb, mut id: ObjectId, buf: &mut Vec<u8>) -> Res<Opt
 /// Most commits a shallow client's held history is walked for (`shallow_history`): an agent's
 /// depth-50 clone fetched for weeks holds its boundary and everything since. Past it the walk
 /// stops, and only what it found counts as held: every commit in it the client does hold, so the
-/// pack over-sends rather than misses (rev-eng).
+/// pack over-sends rather than misses.
 const SHALLOW_HISTORY_MAX: usize = 200_000;
 
 /// The commits a shallow client has: `haves` and their ancestors, down to its `shallow` commits,
@@ -3516,7 +3515,7 @@ fn new_objects(db: &impl gix::objs::Find, commits: &[ObjectId], prefetch: &dyn F
     let mut seen: HashSet<ObjectId> = HashSet::new();
     let mut out = Vec::new();
     // A batch at a time: a merge's comparison with its other side holds all that side changed, which
-    // is never sent, so every commit's at once held far more than the fetch is weighed at (rev-eng).
+    // is never sent, so every commit's at once held far more than the fetch is weighed at.
     for batch in commits.chunks(NEW_OBJECTS_BATCH) {
         for (c, added) in batch.iter().zip(batch_additions(db, batch, prefetch)?) {
             if seen.insert(*c) {
