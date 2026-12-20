@@ -202,11 +202,11 @@ export default async function walk(w: Walk): Promise<void> {
   await four("computer-unasked");
   const computerPage = page.url();
 
-  // Where agents run lists it, with its answer, and links back to it.
+  // Runners lists it, with its answer, and links back to it.
   await page.goto(`${base}/settings/runners`);
   const listed = await main();
   check(
-    "Where agents run lists the computer, not chosen yet",
+    "Runners lists the computer, not chosen yet",
     listed.includes(COMPUTER) &&
       listed.includes("Not chosen yet: kept on the computer"),
     listed.slice(0, 1500),
