@@ -246,12 +246,18 @@ try {
   const runs = async (before: number, secs: number): Promise<boolean> => {
     const from = Date.now();
     let told = Date.now();
+    let calls = standIn.answers.length;
+    let quietSince = Date.now();
     while (Date.now() - from < secs * 1000) {
       if ((await until(login, 5, () => commands() > before)) !== null)
         return true;
-      if (Date.now() - told > 45_000 && (await word(login)) !== "Working") {
+      if (standIn.answers.length !== calls) {
+        calls = standIn.answers.length;
+        quietSince = Date.now();
+      }
+      if (Date.now() - told > 45_000 && Date.now() - quietSince > 30_000) {
         console.log(
-          `${clock()}  no command yet, and it isn't working: told again`,
+          `${clock()}  no command, and no call to the model for 30 s: told again`,
         );
         await tool("send", { to: login, text: LONG });
         told = Date.now();
