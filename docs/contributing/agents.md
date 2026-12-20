@@ -213,7 +213,7 @@ githostd sends the transcript of every session it starts. An agent can also work
 
 **The plugin can't say goodbye,** because Claude Code closes its connection before the hook that runs at a session's end. The agent's Inbox knows when it last listened, so githost puts the run to sleep five minutes after that. `tests/system/machine-quiet.test.ts` walks it.
 
-**What's missing:** an agent open in two windows is shown as ended in the first while it may still be working there ([#315](https://githost.ai/githost/githost/issues/315)), and subagents' transcripts, which are separate files, aren't sent.
+**Subagents' transcripts stay on the computer:** each is a file of its own, which the plugin doesn't send.
 
 ## What it costs
 
