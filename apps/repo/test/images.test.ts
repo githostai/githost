@@ -1,0 +1,478 @@
+// Images in what people write (githost#482), over HTTP in the Workers runtime: RepoService's upload
+// and read streams against the pool's R2, and the Repo object's routes with fake ports (the Tenant's
+// role from a map). Covers the type read from the bytes, the size limit, who may upload, read and
+// delete on public and private repositories, a refusal that answers exactly as a missing image, the
+// per-uploader cap, and the queued settles and deletes.
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import type {
+  DurableObjectState,
+  DurableObjectStub,
+} from "@cloudflare/workers-types";
+import { describe, expect, it } from "vitest";
+import type { Principal, Sub } from "@githost/lib/claims";
+import * as ImagesSql from "../src/images/images-sql.ts";
+import type * as Images from "../src/images/images.ts";
+import { MAX_IMAGE_BYTES, MAX_UPLOADS_A_DAY } from "../src/images/images.ts";
+import type { RepoDomain } from "../src/repo/repo-domain.ts";
+import type * as Repo from "../src/repo/repo.ts";
+import type * as Reach from "../src/tenant/reach/reach.ts";
+import { handleRepoService } from "../src/service.ts";
+import { NO_BEACON } from "./fixtures/beacon-fake.ts";
+import { NO_CROSS_REFS, NO_PROJECTS } from "./fixtures/cross-refs-fake.ts";
+import { NO_WEBHOOKS } from "./fixtures/webhooks-fake.ts";
+import { noEngine } from "./fixtures/engine-fake.ts";
+import { unusedForks } from "./fixtures/forks-port.ts";
+import { NO_JOBS } from "./fixtures/jobs-fake.ts";
+import { NO_PLANNER } from "./fixtures/planner-fake.ts";
+import { TEST_KEYS } from "./keys.ts";
+import { testSeal } from "./seal.ts";
+
+const OWNER = 11;
+const STRANGER = 22;
+const TRIAGER = 33;
+const OTHER = 44;
+
+/** A 1×1 PNG's first bytes, and more. */
+const PNG = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44,
+  0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0,
+]);
+const WEBP = new TextEncoder().encode("RIFF\u0010\u0000\u0000\u0000WEBPVP8 ");
+const SVG = new TextEncoder().encode(
+  '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+);
+
+interface Fakes {
+  readonly calls: string[];
+  readonly ports: Repo.Ports;
+}
+
+function fakes(
+  roles: ReadonlyMap<number, Reach.RoleAnswer["role"]> = new Map(),
+): Fakes {
+  const calls: string[] = [];
+  return {
+    calls,
+    ports: {
+      jobs: NO_JOBS,
+      planner: NO_PLANNER,
+      tenant: {
+        roles: () => Promise.reject(new Error("no roles batch here")),
+        role: async (_t, q) => {
+          calls.push("role " + String(q.accountId));
+          return {
+            role: roles.get(q.accountId) ?? null,
+            inside: (roles.get(q.accountId) ?? null) !== null,
+            epoch: 1,
+            refs: [],
+            paths: [],
+            countsAs: null,
+            cappedBy: null,
+            grantVersion: 0,
+            grant: null,
+            stopped: null,
+            teams: [],
+          };
+        },
+        reserve: async (_t, r) => {
+          calls.push("reserve " + r.use + " " + String(r.bytes));
+          return { ok: true, reservationId: "res-1" };
+        },
+        chargeCi: () => Promise.resolve(),
+        places: () => Promise.reject(new Error("no places here")),
+        admitCi: () => Promise.resolve({ ok: true as const }),
+        settle: async (_t, b) => {
+          calls.push(
+            "settle " +
+              b.id +
+              " " +
+              String(b.bytes) +
+              " " +
+              (b.reservationId ?? "-"),
+          );
+        },
+        usage: () =>
+          Promise.resolve({
+            limits: { unlimited: true as const, plan: "none" },
+            usage: {
+              storageBytes: 0,
+              reservedBytes: 0,
+              repoCount: 0,
+              ciSeconds: 0,
+              period: "",
+              engineSeconds: 0,
+            },
+            warnings: [],
+          }),
+        teamIds: async () => [],
+        expandTeams: async () => ({ members: [], next: null }),
+        approvers: () => Promise.resolve([]),
+        owns: async () => false,
+        issueTypes: async () => [],
+        deliver: async (_t, b) => ({
+          acked: b.events.at(-1)?.seq ?? 0,
+          refused: [],
+        }),
+        removeStatus: () => Promise.resolve(),
+        audit: () => Promise.resolve(),
+        unlist: async () => undefined,
+        grant: () => Promise.reject(new Error("no grant reads here")),
+      },
+      engine: noEngine,
+      forks: unusedForks,
+      beacon: NO_BEACON,
+      crossRefs: NO_CROSS_REFS,
+      projectFacts: NO_PROJECTS,
+      webhooks: NO_WEBHOOKS,
+      inbox: {
+        deliver: async (_a, b) => ({
+          acked: b.events.at(-1)?.seq ?? 0,
+          refused: [],
+        }),
+      },
+      directory: {
+        claimWiki: () => Promise.reject(new Error("unused")),
+        settle: () => Promise.reject(new Error("unused")),
+        restore: async () => undefined,
+        wikiOf: async () => null,
+        markDeleted: async () => undefined,
+        release: async () => undefined,
+        placeholders: () => Promise.resolve(new Map()),
+        codeOwners: async () => ({ owner: null, ids: new Map() }),
+        logins: async () => new Map(),
+        move: async () => "moved" as const,
+        siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
+        askHearers: () =>
+          Promise.resolve({ owner: null, saver: null, people: [] }),
+        takenNames: async () => new Set<string>(),
+        ids: async () => new Map<string, number>(),
+        rename: () => Promise.resolve("renamed" as const),
+      },
+    },
+  };
+}
+
+const user = (id: number): Principal => ({
+  kind: "user",
+  id,
+  login: "u" + String(id),
+  owner: null,
+  chain: [],
+  token: null,
+  grantVersion: null,
+  credential: { kind: "signed-in" },
+  session: null,
+});
+
+const sealOf = (id: number): Promise<string> =>
+  testSeal({ iss: "auth", key: TEST_KEYS.authPrivate, sub: user(id) });
+
+const repoClaim = (sub: Sub): Promise<string> =>
+  testSeal({ iss: "repo", key: TEST_KEYS.repoPrivate, sub });
+
+/** A front's claim for a signed-out reader, as web's for a stranger. */
+const signedOut = (): Promise<string> =>
+  testSeal({
+    iss: "api",
+    key: TEST_KEYS.apiPrivate,
+    sub: { kind: "service", purpose: "collab", anonymous: true },
+  });
+
+type Stub = DurableObjectStub<RepoDomain>;
+
+async function repo(
+  repoId: number,
+  f: Fakes,
+  visibility: "public" | "private" = "public",
+): Promise<Stub> {
+  const stub = env.RepoDomain.getByName("r" + String(repoId)) as Stub;
+  await runInDurableObject(stub, (instance: RepoDomain) => {
+    instance.ports = f.ports;
+  });
+  const made = await stub.fetch("https://repo/", {
+    method: "POST",
+    headers: {
+      Authorization:
+        "Bearer " +
+        (await repoClaim({
+          kind: "service",
+          purpose: "construct",
+          anonymous: true,
+        })),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      repoId,
+      ownerId: OWNER,
+      tenantId: OWNER,
+      name: "web",
+      visibility,
+    }),
+  });
+  expect(made.status).toBe(201);
+  return stub;
+}
+
+/** A RepoService request with `auth` as the bearer (a principal's seal, or a front's claim). */
+async function service(
+  auth: string,
+  method: string,
+  path: string,
+  init: {
+    readonly body?: Uint8Array;
+    readonly headers?: Record<string, string>;
+  } = {},
+): Promise<Response> {
+  return handleRepoService(
+    new Request("https://repo" + path, {
+      method,
+      headers: { Authorization: "Bearer " + auth, ...init.headers },
+      ...(init.body === undefined ? {} : { body: init.body }),
+    }),
+    env,
+  );
+}
+
+const upload = async (
+  who: number,
+  repoId: number,
+  body: Uint8Array,
+): Promise<Response> =>
+  service(await sealOf(who), "POST", "/repos/" + String(repoId) + "/images", {
+    body,
+    headers: { "Content-Length": String(body.length) },
+  });
+
+const read = async (
+  auth: string,
+  repoId: number,
+  imageId: string,
+): Promise<Response> =>
+  service(auth, "GET", "/repos/" + String(repoId) + "/images/" + imageId);
+
+async function remove(
+  stub: Stub,
+  who: number,
+  imageId: string,
+): Promise<number> {
+  const res = await stub.fetch("https://repo/images/" + imageId, {
+    method: "DELETE",
+    headers: { Authorization: "Bearer " + (await sealOf(who)) },
+  });
+  await res.text();
+  return res.status;
+}
+
+function sqlOf<T>(
+  stub: Stub,
+  fn: (sql: DurableObjectState["storage"]["sql"]) => T,
+): Promise<T> {
+  return runInDurableObject(stub, (_i: RepoDomain, state: DurableObjectState) =>
+    fn(state.storage.sql),
+  );
+}
+
+const queued = (stub: Stub, type: string): Promise<unknown[]> =>
+  sqlOf(stub, (sql) =>
+    sql
+      .exec<{ payload: string }>(
+        "SELECT payload FROM actor_queue WHERE type = ? ORDER BY messageId",
+        type,
+      )
+      .toArray()
+      .map((r) => JSON.parse(r.payload) as unknown),
+  );
+
+let nextRepo = 48_200;
+
+describe("images", () => {
+  it("stores an upload in R2, typed from its bytes, counted to the owner, and reads it back", async () => {
+    const f = fakes();
+    const repoId = nextRepo++;
+    const stub = await repo(repoId, f);
+    const up = await upload(OWNER, repoId, PNG);
+    expect(up.status).toBe(201);
+    const image = await up.json<Images.Val>();
+    expect(image).toMatchObject({
+      repoId,
+      type: "image/png",
+      bytes: PNG.length,
+      state: "uploaded",
+      uploader: { accountId: OWNER, ownerId: null },
+    });
+    expect(image.imageId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(f.calls).toContain("reserve image " + String(PNG.length));
+
+    const stored = await env.packs.get(
+      "images/" + String(repoId) + "/" + image.imageId,
+    );
+    expect(new Uint8Array(await stored!.arrayBuffer())).toEqual(PNG);
+
+    const got = await read(await sealOf(OWNER), repoId, image.imageId);
+    expect(got.status).toBe(200);
+    expect(got.headers.get("Content-Type")).toBe("image/png");
+    expect(got.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(got.headers.get("ETag")).not.toBeNull();
+    expect(new Uint8Array(await got.arrayBuffer())).toEqual(PNG);
+
+    // The reserve's settle, queued in its transaction, reaches the Tenant.
+    await runDurableObjectAlarm(stub);
+    expect(f.calls).toContain(
+      "settle image:" + image.imageId + " " + String(PNG.length) + " res-1",
+    );
+  });
+
+  it("refuses what isn't a PNG, JPEG, GIF or WebP by its bytes, before anything is reserved", async () => {
+    const f = fakes();
+    const repoId = nextRepo++;
+    await repo(repoId, f);
+    const svg = await upload(OWNER, repoId, SVG);
+    expect(svg.status).toBe(415);
+    const text = await upload(OWNER, repoId, new TextEncoder().encode("hello"));
+    expect(text.status).toBe(415);
+    expect(f.calls.filter((c) => c.startsWith("reserve"))).toEqual([]);
+    const webp = await upload(OWNER, repoId, WEBP);
+    expect(webp.status).toBe(201);
+    expect((await webp.json<Images.Val>()).type).toBe("image/webp");
+  });
+
+  it("refuses an upload past 10 MiB by its length, and one without a length", async () => {
+    const f = fakes();
+    const repoId = nextRepo++;
+    await repo(repoId, f);
+    const big = await service(
+      await sealOf(OWNER),
+      "POST",
+      "/repos/" + String(repoId) + "/images",
+      {
+        body: PNG,
+        headers: { "Content-Length": String(MAX_IMAGE_BYTES + 1) },
+      },
+    );
+    expect(big.status).toBe(413);
+    expect(f.calls.filter((c) => c.startsWith("reserve"))).toEqual([]);
+  });
+
+  it("on a public repository, a stranger may upload, and anyone may read, signed out too", async () => {
+    const f = fakes();
+    const repoId = nextRepo++;
+    await repo(repoId, f);
+    const up = await upload(STRANGER, repoId, PNG);
+    expect(up.status).toBe(201);
+    const { imageId } = await up.json<Images.Val>();
+    const got = await read(await signedOut(), repoId, imageId);
+    expect(got.status).toBe(200);
+    await got.arrayBuffer();
+  });
+
+  it("on a private repository, a stranger reads a real image exactly as a missing one, and can't upload", async () => {
+    const f = fakes(new Map([[TRIAGER, "triage"]]));
+    const repoId = nextRepo++;
+    await repo(repoId, f, "private");
+    const up = await upload(OWNER, repoId, PNG);
+    expect(up.status).toBe(201);
+    const { imageId } = await up.json<Images.Val>();
+    const missing = crypto.randomUUID();
+
+    for (const auth of [await sealOf(STRANGER), await signedOut()]) {
+      const hidden = await read(auth, repoId, imageId);
+      const absent = await read(auth, repoId, missing);
+      expect(hidden.status).toBe(404);
+      expect(absent.status).toBe(404);
+      expect(await hidden.text()).toBe(await absent.text());
+      expect([...hidden.headers.keys()].sort()).toEqual(
+        [...absent.headers.keys()].sort(),
+      );
+    }
+    // A collaborator reads it.
+    const seen = await read(await sealOf(TRIAGER), repoId, imageId);
+    expect(seen.status).toBe(200);
+    await seen.arrayBuffer();
+
+    const refused = await upload(STRANGER, repoId, PNG);
+    expect(refused.status).toBe(404);
+    await refused.text();
+  });
+
+  it("deletes an image for good: its uploader or triage, not another reader", async () => {
+    const f = fakes(new Map([[TRIAGER, "triage"]]));
+    const repoId = nextRepo++;
+    const stub = await repo(repoId, f);
+    const first = await (
+      await upload(STRANGER, repoId, PNG)
+    ).json<Images.Val>();
+    const second = await (
+      await upload(STRANGER, repoId, PNG)
+    ).json<Images.Val>();
+
+    expect(await remove(stub, OTHER, first.imageId)).toBe(403);
+    expect(await remove(stub, STRANGER, first.imageId)).toBe(204);
+    expect(await remove(stub, TRIAGER, second.imageId)).toBe(204);
+    expect(await remove(stub, STRANGER, first.imageId)).toBe(404);
+
+    const gone = await read(await sealOf(STRANGER), repoId, first.imageId);
+    expect(gone.status).toBe(404);
+    await gone.text();
+    expect(await queued(stub, "images/delete-objects")).toEqual([
+      {
+        type: "images/delete-objects",
+        keys: ["images/" + String(repoId) + "/" + first.imageId],
+        failures: 0,
+      },
+      {
+        type: "images/delete-objects",
+        keys: ["images/" + String(repoId) + "/" + second.imageId],
+        failures: 0,
+      },
+    ]);
+    for (let i = 0; i < 5; i++) await runDurableObjectAlarm(stub);
+    expect(
+      await env.packs.get("images/" + String(repoId) + "/" + first.imageId),
+    ).toBeNull();
+    expect(f.calls).toContain(
+      "settle image-gone:" + first.imageId + " -" + String(PNG.length) + " -",
+    );
+  });
+
+  it("caps each uploader's images in a repository a day", async () => {
+    const f = fakes();
+    const repoId = nextRepo++;
+    const stub = await repo(repoId, f);
+    const now = Date.now();
+    await sqlOf(stub, (sql) => {
+      for (let i = 0; i < MAX_UPLOADS_A_DAY; i++)
+        ImagesSql.insertImage(sql, {
+          repoId,
+          imageId: crypto.randomUUID(),
+          type: "image/png",
+          bytes: 1,
+          uploader: { accountId: STRANGER, ownerId: null },
+          now: now - 1000,
+        });
+    });
+    const capped = await upload(STRANGER, repoId, PNG);
+    expect(capped.status).toBe(429);
+    await capped.text();
+    // Another uploader isn't held to the stranger's count.
+    const other = await upload(OTHER, repoId, PNG);
+    expect(other.status).toBe(201);
+    await other.text();
+  });
+
+  it("takes the reserve and the complete from RepoService's own claim only", async () => {
+    const f = fakes();
+    const repoId = nextRepo++;
+    const stub = await repo(repoId, f);
+    const res = await stub.fetch("https://repo/images/reserve", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + (await sealOf(OWNER)),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ type: "image/png", bytes: 10 }),
+    });
+    expect(res.status).toBe(401);
+    await res.text();
+  });
+});

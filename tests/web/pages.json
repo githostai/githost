@@ -238,6 +238,9 @@
     "people: a reader sees everyone with a role on the repository, grouped Admin / Write / Read, each with its source; the code page links it; axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
+  "[owner]/[repo]/preview.astro": [
+    "a box's preview is drawn as its comment will be, its people and references named, in a fixed number of calls"
+  ],
   "[owner]/[repo]/projects/index.astro": [
     "a repository's front pages: the Overview leads with its README, Code opens at /tree, and the Projects tab says when none are linked",
     "an empty repository's pages show empty states, not errors, and are axe-clean",
