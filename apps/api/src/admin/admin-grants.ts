@@ -28,7 +28,6 @@ import {
   agentsByLoginsQuery,
   inOwnTreeQuery,
   primary,
-  reads,
   repoByNameQuery,
   repoTenantQuery,
 } from "@githost/directory/read";
@@ -157,7 +156,7 @@ async function putRestoredGrant(
   if (login === "" || login.length > MAX_LOGIN)
     return notFound("no such user or agent");
 
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   const isAgent = login.includes("/");
   const giverLogin = grant.role === null ? null : grant.giverRoot;
   if (giverLogin !== null && !isAgent)

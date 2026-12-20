@@ -20,10 +20,10 @@ import {
   agentsByLoginsQuery,
   namedByIds,
   primary,
-  reads,
   repoByNameQuery,
   repoTenantQuery,
   type Named,
+  type Reads,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { INSTANCE_RESTORE } from "@githost/lib/restore-run";
@@ -78,11 +78,11 @@ function liveLogin(named: Named, id: number): string | undefined {
 
 /** A Tenant's page with everyone by login: the names in one read (1; none for an empty page). */
 async function savedPage(
-  env: AdminCall["env"],
+  directory: Reads,
   page: WaitingBackup.WaitingPage,
 ): Promise<SavedPage> {
   const named = await namedByIds(
-    reads(env.directory),
+    directory,
     page.invitations.flatMap((i) => [i.inviteeId, i.invitedBy]),
   );
   const invitations: Saved[] = [];
@@ -102,13 +102,13 @@ async function savedPage(
 
 /** A repository's makers by login: the names in one read (1; none for none). */
 async function savedMakers(
-  env: AdminCall["env"],
+  directory: Reads,
   { agentIds }: WaitingBackup.Makers,
 ): Promise<{
   readonly agents: readonly string[];
   readonly unnamed: readonly number[];
 }> {
-  const named = await namedByIds(reads(env.directory), agentIds);
+  const named = await namedByIds(directory, agentIds);
   const agents: string[] = [];
   const unnamed: number[] = [];
   for (const id of agentIds) {
@@ -136,7 +136,7 @@ async function getOrgInvitations(
   const o = await orgAnd(call, org, []);
   return Response.json(
     await savedPage(
-      call.env,
+      call.directory,
       await TenantClient.invitationsWaiting(
         tenant,
         { tenantId: o.org.id },
@@ -220,17 +220,14 @@ async function resolve(
   ];
   const [first = [], second = []] = logins;
   const full = "repo" in place ? place.repo.split("/") : [];
-  const [orgs, repos, p1, a1, p2, a2] = await primary(
-    reads(call.env.directory),
-    [
-      accountsByLoginsQuery("org" in place ? [place.org] : []),
-      repoByNameQuery(full[0] ?? "", full.length === 2 ? (full[1] ?? "") : ""),
-      accountsByLoginsQuery(people(first)),
-      agentsByLoginsQuery(agents(first)),
-      accountsByLoginsQuery(people(second)),
-      agentsByLoginsQuery(agents(second)),
-    ] as const,
-  );
+  const [orgs, repos, p1, a1, p2, a2] = await primary(call.directory, [
+    accountsByLoginsQuery("org" in place ? [place.org] : []),
+    repoByNameQuery(full[0] ?? "", full.length === 2 ? (full[1] ?? "") : ""),
+    accountsByLoginsQuery(people(first)),
+    agentsByLoginsQuery(agents(first)),
+    accountsByLoginsQuery(people(second)),
+    agentsByLoginsQuery(agents(second)),
+  ] as const);
   const ids = new Map<string, number>();
   for (const a of [...p1, ...p2])
     // An organization is never invited, and invites through a person.
@@ -254,7 +251,7 @@ async function tenantIdOf(
   call: AdminCall,
   repo: { readonly id: number; readonly owner_id: number },
 ): Promise<number> {
-  const [rows] = await primary(reads(call.env.directory), [
+  const [rows] = await primary(call.directory, [
     repoTenantQuery(repo.id),
   ] as const);
   return rows[0]?.tenant ?? repo.owner_id;

@@ -13,7 +13,6 @@
 //
 // The same body sent again changes nothing.
 import { isAgentId, ownersOfAgents } from "@githost/directory/read";
-import { reads } from "@githost/directory/d1";
 import { HttpError } from "@githost/lib/http-error";
 import * as AuditActs from "../audit-acts.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
@@ -165,7 +164,7 @@ function parse(body: Json): WaitingBackup.WaitingPut {
 
 /** The homes of the other owners' agents among `ids` that this Tenant doesn't know, from the directory in one read (none for none). */
 async function homesToLearn(
-  { sql, env }: Tenant.Context,
+  { sql, directory }: Tenant.Context,
   ids: readonly number[],
 ): Promise<ReadonlyMap<number, number>> {
   const unknown = ids.filter(
@@ -174,7 +173,7 @@ async function homesToLearn(
       DirectorySql.selectAccount(sql, id) === undefined &&
       ReachSql.selectAgentHome(sql, id) === null,
   );
-  return await ownersOfAgents(reads(env.directory), unknown);
+  return await ownersOfAgents(directory, unknown);
 }
 
 /** `POST /reach/waiting`: all that are still needed, or none. */

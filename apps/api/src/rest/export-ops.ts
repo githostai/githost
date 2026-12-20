@@ -48,7 +48,6 @@ import {
   batch,
   inOwnTreeQuery,
   namedByIds,
-  reads,
   repoByName,
   restorableRepoByName,
 } from "@githost/directory/read";
@@ -192,7 +191,7 @@ async function grantsPage(
     TenantDomain: call.env.TenantDomain,
     token: claim.token,
   };
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   // A backup's, of one deleted and still restorable too: whoever undeletes it finds its people there.
   const found = claim.backup
     ? await restorableRepoByName(directory, owner, name)
@@ -205,7 +204,7 @@ async function grantsPage(
   if (what === "invitations")
     return json(
       await AdminWaiting.savedPage(
-        call.env,
+        call.directory,
         await TenantClient.invitationsWaiting(
           tenant,
           ref,
@@ -218,7 +217,7 @@ async function grantsPage(
   if (what === "makers")
     return json(
       await AdminWaiting.savedMakers(
-        call.env,
+        call.directory,
         await TenantClient.makers(tenant, ref, repo.id, deleted),
       ),
     );

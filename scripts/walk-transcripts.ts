@@ -83,12 +83,18 @@ export default async function walk(w: Walk): Promise<void> {
     token: string,
     id: string,
   ): Promise<{ status: number; text: string }> => {
-    const r = await api(
-      token,
-      "GET",
-      `/api/v3/users/mara/tidewater/sessions/${id}/transcript`,
-    );
-    return { status: r.status, text: r.status === 200 ? await r.text() : "" };
+    // Every page of it: the API answers a page at a time, with Link: rel="next" while more is stored.
+    let path = `/api/v3/users/mara/tidewater/sessions/${id}/transcript`;
+    let text = "";
+    for (;;) {
+      const r = await api(token, "GET", path);
+      if (r.status !== 200) return { status: r.status, text: "" };
+      text += await r.text();
+      const next = /<([^>]+)>;\s*rel="next"/.exec(r.headers.get("link") ?? "");
+      if (next?.[1] === undefined) return { status: 200, text };
+      const url = new URL(next[1]);
+      path = url.pathname + url.search;
+    }
   };
 
   // The computer: one store for the plugin, as every session on a machine shares one.
@@ -300,7 +306,69 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByText("B: said while the answer was no").waitFor();
   await four("session-sent");
 
-  // 4. No again: nothing more goes, and what went stays.
+  // 4. Its own choice, on its page: only on the computer for tidewater alone, while the computer
+  // says yes; then back to following the computer, which sends what waited.
+  await page.goto(`${base}/agents/mara/tidewater`);
+  const its = await main();
+  check(
+    "its page lists the computer under Its transcripts",
+    its.includes("Its transcripts") &&
+      its.includes(
+        `From ${COMPUTER}: kept on githost, as you chose for that computer.`,
+      ),
+    its.slice(0, 2000),
+  );
+  await page
+    .getByRole("link", {
+      name: `Change where tidewater's transcripts from ${COMPUTER} go`,
+    })
+    .click();
+  await page.waitForLoadState();
+  await four("agent-transcripts-open");
+  await page.getByLabel(`Only on ${COMPUTER}`).check();
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.waitForLoadState();
+  const own = await main();
+  check(
+    "its own no is saved and said",
+    own.includes(
+      `tidewater's transcripts from ${COMPUTER}, now stay on that computer, whatever you choose for it.`,
+    ) && own.includes("kept only on the computer, for tidewater alone."),
+    own.slice(0, 2000),
+  );
+  await four("agent-transcripts-own");
+  await b.say("B: said under its own no");
+  check(
+    "under its own no, nothing more is sent though the computer says yes",
+    !(await transcript(seed.token, b.s.session)).text.includes(
+      "under its own no",
+    ),
+  );
+  await page
+    .getByRole("link", {
+      name: `Change where tidewater's transcripts from ${COMPUTER} go`,
+    })
+    .click();
+  await page.waitForLoadState();
+  await page.getByLabel(/Follow the computer/).check();
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.waitForLoadState();
+  const followed = await main();
+  check(
+    "following the computer again is saved and said",
+    followed.includes("now follow what you choose for that computer.") &&
+      followed.includes("kept on githost, as you chose for that computer."),
+    followed.slice(0, 2000),
+  );
+  await b.s.shipper.ship(b.s.id);
+  const bFollowed = await transcript(seed.token, b.s.session);
+  check(
+    "following the computer again, what was said under its own no goes",
+    bFollowed.text.includes("B: said under its own no"),
+    bFollowed.text,
+  );
+
+  // 5. No again: nothing more goes, and what went stays.
   await page.goto(computerPage);
   await page.getByRole("button", { name: `Only on ${COMPUTER}` }).click();
   await page.waitForLoadState();

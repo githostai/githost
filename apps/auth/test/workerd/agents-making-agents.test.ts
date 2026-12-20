@@ -1,6 +1,7 @@
 // Agents that make agents, end to end in workerd: POST /agents at the owner's Account, asked with the
 // making agent's own credentials as auth verifies them (a full token, its session's, a fine-grained
 // one), down to the child's own Account and back up (a revoke, a half-made creation, a budget).
+import { reads } from "@githost/directory/d1";
 import {
   env,
   runDurableObjectAlarm,
@@ -87,7 +88,10 @@ function within<R>(
 ): Promise<R> {
   return runInDurableObject(stub(id), (instance) => {
     if (!(instance instanceof AccountDomain)) throw new Error("not an Account");
-    const context = instance.initContext();
+    const context = instance.initContext(
+      reads(env.directory),
+      reads(env.signin),
+    );
     if (context === undefined) throw new Error("not constructed");
     return run(context);
   });

@@ -20,7 +20,7 @@
 //   PUT  /ci/:repoId/running/:jobId/summary   (≤ MAX_SUMMARY)            2: the Repo's
 //        check and note, R2's put
 import type { R2UploadedPart } from "@cloudflare/workers-types";
-import { reads, reposByIds } from "@githost/directory/read";
+import { reposByIds, type Reads } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
@@ -200,6 +200,7 @@ function partsOf(body: object): R2UploadedPart[] {
 /** `/ci/…/artifacts…` in repo's service scope; undefined for a path that isn't an artifact's. */
 async function routeArtifactsService(
   routing: Routing<Env>,
+  directory: Reads,
 ): Promise<Response | undefined> {
   const at = artifactAt(routing.path);
   if (at === undefined) return undefined;
@@ -336,9 +337,7 @@ async function routeArtifactsService(
     // Where a person finds it, as GitHub's upload-artifact prints it: the run page's artifact link,
     // by the repository's name now (the directory, 1). Empty for one the directory doesn't list: the
     // runner reads a string (crates/runner gateway.rs ArtifactCreated), and the upload goes on.
-    const named = (await reposByIds(reads(env.directory), [at.repoId])).get(
-      at.repoId,
-    );
+    const named = (await reposByIds(directory, [at.repoId])).get(at.repoId);
     return json(
       {
         artifactId: start.artifactId,

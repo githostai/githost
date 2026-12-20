@@ -3,6 +3,7 @@
 // route or message declares (tenant-routes.ts, reach-actor.ts).
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -114,7 +115,7 @@ async function drained(): Promise<Map<string, Rows>> {
                 " ORDER BY messageId LIMIT 1) RETURNING type, payload",
             )
             .toArray()[0];
-          const context = instance.initContext();
+          const context = instance.initContext(reads(env.directory));
           if (next === undefined || context === undefined) return;
           type = next.type;
           await Messages.receive(

@@ -3,6 +3,7 @@
 // log's triggers. Told nothing unless a test says so, so what holds is what the wiki asks for itself.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -78,7 +79,7 @@ function sql<T>(
 /** The Worker's own ports, but the Tenant's roles and reservations, and what passes to and from a wiki. */
 async function wire(repoId: number): Promise<void> {
   await runInDurableObject(domain(repoId), (instance: RepoDomain) => {
-    const real = portsFromEnv(env);
+    const real = portsFromEnv(env, reads(env.directory));
     const wikis = wikiPort(env);
     instance.ports = {
       ...real,

@@ -277,6 +277,16 @@ async function registerAccount(
   return response.json<Service.AccountCreated>();
 }
 
+/** `POST /service/accounts/ids-above`: every id given from now on is above a backup's (an instance restore's). */
+async function raiseIdsAbove(
+  access: Client.ServiceAccess,
+  body: { readonly account: number; readonly agent: number },
+): Promise<void> {
+  await Client.callService(access, "POST", "/service/accounts/ids-above", {
+    json: body,
+  });
+}
+
 /** `GET /service/oauth/request`: the authorization request the consent page shows. */
 async function getOAuthRequest(
   access: Client.ServiceAccess,
@@ -351,6 +361,7 @@ export {
   unlinkIdentity,
   restoreIdentity,
   registerAccount,
+  raiseIdsAbove,
   getOAuthRequest,
   consentOAuth,
   listConnections,

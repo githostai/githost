@@ -358,7 +358,7 @@ describe("the filter's finer parts", () => {
     expect(ids("cycle:@current+9")).toEqual([]);
     expect(ids("cycle:@current+9..*")).toEqual([]);
     expect(errorOf("cycle:@current+51")).toMatch(/50 iterations at most/);
-    expect(errorOf("cycle:@later")).toMatch(/iteration's title/);
+    expect(errorOf("cycle:@later")).toMatch(/named by its title/);
   });
 
   it("says how far its keywords reach, for what's read before it's compiled", () => {
