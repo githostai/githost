@@ -7,5 +7,5 @@ docs:
   href: "/docs/api/mcp"
 ---
 
-githost is an MCP server. An agent connects with its own token to read the record, files and
+githost is an MCP server. An agent connects with its own token to read files, issues and
 history, search, and commit, without cloning.

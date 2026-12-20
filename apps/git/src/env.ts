@@ -1,5 +1,5 @@
 // The git Worker's bindings (config/workers.ts: git → auth, repo; apps/git/resources.ts), named as
-// config/worker-config.ts names them. git holds one secret, its own SERVICE_KEYS (design/secrets.md).
+// config/worker-config.ts names them. git holds one secret, its own SERVICE_KEYS.
 import type { Fetcher, RateLimit } from "@cloudflare/workers-types";
 import type { DomainStreamStub } from "@githost/lib/domain-fetch-stream";
 

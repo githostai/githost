@@ -4,7 +4,15 @@ import { usdExact } from "./money.ts";
 export interface LedgerEntry {
   id: string;
   at: number;
-  kind: "set" | "spend" | "allot" | "release" | "fund" | "return" | "returned";
+  kind:
+    | "set"
+    | "spend"
+    | "allot"
+    | "release"
+    | "fund"
+    | "return"
+    | "returned"
+    | "removed";
   amount: number;
   by: string | null;
   session: string | null;

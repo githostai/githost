@@ -1,7 +1,7 @@
-// The Container's credentials (apps/gateway/src/engine-auth.ts, copied; program design/repo-packs.md,
-// "Authority"). The Container parses packs anyone can push, so it holds no key that opens anything
-// but itself: each is derived by HMAC with a label from the engine Worker's own SERVICE_KEYS ring,
-// so rotating the ring rotates them all, and they're checked with no call.
+// The Container's credentials (apps/gateway/src/engine-auth.ts, copied). The Container parses packs
+// anyone can push, so it holds no key that opens anything but itself: each is derived by HMAC with
+// a label from the engine Worker's own SERVICE_KEYS ring, so rotating the ring rotates them all,
+// and they're checked with no call.
 //
 // - Inbound (`x-githost-secret`), the Container's GITHOST_ENGINE_SECRET: what EngineDomain's calls
 //   to it carry. It opens the Container, and nothing in the Worker.

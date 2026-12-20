@@ -266,11 +266,6 @@ const PAGES: readonly (readonly [
   ["/acceptance/atlas/issues?state=closed", "Issues"],
   ["/acceptance/atlas/issues/new", "New issue"],
   ["/acceptance/atlas/queue/main", "Merge queue for main"],
-  // A decision file's page is gone.
-  ["/acceptance/atlas/decisions/release.md", "Page not found"],
-  // Issues aren't files: a file's old address has no page.
-  ["/acceptance/atlas/issues/roadmap.md", "Page not found"],
-  ["/acceptance/atlas/issues/csv/quoting.md", "Page not found"],
   // The Projects tab lists the repository's linked Projects, then its project folders.
   ["/acceptance/atlas/projects", "Projects"],
   ["/acceptance/atlas/projects/nope", "Page not found"],
@@ -4113,8 +4108,27 @@ void describe("server rendering", () => {
     const leaving = (await get("/settings/runners/r1?confirm=remove"))
       .replace(/<[^>]+>/g, "")
       .replace(/\s+/g, " ");
-    assert.match(leaving, /acceptance\/scout has a session on it now\./);
-    assert.match(leaving, /work they haven’t pushed is only there/);
+    assert.match(leaving, /acceptance\/scout has a session on this computer\./);
+    // It last reported an hour ago, so nothing can be saved from here.
+    assert.match(
+      leaving,
+      /This computer is offline, so githost can’t save its/,
+    );
+    assert.doesNotMatch(leaving, /To save it first/);
+    assert.match(
+      leaving,
+      /githost-runner stops it on the computer as soon as it hears, once the computer is on again/,
+    );
+    assert.match(leaving, /can be started on another computer/);
+    // One that's online offers both ways to save the work, and counts a sleeping agent.
+    const rack = (
+      await get("/orgs/acceptance/settings/runners/r2?confirm=remove")
+    )
+      .replace(/<[^>]+>/g, "")
+      .replace(/\s+/g, " ");
+    assert.match(rack, /have sessions on this computer\./);
+    assert.match(rack, /To save it first, stop the sessions here\./);
+    assert.doesNotMatch(rack, /This computer is offline/);
     assert.match(
       leaving,
       /couldn’t be pushed when a session ended: ada\/builder-1 in acceptance\/atlas\./,

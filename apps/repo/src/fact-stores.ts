@@ -1,4 +1,4 @@
-// The fact stores (program notebooks/search-ranking.md): `facts`, then `facts_<i>` as they're
+// The fact stores: `facts`, then `facts_<i>` as they're
 // declared, indexed from 0. The Tenant's writer writes the one it recorded; search's tree reads
 // them all. A port, so a test can stand in more stores than the bindings declare.
 

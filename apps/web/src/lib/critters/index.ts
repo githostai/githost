@@ -2,7 +2,7 @@
 // name in, SVG out, the same bytes on the server and in an island, so a page of avatars costs no
 // subrequests and stays inline (about 2 KB a person or agent with both moods, and gzip folds repeats).
 //
-// Both moods are drawn and CSS shows the one for the page's scheme (components.css, ".mark.critter"):
+// Both moods are drawn and CSS shows the one for the page's scheme (styles/components/identity.css, ".mark.critter"):
 // the day creature by day, the night one by night, each drawn for its own light. The kit clips each to
 // its kind's shape (round for a person, a slab for an agent), and the mark's ground, a 4% wash of our ink
 // over whatever is beneath it, fills that shape (tokens.css --critter-ground), so the shape is there

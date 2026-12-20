@@ -35,7 +35,7 @@ interface StreamEventBase {
   readonly at: number;
 }
 
-// Account's facts (design/account.md and system-design.md's stream: created, renamed, profile,
+// Account's facts (created, renamed, profile,
 // deleted, plan, revoked, retired, grant; keyed by id).
 
 interface AccountCreatedEvent extends StreamEventBase {
@@ -100,7 +100,7 @@ interface AccountRetiredEvent extends StreamEventBase {
 }
 
 /**
- * An agent's grant, whole, with its version (system-design.md, claims): delivered to the agent's
+ * An agent's grant, whole, with its version: delivered to the agent's
  * home Tenant at the agent's construction (version 0) and on the same call as every change. Every
  * narrowing (a grant narrowed or revoked, an agent token revoked, the agent stopped) bumps the
  * version, so a seal with an older one is refused on the next request (401 grant-stale).

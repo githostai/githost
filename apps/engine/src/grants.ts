@@ -1,4 +1,4 @@
-// Pack grants, verified (program design/repo-packs.md, "Authority"): every call EngineDomain and
+// Pack grants, verified: every call EngineDomain and
 // EngineService take carries one, a claims v2 seal of kind "packs" that repo alone issues, beside
 // its scope (the lists the seal's `digest` binds). Nothing is read, started or written before it
 // verifies. Pure: no calls and no state, so what interleaves at its crypto awaits can't change

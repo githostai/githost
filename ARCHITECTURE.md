@@ -55,7 +55,7 @@ The rest lives in shared storage:
 - **D1** holds two indexes across all owners. `directory` turns names into ids, and `facts` is what search reads. Making or renaming an account or a repository claims its name in `directory`, whose unique index gives it to one of those asking at once, so no object stands in the way of every create. A third, `signin`, is auth's own.
 - **KV** holds copies that can always be made again, such as rendered Markdown, file views and avatars.
 
-Inside an object, each area of the product is a folder that owns its own tables: `apps/repo/src/issues`, `apps/repo/src/packs`, and so on. A change that touches several areas is one transaction. Work that must happen later goes on the object's own queue in that same transaction, so it can't be lost. The object's alarm then runs the queue, one message at a time.
+Inside an object, each area of the product is a folder that owns its own tables: `apps/repo/src/issues`, `apps/repo/src/packs`, and so on. A change that touches several areas is one transaction. Work that must happen later goes on the object's own queue in that same transaction, so it can't be lost. The object's alarm then runs the queue, one message at a time. [How storage changes](docs/contributing/storage.md) and [Work that happens later](docs/contributing/queues.md) cover changing either.
 
 ## Who's asking, and what they may do
 
@@ -169,5 +169,7 @@ A Durable Object class leaves in two releases, for the same reason. While a Work
 | `crates/`       | The git engine, the CI runner, the two WebAssembly pieces, and `githostd`, which runs agents on a person's own machine              |
 | `config/`       | The Workers, who may call whom, and what each one holds                                                                             |
 | `tests/system/` | Tests that use the whole system at once                                                                                             |
+
+Before changing an area, read its page: [any web page](docs/contributing/ui.md) and [checking one](docs/contributing/checking-pages.md), [the agents' pages](docs/contributing/agent-pages.md), [Projects](docs/contributing/projects.md), [wikis](docs/contributing/wikis.md), [these docs](docs/contributing/docs.md).
 
 To follow one request through the code, start at its Worker's `src/routes.ts`. Most files open with a comment that says what they do and why.

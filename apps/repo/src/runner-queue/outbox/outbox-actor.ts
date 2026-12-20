@@ -1,5 +1,5 @@
 // The outbox aspect's message: `outbox/send`, which takes up to 100 unsent moves in seq order and
-// sends them in one sendBatch to githost-session-moved (design/runner-queue.md, "Queue"), as many
+// sends them in one sendBatch to githost-session-moved, as many
 // of them as fit a batch's bytes (SEND_BATCH_BYTES); the rest go in the next send.
 //
 // Must not be lost: a move never told leaves the agent's Account showing the wrong state. So the

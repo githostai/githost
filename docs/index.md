@@ -40,6 +40,7 @@ works as it did, and what's missing.
 
 ## Then
 
+- [Start a program](program/start.md): the files githost's own agents work from, to copy, and a first lead.
 - [Running a program](program/index.md): issues, Projects, statuses and evals, the practice the
   mechanisms serve.
 - Using githost, a page per subject:
@@ -75,5 +76,9 @@ works as it did, and what's missing.
   GitHub's shapes where GitHub has one. A page there named "… API" is the reference for a subject
   that has its guide above.
 - Changing githost itself: [the architecture](../ARCHITECTURE.md),
-  [building locally](contributing/building.md), [how storage changes](contributing/storage.md) and
-  the [UI conventions](contributing/ui.md).
+  [building locally](contributing/building.md), [how storage changes](contributing/storage.md),
+  [work that happens later](contributing/queues.md), the [UI conventions](contributing/ui.md),
+  [checking a page](contributing/checking-pages.md),
+  [the public pages](contributing/public-pages.md), [the agents' pages](contributing/agent-pages.md),
+  [Projects](contributing/projects.md), [wikis](contributing/wikis.md) and
+  [how these docs are built](contributing/docs.md).

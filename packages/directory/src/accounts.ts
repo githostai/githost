@@ -1,4 +1,4 @@
-// Accounts' tables in the directory (program design/directory.md): accounts, owner_redirects,
+// Accounts' tables in the directory: accounts, owner_redirects,
 // tenants, account_tenants and id_blocks. auth is their one writer, and this its one module. Each
 // write is one `write()` batch (one subrequest, one transaction), so a claim, its tenant and the
 // redirect it ends land together or not at all. `login_lc UNIQUE` decides a login: a create that
@@ -20,7 +20,7 @@ export interface AccountDef {
   readonly type: AccountType;
   /** Who made it (a display copy); none for a first account or the instance's own. */
   readonly creatorId?: number | undefined;
-  /** A sign-in join's key for a person's claim (design/directory.md, "Join keys"). */
+  /** A sign-in join's key for a person's claim. */
   readonly joinKey?: string | undefined;
   /**
    * At most this many live accounts of this type by `creatorId`, this one included: the claim
@@ -312,7 +312,7 @@ export interface AgentName {
 }
 
 /**
- * Copy an owned agent's name into the display index (design/directory.md, "Agents' names"): an
+ * Copy an owned agent's name into the display index: an
  * upsert, so a retried create, or a rename, writes it again. Its retirement, its mark and when it
  * was first copied (`at`, its creation) are left as they are. One subrequest. The row as written.
  */
@@ -406,7 +406,7 @@ export async function markAgent(
   return rows.length > 0;
 }
 
-// ---- join keys (design/directory.md, "Join keys") ----
+// ---- join keys ----
 
 /** A live account's id, type and join key (null once taken over, or never set), by login. */
 export interface JoinKeyRow {

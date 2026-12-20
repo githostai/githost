@@ -1,6 +1,6 @@
 ---
 /**
- * The Projects tab: the repository's linked Projects, as GitHub's tab lists them (the wiki's How-a-Projects-page-works), each one click away: the list an organization's
+ * The Projects tab: the repository's linked Projects, as GitHub's tab lists them (docs/contributing/projects.md), each one click away: the list an organization's
  * and a person's Projects share (components/projects/ProjectList.astro), with Link a project and New
  * project (lib/projects/repo-projects.ts says what it reads). A folder is only a folder here.
  */
@@ -78,6 +78,6 @@ const actions = linkable !== undefined || tab.canCreate;
   .rp-all { margin: var(--space-3) 0 0; }
   .rp-link-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   /* A linked one carries the check; the others keep its room, so the names line up. */
-  :global(.rp-link [aria-pressed="false"] .rp-check) { visibility: hidden; }
-  :global(.rp-link .menu-panel) { max-width: min(24rem, calc(100vw - 2rem)); }
+  :global(.rp-link [aria-pressed="false"] .rp-check) { visibility: hidden; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Menu and its items) */
+  :global(.rp-link .menu-panel) { max-width: min(24rem, calc(100vw - 2rem)); } /* global: reaches into Menu's panel, for a width its prop doesn't offer; waits for a variant (#392) */
 </style>
