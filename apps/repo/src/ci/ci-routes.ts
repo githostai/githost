@@ -263,8 +263,9 @@ const CI_ROUTES: readonly Route[] = [
     summary:
       "A running job's report of itself: {status, conclusion?, startedAt?, completedAt?, steps?}. Settles the job's run. A job an agent set going ends here, cancelled, once the agent was stopped (its home asked, 1). {cancel, token?}: stop when cancel; while the job runs, token is its own claims (its GITHUB_TOKEN).",
     // The job's end: its run's jobs, at most MAX_JOBS (256), settled once, its outputs summed
-    // against their cap, and the merges at its head looked at again. 1,424 R / 203 W measured on a
-    // 256-job run.
+    // against their cap when it has some, and the merges at its head looked at again. 1,424 R /
+    // 203 W measured on a 256-job run. A report of steps, or a start in a run already going, reads
+    // none of the run's jobs: 39 R and 60 R at 8 jobs and at 64 (ci-reports.test.ts).
     rows: { read: 1800, written: 260 },
   },
   {
@@ -550,7 +551,10 @@ const CI_ROUTES: readonly Route[] = [
     summary:
       "Post a commit status (checks:write; tokens have no separate statuses permission yet): {state, context?, description?, targetUrl?}. 201 with Ci.StatusVal; at most 1000 per commit, every context together.",
     // The commit's statuses counted against MAX_STATUSES_PER_COMMIT (1,000), and the merges at its
-    // head looked at again, at most 20 auto-merges and 100 waiting pulls. 991 R / 9 W measured.
+    // head looked at again, at most 20 auto-merges and 100 waiting pulls. 991 R / 9 W measured at
+    // the cap. The count reads an index entry for each status the commit has, usually a few: a
+    // count kept in a row would be a write on every post, which costs more until a commit is near
+    // the cap.
     rows: { read: 1300, written: 20 },
   },
   {
