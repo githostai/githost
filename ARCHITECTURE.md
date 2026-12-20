@@ -140,7 +140,7 @@ Cloudflare limits how many calls (subrequests) one request may make. Production 
 - **Background work has a number too.** Each kind of queued message declares what it costs, and an alarm runs only what fits. The rest waits for the next alarm.
 - **Lists come in pages of fixed size,** and a job that covers everything does one page at a time and remembers its place.
 
-To count the calls for real, run the system with `GITHOST_COUNT_SUBREQUESTS=1`. `tests/system/subrequests.ts` then compares every request with what its route declares.
+To count the calls for real, run the system with `GITHOST_COUNT_SUBREQUESTS=1`. `tests/system/subrequests.ts` then compares every request with what its route declares. [Serving a request](docs/contributing/requests.md) covers adding a route, a page or a cache.
 
 ## Old and new code side by side
 
