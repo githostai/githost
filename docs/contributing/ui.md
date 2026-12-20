@@ -106,8 +106,8 @@ Plain labels beat clever ones.
 - **Name who did something,** not whose turn it is.
 - **A button says what it does.** An empty state says what's absent and what would appear.
 - **A line under a heading is there only if it adds a fact.**
-- **Work belongs to whoever did it.** Say an agent was "started by" someone, not "owned by". "builder-7 for ines" says on
-  whose behalf it works.
+- **Work belongs to whoever did it.** Say an agent was "started by" someone, not "owned by". "for rhea" after its name says on
+  whose behalf it works, when that isn't its owner.
 - **Trouble comes with what's being done about it:** "Main is failing, and web-fixer is on it in #812".
 - **Say no more than is true.** A computer's page says work "may" be left on it, because the computer reports only at the end
   of a session.
@@ -126,9 +126,12 @@ API errors follow the same voice.
 
 ### Names
 
-An agent's login is `owner/name`. Say "builder-1 for ada" where whom it works for follows, and "ada/builder-1" where the name
-stands alone, as in a mention. Leave out "for ada" where it goes without saying, which `ownerObvious` in `lib/format.ts`
-decides. Compare accounts by the full login, never the short name. A login is never recapitalized, and never broken at its
+An agent's login is `owner/name`, and it's what identifies the agent: a reader recognizes one agent as one name everywhere
+on a page. Its short name ("builder-1") is used where the page makes the owner unmistakable (ada's own repositories and an
+agent's own pages, or ada or her agents reading), its login ("ada/builder-1") everywhere else. The page decides, never the
+row: `agentNamed` in `lib/format.ts` does it for `Who`, for `AgentName` (a name inside a sentence) and for the transcript,
+so never slice a login by hand. Whom an agent works for is a different fact from its name: "for rhea" follows only when
+it's someone other than the owner its login already names. Compare accounts by the full login, never the short name. A login is never recapitalized, and never broken at its
 hyphen.
 
 ### Separators

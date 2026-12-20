@@ -11,19 +11,21 @@
  * always labeled "imported", with the plain outlined letter of a name that's nobody's: never a
  * creature, so it doesn't read as an agent that worked here.
  *
- * Whom an agent acts for follows its name ("builder-7 for ines") only where it isn't obvious: not in
- * ines's own repositories, nor to ines or her agents (program#392).
+ * An agent reads the same everywhere on a page (lib/format.ts agentNamed, githost#388): "builder-7"
+ * where its owner is unmistakable (ines's own repositories, ines or her agents reading), its login
+ * "ines/builder-7" anywhere else. Whom it acts for follows ("for rhea") only when it's someone
+ * other than the owner its login names, and isn't obvious.
  *
  * A program a person acted through follows their name, quiet and unlinked ("mona via agent-programs",
  * githost#112): the person answers for it, so the mark and the link stay theirs, and a via is never a
  * name of its own, so it can't pass for an agent.
  *
- * @example <Who name="builder-7" kind="agent" showKind />
+ * @example <Who name="ines/builder-7" kind="agent" showKind />
  * @example <Who name="rhea" kind="user" link={false} />
  */
 import { isBuiltinLogin } from "@githost/directory/read";
 import type { Kind } from "../lib/api";
-import { accountPath, agentShown, ownerObvious, profilePath } from "../lib/format";
+import { accountPath, agentNamed, profilePath, pageWhere } from "../lib/format";
 import IdentityMark from "./IdentityMark.astro";
 import Label from "./Label.astro";
 interface Props {
@@ -34,10 +36,10 @@ interface Props {
   /** Show an "agent" Label after an agent's name (people and organizations get none). */
   showKind?: boolean;
   size?: 16 | 20 | 24 | 32 | 48 | 64;
-  /** Whom an agent acts for (provenance's on_behalf_of, or its account's owner): "builder-7 for ines". */
+  /** Whom an agent acts for (provenance's on_behalf_of): said as "for ines" only when it isn't the owner its login names, nor obvious. */
   forWhom?: string | undefined;
-  /** Whom an agent acts for when the page says so itself, beside the name: the name drops their prefix, as with forWhom. */
-  saidFor?: string | undefined;
+  /** More owners this whole page makes unmistakable, beyond `where` and the viewer: their agents read by their short names. The same set for every name on the page. */
+  obvious?: ReadonlySet<string> | undefined;
   /** The program a person acted through, their token's name (githost#112): "mona via agent-programs". */
   via?: string | undefined;
   /** Draw the mark. Off where the row already leads with the identity's critter (People). Default true. */
@@ -45,32 +47,33 @@ interface Props {
   /** One line that can shrink: a long name ends in an ellipsis rather than wrapping or pushing what follows. */
   truncate?: boolean;
   /**
-   * Where the agent acted ("owner/name", or an owner): whom it acts for goes unsaid when it's that
-   * owner (lib/format.ts ownerObvious). Default: the page's own repository owner, if it has one.
+   * The owner the page stands under (lib/format.ts pageWhere, the default): its agents read by their
+   * short names. Give the same one to every name on a page, never each row's own, or one agent
+   * reads two ways.
    */
   where?: string | undefined;
 }
-const { name, kind, link: linkProp = true, showKind = false, size = 20, forWhom: forProp, saidFor, via, mark = true, truncate = false, where = Astro.params.owner } = Astro.props;
+const { name, kind, link: linkProp = true, showKind = false, size = 20, forWhom: forProp, obvious, via, mark = true, truncate = false, where = pageWhere(Astro.params, Astro.url.pathname) } = Astro.props;
 // githost[bot] and github-actions[bot] are names with no account: no page, and nobody's agent.
 const builtin = isBuiltinLogin(name);
 // Profiles need an account: signed out, a name is text. So is one no account answers to.
 const link = linkProp && Astro.locals.me !== null && kind !== "unknown" && !builtin;
 const imported = kind === "imported";
 const agent = !builtin && (kind === "agent" || kind === "Bot");
-// With whom it acts for said after it, an agent reads by its own name: "builder-1 for ada", not
-// "ada/builder-1 for ada". The link and its title keep the full name.
-// Whom it acts for is said only where it isn't obvious (lib/format.ts ownerObvious); obvious or not,
-// the name drops their prefix: "builder-1", never "githost/builder-1", in githost's repositories.
-const forWhom = forProp !== undefined && ownerObvious(forProp, where, Astro.locals.me) ? undefined : forProp;
-const owner = forProp ?? saidFor;
-const shown = agent ? agentShown(name, owner) : name;
+// One agent reads one way on a page (lib/format.ts agentNamed): "builder-1" where its owner is
+// unmistakable, "ada/builder-1" anywhere else, and "for X" only when X isn't the owner its login
+// names. A name a commit claims ("rhea/docs-writer", no account behind it here) follows the same rule.
+// The link and its title keep the full login.
+const named = agent || name.includes("/") ? agentNamed(name, forProp, where, Astro.locals.me, obvious) : { shown: name, forWhom: undefined };
+const shown = named.shown;
+const forWhom = agent ? named.forWhom : undefined;
 ---
 <span class:list={["who", agent && "who-agent", truncate && "who-truncate"]}>
   {mark && <IdentityMark name={name} kind={kind} size={size} />}
   {link ? <a class="who-name" href={accountPath(name, imported ? "agent" : kind)} title={name}>{shown}</a> : <span class="who-name" title={shown === name ? undefined : name}>{shown}</span>}
   {imported && <Label size="sm" class="kind-label" title="Wrote this before githost, brought in with the record.">imported</Label>}
   {agent && (showKind ? <Label size="sm" class="kind-label">agent</Label> : <span class="sr-only"> (agent)</span>)}
-  {agent && forWhom !== undefined && <span class="who-for">for {link ? <a href={profilePath(forWhom)}>{forWhom}</a> : forWhom}</span>}
+  {forWhom !== undefined && <span class="who-for">for {link ? <a href={profilePath(forWhom)}>{forWhom}</a> : forWhom}</span>}
   {!agent && via !== undefined && <span class="who-via" title={`named by ${name}'s token`}>via {via}</span>}
 </span>
 <style>

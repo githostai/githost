@@ -186,11 +186,6 @@ const alsoMoving = moving.length === 2 ? moving[1] : undefined;
 const meName = me?.name;
 const assigned = issue.assignees.map((a) => a.login);
 const isMine = !!meName && assigned.includes(meName);
-// Said in a sentence, an agent reads by its own name and whom it acts for: "builder-1 for ada".
-const said = (u: (typeof issue.assignees)[number]): string => {
-  const owner = u.agent_owner?.login;
-  return owner !== undefined && u.login.startsWith(`${owner}/`) ? `${u.login.slice(owner.length + 1)} for ${owner}` : u.login;
-};
 const open = issue.state === "open";
 ---
 <Layout title={`${issue.title} · Issue #${issue.number} · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>

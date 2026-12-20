@@ -1,0 +1,19 @@
+---
+/**
+ * An agent's name inside a sentence, with no mark: read the same way Who reads it on this page
+ * (lib/format.ts agentNamed): "builder-7" where its owner is unmistakable, "ines/builder-7"
+ * anywhere else. The link's title keeps the full login. Never slice a login by hand: a page that
+ * does names one agent two ways.
+ *
+ * @example <AgentName login="ines/builder-7" />
+ */
+import { agentNamed, agentPath, pageWhere } from "../lib/format";
+interface Props {
+  login: string;
+  link?: boolean;
+  class?: string | undefined;
+}
+const { login, link = true, class: cls } = Astro.props;
+const { shown } = agentNamed(login, undefined, pageWhere(Astro.params, Astro.url.pathname), Astro.locals.me);
+---
+{link ? <a class={cls} href={agentPath(login)} title={login}>{shown}</a> : <span class={cls} title={shown === login ? undefined : login}>{shown}</span>}

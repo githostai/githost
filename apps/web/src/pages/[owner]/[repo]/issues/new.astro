@@ -154,7 +154,7 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
         {can.can_label.ok && (
           <aside class="side" aria-label="Details">
             <SideChoice id="new-assignees" heading="Assignees" chosen={people.items.filter((u) => values.assignees.includes(u.login)).map(shown)} none="No one assigned" edit={people.items.length > 0} find={people.items.length > 8 ? "Find a person or agent" : undefined}>
-              {people.items.map((u) => <label class="choice" data-name={`${u.login} ${shown(u)}`.toLowerCase()}><input type="checkbox" name="assignee" value={u.login} checked={values.assignees.includes(u.login)} /><span class="choice-what"><Who name={u.login} kind={kindOf(u)} link={false} showKind saidFor={owner} /></span></label>)}
+              {people.items.map((u) => <label class="choice" data-name={`${u.login} ${shown(u)}`.toLowerCase()}><input type="checkbox" name="assignee" value={u.login} checked={values.assignees.includes(u.login)} /><span class="choice-what"><Who name={u.login} kind={kindOf(u)} link={false} showKind /></span></label>)}
               {morePeople && (
                 <div class="field side-others">
                   <label for="assignees_text" class="small">Others</label>

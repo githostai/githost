@@ -366,7 +366,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
                     <ReviewThread thread={it.t} canReply={can.can_comment} canApply={can.can_apply_suggestion} context head={head} author={pull.user.login} owners={owners} rootNamed change={lineChange} moreHref={moreOf(it.t)} here={{ kind: "pull", repo: name, number: pull.number }} />
                   </Comment>
                 </li>
-              ) : <EventRow repo={name} e={it.e} pushes={it.pushes} passed={it.passed} milestones={new Map(milestones.items.map((m) => [m.number, m.title]))} pull chunk={chunk} owners={owners} />
+              ) : <EventRow repo={name} e={it.e} pushes={it.pushes} passed={it.passed} milestones={new Map(milestones.items.map((m) => [m.number, m.title]))} pull chunk={chunk} />
             )(x.it, x.chunk))}
           </ol>
         </section>
@@ -403,7 +403,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
           <section class="side-sec" aria-labelledby="side-sessions">
             <h2 id="side-sessions" class="side-h">Agent sessions</h2>
             <ul class="side-list sessions">
-              {[...sessions].reverse().map((x) => <li><Session url={x.url} />{x.pushed_by && <span class="session-by">{x.pushed_by.login}{owners.get(x.pushed_by.login) ? ` for ${owners.get(x.pushed_by.login)}` : ""}</span>}</li>)}
+              {[...sessions].reverse().map((x) => <li><Session url={x.url} />{x.pushed_by && <span class="session-by"><Who name={x.pushed_by.login} kind={x.pushed_by.kind === "agent" ? "agent" : "User"} mark={false} forWhom={owners.get(x.pushed_by.login)} /></span>}</li>)}
             </ul>
             {pull.provenance?.truncated && <p class="muted small">The newest {sessions.length} are shown.</p>}
           </section>
