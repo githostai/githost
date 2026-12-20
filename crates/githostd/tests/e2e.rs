@@ -275,7 +275,8 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     let mcp: serde_json::Value =
         serde_json::from_slice(&std::fs::read(r.home.join("sessions/s-alice-1/mcp.json")).unwrap())
             .unwrap();
-    assert_eq!(mcp["mcpServers"]["githost"]["url"], support::MCP_URL);
+    assert_eq!(mcp["mcpServers"]["githost"]["url"], fake.mcp_url());
+    assert!(!fake.mcp_url().starts_with(&fake.url));
 
     // The session's settings: the platform's, built from nothing.
     let settings: serde_json::Value = serde_json::from_slice(
@@ -713,6 +714,113 @@ fn a_session_keeps_its_guard_and_credential_through_an_upgrade_of_githostd() {
         said.contains("1 agent is still running on this computer: ivy."),
         "{said}"
     );
+    drop(r);
+    std::fs::remove_dir_all(&brew).unwrap();
+}
+
+#[test]
+fn a_runner_says_its_versions_and_goes_on_as_a_newer_one_installed_where_it_ran_from() {
+    let brew =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("brew-new-{}", std::process::id()));
+    let old = brew.join("Cellar/githostd/1/bin/githostd");
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    std::fs::copy(program(), &old).unwrap();
+    let link = brew.join("githostd");
+    std::os::unix::fs::symlink(&old, &link).unwrap();
+
+    let fake = Fake::start();
+    fake.agent("ivy", "unused-until-minted");
+    let url = fake.repo("work");
+    let mut r = start_program(&link, home(), &fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/ivy")).unwrap();
+    std::fs::write(
+        r.home.join("agents/ivy/.fake-claude.json"),
+        json!({ "idleMs": 60000 }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(json!({ "id": "j1", "kind": "start", "agent": { "login": "ivy", "name": "Ivy", "email": "9+ivy@noreply.githost.test" }, "session": "s-ivy-1", "goal": { "repo": "work", "number": 1 }, "message": "Go.", "by": "owner", "repos": [{ "url": url }] }));
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+
+    // What it reports: its own version, the one installed where it was run from, and Claude Code's.
+    let dev = if std::env::var_os("GITHOSTD").is_some() {
+        ""
+    } else {
+        "-dev"
+    };
+    let me = format!("{}{dev}", env!("CARGO_PKG_VERSION"));
+    let rep = fake.wait_call(30, |c| {
+        c.1 == "/api/runner/report" && c.2["versions"]["claude"].is_string()
+    });
+    assert_eq!(
+        rep.2["versions"],
+        json!({ "running": me, "installed": me, "claude": "2.1.348" }),
+        "{rep:?}"
+    );
+
+    // An upgrade: another version where it was run from. With no job in flight, it goes on as that
+    // one, the same process with the same arguments, and ivy's session runs on for it to adopt.
+    // This one says it's 9.9.9 and is the old program run again: it's switched to once, never again.
+    let new = brew.join("Cellar/githostd/2/bin/githostd");
+    std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+    let ran = r.home.join("new-version-ran");
+    std::fs::write(
+        &new,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = --version ] && {{ echo 'githost-runner 9.9.9'; exit 0; }}\necho \"$@\" >> '{}'\nexec '{}' \"$@\"\n",
+            ran.display(),
+            old.display()
+        ),
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&new, &link).unwrap();
+    // Its sessions run it by the same path (their guard, git's credential), so only `run` counts.
+    let runs = || {
+        std::fs::read_to_string(&ran)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.starts_with("run "))
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    let until = Instant::now() + Duration::from_secs(60);
+    while runs().is_empty() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert_eq!(
+        runs(),
+        [format!("run --home {}", r.home.display())],
+        "{}",
+        std::fs::read_to_string(r.home.join("runner.log")).unwrap_or_default()
+    );
+    let said = records(&r);
+    assert!(
+        said.iter()
+            .any(|l| l["upgraded"]["installed"] == "9.9.9" && l["upgraded"]["running"] == me),
+        "{said:?}"
+    );
+    assert!(
+        said.iter()
+            .any(|l| l["stopped"] == "upgraded" && l["sessions_left_running"] == 1),
+        "{said:?}"
+    );
+    // The same process goes on, as the old version again, and says so, with ivy's session adopted.
+    let rep = fake.wait_call(30, |c| {
+        c.1 == "/api/runner/report"
+            && c.2["versions"]["installed"] == "9.9.9"
+            && c.2["sessions"].as_array().is_some_and(|s| s.len() == 1)
+    });
+    assert_eq!(rep.2["versions"]["running"], me, "{rep:?}");
+    // Several keepalives later, it hasn't switched again.
+    std::thread::sleep(Duration::from_secs(8));
+    assert_eq!(runs().len(), 1, "{:?}", runs());
+    unsafe { libc::kill(r.child.id() as i32, libc::SIGINT) };
+    assert!(r.child.wait().unwrap().success());
     drop(r);
     std::fs::remove_dir_all(&brew).unwrap();
 }

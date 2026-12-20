@@ -24,11 +24,11 @@ interface ListingRun {
   readonly session: string | null;
 }
 
-/** A stop that stands on it: when, whose login, and why in their words ('' when none). */
+/** A stop that stands on it: when, whose login, and why in their words (absent where they gave none). */
 interface ListingStop {
   readonly at: number;
   readonly by: string;
-  readonly why: string;
+  readonly why?: string | undefined;
 }
 
 /** As much of a message as a row carries, in characters: what a line shows. */
@@ -338,7 +338,8 @@ interface ListingStartableBody {
 /**
  * How a mod's start of one agent would go now. `unseen`: the reader couldn't start it by hand, so
  * nothing more is said, the same whether it's stopped, retired or not here at all. `lander`: whoever
- * put register.ts in place couldn't start it by hand (or, an agent, has a grant that starts none).
+ * put register.ts in place couldn't start it by hand. An agent lander's own switch to start agents
+ * isn't judged here: auth asks it when a hook starts one.
  */
 type ListingStartableState =
   | "could"

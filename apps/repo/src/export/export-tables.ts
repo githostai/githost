@@ -458,6 +458,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   watch_globs: "derived: rebuilt from watches.paths, as a watch's write does",
   watch_glob_count:
     "derived: its triggers count watch_globs again as a restore rebuilds them",
+  watch_once_count:
+    "derived: its triggers count the watches on a thing again as a restore puts them back",
   watch_pending: "watch notices in flight: a restore must not send them again",
   watches_marks:
     "the watches aspect's marks: restore arms the sweep for the versions it restores",

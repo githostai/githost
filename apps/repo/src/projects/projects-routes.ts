@@ -768,6 +768,19 @@ const PROJECTS_ROUTES: readonly Route[] = [
   },
   {
     aspect: "projects",
+    method: "PUT",
+    path: "/collaborators/teams",
+    accepts: WRITE,
+    subrequests: 5,
+    summary:
+      "{teams: [{teamId, role}]} (an admin's, an organization's Project): each of its organization's teams given a role here, or none to take it away; a member of the team holds at least that role, as a person, never an agent → Projects.FramedCollaborators. At most MAX_TEAM_COLLABORATORS teams (422). 422 on a person's Project. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), then the directory's copy for the team's page (1).",
+    // The Project, its fields, collaborators (≤ 100) and teams (≤ 100, read three times); written:
+    // each team changed (≤ 100) and its audit entry.
+    rows: { read: 600, written: 250 },
+  },
+
+  {
+    aspect: "projects",
     method: "GET",
     path: "/views/:viewNumber(\\d+)/page",
     accepts: READ,
