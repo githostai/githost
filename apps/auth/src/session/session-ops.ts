@@ -138,7 +138,7 @@ const PROGRAM = /^[^/\s]+\/[^/\s]+$/;
 
 function parseGoal(value: unknown): Session.Goal | null {
   if (value === null) return null;
-  const goal = Session.readNewGoal(value);
+  const goal = Session.readGoal(value);
   if (goal === undefined)
     throw invalid(
       'goal: an issue {"repo": "owner/name", "number"}, words {"text"}, or null',
@@ -1390,7 +1390,17 @@ async function startAs(
     // Asleep only for want of budget, and funded since (requireRunnable refused it otherwise): it's
     // woken where it stopped, with its memory, rather than refused as busy (githost#126).
     if (live !== undefined && Session.waitsOnBudget(live))
-      return await wakeFunded(access, live, by);
+      return await wakeHeld(access, live, by);
+    // Asleep only for want of a Claude secret: the same, once its owner keeps one it can use. Until
+    // then the pick refuses, saying which to choose (1 call).
+    if (live !== undefined && Session.waitsOnKey(live)) {
+      await pickRunner(access, agent, by, {
+        runner: live.runner,
+        renews: true,
+        resumes: null,
+      });
+      return await wakeHeld(access, live, by);
+    }
     if (live !== undefined) throw busy();
     resumes = resumable(sql, accountId, body);
   } else resumes = resumable(sql, accountId, body);
@@ -2630,8 +2640,8 @@ function requireUnspent(
   });
 }
 
-/** A start on a session asleep for want of budget, funded since: its wake, and the session. */
-async function wakeFunded(
+/** A start on a session asleep for want of a budget or a secret it has since: its wake, and the session. */
+async function wakeHeld(
   access: Account.ContextAccess,
   live: Session.Val,
   by: Pick<Principal, "id" | "login">,

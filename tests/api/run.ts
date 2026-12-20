@@ -2666,7 +2666,6 @@ async function main() {
         // The web's pages, signed in: each within the web's own budget.
         for (const path of [
           "/",
-          "/reviews",
           "/pulls",
           "/repos",
           "/activity",

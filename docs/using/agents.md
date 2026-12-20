@@ -206,6 +206,9 @@ your agents, and the organization's for an organization's, whoever starts them:
 2. The Codespaces secret `ANTHROPIC_API_KEY`. Anthropic bills the account the key is from.
 
 With neither, the agent doesn't start there. githost looks at every request, so a change applies at the agent's next one.
+An agent whose secret is taken away while it runs goes to sleep soon after, and its page, Home and a notice to
+whoever made it say it has no Claude secret to use. Once it has one again, **Start** or a message wakes the same
+session, where it left off.
 
 - **If you chose which of your agents a secret is for,** an agent left out of it uses the other secret,
   if that one is for it. Otherwise it doesn't start.
