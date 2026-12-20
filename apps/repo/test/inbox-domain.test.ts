@@ -21,6 +21,7 @@ import type * as Inbox from "../src/inbox/inbox.ts";
 import * as ChainSql from "../src/inbox/chain/chain-sql.ts";
 import * as PushOps from "../src/inbox/push/push-ops.ts";
 import * as PushSql from "../src/inbox/push/push-sql.ts";
+import * as SlotsOps from "../src/inbox/slots/slots-ops.ts";
 import * as ThreadsSql from "../src/inbox/threads/threads-sql.ts";
 import * as WatchesSql from "../src/inbox/watches/watches-sql.ts";
 import * as InboxClient from "../src/inbox/inbox-client.ts";
@@ -6185,6 +6186,20 @@ describe("who's asking", () => {
     );
     await settle(sent);
     expect(fake.wakes.filter((m) => m.kind === "wake")).toEqual([]);
+    // Nor is it kept as what was asked, to ride along when a writer's word on it wakes it.
+    const askedBy = (reach: "now" | "send"): Promise<unknown> =>
+      runInDurableObject(stubOf(sent), (d: InboxDomain) => {
+        const context = d.initContext();
+        if (context === undefined) throw new Error("no context");
+        return SlotsOps.addressedBy(
+          context,
+          delivery(1, { event: "o2", actor: owner, reach }),
+          "mention",
+          null,
+        );
+      });
+    expect(await askedBy("now")).toMatchObject({ by: A.person });
+    expect(await askedBy("send")).toBe(null);
   });
 
   describe("with no budget covering the agent", () => {

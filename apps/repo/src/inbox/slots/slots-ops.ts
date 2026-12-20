@@ -2121,6 +2121,7 @@ export {
   SETTLE_CEILING_MS,
   SETTLE_MS,
   ack,
+  addressedBy,
   deliverSlot as deliver,
   differing,
   quietSlot as quiet,

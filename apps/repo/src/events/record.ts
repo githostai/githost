@@ -4,6 +4,8 @@
 // after the write: everything it does is local and synchronous, and delivery is queued. What it
 // costs the writer doesn't grow with who hears it: the log row and, at most, one fan-out message.
 import { isAgentId } from "@githost/directory/read";
+import * as Acts from "../acts/acts.ts";
+import * as ActsSql from "../acts/acts-sql.ts";
 import * as CiDispatchOps from "../ci/ci-dispatch-ops.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
@@ -22,17 +24,24 @@ import type * as Events from "./events.ts";
  * `event` as its recipients hear it: an act by someone below write here wakes no one, so each of them
  * is only sent it (`reach` "*": "send"), whatever its reason, a mention, an assignment or a review
  * request among them. It waits for the agent's next turn (docs/contributing/access.md, "A mention
- * wakes only from a writer"). A mod's act keeps its own (pushhooks-effects.ts), and one with no actor
- * is nobody's.
+ * wakes only from a writer"). So does an act a stranger's set off: a workflow job's token holds write,
+ * but its run is whoever's act started it, a stranger's comment that runs a workflow among them. A
+ * mod's act keeps its own (pushhooks-effects.ts). Local reads only:
+ * the act and its causes, at most MAX_CAUSES.
  */
 function heardAs(
   context: ReplicationOps.Recording,
   event: Events.Def,
   by: Events.By,
 ): Events.Def {
-  if (event.actor === null) return event;
-  const standing = EventsSql.standingOf(context.sql, { act: by.act });
-  if (standing !== "stranger") return event;
+  // No actor, or no act to judge (githost's own doing, recorded as nobody's): as it always was.
+  if (event.actor === null || by.act === Acts.NOBODY) return event;
+  const act = ActsSql.select(context.sql, by.act);
+  if (act.hook !== null) return event;
+  const stranger = [act, ...ActsSql.selectCauses(context.sql, act)].some(
+    (a) => a.hook === null && Acts.standingOf(a) === "stranger",
+  );
+  if (!stranger) return event;
   return {
     ...event,
     payload: { ...event.payload, reach: { [IssuesReach.EVERYONE]: "send" } },
