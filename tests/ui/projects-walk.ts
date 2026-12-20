@@ -549,6 +549,110 @@ try {
   });
 
   // A column's menu: Archive all (what the view shows in it, with Undo), and Delete (its option, from the field).
+  // A table edited as a spreadsheet (TableKeys): after roadmap and table, whose fields and values it uses.
+  await section("keys", async () => {
+    const table = main.path + "/views/1";
+    await page.goto(BASE + table);
+    const cell = (row: number, field: string) => page.locator(".pj-row").nth(row).getByLabel(new RegExp("^" + field + " of"));
+    const active = () => page.evaluate(() => {
+      const a = document.activeElement;
+      const td = a?.closest("td, th");
+      return { tag: a?.tagName ?? "", label: td?.querySelector("[aria-label]")?.getAttribute("aria-label") ?? "", chosen: document.querySelectorAll("[aria-selected=true]").length };
+    });
+    const priorities = () => page.locator(".pj-row").evaluateAll((rs) => rs.slice(0, 5).map((r) => r.querySelector<HTMLSelectElement>("select[aria-label^=Priority]")?.selectedOptions[0]?.text ?? ""));
+    const estimates = () => page.locator(".pj-row").evaluateAll((rs) => rs.slice(0, 5).map((r) => r.querySelector<HTMLInputElement>("input[aria-label^=Estimate]")?.value ?? ""));
+    const settle = async (said: RegExp) => { await page.locator("[data-pj-flash]").filter({ hasText: said }).waitFor({ timeout: 15000 }); await page.waitForTimeout(400); };
+    const before = await priorities();
+    const was = await estimates();
+
+    // One tab stop: Tab reaches the first row's title, and the arrows go from cell to cell.
+    await page.locator(".pj-row").first().locator(".pj-t-title a").focus();
+    for (let i = 0; i < 12 && !(await active()).label.startsWith("Priority"); i++) await page.keyboard.press("ArrowRight");
+    const onCell = await active();
+    check("the arrow keys move from cell to cell, onto a cell and not into its control", onCell.label.startsWith("Priority") && onCell.tag === "TD", onCell);
+    await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowUp");
+    check("and down and back up", (await active()).label === onCell.label, await active());
+
+    // Enter edits it, Escape gives the cell back.
+    await page.keyboard.press("Enter");
+    const editing = await active();
+    await page.keyboard.press("Escape");
+    check("Enter goes into the cell's control and Escape comes back out", editing.tag === "SELECT" && (await active()).tag === "TD", [editing, await active()]);
+
+    // Copy, then Shift and the arrows choose down the column; a paste sets all of them in one write.
+    const copied = await page.evaluate(() => {
+      const dt = new DataTransfer();
+      document.activeElement?.dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true }));
+      return dt.getData("text/plain");
+    });
+    check("copy takes the cell's value as it reads", copied === before[0], [copied, before[0]]);
+    await page.keyboard.press("Shift+ArrowDown"); await page.keyboard.press("Shift+ArrowDown");
+    check("Shift and an arrow choose three cells down the column", (await active()).chosen === 3, await active());
+    await picture(page, "keys-chosen.desk-light");
+    const paste = (text: string) => page.evaluate((t) => {
+      const dt = new DataTransfer();
+      dt.setData("text/plain", t);
+      document.activeElement?.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, text);
+    await paste("low");
+    await settle(/Set Priority to Low on 3 items/);
+    const pasted = await priorities();
+    check("a pasted name sets the three chosen cells, in one write", same(pasted.slice(0, 3), ["Low", "Low", "Low"]) && same(pasted.slice(3), before.slice(3)), [pasted, await flash(page)]);
+    check("and the keys are back on the table", ["TD", "A"].includes((await active()).tag), await active());
+    await picture(page, "keys-pasted.desk-light");
+    await page.locator("[data-pj-flash] button", { hasText: "Undo" }).click();
+    await settle(/Put Priority back on 3 items/);
+    check("Undo puts back what each cell held", same(await priorities(), before), await priorities());
+
+    // A name that isn't an option pastes nothing.
+    await page.locator(".pj-row").first().locator(".pj-t-title a").focus();
+    for (let i = 0; i < 12 && !(await active()).label.startsWith("Priority"); i++) await page.keyboard.press("ArrowRight");
+    await paste("Someday");
+    await page.waitForTimeout(800);
+    check("a value that isn't the field's pastes nothing, and says why", same(await priorities(), before) && /isn't one of Priority's options/.test(await page.locator("#pj-live").innerText()), await page.locator("#pj-live").innerText());
+
+    // Several lines fill down; Delete clears the chosen cells.
+    await page.keyboard.press("ArrowRight");
+    check("the next column is Estimate", (await active()).label.startsWith("Estimate"), await active());
+    await paste("13\n21\n");
+    await settle(/Set Estimate on 2 items/);
+    check("lines pasted fill down from the cell, one a row", same((await estimates()).slice(0, 2), ["13", "21"]), await estimates());
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Delete");
+    await settle(/Cleared Estimate on 2 items/);
+    check("Delete clears the chosen cells together", same((await estimates()).slice(0, 2), ["", ""]), await estimates());
+    await page.locator("[data-pj-flash] button", { hasText: "Undo" }).click();
+    await settle(/Put Estimate back on 2 items/);
+    check("and Undo brings back what they held before it", same((await estimates()).slice(0, 2), ["13", "21"]), await estimates());
+
+    // Typing into a number cell starts editing it; Enter saves.
+    await page.keyboard.press("5"); await page.keyboard.press("Enter");
+    await page.waitForTimeout(1800);
+    const typed = await estimates();
+    check("typing on a cell edits it, and Enter keeps it", typed.slice(0, 2).includes("5"), typed);
+    // The first rows back as the table section left them, for the sections after this one.
+    for (const [i, n] of was.slice(0, 2).entries()) { await cell(i, "Estimate").fill(n); await cell(i, "Estimate").press("Tab"); await page.waitForTimeout(1500); }
+
+    // A heading dragged along the row reorders the columns, unsaved.
+    await page.goto(BASE + table);
+    const heads = async () => (await page.locator(".pj-table thead th").allInnerTexts()).map((t) => t.trim()).filter((t) => t !== "");
+    const order = await heads();
+    const from = page.locator(".pj-table thead th", { hasText: "Estimate" }).locator(".hm-b");
+    const onto = page.locator(".pj-table thead th", { hasText: "Priority" });
+    const a = await from.boundingBox(), b = await onto.boundingBox();
+    if (a !== null && b !== null) {
+      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await page.mouse.down();
+      await page.mouse.move(a.x - 20, a.y + a.height / 2, { steps: 4 });
+      await page.mouse.move(b.x + 4, b.y + b.height / 2, { steps: 6 });
+      await picture(page, "keys-heading-drag.desk-light");
+      await page.mouse.up();
+      await page.waitForURL(/fields=/); await page.waitForLoadState("load");
+    }
+    const now = await heads();
+    check("a heading dragged before another moves its column there, as an unsaved change", now.indexOf("Estimate") === now.indexOf("Priority") - 1 && order.indexOf("Estimate") > order.indexOf("Priority") && (await page.locator(".pj-unsaved").count()) > 0, [order, now]);
+    check("and its menu didn't open on the way", (await page.locator(".pj-table thead [popover]:popover-open").count()) === 0);
+  });
+
   await section("colmenu", async () => {
     const st = (await api("GET", main.rest + "/fields")).find((f: any) => f.name === "Status");
     const optId = (n: string) => st.options.find((o: any) => (o.name?.raw ?? o.name) === n)?.id as string;
