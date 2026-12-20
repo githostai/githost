@@ -1,5 +1,5 @@
 // What the default branch's workflows listen for besides pushes and pulls, and their schedules
-// (migrations/ci/0023-default-events.sql). Only this module writes them.
+// (migrations/ci). Only this module writes them.
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";

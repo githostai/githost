@@ -1,9 +1,9 @@
-// A run attempt's logs ZIP mark (migrations/ci/0009-logs-zip.sql): none, building or built, one row
+// A run attempt's logs ZIP mark (migrations/ci): none, building or built, one row
 // per (run, attempt). Only CiLogsOps writes it, each change one statement inside the Domain's own
 // serialization, so two downloads can't both take a mark. And the jobs a ZIP is built from: an
 // attempt's jobs with their logs' state, one index range of at most a run's 256.
 //
-// ci/prune's rows (migrations/ci/0011-log-retention.sql): the expired logs and ZIPs a step deletes,
+// ci/prune's rows (migrations/ci): the expired logs and ZIPs a step deletes,
 // each kind one index range in expiry order; their marking once the engine deleted them; and the
 // one queued ci/prune's mark.
 import type { SqlStorage } from "@cloudflare/workers-types";

@@ -4,7 +4,8 @@
  * pull requests it named (StatusLinks), side by side where there's room and one
  * under another where there isn't, by the list's own width. The words are the row. Their first
  * sentence is strong, so a list reads in those alone; a long status shows its next few lines and
- * Show all. Nothing is grayed for being old: the age says it.
+ * Show all. Folded, it lists only the issues those lines name: one named further down looks like
+ * what the status is about, and isn't. Nothing is grayed for being old: the age says it.
  *
  * What stopped it, where nobody chose that, sits on its words, with what another agent has said
  * about it since and the one act that helps. A stop someone chose is said plainly, with their reason.
@@ -16,7 +17,7 @@
 import { causeWords } from "../../lib/account/cause-words";
 import { actOf, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import type { Writing } from "../../lib/account/steer-row";
-import { statusInTwo } from "../../lib/status-html";
+import { foldedWords, statusInTwo } from "../../lib/status-html";
 import { accountPath, agentShown, sessionsPath } from "../../lib/format";
 import { refKey, statusLinks, statusRefs, type AgentHref, type RefsNow } from "../../lib/status-refs";
 import type { GoalActed } from "../../lib/account/goal-row";
@@ -58,9 +59,14 @@ const owner = a.login.slice(0, a.login.indexOf("/"));
 const shown = agentShown(a.login, owner);
 const { said, trouble } = a;
 const home = said?.issue?.repo ?? null;
-const { lead, rest, restWords } = statusInTwo(said?.text ?? "", { home, links, agentHref: mentionHref, within });
+const inTwo = statusInTwo(said?.text ?? "", { home, links, agentHref: mentionHref, within });
+const { lead, rest, restWords } = inTwo;
 /** Past this much, or this many lines, the rest folds. */
 const long = restWords.length > 330 || restWords.split("\n").length > 5;
+const inView = long ? foldedWords(inTwo) : undefined;
+const named = said === null ? 0 : statusLinks(said, links).length;
+/** How many of those show while it's folded. */
+const namedInView = said === null ? 0 : statusLinks(said, links, inView).length;
 const act = trouble?.kind === "fault" ? actOf(trouble.cause, trouble.until) : "wait";
 const issue = said?.issue ?? null;
 const writable = steer !== undefined && !a.retired;
@@ -95,7 +101,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
         {long && <details class="sr-all"><summary><span class="sr-more">Show all</span><span class="sr-less">Show less</span><span class="sr-only"> of what {shown} said</span></summary></details>}
       </div>
     )}
-    {goals !== undefined && a.goal !== null && <GoalBeside goal={a.goal} login={a.login} agentId={a.id} shown={shown} viewer={goals.viewer} mayChange={mayAct && !a.retired} session={a.working ? "working" : a.asleep ? "asleep" : "none"} action={goals.action} acted={goals.acted} links={links} named={said === null ? new Set() : new Set(statusRefs(said).map(refKey))} />}
+    {goals !== undefined && a.goal !== null && <GoalBeside goal={a.goal} login={a.login} agentId={a.id} shown={shown} viewer={goals.viewer} mayChange={mayAct && !a.retired} session={a.working ? "working" : a.asleep ? "asleep" : "none"} action={goals.action} acted={goals.acted} links={links} named={said === null ? new Set() : new Set(statusRefs(said, inView).map(refKey))} />}
     {by !== null && <p class="sr-chosen">Stopped by {by.by}{by.since !== null && <> <Time at={by.since} format="words" /></>}{by.why !== null && <>: {by.why}</>}</p>}
     {trouble !== null && trouble.kind !== "chosen" && (
       <div class:list={["sr-fault", { "sr-wait": trouble.kind === "unheard" || act === "wait" }]}>
@@ -122,7 +128,8 @@ const by = trouble?.kind === "chosen" ? trouble : null;
       </div>
     )}
   </div>
-  {said !== null && statusLinks(said, links).length > 0 && <div class="sr-links"><StatusLinks said={said} links={links} within={within} /></div>}
+  {said !== null && namedInView > 0 && <div class:list={["sr-links", { "sr-folded": namedInView < named }]}><StatusLinks said={said} links={links} within={within} inView={inView} /></div>}
+  {said !== null && namedInView < named && <div class="sr-links sr-opened"><StatusLinks said={said} links={links} within={within} /></div>}
 </li>
 <style>
   .said-row { display: grid; grid-template-columns: 12.25rem minmax(0, 1fr) 19.25rem; gap: var(--space-5); padding: 1.125rem var(--sheet-inset); scroll-margin-top: var(--space-5); }
@@ -167,6 +174,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
   .sr-act { flex: none; display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--space-3); border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--bg-canvas); color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; white-space: nowrap; }
   .sr-act:hover { background: var(--bg-hover); }
   .sr-links { min-width: 0; }
+  .said-row:has(.sr-all[open]) .sr-folded, .said-row:not(:has(.sr-all[open])) .sr-opened { display: none; }
   @container status (max-width: 60rem) {
     .said-row { grid-template-columns: 11rem minmax(0, 1fr); }
     .sr-links { grid-column: 2; }

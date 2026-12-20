@@ -4381,7 +4381,7 @@ describe("taking without the channel, and a narrowed token", () => {
       delivery(1, {
         event: "n2",
         subject: {
-          type: "File",
+          type: "Discussion",
           id: "answer:notes.md",
           title: "answer:notes.md",
           url: "/mona/kiosk/blob?path=answer%3Anotes.md",
@@ -5770,7 +5770,7 @@ describe("who's asking", () => {
       }),
       subject: {
         type: "Hook",
-        path: `triage|${event}`,
+        id: `triage|${event}`,
         title: "look at this",
         url: "/repos/1/issues/7",
       },
@@ -6404,7 +6404,7 @@ describe("what an agent's line says changed", () => {
     await settle(name);
     await hear(name);
     await ok(name, "POST", "/subjects/read", as("agent"), {
-      subjects: [{ repoId: 1001, type: "Issue", number: 1, path: null }],
+      subjects: [{ repoId: 1001, type: "Issue", number: 1 }],
     });
     for (const d of all.slice(1)) await deliver(name, d);
     await settle(name, 6_000);

@@ -67,6 +67,7 @@ import type * as Engine from "../src/repo/engine-port.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type { Role } from "../src/repo/actions.ts";
 import { ZERO_OID } from "../src/refs/refs.ts";
+import * as OverlapsSql from "../src/overlaps/overlaps-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
 import * as GitSql from "../src/git/git-sql.ts";
@@ -2555,6 +2556,7 @@ describe("RepoService POST /git/receive", () => {
       ["refs/heads/maps", C],
     ]);
     await sql(r.repoId, (s) => {
+      OverlapsSql.forget(s);
       s.exec(
         "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, agent_id, pushed_at) VALUES ('refs/heads/maps', 'main', '', 'src/map.ts', ?, ?)",
         OTHER_ID,
@@ -2652,6 +2654,7 @@ describe("RepoService POST /git/receive", () => {
       ["refs/heads/maps", C],
     ]);
     await sql(r.repoId, (s) => {
+      OverlapsSql.forget(s);
       s.exec(
         "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, agent_id, pushed_at) VALUES ('refs/heads/maps', 'main', '', 'src/map.ts', ?, ?)",
         OTHER_ID,
@@ -2718,6 +2721,7 @@ describe("RepoService POST /git/receive", () => {
       ...names.map((n): [string, string] => [`refs/heads/${n}`, C]),
     ]);
     await sql(r.repoId, (s) => {
+      OverlapsSql.forget(s);
       names.forEach((n, i) =>
         s.exec(
           "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, agent_id, pushed_at) VALUES (?, 'main', '', 'src/map.ts', ?, ?)",
@@ -4412,7 +4416,7 @@ describe("a push's hooks", () => {
     expect(
       delivered.map((d) => [
         d.delivery.subject.type,
-        d.delivery.subject.path,
+        d.delivery.subject.id,
         d.delivery.reason,
       ]),
     ).toEqual([["Hook", "tell|k", "hook"]]);

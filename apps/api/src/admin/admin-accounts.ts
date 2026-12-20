@@ -14,7 +14,7 @@
 // Subrequests: the caller's (CALLER_CALLS), auth's route (1), which makes three of its own: the
 // administrator check, the person by login, the identity in signin.
 //
-//   DELETE /api/principals/:name/token
+//   POST /api/admin/accounts/:name/revoke (and main's DELETE /api/principals/:name/token, until backup.ts moves)
 //     → 200 {login, organizations_without_owner: [{id, login}], more, complete}   (B-24)
 //
 // A site administrator revokes an account and the agents it made (main's revokeTree; backup.ts
@@ -165,9 +165,10 @@ async function liveAccountId(call: AdminCall, name: string): Promise<number> {
 }
 
 /**
+ * @route POST /api/admin/accounts/:name/revoke
  * @route DELETE /api/principals/:name/token
  */
-async function deletePrincipalToken(
+async function postAccountRevoke(
   call: AdminCall,
   name: string,
 ): Promise<Response> {
@@ -482,4 +483,4 @@ const notFoundAs = (message: string): never => {
   throw new HttpError({ status: 404, type: "not-found", message });
 };
 
-export { deletePrincipalToken, postAccountIdentity, putAccountGrant };
+export { postAccountIdentity, postAccountRevoke, putAccountGrant };

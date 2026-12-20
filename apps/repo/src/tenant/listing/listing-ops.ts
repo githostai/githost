@@ -106,9 +106,9 @@ function readsStatus(access: Tenant.ContextAccess, agentId: number): boolean {
   }
 }
 
-/** The repository a goal names (`owner/name#12`, `owner/name:path`), its owner in lower case; null for one in words. */
+/** The repository a goal names (`owner/name#12`), its owner in lower case; null for one in words. */
 function repoOf(goal: string): { owner: string; name: string } | null {
-  const named = /^([^/"\s]+)\/([^#:\s]+)[#:]/.exec(goal);
+  const named = /^([^/"\s]+)\/([^#:\s]+)#/.exec(goal);
   return named?.[1] === undefined || named[2] === undefined
     ? null
     : { owner: named[1].toLowerCase(), name: named[2] };
@@ -267,6 +267,10 @@ function listedOf(
       ...row,
       machine: machineListed(row.machine, reads, reader),
       status: reads ? row.status : null,
+      // What it spends goes with its words: auth's lists (a service) judge their own readers.
+      spend: reads || reader === null ? row.spend : null,
+      // That it ran out is why it stopped, as its stop says to the same readers; no figure.
+      budgetSpentAt: row.spend?.exhaustedAt ?? null,
       held: reads ? row.held : null,
       mayCall: reads && mayCallOf(row, reader),
       statusWithheld: !reads,

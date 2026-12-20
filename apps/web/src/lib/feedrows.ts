@@ -14,12 +14,8 @@ export type FeedRow =
   | { one: GitEvent; at?: string | undefined }
   | { run: RefUpdate[] };
 
-/** A pull request's own ref (refs/pull/<n>/head, or its internal refs/reviews/<n>): bookkeeping of opening or revising it, not an act. */
-const reviewRef = (ref: string) =>
-  /^refs\/(?:reviews\/(\d+)|pull\/(\d+)\/head)$/
-    .exec(ref)
-    ?.slice(1)
-    .find(Boolean);
+/** A pull request's own ref (refs/pull/<n>/head): bookkeeping of opening or revising it, not an act. */
+const reviewRef = (ref: string) => /^refs\/pull\/(\d+)\/head$/.exec(ref)?.[1];
 
 /**
  * Rows, newest first. A pull request's ref moving as it's opened or revised folds into that act
@@ -52,10 +48,7 @@ export function feedRows(events: GitEvent[]): FeedRow[] {
     if (e.type === "ref.updated") {
       const n = reviewRef(e.ref);
       const act = n !== undefined ? acts.get(`${e.repo}#${n}`) : undefined;
-      if (
-        act !== undefined &&
-        (e.reason === "review" || e.reason === "pull_request")
-      ) {
+      if (act !== undefined && e.reason === "pull_request") {
         if (e.new !== null && !headOf.has(act)) headOf.set(act, e.new);
         continue;
       }

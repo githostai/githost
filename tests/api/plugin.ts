@@ -440,7 +440,7 @@ export async function run(t: Helpers): Promise<void> {
         const said = dated.replace(/, sent .+ \(.+\):$/gm, ":");
         assert.match(
           said,
-          /githost delivery [0-9a-f]{16}: 2 messages for you\./,
+          /githost delivery (?:[0-9a-f]{12})+: 2 messages for you\./,
         );
         assert.ok(
           said.includes(
