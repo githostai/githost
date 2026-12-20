@@ -19,7 +19,7 @@ function createStaging(
 ): void {
   dropStaging(sql);
   sql.exec(
-    "CREATE TABLE _r_project (restore_id TEXT PRIMARY KEY, body TEXT NOT NULL, until INTEGER NOT NULL)",
+    "CREATE TABLE _r_project (restore_id TEXT PRIMARY KEY, body TEXT NOT NULL, until INTEGER NOT NULL, phase TEXT NOT NULL DEFAULT 'staged')",
   );
   // `login` as the account has it here; `live` 0 for a retired agent, which holds no role.
   sql.exec(
@@ -51,6 +51,29 @@ function selectRestore(
       "SELECT restore_id AS id, body, until FROM _r_project",
     )
     .toArray()[0];
+}
+
+/**
+ * Where a restore's commit stands: `staged` until its first call, `rows` while its rows go in, a page
+ * a call, `done` once they're the Project's; undefined with no restore here. PRAGMA table_info reads a
+ * row a column, none without the table: sqlite_master has no index to ask by name.
+ */
+type Phase = "staged" | "rows" | "done";
+
+function phaseOf(sql: SqlStorage): Phase | undefined {
+  if (sql.exec("PRAGMA table_info(_r_project)").toArray().length === 0)
+    return undefined;
+  const [row] = sql
+    .exec<{ phase: string }>("SELECT phase FROM _r_project")
+    .toArray();
+  const phase = row?.phase;
+  return phase === "staged" || phase === "rows" || phase === "done"
+    ? phase
+    : undefined;
+}
+
+function setPhase(sql: SqlStorage, phase: Phase): void {
+  sql.exec("UPDATE _r_project SET phase = ?", phase);
 }
 
 /** Whether rows may still be staged: not once the restore is committed (dropRows). */
@@ -159,8 +182,11 @@ function selectItemsOf(
     }));
 }
 
+export type { Phase };
 export {
   createStaging,
+  phaseOf,
+  setPhase,
   dropRows,
   dropStaging,
   putPerson,

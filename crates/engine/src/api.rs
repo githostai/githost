@@ -693,8 +693,9 @@ pub(crate) fn diff_with(cfg: &Cfg, g: &gix::Repository, o: &Value, merge_base: &
 /// stored in R2 under `key`. `method` in: "merge" (default), "squash", "rebase" (see `merge.rs`).
 /// `carry: true` (a fork's pull, `theirs` in the head's packs): the pack also holds everything
 /// reachable from `theirs` and not from `ours`, a fast-forward's included, so the base holds the
-/// head's objects its new commits point at. Past `max_objects` (the class's limit) it is a 422
-/// with `cap: "objects"`, before anything is written, and a dry run answers it too.
+/// head's objects its new commits point at. When that pack would hold more than `max_objects` (the
+/// class's limit), the merge's own objects counted, it is a 422 with `cap: "objects"`, before
+/// anything is stored, and a dry run answers it too.
 /// `method` out: "up-to-date" (theirs already in ours), "fast-forward", the method asked for, or
 /// "conflict" (with the paths, and for rebase the head-side commit that conflicted).
 pub(crate) fn merge(cfg: &Cfg, repo: &str, g: gix::Repository, o: &Value, max_objects: Option<u64>) -> Res<Out> {
@@ -703,11 +704,17 @@ pub(crate) fn merge(cfg: &Cfg, repo: &str, g: gix::Repository, o: &Value, max_ob
     let theirs = oid(o, "theirs")?;
     let dry = o.get("dryRun").and_then(Value::as_bool).unwrap_or(false);
     let carry = o.get("carry").and_then(Value::as_bool) == Some(true);
-    if carry
-        && let Some(refusal) = carry_capped(&g, ours, theirs, max_objects)?
-    {
-        return Ok(Out::Json(422, refusal));
-    }
+    // What a carrying merge stores is theirs' objects and the merge's own (its commits, trees and
+    // merged files), so the limit is held to the whole of it once the merge is made, before anything
+    // is stored. Theirs alone past it refuses here, before the work of a merge. A dry run makes its
+    // commits too, in memory, to count them the same way. A real merge refused leaves what it made
+    // as loose objects in this container's copy, as any merge does (store_pack reads them there):
+    // nothing refers to them, and they go with the copy.
+    let carried = match max_objects.filter(|_| carry).map(|max| Carry::of(&g, ours, theirs, max)).transpose()? {
+        Some(Err(refusal)) => return Ok(Out::Json(422, refusal)),
+        Some(Ok(c)) => Some(c),
+        None => None,
+    };
     let method = Method::parse(o.get("method").and_then(Value::as_str))?;
     let s = |v: &Value, k: &str, d: &str| v.get(k).and_then(Value::as_str).unwrap_or(d).to_owned();
     let author = o.get("author").filter(|a| a.is_object()).map(|a| Who { name: s(a, "name", "githost"), email: s(a, "email", "githost@githost") });
@@ -718,7 +725,7 @@ pub(crate) fn merge(cfg: &Cfg, repo: &str, g: gix::Repository, o: &Value, max_ob
         merger: Who { name: s(o, "name", "githost"), email: s(o, "email", "githost@githost") },
         author,
         now: new_commit_time(o)?,
-        write: !dry,
+        write: !dry || carried.is_some(),
         sessions: o.get("sessions").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).take(20).map(str::to_owned).collect()).unwrap_or_default(),
         deadline: None,
     };
@@ -750,6 +757,9 @@ pub(crate) fn merge(cfg: &Cfg, repo: &str, g: gix::Repository, o: &Value, max_ob
             ));
         }
         Outcome::Created { method, oid, commits, rewritten } => match oid {
+            Some(c) if let Some(carried) = &carried && let Some(refusal) = carried.refusal(&g, c)? => return Ok(Out::Json(422, refusal)),
+            // A dry run's answer names no commit: what it made is in memory only.
+            Some(_) if dry => return Ok(Out::Json(200, json!({"method": method.as_str(), "oid": null, "conflicts": [], "conflictsTotal": 0, "commits": commits, "rewritten": []}))),
             None => return Ok(Out::Json(200, json!({"method": method.as_str(), "oid": null, "conflicts": [], "conflictsTotal": 0, "commits": commits, "rewritten": []}))),
             Some(c) => (method, c, commits, rewritten),
         },
@@ -795,30 +805,55 @@ fn new_commit_time(o: &Value) -> Res<i64> {
     }
 }
 
-/// Past `max`, objects reachable from `theirs` and not from `ours`: the 422 body, without
-/// counting further (the walk stops at the cap, so a fork that rewrote everything costs no more).
-fn carry_capped(g: &gix::Repository, ours: ObjectId, theirs: ObjectId, max: Option<u64>) -> Res<Option<Value>> {
-    let Some(max) = max else { return Ok(None) };
-    let max = usize::try_from(max).unwrap_or(usize::MAX);
-    let mut commits = Vec::new();
-    for info in g.rev_walk([theirs]).with_hidden([ours]).all()? {
-        commits.push(info?.id);
-        if commits.len() > max {
-            break;
+/// What a carrying merge would store, held to the class's limit: `head`, the objects `theirs` brings
+/// that `ours` doesn't hold, counted once, to which each merge tried adds only its own.
+struct Carry {
+    ours: ObjectId,
+    theirs: ObjectId,
+    max: usize,
+    head: std::collections::HashSet<ObjectId>,
+}
+
+impl Carry {
+    /// The head's objects, or, where they alone are past `max`, the 422 body.
+    fn of(g: &gix::Repository, ours: ObjectId, theirs: ObjectId, max: u64) -> Res<Result<Carry, Value>> {
+        let max = usize::try_from(max).unwrap_or(usize::MAX);
+        let head: std::collections::HashSet<ObjectId> = Self::added(g, theirs, &[ours], max)?.into_iter().collect();
+        Ok(match Self::over(head.len(), max) {
+            Some(refusal) => Err(refusal),
+            None => Ok(Carry { ours, theirs, max, head }),
+        })
+    }
+
+    /// The 422 body when the pack `store_pack` would write for a merge made at `tip` is past the
+    /// limit. Only the merge's own commits are read, through `g`, so those in memory count.
+    fn refusal(&self, g: &gix::Repository, tip: ObjectId) -> Res<Option<Value>> {
+        let own = Self::added(g, tip, &[self.ours, self.theirs], self.max)?;
+        Ok(Self::over(self.head.len() + own.iter().filter(|id| !self.head.contains(*id)).count(), self.max))
+    }
+
+    /// What the commits `tip` reaches and `hidden` don't add over their parents, as write_pack finds
+    /// what a pack holds. Past `max` commits, those alone: the walk stops there, so a fork that
+    /// rewrote everything costs no more.
+    fn added(g: &gix::Repository, tip: ObjectId, hidden: &[ObjectId], max: usize) -> Res<Vec<ObjectId>> {
+        let mut commits = Vec::new();
+        for info in g.rev_walk([tip]).with_hidden(hidden.iter().copied()).all()? {
+            commits.push(info?.id);
+            if commits.len() > max {
+                return Ok(commits);
+            }
         }
+        super::new_objects(&g.objects, &commits, &|_| {})
     }
-    let n = if commits.len() > max {
-        commits.len()
-    } else {
-        super::count(&odb_at(g.objects.store_ref().path())?, commits, gix_pack::data::output::count::objects::ObjectExpansion::TreeAdditionsComparedToAncestor)?.len()
-    };
-    if n <= max {
-        return Ok(None);
+
+    fn over(n: usize, max: usize) -> Option<Value> {
+        (n > max).then(|| {
+            json!({
+                "error": format!("The pull carries more than {max} objects, this repository's limit for one merge: merge it with git, by pushing the head's branch to the base."),
+                "cap": "objects", "objects": n, "limit": max,
+            })
+        })
     }
-    Ok(Some(json!({
-        "error": format!("The pull carries more than {max} objects, this repository's limit for one merge: merge it with git, by pushing the head's branch to the base."),
-        "cap": "objects", "objects": n, "limit": max,
-    })))
 }
 
 /// Store what `tips` reach and `common` don't, as the key `o` names: read from `g`, where a merge's new
@@ -906,14 +941,18 @@ pub(crate) fn mergeability(g: gix::Repository, o: &Value, max_objects: Option<u6
     let started = std::time::Instant::now();
     let ours = oid(o, "ours")?;
     let theirs = oid(o, "theirs")?;
-    // `carry: true` (a fork's pull): the merge would carry the head's objects, so past the
-    // class's object limit it would refuse; this answers that refusal, so the pull page never
-    // offers a merge that refuses.
-    if o.get("carry").and_then(Value::as_bool) == Some(true)
-        && let Some(refusal) = carry_capped(&g, ours, theirs, max_objects)?
-    {
-        return Ok(Out::Json(422, refusal));
-    }
+    // `carry: true` (a fork's pull): the merge would carry the head's objects and its own, so past
+    // the class's object limit it would refuse; this answers that refusal, so the pull page never
+    // offers a merge that refuses. The head's alone past it refuses before any merge is tried; each
+    // method's own commits are added below, as the merge counts them. A merge or squash past it
+    // refuses the whole request, so a fast-forward that fits where a squash is one object over
+    // isn't offered: too rare to be a state of its own.
+    let carry = o.get("carry").and_then(Value::as_bool) == Some(true);
+    let carried = match max_objects.filter(|_| carry).map(|max| Carry::of(&g, ours, theirs, max)).transpose()? {
+        Some(Err(refusal)) => return Ok(Out::Json(422, refusal)),
+        Some(Ok(c)) => Some(c),
+        None => None,
+    };
     let methods: Vec<Method> = match o.get("methods").and_then(Value::as_array) {
         None => vec![Method::Merge, Method::Squash, Method::Rebase],
         Some(a) => a.iter().map(|m| Method::parse(m.as_str())).collect::<Res<_>>()?,
@@ -975,7 +1014,8 @@ pub(crate) fn mergeability(g: gix::Repository, o: &Value, max_objects: Option<u6
         merger: Who { name: "githost".into(), email: "githost@githost".into() },
         author: None,
         now: 0,
-        write: false,
+        // Into memory, and only to count what a carrying merge would store.
+        write: carried.is_some(),
         sessions: Vec::new(),
         // A rebase replays every commit; its check stops at the budget (rebase alone unavailable).
         deadline: (method == Method::Rebase).then(|| started + REBASE_CHECK),
@@ -997,6 +1037,10 @@ pub(crate) fn mergeability(g: gix::Repository, o: &Value, max_objects: Option<u6
                     Some(v) => v.clone(),
                     None => {
                         let v = match run(&g, ours, theirs, &opts(Method::Merge)) {
+                            // A squash stores the same trees under one commit, so it counts the same.
+                            Ok(Outcome::Created { oid: Some(c), .. }) if let Some(carried) = &carried && let Some(refusal) = carried.refusal(&g, c)? => {
+                                return Ok(Out::Json(422, refusal));
+                            }
                             Ok(out) => state(out),
                             Err(e) => return too_far(e),
                         };
@@ -1004,11 +1048,26 @@ pub(crate) fn mergeability(g: gix::Repository, o: &Value, max_objects: Option<u6
                         v
                     }
                 };
-                // A squash never fast-forwards: it makes a commit with the head's tree.
-                if m == Method::Squash && v["state"] == "fast-forward" { json!({"state": "clean", "conflicts": [], "conflictsTotal": 0}) } else { v }
+                // A squash never fast-forwards: it makes a commit with the head's tree, which a
+                // carrying one counts beside the head's objects.
+                if m == Method::Squash && v["state"] == "fast-forward" {
+                    if let Some(carried) = &carried
+                        && let Outcome::Created { oid: Some(c), .. } = run(&g, ours, theirs, &opts(Method::Squash))?
+                        && let Some(refusal) = carried.refusal(&g, c)?
+                    {
+                        return Ok(Out::Json(422, refusal));
+                    }
+                    json!({"state": "clean", "conflicts": [], "conflictsTotal": 0})
+                } else {
+                    v
+                }
             }
             // Past REBASE_LIMIT only the rebase is unavailable; merge and squash still answer.
             Method::Rebase => match run(&g, ours, theirs, &opts(Method::Rebase)) {
+                // Past the limit with its rewritten commits, only the rebase is unavailable.
+                Ok(Outcome::Created { oid: Some(c), .. }) if let Some(carried) = &carried && let Some(refusal) = carried.refusal(&g, c)? => {
+                    json!({"state": "unavailable", "conflicts": [], "conflictsTotal": 0, "reason": refusal["error"]})
+                }
                 Ok(out) => state(out),
                 Err(e) if e.downcast_ref::<super::merge::TooManyToRebase>().is_some() => {
                     json!({"state": "unavailable", "conflicts": [], "conflictsTotal": 0, "reason": e.to_string()})
@@ -1320,8 +1379,9 @@ mod carry_tests {
         let before = uploads();
         let (status, refused) = ask("squash", true, false, Some(1));
         assert_eq!((status, refused["cap"].as_str(), refused["limit"].as_u64()), (422, Some("objects"), Some(1)), "{refused}");
-        let count = refused["objects"].as_u64().unwrap();
-        assert!(count > 1, "{refused}");
+        assert!(refused["objects"].as_u64().unwrap() > 1, "{refused}");
+        // The limit is held to what the merge stores: the head's objects and its own commit.
+        let count = carried["pack"]["objects"].as_u64().unwrap();
         assert_eq!(ask("squash", true, false, Some(count - 1)).0, 422);
         assert_eq!((uploads(), stored().len()), (before, 0), "nothing stored");
         // A dry run answers as the merge would, so the pull page never offers a merge that refuses.
@@ -1341,6 +1401,67 @@ mod carry_tests {
         assert_eq!((status, v["cap"].as_str(), v["objects"].as_u64()), (422, Some("objects"), Some(count)), "{v}");
         assert_eq!(able(true, count).0, 200);
         assert_eq!(able(false, 1).0, 200, "only a carrying pull is capped");
+    }
+
+    /// A carrying merge's limit holds for everything it stores: the head's objects and the merge's
+    /// own (its commits and the trees it makes), not the head's alone. A base that moved on gives
+    /// each method new trees to make, and a rebase a commit and a tree for each of the head's: past
+    /// the limit each refuses, a dry run and mergeability answering the same, and within it the pack
+    /// stored holds no more than the limit.
+    #[test]
+    fn a_carrying_merge_counts_its_own_objects_against_the_limit() {
+        let src = Repo::new("carry-own");
+        src.commit("base.txt", "the base\n", "base");
+        src.git(&["checkout", "-q", "-b", "side"]);
+        for i in 0..3 {
+            src.commit(&format!("head-{i}.txt"), "the head's own file\n", "head");
+        }
+        let theirs = src.head();
+        src.git(&["checkout", "-q", "-"]);
+        let ours = src.commit("main.txt", "the base moved on\n", "main");
+        let (url, _) = crate::upload_tests::gateway();
+        let cfg = Cfg { data: src.dir.join("engine"), ..crate::upload_tests::cfg(&url) };
+        let repo = "fork2";
+        let pack = super::super::objects_dir(&cfg, repo).join("pack");
+        std::fs::create_dir_all(&pack).unwrap();
+        src.git(&["pack-objects", "-q", "--all", "--delta-base-offset", pack.join("pack").to_str().unwrap()]);
+        // The head's own objects: three commits, each with its tree and file (the file is one blob).
+        let head_only = 7;
+        let mut n = 0;
+        let mut ask = |method: &str, dry: bool, max: u64| -> (u16, Value) {
+            n += 1;
+            let o = json!({"key": format!("{repo}/{n}-merge.pack"), "ours": ours.to_string(), "theirs": theirs.to_string(), "method": method, "dryRun": dry, "carry": true, "now": 1_700_000_000});
+            match merge(&cfg, repo, open(&cfg.data.join(repo)).unwrap(), &o, Some(max)).unwrap() {
+                Out::Json(s, v) => (s, v),
+                _ => panic!("not JSON"),
+            }
+        };
+        // What each stores over the head's: a merge's commit and tree, a squash's the same, and a
+        // rebase's three commits with a tree each.
+        for (method, own) in [("merge", 2), ("squash", 2), ("rebase", 6)] {
+            for dry in [true, false] {
+                let (status, v) = ask(method, dry, head_only + own - 1);
+                assert_eq!((status, v["cap"].as_str()), (422, Some("objects")), "{method} dry={dry}: {v}");
+            }
+            assert_eq!(ask(method, true, head_only + own).0, 200, "{method}");
+            let (status, v) = ask(method, false, head_only + own);
+            assert_eq!((status, v["pack"]["objects"].as_u64()), (200, Some(head_only + own)), "{method}: {v}");
+        }
+        let able = |max: u64| -> Value {
+            let o = json!({"ours": ours.to_string(), "theirs": theirs.to_string(), "carry": true});
+            match mergeability(open(&cfg.data.join(repo)).unwrap(), &o, Some(max)).unwrap() {
+                Out::Json(s, v) => json!({"status": s, "v": v}),
+                _ => panic!("not JSON"),
+            }
+        };
+        let v = able(head_only + 1);
+        assert_eq!((v["status"].as_u64(), v["v"]["cap"].as_str()), (Some(422), Some("objects")), "{v}");
+        // Room for a merge's but not a rebase's: only the rebase is unavailable.
+        let v = able(head_only + 2);
+        assert_eq!(v["status"].as_u64(), Some(200), "{v}");
+        assert_eq!((v["v"]["merge"]["state"].as_str(), v["v"]["squash"]["state"].as_str(), v["v"]["rebase"]["state"].as_str()), (Some("clean"), Some("clean"), Some("unavailable")), "{v}");
+        let v = able(head_only + 6);
+        assert!(["merge", "squash", "rebase"].iter().all(|m| v["v"][m]["state"] == "clean"), "{v}");
     }
 
     /// githost's own tokens in what the engine makes: a suggestion's line or a blob made
