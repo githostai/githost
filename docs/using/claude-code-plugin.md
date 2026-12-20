@@ -201,9 +201,10 @@ Otherwise the plugin gives it one more turn, quoting the goal: say it's met, kee
 you're waiting on. If it's waiting on something githost can't see, it says what in its status. If it stops
 again, it rests, and whoever set the goal hears once that it's idle.
 
-When the hour for an agent's answer runs out and that was all it was waiting for, githost asks it to look
-at its goal again, waking it if it's asleep. With still nothing pending it gets that one turn then. If it's
-in the middle of a turn, that turn's end decides instead.
+When that hour or day runs out, and the agent was waiting on nothing else, githost asks it to look at its
+goal again, waking it if it's asleep. With still nothing pending it gets that one turn then, told whose
+answer never came, to go on with its best guess or other work. That's once for each wait, and nobody else is
+told or chased. If it's in the middle of a turn, that turn's end decides instead.
 
 That's one nudge for each spell of work, not for each message. An idle agent that answers a message and
 stops again is left alone, and nobody hears of it twice, until its goal changes, it's told "not yet", or it

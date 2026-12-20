@@ -153,7 +153,7 @@ interface GoalTurn {
 /** POST /goal/rest: it rests, its goal unmet. */
 interface GoalRestBody extends Pick<
   Session.Rest,
-  "as" | "on" | "personOnly" | "wakeAt" | "lookAt"
+  "as" | "on" | "what" | "personOnly" | "wakeAt" | "lookAt"
 > {
   /** The goal's version it rested on. */
   readonly version: number;
@@ -175,6 +175,15 @@ interface GoalView {
   readonly lastCall: GoalLastCall | null;
   /** Whether the reader may call it done or not yet now. */
   readonly mayCall: boolean;
+}
+
+/** GET /goal: the goal, and why the agent rests with it unmet. */
+interface GoalRead extends GoalView {
+  /**
+   * The last rest its live session said, kept while a later turn runs: say it only of a session with
+   * no turn under way. null: none, or the reader may not read its sessions.
+   */
+  readonly rest: Session.Rest | null;
 }
 
 /** GET /goal/history: newest first; `next` is the `before` of the next page. */
@@ -236,6 +245,7 @@ export type {
   GoalState as State,
   GoalVal as Val,
   GoalVerdict as Verdict,
+  GoalRead as Read,
   GoalView as View,
   GoalWords as Words,
 };

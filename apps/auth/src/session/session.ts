@@ -10,7 +10,7 @@ import type * as Account from "../account/account.ts";
 import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
-import type { Place } from "./ending.ts";
+import { causeOfText, type Place } from "./ending.ts";
 
 /** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
 const KEEP_SESSIONS = 200;
@@ -65,12 +65,27 @@ type SessionGoal =
 const MAX_REST_ON = 16;
 
 /**
+ * Who or what a rest waits on. The ids come from the agent's side, so whoever shows them looks them up
+ * as the reader, and says nothing of a repository the reader can't read.
+ */
+interface SessionRestOn {
+  /** review, check, merge, mention, message or watch. */
+  readonly on: string;
+  readonly account: number | null;
+  readonly repoId: number | null;
+  /** `issue/12`, `pull/7`, `run/41` or `commit/<sha>`, in that repository. */
+  readonly thing: string | null;
+}
+
+/**
  * A session's rest with its goal unmet: `waiting` on `on`; `idle`, nothing pending; or `stalled`,
  * nothing pending and a nudge got nothing done.
  */
 interface SessionRest {
   readonly as: "waiting" | "idle" | "stalled";
   readonly on: readonly string[];
+  /** Whose or what each kind is, where githost holds it, as the agent's plugin passed it on. */
+  readonly what: readonly SessionRestOn[];
   /** People are all it waits for. */
   readonly personOnly: boolean;
   readonly at: number;
@@ -78,7 +93,8 @@ interface SessionRest {
   readonly wakeAt: number | null;
   /**
    * When what it waits on stops counting, so it's asked to look at its goal again: an hour after its
-   * last word to an agent, where that's all it waits on. null: something else will move it.
+   * last word to an agent, a day after one to a person or a watch it set. null: something else will
+   * move it, as a review does.
    */
   readonly lookAt: number | null;
 }
@@ -283,6 +299,21 @@ function waitsOnBudget(
     session.state === "asleep" &&
     session.wakeRefused !== null &&
     /budget is spent/i.test(session.wakeRefused)
+  );
+}
+
+/**
+ * Whether a live session is asleep only for want of a Claude secret it can use: githost's own door
+ * refused its turn (githostd's cause.rs, NoKey), or a message's wake since. Starting it again once there's one wakes it where it
+ * stopped, as a message does.
+ */
+function waitsOnKey(
+  session: Pick<SessionView, "state" | "wakeRefused">,
+): boolean {
+  return (
+    session.state === "asleep" &&
+    session.wakeRefused !== null &&
+    causeOfText(session.wakeRefused) === "no-key"
   );
 }
 
@@ -1420,10 +1451,18 @@ export type {
 
 export type {
   SessionRest as Rest,
+  SessionRestOn as RestOn,
   SessionFailed as Failed,
   SessionFailedWhy as FailedWhy,
 };
-export { MAX_FAILED_DETAIL, failedOf, refusalOf, waitsOnBudget, wordsOf };
+export {
+  MAX_FAILED_DETAIL,
+  failedOf,
+  refusalOf,
+  waitsOnBudget,
+  waitsOnKey,
+  wordsOf,
+};
 export {
   MAX_REST_ON,
   NO_SESSION,

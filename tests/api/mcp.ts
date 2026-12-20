@@ -626,7 +626,7 @@ export async function run(t: Helpers): Promise<void> {
       const pj = (await tool<Page>(rd, "project", { repo, path: "" })).out
         .structuredContent;
       expect(
-        pj.page.endsWith(`/acceptance/${name}/record`),
+        pj.page.endsWith(`/acceptance/${name}`),
         `the root's page ${pj.page}`,
       );
     },

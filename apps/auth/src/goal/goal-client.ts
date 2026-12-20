@@ -12,9 +12,9 @@ type Unchecked = Readonly<Record<string, unknown>>;
 async function getGoal(
   access: Client.AccountAccess,
   ref: Account.Ref,
-): Promise<Goal.View> {
+): Promise<Goal.Read> {
   const response = await Client.callAccount(access, ref, "GET", "/goal", null);
-  return response.json<Goal.View>();
+  return response.json<Goal.Read>();
 }
 
 /** `PUT /goal`: set it anew, or clear it (null). */
