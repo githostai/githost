@@ -1,4 +1,4 @@
-// The overlaps aspect (MECHANISMS.md §5), over real DO SQL: merge/compute writes a pull request's
+// The overlaps aspect (docs/contributing/pull-requests.md#overlaps), over real DO SQL: merge/compute writes a pull request's
 // branch row from mergeability's paths (+0 engine calls) and its `overlaps` check run, by
 // githost[bot], neutral either way; the first of two pull requests hears of the second without a
 // push; a merge takes its row away and the other's check stops naming it; one line of work never

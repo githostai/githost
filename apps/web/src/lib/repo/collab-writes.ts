@@ -274,6 +274,8 @@ export interface IssueOpening {
   readonly labels: readonly string[];
   readonly assignees: readonly string[];
   readonly milestone: number | undefined;
+  /** Its organization's type, by name. */
+  readonly type: string | undefined;
 }
 
 /**
@@ -310,6 +312,7 @@ export async function openIssue(
         }
       : {}),
     ...(o.milestone === undefined ? {} : { milestone: o.milestone }),
+    ...(o.type === undefined ? {} : { type: o.type }),
   };
   const i = await onRepo(s, "repo issue open", (a) =>
     IssuesClient.open(a, repo.repoId, create),

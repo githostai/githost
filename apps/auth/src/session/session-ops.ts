@@ -605,7 +605,7 @@ function computerAt(
 /**
  * What stopped the agent that nobody chose, and what it's about, or null while it works, rests with
  * nothing against it, or was stopped by someone. Its home counts the agents stopped by one thing
- * together, so `about` is the one thing that would put it right (MECHANISMS.md "Home"). A budget
+ * together, so `about` is the one thing that would put it right (the wiki's What-the-main-pages-read). A budget
  * above it is known spent here by what it refused: its last turn, or a wake (`heldAt`). Its own being
  * spent is enough by itself, with a session still open or none yet: no call of its goes until it's funded.
  */
@@ -4159,7 +4159,7 @@ function recordMachine(
 
 /**
  * Tell the agent's home its machine where it changed (account/machine): the listing row's copy, which
- * GitHub's codespace lists read (MECHANISMS.md §8). What was told last is kept, so each change is told
+ * GitHub's codespace lists read (docs/contributing/runners.md). What was told last is kept, so each change is told
  * once whichever write made it; `again` tells it as it stands (the owner's retell). Call it in the
  * transaction of the change.
  */
@@ -5122,6 +5122,35 @@ function foldOf(
     : undefined;
 }
 
+/** How a lost computer's queue words why its sessions are asleep (repo's link-actor.ts lostWhy). */
+const LOST_WHY = /^machine-lost: (.+) went offline$/;
+
+/**
+ * A computer gone past its grace, with agents running on it: the one line its agents' makers hear is the
+ * computer's, naming it, since the computer is the cause (githost#229). Keyed by the incident
+ * (`runner-lost:<runner>:<left at>`), so the line is one however many agents it stopped, and its owner's
+ * Account turns it to "back online" when the computer connects again (runner-ops.ts linkRunner). Undefined
+ * for any other sleep. A computer nothing was running on stops nobody, and nobody hears of it here: its
+ * page and the list of computers say it's offline.
+ */
+function lostFold(
+  why: string,
+  incident: string | undefined,
+): { readonly computer: string; readonly fold: Fold } | undefined {
+  const computer = LOST_WHY.exec(why)?.[1];
+  if (computer === undefined || incident?.startsWith("runner-lost:") !== true)
+    return undefined;
+  return {
+    computer,
+    fold: {
+      incident,
+      many: computer + " went offline: {n} of your agents stopped with it",
+      uncounted:
+        computer + " went offline: some of your agents stopped with it",
+    },
+  };
+}
+
 /** The page a folded line opens: the person's agents, where each one's state is. */
 const AGENTS_PAGE = "/agents";
 
@@ -5292,6 +5321,7 @@ async function tellAbout(
 const ACT_NEEDED: ReadonlySet<string> = new Set([
   "ended",
   "wake-refused",
+  "lost",
   "unheard",
   "machine-limit",
 ]);
@@ -6024,7 +6054,20 @@ async function sessionMoved(
   const backAsleep = caught.notRenewed && body.state === "asleep";
   if (moved?.state !== "asleep" && !backAsleep && !caught.resaid) return;
   if (body.why !== null && !backAsleep) {
-    if (session.wakeRefused === null)
+    const lost = lostFold(body.why, body.incident);
+    if (lost !== undefined)
+      await tellMaker(
+        access,
+        context.entity,
+        lost.computer +
+          " went offline: " +
+          context.entity.login +
+          " stopped with it",
+        "lost",
+        now,
+        lost.fold,
+      );
+    else if (session.wakeRefused === null)
       await tellWakeRefused(access, context.entity, body.why, now);
     return;
   }
@@ -6700,7 +6743,7 @@ function endMachineSession(
 
 /**
  * POST /session/machine: the agent itself, from githost's plugin, as a Claude Code session starts on
- * a person's own machine with no runner. Its run (MECHANISMS §7): started by hand by the agent's
+ * a person's own machine with no runner. Its run (docs/contributing/runners.md): started by hand by the agent's
  * person, on that machine, idempotent there on Claude Code's session id, so a resumed conversation is the
  * same run, woken if it was asleep. Another conversation of the agent's on a machine ends the one
  * before it, renewed. A live session on a runner refuses (409 busy): that one's runner holds it.

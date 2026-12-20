@@ -319,6 +319,13 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    Nor is one whose conversation you have open in a terminal there: githost leaves your window alone, and asks you to
    close it first.
 
+   **You're told when a computer goes offline with agents on it.** Once it has been gone for five minutes, whoever
+   made those agents gets one line in their notifications, naming the computer and how many agents stopped with it:
+   "studio went offline: 2 of your agents stopped with it". When it connects again, the same line says it's back
+   online and no longer counts as something gone wrong. A computer that goes offline with nothing on it, such as a
+   laptop closed for the evening, tells nobody. Neither does one that's back within five minutes, such as one that
+   restarted or changed networks. **Settings › Where agents run** always says which computers are connected, and since when.
+
 An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
 settings, plugins or MCP servers. Its environment does come from whichever shell first started Claude Code's background
 service (`claude --bg`), less the variables `githost-runner` knows to blank, so start that from a shell without secrets

@@ -94,8 +94,7 @@ function putMute(
       now,
     );
     if (kind === "repo" && repoId !== null) {
-      SlotsSql.dropRepo(sql, repoId);
-      AsksSql.sweep(sql);
+      AsksSql.forgetAll(sql, SlotsSql.dropRepo(sql, repoId));
       PushSql.dropRepo(sql, repoId);
     } else {
       SlotsSql.drop(sql, target);

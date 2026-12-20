@@ -652,29 +652,38 @@ async function tellTenantOwners(
   await callTenant(access, ref, "POST", "/reach/owners/tell", null);
 }
 
-/** `GET /reach/members/:accountId/below` (an org owner): the agents that lose what they hold here with it. */
-async function getTenantHoldersBelow(
+/** `GET /reach/members/:accountId/leaving` (an org owner): what goes with it if it leaves. */
+async function getTenantLeaving(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   accountId: number,
-): Promise<Reach.HoldersBelow> {
+): Promise<Reach.Leaving> {
   return (
     await callTenant(
       access,
       ref,
       "GET",
-      "/reach/members/" + seg(accountId) + "/below",
+      "/reach/members/" + seg(accountId) + "/leaving",
     )
-  ).json<Reach.HoldersBelow>();
+  ).json<Reach.Leaving>();
 }
 
-/** `DELETE /reach/members/:accountId` (an org owner, or the member leaving). 409 `last-owner`. */
+/**
+ * `DELETE /reach/members/:accountId` (an org owner, or the member leaving). 409 `last-owner`. `keep`: a
+ * person keeps the repositories they were given by name.
+ */
 async function deleteTenantMember(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   accountId: number,
+  q: { readonly keep: boolean },
 ): Promise<void> {
-  await callTenant(access, ref, "DELETE", "/reach/members/" + seg(accountId));
+  await callTenant(
+    access,
+    ref,
+    "DELETE",
+    "/reach/members/" + seg(accountId) + query({ keep: q.keep ? 1 : null }),
+  );
 }
 
 /** `PUT /reach/base` (an org owner). */
@@ -1561,7 +1570,7 @@ async function tenantFeedAgents(
 }
 
 /**
- * `GET /agents/listing`: a page of the owner's listing rows (MECHANISMS.md §1), in tree order (or
+ * `GET /agents/listing`: a page of the owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), in tree order (or
  * the subtree below `below`, an id or a name), newest change first (or only those ready), by when
  * each last spoke (or only those `creator` made), or those with a machine (or a repository's).
  */
@@ -2081,7 +2090,7 @@ export {
   deleteTenantTeamMember as deleteTeamMember,
   deliverToTenant as deliver,
   getTenant as get,
-  getTenantHoldersBelow as holdersBelow,
+  getTenantLeaving as leaving,
   getTenantUsage as usage,
   hideTenantView as hideView,
   listTenantInvitations as invitations,

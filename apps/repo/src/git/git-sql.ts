@@ -100,11 +100,14 @@ function selectForkHeads(
     .toArray();
 }
 
-/** Annotated tags (oid, peeled), for include-tag: the engine adds the ones a pack reaches. */
+/**
+ * Annotated tags (oid, peeled), for include-tag: the engine adds the ones a pack reaches. By their own
+ * index, which SQLite passes over for the names' to have them in order: that reads every ref there is.
+ */
 function selectTags(sql: SqlStorage): { oid: string; peeled: string }[] {
   return sql
     .exec<{ oid: string; peeled: string }>(
-      "SELECT oid, peeled FROM refs WHERE peeled IS NOT NULL ORDER BY name",
+      "SELECT oid, peeled FROM refs INDEXED BY refs_peeled WHERE peeled IS NOT NULL ORDER BY name",
     )
     .toArray();
 }

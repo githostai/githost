@@ -1966,6 +1966,13 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       OrgV3.BOUNDS.deleteMember,
     ],
     [
+      "PUT",
+      "/api/v3/orgs/:org/outside_collaborators/:username",
+      "/api/v3/orgs/acceptance/outside_collaborators/mona",
+      undefined,
+      OrgV3.BOUNDS.putOutsideCollaborator,
+    ],
+    [
       "DELETE",
       "/api/v3/orgs/:org/memberships/:username",
       "/api/v3/orgs/acceptance/memberships/mona%2Fscout",
@@ -3260,12 +3267,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/refused",
+    route: "/api/admin/accounts/:login/refused",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      const res = await call(w, "GET", "/api/v3/admin/accounts/mona/refused", {
+      const res = await call(w, "GET", "/api/admin/accounts/mona/refused", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       expect(res.status).toBe(200);
@@ -3274,7 +3281,7 @@ const CASES: readonly Case[] = [
   },
   {
     method: "POST",
-    route: "/api/v3/admin/accounts/:login/refused/replay",
+    route: "/api/admin/accounts/:login/refused/replay",
     name: "a site administrator",
     exact: false,
     async run() {
@@ -3282,7 +3289,7 @@ const CASES: readonly Case[] = [
       const res = await call(
         w,
         "POST",
-        "/api/v3/admin/accounts/mona/refused/replay",
+        "/api/admin/accounts/mona/refused/replay",
         {
           auth: "Bearer " + w.accounts.admin.token,
           body: { stream: { kind: "account", id: 9 }, seq: 3 },
@@ -3294,12 +3301,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/caps",
+    route: "/api/admin/accounts/:login/caps",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "GET", "/api/v3/admin/accounts/mona/caps", {
+      await call(w, "GET", "/api/admin/accounts/mona/caps", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -3307,12 +3314,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PUT",
-    route: "/api/v3/admin/accounts/:login/caps",
+    route: "/api/admin/accounts/:login/caps",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PUT", "/api/v3/admin/accounts/mona/caps", {
+      await call(w, "PUT", "/api/admin/accounts/mona/caps", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { agents: 2_000, reason: "runs a program" },
       });
@@ -3321,12 +3328,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/plan",
+    route: "/api/admin/accounts/:login/plan",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "GET", "/api/v3/admin/accounts/mona/plan", {
+      await call(w, "GET", "/api/admin/accounts/mona/plan", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -3334,12 +3341,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/places",
+    route: "/api/admin/accounts/:login/places",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "GET", "/api/v3/admin/accounts/mona/places", {
+      await call(w, "GET", "/api/admin/accounts/mona/places", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -3347,12 +3354,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PUT",
-    route: "/api/v3/admin/accounts/:login/places",
+    route: "/api/admin/accounts/:login/places",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PUT", "/api/v3/admin/accounts/mona/places", {
+      await call(w, "PUT", "/api/admin/accounts/mona/places", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { jobs: 100, sessions: 100 },
       });
@@ -3361,12 +3368,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/machines",
+    route: "/api/admin/accounts/:login/machines",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "GET", "/api/v3/admin/accounts/mona/machines", {
+      await call(w, "GET", "/api/admin/accounts/mona/machines", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -3374,12 +3381,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PUT",
-    route: "/api/v3/admin/accounts/:login/machines",
+    route: "/api/admin/accounts/:login/machines",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PUT", "/api/v3/admin/accounts/mona/machines", {
+      await call(w, "PUT", "/api/admin/accounts/mona/machines", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { limit_usd: 50 },
       });
@@ -3388,12 +3395,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PUT",
-    route: "/api/v3/admin/accounts/:login/plan",
+    route: "/api/admin/accounts/:login/plan",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PUT", "/api/v3/admin/accounts/mona/plan", {
+      await call(w, "PUT", "/api/admin/accounts/mona/plan", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { plan: "pro", reason: "restored" },
       });
@@ -3402,12 +3409,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PATCH",
-    route: "/api/v3/admin/users/:login/rate_limit",
+    route: "/api/admin/users/:login/rate_limit",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PATCH", "/api/v3/admin/users/mona/rate_limit", {
+      await call(w, "PATCH", "/api/admin/users/mona/rate_limit", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { rate_limit: { core: 100 } },
       });
@@ -3416,17 +3423,14 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/users/:login/notification-stats",
+    route: "/api/admin/users/:login/notification-stats",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(
-        w,
-        "GET",
-        "/api/v3/admin/users/mona/notification-stats?hours=2",
-        { auth: "Bearer " + w.accounts.admin.token },
-      );
+      await call(w, "GET", "/api/admin/users/mona/notification-stats?hours=2", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
       return w;
     },
   },
@@ -5721,6 +5725,20 @@ describe("each route's subrequest bound", () => {
       "GET /api/admin/accounts/:login/agents-all": 3 + 5,
       "PUT /api/admin/accounts/:login/agents/:agent/all": 7,
       "POST /api/admin/repos/:repo/statuses/names": 6,
+      // An account's administration: the caller, the site-admin check, the directory and one call,
+      // the places' PUT once for each number it sets.
+      "GET /api/admin/accounts/:login/refused": 6,
+      "POST /api/admin/accounts/:login/refused/replay": 6,
+      "GET /api/admin/accounts/:login/caps": 6,
+      "PUT /api/admin/accounts/:login/caps": 6,
+      "GET /api/admin/accounts/:login/plan": 6,
+      "PUT /api/admin/accounts/:login/plan": 6,
+      "GET /api/admin/accounts/:login/places": 6,
+      "PUT /api/admin/accounts/:login/places": 7,
+      "GET /api/admin/accounts/:login/machines": 6,
+      "PUT /api/admin/accounts/:login/machines": 6,
+      "PATCH /api/admin/users/:login/rate_limit": 6,
+      "GET /api/admin/users/:login/notification-stats": 6,
       "POST /api/admin/orgs": 3 + AdminOrgs.ROUTE_CALLS.create,
       "GET /api/admin/orgs/:org/members": 3 + AdminOrgs.ROUTE_CALLS.members,
       "GET /api/admin/orgs/:org/teams": 3 + AdminOrgs.ROUTE_CALLS.teams,
