@@ -1,6 +1,6 @@
 // EngineDomain: one per repository storage key (getByName(repo)), which starts and fronts its
-// Container (apps/gateway/src/container.ts's Engine, copied; program design/repo-packs.md,
-// "EngineDomain"). Every call carries a pack grant from repo, verified before anything else
+// Container (apps/gateway/src/container.ts's Engine, copied).
+// Every call carries a pack grant from repo, verified before anything else
 // (grants.ts); then the Domain mints the Container's egress token for that call (egress-auth.ts),
 // sizes and starts the Container (engine-size.ts), and forwards the call in the native engine's
 // terms. Answers pass back as the engine gives them; engine-client.ts reads them into the contract's

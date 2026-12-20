@@ -1,4 +1,4 @@
-// The code reads' content-addressed cache (system-design.md, "Read caches kept by the owning DO"):
+// The code reads' content-addressed cache:
 // the engine's JSON answer to one read, keyed by what makes it what it is, so a repository's hot
 // reads stop reaching its engine Container.
 //

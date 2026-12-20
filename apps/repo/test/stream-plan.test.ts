@@ -97,7 +97,7 @@ describe("stream plans", () => {
   });
 
   it("never gives a clone or fetch a hidden pack, and builds a clone while a ref may reach into one", () => {
-    // A hidden pack holds a deleted branch's commits (clone-carries.md, step 2), with a cut whose
+    // A hidden pack holds a deleted branch's commits, with a cut whose
     // head is the kept tip.
     const hidden = { ...pack("r/3", 10, A, C), hidden: true };
     const shown = pack("r/1", 10, A, B);

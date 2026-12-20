@@ -1,4 +1,4 @@
-// The Inbox tools (program design/mcp.md, "Inbox"): notifications, read_notification, ack_delivery
+// The Inbox tools: notifications, read_notification, ack_delivery
 // and watches, each one call to the caller's own Inbox (`i<accountId>`) with S(mcp, inbox) on the
 // seal. Descriptions and input schemas are the gateway's (apps/gateway/src/mcp/tools.ts).
 //

@@ -1,4 +1,4 @@
-// A fact store's writes (program design/directory.md, "facts"): public repositories' search facts
+// A fact store's writes: public repositories' search facts
 // and accounts' reach, written only by the Tenant's alarm in repo, one coalesced `write()` batch a
 // run. Set-based (json_each), so a batch's statements don't grow with its changes. The store is
 // derived: a lost write is redone by the next run, and a Tenant can rebuild its rows.

@@ -1,4 +1,4 @@
-// The stream aspect's types: the Account stream (system-design.md), the ordered facts an account
+// The stream aspect's types: the Account stream, the ordered facts an account
 // delivers to its home Tenant: the agent's owner's Tenant for an agent, its own for a person or an
 // organization. The events are repo's (Tenant.Ingest.AccountEvent); this aspect numbers them,
 // keeps them until acked, and delivers them in order.

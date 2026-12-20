@@ -1,4 +1,4 @@
-// The restore's ops (design/export-restore.md, "Restore: the plan"): an export's manifest, rows and
+// The restore's ops: an export's manifest, rows and
 // objects staged into an empty repository, then committed in one transaction. Every route is the
 // repository's admins' (members:admin) on api's S(api, export), as the export's are.
 //

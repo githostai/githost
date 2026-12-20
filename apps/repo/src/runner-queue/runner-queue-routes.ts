@@ -1,4 +1,4 @@
-// Every route the RunnerQueue Domain serves (program design/runner-queue.md, "Routes"). Paths are
+// Every route the RunnerQueue Domain serves. Paths are
 // within the object, `r<runnerId>`. "Principal" is the runner row's owner (a person, or a member
 // acting for the org on the row), checked against the row. "Runner" is the runner seal auth's
 // runner verify mints, meeting the notebook's five conditions. The fetch path makes no outside

@@ -1,4 +1,4 @@
-//! What a read by id may be given (program design/clone-carries.md, steps 3 and 4).
+//! What a read by id may be given.
 //!
 //! A repository's packs can hold objects nothing in the repository reaches: a refused push's, a commit a kept tip
 //! held until it was let go. Read by its id (a fetch's want, the git database API, a commit or blob

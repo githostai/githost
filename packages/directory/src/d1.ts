@@ -1,4 +1,4 @@
-// D1, read and written (program design/directory.md): queries built apart from running them
+// D1, read and written: queries built apart from running them
 // (`Query<T>`, the owner's backend-d1 pattern), so a caller that needs several runs one batch,
 // and a write is always one batch (`write`), never statements run one after another or under
 // Promise.all.
@@ -239,9 +239,9 @@ export async function primary(
 }
 
 /**
- * The directory's split trigger: half of D1's 10 GB cap, so the split (registry-design.md, "If the
- * directory is split by key later") starts with room to run. Past it, writes warn, at most once a
- * day per isolate, from the size D1 reports with every result (no extra call).
+ * The directory's split trigger: half of D1's 10 GB cap, so the split starts with room to run. Past
+ * it, writes warn, at most once a day per isolate, from the size D1 reports with every result (no
+ * extra call).
  */
 export const D1_SPLIT_BYTES = 5 * 1024 ** 3;
 const DAY_MS = 86_400_000;

@@ -1,5 +1,5 @@
 // Fixed Ed25519 test keys, for tests only: one per issuer the repo suite needs. Generated once;
-// production keys come from secrets (design/secrets.md), and serve makes fresh ones each start.
+// production keys come from secrets, and serve makes fresh ones each start.
 const AUTH_PRIVATE = {
   kty: "OKP",
   crv: "Ed25519",

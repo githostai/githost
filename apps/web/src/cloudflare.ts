@@ -60,7 +60,7 @@ export interface Env {
   readonly RawLimiter: RateLimit;
   /** The static assets; the runtime serves them before the Worker runs, and no code calls it. */
   readonly ASSETS: Service;
-  /** KV `assets`: images and similar assets (the image proxy's cache; system-design.md "Storage"). */
+  /** KV `assets`: images and similar assets (the image proxy's cache). */
   readonly assets: AssetStore;
   /** web's own Ed25519 ring, `[{kid, privateJwk}]`: it signs web's service claims. */
   readonly SERVICE_KEYS: string;

@@ -1,4 +1,4 @@
-// The views aspect's contract (org-views-design.md, fed views piece 2). Reach is pulled at read time
+// The views aspect's contract. Reach is pulled at read time
 // from the Tenant that holds it; what a home keeps is `sources`: the Tenants its accounts read, with
 // the `(sig, epoch)` the merge's page cache keys on. Each sending Tenant tells a home in order,
 // through its outbox (`views/deliver`), when one of the home's accounts gains or loses reach there.
