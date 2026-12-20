@@ -127,7 +127,7 @@ const caption = `${state === "all" ? "All" : state === "open" ? "Open" : "Closed
           author={p.user.login}
           authorKind={kindOf(p.user)}
           forWhom={ownersOf(p.provenance, [p.user]).get(p.user.login)}
-          when={p.merged ? { verb: "merged", at: ms(p.merged_at) } : p.state === "closed" ? { verb: "closed", at: ms(p.closed_at) } : { verb: "updated", at: ms(p.updated_at) }}
+          when={p.merged ? { verb: "merged", at: ms(p.merged_at) } : p.state === "closed" ? { verb: "closed", at: ms(p.closed_at) } : sortBy === "updated" ? { verb: "updated", at: ms(p.updated_at) } : { verb: "opened", at: ms(p.created_at) }}
           base={p.base.ref}
           revision={p.revision}
           review={p.review_state === "approved" ? "approved" : p.review_state === "rejected" ? "rejected" : null}
