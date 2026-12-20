@@ -287,7 +287,6 @@
   "TenantDomain GET /statuses/:id",
   "TenantDomain GET /statuses/beside",
   "TenantDomain GET /statuses/since",
-  "TenantDomain GET /stops/:accountId",
   "TenantDomain GET /timeline",
   "TenantDomain GET /views/activity",
   "TenantDomain POST /",
