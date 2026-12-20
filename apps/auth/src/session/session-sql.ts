@@ -458,6 +458,20 @@ interface SessionMove {
   readonly by?: number | undefined;
   /** Ending: what its runner kept of its work. */
   readonly kept?: readonly Inbound.KeptWork[] | null | undefined;
+  /** A runner's move: what else it says. One githost makes itself says nothing more. */
+  readonly said?: SessionMoveSaid | undefined;
+}
+
+/** What its runner's move says beside its state, written with it. */
+interface SessionMoveSaid {
+  /** The move's place in its runner's outbox: one told again, or late, is behind it. */
+  readonly seq: number;
+  /** Asleep until then on its owner's Claude limit; null otherwise. */
+  readonly until: number | null;
+  /** Why it can't go on from its sleep; null when nothing holds it. */
+  readonly refused: string | null;
+  /** Its home is told a moment of it, whatever state it comes to. */
+  readonly moment: boolean;
 }
 
 /**
@@ -488,6 +502,10 @@ function moveSession(
     move.kept !== undefined && move.kept !== null && move.kept.length > 0
       ? JSON.stringify(move.kept)
       : null;
+  const { said } = move;
+  const asleep = to === "asleep";
+  const told =
+    said !== undefined && (said.moment || asleep || to === "running");
   sql
     .exec(
       "UPDATE Session SET unheardAt = CASE WHEN state = ? THEN unheardAt ELSE NULL END, " +
@@ -496,7 +514,11 @@ function moveSession(
         "endedAt = CASE WHEN ? = 'ended' THEN ? ELSE endedAt END, " +
         "endedWhy = CASE WHEN ? = 'ended' THEN ? ELSE endedWhy END, " +
         "endedBy = coalesce(endedBy, ?), kept = coalesce(?, kept), " +
-        "stoppingAt = CASE WHEN ? = 'stopping' THEN coalesce(stoppingAt, ?) ELSE stoppingAt END " +
+        "stoppingAt = CASE WHEN ? = 'stopping' THEN coalesce(stoppingAt, ?) ELSE stoppingAt END, " +
+        "lastMoveSeq = coalesce(?, lastMoveSeq), " +
+        "waitsUntil = CASE WHEN ? THEN ? ELSE waitsUntil END, " +
+        "wakeRefused = CASE WHEN ? THEN ? ELSE wakeRefused END, " +
+        "momentToldAt = CASE WHEN ? THEN coalesce(momentToldAt, ?) ELSE momentToldAt END " +
         "WHERE accountId = ? AND id = ? RETURNING id",
       to,
       to,
@@ -511,6 +533,13 @@ function moveSession(
       move.by ?? null,
       kept,
       to,
+      now,
+      said?.seq ?? null,
+      said === undefined ? 0 : 1,
+      asleep ? (said?.until ?? null) : null,
+      said !== undefined && asleep ? 1 : 0,
+      said?.refused ?? null,
+      told ? 1 : 0,
       now,
       ref.accountId,
       ref.id,
@@ -734,7 +763,19 @@ function setWakeRefused(
     .toArray();
 }
 
-/** Asleep until `until` on its owner's Claude limit; null once that's over, or it ran. */
+/** Whether the home has been told a moment of this session. */
+function isMomentTold(sql: SqlStorage, ref: Session.Ref): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM Session WHERE accountId = ? AND id = ? AND momentToldAt IS NOT NULL",
+        ref.accountId,
+        ref.id,
+      )
+      .toArray().length > 0
+  );
+}
+
 /**
  * Mark that the home has been told a moment of this session; true when it hadn't been before. One
  * write, which a second call finds already done.
@@ -756,6 +797,7 @@ function markMomentTold(
   );
 }
 
+/** Asleep until `until` on its owner's Claude limit; null once that's over, or it ran. */
 function setWaitsUntil(
   sql: SqlStorage,
   ref: Session.Ref,
@@ -1553,6 +1595,7 @@ export {
   setHeld,
   setStopped,
   setWakeRefused,
+  isMomentTold,
   markMomentTold,
   setWaitsUntil,
   upsertGuide,
