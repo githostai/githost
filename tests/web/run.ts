@@ -14085,6 +14085,57 @@ jobs:
       ).id;
       const base = `/orgs/pt-tools/projects/${n}`;
 
+      // The sidebar's Projects (components/collab/SideProjects.astro) at its worst case: the issue
+      // in 25 Projects, the most it lists, and one more linked to the repository to add it to, under
+      // Edit for someone who can triage.
+      {
+        for (let i = 2; i <= 25; i++) {
+          const more = await gql<{
+            createProjectV2: { projectV2: { number: number } };
+          }>(
+            `mutation{createProjectV2(input:{ownerId:${JSON.stringify(organization.id)},title:"Tools ${String(i)}"}){projectV2{number}}}`,
+          );
+          await api(
+            "POST",
+            `/api/v3/orgs/pt-tools/projectsV2/${more.createProjectV2.projectV2.number}/items`,
+            {
+              body: {
+                type: "Issue",
+                owner: "pt-tools",
+                repo: "work",
+                number: issue.number,
+              },
+            },
+          );
+        }
+        const { repository } = await gql<{ repository: { id: string } }>(
+          'query{repository(owner:"pt-tools",name:"work"){id}}',
+        );
+        const spare = await gql<{
+          createProjectV2: { projectV2: { id: string } };
+        }>(
+          `mutation{createProjectV2(input:{ownerId:${JSON.stringify(organization.id)},title:"Spare"}){projectV2{id}}}`,
+        );
+        await gql(
+          `mutation{linkProjectV2ToRepository(input:{projectId:${JSON.stringify(spare.createProjectV2.projectV2.id)},repositoryId:${JSON.stringify(repository.id)}}){repository{id}}}`,
+        );
+        const issuePage = await b.get(`/pt-tools/work/issues/${issue.number}`);
+        const islandAt = must(
+          /fetch\("(\/_server-islands\/SideProjects\?[^"]+)"/.exec(
+            issuePage.html,
+          )?.[1],
+          "the issue's SideProjects island",
+        );
+        const sideProjects = await b.get(islandAt);
+        expect(
+          sideProjects.status === 200 &&
+            shows(sideProjects.html, "Tools 25") &&
+            shows(sideProjects.html, "Spare") &&
+            shows(sideProjects.html, "Add to project"),
+          `SideProjects: ${sideProjects.status}, not the 25 Projects with Edit's one to add`,
+        );
+      }
+
       // Settings.
       const here = `${base}/settings`;
       const page = await b.get(here);
