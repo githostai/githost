@@ -24,7 +24,7 @@ import { menuQuery, menusOf, withParam } from "../../../../lib/paging";
 import Sidebar from "../../../../components/collab/Sidebar.astro";
 import IssueSpent from "../../../../components/spend/IssueSpent.astro";
 import SideProjects from "../../../../components/collab/SideProjects.astro";
-import { addOpened, MAX_ADDED_TO } from "../../../../lib/projects/repo-projects";
+import { savedProjects } from "../../../../lib/projects/repo-projects";
 import Locked from "../../../../components/collab/Locked.astro";
 import SideLinked from "../../../../components/collab/SideLinked.astro";
 import SideSubscribe from "../../../../components/collab/SideSubscribe.astro";
@@ -73,13 +73,11 @@ if (Astro.request.method === "POST") {
     const said = await deletedSaid(await deleteFrom(s, name, String(form.get("image") ?? "")));
     return Astro.redirect(after(here, said), 303);
   }
-  // Add to a project, from the sidebar's Projects (components/collab/SideProjects): the Project's own
-  // write, which says why when it refuses.
-  if (form.get("action") === "project-add") {
-    // Several at once, as the checkboxes allow, at most as many as New issue takes.
-    const ids = [...new Set(form.getAll("project").map(Number))].filter((id) => Number.isSafeInteger(id) && id > 0).slice(0, MAX_ADDED_TO);
-    const refused = ids.length > 0 ? await addOpened(s, ids, { repoId: found.repoId, full: repo.full_name ?? repo.name, number: num }) : ["Choose a project."];
-    return Astro.redirect(after(here, refused.length === 0 ? { done: ids.length === 1 ? "Added to the project." : `Added to ${String(ids.length)} projects.` } : { failed: `Not added: ${refused.join(" ")}` }) + "#side-projects", 303);
+  if (form.get("action") === "project-save") {
+    // Save in the sidebar's Projects: the Projects checked get it and those unchecked lose it, each
+    // Project's own write, which says why when it refuses (lib/projects/repo-projects.ts).
+    const saved = await savedProjects(s, form, { repoId: found.repoId, full: repo.full_name ?? repo.name, number: num });
+    return Astro.redirect(after(here, saved) + "#side-projects", 303);
   }
   try {
     const r = await issueAction(repoIssueWrites(s, place, num), form, "issue");

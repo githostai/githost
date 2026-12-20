@@ -168,6 +168,32 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForURL(/done=Image/);
   const after = await page.request.get(new URL(src, page.url()).href);
   check("the image is gone for good", after.status() === 404, after.status());
+  // Its place in the comment now shows the "Image unavailable" box, its sentence kept as the alt.
+  const gone = page.locator(`img[src="${src}"]`).first();
+  await gone.waitFor();
+  let drawn = false;
+  for (let i = 0; i < 40 && !drawn; i++) {
+    drawn = await page.evaluate<boolean>(
+      `[...document.querySelectorAll("img")].some((i) => i.alt === ${JSON.stringify(KIOSK)} && i.complete && i.naturalWidth > 1)`,
+    );
+    if (!drawn) await page.waitForTimeout(250);
+  }
+  check("its place shows the unavailable box", drawn);
+  for (const colorScheme of ["light", "dark"] as const)
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await gone.scrollIntoViewIfNeeded();
+      await shot(`image-gone-${String(width)}-${colorScheme}`);
+    }
+  check(
+    "the box fits 390 without scrolling sideways",
+    await page.evaluate<boolean>(
+      "document.documentElement.scrollWidth <= document.documentElement.clientWidth",
+    ),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
 
   // Something that says it's an image and isn't one: refused, in the server's words, the text kept.
   await box.fill("Another:\n");
