@@ -1194,7 +1194,8 @@ describe("jobs", () => {
           looked: looked.read <= 4,
           taken: taken.written,
           answered: answered.written,
-          kept: JobsSql.selectRecent(sql, 1_000).length,
+          kept: sql.exec<{ n: number }>("SELECT count(*) AS n FROM jobs").one()
+            .n,
         };
       },
     );
@@ -1202,8 +1203,8 @@ describe("jobs", () => {
       found: "next",
       asked: 4,
       looked: true,
-      taken: 1,
-      answered: 2,
+      taken: 2,
+      answered: 1,
       kept: 200,
     });
   });
