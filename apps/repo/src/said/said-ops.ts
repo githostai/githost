@@ -234,12 +234,14 @@ async function remove(
     });
   if (said.removed !== null) return;
   const removed = { by, at: now };
-  // One restored here has no original at its home.
-  if (ref.statusId < Said.RESTORED)
-    await context.ports.tenant.removeStatus(ref.homeId, ref.statusId, {
-      repoId: context.entity.repoId,
-      ...removed,
-    });
+  await context.ports.tenant.removeStatus(ref.homeId, ref.statusId, {
+    repoId: context.entity.repoId,
+    ...removed,
+    // A copy a restore brought back has a number of its own: its home finds what was said then.
+    ...(ref.statusId < Said.RESTORED
+      ? {}
+      : { said: { agentId: said.agentId, at: said.at } }),
+  });
   SaidSql.remove(context.sql, ref, said.agentId, removed);
 }
 

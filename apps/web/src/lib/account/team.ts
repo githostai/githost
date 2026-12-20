@@ -217,6 +217,7 @@ export async function readMembers(
         incident: null,
         below: at.under,
         ready: false,
+        withMe: false,
         creator: null,
         repo: null,
         // A place in the tree is a path of hex digits (creator-path.ts): anything else reads from the top.
