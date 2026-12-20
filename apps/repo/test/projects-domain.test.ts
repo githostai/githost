@@ -5181,6 +5181,17 @@ describe("its items follow their issues", () => {
       const whole = await read(query);
       expect([query, whole.cut, whole.from]).toEqual([query, null, added]);
     }
+
+    // An item with no history kept (a backup from before it was) starts the chart no earlier.
+    await history(2);
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "DELETE FROM item_states WHERE item_id = ?",
+        quiet,
+      );
+    });
+    const bare = await read("range=max");
+    expect([bare.cut, bare.from]).toEqual([null, added]);
   });
 
   it("draws insights charts: counts or sums by a field, grouped and filtered; saved, changed and deleted", async () => {
