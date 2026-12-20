@@ -6,6 +6,7 @@ import migration0007 from "../../../migrations/slots/0007-tables.sql";
 import migration0008 from "../../../migrations/slots/0008-no-lease.sql";
 import migration0009 from "../../../migrations/slots/0009-unheard.sql";
 import migration0010 from "../../../migrations/slots/0010-asks.sql";
+import migration0011 from "../../../migrations/slots/0011-fewer-indexes.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -18,6 +19,7 @@ const slotsMigrations: readonly Migration[] = [
   { aspect: "slots", version: 8, name: "no-lease", sql: migration0008 },
   { aspect: "slots", version: 9, name: "unheard", sql: migration0009 },
   { aspect: "slots", version: 10, name: "asks", sql: migration0010 },
+  { aspect: "slots", version: 11, name: "fewer-indexes", sql: migration0011 },
 ];
 
 /**
@@ -329,15 +331,44 @@ type UnheardRow = Pick<
   | "by"
   | "retiredMentionId"
   | "reach"
-> & { readonly repoId: number | null };
+> & { readonly repoId: number | null; readonly at: number };
 
-/** The slots holding something not yet heard, settled or not, oldest first, at most `limit`. */
-function unheardSlots(sql: SqlStorage, limit: number): UnheardRow[] {
+/** Where a walk of the unheard slots stands: the last one it passed. */
+interface UnheardAfter {
+  readonly at: number;
+  readonly key: string;
+}
+
+/**
+ * The slots past `after` holding something not yet heard, oldest first, at most `limit`. Each either
+ * rang and isn't acknowledged or is still settling, so two indexes the slots have anyway find them:
+ * slots_unacked is in this order, and what's settling is a few minutes' worth and the lines held.
+ */
+function unheardSlots(
+  sql: SqlStorage,
+  after: UnheardAfter | undefined,
+  limit: number,
+): UnheardRow[] {
+  const page = (index: string, where: string): string =>
+    "SELECT * FROM (SELECT key, repo_id AS repoId, repo, subject, seen_facets AS seen, now_facets AS now, actor, by, " +
+    "retired_mention_id AS retiredMentionId, reach, at FROM slots INDEXED BY " +
+    index +
+    " WHERE " +
+    where +
+    " AND seen_facets != now_facets AND (at, key) > (?1, ?2) ORDER BY at, key LIMIT ?3)";
+  const unacked =
+    "fired IS NOT NULL AND (delivered IS NULL OR delivered != fired)";
   return sql
     .exec<UnheardRow>(
-      "SELECT key, repo_id AS repoId, repo, subject, seen_facets AS seen, now_facets AS now, actor, by, " +
-        "retired_mention_id AS retiredMentionId, reach FROM slots " +
-        "INDEXED BY slots_unheard WHERE seen_facets != now_facets ORDER BY at, key LIMIT ?",
+      page("slots_unacked", unacked) +
+        " UNION ALL " +
+        page(
+          "slots_due",
+          "due IS NOT NULL AND (fired IS NULL OR delivered = fired)",
+        ) +
+        " ORDER BY at, key LIMIT ?3",
+      after?.at ?? -1,
+      after?.key ?? "",
       limit,
     )
     .toArray();
@@ -798,30 +829,33 @@ function waitingSlots(
     .toArray();
 }
 
-/**
- * Retention's page: delete at most `limit` idle slots (nothing due) last updated before `before`,
- * oldest first. Returns how many went. A slot with something due is kept whatever its age.
- */
-function pruneSlots(sql: SqlStorage, before: number, limit: number): number {
+/** Retention's page: at most `limit` slots past `after`, by key. `due` says whether something waits. */
+function pageSlots(
+  sql: SqlStorage,
+  after: string,
+  limit: number,
+): {
+  readonly key: string;
+  readonly due: number | null;
+  readonly updatedAt: number;
+}[] {
   return sql
-    .exec<{ readonly key: string }>(
-      "DELETE FROM slots WHERE key IN (SELECT key FROM slots " +
-        "WHERE due IS NULL AND updated_at < ? ORDER BY updated_at LIMIT ?) RETURNING key",
-      before,
+    .exec<{ key: string; due: number | null; updatedAt: number }>(
+      "SELECT key, due, updated_at AS updatedAt FROM slots WHERE key > ? ORDER BY key LIMIT ?",
+      after,
       limit,
     )
-    .toArray().length;
+    .toArray();
 }
 
-/** When the oldest idle slot was last updated; null with none. */
-function oldestIdle(sql: SqlStorage): number | null {
-  return (
-    sql
-      .exec<{ readonly updatedAt: number }>(
-        "SELECT updated_at AS updatedAt FROM slots WHERE due IS NULL ORDER BY updated_at LIMIT 1",
-      )
-      .toArray()[0]?.updatedAt ?? null
-  );
+/** The slots go: past retention, with nothing due. */
+function dropSlots(sql: SqlStorage, keys: readonly string[]): void {
+  sql
+    .exec(
+      "DELETE FROM slots WHERE key IN (SELECT value FROM json_each(?)) RETURNING key",
+      JSON.stringify(keys),
+    )
+    .toArray();
 }
 
 export type {
@@ -832,13 +866,14 @@ export type {
   AskRow,
   SlotRow,
   SlotWrite,
+  UnheardAfter,
   UnheardRow,
   WaitingRow,
 };
 export {
   askOutside,
-  oldestIdle,
-  pruneSlots as prune,
+  dropSlots as dropAll,
+  pageSlots as page,
   countHeld,
   countReady,
   dropRepoSlots as dropRepo,
