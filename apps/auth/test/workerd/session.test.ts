@@ -4989,23 +4989,23 @@ describe("what a move writes (#373)", () => {
     const running = await rowsOf(moveOf(id, 3, "running"));
     await delivered();
     const first = await rowsOf(moveOf(id, 4, "asleep"));
-    // Measured for #373: the session's row, the agent's compact state, and the event for its home; and,
-    // when no delivery waits already, the queue's message (its row and index). Before session-open/0002
-    // and stream/0004, the session's row cost 3 and the event 2 (5 with the queue's): 6 and 9.
+    // Measured for #373: the session's row and the event for its home; and, when no delivery waits
+    // already, the queue's message (its row and index). The agent's compact state is read from its
+    // sessions (session-state/0001), so nothing else is written. Before session-open/0002, stream/0004
+    // and that, the session's row cost 3, the compact state 1 and the event 2 (5 with the queue's): 6
+    // and 9.
     const session = "1 UPDATE Session SET";
-    const state = "1 UPDATE SessionState SET";
     const event = "1 INSERT INTO StreamEvent";
     const starts = (by: string[]): string[] =>
       by.map((b) => b.split(" ").slice(0, 4).join(" "));
-    expect(starts(asleep.by)).toEqual([session, state, event]);
-    expect(starts(running.by)).toEqual([session, state, event]);
+    expect(starts(asleep.by)).toEqual([session, event]);
+    expect(starts(running.by)).toEqual([session, event]);
     expect(starts(first.by)).toEqual([
       session,
-      state,
       event,
       "2 INSERT INTO actor_queue",
     ]);
-    expect(first.written).toBe(5);
+    expect(first.written).toBe(4);
   });
 });
 

@@ -1335,12 +1335,12 @@ const COMPACT_STATES: readonly SessionCompact["state"][] = [
 const isCompactState = (value: unknown): value is SessionCompact["state"] =>
   COMPACT_STATES.some((s) => s === value);
 
-/** The agent's SessionState row (one per agent): its compact state and its marks. */
+/**
+ * The agent's SessionState row (one per agent): its marks. Its compact state isn't kept here: it's
+ * read from its sessions (session-ops.ts compactNow), so a move writes the session's row alone.
+ */
 type SessionStateRow = {
   readonly accountId: number;
-  readonly state: string;
-  readonly since: number | null;
-  readonly session: string | null;
   readonly heardAt: number;
   readonly prunedBefore: number | null;
   readonly listedGeneration: number;
@@ -1350,19 +1350,6 @@ type SessionStateRow = {
   /** Since when a spent budget keeps it from waking for what waits for it. */
   readonly heldAt: number | null;
 };
-
-/** A compact state's columns, as SessionState and SessionListed keep them. */
-type SessionCompactRow = {
-  readonly state: string;
-  readonly since: number | null;
-  readonly session: string | null;
-};
-
-/** A compact state as a row keeps it. */
-function compactOfRow(row: SessionCompactRow): SessionCompact {
-  if (!isCompactState(row.state)) throw new Error("session: bad compact state");
-  return { state: row.state, since: row.since, session: row.session };
-}
 
 /**
  * May a token stand for `session` of `agent` at `now`? While the session isn't ended: stopping still
@@ -1450,7 +1437,6 @@ export type {
   SessionVal as Val,
   SessionRow as Row,
   SessionStateRow as StateRow,
-  SessionCompactRow as CompactRow,
   SessionState as State,
   SessionGoal as Goal,
   SessionCause as Cause,
@@ -1531,7 +1517,6 @@ export {
 export {
   MAX_REST_ON,
   NO_SESSION,
-  compactOfRow,
   fromSessionRow as fromRow,
   goalKey,
   goalRepo,

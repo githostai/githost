@@ -23,6 +23,7 @@ import limit0001 from "../../migrations/session-limit/0001-limit.sql";
 import open0001 from "../../migrations/session-open/0001-indexes.sql";
 import open0002 from "../../migrations/session-open/0002-by-ends.sql";
 import queued0001 from "../../migrations/session-queued/0001-state.sql";
+import state0001 from "../../migrations/session-state/0001-no-compact.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import * as Session from "./session.ts";
@@ -59,6 +60,9 @@ const fromMigrations: readonly Migration[] = [
   // session's own numbers start at 13, folded from older ones, so an object's record of that aspect
   // may hold a higher number than any file here, and a session/0014 would be skipped there.
   { aspect: "session-queued", version: 1, name: "state", sql: queued0001 },
+  // SessionState no longer keeps a copy of the compact state: after session-queued, which remakes a
+  // column of the same table.
+  { aspect: "session-state", version: 1, name: "no-compact", sql: state0001 },
 ];
 
 const COLUMNS =
@@ -79,8 +83,7 @@ const SELECT =
   "FROM Session s LEFT JOIN SessionGuide g ON g.accountId = s.accountId AND g.session = s.id ";
 
 const STATE_COLUMNS =
-  "accountId, state, since, session, heardAt, prunedBefore, listedGeneration, listedDirty, " +
-  "stopped, heldAt";
+  "accountId, heardAt, prunedBefore, listedGeneration, listedDirty, stopped, heldAt";
 
 const LIVE = "('starting', 'running', 'asleep')";
 /**
@@ -279,6 +282,38 @@ function selectLastEnded(sql: SqlStorage, accountId: number): number | null {
     .one().endedAt;
 }
 
+/**
+ * The agent's compact state, read from its sessions: the newest not ended (a renew's new one over the
+ * one it stops), `unheard` for a running one nothing takes for, else `none` since the last ended.
+ */
+function selectCompact(sql: SqlStorage, accountId: number): Session.Compact {
+  const open = selectOpen(sql, accountId);
+  return open === undefined
+    ? { state: "none", since: selectLastEnded(sql, accountId), session: null }
+    : open.state === "running" && open.unheardAt !== null
+      ? { state: "unheard", since: open.unheardAt, session: open.id }
+      : { state: open.state, since: open.since, session: open.id };
+}
+
+/**
+ * The compact state as the first change since it was last taken found it, by the storage it was
+ * changed through: what session-ops.ts recompact compares with, in place of a stored copy.
+ */
+const compactBefore = new WeakMap<SqlStorage, Session.Compact>();
+
+/** Before a change that can move the compact state: keep it as it stands, unless one is kept already. */
+function noteCompact(sql: SqlStorage, accountId: number): void {
+  if (!compactBefore.has(sql))
+    compactBefore.set(sql, selectCompact(sql, accountId));
+}
+
+/** The compact state as the changes since the last take found it, and forget it; undefined: none. */
+function takeCompactBefore(sql: SqlStorage): Session.Compact | undefined {
+  const before = compactBefore.get(sql);
+  compactBefore.delete(sql);
+  return before;
+}
+
 /** The agent's newest session that ran on a runner: a conversation was started in it. */
 function selectLastRan(
   sql: SqlStorage,
@@ -340,6 +375,7 @@ function insertSession(
   def: Session.Def,
   now: number,
 ): Session.Val {
+  noteCompact(sql, def.accountId);
   sql
     .exec(
       "INSERT INTO Session (" +
@@ -515,6 +551,7 @@ function moveSession(
 ): Session.Val | undefined {
   const before = selectSession(sql, ref);
   if (before === undefined || before.state === "ended") return undefined;
+  noteCompact(sql, ref.accountId);
   const to =
     before.state === "stopping" && state !== "ended" ? "stopping" : state;
   const nativeId = move.nativeId ?? null;
@@ -719,6 +756,7 @@ function setGoal(
 
 /** A running session nothing takes deliveries for: true when newly so. */
 function markUnheard(sql: SqlStorage, ref: Session.Ref, now: number): boolean {
+  noteCompact(sql, ref.accountId);
   return (
     sql
       .exec(
@@ -764,6 +802,7 @@ function markWoken(
 
 /** Its deliveries are taken again: no longer unheard. True when it was. */
 function markHeard(sql: SqlStorage, ref: Session.Ref): boolean {
+  noteCompact(sql, ref.accountId);
   return (
     sql
       .exec(
@@ -849,6 +888,7 @@ function revertSession(
   state: Session.State,
   since: number,
 ): void {
+  noteCompact(sql, ref.accountId);
   sql
     .exec(
       "UPDATE Session SET state = ?, since = ?, endedBy = NULL, stoppingAt = NULL WHERE accountId = ? AND id = ? " +
@@ -1223,6 +1263,7 @@ interface SessionPruned {
  * moved it meanwhile (a stop), no job of its was ever queued.
  */
 function deleteUnstarted(sql: SqlStorage, ref: Session.Ref): void {
+  noteCompact(sql, ref.accountId);
   sql.exec(
     "DELETE FROM Session WHERE accountId = ? AND id = ?",
     ref.accountId,
@@ -1282,7 +1323,7 @@ function pruneSessions(sql: SqlStorage, accountId: number): SessionPruned {
   return { ids, before };
 }
 
-/** The agent's SessionState row, made on first use: no session, nothing heard, nothing told. */
+/** The agent's SessionState row, made on first use: nothing heard, nothing told. */
 function ensureState(sql: SqlStorage, accountId: number): Session.StateRow {
   const kept = selectState(sql, accountId);
   if (kept !== undefined) return kept;
@@ -1290,7 +1331,7 @@ function ensureState(sql: SqlStorage, accountId: number): Session.StateRow {
     .exec<Session.StateRow>(
       "INSERT INTO SessionState (" +
         STATE_COLUMNS +
-        ") VALUES (?, 'none', NULL, NULL, 0, NULL, 0, 0, NULL, NULL) RETURNING " +
+        ") VALUES (?, 0, NULL, 0, 0, NULL, NULL) RETURNING " +
         STATE_COLUMNS,
       accountId,
     )
@@ -1310,9 +1351,8 @@ function selectState(
     .toArray()[0];
 }
 
-/** What a change of the agent's compact state writes, on its one row. */
+/** What a change of the agent's compact state writes, on its one row: its marks, when one changes. */
 interface SessionStateChange {
-  readonly compact: Session.Compact;
   /** What its home is told stopped it (JSON), or null. */
   readonly stopped: string | null;
   readonly heldAt: number | null;
@@ -1320,20 +1360,17 @@ interface SessionStateChange {
   readonly listed: boolean;
 }
 
-/** Keep the agent's compact state, in one write of the row the caller has read (ensureState). */
+/** Keep the agent's marks, in one write of the row the caller has read (ensureState). */
 function writeState(
   sql: SqlStorage,
   accountId: number,
-  { compact, stopped, heldAt, listed }: SessionStateChange,
+  { stopped, heldAt, listed }: SessionStateChange,
 ): void {
   sql
     .exec(
-      "UPDATE SessionState SET state = ?1, since = ?2, session = ?3, stopped = ?4, heldAt = ?5, " +
-        "listedGeneration = listedGeneration + ?6, listedDirty = max(listedDirty, ?6) " +
-        "WHERE accountId = ?7 RETURNING accountId",
-      compact.state,
-      compact.since,
-      compact.session,
+      "UPDATE SessionState SET stopped = ?1, heldAt = ?2, " +
+        "listedGeneration = listedGeneration + ?3, listedDirty = max(listedDirty, ?3) " +
+        "WHERE accountId = ?4 RETURNING accountId",
       stopped,
       heldAt,
       listed ? 1 : 0,
@@ -1568,6 +1605,9 @@ function setMachineState(
 }
 
 export {
+  noteCompact,
+  selectCompact,
+  takeCompactBefore,
   selectLastMetered,
   setActivity,
   fillRunsOn,

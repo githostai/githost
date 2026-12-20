@@ -723,12 +723,13 @@ describe("an agent's goal", () => {
         [read - floor, written],
       ]),
     );
-    // An act's own rows are two, and telling its home is two more. A set and a call are audited too
-    // (10), and a claim queues the word to whoever set the goal (2).
+    // An act's own rows are two, and telling its home is one more, its event: the agent's compact
+    // state is read from its sessions, not written (session-state/0001). A set and a call are audited
+    // too (10), and a claim queues the word to whoever set the goal (2).
     expect(past).toEqual({
-      set: [26, 14],
-      claim: [14, 6],
-      call: [26, 14],
+      set: [27, 13],
+      claim: [15, 5],
+      call: [27, 13],
       plain: [0, 0],
       rest: [2, 1],
       again: [2, 0],
@@ -736,7 +737,7 @@ describe("an agent's goal", () => {
       look: [4, 3],
       relook: [6, 4],
       // Its state, its rest, the look taken back, its home told, and the word to whoever set the goal.
-      idle: [19, 10],
+      idle: [17, 8],
     });
   });
 });

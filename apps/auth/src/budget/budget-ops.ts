@@ -390,11 +390,13 @@ function waitsOnBudget(context: Account.Context): boolean {
 
 /** Whether the agent's session is up (starting or running): spending, or held by its plugin. */
 function isUp(context: Account.Context): boolean {
-  const state = SessionSql.selectState(
-    context.sql,
-    context.entity.accountId,
-  )?.state;
-  return state === "running" || state === "starting";
+  // As its compact state says it: a running session nothing takes for is unheard, not up.
+  const live = SessionSql.selectLive(context.sql, context.entity.accountId);
+  return (
+    live !== undefined &&
+    (live.state === "starting" ||
+      (live.state === "running" && live.unheardAt === null))
+  );
 }
 
 /** Queue a budget's news for its Inbox (budget/tell), in the caller's transaction. */
