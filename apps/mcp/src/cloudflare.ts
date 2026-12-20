@@ -38,7 +38,7 @@ interface McpEnv {
   /** Credentials checked per IP address: a request whose credential no isolate has a seal for (config/resources.ts verifyLimiter). */
   readonly VerifyLimiter: RateLimit;
 
-  /** mcp's own Ed25519 ring (secrets.md): the service claims it signs. */
+  /** mcp's own Ed25519 ring: the service claims it signs. */
   readonly SERVICE_KEYS: string;
   /** The image proxy's MAC key, for when a tool renders HTML (none does yet). */
   readonly IMAGE_PROXY_KEYS: string;
@@ -67,7 +67,7 @@ interface McpLimiter {
 }
 
 /**
- * What the service scope uses of the Env, typed structurally (lib.md: clients are typed
+ * What the service scope uses of the Env, typed structurally (clients are typed
  * structurally): the Worker's own bindings satisfy it, and so do the tests' fakes of auth and repo,
  * which can't be a DurableObjectNamespace or a Fetcher.
  */

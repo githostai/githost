@@ -3,7 +3,7 @@
 -- and the schema guard (packages/directory/src/d1.ts `write`) looks for this name. The next change is
 -- the next number, in a file of its own.
 
--- auth's D1 `signin` (system-design.md, Storage): sign-in's lookups, bound only by auth's service
+-- auth's D1 `signin`: sign-in's lookups, bound only by auth's service
 -- scope. External identities linked to people, the instance's sign-in settings, invitations, and
 -- the site-administrator list (a copy for listing; each Account's row is the authority).
 -- Accounts are named by id, never by login, so a rename changes nothing here.

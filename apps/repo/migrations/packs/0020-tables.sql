@@ -21,7 +21,7 @@ CREATE TABLE packs (
   -- the wants reach. It clears as refs reach the tips, or when reclaim finds or leaves nothing
   -- unreachable in the pack.
   stray TEXT,
-  -- What a clone carries (program design/clone-carries.md, step 2). A deleted or force-pushed branch's
+  -- What a clone carries. A deleted or force-pushed branch's
   -- commits stay for the restore window, kept by their kept tips, and so do the commits only drafts,
   -- open decisions and the merge queue reach. No clone or fetch may be given them, and reads by id,
   -- pushes' checks of what they build on aside, still find them.
@@ -41,7 +41,7 @@ CREATE TABLE pack_garbage (
   reason TEXT
 );
 
--- A push between /git/receive/start and /git/receive/commit (system-design.md, Push): its pack's
+-- A push between /git/receive/start and /git/receive/commit: its pack's
 -- key, the Tenant's reservation, and when it expires unless committed (packs/receive-expire).
 CREATE TABLE receives (
   id TEXT PRIMARY KEY,
@@ -60,7 +60,7 @@ CREATE TABLE receives (
   -- having duplicates when a pack listed since may share objects with it (insertPack's `known`). Null
   -- for a receive that doesn't say: then the packs its check used.
   listed TEXT,
-  -- A push whose pack goes to R2 before the engine sees it (push-via-r2.md): the multipart upload its
+  -- A push whose pack goes to R2 before the engine sees it: the multipart upload its
   -- start made, which the receive owns until it ends. The receive's expiry aborts it, so no upload is
   -- left that nothing will end. Null: none (the engine stores the pack, or one put does).
   upload_id TEXT,
@@ -80,7 +80,7 @@ CREATE TABLE pack_work (
   cursor TEXT
 );
 
--- The pack aspect's Container jobs (design/repo-packs.md, "A Container job"): one row per repack,
+-- The pack aspect's Container jobs: one row per repack,
 -- scan or rewrite repo started on EngineDomain. `state` runs running → reported → swapped or refused
 -- (a refusal may come straight from running, at the deadline). `inputs`: the packs it replaces (a
 -- JSON array of keys); `output_key`: the pack it stores, garbage unless swapped in; `roots_hash`: the
@@ -109,7 +109,7 @@ CREATE UNIQUE INDEX pack_jobs_running ON pack_jobs (state) WHERE state = 'runnin
 -- listing's): read from the newest down, not across every job the repository ever ran.
 CREATE INDEX pack_jobs_started ON pack_jobs (started_at);
 
--- Reclaim (design/repo-packs.md, "Reclaim"): the last scan's result per pack, and the roots the
+-- Reclaim: the last scan's result per pack, and the roots the
 -- running rewrite walked from.
 --
 -- pack_live: a pack as the scan found it. `live`, its bytes reachable that no older pack holds;
@@ -142,7 +142,7 @@ CREATE TABLE pack_job_roots (
 -- which this index reads a page at a time, rather than sorting the whole table for every page.
 CREATE INDEX pack_job_roots_visible ON pack_job_roots (visible, oid);
 
--- Removing a commit for good (packs/removal-ops.ts; program design/remove-commit.md): one row a
+-- Removing a commit for good (packs/removal-ops.ts): one row a
 -- removal. `commit_oid` is what was asked to go, held while the removal runs and readable by
 -- administrators only. Each step is a pack job of kind `reaches`: `job_id` is the one running now
 -- (null between steps), and the look's and the count's answers stay on their jobs' rows
@@ -200,7 +200,7 @@ CREATE UNIQUE INDEX commit_removals_under_way ON commit_removals ((0))
 WHERE
   state IN ('looking', 'counting', 'confirmed', 'clearing', 'removing');
 
--- A clone's cover (packs/cover-ops.ts; program design/clone-cover.md): one pack of everything the
+-- A clone's cover (packs/cover-ops.ts): one pack of everything the
 -- advertised refs reached when its roots were read, built by the engine as a job and stored at `key`,
 -- which every full clone streams when the live packs can't be streamed as they are. At most one is
 -- being built and one is ready.
@@ -224,7 +224,7 @@ CREATE TABLE pack_covers (
   deadline INTEGER NOT NULL,
   result TEXT,
   error TEXT,
-  -- A cover in two parts (program design/cover-base.md; packs/cover-ops.ts): a full clone streams a
+  -- A cover in two parts (packs/cover-ops.ts): a full clone streams a
   -- base, a rest, then the packs listed since.
   --   kind 'base': what one ref (the default branch as it was built) reached, its pack index stored
   --     beside it. Served while that ref (`ref`) hasn't moved away from `tip`: other refs' moving
@@ -251,7 +251,7 @@ CREATE TABLE pack_covers (
   -- every row up to cleared_seq checked, as for a branch deleted once it landed.
   cleared_seq INTEGER,
   checking_seq INTEGER,
-  -- A whole cover built as a flight (packs/cover-ops.ts, program cover-flight.md): its key is its parts'
+  -- A whole cover built as a flight (packs/cover-ops.ts): its key is its parts'
   -- prefix, `<repo>/cover-<ms>-<uuid>`, its parts after the first `flight_size` bytes each, and, once
   -- ready, how many there are (`parts`): concat reads each with one get, and collect deletes each.
   -- NULL for a cover stored whole.
@@ -278,7 +278,7 @@ CREATE TABLE pack_cover_heads (
   PRIMARY KEY (cover_id, oid)
 ) WITHOUT ROWID;
 
--- What a read by id may be given (program design/clone-carries.md, steps 3 and 4): what the last
+-- What a read by id may be given: what the last
 -- scan's roots reached, a sorted set of ids the engine stores in R2 beside the packs, and what the
 -- packs listed since that scan hold.
 --

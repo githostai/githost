@@ -2,7 +2,7 @@
 // re-keyed by ids). Every function is synchronous SQL with no await, so each call is atomic in the
 // object: two pushes reserving at once are handled one after the other, never interleaved.
 //
-// What a plan limits (program design/tenant.md, "What usage carries"):
+// What a plan limits:
 // - storage: everything kept for the payer's repositories, as Repo settles it, plus what's reserved.
 //   Refusing starts at the limit times the grace factor.
 // - repositories: counted at create (a reservation with `repo` set), exact, with no grace.

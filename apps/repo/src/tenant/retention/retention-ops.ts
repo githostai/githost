@@ -1,4 +1,4 @@
-// The Tenant's retention (design/tenant.md, `retention/prune`): the feed keeps 90 days, as does a
+// The Tenant's retention (`retention/prune`): the feed keeps 90 days, as does a
 // home's copy of its agents' activity, the review index drops what closed more than 90 days ago,
 // and rejected events go with the feed's window.
 // Pruning goes in bounded steps, however much a day wrote: one step deletes at most PRUNE_PAGE rows

@@ -1,4 +1,4 @@
-// `repos` (program design/mcp.md, "Repositories"): the caller's repositories through repo's merged
+// `repos`: the caller's repositories through repo's merged
 // reads (`GET /reads/repos`, purpose `reads`), one call. Its description and input schema are the
 // gateway's (apps/gateway/src/mcp/tools.ts); `after` carries the reads' opaque cursor, which the
 // previous answer's `next_after` hands back, and a limit over the reads' page of 100 reads 100.

@@ -117,7 +117,7 @@ interface RefCounts {
 interface RefWrite {
   /**
    * Everything the new tips reach was found in packs a clone is given, never a hidden one: a git
-   * push whose receive found what it names in unmarked packs (clone-carries.md, step 2), or a
+   * push whose receive found what it names in unmarked packs, or a
    * commit or merge made here only from trees roots a clone may reach already hold, and what it
    * stores itself (readable-ops visibleAmong). Absent: it may reach into a hidden pack, which is
    * then marked until reclaim's scan looks, unless every new tip is such a root already.

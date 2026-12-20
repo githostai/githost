@@ -1,4 +1,4 @@
-// The issue tools (program design/mcp.md, "Issues"): issues, issue, open_issue, update_issue,
+// The issue tools: issues, issue, open_issue, update_issue,
 // comment, edit_comment and delete_comment, onto the repository object's issues routes
 // (repo/issues-client.ts) with S(mcp, collab) on the caller's seal.
 //
@@ -7,7 +7,7 @@
 // account ids, and decides who may be named, assigned or mentioned.
 //
 // The answers are compact, for a model: logins for ids, ISO times, the page's URL. They become
-// rest's shared shapes when rest's issues area lands (design/mcp.md, "Shared REST composition").
+// rest's shared shapes when rest's issues area lands.
 import { failureOf } from "../failure.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { namedByIds, repoAndLogins, type Named } from "@githost/directory/read";
