@@ -1,5 +1,5 @@
 // The stream aspect's ops: `POST /replication/deliver`, a Repo's notifications for this principal
-// in seq order (program notebooks/notify-at-ingest.md). One transaction applies the batch: each
+// in seq order. One transaction applies the batch: each
 // delivery goes through the threads aspect's own deliver, which also ignores an event it has
 // seen, so a resend is harmless twice over.
 import { HttpError } from "@githost/lib/http-error";

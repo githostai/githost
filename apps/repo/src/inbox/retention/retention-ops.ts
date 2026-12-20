@@ -1,4 +1,4 @@
-// The Inbox's retention (../inbox-domain.md, "retention/prune"): a thread goes 5 months (152 days)
+// The Inbox's retention: a thread goes 5 months (152 days)
 // after its last update, read or not, as on GitHub, and so does a slot with nothing due and an
 // involvement snapshot. A deliver
 // arms the mark at the earliest anything it touched could expire; the prune deletes one page of

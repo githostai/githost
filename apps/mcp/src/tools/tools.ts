@@ -1,8 +1,8 @@
-// The tool table (program design/mcp.md, "Tools: what each maps onto"): which tools each kind of
+// The tool table: which tools each kind of
 // credential sees, as the gateway's mcp.ts chose them. An agent's token, or a person's own token:
 // the agents' tools, then a supervisor's. A person's connector: its own tools, and the view tools
 // when its client draws views. Only tools whose clients exist are registered; the rest are added
-// group by group as repo's and auth's routes land (design/mcp.md, "Order"), in the gateway's order.
+// group by group as repo's and auth's routes land, in the gateway's order.
 import {
   ackDelivery,
   notifications,

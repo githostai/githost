@@ -66,6 +66,8 @@ const unasked = (e: Session): { icon: IconName; words: string; tone: "quiet" | "
   if (cause === "closed" || cause === "ended") return { icon: "x-circle", words: "Its session ended", tone: "quiet" };
   if (cause === "machine-lost")
     return { icon: "stop", words: `Its session ended: its ${placeOf(e) ?? "machine"} stopped answering`, tone: "attention" };
+  if (cause === "computer-removed")
+    return { icon: "stop", words: "Its session ended: its computer was removed", tone: "attention" };
   return { icon: "stop", words: "Its session ended", tone: "attention" };
 };
 /** A session's moment as a sentence about the agent, with its mark. */

@@ -1,4 +1,4 @@
-// A repository's export (docs/selfhost/backup.md; design/export-restore.md), at main's paths so
+// A repository's export (docs/selfhost/backup.md), at main's paths so
 // scripts/backup.ts calls the system as it called main. Each route is the caller (CALLER_CALLS)
 // and one RepoService call on S(api, export) acting on the caller's seal
 // (@githost/repo/export-client); RepoService and the Repo object do the rest, and an object's

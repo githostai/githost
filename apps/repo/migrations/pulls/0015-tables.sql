@@ -54,8 +54,8 @@ CREATE TABLE pulls (
   -- The commit a pull's head stands for (commit_pushes.stands_for), or the head itself: a check that
   -- changes there finds the pulls it counts for with one range of this index.
   code_oid TEXT,
-  -- A closed or merged pull request whose commits a removal let go of (packs/removal-ops.ts; program
-  -- design/remove-commit.md): when, or null. It keeps no commit reachable from then on (ROOTS), its
+  -- A closed or merged pull request whose commits a removal let go of (packs/removal-ops.ts): when,
+  -- or null. It keeps no commit reachable from then on (ROOTS), its
   -- review comments' and pending comments' diff hunks are cleared, and its diff reads as removed.
   let_go_at INTEGER,
   -- When a pull whose head repository was deleted came to have its head among this repository's own

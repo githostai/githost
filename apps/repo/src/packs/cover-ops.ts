@@ -1,4 +1,4 @@
-// A clone's cover (program design/clone-cover.md, design/cover-base.md): when a full clone can't
+// A clone's cover: when a full clone can't
 // stream the live packs as they are (planClone: too many, a duplicate, a stray tip), it streams stored
 // packs the engine built as Container jobs into R2, through concat: a base, a rest, and the packs
 // listed since (planStream from the rest's heads). No clone builds a pack of its own.
@@ -11,7 +11,7 @@
 // - The rest: what the advertised refs reach beyond the base's tip, less what the base holds, so the
 //   two are one pack with nothing twice. It's served under the rules a whole cover had: while every
 //   pack it was built from is still live (the packs listed since were counted against them) and no
-//   ref has moved away since its roots were read (it holds nothing no ref reaches: clone-carries.md).
+//   ref has moved away since its roots were read (it holds nothing no ref reaches).
 //   A busy repository moves a ref away every few minutes; a rest is a fetch's work, so the clone after
 //   one waits for the next, told so every few seconds (git-routes.ts, the line stream). A rest with no
 //   base, where the default branch doesn't exist, is a whole cover, and no clone waits for it either.
@@ -127,7 +127,7 @@ const ROOT_LINE = 41;
 
 /**
  * A whole cover's parts are its estimate over this many, so a stored cover is about 16 parts and a
- * concat beside it stays within MAX_CONCAT_GETS (program cover-flight.md): larger than a clone's
+ * concat beside it stays within MAX_CONCAT_GETS: larger than a clone's
  * flight's, whose parts are planned for the follow alone.
  */
 const COVER_PARTS = 16;
@@ -526,7 +526,7 @@ function askedOf(cover: CoverSql.Cover, base: Ready | undefined): Asked {
 
 /**
  * What a full clone that found nothing to stream asks for: with no base serving, a whole cover built
- * as a flight, which every clone in its build follows (program cover-flight.md), and a base once one
+ * as a flight, which every clone in its build follows, and a base once one
  * is ready (swap); with a base, a rest beside it. The one of that kind being built, or a new one of
  * the refs as they are now. → its job, or undefined when there's nothing to cover (no packs, no
  * refs) or the repository is being deleted. One transaction, no call.
@@ -601,7 +601,7 @@ function askIn(context: Repo.Context, now: number): Asked | undefined {
   ];
   if (heads.length === 0) return undefined;
   // With no base, a whole cover: re-headed from the visible packs when they're clean, so its first
-  // byte waits for their indexes rather than a count of every object (program cover-flight.md).
+  // byte waits for their indexes rather than a count of every object.
   const declined = base === undefined ? reheadWhy(sql, packs) : "a base serves";
   const visible = packs.filter((p) => !p.hidden);
   const reheaded = declined === undefined;
@@ -1285,8 +1285,9 @@ function partedOf(
 }
 
 /**
- * What `cover` stored is garbage: its pack, or built as a flight, each of its parts (every part a
- * flight may have, when it never said how many). In the caller's transaction.
+ * What `cover` stored is garbage: its pack, or built as a flight, its parts (every part a flight may
+ * have, when it never said how many), in one row that collect takes apart (PacksSql.garbageParts).
+ * In the caller's transaction.
  */
 function garbage(
   sql: SqlStorage,
@@ -1294,13 +1295,14 @@ function garbage(
   why: string,
   now: number,
 ): void {
-  if (cover.flightSize === null) {
-    PacksSql.insertGarbage(sql, cover.key, why, now);
-    return;
-  }
-  const parts = cover.parts ?? PARTS_MAX;
-  for (let n = 0; n < parts; n++)
-    PacksSql.insertGarbage(sql, `${cover.key}/${String(n)}`, why, now);
+  PacksSql.insertGarbage(
+    sql,
+    cover.flightSize === null
+      ? cover.key
+      : PacksSql.garbageParts(cover.key, cover.parts ?? PARTS_MAX),
+    why,
+    now,
+  );
 }
 
 /** Cover `cover` failed: what it may have stored is garbage. In the caller's transaction. */

@@ -1,5 +1,5 @@
 // The Network Domain's Durable Object (backend-domain): a fork network's ledger, `n<rootRepoId>`
-// (forks.md, "The ledger"). Off the read and push paths: written at a fork's creation, a refs copy
+// Off the read and push paths: written at a fork's creation, a refs copy
 // step that met a newer pack, and a purge, never on a push or a read.
 //
 // No explicit construction: explicit construction keeps an outsider from allocating state by

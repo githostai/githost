@@ -244,10 +244,9 @@ CREATE TRIGGER audit_invitations_ad AFTER DELETE ON invitations BEGIN
       'expiresAt', old.expires_at), NULL);
 END;
 
--- An agent's grant, whole, as auth delivers it on the Account stream (account/grant;
--- system-design.md, claims): its version, and its limits as JSON, or NULL for an unrestricted
--- agent. Auth delivers every agent's grant at its construction, so an agent with no row here is
--- refused (fail closed).
+-- An agent's grant, whole, as auth delivers it on the Account stream (account/grant): its version,
+-- and its limits as JSON, or NULL for an unrestricted agent. Auth delivers every agent's grant at
+-- its construction, so an agent with no row here is refused (fail closed).
 CREATE TABLE agent_grants (
   account_id INTEGER PRIMARY KEY,
   version INTEGER NOT NULL,

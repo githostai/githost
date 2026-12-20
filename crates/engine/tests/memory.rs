@@ -1,5 +1,6 @@
-//! The engine's memory under sustained fetch and push (program projects/platform/notebooks/
-//! engine-memory.md). The built binary runs against a fake gateway, as in production; rounds of a
+//! The engine's memory under sustained fetch and push (githost's wiki,
+//! Where-git-work-runs-as-repositories-grow). The built binary runs against a fake gateway, as in
+//! production; rounds of a
 //! push and concurrent full clones go to it, and a sampler reads its `/memory` (`anon`: what isn't
 //! file-backed, the part a container must hold) every few milliseconds throughout.
 //!
@@ -123,7 +124,6 @@ fn engine(data: &Path, gateway: &str) -> Engine {
         .arg(data)
         .args(["--gateway", gateway])
         .env("GITHOST_ENGINE_SECRET", SECRET)
-        .env("GITHOST_PROXY_KEY", "0".repeat(64))
         .stdout(Stdio::piped())
         .spawn()
         .expect("engine");

@@ -205,6 +205,12 @@ enum Given {
     Unheard,
 }
 
+/// Whether githost took this computer off: a 401 to the runner's own call or its socket, or the
+/// socket closed as removed (4003, docs/api/runners.md).
+fn credential_refused(error: &str) -> bool {
+    error.contains("answered 401") || error.contains("closed it: 4003")
+}
+
 /// What an answer's failure means. One githost refuses for good is settled: said again, it would be
 /// refused again.
 fn given(error: &str) -> Given {
@@ -562,6 +568,8 @@ pub struct Runner {
     /// take turns. Different agents never wait on each other: a slow clone holds only its own.
     agents: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     pub stopping: AtomicBool,
+    /// githost refused this computer's own credential (401): it was removed there.
+    removed: AtomicBool,
     git_http: ureq::Agent,
     last_report: Mutex<i64>,
     /// Held while answers are given, so the loop never asks for a job past one on its way.
@@ -1448,6 +1456,7 @@ impl Runner {
             tokens: Mutex::default(),
             agents: Mutex::default(),
             stopping: AtomicBool::new(false),
+            removed: AtomicBool::new(false),
             git_http,
             last_report: Mutex::new(0),
             answering: Mutex::new(()),
@@ -2337,6 +2346,12 @@ impl Runner {
                     settings["env"][k] = json!(v);
                 }
             }
+        }
+        // Claude Code's small calls on a model the session may use (ANTHROPIC_SMALL_FAST_MODEL is the
+        // older name for the same thing).
+        if let Some(m) = &s.agent.small_model {
+            settings["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = json!(m);
+            settings["env"]["ANTHROPIC_SMALL_FAST_MODEL"] = json!(m);
         }
         let container = self.cfg.container.is_some();
         let settings = crate::kit::settings(settings, &s.kit, container);
@@ -4191,6 +4206,8 @@ impl Runner {
         // What it was started on, which a session taken back from githost doesn't know.
         s.agent.model = job.agent.model.clone().or(s.agent.model);
         s.agent.effort = job.agent.effort.clone().or(s.agent.effort);
+        // Where its small calls go, as githost says each time: the limit it's held to may differ.
+        s.agent.small_model = job.agent.small_model.clone();
         let plugin = self.resumes_with_plugin(s.plugin);
         if job.agent.budget && !plugin {
             return Err(format!(
@@ -5176,6 +5193,9 @@ impl Runner {
                 self.unresumable.lock().unwrap().extend(gone);
                 self.warnings.lock().unwrap().splice(0..0, noted);
                 record(&self.home, json!({ "warning": format!("report: {e}") }));
+                if credential_refused(&e) {
+                    self.removed.store(true, Ordering::Relaxed);
+                }
                 return Err(e);
             }
         }
@@ -5564,6 +5584,34 @@ impl Runner {
         self.unresumable.lock().unwrap().push(v);
     }
 
+    /// githost refused this computer's credential: it was removed there, and githost has ended its
+    /// sessions. Each is stopped here too, with what it left running, and its folder left as it is,
+    /// as `leave --without-saving` does. Nothing is pushed: the agents' tokens no longer work.
+    fn stop_removed(&self) {
+        let env = self.base_env();
+        let mut stopped = Vec::new();
+        for s in self.sessions() {
+            let r = self.claude.stop(&s.native, &env);
+            sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
+            if self.gone(&s, &r, &env).is_ok() {
+                self.with_state(|st| st.sessions.remove(&s.session));
+            }
+            stopped.push(s.agent.login.clone());
+        }
+        eprintln!(
+            "githost-runner: this computer was removed from githost, so it stopped{}. The agents' \
+             folders are still under {}. To add it again, make a new code under Settings › Where \
+             agents run; to take githost-runner off, run `githost-runner leave`.",
+            if stopped.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", stopped.join(", "))
+            },
+            self.root().display()
+        );
+        record(&self.home, json!({ "removed": true, "stopped": stopped }));
+    }
+
     /// `githostd leave`'s first half: end every session this computer holds, and tell githost.
     ///
     /// With `save`, each is ended as a stop ends it (`end`): Claude Code's session stopped, what it
@@ -5770,6 +5818,9 @@ impl Runner {
                 for p in
                     std::mem::take(&mut *ch.problems.lock().unwrap_or_else(PoisonError::into_inner))
                 {
+                    if credential_refused(&p) {
+                        self.removed.store(true, Ordering::Relaxed);
+                    }
                     record(&self.home, json!({ "warning": p }));
                 }
                 // Back after a drop: githost may have called this computer lost and its sessions
@@ -5787,6 +5838,10 @@ impl Runner {
                 }
             }
             jobs.retain(|j| !j.is_finished());
+            // Taken off githost: its sessions there are over, so nothing here goes on in their name.
+            if self.removed.load(Ordering::Relaxed) && self.cfg.container.is_none() {
+                break;
+            }
             // The owner's login given back here, and nothing running: the container goes, so a
             // session under Remote Control starts again in one the store gives it to.
             if self.cfg.container.is_some()
@@ -5933,6 +5988,10 @@ impl Runner {
         for j in jobs {
             let _ = j.join();
         }
+        let removed = self.removed.load(Ordering::Relaxed) && self.cfg.container.is_none();
+        if removed {
+            self.stop_removed();
+        }
         let _ = ticker.join();
         if let Some(saver) = saver {
             let _ = saver.join();
@@ -5944,7 +6003,7 @@ impl Runner {
         }
         record(
             &self.home,
-            json!({ "stopped": if idle { "idle" } else { "signal" }, "sessions_left_running": self.running() }),
+            json!({ "stopped": if removed { "removed" } else if idle { "idle" } else { "signal" }, "sessions_left_running": self.running() }),
         );
         if !saved {
             return Err("the agent's memory couldn't be saved before its container ended".into());
@@ -6071,6 +6130,19 @@ mod tests {
     #[test]
     fn an_answer_is_settled_by_a_refusal_and_not_by_no_answer() {
         let refused = crate::api::Client::refused;
+        assert!(credential_refused(
+            "channel: githost answered 401 Unauthorized to the channel"
+        ));
+        assert!(credential_refused(
+            "channel: githost closed it: 4003 removed"
+        ));
+        assert!(credential_refused(
+            "/api/runner/report: githost answered 401: Bad credentials"
+        ));
+        assert!(!credential_refused(
+            "channel: githost answered 503 Service Unavailable to the channel"
+        ));
+        assert!(!credential_refused("/x: githost answered 403: removed"));
         assert!(refused("/x: githost answered 404: no such job"));
         assert!(refused("/x: githost answered 403: removed"));
         assert!(!refused("/x: githost answered 503: busy"));
