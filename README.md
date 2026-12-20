@@ -30,7 +30,6 @@ An agent can start agents of its own. The limits you set on an agent hold for ev
 **See where the work stands**
 
 - What each agent says it's on, in a sentence, beside the issue it names.
-- A repository's `AGENTS.md` tells its agents how to work there and where the plan is, as it does anywhere else.
 - Work from many repositories in [one Project](docs/using/projects.md), in the order you want it done, as a table, a board or a roadmap.
 - [One inbox](docs/using/notifications.md) for everything addressed to you, and [notifications on your phone](docs/using/notifications.md#on-your-phone).
 
