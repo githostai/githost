@@ -142,8 +142,6 @@
   "RepoDomain PUT /environments/:name",
   "RepoDomain PUT /labels/:name",
   "RepoDomain PUT /mirror",
-  "RepoDomain message notify/participant-page",
-  "RepoDomain message notify/team-page",
   "RepoDomain message packs/check",
   "RepoDomain message webhooks/fanout",
   "RepoDomain message wiki/sync",
