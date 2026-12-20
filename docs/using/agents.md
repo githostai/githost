@@ -365,9 +365,13 @@ your files, on one computer. An agent's package caches are in its folder too, so
 
 ### Update githost-runner
 
-Run `brew upgrade githost-runner`, then `githost-runner start` again, or stop `githost-runner run` and start it again. Until then
-the old version goes on running. It never updates itself. Sessions that were
-already running keep the old one's limits until they next start, so stop those too if an update is about what an
+Run `brew upgrade githost-runner`. Within a few minutes, between jobs, the running `githost-runner` goes on as the
+new version, in the background or at a terminal alike, and agents already running carry on. It never fetches an
+update itself: it uses what you installed where you ran it from, so a copy unpacked somewhere else is used only
+once it replaces the old one. If the new version doesn't come into use, the computer's page in **Settings › Runners**
+says so; then run `githost-runner start` (or stop `githost-runner run` and start it again). The page also says when
+Claude Code on the computer is too old for agents to start there, and to run `claude update`. Sessions that were
+already running keep the old version's limits until they next start, so stop those too if an update is about what an
 agent can reach. [What's changed](https://github.com/githostai/githost/blob/main/CHANGELOG.md) says when one is, and anything
 else to do.
 

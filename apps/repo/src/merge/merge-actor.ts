@@ -11,7 +11,6 @@
 // The engine fails two ways (engine-port.ts): a refusal is an answer, recorded and shown; a
 // transient failure throws, and the queue retries it. A throw records nothing, so the pull's facts
 // stay empty ("checking…") rather than guessed.
-import { REBASE_LIMIT } from "@githost/engine/contract";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
@@ -24,6 +23,7 @@ import { actingOf } from "../repo/acting.ts";
 import { BRANCH_LOCKED, canStill } from "../repo/can.ts";
 import { computeNow } from "./merge-compute.ts";
 import * as MergeOps from "./merge-ops.ts";
+import { REBASE_COMMITS } from "./merge-routes.ts";
 import * as MergeSql from "./merge-sql.ts";
 import { walkStep } from "./merge-walk.ts";
 import * as MergePath from "./merge-path.ts";
@@ -305,7 +305,7 @@ const mergePolicies: Queue.Policies<MergeMessage> = {
     rows: {
       read: 420,
       written: 120,
-      each: { read: 3, written: 3, most: REBASE_LIMIT },
+      each: { read: 3, written: 3, most: REBASE_COMMITS },
     },
   },
   "merge/sweep": {
