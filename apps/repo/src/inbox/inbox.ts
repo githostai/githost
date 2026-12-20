@@ -631,8 +631,10 @@ type WakeMessage =
       readonly agentId: number;
       /** ≤ 100 ids. */
       readonly authors: readonly number[];
-      /** What its first author wrote that waits (lib's Inbound.WakeMessage, as `asked` is). */
+      /** What its first author did that waits, the others named and how many (lib's Inbound.WakeMessage, as `asked` is). */
       readonly from?: Inbound.WakeFrom | undefined;
+      readonly also?: readonly Inbound.WakeFrom[] | undefined;
+      readonly count?: number | undefined;
       /** The newest its owner, or someone in its chain, addressed to it. */
       readonly asked?: Inbound.WakeAsked | undefined;
       readonly reasons: readonly string[];
