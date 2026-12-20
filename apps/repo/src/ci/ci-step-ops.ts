@@ -105,15 +105,14 @@ async function step(
     }
     if (plan.held || run.attempt !== plan.attempt) return undefined;
     const jobs = jobsOf(sql, repoId, runId, run.attempt);
+    // Read whether or not the planner is asked.
+    countItems(Math.ceil(jobs.length / JOBS_AN_ITEM));
     return worthAsking(jobs) ? { plan, run, jobs } : undefined;
   });
   if (asked === undefined) return;
   const { plan, run, jobs } = asked;
   const vars = CiSecretsOps.varsOf(context);
-  countItems(
-    Math.ceil(jobs.length / JOBS_AN_ITEM) +
-      Math.ceil(Object.keys(vars).length / VARS_AN_ITEM),
-  );
+  countItems(Math.ceil(Object.keys(vars).length / VARS_AN_ITEM));
   try {
     const answer = await ports.planner.step({
       path: plan.path,
