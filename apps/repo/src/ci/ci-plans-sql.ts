@@ -173,15 +173,32 @@ type JobRow = {
   readonly tries: number;
   readonly error: string | null;
   readonly instance: Plan.Instance | null;
+  readonly computerAsks: string | null;
+  readonly computerId: string | null;
+  readonly computerName: string | null;
 };
 
 const JOB_COLUMNS =
   "job_id AS jobId, run_id AS runId, file_id AS fileId, matrix, strategy, late, phase, needs, secrets, " +
   "continues, outputs, placed_at AS placedAt, sent_at AS sentAt, next_at AS nextAt, seen_at AS seenAt, " +
-  "cancel_at AS cancelAt, tries, error, instance";
+  "cancel_at AS cancelAt, tries, error, instance, computer_asks AS computerAsks, computer_id AS computerId, " +
+  "computer_name AS computerName";
 
-const fromJobRow = (r: JobRow): Plans.Job => ({
+const fromJobRow = ({
+  computerAsks,
+  computerId,
+  computerName,
+  ...r
+}: JobRow): Plans.Job => ({
   ...r,
+  computerAsks:
+    computerAsks === null
+      ? undefined
+      : (JSON.parse(computerAsks) as Plan.Computer),
+  computer:
+    computerId === null
+      ? undefined
+      : { id: computerId, name: computerName ?? computerId },
   matrix: JSON.parse(r.matrix) as Plan.JsonObject,
   strategy: JSON.parse(r.strategy) as Plan.JsonObject,
   late: r.late !== 0,
@@ -240,12 +257,14 @@ function setReady(
   phase: "group" | "place",
 ): void {
   sql.exec(
-    "UPDATE ci_job_plans SET phase = ?, needs = ?, secrets = ?, continues = ?, instance = ? WHERE job_id = ? AND phase = 'waiting'",
+    "UPDATE ci_job_plans SET phase = ?, needs = ?, secrets = ?, continues = ?, instance = ?, computer_asks = ? " +
+      "WHERE job_id = ? AND phase = 'waiting'",
     phase,
     JSON.stringify(ready.needs),
     JSON.stringify(ready.allSecrets ? "all" : ready.secrets),
     ready.continues ? 1 : 0,
     ready.instance ?? null,
+    ready.computer === undefined ? null : JSON.stringify(ready.computer),
     jobId,
   );
 }
@@ -399,13 +418,16 @@ function setStopped(sql: SqlStorage, jobId: number): void {
 const IN_FLIGHT =
   "FROM ci_job_plans INDEXED BY ci_job_plans_live WHERE phase IN ('place', 'starting', 'running', 'stopping')";
 
-/** The jobs holding one of the payer's places, at most `limit`. */
+/**
+ * The jobs holding one of the payer's places, at most `limit`. A job on a person's own computer holds
+ * none: the places are githost's Containers.
+ */
 function selectHolding(sql: SqlStorage, limit: number): number[] {
   return sql
     .exec<{ jobId: number }>(
       "SELECT job_id AS jobId " +
         IN_FLIGHT +
-        " AND phase IN ('starting', 'running', 'stopping') ORDER BY job_id LIMIT ?",
+        " AND phase IN ('starting', 'running', 'stopping') AND computer_asks IS NULL ORDER BY job_id LIMIT ?",
       limit,
     )
     .toArray()
@@ -418,11 +440,48 @@ function selectWanting(sql: SqlStorage, limit: number): number[] {
     .exec<{ jobId: number }>(
       "SELECT job_id AS jobId " +
         IN_FLIGHT +
-        " AND phase = 'place' ORDER BY job_id LIMIT ?",
+        " AND phase = 'place' AND computer_asks IS NULL ORDER BY job_id LIMIT ?",
       limit,
     )
     .toArray()
     .map((r) => r.jobId);
+}
+
+/**
+ * Jobs for a person's own computer waiting for a place start at once, since they need none: the
+ * computer's own slots are its limit. Their ids, at most `limit`, for what a place's start sets going.
+ */
+function placeComputerJobs(
+  sql: SqlStorage,
+  now: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ jobId: number }>(
+      "UPDATE ci_job_plans SET phase = 'starting', placed_at = ?, next_at = ? WHERE job_id IN (" +
+        "SELECT job_id " +
+        IN_FLIGHT +
+        " AND phase = 'place' AND computer_asks IS NOT NULL ORDER BY job_id LIMIT ?) RETURNING job_id AS jobId",
+      now,
+      now,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.jobId);
+}
+
+/** The computer a job is sent to, before the call: only it may take the job from now. */
+function setComputer(
+  sql: SqlStorage,
+  jobId: number,
+  computer: { readonly id: string; readonly name: string },
+): void {
+  sql.exec(
+    "UPDATE ci_job_plans SET computer_id = ?, computer_name = ? WHERE job_id = ? AND phase = 'starting'",
+    computer.id,
+    computer.name,
+    jobId,
+  );
 }
 
 /** Jobs in `phase` to do something about by `now`, the longest due first, at most `limit`. */
@@ -561,6 +620,8 @@ export {
   selectTrouble,
   selectUntold,
   selectWanting,
+  placeComputerJobs,
+  setComputer,
   setCancel,
   setCancelSent,
   setOutputs,

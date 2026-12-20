@@ -244,7 +244,7 @@ fn said(program: &str, args: &[&str]) -> Option<String> {
 }
 
 /// What this computer is called, as its person would say it.
-fn name() -> String {
+pub(crate) fn name() -> String {
     let mac = cfg!(target_os = "macos")
         .then(|| said("scutil", &["--get", "ComputerName"]))
         .flatten();

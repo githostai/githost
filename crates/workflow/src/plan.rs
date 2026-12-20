@@ -246,6 +246,9 @@ pub struct Ready {
     /// The Container size its `runs-on` names (runs_on.rs SIZES); none for the default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instance: Option<String>,
+    /// `self-hosted`: what it asks of a computer offered to the repository. None: a Container.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub computer: Option<crate::runs_on::Computer>,
 }
 
 /// Which workflows an event starts, each with its jobs.
@@ -503,10 +506,10 @@ fn sibling_failed(wf: &Workflow, base: &Scope, jobs: &[JobNow], j: &JobNow) -> b
 
 /// The size of the machine the job's `runs-on` asks for (none: the default), if githost has it. If
 /// not, why, and whether that's for want of one (true) or because the expression is wrong.
-fn machine(job: &Job, scope: &Scope) -> Result<Option<&'static str>, (bool, String)> {
+fn machine(job: &Job, scope: &Scope) -> Result<crate::runs_on::Machine, (bool, String)> {
     let (missing, why) = match expr::eval_deep(&job.runs_on, scope) {
         Ok(v) => match crate::runs_on::machine(&v) {
-            Ok(size) => return Ok(size),
+            Ok(m) => return Ok(m),
             Err(m) => (true, m),
         },
         Err(e) => (false, e.to_string()),
@@ -565,8 +568,9 @@ fn turn(wf: &Workflow, i: &StepIn, base: &Scope, jobs: &[JobNow], n: usize) -> T
     if let Some(u) = &job.unsupported {
         return wrong(u.clone());
     }
-    let instance = match machine(job, &scope) {
-        Ok(size) => size.map(str::to_string),
+    let (instance, computer) = match machine(job, &scope) {
+        Ok(crate::runs_on::Machine::Container(size)) => (size.map(str::to_string), None),
+        Ok(crate::runs_on::Machine::Computer(c)) => (None, Some(c)),
         Err((_, why)) => return wrong(why),
     };
     let most = expr::to_number(&now.strategy["max-parallel"]);
@@ -583,7 +587,7 @@ fn turn(wf: &Workflow, i: &StepIn, base: &Scope, jobs: &[JobNow], n: usize) -> T
         Err(e) => return wrong(format!("jobs.{}.continue-on-error: {e}", job.id)),
     };
     let (names, all_secrets) = secrets(wf, job, &scope);
-    Turn::Ready(Box::new(Ready { key: now.key.clone(), needs, concurrency, continues, secrets: names.into_iter().collect(), all_secrets, instance }))
+    Turn::Ready(Box::new(Ready { key: now.key.clone(), needs, concurrency, continues, secrets: names.into_iter().collect(), all_secrets, instance, computer }))
 }
 
 fn holds(job: &Job, scope: &Scope) -> Result<bool, String> {

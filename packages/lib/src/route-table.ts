@@ -19,7 +19,7 @@ type RouteAccepts =
   | { readonly kind: "runner" }
   /** A CI job's claims from repo. */
   | { readonly kind: "job" }
-  /** A running CI job's report claims from the engine: its own calls home, and no other route. */
+  /** A running CI job's report claims, from the engine or (a person's computer's job) repo: its own calls home, and no other route. */
   | { readonly kind: "report" }
   /** A pack grant from repo (the engine's routes, and RepoService's code reads). */
   | { readonly kind: "packs" }

@@ -17,25 +17,77 @@ pub const SIZES: [(&str, &str); 4] = [
 pub const DEFAULT_SIZE: &str = "standard-2";
 
 /// Why a job can't run here, from its evaluated `runs-on`: whether a pass here could be untrue. Another
-/// system or processor is refused, and so is a label that asks for a machine we can't know, such as
-/// `self-hosted`. Ubuntu on x86 in another version or size runs, and the log says what it got.
+/// system or processor is refused, and so is a label that asks for a machine we can't know. Ubuntu on
+/// x86 in another version or size runs, and the log says what it got. `self-hosted` asks for a
+/// computer someone offered the repository, which only the repository can say it has.
 pub fn refusal(runs_on: &Value) -> Option<String> {
     machine(runs_on).err()
 }
 
-/// The size of machine a job's evaluated `runs-on` asks for (none: [`DEFAULT_SIZE`]), or why githost
-/// can't run it. A size githost doesn't have is refused rather than rounded: a job that asked for
-/// more than it got would pass or time out for reasons its file doesn't show.
-pub fn machine(runs_on: &Value) -> Result<Option<&'static str>, String> {
+/// Where a job runs, by its `runs-on`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Machine {
+    /// One of githost's Containers, at the size named (none: [`DEFAULT_SIZE`]).
+    Container(Option<&'static str>),
+    /// `self-hosted`: a computer of somebody's that's offered to the repository for workflows, with
+    /// the system and processor its labels name (none: any).
+    Computer(Computer),
+}
+
+/// What a `self-hosted` job asks of a computer: GitHub's default labels beside `self-hosted`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Computer {
+    /// `linux` or `macos`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub os: Option<&'static str>,
+    /// `x64` or `arm64`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arch: Option<&'static str>,
+}
+
+/// The machine a job's evaluated `runs-on` asks for, or why githost can't run it. A size githost
+/// doesn't have is refused rather than rounded: a job that asked for more than it got would pass or
+/// time out for reasons its file doesn't show.
+pub fn machine(runs_on: &Value) -> Result<Machine, String> {
     let labels: Vec<String> = match runs_on {
         Value::Array(l) => l.iter().map(expr::to_string).collect(),
         Value::Object(o) if o.contains_key("group") => {
-            return Err("githost doesn't have runner groups yet. Use runs-on: ubuntu-latest if the job can run on x86 Linux.".into());
+            return Err("githost doesn't have runner groups yet. Use runs-on: ubuntu-latest if the job can run on x86 Linux, or self-hosted for a computer offered to this repository.".into());
         }
         Value::Object(o) => return machine(o.get("labels").unwrap_or(&Value::Null)),
         v => vec![expr::to_string(v)],
     };
-    refused(&labels).map_or_else(|| size(&labels), Err)
+    if labels.iter().any(|l| l.eq_ignore_ascii_case("self-hosted")) {
+        return computer(&labels).map(Machine::Computer);
+    }
+    refused(&labels).map_or_else(|| size(&labels).map(Machine::Container), Err)
+}
+
+/// What a `self-hosted` job's labels ask of a computer: its system and processor, each named once
+/// at most. Any other label is refused, since no computer here carries one.
+fn computer(labels: &[String]) -> Result<Computer, String> {
+    let mut c = Computer::default();
+    for label in labels {
+        let (os, arch): (Option<&'static str>, Option<&'static str>) = match label.to_ascii_lowercase().as_str() {
+            "self-hosted" => continue,
+            "linux" => (Some("linux"), None),
+            "macos" => (Some("macos"), None),
+            "x64" => (None, Some("x64")),
+            "arm64" => (None, Some("arm64")),
+            "windows" => return Err("self-hosted, windows asks for a Windows computer, and computers on githost take workflow jobs on Linux (WSL included) and macOS.".into()),
+            "x86" | "arm" => return Err(format!("self-hosted, {label} asks for a 32-bit processor, and computers on githost take workflow jobs on X64 and ARM64.")),
+            _ => return Err(format!("self-hosted computers on githost carry only the labels self-hosted, their system (Linux, macOS) and their processor (X64, ARM64), so none has {label:?}.")),
+        };
+        for (asked, had, what) in [(os, &mut c.os, "systems"), (arch, &mut c.arch, "processors")] {
+            if let Some(a) = asked {
+                if had.is_some_and(|h| h != a) {
+                    return Err(format!("it asks for two {what} at once ({} and {a}), and a computer has one.", had.unwrap_or_default()));
+                }
+                *had = Some(a);
+            }
+        }
+    }
+    Ok(c)
 }
 
 /// The size label among `labels`, if any: one at most, and one githost has.
@@ -63,9 +115,6 @@ fn refused(labels: &[String]) -> Option<String> {
     let missing = labels.iter().find_map(|l| missing_machine(l).map(|m| (l, m)));
     if let Some((label, name)) = missing {
         return Some(format!("{label} asks for {name}, and githost doesn't have {name} runners yet. Its jobs run on x86 Linux (ubuntu-latest)."));
-    }
-    if labels.iter().any(|l| l.eq_ignore_ascii_case("self-hosted")) {
-        return Some("self-hosted asks for a machine of your own, and githost can't run jobs on one yet. Use ubuntu-latest if the job can run on x86 Linux.".into());
     }
     if labels.is_empty() {
         return Some("it names no runner. Use ubuntu-latest.".into());
@@ -115,11 +164,11 @@ mod tests {
             (json!("windows-2025"), "doesn't have Windows runners"),
             (json!("ubuntu-24.04-arm"), "doesn't have ARM runners"),
             (json!("depot-macos-latest"), "doesn't have macOS runners"),
-            (json!(["self-hosted", "macOS", "ARM64"]), "doesn't have macOS runners"),
-            (json!(["self-hosted", "linux", "ARM64"]), "doesn't have ARM runners"),
             (json!({"labels": ["windows-latest"]}), "doesn't have Windows runners"),
-            (json!("self-hosted"), "a machine of your own"),
-            (json!(["self-hosted", "linux", "x64"]), "a machine of your own"),
+            (json!(["self-hosted", "Windows"]), "Windows computer"),
+            (json!(["self-hosted", "gpu"]), "none has \"gpu\""),
+            (json!(["self-hosted", "linux", "macOS"]), "two systems at once"),
+            (json!(["self-hosted", "macos-latest"]), "none has \"macos-latest\""),
             (json!({"group": "big", "labels": "ubuntu-latest"}), "runner groups"),
             (json!("ubuntu-latest-gpu"), "no runner called \"ubuntu-latest-gpu\""),
             (json!(["ubuntu-latest", "gpu"]), "no runner called \"gpu\""),
@@ -145,6 +194,20 @@ mod tests {
     }
 
     #[test]
+    fn self_hosted_asks_for_a_computer_by_system_and_processor() {
+        let c = |os, arch| Ok(Machine::Computer(Computer { os, arch }));
+        for (runs_on, want) in [
+            (json!("self-hosted"), c(None, None)),
+            (json!(["self-hosted", "macOS", "ARM64"]), c(Some("macos"), Some("arm64"))),
+            (json!(["Self-Hosted", "linux", "X64"]), c(Some("linux"), Some("x64"))),
+            (json!(["self-hosted", "linux", "Linux"]), c(Some("linux"), None)),
+            (json!({"labels": ["self-hosted", "arm64"]}), c(None, Some("arm64"))),
+        ] {
+            assert_eq!(machine(&runs_on), want, "{runs_on}");
+        }
+    }
+
+    #[test]
     fn a_job_may_ask_for_a_size_and_gets_exactly_that_or_a_refusal() {
         for (runs_on, size) in [
             (json!("githost"), None),
@@ -154,7 +217,7 @@ mod tests {
             (json!({"labels": ["githost", "standard-1"]}), Some("standard-1")),
             (json!(["githost", "standard-2"]), Some("standard-2")),
         ] {
-            assert_eq!(machine(&runs_on), Ok(size), "{runs_on}");
+            assert_eq!(machine(&runs_on), Ok(Machine::Container(size)), "{runs_on}");
         }
         for (runs_on, why) in [
             (json!(["githost", "standard-8"]), "no size called \"standard-8\""),

@@ -58,6 +58,10 @@ interface PlansJob extends PlansJobDef {
   readonly error: string | null;
   /** The Container size its `runs-on` names, once it's ready; undefined for the default. */
   readonly instance: Plan.Instance | undefined;
+  /** `runs-on: self-hosted`: what it asks of a computer, once it's ready; undefined for a Container. */
+  readonly computerAsks: Plan.Computer | undefined;
+  /** The computer it was last sent to, which alone may take it, and its name then; undefined for none. */
+  readonly computer: { readonly id: string; readonly name: string } | undefined;
 }
 
 type PlansOutputs = { readonly [name: string]: string };

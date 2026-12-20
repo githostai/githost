@@ -111,10 +111,12 @@ function accepted(a: Accepts, opened: OpenedClaims | undefined): boolean {
         opened.iss === "repo" &&
         opened.claims.kind === "job"
       );
+    // The engine's for a Container's job, repo's for a computer's: which one the job's own row says is
+    // checked where the job is read (ci-http.ts runningJob).
     case "report":
       return (
         opened !== undefined &&
-        opened.iss === "engine" &&
+        (opened.iss === "engine" || opened.iss === "repo") &&
         opened.claims.kind === "report"
       );
     case "service":

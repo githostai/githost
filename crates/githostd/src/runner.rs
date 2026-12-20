@@ -666,6 +666,9 @@ const MAX_JOBS: usize = 16;
 
 /// The version last switched to (`read_versions`), in the runner's home.
 const UPGRADED_TO: &str = "upgraded-to";
+/// How long a stop gives workflow jobs, cancelled, to end and say so: within the seconds launchd
+/// and systemd give githostd before they kill it.
+const WORKFLOWS_STOP: Duration = Duration::from_secs(8);
 
 /// The versions a report says, so a computer's page can tell its person when one is out of date:
 /// this program's, the one now installed where it was run from (another, after an upgrade, until it
@@ -818,6 +821,8 @@ pub struct Runner {
     /// What a start, resume or wake left to do once its session runs, by session: clones to make
     /// and clones to put back (`finish_behind`).
     behind: Mutex<HashMap<String, Behind>>,
+    /// The workflow jobs this computer runs (workflows.rs).
+    workflows: crate::workflows::Workflows,
 }
 
 /// A clone a session was told is coming: `url` into `dest` (its `name` in the agent's folder).
@@ -1679,6 +1684,7 @@ impl Runner {
             .http_status_as_error(false)
             .build()
             .into();
+        let workflows = crate::workflows::Workflows::new(&home);
         Arc::new(Runner {
             home,
             cfg,
@@ -1730,6 +1736,7 @@ impl Runner {
             not_back: Mutex::default(),
             memory: memory.map(Mutex::new),
             behind: Mutex::default(),
+            workflows,
         })
     }
 
@@ -3640,6 +3647,29 @@ impl Runner {
             }
         }
         worst
+    }
+
+    /// A `workflow` job: taken from githost, answered, and then run on its own thread (workflows.rs).
+    /// Answered before it runs: any answer is final, and the job reports for itself. False when
+    /// githostd stopped before it had an answer, and gave none.
+    fn workflow(&self, job: &Job) -> bool {
+        let Some((v, go)) = self.workflows.take(
+            &self.api,
+            job,
+            crate::workflows::TAKE_WITHIN,
+            &self.stopping,
+        ) else {
+            return false;
+        };
+        record(
+            &self.home,
+            json!({ "job": job.id, "kind": job.kind, "workflow": job.workflow.as_ref().map(|w| format!("{}/{}", w.repo_id, w.job_id)), "result": v }),
+        );
+        self.give_answer(&job.id, &v);
+        if let Some(go) = go {
+            self.workflows.go(go);
+        }
+        true
     }
 
     fn say_answer(&self, job: &str, v: &serde_json::Value) -> Given {
@@ -5816,6 +5846,8 @@ impl Runner {
             "budgets": self.budget_plugin().is_ok(),
             "conditions": self.conditions.lock().unwrap().clone(),
             "versions": self.versions.lock().unwrap().0,
+            "workflows": self.workflows.said(),
+            "platform": crate::workflows::platform(),
         })
     }
 
@@ -5857,7 +5889,7 @@ impl Runner {
                 ));
             }
         }
-        let body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "versions": said["versions"] });
+        let body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "versions": said["versions"], "workflows": said["workflows"], "platform": said["platform"] });
         match self.api.report(&body) {
             Ok(a) => {
                 *self.last_sent.lock().unwrap() = Some(said);
@@ -6529,6 +6561,14 @@ impl Runner {
             record(&self.home, json!({ "warning": w }));
             self.conditions.lock().unwrap().push(homeless(&w));
         }
+        self.workflows.prepare(
+            self.cfg.container.is_some(),
+            vec![self.home.clone(), self.root()],
+            self.person.clone(),
+        );
+        if self.cfg.container.is_none() {
+            self.workflows.announce(&self.api);
+        }
         // Restored and listening: what reaches it now is answered.
         self.machine_is("Available");
         // Said before anyone starts an agent here, not only when one can't.
@@ -6627,8 +6667,13 @@ impl Runner {
             }
             jobs.retain(|j| !j.is_finished());
             // Upgraded where it was run from: it goes between jobs, its sessions running on, and the
-            // new version adopts them as any restart does.
-            if jobs.is_empty() && !self.owes_answers() && self.switch_to().is_some() {
+            // new version adopts them as any restart does. A workflow job has no such way to go on,
+            // so it's waited for.
+            if jobs.is_empty()
+                && !self.owes_answers()
+                && !self.workflows.busy()
+                && self.switch_to().is_some()
+            {
                 break;
             }
             // Taken off githost: its sessions there are over, so nothing here goes on in their name.
@@ -6694,6 +6739,16 @@ impl Runner {
                         let mut held = held;
                         if me.needs_new_container(&job) {
                             record(&me.home, json!({ "job": job.id, "unanswered": SPENT }));
+                            return;
+                        }
+                        if job.kind == "workflow" {
+                            // Waiting to switch to the version installed: one taken now would hold
+                            // that up for as long as it runs. Unanswered, it comes again to the new
+                            // version as the socket opens.
+                            if me.switch_to().is_some() {
+                                return;
+                            }
+                            held.answered = me.workflow(&job);
                             return;
                         }
                         // A visit: answered at once, with nothing to save.
@@ -6789,6 +6844,9 @@ impl Runner {
         for j in jobs {
             let _ = j.join();
         }
+        // Stopped by a signal or removed, not upgraded: a workflow job can't be waited for, since a
+        // service manager kills githostd within seconds of asking it to stop.
+        self.workflows.stop(WORKFLOWS_STOP);
         let removed = self.removed.load(Ordering::Relaxed) && self.cfg.container.is_none();
         if removed {
             self.stop_removed();
@@ -8070,6 +8128,222 @@ mod tests {
             why.starts_with(UNSAVED) && why.len() > UNSAVED.len() + 2,
             "{why}"
         );
+    }
+
+    /// What a test's githost was asked: method and path, and the body.
+    type Asked = Arc<Mutex<Vec<(String, serde_json::Value)>>>;
+
+    /// A githost that answers `/api/runner/ci/take` with `take` (status, body) and every ack 200, and
+    /// says what it was asked.
+    fn ci_githost(take: (u16, String)) -> (String, Asked) {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let host = format!("http://{}", server.server_addr().to_ip().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let s2 = seen.clone();
+        std::thread::spawn(move || {
+            for mut rq in server.incoming_requests() {
+                let mut body = String::new();
+                let _ = rq.as_reader().read_to_string(&mut body);
+                let taking = rq.url() == "/api/runner/ci/take";
+                let body = serde_json::from_str(&body).unwrap_or_default();
+                s2.lock()
+                    .unwrap()
+                    .push((format!("{} {}", rq.method(), rq.url()), body));
+                let (status, said) = if taking {
+                    take.clone()
+                } else {
+                    (200, "{}".to_string())
+                };
+                rq.respond(tiny_http::Response::from_string(said).with_status_code(status))
+                    .unwrap();
+            }
+        });
+        (host, seen)
+    }
+
+    fn workflow_job(id: &str) -> Job {
+        serde_json::from_value(json!({
+            "id": id, "kind": "workflow",
+            "workflow": { "repo_id": "r1", "job_id": 7, "repo": "o/n", "read": ["~/tools"] }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_workflow_job_githost_wont_hand_over_is_answered_not_ok() {
+        let (host, seen) = ci_githost((
+            403,
+            r#"{"message":"this repository didn't choose this computer"}"#.into(),
+        ));
+        let home = std::env::temp_dir().join(format!("githostd-wf-refused-{}", std::process::id()));
+        let r = Runner::new(
+            home.clone(),
+            Config {
+                host,
+                ..Config::default()
+            },
+            "t",
+            None,
+        );
+        r.workflows
+            .ready_with(githost_job_runner::exec::Sandbox::none("a test"));
+        assert!(r.workflow(&workflow_job("q1")));
+        let seen = seen.lock().unwrap().clone();
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        // Asked once, with the computer's credential's body: a refusal is final.
+        assert_eq!(
+            seen[0],
+            (
+                "POST /api/runner/ci/take".into(),
+                json!({ "repoId": "r1", "jobId": 7 })
+            )
+        );
+        assert_eq!(seen[1].0, "POST /api/runner/jobs/q1/ack");
+        let ack = &seen[1].1;
+        assert_eq!(ack["ok"], false);
+        assert_eq!(ack["error"], "this repository didn't choose this computer");
+        assert!(!r.workflows.busy());
+        assert!(!r.owes_answers());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_workflow_job_running_here_handed_again_is_answered_ok_and_not_taken_twice() {
+        let (host, seen) = ci_githost((500, "{}".into()));
+        let home = std::env::temp_dir().join(format!("githostd-wf-again-{}", std::process::id()));
+        let r = Runner::new(
+            home.clone(),
+            Config {
+                host,
+                ..Config::default()
+            },
+            "t",
+            None,
+        );
+        r.workflows
+            .ready_with(githost_job_runner::exec::Sandbox::none("a test"));
+        r.workflows.hold("r1/7");
+        assert!(r.workflow(&workflow_job("q2")));
+        let seen = seen.lock().unwrap().clone();
+        assert_eq!(
+            seen,
+            vec![(
+                "POST /api/runner/jobs/q2/ack".to_string(),
+                json!({ "ok": true })
+            )]
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_workflow_take_cut_short_by_a_stop_is_left_unanswered() {
+        let (host, seen) = ci_githost((503, r#"{"error":"busy"}"#.into()));
+        let home = std::env::temp_dir().join(format!("githostd-wf-stop-{}", std::process::id()));
+        let r = Runner::new(
+            home.clone(),
+            Config {
+                host,
+                ..Config::default()
+            },
+            "t",
+            None,
+        );
+        r.workflows
+            .ready_with(githost_job_runner::exec::Sandbox::none("a test"));
+        let r2 = r.clone();
+        let stopper = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            r2.stopping.store(true, Ordering::Relaxed);
+        });
+        assert!(!r.workflow(&workflow_job("q3")));
+        stopper.join().unwrap();
+        let seen = seen.lock().unwrap().clone();
+        assert!(
+            !seen.is_empty() && seen.iter().all(|(s, _)| s == "POST /api/runner/ci/take"),
+            "{seen:?}"
+        );
+        assert!(!r.workflows.busy());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_workflow_job_handed_over_is_answered_ok_then_runs_and_reports_for_itself() {
+        let source = "on: push\njobs:\n  hi:\n    runs-on: self-hosted\n    steps:\n      - run: echo hello from a computer\n";
+        let req = json!({
+            "repoId": "r1", "jobId": 7, "repo": "o/n", "sha": "0".repeat(40), "reportToken": "rt",
+            "workflow": { "path": ".github/workflows/ci.yml", "source": source },
+            "job": "hi", "key": "hi", "name": "hi", "github": {}
+        });
+        let (host, seen) = ci_githost((200, req.to_string()));
+        let home = std::env::temp_dir().join(format!("githostd-wf-runs-{}", std::process::id()));
+        let r = Runner::new(
+            home.clone(),
+            Config {
+                host,
+                ..Config::default()
+            },
+            "t",
+            None,
+        );
+        // This test may itself run in a sandbox, where none can be nested.
+        r.workflows
+            .ready_with(githost_job_runner::exec::Sandbox::none("a test"));
+        assert!(r.workflow(&workflow_job("q4")));
+        let until = Instant::now() + Duration::from_secs(60);
+        while r.workflows.busy() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!r.workflows.busy(), "the job never ended");
+        let seen = seen.lock().unwrap().clone();
+        // Answered before anything of the job was reported.
+        let acked = seen
+            .iter()
+            .position(|(s, _)| s == "POST /api/runner/jobs/q4/ack")
+            .expect("answered");
+        assert_eq!(seen[acked].1, json!({ "ok": true }));
+        let job = "/api/runner/ci/jobs/r1/7";
+        let first = seen
+            .iter()
+            .position(|(s, _)| s.contains(job))
+            .expect("the job reported");
+        assert!(acked < first, "{seen:?}");
+        let last = seen
+            .iter()
+            .rev()
+            .find(|(s, _)| *s == format!("POST {job}"))
+            .expect("a status");
+        assert_eq!(last.1["conclusion"], "success", "{seen:?}");
+        // Its workspace and objects went with it.
+        let left: Vec<_> = ["work", "jobs"]
+            .iter()
+            .flat_map(|d| {
+                std::fs::read_dir(home.join("workflows").join(d))
+                    .into_iter()
+                    .flatten()
+            })
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_report_says_whether_this_computer_takes_workflow_jobs() {
+        let home = std::env::temp_dir().join(format!("githostd-wf-said-{}", std::process::id()));
+        let r = Runner::new(home.clone(), Config::default(), "t", None);
+        r.workflows
+            .ready_with(githost_job_runner::exec::Sandbox::refused(
+                "bwrap isn't installed",
+            ));
+        let w = &r.said()["workflows"];
+        assert!(
+            w["refused"]
+                .as_str()
+                .unwrap()
+                .contains("bwrap isn't installed"),
+            "{w}"
+        );
+        assert!(w["sandbox"].is_string(), "{w}");
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

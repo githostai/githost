@@ -190,7 +190,13 @@ const KIND_KEYS: Readonly<Record<ClaimsKindRow, ClaimsKindKeys>> = {
   principal: { ring: "principal", iss: ["auth"], lifetime: CLAIMS_MS },
   runner: { ring: "principal", iss: ["auth"], lifetime: CLAIMS_MS },
   job: { ring: "service", iss: ["repo"], lifetime: MAX_JOB_CLAIMS_MS },
-  report: { ring: "service", iss: ["engine"], lifetime: MAX_JOB_CLAIMS_MS },
+  // repo's for a job handed to a person's own computer, the engine's for one in a Container: the report
+  // routes check which against the job's own row (repo ci-http.ts runningJob; githost#463).
+  report: {
+    ring: "service",
+    iss: ["engine", "repo"],
+    lifetime: MAX_JOB_CLAIMS_MS,
+  },
   packs: { ring: "service", iss: ["repo"], lifetime: MAX_PACKS_CLAIMS_MS },
   service: { ring: "service", iss: ISSUER_NAMES, lifetime: CLAIMS_MS },
 };

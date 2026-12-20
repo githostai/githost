@@ -26,6 +26,12 @@ import {
   REPORT_MAX_FOLDERS,
   REPORT_MAX_SESSIONS,
   isRemoteControlUrl,
+  MAX_WORKFLOW_PATH,
+  MAX_WORKFLOW_READ,
+  NO_AGENT,
+  platformOf,
+  reportWorkflowsOf,
+  workflowKey,
   type ContainerDef,
   type Def,
   type EnqueueBody,
@@ -40,6 +46,10 @@ import {
   type Ran,
   type Report,
   type StateBody,
+  type WorkflowEnqueueBody,
+  type WorkflowOfferBody,
+  type WorkflowReadBody,
+  type WorkflowSpec,
 } from "./runner-queue.ts";
 
 const isJobKind = (v: unknown): v is JobKind =>
@@ -249,6 +259,8 @@ function specOf(v: unknown): JobSpec {
       v.kind === "remove" && typeof v.by_id === "number" && isCount(v.by_id)
         ? v.by_id
         : undefined,
+    // A workflow job's own part: only on one, which comes only from repo's dispatch (parseWorkflowEnqueue).
+    workflow: v.kind === "workflow" ? workflowSpecOf(v.workflow) : undefined,
   };
 }
 
@@ -276,6 +288,106 @@ function containerOf(v: unknown): ContainerDef | undefined {
     ...(v.image === undefined ? {} : { image: v.image }),
     ...(v.sizeAtLeast === undefined ? {} : { sizeAtLeast: v.sizeAtLeast }),
   };
+}
+
+/**
+ * A workflow job's own part (githost#463): the repository's id (digits), the job's number in it, and its
+ * `owner/name`. Its `read` is the computer's, filled as it's handed, so one sent is refused.
+ */
+function workflowSpecOf(v: unknown): WorkflowSpec {
+  if (
+    !isObject(v) ||
+    typeof v.repo_id !== "string" ||
+    !/^[1-9][0-9]{0,15}$/.test(v.repo_id) ||
+    !isCount(v.job_id) ||
+    !isText(v.repo) ||
+    !isRepositoryName(v.repo) ||
+    v.read !== undefined
+  )
+    return contract(
+      "spec.workflow must be {repo_id, job_id, repo}: the repository's id, the job's number and its owner/name",
+    );
+  return { repo_id: v.repo_id, job_id: v.job_id, repo: v.repo };
+}
+
+/** Whether `POST /jobs`'s body asks for a workflow job: then it's read by parseWorkflowEnqueue. */
+function isWorkflowEnqueue(body: Json): boolean {
+  return isObject(body.spec) && body.spec.kind === "workflow";
+}
+
+/** `POST /jobs` for a workflow job: `{spec: {kind: "workflow", workflow}}`, and nothing of an agent's. */
+function parseWorkflowEnqueue(body: Json): WorkflowEnqueueBody {
+  const spec = body.spec;
+  if (!isObject(spec) || spec.kind !== "workflow")
+    return contract('spec.kind must be "workflow"');
+  return {
+    spec: { kind: "workflow", workflow: workflowSpecOf(spec.workflow) },
+  };
+}
+
+/** A workflow job as it's stored: its agent empty, its session its key (runner-queue.ts NO_AGENT). */
+function workflowJobSpec(body: WorkflowEnqueueBody): JobSpec {
+  const workflow = body.spec.workflow;
+  return {
+    kind: "workflow",
+    agent: NO_AGENT,
+    session: workflowKey(workflow),
+    workflow,
+  };
+}
+
+/** `PUT /workflows/repos/:repoId`'s id, from the path: a positive integer, or 404 as any path that isn't. */
+function parseRepoId(v: string): number {
+  const n = Number(v);
+  if (!/^[1-9][0-9]{0,15}$/.test(v) || !Number.isSafeInteger(n))
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message: "Not Found",
+    });
+  return n;
+}
+
+/** `PUT /workflows/repos/:repoId`. */
+function parseWorkflowOffer(body: Json): WorkflowOfferBody {
+  if (!isText(body.fullName) || !isRepositoryName(body.fullName))
+    return contract("fullName must be the repository's owner/name");
+  if (typeof body.forks !== "boolean")
+    return contract("forks must be true or false");
+  return { fullName: body.fullName, forks: body.forks };
+}
+
+/**
+ * A folder a workflow job may also read: absolute or under the home folder (`~/…`), with no `..` and
+ * no NUL; its trailing slash dropped. githostd resolves `~` and checks again as it runs the job.
+ */
+function workflowPathOf(v: unknown): string {
+  if (
+    typeof v !== "string" ||
+    v.length > MAX_WORKFLOW_PATH ||
+    v.includes("\0") ||
+    !(v.startsWith("/") || v.startsWith("~/")) ||
+    v.split("/").some((p) => p === "..")
+  )
+    return contract(
+      "each path must be absolute or start with ~/, without .., at most " +
+        String(MAX_WORKFLOW_PATH) +
+        " characters",
+    );
+  const trimmed = v.length > 1 ? v.replace(/\/+$/, "") : v;
+  return trimmed === "~" || trimmed === ""
+    ? contract("a path must name a folder inside ~ or /")
+    : trimmed;
+}
+
+/** `PUT /workflows/read`: at most MAX_WORKFLOW_READ paths, each said once. */
+function parseWorkflowRead(body: Json): WorkflowReadBody {
+  const paths = body.paths;
+  if (!Array.isArray(paths) || paths.length > MAX_WORKFLOW_READ)
+    return contract(
+      "paths must be a list of at most " + String(MAX_WORKFLOW_READ),
+    );
+  return { paths: [...new Set(paths.map(workflowPathOf))] };
 }
 
 function parseEnqueue(body: Json): EnqueueBody {
@@ -492,6 +604,9 @@ function parseReport(body: Json): Report {
     conditions: conditionsOf(body.conditions),
     // Never refused: a field that isn't a version is dropped.
     versions: versionsOf(body.versions),
+    // Never refused either: what isn't one is not said.
+    platform: platformOf(body.platform),
+    workflows: reportWorkflowsOf(body.workflows),
     machine: machineSaid(body.machine),
   };
 }
@@ -562,6 +677,13 @@ function parseRan(ran: unknown): Ran {
 
 export {
   MAX_KEPT,
+  isWorkflowEnqueue,
+  parseRepoId,
+  parseWorkflowEnqueue,
+  parseWorkflowOffer,
+  parseWorkflowRead,
+  workflowJobSpec,
+  workflowPathOf,
   parseRan,
   keptOf,
   parseCapacity,

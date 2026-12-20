@@ -11,7 +11,9 @@
 //   POST /api/runner/jobs/:id/ack {ok, …}    → {job}
 //   POST /api/runner/sessions/:id/state {state: running|asleep, why?, until?}   why: its last turn failed
 //                                                                  until: asleep on a Claude limit till then (ms)
-//   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?} → {stop, unknown}
+//   POST /api/runner/ci/take {repoId, jobId} → a workflow job its queue handed this computer, whole (ci-take.ts)
+//   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, platform?: {os, arch},
+//        workflows?: {refused: string | null, sandbox}} → {stop, unknown}
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
@@ -49,6 +51,7 @@
 // take is 1, and when it finds nothing and the runner waits, the queue's channel 1 and at most
 // TAKE_RETRIES takes more, each after the channel says something is ready: 6 at most, however long
 // the wait.
+import { ciTake } from "./ci-take.ts";
 import * as RunnerJoin from "./runner-join.ts";
 import * as SecretsOps from "./secrets-ops.ts";
 import type * as Claude from "@githost/auth/claude";
@@ -639,6 +642,9 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       : [],
     // What it runs: a field that isn't a version is dropped, never refused.
     versions: versionsOf(b["versions"]),
+    // What it is, and whether it takes workflow jobs (githost#463): what isn't one is not said, never refused.
+    platform: RunnerQueueClient.platformOf(b["platform"]),
+    workflows: RunnerQueueClient.reportWorkflowsOf(b["workflows"]),
   };
 }
 
@@ -701,6 +707,9 @@ async function view(call: ProtocolCall, who: Verified): Promise<Response> {
     // A computer's: whether its socket is open and heard now, and when and how it last left
     // ("shutdown" or "failed"; docs/contributing/runners.md). A container's online is false: it takes over HTTP.
     online: v.online,
+    // The repositories whose `self-hosted` workflow jobs it takes, as `owner/name` when they were
+    // offered: githost-runner lists them in its terminal as it starts (githost#463).
+    workflow_repos: v.workflowRepos.map((r) => r.fullName),
     left_at: v.runner.leftAt,
     left_how: v.runner.leftHow,
     // A container's one agent, for the engine, which ends the container (its container-life.ts).
@@ -1200,6 +1209,8 @@ async function dispatch(
   if (parts.length === 3 && p0 === "jobs" && p1 !== undefined && p2 === "ack")
     return await ack(call, who, p1);
   if (parts.length === 1 && p0 === "report") return await report(call, who);
+  if (parts.length === 2 && p0 === "ci" && p1 === "take")
+    return await ciTake(call, who);
   throw refuse(404, "Not Found");
 }
 

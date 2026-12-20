@@ -15,6 +15,7 @@ import { MAX_PAGE } from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import type * as Ci from "./ci.ts";
 import * as CiArtifactsOps from "./ci-artifacts-ops.ts";
+import * as CiComputersOps from "./ci-computers-ops.ts";
 import * as CiControlOps from "./ci-control-ops.ts";
 import * as CiDeleteOps from "./ci-delete-ops.ts";
 import * as CiDispatchSql from "./ci-dispatch-sql.ts";
@@ -317,7 +318,21 @@ function runningJob(
 ): number {
   const { sql, entity } = access.context;
   const jobId = Parse.numberParam(params, "jobId");
-  requireReportFor(openedOf(access), entity.repoId, jobId);
+  const opened = openedOf(access);
+  requireReportFor(opened, entity.repoId, jobId);
+  // Each job's claims come from whoever handed it to its machine: repo for a person's computer, the
+  // engine for a Container. Either's for the other kind of job is refused.
+  const onComputer =
+    CiPlansSql.selectJob(sql, jobId)?.computerAsks !== undefined;
+  if (onComputer !== (opened?.iss === "repo"))
+    throw new HttpError({
+      status: 403,
+      type: "report-other",
+      message:
+        "These claims weren't made by what handed job " +
+        String(jobId) +
+        " to its machine",
+    });
   if (
     CiDispatchSql.dispatchOfRunning(sql, jobId) === undefined ||
     !CiPlansSql.heard(sql, jobId, now)
@@ -810,6 +825,24 @@ async function routeCi(
       await can(access, "members:admin");
       const set = CiRetentionOps.parseRetentionSet(await readBody(request));
       return json(CiRetentionOps.setRetention(access.context, set, now));
+    }
+    case "GET /ci/computers":
+      return json(await CiComputersOps.listComputers(access));
+    case "PUT /ci/computers/:runnerId": {
+      const runnerId = CiComputersOps.runnerIdOf(params.runnerId);
+      const offer = CiComputersOps.parseOffer(await readBody(request));
+      return json(
+        await CiComputersOps.offerComputer(access, runnerId, offer, now),
+      );
+    }
+    case "DELETE /ci/computers/:runnerId": {
+      const runnerId = CiComputersOps.runnerIdOf(params.runnerId);
+      await CiComputersOps.withdrawComputer(access, runnerId, now);
+      return new Response(null, { status: 204 });
+    }
+    case "POST /ci/computer-jobs/:jobId(\\d+)/take": {
+      const jobId = Parse.numberParam(params, "jobId");
+      return json(await CiPumpOps.takeOnComputer(access, jobId, now));
     }
     case "GET /ci/pull-target": {
       await can(access, "members:admin");

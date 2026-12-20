@@ -17,6 +17,8 @@ path = "src/main.rs"
 gix = { version = "0.91", default-features = false, features = ["sha1", "index", "excludes"] }
 githost-commit = { path = "../commit" }
 githost-wire = { path = "../wire" }
+# Workflow jobs on a person's own computer (workflows.rs), run by the same code as in githost's containers.
+githost-job-runner = { path = "../runner" }
 # rustls: githost.ai is https. Without it every call there fails ("TLS required").
 ureq = { version = "3", default-features = false, features = ["json", "rustls"] }
 # A computer's socket to githost (socket.rs): its jobs pushed down it, on the rustls ureq already brings.

@@ -298,7 +298,7 @@ function moved(
  * started writes (the runner row and its folders), unless the computer's socket is open: between an idle
  * one's reports this object sleeps, so each is the first since it started, and it's held to what's
  * stored, written once that's SEEN_STEP_MS old. Past that only a change: whether it keeps
- * budgets, what stands on it (its conditions), what it runs (its versions; left out, none is known), its disk free by DISK_STEP, its folders' set or one's size by FOLDER_STEP. A report
+ * budgets, what stands on it (its conditions), what it runs (its versions; left out, none is known), its platform and its word on workflow jobs (the same), its disk free by DISK_STEP, its folders' set or one's size by FOLDER_STEP. A report
  * that changes nothing writes nothing.
  */
 function noteHeard(
@@ -328,16 +328,18 @@ function noteHeard(
     report.budgets !== context.entity.budgets ||
     !sameConditions(conditions, context.entity.conditions) ||
     !sameVersions(versions, context.entity) ||
+    !samePlatform(report.platform, context.entity) ||
+    !sameWorkflows(report.workflows, context.entity) ||
     moved(storedDiskFree, diskFree, DISK_STEP)
   ) {
-    const entity = RunnerSql.seen(
-      sql,
-      now,
+    const entity = RunnerSql.seen(sql, now, {
       diskFree,
-      report.budgets,
+      budgets: report.budgets,
       conditions,
       versions,
-    );
+      platform: report.platform,
+      workflows: report.workflows,
+    });
     if (entity !== undefined) context.entity = entity;
     storedDiskFree = diskFree;
   }
@@ -372,6 +374,27 @@ function sameVersions(said: RunnerVersions, stored: RunnerQueue.Val): boolean {
     (said.running ?? null) === stored.runnerVersion &&
     (said.installed ?? null) === stored.runnerInstalledVersion &&
     (said.claude ?? null) === stored.claudeCodeVersion
+  );
+}
+
+/** Whether a report's platform is the one stored, one not said matching none stored. */
+function samePlatform(
+  said: RunnerQueue.ReportPlatform | undefined,
+  stored: RunnerQueue.Val,
+): boolean {
+  return (
+    (said?.os ?? null) === stored.os && (said?.arch ?? null) === stored.arch
+  );
+}
+
+/** Whether a report's word on workflow jobs is the one stored, none said matching none stored. */
+function sameWorkflows(
+  said: RunnerQueue.ReportWorkflows | undefined,
+  stored: RunnerQueue.Val,
+): boolean {
+  return (
+    (said?.refused ?? null) === stored.workflowsRefused &&
+    (said?.sandbox ?? null) === stored.workflowsSandbox
   );
 }
 

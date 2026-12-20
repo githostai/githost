@@ -1059,6 +1059,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "githost-commit",
+ "githost-job-runner",
  "githost-wire",
  "gix",
  "libc",

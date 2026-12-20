@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
 jobs:
   test:
-    runs-on: ubuntu-latest   # githost's runner is x86 Linux; anything else is refused
+    runs-on: ubuntu-latest   # githost's runner is x86 Linux; self-hosted is a computer of yours
     steps:
       - uses: actions/checkout@v4
       - run: ./scripts/test.sh
@@ -288,7 +288,7 @@ twin can't both be given.
 | Key                                            | Supported         | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ---------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `name`                                         | yes               | May use `matrix`, `github`, `inputs`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `runs-on`                                      | x86 Linux only    | Required (as on GitHub). `ubuntu-latest`, Ubuntu in any other version or size, and `githost` all mean githost's one runner, and the log's `Machine:` line says which system and how many CPUs the job got. A job runs in a Container of its own, 1 vCPU and 6 GiB unless it names a size beside its runner: `runs-on: [githost, standard-4]` for 4 vCPU and 12 GiB; `standard-1` (½ vCPU, 4 GiB), `standard-2` (the default) and `standard-3` (2 vCPU, 8 GiB) are the others. A size githost doesn't have, or two sizes, fail the job rather than give it another. A job that asks for anything else (macOS, Windows, ARM, `self-hosted`, a runner group, a label githost doesn't know) fails before its first step and says why. |
+| `runs-on`                                      | x86 Linux only    | Required (as on GitHub). `ubuntu-latest`, Ubuntu in any other version or size, and `githost` all mean githost's one runner, and the log's `Machine:` line says which system and how many CPUs the job got. A job runs in a Container of its own, 1 vCPU and 6 GiB unless it names a size beside its runner: `runs-on: [githost, standard-4]` for 4 vCPU and 12 GiB; `standard-1` (½ vCPU, 4 GiB), `standard-2` (the default) and `standard-3` (2 vCPU, 8 GiB) are the others. A size githost doesn't have, or two sizes, fail the job rather than give it another. `self-hosted`, with `Linux` or `macOS` and `X64` or `ARM64` if it cares which, runs on a computer offered to the repository (see [On your own computer](#on-your-own-computer)). A job that asks for anything else (macOS, Windows or ARM without `self-hosted`, a runner group, a label githost doesn't know) fails before its first step and says why. |
 | `needs`                                        | yes               | A string or list. Unknown jobs and cycles are errors.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `if`                                           | yes               | Implicitly `success() && (...)` unless it calls a status function.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `strategy.matrix`                              | yes               | Lists, `include`, `exclude`, or one `${{ }}` (e.g. `fromJSON(inputs.m)`). At most 256 combinations.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -640,7 +640,8 @@ leaves there goes with the container when it ends. A re-run is another job, so a
   a step started, then SIGKILL after 2.5 s. A job githost hears nothing from for 15 minutes fails.
 
 **If you run your own githost, you can start the runner yourself,** on a machine of yours, in place of the
-containers. (On githost.ai you can't yet: `self-hosted` is refused.) It runs many jobs side by side, so it puts each in a sandbox (macOS
+containers. (On any githost, a computer you've added can take your repositories' `self-hosted` jobs: see
+[On your own computer](#on-your-own-computer).) It runs many jobs side by side, so it puts each in a sandbox (macOS
 `sandbox-exec`, Linux `bwrap`). A job gets a fresh directory, removed afterwards, writes only there,
 can't read home directories, the runner's data or other jobs' workspaces, and reaches only loopback
 unless the runner was started with `GITHOST_RUNNER_NETWORK=1`. It can't become root or use Docker.
@@ -670,10 +671,62 @@ and which opens nothing in githost, and for each job it has, a credential for th
 **Its release.** A runner you start yourself has to be from the same release as the instance it
 serves: one from another release may not run its jobs.
 
+### On your own computer
+
+A job with `runs-on: self-hosted` runs on a computer you've added to githost (see [Agents](agents.md)), for
+a build that needs a Mac, an ARM machine, more memory than a container has, or something only your own
+network reaches. githost-runner takes these jobs beside your agents, so a computer is added once.
+
+```yaml
+jobs:
+  build:
+    runs-on: [self-hosted, macOS, ARM64]
+```
+
+**Offering a computer is its person's choice, one repository at a time.** Adding a computer for agents
+doesn't offer it for workflows. On the computer's page, under **Workflows**, name a repository you
+administer. Only someone who both holds the computer (an owner, for an organization's computer) and
+administers the repository can offer it, signed in or on their own full-access token: never an agent,
+and never a fine-grained token. Any admin of the repository can take a computer off it, from the
+repository's **Settings › Actions**. Both are in the audit log.
+
+What offering gives, as the page says before you say yes:
+
+- **Workflows in that repository run on this computer,** as you, in a sandbox: they can change files
+  only in their own folder, reach any host on the network, and read the system's files but not your
+  home folder, unless you list a folder under **Jobs may also read**.
+- **The repository's secrets and the job's `GITHUB_TOKEN` come to the computer while a job runs,** so the
+  computer's person can read them. The token is the job's own: that repository, the workflow's
+  `permissions:`, and it ends when the job does. Saved keys don't come: a job here gets none.
+- **A pull request from a fork never reaches it,** unless you turn on **pull requests from forks too**
+  for that repository. Even then, its run waits until someone who can write approves it.
+
+**Labels.** A computer carries `self-hosted`, its system (`Linux`, `macOS`) and its processor (`X64`,
+`ARM64`), matched without regard to case. Windows computers take workflow jobs through WSL, as Linux.
+A job that names no system or processor goes to any computer offered to the repository. Where several
+match, jobs take turns among them.
+
+**Where it waits.** A job waits for a computer that's online. While it waits its page says which
+computers could take it and that they're offline, and after 6 hours it fails. One with no computer
+offered that matches fails at once, saying what to offer.
+
+**What it's like there.**
+
+- **A job's folder is deleted when it ends.** An agent's folder is kept. Nothing a job writes outside
+  its folder survives, because it can't write there.
+- **Without a working sandbox the computer takes no jobs,** and its page says why. Install bubblewrap on
+  Linux. There's no way to run workflow jobs unisolated on a computer added to githost.
+- **One job at a time** unless `GITHOST_WORKFLOW_JOBS` in githost-runner's environment says up to 4.
+- **No Docker:** `container:` and `services:` fail, saying so.
+- **No minutes are counted,** and the job takes none of your account's places for containers.
+- **Its log and its page name the computer it ran on.**
+
 ### Differences from GitHub, in short
 
-- One kind of runner, x86 Linux: a job whose `runs-on` asks for another system or processor, or for a
-  label githost doesn't know, fails and says so. Its size is a label of Cloudflare's instance names
+- githost's own runners are x86 Linux: a job whose `runs-on` asks for another system or processor
+  without `self-hosted`, or for a label githost doesn't know, fails and says so. A `self-hosted` computer
+  is offered per repository by its person, forks are off unless chosen, and it carries no custom
+  labels. Its size is a label of Cloudflare's instance names
   (`standard-4`), not GitHub's larger-runner names, which run at the default size.
 - `actions/checkout`, `actions/upload-artifact`, `actions/download-artifact` and `actions/cache` are
   built in; other actions come from github.com. Reusable workflows aren't built yet.

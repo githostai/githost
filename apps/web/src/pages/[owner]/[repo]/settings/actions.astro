@@ -2,9 +2,10 @@
 // Repository settings, Actions: secrets and variables, what its workflows read as `secrets` and `vars`. For
 // everyone who can write, as the API has it (so a writer who sees no other settings sees these). A
 // secret's value goes in and never comes back, a refused one included; a variable's is shown.
-// For an admin, whether pull_request_target runs here, and the workflow files that ask for it.
-// On repo's CI client (lib/ci/settings.ts): the names and values (2), pull_request_target's setting
-// for an admin with no form open (1), the variable being changed (1), and a write (1).
+// For an admin, whether pull_request_target runs here, and the workflow files that ask for it, and the
+// computers offered for its `self-hosted` jobs, each one theirs to take off (githost#463).
+// On repo's CI client (lib/ci/settings.ts): the names and values (2), pull_request_target's setting and
+// the computers for an admin with no form open (2), the variable being changed (1), and a write (1).
 import { HttpError } from "@githost/lib/http-error";
 import Button from "../../../../components/Button.astro";
 import Confirm from "../../../../components/Confirm.astro";
@@ -16,8 +17,9 @@ import Pagination from "../../../../components/Pagination.astro";
 import Layout from "../../../../layouts/Layout.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { viewerCan } from "../../../../lib/can";
-import { actionsSettings, deleteVariable, pullTarget, saveVariable, setPullTarget, variable, VARIABLES_LISTED } from "../../../../lib/ci/settings";
-import { repoParam, repoPath, repoSettingsPath } from "../../../../lib/format";
+import { actionsSettings, computers, deleteVariable, pullTarget, saveVariable, setPullTarget, variable, VARIABLES_LISTED, withdrawComputer } from "../../../../lib/ci/settings";
+import Time from "../../../../components/Time.astro";
+import { repoParam, repoPath, repoSettingsPath, runnersPath } from "../../../../lib/format";
 import { flash, load, loadFound } from "../../../../lib/page";
 import { pageParam, withParam } from "../../../../lib/paging";
 import { repoPage } from "../../../../lib/repo/page";
@@ -68,6 +70,12 @@ if (Astro.request.method === "POST") {
       await setPullTarget(services, found.repoId, allowed);
       return Astro.redirect(withQ({ done: allowed ? "pull_request_target is allowed. Pull requests from now on run it." : "pull_request_target isn't allowed any more." }), 303);
     }
+    if (action === "computer-withdraw" && admin) {
+      const runnerId = String(posted.get("runner") ?? "");
+      const computer = String(posted.get("computer") ?? "") || "The computer";
+      await withdrawComputer(services, found.repoId, runnerId);
+      return Astro.redirect(withQ({ done: `${computer} won't run this repository's workflow jobs any more.` }), 303);
+    }
     if (action === "delete") {
       await deleteVariable(services, found.repoId, to);
       return Astro.redirect(withQ({ done: `${to} is deleted.` }), 303);
@@ -98,6 +106,11 @@ if (form === undefined && asked === "variable") {
 // Shown with the lists only: a form's page (an edit, a refused save) makes its own call instead.
 const target = admin && !refused && form === undefined ? await loadFound(Astro, "This repository's pull request target", () => pullTarget(services, found.repoId)) : undefined;
 if (target instanceof Response) return target;
+// The computers its people offered for `runs-on: self-hosted` jobs: shown, as the target is, with the lists only.
+const offered = admin && !refused && form === undefined ? await loadFound(Astro, "The computers offered to this repository", () => computers(services, found.repoId)) : undefined;
+if (offered instanceof Response) return offered;
+const OS: Record<string, string> = { linux: "Linux", macos: "macOS" };
+const ARCH: Record<string, string> = { x64: "X64", arm64: "ARM64" };
 const confirming = (kind: Kind, n: string) => q.get("confirm") === kind && askedName === n;
 const last = Math.max(1, Math.ceil(variables.totalCount / VARIABLES_LISTED));
 const note = flash(Astro.url);
@@ -231,6 +244,43 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
             <Button type="submit" variant={target.held ? "primary" : "default"} name="action" value="pull-target">{target.allowed ? "Stop allowing it" : target.held ? "Allow pull_request_target" : "Allow it if this is made public"}</Button>
           </form>
         </div>
+      </section>
+    )}
+
+    {offered !== undefined && (
+      <section class="set-sec" id="computers" aria-labelledby="computers-h">
+        <div class="set-head">
+          <h2 id="computers-h">Computers</h2>
+          {offered.length > 0 && <p class="set-count">{offered.length}</p>}
+        </div>
+        <div class="set-sheet">
+          {offered.length === 0 ? (
+            <p class="set-empty"><Icon name="cpu" /> No computer runs this repository's jobs. Jobs that ask for <code>runs-on: self-hosted</code> fail, saying why.</p>
+          ) : (
+            <ul class="set-rows" aria-labelledby="computers-h">
+              {offered.map((c) => (
+                <li>
+                  <div class="set-row">
+                    <div class="set-row-main">
+                      <p class="set-row-h">{c.name}</p>
+                      <p class="set-row-d">{OS[c.os] ?? c.os} on {ARCH[c.arch] ?? c.arch} · {c.forks ? "pull requests from forks too, once approved" : "not for pull requests from forks"} · offered <Time at={c.offeredAt} /></p>
+                    </div>
+                    {q.get("confirm") !== `computer-${c.runnerId}` && (
+                      <div class="set-row-side"><Button size="sm" href={`${withQ({ confirm: `computer-${c.runnerId}` })}#take-off`} aria-label={`Take ${c.name} off`}>Remove…</Button></div>
+                    )}
+                  </div>
+                  {q.get("confirm") === `computer-${c.runnerId}` && (
+                    <Confirm id="take-off" neutral title={`Take ${c.name} off?`} action={back} value="computer-withdraw" confirm={`Take ${c.name} off`} cancel={`${back}#computers`}>
+                      This repository's jobs won't go to {c.name} from now on. A job already running there finishes. Only its person can offer it again.
+                      <Fragment slot="fields"><input type="hidden" name="runner" value={c.runnerId} /><input type="hidden" name="computer" value={c.name} /></Fragment>
+                    </Confirm>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <p class="av-note">A computer is offered from its own page, by its person, in <a href={runnersPath()}>Settings › Runners</a>: they choose the repositories it runs workflows for, if they also administer them.</p>
       </section>
     )}
   </div>

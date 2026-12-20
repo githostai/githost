@@ -37,6 +37,10 @@ const runnerVal: RunnerQueue.Val = {
   runnerVersion: null,
   runnerInstalledVersion: null,
   claudeCodeVersion: null,
+  os: null,
+  arch: null,
+  workflowsRefused: null,
+  workflowsSandbox: null,
 };
 
 const agent: RunnerQueue.JobAgent = {
@@ -53,7 +57,9 @@ const wakeSpec: RunnerQueue.JobSpec = {
 };
 
 const job: RunnerQueue.Job = {
-  ...wakeSpec,
+  kind: "wake",
+  agent,
+  session: "s-1",
   id: "j-1",
   lease_until: 120_000,
 };

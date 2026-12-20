@@ -6,7 +6,8 @@
 //!   of home directories and the runner's data, and network beyond loopback. Refused when the
 //!   runner itself runs inside a sandbox (as agents' sessions do): then there's no OS sandbox.
 //! - Linux: `bwrap` (bubblewrap) when installed and user namespaces are allowed: read-only root,
-//!   the job directory writable, private /tmp, pid and network namespaces, die-with-parent.
+//!   the denied paths hidden under empty tmpfs and the allowed ones put back read-only, the job
+//!   directory writable, private /tmp, pid and network namespaces, die-with-parent.
 //! - Neither: the runner refuses jobs (fail closed), unless its operator said otherwise:
 //!   - GITHOST_RUNNER_ISOLATION=job: the container is one job's own, and nothing in it is kept from
 //!     that job. It runs as `runner`, who may `sudo`, as on GitHub's machines.
@@ -275,6 +276,13 @@ impl Sandbox {
                         v.extend(["--tmpfs".to_string(), p.to_string_lossy().to_string()]);
                     }
                 }
+                // What jobs may read in spite of that (a toolchain in a home folder, folders a
+                // computer's person offers its jobs), put back read-only over the empty tmpfs. Before
+                // the job's own directory, so a path that holds it can't cover it read-only.
+                for p in self.allow_read.iter().filter(|p| p.exists()) {
+                    let p = p.to_string_lossy().to_string();
+                    v.extend(["--ro-bind".to_string(), p.clone(), p]);
+                }
                 v.extend(["--bind".to_string(), root_s.clone(), root_s.clone()]);
                 for p in self.allow_write.iter().filter(|p| p.exists()) {
                     let p = p.to_string_lossy().to_string();
@@ -509,5 +517,30 @@ mod tests {
         assert!(sb(Kind::SandboxExec).describe().contains("GITHOST_RUNNER_ALLOW_WRITE"));
         std::fs::remove_dir_all(&root).ok();
         std::fs::remove_dir_all(&shared).ok();
+    }
+
+    #[test]
+    fn bwrap_puts_what_jobs_may_read_back_over_a_denied_home() {
+        let home = std::env::temp_dir().join(format!("runner-ar-home-{}", std::process::id()));
+        let tools = home.join("tools");
+        let missing = home.join("not-there");
+        let root = std::env::temp_dir().join(format!("runner-ar-root-{}", std::process::id()));
+        std::fs::create_dir_all(&tools).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        let sb = Sandbox { kind: Kind::Bwrap("bwrap".into()), allow_read: vec![tools.clone(), missing.clone()], allow_write: vec![], deny_read: vec![home.clone()], network: true };
+        let bw = sb.wrap(vec!["true".to_string()], &root);
+        let (h, t) = (home.to_string_lossy().to_string(), tools.to_string_lossy().to_string());
+        let at = |flag: &str, a: &str, b: Option<&str>| bw.windows(3).position(|w| w[0] == flag && w[1] == a && b.is_none_or(|b| w[2] == b));
+        let hidden = at("--tmpfs", &h, None).expect("the home is hidden");
+        let back = at("--ro-bind", &t, Some(&t)).expect("the allowed folder is put back");
+        let root_s = std::fs::canonicalize(&root).unwrap().to_string_lossy().to_string();
+        let own = at("--bind", &root_s, Some(&root_s)).expect("the job's directory is bound");
+        assert!(hidden < back && back < own, "{bw:?}");
+        // Read-only: never a writable bind of it.
+        assert!(at("--bind", &t, Some(&t)).is_none(), "{bw:?}");
+        // A path that isn't there isn't named, or bwrap would refuse to start.
+        assert!(!bw.iter().any(|a| a == &missing.to_string_lossy()), "{bw:?}");
+        std::fs::remove_dir_all(&home).ok();
+        std::fs::remove_dir_all(&root).ok();
     }
 }

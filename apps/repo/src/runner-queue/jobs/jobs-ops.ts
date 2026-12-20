@@ -12,6 +12,9 @@ import * as ForgetActor from "../boot/forget-actor.ts";
 import * as AnswerActor from "./answer-actor.ts";
 import * as JobsSql from "./jobs-sql.ts";
 import { idleTimeoutOf } from "./idle-timeout.ts";
+import * as WorkflowsSql from "../workflows/workflows-sql.ts";
+import { WORKFLOWS_UNSAID, workflowKey } from "../runner-queue.ts";
+import { workflowJobSpec } from "../runner-queue-parse.ts";
 
 function refuse(type: RunnerQueue.EnqueueRefusal, message: string): never {
   throw new HttpError({ status: 409, type, message });
@@ -81,6 +84,13 @@ function enqueue(
     return refuse("wrong-owner", "A runner runs only its owner's agents");
   if (r.agentId !== null && r.agentId !== body.agentId)
     return refuse("wrong-agent", "This container is another agent's");
+  // A workflow job is no agent's: it comes only by enqueueWorkflow.
+  if (spec.kind === "workflow")
+    throw new HttpError({
+      status: 422,
+      type: "contract",
+      message: "A workflow job is asked for by repo's dispatch alone",
+    });
   // A remove is for a container's home, where a full disk leaves nothing else to free it. On a person's
   // own computer it would let whoever may stop the agent delete files on that person's machine.
   if (spec.kind === "remove" && r.kind !== "container")
@@ -325,12 +335,22 @@ type HandMode =
  * A job as its runner is handed it, first or again: what was asked, with what's decided only now, its
  * machine's idle timeout (idle-timeout.ts).
  */
-function handed(j: JobsSql.JobRow, until: number): RunnerQueue.Job {
-  const spec = JobsSql.stored(j).spec;
+function handed(
+  context: Ctx.Context,
+  j: JobsSql.JobRow,
+  until: number,
+): RunnerQueue.Job {
+  const { workflow, ...spec } = JobsSql.stored(j).spec;
   const idle = idleTimeoutOf(spec);
   return {
     ...spec,
     ...(idle === undefined ? {} : { idle_timeout_minutes: idle }),
+    // A workflow job's folders to read are the computer's list as it's handed, not as it was asked.
+    ...(workflow === undefined
+      ? {}
+      : {
+          workflow: { ...workflow, read: WorkflowsSql.selectRead(context.sql) },
+        }),
     id: j.id,
     lease_until: until,
   };
@@ -383,7 +403,7 @@ function hand(
     SessionsSql.selectSession(sql, leased.session)?.state === "asleep"
   )
     SessionsOps.moveSession(context, leased.session, "running", now);
-  return handed(leased, until);
+  return handed(context, leased, until);
 }
 
 /**
@@ -433,8 +453,8 @@ function push(
 ): RunnerQueue.Job[] {
   if (context.entity.revokedAt !== null) return [];
   const jobs: RunnerQueue.Job[] = again
-    ? JobsSql.renewHeld(context.sql, now + JobsSql.SILENT_MS).map((j) =>
-        handed(j, j.leaseUntil ?? now),
+    ? JobsSql.renewHeld(context.sql, now, now + JobsSql.SILENT_MS).map((j) =>
+        handed(context, j, j.leaseUntil ?? now),
       )
     : [];
   // Counted once, not for each job handed: it reads every session running. Each job that needs room
@@ -475,7 +495,9 @@ function releaseHeld(context: Ctx.Context, now: number): number {
  * A self-hosted runner lost (link-actor.ts): what it held goes back in line, to be handed when it
  * returns. Unlike a container's end, a stop isn't done by it: the computer may still be running the
  * session, so the stop waits for it, bounded as every stop is. A wake took its session's place as it
- * was handed; the session goes back to waiting for it, quietly. How many jobs there were.
+ * was handed; the session goes back to waiting for it, quietly. A workflow job never waits in line for
+ * a computer that's offline: it's dropped, and githost's CI pump sends it elsewhere (githost#463). How
+ * many jobs there were.
  */
 function requeueHeld(context: Ctx.Context, now: number): number {
   const held = JobsSql.releaseHeld(context.sql);
@@ -484,7 +506,86 @@ function requeueHeld(context: Ctx.Context, now: number): number {
       SessionsOps.moveSession(context, j.session, "asleep", now, {
         quiet: true,
       });
+    else if (j.kind === "workflow")
+      finish(
+        context,
+        j,
+        { ok: false, error: "its computer went offline" },
+        now,
+      );
   return held.length;
+}
+
+/**
+ * How long a workflow job is held for the computer it was handed to before it's failed as never
+ * answered: a job runs six hours at most (GitHub's limit, and the pump's), with time to take it.
+ */
+const WORKFLOW_HOLD_MS = 6 * 3_600_000 + JobsSql.SILENT_MS;
+
+/** Why a computer takes no workflow jobs, as it last said; WORKFLOWS_UNSAID when it never said. */
+function workflowsRefused(r: RunnerQueue.Val): string | null {
+  return (
+    r.workflowsRefused ??
+    (r.workflowsSandbox === null ? WORKFLOWS_UNSAID : null)
+  );
+}
+
+/**
+ * `POST /jobs` for a workflow job (githost#463), from repo's CI pump: taken only by a computer that's
+ * connected (`online`, its socket open and heard), that its person offered for this repository, and whose
+ * githostd last said it can run one. Taken, it's leased at once for WORKFLOW_HOLD_MS and returned for its
+ * socket, never queued: a workflow job never waits for a computer. The same job asked again while one is
+ * held is the one, handed nothing new (`job` undefined). Each refusal queues nothing:
+ * - 403 `workflows-not-offered`: the repository isn't on its list, or it's removed, or a container;
+ * - 409 `runner-offline`: no socket is open;
+ * - 403 `workflows-refused`: githostd said its sandbox can't run jobs (its words), or never said.
+ */
+function enqueueWorkflow(
+  context: Ctx.Context,
+  body: RunnerQueue.WorkflowEnqueueBody,
+  now: number,
+  online: boolean,
+): RunnerQueue.EnqueueAnswer & { readonly job: RunnerQueue.Job | undefined } {
+  const sql = context.sql;
+  const r = context.entity;
+  const repoId = Number(body.spec.workflow.repo_id);
+  if (
+    r.revokedAt !== null ||
+    r.kind === "container" ||
+    WorkflowsSql.selectRepo(sql, repoId) === undefined
+  )
+    throw new HttpError({
+      status: 403,
+      type: "workflows-not-offered",
+      message: "This computer isn't offered for that repository's workflows",
+    });
+  if (!online)
+    throw new HttpError({
+      status: 409,
+      type: "runner-offline",
+      message: "This computer is offline",
+    });
+  const refused = workflowsRefused(r);
+  if (refused !== null)
+    throw new HttpError({
+      status: 403,
+      type: "workflows-refused",
+      message: refused,
+    });
+  const key = workflowKey(body.spec.workflow);
+  const held = JobsSql.selectWaiting(sql, key, "workflow");
+  if (held !== undefined) return { jobId: held, job: undefined };
+  const id = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+  const inserted = JobsSql.insertJob(
+    sql,
+    { id, agentId: 0, spec: workflowJobSpec(body) },
+    now,
+  );
+  const until = now + WORKFLOW_HOLD_MS;
+  return {
+    jobId: id,
+    job: handed(context, JobsSql.lease(sql, inserted.seq, until), until),
+  };
 }
 
 const failed = (result: RunnerQueue.JobResult): string =>
@@ -624,6 +725,9 @@ function finish(
     case "open":
       // Its machine is up for a visit; its session stays as it was, asleep.
       break;
+    case "workflow":
+      // No session: the job's own result reaches githost from githostd's reports to the repository.
+      break;
     case "remove":
       // No session moves: whoever asked hears how it went, and the agent too.
       AnswerActor.queueAnswer(context, j, result, now);
@@ -752,8 +856,10 @@ function stopAll(
 
 export {
   STOP_BOUND_MS,
+  WORKFLOW_HOLD_MS,
   ack,
   enqueue,
+  enqueueWorkflow,
   failDead,
   failUntaken,
   failWaiting,
@@ -763,4 +869,5 @@ export {
   settleOverdue,
   stopAll,
   take,
+  workflowsRefused,
 };

@@ -37,6 +37,35 @@ A job gets a container that nothing else runs in, before or after. The job may b
 
 Two rules come from what workflows can do to each other. **An action comes from github.com,** never from a githost repository of the same name, or anyone could register `actions` here and run their code in other people's jobs. **An action's own file sees only the contexts GitHub gives it,** not the workflow's.
 
+## A job on a person's computer
+
+`runs-on: self-hosted` sends a job to a computer somebody added to githost (githost#463). githost-runner
+(`crates/githostd`) links this runner's crate, so the job runs the same code as in a Container, and its log
+and result read the same.
+
+- **The offer is kept twice, and the computer decides.** The repository keeps the computers offered to it
+  (`ci_computers`), so the pump routes with no call out. The computer's RunnerQueue keeps the repositories it
+  takes (its `workflows` aspect), and refuses a job for any other. Only someone who holds the computer and
+  administers the repository offers, as a person on their full credential (`ci-computers-ops.ts`), because the
+  computer runs what the repository's writers write, and the repository's secrets go to whoever holds the
+  computer.
+- **A computer whose queue refuses is taken off the repository's list** (`computerGone`). That's how a
+  removed or revoked computer leaves every repository without a call to each.
+- **No places, no minutes, no saved keys.** The places are githost's Containers. A key's stand-in is
+  answered only behind a Container's way out.
+- **Secrets never wait in a queue.** The pump sends the computer's queue only `{repoId, jobId}`, and only
+  while the computer is connected. githostd then calls `POST /api/runner/ci/take` on its own credential.
+  The repository checks the job was sent to that computer (`computer_id`), opens its secrets, mints its
+  `GITHUB_TOKEN` and its report claims, and counts it heard (`takeOnComputer`).
+- **repo signs a computer's job's report claims,** as the engine signs a Container's: whoever hands the job
+  to its machine can say which job is calling. Each job's row says which, and `runningJob` refuses the
+  other's.
+- **A cancel or stop needs nothing new.** The runner stops when a report's answer says `cancel`, and githost
+  refuses a job's calls once it's over.
+- **A computer that's offline is passed over** and asked again in 30 seconds, with the next computer that
+  matches first. The job's `error` says which computers could take it. Past 6 hours it fails, as a job
+  that never got a Container does.
+
 ## A fork's pull request
 
 When its author can't write here, its run waits until someone who can approves it: never the author, nor an agent of theirs. Those who administer the repository are told, up to 20 and never an agent, and they're kept on the run, so that the approval clears the line for the same people. Closing the pull request clears it too.

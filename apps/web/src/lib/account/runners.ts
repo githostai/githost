@@ -5,11 +5,14 @@
 // lib/sessions.ts's Runner.
 //
 // Bounds, in subrequests: listRunners 1 (the Account's list);
-// loadRunner 4 (the Account's runner, who may start agents on it and its RunnerQueue's view together,
-// then the directory's names); runnersPost 2 (allow: the directory's id for a login, then the
+// loadRunner 5 (the Account's runner, who may start agents on it, its RunnerQueue's view and what it does
+// with workflow jobs together, then the directory's names); runnersPost 2 (allow: the directory's id for a login, then the
 // Account's list; disallow: the list alone; a code: the Account's make, 1; the others: the Account's capacity or remove, then the same on the runner's
 // RunnerQueue: constructed, sized or revoked, so the queue takes no more than
-// the owner allows and a removed runner takes nothing).
+// the owner allows and a removed runner takes nothing); workflowsPost (githost#463) 4 at most: an offer
+// reads what the queue says of the computer and the repository's id by name, then writes the repository's
+// list and the queue's, in that order; forks the same but the name; a withdrawal the queue's then the
+// repository's; the read list one write.
 
 import * as RunnerClient from "@githost/auth/runner-client";
 import type * as AuthRunner from "@githost/auth/runner";
@@ -21,7 +24,10 @@ import {
   namedByIds,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import * as CiComputersClient from "@githost/repo/ci-computers-client";
+import { repoByName } from "@githost/directory/read";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
+import { onRepo } from "../repo/collab";
 import type { Runner } from "../sessions";
 import type { Services } from "../services/request";
 import { makeJoin, type JoinMade } from "./join";
@@ -52,7 +58,24 @@ export interface RunnerPage extends Runner {
   readonly keyFound: AuthRunner.KeyFound | null;
   /** Work a session's end couldn't push, so it's only on this computer: the newest jobs' word. */
   readonly unsaved: readonly Unsaved[];
+  /** What it does with workflow jobs, and for which repositories (githost#463). */
+  readonly workflows: RunnerQueueClient.WorkflowsAnswer;
 }
+
+/** The repositories one computer takes workflow jobs for, at most (the queue's MAX_WORKFLOW_REPOS). */
+export const MAX_WORKFLOW_REPOS = RunnerQueueClient.MAX_WORKFLOW_REPOS;
+
+/**
+ * What an offer gives, before the yes, in product-head's words (githost#463): said on the form, and
+ * again with forks when they're turned on.
+ */
+export function offerWords(repo: string): string {
+  return `Workflows in ${repo} will run on this computer. They can change files outside your home folder and reach any host on the network. ${repo}'s secrets come to this computer while a job runs. Your saved keys don't.`;
+}
+
+/** What turning on pull requests from forks adds to an offer. */
+export const FORKS_WORDS =
+  "Anyone who opens a pull request from a fork can then run code here, once someone who can write to the repository approves the run.";
 
 /** One repository's work left on a computer: whose, and the repository's name or folder. */
 export interface Unsaved {
@@ -188,10 +211,11 @@ export async function loadRunner(
   id: string,
 ): Promise<RunnerPage> {
   const e = await s.env();
-  const [row, list, view] = await s.withSeal(async (on) => {
+  const [row, list, view, workflows] = await s.withSeal(async (on) => {
     s.budget.spend("auth runner");
     s.budget.spend("auth runner allowed");
     s.budget.spend("runner queue view");
+    s.budget.spend("runner queue workflows");
     return Promise.all([
       RunnerClient.getRunner(
         await accountAccess(s, on),
@@ -209,6 +233,10 @@ export async function loadRunner(
         { RunnerQueueDomain: e.RunnerQueueDomain, token: on ?? undefined },
         { runnerId: id },
       ),
+      RunnerQueueClient.workflowsOf(
+        { RunnerQueueDomain: e.RunnerQueueDomain, token: on ?? undefined },
+        { runnerId: id },
+      ),
     ]);
   });
   if (row.revokedAt !== null || view.runner.ownerId !== owner.id)
@@ -223,7 +251,7 @@ export async function loadRunner(
       row.createdBy,
       ...list.allowed.map((a) => a.allowedId),
       ...view.sessions.map((x) => x.agentId),
-      ...view.jobs.map((j) => j.agentId),
+      ...view.jobs.flatMap((j) => (j.kind === "workflow" ? [] : [j.agentId])),
     ]),
   ].slice(0, MAX_NAMED);
   s.budget.spend("directory names by id");
@@ -241,6 +269,7 @@ export async function loadRunner(
     })),
     mayAllow: list.createdBy === s.viewerId,
     keyFound: row.keyFound,
+    workflows,
     unsaved: unsavedWork(
       view.jobs.map((j) => ({
         agent: name(j.agentId),
@@ -270,7 +299,9 @@ export async function loadRunner(
     jobs: view.jobs.map((j) => ({
       id: j.id,
       kind: j.kind,
-      agent: name(j.agentId),
+      // A workflow job is no agent's: it's its repository's (githost#463).
+      agent:
+        j.kind === "workflow" ? (j.spec.workflow?.repo ?? "") : name(j.agentId),
       session: j.session,
       state: j.state,
       tries: j.tries,
@@ -343,6 +374,149 @@ async function changeAllowed(
   };
 }
 
+/** A repository's `owner/name` as someone typed it: a link's path or a leading @ is let go. */
+function repoNameOf(v: string): { owner: string; name: string } | null {
+  const m =
+    /^@?([A-Za-z0-9][A-Za-z0-9-]*)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/.exec(
+      v.trim().replace(/^https?:\/\/[^/]+\//, ""),
+    );
+  return m === null ? null : { owner: m[1]!, name: m[2]! };
+}
+
+/** The folders a workflow job may also read, from the form's box: one a line, blank lines let go. */
+function readPathsOf(v: string): string[] {
+  return v
+    .split(/\r?\n/)
+    .map((p) => p.trim())
+    .filter((p) => p !== "");
+}
+
+/**
+ * The computer's Workflows section's writes (githost#463): offer a repository (`workflows-offer`,
+ * `repo` as owner/name and `forks`), turn forks on or off (`workflows-forks`), take a repository off
+ * (`workflows-withdraw`), or set what jobs may also read (`workflows-read`). An offer is written to the
+ * repository's list first and the computer's queue second, and taking off the other way round, so a
+ * change half done leaves the computer refusing. The repository decides whether this person may offer
+ * it (an admin, as a person on a full credential), the queue whether they may offer the computer.
+ */
+async function workflowsPost(
+  s: Services,
+  owner: RunnersOwner,
+  id: string,
+  action: string,
+  form: FormData,
+): Promise<{ done: string } | { failed: string }> {
+  const ref = { runnerId: id };
+  if (action === "workflows-read") {
+    const paths = readPathsOf(field(form, "paths"));
+    const set = await s.withSeal(async (on) => {
+      s.budget.spend("runner queue workflow read");
+      return RunnerQueueClient.setWorkflowRead(
+        await queueAccess(s, on),
+        ref,
+        paths,
+      );
+    });
+    return {
+      done:
+        set.length === 0
+          ? "Jobs on this computer read nothing outside their own folder but what any program may."
+          : `Jobs on this computer may also read ${set.join(", ")}.`,
+    };
+  }
+  if (action === "workflows-withdraw") {
+    const repoId = Number(field(form, "repoId"));
+    if (!Number.isSafeInteger(repoId) || repoId <= 0)
+      return { failed: "That isn't a repository on the list." };
+    const shown =
+      field(form, "repo") !== "" ? field(form, "repo") : "That repository";
+    await s.withSeal(async (on) => {
+      s.budget.spend("runner queue workflows withdraw");
+      return RunnerQueueClient.withdrawWorkflows(
+        await queueAccess(s, on),
+        ref,
+        repoId,
+      );
+    });
+    await onRepo(s, "repo ci computers withdraw", (a) =>
+      CiComputersClient.withdraw(a, { repoId }, id),
+    );
+    return {
+      done: `Workflows in ${shown} won't run on this computer any more.`,
+    };
+  }
+  // An offer, or its forks changed: what the computer is comes from its own queue, never the form.
+  const workflows = await s.withSeal(async (on) => {
+    s.budget.spend("runner queue workflows");
+    return RunnerQueueClient.workflowsOf(await queueAccess(s, on), ref);
+  });
+  if (workflows.refused !== null)
+    return {
+      failed: `This computer can't take workflow jobs: ${workflows.refused}`,
+    };
+  if (workflows.os === null || workflows.arch === null)
+    return {
+      failed:
+        "This computer hasn't said what system it runs yet. Start githost-runner on it, and try again once it's online.",
+    };
+  const forks = field(form, "forks") === "1";
+  let repoId: number;
+  let fullName: string;
+  if (action === "workflows-forks") {
+    repoId = Number(field(form, "repoId"));
+    const listed = workflows.repos.find((r) => r.repoId === repoId);
+    if (listed === undefined)
+      return { failed: "That isn't a repository on the list." };
+    fullName = listed.fullName;
+  } else {
+    const asked = repoNameOf(field(form, "repo"));
+    if (asked === null) return { failed: "Name a repository as owner/name." };
+    s.budget.spend("directory repo by name");
+    const found = await repoByName(
+      await s.directory(),
+      asked.owner,
+      asked.name,
+    );
+    if (found === undefined)
+      return {
+        failed: `There's no repository called ${asked.owner}/${asked.name} that you can see.`,
+      };
+    repoId = found.id;
+    fullName = `${found.owner}/${found.name}`;
+  }
+  const { os, arch } = workflows;
+  await onRepo(s, "repo ci computers offer", (a) =>
+    CiComputersClient.offer(
+      a,
+      { repoId },
+      {
+        runnerId: id,
+        ownerId: owner.id,
+        name: workflows.name,
+        os,
+        arch,
+        forks,
+      },
+    ),
+  );
+  await s.withSeal(async (on) => {
+    s.budget.spend("runner queue workflows offer");
+    return RunnerQueueClient.offerWorkflows(await queueAccess(s, on), ref, {
+      repoId,
+      fullName,
+      forks,
+    });
+  });
+  return {
+    done:
+      action === "workflows-forks"
+        ? forks
+          ? `Pull requests from forks of ${fullName} can run here too, once someone who can write approves the run.`
+          : `Pull requests from forks of ${fullName} won't run here.`
+        : `Workflows in ${fullName} that ask for self-hosted run on this computer.`,
+  };
+}
+
 /**
  * Settings → Runners' writes: a code to add a computer (`join`), capacity, allow, disallow, remove. A redirect
  * back with a flash, or, for a code, the code to show once in this response (never in a URL).
@@ -403,6 +577,10 @@ export async function runnersPost(
       );
       return back(`${list}/${encodeURIComponent(id)}`, r);
     }
+    if (action.startsWith("workflows-")) {
+      const r = await workflowsPost(s, owner, id, action, form);
+      return back(`${list}/${encodeURIComponent(id)}`, r);
+    }
     if (action === "stop-sessions") {
       // Removing a computer asks this first (githost#245): each session stops as its agent's own stop
       // would, its work pushed, and the person comes back to Remove, still there.
@@ -448,7 +626,10 @@ export async function runnersPost(
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (action === "join") return { formError: e.message };
     const at =
-      action === "allow" || action === "disallow" || action === "stop-sessions"
+      action === "allow" ||
+      action === "disallow" ||
+      action === "stop-sessions" ||
+      action.startsWith("workflows-")
         ? `${list}/${encodeURIComponent(field(form, "id"))}`
         : list;
     return back(at, { failed: `That didn't work: ${e.message}.` });

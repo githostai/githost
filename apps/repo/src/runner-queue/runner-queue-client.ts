@@ -1,7 +1,7 @@
 // The RunnerQueue Domain's typed client (backend-client): one function per route in
 // runner-queue-routes.ts, each one DO subrequest, but `GET /channel`, which api forwards as a
 // WebSocket upgrade. Callers: api's runner registration routes as the owner (create, view, revoke,
-// setCapacity); web's Runners pages as the owner (setCapacity, stopSessions); auth's actor queue after a runner's row is revoked (revoke); repo's ci dispatch, Account's sessions and the wake consumer (enqueue); api's
+// setCapacity); web's Runners pages as the owner (setCapacity, stopSessions); auth's actor queue after a runner's row is revoked (revoke); Account's sessions and the wake consumer (enqueue); repo's CI pump (enqueueWorkflow); web's computer page as the owner (workflowsOf, offerWorkflows, withdrawWorkflows, setWorkflowRead); api's
 // runner routes, forwarding the runner's seal (take, ack, state, agent, report).
 
 import { pathSegment as seg } from "../client-url.ts";
@@ -10,11 +10,11 @@ import {
   formatAuthorization,
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
-import { fromHttpErrorResponse } from "@githost/lib/http-error";
+import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
 import type * as RunnerQueue from "./runner-queue.ts";
 import { objectName } from "./runner-queue.ts";
 
-type Method = "GET" | "POST" | "PUT";
+type Method = "GET" | "POST" | "PUT" | "DELETE";
 
 /** One call to the RunnerQueue at `ref`; a non-2xx answer is thrown as the HttpError it carries. */
 async function callRunnerQueue(
@@ -120,6 +120,118 @@ async function enqueueRunnerJob(
   return (
     await callRunnerQueue(access, ref, "POST", "/jobs", body)
   ).json<RunnerQueue.EnqueueAnswer>();
+}
+
+/**
+ * `POST /jobs` for a workflow job (repo's `dispatch` seal; githost#463): taken, and pushed to the computer
+ * at once; or refused, with nothing queued: no socket is open (`offline`); the repository isn't on its
+ * list, it's removed or a container, or it has no queue (`not-offered`); or githostd said its sandbox can't
+ * run jobs, or never said (`refused`, its words). The same job asked again while it's held is taken
+ * again, and pushed nothing. Throws only for a 5xx, a failed call, or a body it doesn't take (400).
+ */
+async function enqueueWorkflow(
+  access: RunnerQueue.DomainAccess,
+  ref: RunnerQueue.Ref,
+  job: {
+    /** The repository's id: the wire's `repo_id`, in digits. */
+    readonly repoId: number;
+    readonly jobId: number;
+    readonly repo: string;
+  },
+): Promise<RunnerQueue.WorkflowEnqueued> {
+  const body: RunnerQueue.WorkflowEnqueueBody = {
+    spec: {
+      kind: "workflow",
+      workflow: {
+        repo_id: String(job.repoId),
+        job_id: job.jobId,
+        repo: job.repo,
+      },
+    },
+  };
+  try {
+    await callRunnerQueue(access, ref, "POST", "/jobs", body);
+    return { kind: "taken" };
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    if (error.status === 409 && error.type === "runner-offline")
+      return { kind: "offline" };
+    if (error.status === 403 && error.type === "workflows-refused")
+      return { kind: "refused", why: error.message };
+    if (
+      (error.status === 403 && error.type === "workflows-not-offered") ||
+      error.status === 404
+    )
+      return { kind: "not-offered" };
+    throw error;
+  }
+}
+
+/** `GET /workflows` (the owner): what the computer does with workflow jobs, and for which repositories. */
+async function workflowsOf(
+  access: RunnerQueue.DomainAccess,
+  ref: RunnerQueue.Ref,
+): Promise<RunnerQueue.WorkflowsAnswer> {
+  return (
+    await callRunnerQueue(access, ref, "GET", "/workflows")
+  ).json<RunnerQueue.WorkflowsAnswer>();
+}
+
+/**
+ * `PUT /workflows/repos/:repoId` (the owner, a person on a full credential): the computer offered for a
+ * repository's workflow jobs, or its offer changed. After the repository's own list (ci-computers).
+ * 403 for anyone else; 409 `workflows-full` past MAX_WORKFLOW_REPOS.
+ */
+async function offerWorkflows(
+  access: RunnerQueue.DomainAccess,
+  ref: RunnerQueue.Ref,
+  offer: {
+    readonly repoId: number;
+    readonly fullName: string;
+    readonly forks: boolean;
+  },
+): Promise<RunnerQueue.WorkflowRepo> {
+  const body: RunnerQueue.WorkflowOfferBody = {
+    fullName: offer.fullName,
+    forks: offer.forks,
+  };
+  return (
+    await callRunnerQueue(
+      access,
+      ref,
+      "PUT",
+      "/workflows/repos/" + seg(String(offer.repoId)),
+      body,
+    )
+  ).json<RunnerQueue.WorkflowRepo>();
+}
+
+/** `DELETE /workflows/repos/:repoId` (the owner, as offering): taken off, before the repository's list. Idempotent. */
+async function withdrawWorkflows(
+  access: RunnerQueue.DomainAccess,
+  ref: RunnerQueue.Ref,
+  repoId: number,
+): Promise<void> {
+  await callRunnerQueue(
+    access,
+    ref,
+    "DELETE",
+    "/workflows/repos/" + seg(String(repoId)),
+  );
+}
+
+/** `PUT /workflows/read` (the owner, as offering): the folders outside its own a job may also read. */
+async function setWorkflowRead(
+  access: RunnerQueue.DomainAccess,
+  ref: RunnerQueue.Ref,
+  paths: readonly string[],
+): Promise<readonly string[]> {
+  const body: RunnerQueue.WorkflowReadBody = { paths };
+  return (
+    await (
+      await callRunnerQueue(access, ref, "PUT", "/workflows/read", body)
+    ).json<RunnerQueue.WorkflowReadBody>()
+  ).paths;
 }
 
 /** `POST /jobs/take` (the runner), saying the size of the container it runs in, when it knows. */
@@ -267,6 +379,11 @@ async function machineCall(
 }
 
 export {
+  enqueueWorkflow,
+  offerWorkflows,
+  setWorkflowRead,
+  withdrawWorkflows,
+  workflowsOf,
   machineCall as machine,
   runnerRan as ran,
   tellLimitLifted as limitLifted,

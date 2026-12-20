@@ -6256,6 +6256,15 @@ const RUNNER_ROUTES: readonly Route[] = [
   {
     aspect: "runner",
     method: "POST",
+    path: "/api/runner/ci/take",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "A person's computer takes a workflow job its queue handed it (githost#463, ci-take.ts): {repoId, jobId}. Verify (1), then the repository's POST /ci/computer-jobs/:jobId/take on the runner's seal (1), which checks the job was sent to this computer and opens its secrets. 200 the job as crates/runner one.rs JobReq; 403 another computer's; 409 one that's over; 422 another body.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
     path: "/api/runner/jobs/take",
     accepts: [raw],
     subrequests: 7,

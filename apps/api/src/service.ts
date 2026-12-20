@@ -2516,8 +2516,9 @@ async function routeRunner(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "POST"
       ? await KeyOps.postKeyUse(routing)
       : notAllowed();
-  // The runner protocol: a registered runner's own calls, on its credential (runner-protocol.ts).
-  if (ci !== "ci")
+  // The runner protocol: a registered runner's own calls, on its credential (runner-protocol.ts). A
+  // computer's take of a workflow job is one of them (ci-take.ts).
+  if (ci !== "ci" || (s.length === 2 && whose === "take"))
     return await runnerProtocol(
       {
         env: routing.env,

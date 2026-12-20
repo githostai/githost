@@ -246,7 +246,9 @@ function selectNext(
   now: number,
   room: number,
 ): JobRow | undefined {
+  // A workflow job is handed as it's queued, and never waits to be taken (jobs-ops.ts enqueueWorkflow).
   const takeable =
+    " AND kind != 'workflow'" +
     " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?))" +
     " AND NOT EXISTS (SELECT 1 FROM jobs AS earlier INDEXED BY jobs_open_agent" +
     " WHERE earlier.state != 'done' AND earlier.agent_id = jobs.agent_id AND earlier.seq < jobs.seq)" +
@@ -346,15 +348,17 @@ function selectLapsed(sql: SqlStorage, now: number): JobRow[] {
 /**
  * Every job the runner holds and hasn't answered, held until `until` from now, oldest first: what a
  * socket that connects anew is handed again. A lapsed lease too: one it took over HTTP before (LEASE_MS)
- * may still be running there, and a pushed job's lapse is a failure. Bounded by what one runner holds at
- * once (its capacity's opening jobs and the stops ahead of them).
+ * may still be running there, and a pushed job's lapse is a failure. A workflow job keeps its own hold,
+ * hours long, and isn't handed again once that's past (the watch fails it). Bounded by what one runner
+ * holds at once (its capacity's opening jobs and the stops ahead of them, and the workflow jobs it runs).
  */
-function renewHeld(sql: SqlStorage, until: number): JobRow[] {
+function renewHeld(sql: SqlStorage, now: number, until: number): JobRow[] {
   return sql
     .exec<JobRow>(
       "UPDATE jobs INDEXED BY jobs_leased SET lease_until = ? WHERE state = 'leased' RETURNING " +
         COLUMNS,
       until,
+      now,
     )
     .toArray()
     .sort((a, b) => a.seq - b.seq);

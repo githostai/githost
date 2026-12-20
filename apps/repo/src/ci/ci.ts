@@ -867,3 +867,22 @@ export interface CacheUsage {
 export interface CachePolicy {
   readonly maxBytes: number;
 }
+
+/**
+ * A computer offered to this repository for workflow jobs (GET/PUT/DELETE /ci/computers; githost#463):
+ * somebody's own, running githost-runner, offered by whoever both holds it and administers the
+ * repository. `forks`: runs of pull requests from forks may reach it too.
+ */
+export interface Computer {
+  readonly runnerId: string;
+  readonly ownerId: Repo.AccountId;
+  readonly name: string;
+  readonly os: "linux" | "macos";
+  readonly arch: "x64" | "arm64";
+  readonly forks: boolean;
+  readonly offeredBy: Repo.AccountId;
+  readonly offeredAt: Repo.Millis;
+}
+
+/** PUT /ci/computers/:runnerId's body: the computer as its page knows it. */
+export type ComputerOffer = Omit<Computer, "runnerId" | "offeredBy" | "offeredAt">;

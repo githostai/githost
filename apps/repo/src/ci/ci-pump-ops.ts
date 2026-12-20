@@ -12,6 +12,11 @@
 //      One an agent set going is asked about first, so stopping an agent keeps secrets from every job
 //      of its that hasn't started (ci-stop-ops.ts; one that's running ends at its next report).
 //
+// A job whose `runs-on` says `self-hosted` goes to a person's own computer instead (githost#463): it
+// takes no place, since the places are githost's Containers, and is sent to one of the computers
+// offered to the repository that match it, one call to that computer's queue, which hands githostd
+// only its id. githostd then takes it whole (takeOnComputer), and only then are its secrets opened.
+//
 // Two promises the engine's JobDomain relies on (apps/engine/src/job-domain.ts): a job that's over is
 // always stopped, whoever said it was over; and it's never sent again. Pumps run one at a time, so a
 // stop always follows the start it's for.
@@ -22,12 +27,17 @@ import { countItems } from "@githost/lib/row-meter-part";
 import type * as Plan from "@githost/engine/plan";
 import type * as Keys from "../keys/keys.ts";
 import type * as Jobs from "../repo/jobs-port.ts";
-import { mintJobClaims } from "../repo/mint.ts";
+import { mintComputerReport, mintJobClaims, mintRepoSeal } from "../repo/mint.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as KeysClient from "../keys/keys-client.ts";
 import * as KeysTold from "../keys/keys-told.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
+import { HttpError } from "@githost/lib/http-error";
+import type * as RunnerQueue from "../runner-queue/runner-queue.ts";
+import * as RunnerQueueClient from "../runner-queue/runner-queue-client.ts";
 import * as CiCancelOps from "./ci-cancel-ops.ts";
+import * as CiComputersOps from "./ci-computers-ops.ts";
+import * as CiComputersSql from "./ci-computers-sql.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
 import type * as Plans from "./ci-plans.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
@@ -126,12 +136,20 @@ async function pump(context: Repo.Context, now: number): Promise<void> {
   await Promise.all([
     ...stops.map((job) => stop(context, job, now)),
     ...cancels.map(async (job) => {
-      await ports.jobs.cancel(repoId, job.jobId);
+      // A computer's job hears it in its next report's answer: nothing else reaches it.
+      if (job.computerAsks === undefined)
+        await ports.jobs.cancel(repoId, job.jobId);
       CiPlansSql.setCancelSent(sql, job.jobId, now);
     }),
   ]);
 
   const asked = await askForPlaces(context, now);
+  storage.transactionSync(() => {
+    const placed = CiPlansSql.placeComputerJobs(sql, now, MAX_WANTS);
+    countItems(placed.length);
+    if (placed.length > 0)
+      MergeQueueOps.jobsPlaced(accessOf(context), CiSql.headsOf(sql, placed), now);
+  });
   const starts = CiPlansSql.selectDue(sql, "starting", now, STARTS);
   await Promise.all(starts.map((job) => start(context, job, now)));
 
@@ -214,6 +232,12 @@ async function stop(
   now: number,
 ): Promise<void> {
   const { sql, ports, entity } = context;
+  // A computer's job had no container and no saved keys: githost refuses its calls now it's over,
+  // which is what stops it there.
+  if (job.computerAsks !== undefined) {
+    CiPlansSql.setStopped(sql, job.jobId);
+    return;
+  }
   // Its keys first, so its next use fails even while its container is still being stopped. Ended already
   // when its last report came or the pump ended it: this is the retry.
   await endKeys(context, job.jobId);
@@ -285,6 +309,10 @@ async function start(
   now: number,
 ): Promise<void> {
   const { sql, storage, ports } = context;
+  if (job.computerAsks !== undefined) {
+    await startOnComputer(context, job, job.computerAsks, now);
+    return;
+  }
   let sent: Jobs.Started;
   try {
     // Throws when the agent's home can't say, and is asked again, so the job neither starts nor ends.
@@ -364,6 +392,7 @@ async function jobFor(
   job: Plans.Job,
   now: number,
 ): Promise<Jobs.Job | undefined> {
+  const keyed = job.computerAsks === undefined;
   const { sql, entity, env } = context;
   const plan = CiPlansSql.selectRun(sql, job.runId);
   const found = CiStopOps.liveJob(context, job.jobId);
@@ -373,8 +402,9 @@ async function jobFor(
   const secrets = plan.trusted
     ? await CiSecretsOps.secretsFor(context, job.secrets)
     : {};
-  // A fork's run gets no key, as it gets no secret.
-  const keys: Keys.JobAnswer = plan.trusted
+  // A fork's run gets no key, as it gets no secret. Nor does a job on a person's computer: a key's
+  // stand-in is answered only behind githost's own way out of a Container.
+  const keys: Keys.JobAnswer = plan.trusted && keyed
     ? await KeysClient.startJob(
         await KeysTold.accessOf(context),
         { repoId: entity.repoId },
@@ -407,7 +437,7 @@ async function jobFor(
     instance: job.instance,
     keys: keys.keys,
     shadowed: keys.shadowed,
-    everyKey: plan.trusted && job.secrets === "all",
+    everyKey: plan.trusted && keyed && job.secrets === "all",
     githubToken: await mintJobClaims(env.SERVICE_KEYS, {
       repoId: entity.repoId,
       run: run.runId,
@@ -417,6 +447,233 @@ async function jobFor(
         CiRunsSql.selectJobPerms(sql, job.jobId) ??
         capPerms(CiJobsOps.DEFAULT_JOB_PERMS),
     }),
+  };
+}
+
+/** How soon a job waiting for a computer that's offline asks again: a computer that comes back takes it within this. */
+const OFFLINE_MS = 30_000;
+
+/** The repository's own word to a computer's queue: a job for it to hand on (runner-queue-routes.ts). */
+async function queueAccess(
+  context: Repo.Context,
+): Promise<RunnerQueue.DomainAccess> {
+  return {
+    RunnerQueueDomain: context.env.RunnerQueueDomain,
+    token: await mintRepoSeal(context.env.SERVICE_KEYS, {
+      sub: { kind: "service", purpose: "dispatch", anonymous: true },
+      rid: crypto.randomUUID(),
+    }),
+  };
+}
+
+/** Names as a sentence lists them: "a", "a and b", "a, b and c". */
+function listed(names: readonly string[]): string {
+  return names.length <= 1
+    ? (names[0] ?? "")
+    : names.slice(0, -1).join(", ") + " and " + (names.at(-1) ?? "");
+}
+
+/** Why no computer here can take a job asking `asks`: none matches, or none takes forks' runs. */
+function noComputer(
+  context: Repo.Context,
+  asks: Plan.Computer,
+  trusted: boolean,
+): CiJobsOps.Failure {
+  const wanted = [
+    "self-hosted",
+    ...(asks.os === undefined ? [] : [asks.os === "macos" ? "macOS" : "Linux"]),
+    ...(asks.arch === undefined ? [] : [asks.arch === "arm64" ? "ARM64" : "X64"]),
+  ].join(", ");
+  const any = CiComputersSql.countComputers(context.sql) > 0;
+  const matching =
+    !trusted &&
+    CiComputersSql.selectMatching(context.sql, asks, true).length > 0;
+  return {
+    title: "No computer for this job",
+    why: matching
+      ? "This run is from a fork's pull request, and none of the computers offered to this repository for " +
+        wanted +
+        " take those. Its person can allow forks on the computer's page."
+      : any
+        ? "None of the computers offered to this repository is " +
+          wanted +
+          ". A computer's person offers it to a repository on the computer's page."
+        : "No computer is offered to this repository for workflows. A computer's person offers it on the computer's page, under Workflows.",
+    cause: "no-machine",
+  };
+}
+
+/**
+ * Send a `self-hosted` job to a computer offered here that matches it, taking turns among them: one
+ * call, to that computer's queue, which hands githostd only its id while the computer is connected.
+ * One that's offline is passed over, and the job waits, saying which computers could take it. One
+ * whose queue says it no longer takes this repository's jobs is taken off the list.
+ */
+async function startOnComputer(
+  context: Repo.Context,
+  job: Plans.Job,
+  asks: Plan.Computer,
+  now: number,
+): Promise<void> {
+  const { sql, storage, entity } = context;
+  let why: string | undefined;
+  try {
+    why = await CiStopOps.cutOff(accessOf(context), job.jobId);
+  } catch (error) {
+    CiPlansSql.setRetry(sql, job.jobId, now + retryDelay(job.tries + 1), messageOf(error));
+    return;
+  }
+  if (CiPlansSql.selectJob(sql, job.jobId)?.phase !== "starting") return;
+  const plan = CiPlansSql.selectRun(sql, job.runId);
+  if (why !== undefined || plan === undefined) {
+    storage.transactionSync(() => {
+      fail(
+        context,
+        job.jobId,
+        why === undefined
+          ? { title: "Not started", why: "Its run is gone" }
+          : {
+              title: "Not started",
+              why:
+                why +
+                ", so this job was cancelled before it was given any secrets. Someone who may write here can re-run it.",
+              cancelled: true,
+            },
+        now,
+      );
+      if (plan === undefined) CiPlansSql.setOver(sql, job.jobId, now);
+    });
+    return;
+  }
+  const matching = CiComputersSql.selectMatching(sql, asks, plan.trusted);
+  const computer = matching[0];
+  if (computer === undefined) {
+    storage.transactionSync(() => {
+      fail(context, job.jobId, noComputer(context, asks, plan.trusted), now);
+    });
+    return;
+  }
+  // Before the call: only this computer may take it from now, and the next job tries another first.
+  storage.transactionSync(() => {
+    CiPlansSql.setComputer(sql, job.jobId, {
+      id: computer.runnerId,
+      name: computer.name,
+    });
+    CiComputersSql.setTried(sql, computer.runnerId, now);
+    CiPlansSql.setSent(sql, job.jobId, now, now + RESEND_MS);
+  });
+  const repo: Plan.Json | undefined = plan.github["repository"];
+  let answer: RunnerQueue.WorkflowEnqueued;
+  try {
+    answer = await RunnerQueueClient.enqueueWorkflow(
+      await queueAccess(context),
+      { runnerId: computer.runnerId },
+      {
+        repoId: entity.repoId,
+        jobId: job.jobId,
+        repo: typeof repo === "string" ? repo : "",
+      },
+    );
+  } catch (error) {
+    CiPlansSql.setRetry(sql, job.jobId, now + retryDelay(job.tries + 1), messageOf(error));
+    return;
+  }
+  const names = listed(matching.map((c) => c.name));
+  switch (answer.kind) {
+    case "taken":
+      return;
+    case "offline":
+      CiPlansSql.setRetry(
+        sql,
+        job.jobId,
+        now + OFFLINE_MS,
+        "Waiting for a computer: " +
+          (matching.length === 1
+            ? names + " is offline"
+            : names + " could take it, and " + computer.name + " is offline"),
+      );
+      return;
+    case "refused":
+      CiPlansSql.setRetry(
+        sql,
+        job.jobId,
+        now + OFFLINE_MS,
+        "Waiting for a computer: " + computer.name + " can't take workflow jobs (" + answer.why + ")",
+      );
+      return;
+    case "not-offered":
+      // Removed, revoked, or no longer taking this repository's jobs: it's off the list, and the
+      // job goes to another at once.
+      CiComputersOps.computerGone(context, computer.runnerId, now);
+      CiPlansSql.setRetry(sql, job.jobId, now, computer.name + " no longer takes this repository's jobs");
+  }
+}
+
+/** What githostd runs: crates/runner one.rs JobReq, with the credential its reports are made with. */
+type ComputerJob = Omit<Jobs.Job, "instance" | "keys"> & {
+  readonly reportToken: string;
+  /** The computer's name, as offered here: what the job's log says it ran on. */
+  readonly computer: string;
+};
+
+/**
+ * POST /ci/computer-jobs/:jobId/take, on a computer's runner claims: the job, whole, with its secrets
+ * opened now and never before. Only the computer it was sent to may take it, while it waits to be
+ * taken or (a lost answer) is that computer's already; 403 for another computer, 409 once it's over.
+ * Taking it counts as hearing from it, so it isn't sent again.
+ */
+async function takeOnComputer(
+  access: Repo.ContextAccess,
+  jobId: number,
+  now: number,
+): Promise<ComputerJob> {
+  const { context } = access;
+  const { sql, entity, env } = context;
+  const claims = access.claims;
+  const runnerId = claims?.kind === "runner" ? claims.runner : undefined;
+  const job = CiPlansSql.selectJob(sql, jobId);
+  if (
+    runnerId === undefined ||
+    job === undefined ||
+    job.computerAsks === undefined ||
+    job.computer?.id !== runnerId
+  )
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "job " + String(jobId) + " wasn't sent to this computer",
+    });
+  if (
+    (job.phase !== "starting" && job.phase !== "running") ||
+    job.cancelAt !== null
+  )
+    throw new HttpError({
+      status: 409,
+      type: "conflict",
+      message: "job " + String(jobId) + " is over, or no longer waits to be taken",
+    });
+  const why = await CiStopOps.cutOff(accessOf(context), jobId);
+  if (why !== undefined)
+    throw new HttpError({
+      status: 409,
+      type: "conflict",
+      message: why + ", so this job doesn't start",
+    });
+  const req = await jobFor(context, job, now);
+  if (req === undefined || !CiPlansSql.heard(sql, jobId, now))
+    throw new HttpError({
+      status: 409,
+      type: "conflict",
+      message: "job " + String(jobId) + " is over",
+    });
+  const { instance: _instance, keys: _keys, ...rest } = req;
+  return {
+    ...rest,
+    reportToken: await mintComputerReport(env.SERVICE_KEYS, {
+      repoId: entity.repoId,
+      jobId,
+    }),
+    computer: job.computer.name,
   };
 }
 
@@ -449,4 +706,5 @@ export {
   STUBBORN_MS,
   endKeys,
   pump,
+  takeOnComputer,
 };

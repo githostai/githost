@@ -52,8 +52,11 @@ pub struct Repo {
 #[derive(Deserialize, Clone, Debug)]
 pub struct Job {
     pub id: String,
-    /// start, resume, wake, fresh, stop, retire, remove, open (a person visiting the machine).
+    /// start, resume, wake, fresh, stop, retire, remove, open (a person visiting the machine),
+    /// workflow (a CI job for this computer, workflows.rs).
     pub kind: String,
+    /// Absent from a `workflow` job, which is no agent's.
+    #[serde(default)]
     pub agent: Agent,
     /// The session the job is about (for `fresh`, the new one).
     #[serde(default)]
@@ -100,6 +103,9 @@ pub struct Job {
     /// hear, so nothing could start it again). The latest job's value holds until the next.
     #[serde(default)]
     pub idle_timeout_minutes: Option<u64>,
+    /// For `workflow`: which CI job, and what this computer's person lets jobs read.
+    #[serde(default)]
+    pub workflow: Option<crate::workflows::Workflow>,
 }
 
 #[derive(Deserialize)]
@@ -151,6 +157,9 @@ pub struct View {
     pub mcp_url: String,
     #[serde(default)]
     pub sessions: Vec<KnownSession>,
+    /// The repositories whose `self-hosted` workflow jobs this computer takes, as `owner/name`.
+    #[serde(default)]
+    pub workflow_repos: Vec<String>,
 }
 
 pub struct Client {
@@ -291,6 +300,46 @@ impl Client {
     pub fn ack(&self, job: &str, result: &serde_json::Value) -> Res<()> {
         self.post(&format!("/api/runner/jobs/{job}/ack"), result)
             .map(|_| ())
+    }
+
+    /// Take a CI job githost has for this computer (`POST /api/runner/ci/take`): its whole request,
+    /// as crates/runner's `one::JobReq` reads it, with the credential its reports carry.
+    pub fn ci_take(&self, repo_id: &str, job_id: u64) -> CiTake {
+        let path = "/api/runner/ci/take";
+        let sent = self
+            .http
+            .post(format!("{}{path}", self.host))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .send_json(serde_json::json!({ "repoId": repo_id, "jobId": job_id }));
+        let mut r = match sent {
+            Ok(r) => r,
+            Err(e) => return CiTake::Later(format!("{path}: {e}")),
+        };
+        let status = r.status().as_u16();
+        let mut s = String::new();
+        if let Err(e) = r.body_mut().as_reader().read_to_string(&mut s) {
+            return CiTake::Later(format!("{path}: {e}"));
+        }
+        if status == 200 {
+            return CiTake::Job(s);
+        }
+        // githost's own words where it gave them, else what it sent.
+        let said: serde_json::Value = serde_json::from_str(&s).unwrap_or_default();
+        let why = said["message"]
+            .as_str()
+            .or_else(|| said["error"].as_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                format!(
+                    "githost answered {status}: {}",
+                    s.chars().take(300).collect::<String>()
+                )
+            });
+        match status {
+            // Asking again won't change a refusal; it will a 408 or 429, which ask for exactly that.
+            400..500 if status != 408 && status != 429 => CiTake::Refused(why),
+            _ => CiTake::Later(why),
+        }
     }
 
     /// Whether an error from a call here is githost's refusal (a 4xx), which asking again won't change;
@@ -505,6 +554,17 @@ pub struct Offer {
     pub words: Vec<String>,
     /// Seconds until the code runs out: not a time, since this computer's clock may be wrong.
     pub expires_in: u64,
+}
+
+/// What githost said to `ci_take`.
+#[derive(Debug)]
+pub enum CiTake {
+    /// The job's request (JSON).
+    Job(String),
+    /// A refusal (a 4xx), and why: final.
+    Refused(String),
+    /// Not now (5xx, 408, 429, or no answer), and why: worth asking again.
+    Later(String),
 }
 
 pub enum Collected {

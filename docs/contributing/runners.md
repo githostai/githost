@@ -60,6 +60,17 @@ On the computer's side, only an answered ping proves a connection: writes into a
 
 **Removing a computer** ends its sessions and their tokens in the same request. githostd learns of it when its credential is refused, stops its agents, keeps their folders and exits cleanly, so the service manager doesn't start it again. Its confirmation, while the computer is online with sessions on it, offers to stop them first (githost#245): the page calls the queue's `POST /sessions/stop` once, which queues each live session's stop as an agent's own would be, so githostd pushes its work, and tells each agent's Account it's stopping, with `by` on the move naming who asked (the outbox's `by_id`). Each agent's person then sees who stopped it, as for a stop on its own page.
 
+## Workflow jobs
+
+A computer also takes the `self-hosted` workflow jobs of the repositories its person offered it to
+([#463](https://githost.ai/githost/githost/issues/463); [How a workflow runs](ci-runner.md#a-job-on-a-persons-computer)).
+A `workflow` job in its queue carries only the job's id. githostd takes the job itself on its own credential,
+answers the queue at once, and runs it on a thread with `githost-job-runner`'s `one::run`, in that runner's
+sandbox, never unisolated. The job's folder is under githostd's home and is deleted when the job ends. The
+sandbox denies the person's home folder and githostd's own, except the folders the person listed. A workflow
+job is work in flight, so an upgrade waits for it. A workflow job never waits in line on a computer that's
+offline: when the computer is lost, its workflow jobs are dropped, and githost's pump sends them elsewhere.
+
 ## Keeping agents on one computer apart
 
 In a container there's one agent, and the container is the wall. On a person's computer, Claude Code's sandbox holds each session's shell, and `githostd guard`, a hook, decides each call of Claude Code's own tools. `walls.rs` opens with how each way in is closed.
@@ -142,7 +153,6 @@ An agent in githost's containers has one machine, and githost answers GitHub's [
 
 ## What's missing
 
-- **A computer takes agents, not workflow jobs.** Every CI job runs in githost's own containers. [#463](https://githost.ai/githost/githost/issues/463) is about that.
 - **A start nobody takes is looked at again after 15 minutes** (`jobs/untaken-actor.ts`). It isn't offered to another of the person's computers ([#237](https://githost.ai/githost/githost/issues/237)).
 - **A container is slow to wake next to a computer,** which keeps its folder. [#230](https://githost.ai/githost/githost/issues/230) is about that.
 

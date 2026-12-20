@@ -83,10 +83,50 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     ],
     subrequests: 1,
     summary:
-      "Enqueue a job (dispatch, session start, wake, fresh, stop, retire): auth's session or wake seal (mayRun was checked there), repo's dispatch, or the row's person owner. Sends 'ready' on the channel. An `open` (a codespace's) first asks the Tenant whether a machine may start (1): 403 over-limit.",
+      "Enqueue a job (session start, wake, fresh, stop, retire): auth's session or wake seal (mayRun was checked there), or the row's person owner. Sends 'ready' on the channel. An `open` (a codespace's) first asks the Tenant whether a machine may start (1): 403 over-limit. A `workflow` job (githost#463) is repo's `dispatch` seal's alone, and that seal asks for nothing else: taken and pushed at once (201), or 409 runner-offline, 403 workflows-not-offered or 403 workflows-refused, queuing nothing; the same job asked again while held is taken again, pushing nothing.",
     // At the caps (MAX_OPEN_JOBS open), with its socket open: the job, and what's ready handed to it
     // (PUSH_BURST jobs, each a few rows of the jobs' indexes and its live sessions counted once).
     rows: { read: 900, written: 80 },
+  },
+  {
+    aspect: "workflows",
+    method: "GET",
+    path: "/workflows",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "What the computer does with workflow jobs (githost#463): its system and processor, why githostd takes none (null: it takes them), its sandbox, the repositories its person offered it to (at most 50) and the folders its jobs may also read.",
+    rows: { read: 60, written: 0 },
+  },
+  {
+    aspect: "workflows",
+    method: "PUT",
+    path: "/workflows/repos/:repoId",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Offer the computer for a repository's workflow jobs, or change the offer ({fullName, forks}): its owner as a person on a full credential (403 otherwise). Written after the repository's own list. 409 workflows-full past 50.",
+    rows: { read: 10, written: 2 },
+  },
+  {
+    aspect: "workflows",
+    method: "DELETE",
+    path: "/workflows/repos/:repoId",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Take a repository off the computer's workflows: its owner as a person on a full credential. Written before the repository's own list. 204, idempotent.",
+    rows: { read: 10, written: 2 },
+  },
+  {
+    aspect: "workflows",
+    method: "PUT",
+    path: "/workflows/read",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Set the folders outside its own a workflow job may also read ({paths}: at most 20, each absolute or ~/…): its owner as a person on a full credential.",
+    rows: { read: 10, written: 2 },
   },
   {
     aspect: "machine",

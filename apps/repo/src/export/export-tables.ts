@@ -430,6 +430,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   ci_job_plans:
     "CI work in flight: where each job of an unfinished run is, its container included",
   ci_pump: "CI work in flight: the one queued pump's mark",
+  ci_computers:
+    "the computers offered for workflows, which belong to this instance's accounts: offered again on the target",
   ci_listeners:
     "derived: read again from the default branch's workflows at the next push or issue",
   ci_schedules:
