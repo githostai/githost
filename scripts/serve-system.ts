@@ -20,7 +20,9 @@
 // GITHOST_ENGINE_CLASS_OBJECTS and _BYTES (the engine's classes' first limits, apps/engine/src/engine-size.ts),
 // GITHOST_NOTIFY_SETTLE (the inbox's settle waits as a factor of production's, e.g. 0.1),
 // GITHOST_AGENT_CONTAINERS=1 (agents run in githost's own containers here too: githostd under Docker,
-// scripts/agent-container-host.ts, which says what else it takes).
+// scripts/agent-container-host.ts, which says what else it takes),
+// GITHOST_RUNNER_MCP_ORIGIN (where runners are told MCP is, when a walk puts something between
+// their sessions and mcp: tests/system/walk-unreached.ts).
 //
 // The CI runner (crates/runner) stands in for each JobDomain's Container the same way: a native
 // process on loopback at RUNNER_URL, behind a door secret made fresh each start (RUNNER_SECRET), that
@@ -319,6 +321,10 @@ const vars: Partial<Record<Role, Readonly<Record<string, string>>>> = {};
 for (const role of systemRoles())
   for (const [name, value] of Object.entries(RESOURCES[role]("local").vars))
     if (value === LOCAL_ORIGIN) vars[role] = { ...vars[role], [name]: origin };
+// Only api's: what runners are told (GET /api/runner's mcp_url). mcp's own origin, and the audience
+// auth gives sessions' tokens, stay this serve's.
+const runnerMcp = env("GITHOST_RUNNER_MCP_ORIGIN");
+if (runnerMcp !== undefined) vars.api = { ...vars.api, MCP_ORIGIN: runnerMcp };
 vars.engine = {
   ...vars.engine,
   ENGINE_URL: `http://127.0.0.1:${String(enginePort)}`,

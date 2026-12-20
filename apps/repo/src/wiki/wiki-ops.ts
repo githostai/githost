@@ -172,7 +172,7 @@ function sync(
       toTenant: s.tenantId,
     },
     () => {
-      RepoSql.syncWiki(context.sql, s, now, asked);
+      RepoSql.syncWiki(context.sql, s, asked);
     },
   );
   const after = RepoSql.select(context.sql);

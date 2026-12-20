@@ -4,7 +4,9 @@
 //
 // Bounds, in subrequests: everyone's, 6 for the statuses and 6 for the stops (the person's
 // organizations, up to 4 owners, the names); one owner's, 4 for the statuses and no stops.
+import type { Named } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import type { Listing } from "@githost/repo/tenant";
 import * as Agents from "@githost/rest/agents";
 import * as Home from "@githost/rest/home";
 import type { Services } from "../services/request";
@@ -133,6 +135,52 @@ export function spokeOf(a: Row): Spoke {
     trouble,
     goal: goalOf(a),
     withMe: withMeOf(a),
+  };
+}
+
+/**
+ * An agent that needs whoever answers for it: something stopped it or someone did, it isn't getting
+ * what's sent, or it says its goal is met and the viewer may answer.
+ */
+export function needsYou(a: Spoke): boolean {
+  return (
+    !a.retired &&
+    (a.trouble !== null ||
+      (a.goal !== null && a.goal.state === "says_done" && a.goal.mayCall))
+  );
+}
+
+/** No names looked up: spokeOfListed names a row's people from the page's own read instead. */
+const UNNAMED: Named = { accounts: new Map(), agents: new Map() };
+
+/**
+ * A Tenant listing row, as a page that read it itself holds it, as /agents' row: through the same
+ * mapping (@githost/rest's listedShape, then spokeOf), so the two lists say the same and can't drift.
+ * `loginOf` names its creator and whoever set or answered its goal, from the page's own names read.
+ * Its status's issue is kept: leave it out where the viewer doesn't read its repository.
+ */
+export function spokeOfListed(
+  owner: { readonly login: string; readonly type: "User" | "Organization" },
+  a: Listing.Listed,
+  loginOf: (id: number) => string,
+): Spoke {
+  const spoke = spokeOf(Agents.listedShape("", owner, a, undefined, UNNAMED));
+  const h = a.held;
+  const goal = spoke.goal;
+  return {
+    ...spoke,
+    creator: a.creatorId === null ? null : loginOf(a.creatorId),
+    goal:
+      goal === null || h === null
+        ? goal
+        : {
+            ...goal,
+            setBy: loginOf(h.setBy),
+            lastCall:
+              goal.lastCall === null || h.lastCall === null
+                ? goal.lastCall
+                : { ...goal.lastCall, by: loginOf(h.lastCall.by) },
+          },
   };
 }
 

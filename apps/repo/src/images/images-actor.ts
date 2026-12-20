@@ -2,6 +2,8 @@
 // same reasons: R2 and the Tenant aren't in the object's transaction, so what a transaction decides
 // about them is queued in it.
 // - images/settle: an image's bytes counted to the owner's storage, or uncounted, one Tenant call,
+//   for an image from someone with write access (an outsider's count to the repository's allowance,
+//   in the transaction, githost#488),
 //   idempotent by its id. An image counts while its row exists: the reserve (which refuses past the
 //   plan) is settled as the row goes in, and uncounted as the row goes.
 // - images/delete-objects: the R2 delete of images whose rows a transaction removed, one R2 call.
@@ -136,13 +138,16 @@ function removeImage(
       scheduled: forgetAt,
     });
   } else ImagesSql.deleteImage(context.sql, image.imageId);
-  enqueueSettle(
-    context,
-    "image-gone:" + image.imageId,
-    -image.bytes,
-    undefined,
-    now,
-  );
+  if (image.charged === "allowance")
+    ImagesSql.addAllowance(context.sql, -image.bytes);
+  else
+    enqueueSettle(
+      context,
+      "image-gone:" + image.imageId,
+      -image.bytes,
+      undefined,
+      now,
+    );
   enqueueDelete(context, [imageKey(image.repoId, image.imageId)], now);
 }
 
@@ -216,8 +221,9 @@ const imagesPolicies: Queue.Policies<ImagesMessage> = {
     kind: "must-not-be-lost",
     why: "Removes an upload that never completed, STALE_UPLOAD_MS after its reserve, uncounting its bytes from the owner's storage. Lost, a dead upload would hold up to 10 MiB of the owner's plan for good.",
     cost: 0,
-    // One image's row (and its index entry), and the settle and the delete it queues.
-    rows: { read: 14, written: 14 },
+    // One image's row (and its index entry), and the settle and the delete it queues, or the
+    // allowance's row in the settle's place.
+    rows: { read: 16, written: 16 },
   },
   "images/forget": {
     kind: "must-not-be-lost",

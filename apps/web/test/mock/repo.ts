@@ -1599,6 +1599,35 @@ const pulls = [
   }),
 ];
 
+/**
+ * The agents builder-1 made, whoever spoke last first: ledger-bot, at work, on atlas#3; helper, which
+ * ada stopped, its last words withheld. Its page reads them as those below it, in tree order.
+ */
+function builderMade(): Listing.Listed[] {
+  const at = Date.now() - 3_600_000;
+  return [
+    started(BUILDER + 4, "ledger-bot", at, {
+      run: { state: "running", since: at, session: "s9" },
+      spend: {
+        spent: 4_500_000,
+        budget: 20_000_000,
+        allotted: 0,
+        exhaustedAt: null,
+      },
+      status: {
+        id: 90,
+        text: "Adding up the month for #3",
+        issue: { repo: "acceptance/atlas", repoId: 7, number: 3 },
+        at,
+      },
+    }),
+    started(BUILDER + 3, "helper", at - 3_600_000, {
+      stop: { at, by: "ada", why: "" },
+      statusWithheld: true,
+    }),
+  ];
+}
+
 const issues = [
   issue(5, "Empty input crashes parse()", ADA, {
     blockedBy: 1,
@@ -4562,7 +4591,9 @@ const TENANTS: Record<
             ? SPOKEN
             : url.searchParams.get("below") === String(LEDGER)
               ? BELOW_LEDGER
-              : TEAM,
+              : url.searchParams.get("below") === String(BUILDER)
+                ? builderMade()
+                : TEAM,
         next: null,
         total: null,
       } satisfies Listing.Page);
@@ -4669,31 +4700,8 @@ const TENANTS: Record<
       url.searchParams.get("creator") !== null
     ) {
       const mine = url.searchParams.get("creator") === String(BUILDER);
-      const at = Date.now() - 3_600_000;
       const page: Listing.Page = {
-        agents: !mine
-          ? []
-          : [
-              started(BUILDER + 4, "ledger-bot", at, {
-                run: { state: "running", since: at, session: "s9" },
-                spend: {
-                  spent: 4_500_000,
-                  budget: 20_000_000,
-                  allotted: 0,
-                  exhaustedAt: null,
-                },
-                status: {
-                  id: 90,
-                  text: "Adding up the month for #3",
-                  issue: { repo: "acceptance/atlas", repoId: 7, number: 3 },
-                  at,
-                },
-              }),
-              started(BUILDER + 3, "helper", at - 3_600_000, {
-                stop: { at, by: "ada", why: "" },
-                statusWithheld: true,
-              }),
-            ],
+        agents: !mine ? [] : builderMade(),
         next: null,
         total: mine ? 2 : 0,
       };

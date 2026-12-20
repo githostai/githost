@@ -282,7 +282,7 @@ export function findCeilings(uses: readonly Use[]): Finding[] {
       }
     } else if (u.kind === "alarm") {
       const outside = alarmOwn(u);
-      const ceiling = plus(own.alarm, wake);
+      const ceiling = plus(allowed(own.alarm, 1, u.items), wake);
       if (over(outside, ceiling))
         add({
           ...measured,
