@@ -6,7 +6,7 @@ export interface OwnedAgent {
   owner: string | null;
   createdAt: number | null;
   revoked: boolean;
-  /** Repositories it holds a grant on, when the API says. */
+  /** Repositories it holds a grant on, when the API says: counted to Feed.REPOS_COUNTED, which reads "at least". */
   reposCount: number | null;
   /** Its last ref update anywhere, when the API says. */
   pushedAt: number | null;

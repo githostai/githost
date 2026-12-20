@@ -278,9 +278,6 @@
   "TenantDomain GET /audit",
   "TenantDomain GET /directory/repos/shown",
   "TenantDomain GET /directory/search",
-  "TenantDomain GET /feed/agents",
-  "TenantDomain GET /feed/events",
-  "TenantDomain GET /feed/head",
   "TenantDomain GET /ingest/refused",
   "TenantDomain GET /places",
   "TenantDomain GET /reviews",
@@ -290,7 +287,6 @@
   "TenantDomain GET /statuses/since",
   "TenantDomain GET /stops/:accountId",
   "TenantDomain GET /timeline",
-  "TenantDomain GET /views/activity",
   "TenantDomain POST /",
   "TenantDomain POST /directory/accounts/which",
   "TenantDomain POST /ingest/replay",
@@ -300,10 +296,8 @@
   "TenantDomain POST /usage/ci/charge",
   "TenantDomain POST /usage/engine",
   "TenantDomain POST /usage/minutes/admit",
-  "TenantDomain POST /views/hide",
   "TenantDomain PUT /issue-types/:typeId",
   "TenantDomain PUT /places",
-  "TenantDomain PUT /views/sources/:sourceId",
   "TenantDomain message listing/fill",
   "TenantDomain message usage/notice"
 ]
