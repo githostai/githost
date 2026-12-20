@@ -54,7 +54,9 @@ export async function exchange(
 ): Promise<Exchange> {
   const agent = await agentNamed(s, login, "retired-too");
   // Found: a read that fails from here on is an error to try again, never "Not found".
-  return alreadyFound(signedIn, "Your messages with this agent", () => exchangeWith(s, agent, viewer, before));
+  return alreadyFound(signedIn, "Your messages with this agent", () =>
+    exchangeWith(s, agent, viewer, before),
+  );
 }
 
 /** exchange, with the agent found. */

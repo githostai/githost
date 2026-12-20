@@ -3516,7 +3516,11 @@ export class RepoDomain {
     }
     // A read that fails after the page has found atlas (githost#393): asked for releases before
     // 404, it answers 404, as a read of something there can when it goes wrong.
-    if (request.method === "GET" && url.pathname === "/releases" && url.searchParams.get("before") === "404")
+    if (
+      request.method === "GET" &&
+      url.pathname === "/releases" &&
+      url.searchParams.get("before") === "404"
+    )
       return json({ type: "not-found", message: "Not Found" }, 404);
     // Its releases: v0.1 published by ada with notes and one asset, and a draft v0.2 (ada may write).
     if (request.method === "GET" && url.pathname === "/releases")

@@ -224,46 +224,50 @@ export async function repoProjectsTab(
   const at = cursorAt(url);
   const linkQ = (url.searchParams.get("link_q") ?? "").trim().slice(0, 100);
   const ownerId = found.view.repo.ownerId;
-  const data = await loadFound(Astro, "This repository's Projects", async () => {
-    const dir = await s.directory();
-    const [page, record] = await Promise.all([
-      seenBy(s, ownerId).then(async (seen) => {
-        s.budget.spend("directory repo projects");
-        if (canLink) s.budget.spend("directory link choices");
-        const listed = listedProjects(dir, { repo: found.repoId }, seen, {
-          query: query.words,
-          closed: query.closed,
-          visibility: query.visibility,
-          template: query.template,
-          sort: sortOf(query),
-          first: PROJECTS_LISTED,
-          after: cursorOf(at),
-        });
-        const choices = canLink
-          ? linkChoices(dir, { id: found.repoId, ownerId }, seen, {
-              query: linkQ,
-              first: LINKABLE_LISTED,
-            })
-          : undefined;
-        const canCreate =
-          seen.viewerId !== undefined &&
-          (seen.viewerId === ownerId || seen.insideOf === ownerId);
-        // Only an organization has templates: one the viewer is inside, and isn't.
-        const offered = canCreate && seen.insideOf !== undefined;
-        if (offered) s.budget.spend("directory templates");
-        const [p, owned, templates] = await Promise.all([
-          listed,
-          choices,
-          offered ? ownerTemplates(dir, ownerId, seen) : [],
-        ]);
-        return { p, owned, templates, canCreate };
-      }),
-      onRepo(s, "repo projects", (a) =>
-        RecordClient.listProjects(a, found.repoId, "", null),
-      ),
-    ]);
-    return { page, record };
-  });
+  const data = await loadFound(
+    Astro,
+    "This repository's Projects",
+    async () => {
+      const dir = await s.directory();
+      const [page, record] = await Promise.all([
+        seenBy(s, ownerId).then(async (seen) => {
+          s.budget.spend("directory repo projects");
+          if (canLink) s.budget.spend("directory link choices");
+          const listed = listedProjects(dir, { repo: found.repoId }, seen, {
+            query: query.words,
+            closed: query.closed,
+            visibility: query.visibility,
+            template: query.template,
+            sort: sortOf(query),
+            first: PROJECTS_LISTED,
+            after: cursorOf(at),
+          });
+          const choices = canLink
+            ? linkChoices(dir, { id: found.repoId, ownerId }, seen, {
+                query: linkQ,
+                first: LINKABLE_LISTED,
+              })
+            : undefined;
+          const canCreate =
+            seen.viewerId !== undefined &&
+            (seen.viewerId === ownerId || seen.insideOf === ownerId);
+          // Only an organization has templates: one the viewer is inside, and isn't.
+          const offered = canCreate && seen.insideOf !== undefined;
+          if (offered) s.budget.spend("directory templates");
+          const [p, owned, templates] = await Promise.all([
+            listed,
+            choices,
+            offered ? ownerTemplates(dir, ownerId, seen) : [],
+          ]);
+          return { p, owned, templates, canCreate };
+        }),
+        onRepo(s, "repo projects", (a) =>
+          RecordClient.listProjects(a, found.repoId, "", null),
+        ),
+      ]);
+      return { page, record };
+    },
+  );
   if (data instanceof Response) return data;
   const { owned, templates, canCreate } = data.page;
   return {

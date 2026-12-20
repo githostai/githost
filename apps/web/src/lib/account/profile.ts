@@ -834,7 +834,9 @@ export async function agentProfile(
 ): Promise<AgentProfile> {
   const agent = await agentNamed(s, login, "retired-too");
   // Found: a read that fails from here on is an error to try again, never "Not found".
-  return alreadyFound(signedIn, "This agent's profile", () => profileOf(s, agent, tab, at));
+  return alreadyFound(signedIn, "This agent's profile", () =>
+    profileOf(s, agent, tab, at),
+  );
 }
 
 /** agentProfile, of the agent found. */
