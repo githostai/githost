@@ -47,7 +47,7 @@
 .brand-name {
   letter-spacing: -0.01em;
 }
-/* The identity's lockup: the G critter and the wordmark, its ascender 20px high (brand-lead), 18px on phones
+/* The identity's lockup: the G critter and the wordmark, its ascender 20px high, 18px on phones
    (in the drawer); the dark drawing in dark. The drawing's height is 1.817 × the ascender (133 of 73.2 units).
    The G overshoots the baseline and the ascender exactly as the word's o and s do: 1.2 of the lockup's
    units each way (0.33px at 1x). The same as the font (the owner). Its viewBox keeps the g's descender, so a centered box puts the word's baseline below the
@@ -666,7 +666,7 @@ html:has(.drawer[open]) {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: var(--fw-medium);
-  /* No rule and no extra room: the mark and the section's name read as one group (the owner's call). */
+  /* No rule and no extra room: the mark and the section's name read as one group. */
   /* The brand's own padding is in the header's gap, so take it back: mark to name is the brand's gap. */
   margin-left: calc(-1 * var(--space-pair));
 }
@@ -732,7 +732,7 @@ html:has(.drawer[open]) {
   padding: var(--gap-rows) var(--page-pad) 0;
 }
 /* Plans: the owner is over its plan (RepoHeader). One attention line under the title row, not a
-   banner (design-director, 2026-12-11). Here, not in a scoped <style>: scoping would stamp an
+   banner. Here, not in a scoped <style>: scoping would stamp an
    attribute on every element of the header. */
 .repo-forked {
   margin: calc(-1 * var(--space-inline)) 0 var(--space-parts);

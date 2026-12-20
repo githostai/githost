@@ -310,7 +310,7 @@ const DEEP = deepStills();
     --b-pad: max(var(--page-pad), calc((100cqi - var(--page-max)) / 2 + var(--page-pad)));
     --display: "Host Grotesk", var(--font-sans);
     /* The water the colony swims in: clear by day, the deep by night. */
-    /* The page's ground: paper by day; by night deeper than the app's, so the colony glows (front-b). */
+    /* The page's ground: paper by day; by night deeper than the app's, so the colony glows. */
     --ground: light-dark(var(--bg-page), #070a10);
     --sheet: light-dark(var(--bg-canvas), #11151c);
     --water: light-dark(#e4eeec, #0a1220);
@@ -326,7 +326,7 @@ const DEEP = deepStills();
   .nowrap { white-space: nowrap; }
   .front code { font-family: var(--font-mono); font-variant-ligatures: none; font-size: 0.88em; }
 
-  /* ---- Nav, as today: the mark where the app's header puts it. */
+  /* ---- Nav: the mark where the app's header puts it. */
   .front-nav {
     position: relative;
     z-index: 2;
@@ -352,7 +352,7 @@ const DEEP = deepStills();
   main { flex: 1 0 auto; }
   main:focus { outline: none; }
 
-  /* ---- The first screen (front-b's): the line, its turn in the colony's cool light, over the
+  /* ---- The first screen: the line, its turn in the colony's cool light, over the
      living colony at full bleed. */
   /* The line stands over the colony, which fills the first screen behind it: the drawing as tall as
      the screen and anchored left, so its head and bells rise behind the words and its body arcs away

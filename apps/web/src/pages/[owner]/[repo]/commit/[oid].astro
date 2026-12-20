@@ -60,7 +60,7 @@ const [c, pulls, checksWin] = loaded;
 const body = bodyOf(c.message);
 // The pull request this commit landed as (merge, squash or rebase), linked by the title.
 const mergedIn = pulls.find((p) => p.merged)?.number;
-// Two lines carry who, as old main's (64b8d78f9): what the commit claims (its author, its dates) and
+// Two lines carry who: what the commit claims (its author, its dates) and
 // what the host recorded (who pushed it, for whom, when, and the session behind it). Only the push
 // is verified. The commit is the subject here, so its dates are written out.
 const p = c.provenance;

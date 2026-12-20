@@ -1,5 +1,5 @@
-// The reader's time zone, per request (design-head, 2026-12-17: every moment a person reads is in
-// their own zone, never UTC). every page's script (components/LocalTimes.astro) sets the `tz` cookie from the browser's own zone on the
+// The reader's time zone, per request (every moment a person reads is in
+// their own zone, never UTC). Every page's script (components/LocalTimes.astro) sets the `tz` cookie from the browser's own zone on the
 // first page anyone loads; before it exists, Cloudflare's guess from the address stands in. The
 // middleware runs each request inside `run`, and lib/format.ts reads the zone back through
 // setZoneSource: the zone lives in the request's async context, never in a module's state, which

@@ -20,7 +20,7 @@ interface Props {
   /** The kept tip's name (refs/archive/…). */
   archive: string;
   sha: string;
-  /** Who replaced the tip, from the update that kept it; an agent's `owner` shortens its name, as main reads it. */
+  /** Who replaced the tip, from the update that kept it; an agent's `owner` shortens its name. */
   who?: { name: string; kind?: Kind | undefined; owner?: string | undefined } | undefined;
   /** The update deleted the branch (it doesn't exist now). */
   deleted?: boolean;

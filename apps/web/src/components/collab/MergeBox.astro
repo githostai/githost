@@ -516,7 +516,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
   .mb-why-inline { display: flex; gap: var(--space-inline); align-items: flex-start; color: var(--fg-muted); font-size: var(--text-meta); margin: 0; }
   details summary { cursor: pointer; color: var(--fg-accent); min-height: 24px; }
   /* The merge commit's id is a meta link: ink, regular, a hairline underline; clay on hover (as
-     design-system's .ink-links, which this span also carries). */
+     .ink-links, which this span also carries). */
   .merge-oid :global(a) { color: var(--fg-default); font-weight: var(--fw-normal); text-decoration-line: underline; text-decoration-color: var(--border-default); }
   .merge-oid :global(a:is(:hover, :focus-visible)) { color: var(--fg-accent); text-decoration-color: currentColor; }
 </style>

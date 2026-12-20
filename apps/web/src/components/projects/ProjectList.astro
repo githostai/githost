@@ -26,7 +26,9 @@ import Time from "../Time.astro";
 import Who from "../Who.astro";
 import ListRow from "../collab/ListRow.astro";
 import ListSheet from "../collab/ListSheet.astro";
+import StatusBadge from "./StatusBadge.astro";
 import { cursorLinks, withCursor, type CursorAt } from "../../lib/cursor-trail";
+import { dayWords } from "../../lib/projects/rows";
 import { listHref, projectHref, searchText, SORTS, sortWords, type ListSearch } from "../../lib/projects/project-lists";
 
 interface Props {
@@ -85,6 +87,8 @@ const sortId = `${path.replace(/[^a-z0-9]+/gi, "-")}-sort`;
               {(!p.public || p.template) && <Fragment slot="labels">{!p.public && <Label size="sm">Private</Label>}{p.template && <Label size="sm">Template</Label>}</Fragment>}
               {p.shortDescription !== undefined && p.shortDescription !== "" && <Fragment slot="desc">{p.shortDescription}</Fragment>}
               <Fragment slot="meta">
+                {p.status !== undefined && <><StatusBadge status={p.status} /><span class="sep" aria-hidden="true">·</span></>}
+                {p.targetDate !== undefined && <><span>Target {dayWords(p.targetDate)}</span><span class="sep" aria-hidden="true">·</span></>}
                 {owners && <><span><Who name={p.ownerLogin} kind={p.ownerType} size={16} /></span><span class="sep" aria-hidden="true">·</span></>}
                 <span>#{p.number}</span>
                 <span class="sep" aria-hidden="true">·</span>

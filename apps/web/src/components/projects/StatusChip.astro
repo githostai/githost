@@ -1,7 +1,7 @@
 ---
 /**
  * A Project's newest status update in its header, GitHub's: its status and target date, linking to
- * every update (`<base>/updates`). With none, someone who may write is offered Add status; anyone else
+ * every update (`<base>/updates`). With none, someone who may write is offered Add status update; anyone else
  * sees nothing.
  *
  * @example <StatusChip status={project.status} href={`${base}/updates`} canWrite={can.write} />
@@ -24,7 +24,7 @@ const { status, href, canWrite } = Astro.props;
     {status.targetDate !== null && <span class="sc-date muted">Target {dayWords(status.targetDate)}</span>}
   </a>
 ) : canWrite ? (
-  <a class="btn btn-sm sc-add" href={`${href}#new`}><Icon name="plus" />Add status</a>
+  <a class="btn btn-sm sc-add" href={`${href}#new`}><Icon name="plus" />Add status update</a>
 ) : null}
 <style>
   .sc { display: inline-flex; align-items: center; gap: var(--space-inline); min-height: 28px; padding: 0 var(--space-inline); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-size: var(--text-sm); color: var(--fg-default); text-decoration: none; white-space: nowrap; }

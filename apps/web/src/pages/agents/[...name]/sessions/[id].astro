@@ -106,8 +106,8 @@ const issueTitle = repo !== null && s.goal !== null && "number" in s.goal ? awai
 const writeTo: WriteTo | null =
   repo === null ? null : s.goal !== null && "number" in s.goal ? { kind: "thread", repo: repo.full, number: s.goal.number, public: null } : { kind: "open", repos: [{ name: repo.full, public: null }] };
 // The top says what it did last where people read, and, asleep, that it's done for now and what
-// wakes it: a person watching only this page read "Asleep" as stuck when the agent had answered
-// them on the issue (agent-programs' staffing trial; design-head).
+// wakes it: "Asleep" alone reads as stuck to someone watching only this page, when the agent has
+// answered them on the issue.
 const latest = acts.at(-1);
 // Being woken, it isn't "done for now" any more, whatever the stored state still says.
 const asleep = state === "asleep" && woken !== "waking";

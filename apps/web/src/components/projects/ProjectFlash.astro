@@ -73,10 +73,20 @@ const title = o?.kind === "conflict" ? "Someone changed this meanwhile." : o?.ki
           <button type="submit" class="btn btn-sm"><Icon name="undo" />Undo</button>
         </form>
       )}
+      <button slot="actions" type="button" class="btn btn-sm btn-invisible pj-dismiss" data-pj-dismiss aria-label="Dismiss"><Icon name="x" /></button>
     </Flash>
   )}
 </div>
 <style>
   .pj-flash:empty { display: none; }
+  /* What a write in place did floats at the foot of the window, so the cards and cells stay where they
+     are under the pointer. A page loaded with its answer has it above the view, with nothing to dismiss. */
+  .pj-flash[data-float] { position: fixed; z-index: 31; inset-inline: 0; bottom: var(--space-4); width: max-content; max-width: min(44rem, calc(100vw - 2 * var(--space-4))); margin: 0 auto; border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-overlay); }
+  .pj-flash[data-float] :global(.flash) { margin: 0; }
+  .pj-flash:not([data-float]) :global(.pj-dismiss) { display: none; }
+  /* Above the bar of what's checked, when both are there; and what's in focus stays clear of it (WCAG 2.4.11). */
+  :global(html:has([data-pick]:checked)) .pj-flash[data-float] { bottom: calc(5rem + var(--space-2)); }
+  :global(html:has(.pj-flash[data-float]:not(:empty))) { scroll-padding-bottom: 6rem; } /* spacing: room under the page for the message floating over it */
+  :global(html:has(.pj-flash[data-float]:not(:empty)) body) { padding-bottom: 6rem; } /* spacing: room under the page for the message floating over it */
   .pj-undo { margin: 0; }
 </style>

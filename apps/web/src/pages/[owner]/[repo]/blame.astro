@@ -49,7 +49,7 @@ const parts = path.split("/");
 const text = !blob.binary && blob.content !== null && blob.encoding === "utf-8" ? blob.content.replace(/\n$/, "").split("\n") : null;
 const html = hl?.lines && text && hl.oid === blob.oid && hl.lines.length === text.length ? hl.lines : null;
 const authors = new Set(Object.values(blame.commits).map((c) => c.author.name)).size;
-// Who wrote each line leads (blame answers that: design-head, 2026-12-15), as the commits list does;
+// Who wrote each line leads (blame answers that), as the commits list does;
 // who pushed it, for whom, and the session behind it follow (joined by blame itself, no extra
 // call), the pusher only when it's someone else.
 const prov = (oid: string) => {
@@ -63,7 +63,7 @@ const prov = (oid: string) => {
   const kind = self && p?.pushed_by ? (p.pushed_by.kind === "agent" ? "agent" : "user") : c.account?.type === "Bot" ? "agent" : "user";
   const owner = shownOwner(p?.on_behalf_of?.login) ?? null;
   const session = p?.sessions.at(-1)?.url ?? null;
-  // Whom it acts for, said only where it isn't obvious: not in its owner's own repository (#392).
+  // Whom it acts for, said only where it isn't obvious: not in its owner's own repository (program#392).
   const said = owner !== null && !ownerObvious(owner, name, Astro.locals.me) ? owner : null;
   return { c, who, shown: agentShown(who, owner ?? undefined), kind: kind as "agent" | "user", owner: self ? said : null, session, pushedBy: pusher !== null && !self ? agentShown(pusher, owner ?? undefined) : null, pushedFor: pusher !== null && !self ? said : null };
 };
@@ -120,7 +120,7 @@ const seen = new Set<string>();
               const meta = (
                 <span class="bl-meta">
                   <span class="bl-who">{p.shown}</span>{p.owner && <span class="bl-for"> for {p.owner}</span>}
-                  {/* The date beside the author it belongs to, then who pushed it (design-head). */}
+                  {/* The date beside the author it belongs to, then who pushed it. */}
                   <span class="bl-dot" aria-hidden="true"> · </span><Time at={c.committer.at} />
                   {p.pushedBy && <span class="bl-claim"> · pushed by {p.pushedBy}{p.pushedFor && <> for {p.pushedFor}</>}</span>}
                   {p.session && <><span class="bl-dot" aria-hidden="true"> · </span><Session url={p.session} /></>}

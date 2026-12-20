@@ -1,7 +1,7 @@
 ---
 /**
  * A comment's text, as GitHub shows it: its Markdown rendered by the engine's one renderer (`html`,
- * the gateway's body_html: sanitized, references linked), with each ```suggestion block shown as the
+ * the answer's body_html: sanitized, references linked), with each ```suggestion block shown as the
  * change it proposes (the lines it replaces, from `original`, above it). Without `html` (a body
  * the page bundle didn't render), the text is shown as written: paragraphs, fenced code, `code`,
  * #n and @name, and no HTML from the text interpreted.
@@ -15,7 +15,7 @@ import type { Tokens } from "../../lib/diff";
 import Hl from "../Hl.astro";
 interface Props {
   text: string | null;
-  /** The body's HTML from the gateway (body_html), its suggestion blocks marked. */
+  /** The body's HTML as repo answers it (body_html), its suggestion blocks marked. */
   html?: string | undefined;
   /** For a suggestion: the lines it would replace (from the comment's anchor), and the file. */
   original?: string[] | null | undefined;
