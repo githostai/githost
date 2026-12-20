@@ -31,11 +31,19 @@ void describe("listReady", () => {
         // A review in a repository she no longer reads is gone. In archived mona/old the invitation
         // still asks, the mention doesn't.
         ["invitation", "mona/old", ["Join"], false],
-        // Its owner couldn't be read just now: kept, unnamed.
-        ["mention", null, ["Unasked"], false],
+        // An invitation to a repository she can't read yet: it's how she's told of it.
+        ["invitation", null, ["Join the secret"], false],
+        // Its owner couldn't be read just now: kept, and nothing said of it.
+        ["mention", null, [""], false],
       ],
     );
     assert.equal(ready.more, true);
+    assert.deepEqual(ready.groups[4]?.asks[0]?.subject, {
+      title: "",
+      type: "Issue",
+      url: null,
+      html_url: ORIGIN + "/notifications",
+    });
     const review = ready.groups[1]?.asks[0];
     assert.deepEqual(review, {
       kind: "review",
