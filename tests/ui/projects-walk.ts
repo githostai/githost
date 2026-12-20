@@ -639,8 +639,8 @@ try {
     await page.goto(BASE + table);
     const heads = async () => (await page.locator(".pj-table thead th").allInnerTexts()).map((t) => t.trim()).filter((t) => t !== "");
     const order = await heads();
-    const from = page.locator(".pj-table thead th", { hasText: "Estimate" }).locator(".hm-b");
-    const onto = page.locator(".pj-table thead th", { hasText: "Priority" });
+    const from = page.locator(".pj-table thead th[data-field]", { hasText: "Estimate" }).locator(".hm-b");
+    const onto = page.locator(".pj-table thead th[data-field]", { hasText: "Priority" });
     const a = await from.boundingBox(), b = await onto.boundingBox();
     if (a !== null && b !== null) {
       await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await page.mouse.down();
