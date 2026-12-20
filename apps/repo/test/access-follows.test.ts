@@ -468,6 +468,21 @@ describe("a role given by hand to an organization's agent", () => {
     expect(await role(MAKER, R1)).toBe("write");
   });
 
+  it("holds below what its maker has, and keeps its branch limit", async () => {
+    // Made by an owner of the organization, with every repository in its grant: its own row decides.
+    await made(MAKER, grantOf("all"));
+    await give(MAKER, R1, "triage");
+    expect(await answered(MAKER, R1)).toMatchObject({
+      role: "triage",
+      refs: [],
+    });
+    await give(MAKER, R1, "write", ["refs/heads/agent/*"]);
+    expect(await answered(MAKER, R1)).toMatchObject({
+      role: "write",
+      refs: [{ patterns: ["refs/heads/agent/*"] }],
+    });
+  });
+
   it("says nothing of a stranger's agent's grant: it's invited", async () => {
     const [STRANGER, THEIRS] = [7109, 2 ** 40 + 7031];
     const home = env.TenantDomain.getByName("t" + String(STRANGER));
