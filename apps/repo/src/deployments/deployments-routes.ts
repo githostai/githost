@@ -12,6 +12,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
+import { MAX_SKIP } from "@githost/lib/page-skip";
 
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
@@ -20,6 +21,23 @@ const callers = [principal, job, COLLAB];
 
 /** Who may ask a read: anyone, signed out too; can() decides, and a private repository 404s. */
 const readers = [anonymous, principal, job, COLLAB];
+
+/**
+ * At most this many statuses a deployment. GitHub drops statuses after 90 days; we keep them, so the
+ * history a deployment carries is bounded here instead.
+ */
+const MAX_STATUSES = 1000;
+
+/**
+ * A page: each item shown (at most 100) and each passed over to reach a numbered page, a row and
+ * its index entry. An environment's page and a sha's walk their own index; a ref or a task alone
+ * walks the table (tests/system/rows.json).
+ */
+const PAGE_ROWS = {
+  read: 10,
+  written: 0,
+  each: { read: 2, written: 0, most: MAX_SKIP + 100 },
+};
 
 const DEPLOYMENTS_ROUTES: readonly Route[] = [
   {
@@ -30,7 +48,7 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "`?sha=&ref=&task=&environment=&before=<id>&limit=<1..100>&skip=`: deployments newest first by id, {items: Deployments.Val[], next} (deployments:read).",
-    rows: { read: 10, written: 0 },
+    rows: PAGE_ROWS,
   },
   {
     aspect: "deployments",
@@ -40,6 +58,9 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Deployments.Create → 201 Deployments.Val (deployments:write): the commit its ref names (a commit's id no branch is at, the engine's reach, 1), to its environment, made when new. 422 a ref naming no commit here; 409 a required context not passing.",
+    // Measured at 13 read and 4 written. Its required contexts are read from the commit's own
+    // statuses and checks (tests/system/rows.json).
+    rows: { read: 17, written: 5 },
   },
   {
     aspect: "deployments",
@@ -58,6 +79,12 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Delete a deployment and its statuses (deployments:write): 204. 422 for an active one that isn't its environment's only deployment.",
+    // Measured at 9 read and 3 written with 2 statuses, and about 2 read and 1 written for each.
+    rows: {
+      read: 12,
+      written: 4,
+      each: { read: 3, written: 2, most: MAX_STATUSES },
+    },
   },
   {
     aspect: "deployments",
@@ -67,7 +94,7 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "`?before=<id>&limit=&skip=`: a deployment's statuses newest first, {items, next} (deployments:read).",
-    rows: { read: 10, written: 0 },
+    rows: PAGE_ROWS,
   },
   {
     aspect: "deployments",
@@ -77,6 +104,8 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Deployments.StatusCreate → 201 StatusVal (deployments:write); a success marks earlier ones in its environment inactive unless autoInactive is false. 422 past 1,000 a deployment.",
+    // Measured at 29 read and 11 written, with the one success before it marked inactive.
+    rows: { read: 37, written: 14 },
   },
   {
     aspect: "deployments",
@@ -95,7 +124,12 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "`?limit=&skip=`: environments by name, {items: EnvironmentVal[], total} (deployments:read).",
-    rows: { read: 10, written: 0 },
+    // Each shown with its newest deployment. `total` counts every environment (tests/system/rows.json).
+    rows: {
+      read: 10,
+      written: 0,
+      each: { read: 4, written: 0, most: MAX_SKIP + 100 },
+    },
   },
   {
     aspect: "deployments",
@@ -115,6 +149,8 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{rules: string[]} → EnvironmentVal, made or touched (members:admin). 422 for a protection rule asked for: none is enforced yet.",
+    // Measured at 8 read and 3 written, made.
+    rows: { read: 10, written: 4 },
   },
   {
     aspect: "deployments",
@@ -124,7 +160,9 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Delete an environment (members:admin): 204; its deployments stay. 404 when there's none.",
+    // Measured at 3 read and 1 written.
+    rows: { read: 4, written: 2 },
   },
 ];
 
-export { DEPLOYMENTS_ROUTES };
+export { DEPLOYMENTS_ROUTES, MAX_STATUSES };

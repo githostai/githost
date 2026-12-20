@@ -1,10 +1,11 @@
 // The credential aspect's DO SQL: the Token table (personal access tokens and web sessions). Every
-// statement is indexed (the primary key, the hash, or TokenEnded) and touches a bounded number of
-// rows: at most MAX_LIVE_TOKENS live tokens, plus ended ones kept 90 days.
+// statement is indexed (the primary key, the hash, TokenEnd, TokenEnded or TokenSession), so one
+// that finds web sessions reads those, not the personal tokens kept beside them.
 
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0010 from "../../migrations/credential/0010-tables.sql";
 import migration0011 from "../../migrations/credential/0011-origin.sql";
+import migration0012 from "../../migrations/credential/0012-session-index.sql";
 import { newTokenAppId } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import * as Caps from "../caps/caps.ts";
@@ -14,6 +15,12 @@ import * as Credential from "./credential.ts";
 const credentialMigrations: readonly Migration[] = [
   { aspect: "credential", version: 10, name: "tables", sql: migration0010 },
   { aspect: "credential", version: 11, name: "origin", sql: migration0011 },
+  {
+    aspect: "credential",
+    version: 12,
+    name: "session-index",
+    sql: migration0012,
+  },
 ];
 
 const TOKEN_COLUMNS =
@@ -177,24 +184,48 @@ interface TokenPage {
   readonly more: boolean;
 }
 
-/** Personal tokens, live ones first, then ended ones, newest first within each. */
+/**
+ * Personal tokens: the live ones, newest first, then the ended ones kept, most recently ended first,
+ * at most MAX_LIVE_TOKENS in all. The live ones are read by TokenEnd (those that never end, and those
+ * yet to), which holds at most the cap; the ended ones by TokenEnded, from `now` back, a page only. Both
+ * read at the one `now`, in one synchronous call, so a token is in one half or the other, never both.
+ * Those that ended together (all of an account's at once) are newest first among themselves, which
+ * sorts no more than the tokens cap.
+ */
 function listTokens(
   sql: SqlStorage,
   accountId: number,
   now: number,
 ): TokenPage {
-  const rows = sql
+  const live = sql
     .exec<Credential.Row>(
-      "SELECT " +
+      "SELECT * FROM (SELECT " +
         TOKEN_COLUMNS +
-        " FROM Token WHERE accountId = ? AND kind = 'p' ORDER BY coalesce(" +
-        ENDED +
-        " <= ?, 0), createdAt DESC, tokenId DESC LIMIT ?",
+        " FROM Token INDEXED BY TokenEnd WHERE accountId = ?1 AND kind = 'p' AND revokedAt IS NULL AND expiresAt IS NULL " +
+        "UNION ALL SELECT " +
+        TOKEN_COLUMNS +
+        " FROM Token INDEXED BY TokenEnd WHERE accountId = ?1 AND kind = 'p' AND revokedAt IS NULL AND expiresAt > ?2) " +
+        "ORDER BY createdAt DESC, tokenId DESC LIMIT ?3",
       accountId,
       now,
       MAX_LIVE_TOKENS + 1,
     )
     .toArray();
+  const ended = sql
+    .exec<Credential.Row>(
+      "SELECT " +
+        TOKEN_COLUMNS +
+        " FROM Token INDEXED BY TokenEnded WHERE kind = 'p' AND accountId = ? AND " +
+        ENDED +
+        " <= ? ORDER BY " +
+        ENDED +
+        " DESC, createdAt DESC, tokenId DESC LIMIT ?",
+      accountId,
+      now,
+      Math.max(0, MAX_LIVE_TOKENS + 1 - live.length),
+    )
+    .toArray();
+  const rows = [...live, ...ended];
   return {
     tokens: rows.slice(0, MAX_LIVE_TOKENS).map(Credential.fromRow),
     more: rows.length > MAX_LIVE_TOKENS,
@@ -257,14 +288,14 @@ function revokeAllTokens(
 ): readonly string[] {
   const revoked = sql
     .exec<{ tokenId: string }>(
-      "UPDATE Token SET revokedAt = ? WHERE accountId = ? AND kind = 'p' AND revokedAt IS NULL RETURNING tokenId",
+      "UPDATE Token INDEXED BY TokenEnd SET revokedAt = ? WHERE accountId = ? AND kind = 'p' AND revokedAt IS NULL RETURNING tokenId",
       now,
       accountId,
     )
     .toArray();
   const ended = sql
     .exec<{ tokenId: string }>(
-      "DELETE FROM Token WHERE accountId = ? AND kind = 's' RETURNING tokenId",
+      "DELETE FROM Token INDEXED BY TokenSession WHERE accountId = ? AND kind = 's' RETURNING tokenId",
       accountId,
     )
     .toArray();
@@ -343,7 +374,7 @@ function deleteExpiredTokenSessions(
 ): number {
   return sql
     .exec<{ tokenId: string }>(
-      "DELETE FROM Token WHERE accountId = ? AND kind = 's' AND expiresAt < ? RETURNING tokenId",
+      "DELETE FROM Token INDEXED BY TokenSession WHERE accountId = ? AND kind = 's' AND expiresAt < ? RETURNING tokenId",
       accountId,
       now,
     )

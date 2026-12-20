@@ -25,6 +25,8 @@ const CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "GitHub's public-key: this level's libsodium key, made on first use. Codespaces.PublicKey.",
+    // Rows: 1 R / 0 W at a few secrets and at MAX_SECRETS (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 5, written: 0 },
   },
   {
     aspect: "codespaces",
@@ -34,6 +36,8 @@ const CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A page of this level's secrets (?limit&offset), never a value: Codespaces.Secrets.",
+    // Rows: 10 R / 0 W beside a few, 200 R / 0 W for a page of 100 beside MAX_SECRETS (the page, and the count of all) (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 250, written: 0 },
   },
   {
     aspect: "codespaces",
@@ -47,6 +51,8 @@ const CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "What applies to a start in Codespaces.StartQuery's repository: Codespaces.StartAnswer, boxes sealed to the engine, none for a secret with a place.",
+    // Rows: 7 R / 0 W beside a few, 102 R / 0 W beside MAX_SECRETS (every secret, one probe each of its selections) (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 130, written: 0 },
   },
   {
     aspect: "codespaces",
@@ -55,6 +61,8 @@ const CODESPACES_ROUTES: readonly Route[] = [
     accepts: MANAGE,
     subrequests: 0,
     summary: "One secret, never its value: Codespaces.SecretVal.",
+    // Rows: 1 R / 0 W at either size (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 5, written: 0 },
   },
   {
     aspect: "codespaces",
@@ -64,6 +72,16 @@ const CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Codespaces.PutBody: its value sealed to the engine and kept, with visibility, selection and place. Codespaces.PutAnswer.",
+    // Rows: 11 R / 13 W for 4 selected, 2,007 R / 6,001 W for MAX_SELECTED repositories and MAX_SELECTED_AGENTS agents in place of as many (the old selections go, at most those caps, and each new one is written with its index) (codespaces-rows.test.ts), and a quarter more.
+    rows: {
+      read: 2_600,
+      written: 2_600,
+      each: {
+        read: 1,
+        written: 3,
+        most: 2_000 /* MAX_SELECTED + MAX_SELECTED_AGENTS */,
+      },
+    },
   },
   {
     aspect: "codespaces",
@@ -72,6 +90,8 @@ const CODESPACES_ROUTES: readonly Route[] = [
     accepts: MANAGE,
     subrequests: 0,
     summary: "Forget it, with its selection. 204; 404 when there's none.",
+    // Rows: 6 R / 6 W beside a few, 2,002 R / 2,002 W for one selected for MAX_SELECTED repositories and MAX_SELECTED_AGENTS agents, which go with it (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 2_600, written: 2_600 },
   },
   {
     aspect: "codespaces",
@@ -81,6 +101,8 @@ const CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "An account-level secret's selected repositories (?limit&offset): Codespaces.Selected.",
+    // Rows: 5 R / 0 W beside a few, 2,001 R / 0 W for the last page of MAX_SELECTED (an offset reads the rows it skips, and the total counts them all) (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 2_600, written: 0 },
   },
   {
     aspect: "codespaces",
@@ -89,6 +111,12 @@ const CODESPACES_ROUTES: readonly Route[] = [
     accepts: MANAGE,
     subrequests: 0,
     summary: "Exactly these repositories, {repoIds}. 204.",
+    // Rows: 3 R / 6 W for 2 in place of 2, 1,001 R / 3,000 W for MAX_SELECTED in place of as many (the old go, at most MAX_SELECTED, and each new one is written with its index) (codespaces-rows.test.ts), and a quarter more.
+    rows: {
+      read: 1_300,
+      written: 1_300,
+      each: { read: 1, written: 3, most: 1_000 /* MAX_SELECTED */ },
+    },
   },
   {
     aspect: "codespaces",
@@ -97,6 +125,8 @@ const CODESPACES_ROUTES: readonly Route[] = [
     accepts: MANAGE,
     subrequests: 0,
     summary: "Add one repository. 204.",
+    // Rows: 2 R / 2 W beside a few, 1,000 R / 2 W beside MAX_SELECTED (counted against the cap) (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 1_300, written: 5 },
   },
   {
     aspect: "codespaces",
@@ -105,6 +135,8 @@ const CODESPACES_ROUTES: readonly Route[] = [
     accepts: MANAGE,
     subrequests: 0,
     summary: "Remove one repository. 204.",
+    // Rows: 2 R / 1 W at either size (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 5, written: 5 },
   },
   {
     aspect: "codespaces",
@@ -113,7 +145,9 @@ const CODESPACES_ROUTES: readonly Route[] = [
     accepts: [EXPORT],
     subrequests: 0,
     summary:
-      "A repository's level only: a page of its secrets for its export, by name (?after= the last page's next), each box still sealed: Codespaces.ExportedSecrets. Rows: ≤ 40 R, 0 W.",
+      "A repository's level only: a page of its secrets for its export, by name (?after= the last page's next), each box still sealed: Codespaces.ExportedSecrets.",
+    // Rows: 2 R / 0 W beside a few, 40 R / 0 W for a page of EXPORT_PAGE (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 50, written: 0 },
   },
   {
     aspect: "codespaces",
@@ -123,6 +157,12 @@ const CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A repository's level only, Codespaces.RestoreSecretsBody: a page of an export's secrets, each kept as sealed for the exported repository. Codespaces.RestoredSecrets; 409 secrets-here for a name this repository has set itself.",
+    // Rows: 3 R / 4 W for 2, 100 R / 80 W for a page of EXPORT_PAGE into a level then at MAX_SECRETS (the count once, and each secret's own row) (codespaces-rows.test.ts), and a quarter more.
+    rows: {
+      read: 130,
+      written: 10,
+      each: { read: 3, written: 3, most: 40 /* EXPORT_PAGE */ },
+    },
   },
   {
     aspect: "codespaces",
@@ -141,7 +181,9 @@ const CODESPACES_ROUTES: readonly Route[] = [
     accepts: MANAGE,
     subrequests: 0,
     summary:
-      "The secrets at this level the agent uses, whatever their repositories: Codespaces.AgentSecrets (access.md §5's sentence; never more than it has, at making). Rows: ≤ 101 R, 0 W.",
+      "The secrets at this level the agent uses, whatever their repositories: Codespaces.AgentSecrets (access.md §5's sentence; never more than it has, at making).",
+    // Rows: 6 R / 0 W beside a few, 101 R / 0 W beside MAX_SECRETS (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 130, written: 0 },
   },
   {
     aspect: "codespaces",
@@ -150,7 +192,13 @@ const CODESPACES_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "codespaces-user")],
     subrequests: 0,
     summary:
-      "A person's own account only: give a newly made agent each named secret, {names} (a secret already for all their agents needs nothing). 204; 404 for a name that isn't there, giving none. Rows: ≤ 2 R and ≤ 4 W per name.",
+      "A person's own account only: give a newly made agent each named secret, {names} (a secret already for all their agents needs nothing). 204; 404 for a name that isn't there, giving none.",
+    // Rows: 3 R / 4 W for 3 names, 98 R / 100 W for 98 (each secret read, and the agent added where it's for those selected) (codespaces-rows.test.ts), and a quarter more.
+    rows: {
+      read: 10,
+      written: 10,
+      each: { read: 2, written: 3, most: 100 /* MAX_SECRETS */ },
+    },
   },
   {
     aspect: "codespaces",
@@ -160,6 +208,8 @@ const CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A person's own secret's selected agents (?limit&offset): Codespaces.SelectedAgents.",
+    // Rows: 5 R / 0 W beside a few, 2,001 R / 0 W for the last page of MAX_SELECTED_AGENTS (an offset reads the rows it skips, and the total counts them all) (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 2_600, written: 0 },
   },
   {
     aspect: "codespaces",
@@ -169,6 +219,12 @@ const CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A person's own secret: exactly these agents, {agentIds}, and the secret for those selected. 204.",
+    // Rows: 4 R / 7 W for 2 in place of 2, 1,002 R / 3,001 W for MAX_SELECTED_AGENTS in place of as many (the old go, at most MAX_SELECTED_AGENTS, and each new one is written with its index) (codespaces-rows.test.ts), and a quarter more.
+    rows: {
+      read: 1_300,
+      written: 1_300,
+      each: { read: 1, written: 3, most: 1_000 /* MAX_SELECTED_AGENTS */ },
+    },
   },
   {
     aspect: "codespaces",
@@ -177,6 +233,8 @@ const CODESPACES_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "codespaces-user")],
     subrequests: 0,
     summary: "A person's own secret: add one agent. 204.",
+    // Rows: 2 R / 2 W beside a few, 1,000 R / 2 W beside MAX_SELECTED_AGENTS (counted against the cap) (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 1_300, written: 5 },
   },
   {
     aspect: "codespaces",
@@ -185,6 +243,8 @@ const CODESPACES_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "codespaces-user")],
     subrequests: 0,
     summary: "A person's own secret: remove one agent. 204.",
+    // Rows: 2 R / 1 W at either size (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 5, written: 5 },
   },
 ];
 
@@ -208,6 +268,8 @@ const REPO_CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The repository's Codespaces public key (secrets:write): Codespaces.PublicKey.",
+    // Rows: 1 R / 0 W beside one secret and beside MAX_SECRETS: can()'s, the keys object's own declared apart (codespaces-repo.test.ts), with room.
+    rows: { read: 5, written: 0 },
   },
   {
     aspect: "codespaces",
@@ -217,6 +279,8 @@ const REPO_CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "A page of the repository's Codespaces secrets (secrets:write; ?limit&offset), never a value.",
+    // Rows: 1 R / 0 W beside one secret and beside MAX_SECRETS: can()'s, the keys object's own declared apart (codespaces-repo.test.ts), with room.
+    rows: { read: 5, written: 0 },
   },
   {
     aspect: "codespaces",
@@ -225,6 +289,8 @@ const REPO_CODESPACES_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary: "One secret (secrets:write), never its value.",
+    // Rows: 1 R / 0 W beside one secret and beside MAX_SECRETS: can()'s, the keys object's own declared apart (codespaces-repo.test.ts), with room.
+    rows: { read: 5, written: 0 },
   },
   {
     aspect: "codespaces",
@@ -234,6 +300,8 @@ const REPO_CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Set one (codespaces-secrets:admin, a person who chose to): {encrypted_value, key_id} or {value}, and githost's `where`. Without the value, `where` may only narrow or hold back: 422 `value-needed`. Codespaces.PutAnswer; 201 when new.",
+    // Rows: 1 R / 0 W beside one secret and beside MAX_SECRETS: can()'s, the keys object's own declared apart (codespaces-repo.test.ts), with room.
+    rows: { read: 5, written: 5 },
   },
   {
     aspect: "codespaces",
@@ -243,6 +311,8 @@ const REPO_CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Forget one (codespaces-secrets:admin, a person who chose to). 204.",
+    // Rows: 1 R / 0 W beside one secret and beside MAX_SECRETS: can()'s, the keys object's own declared apart (codespaces-repo.test.ts), with room.
+    rows: { read: 5, written: 5 },
   },
 ];
 

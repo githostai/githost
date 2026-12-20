@@ -15,7 +15,7 @@ import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as BudgetOps from "../budget/budget-ops.ts";
 import * as BudgetSpendOps from "../budget/budget-spend-ops.ts";
-import type * as Budget from "../budget/budget.ts";
+import * as Budget from "../budget/budget.ts";
 import * as Ledger from "../budget/ledger.ts";
 import * as LedgerSql from "../budget/ledger-sql.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
@@ -456,7 +456,9 @@ async function getGoals(
   ).sort((a, b) => b.microUsd - a.microUsd);
   const sum = (of: readonly Budget.Used[]): number =>
     of.reduce((total, u) => total + u.microUsd, 0);
-  const said = spent.filter((u) => u.key !== "");
+  // The rest: past the goals a budget names of what it carries, each one said.
+  const rest = spent.filter((u) => u.key === Budget.USED_REST);
+  const said = spent.filter((u) => u.key !== "" && u.key !== Budget.USED_REST);
   return {
     goals: said.slice(0, limit).map((u) => ({
       goal: u.key,
@@ -464,8 +466,8 @@ async function getGoals(
       firstAt: u.firstAt,
       lastAt: u.lastAt,
     })),
-    others: sum(said.slice(limit)),
-    notSaid: sum(spent) - sum(said),
+    others: sum(said.slice(limit)) + sum(rest),
+    notSaid: sum(spent) - sum(said) - sum(rest),
     total: sum(spent),
   };
 }
