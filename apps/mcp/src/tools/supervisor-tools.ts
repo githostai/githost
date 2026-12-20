@@ -1427,7 +1427,7 @@ const adopt: Tool = {
   name: "adopt",
   title: "Take an agent as your report",
   description:
-    "Take one of your owner's agents as your own report: from then on it answers to you, its chain is yours, you may fund, steer, stop and set it, and you read its messages from then on, and the transcripts of conversations it starts afresh from then on, not the ones before (`renew_agent` starts one). Whoever it answered to is told. You need `agents: write`; never one above you. Its grant stays as it is, except that a grant a person chose for you, if any, holds it too. Its budget stays with whoever allotted it. The tokens it has go on working, and the answer lists them, with who made each. Taking one you already have changes nothing.",
+    "Take one of your owner's agents as your own report: from then on it answers to you, its chain is yours, you may fund, steer, stop and set it, and you read its messages from then on, and the transcripts of conversations it starts afresh from then on, not the ones before (`renew_agent` starts one). Whoever it answered to is told. You need `agents: write`; never one above you. Its grant stays as it is, except that a grant a person chose for you, if any, holds it too. Its budget stays with whoever allotted it. The tokens it has go on working, and the answer lists them, with who made each: its owner can replace them, so ask them if one may be in the wrong hands. Taking one you already have changes nothing.",
   inputSchema: object(
     {
       agent: {
@@ -1481,7 +1481,7 @@ const adopt: Tool = {
         " answers to you now. You read its messages from now on, and the transcripts of conversations it starts afresh from now on, not the ones before: `renew_agent` starts one. Whoever it answered to is told." +
         (tokens.length === 0
           ? ""
-          : " The tokens it had still work, and whoever made one may hold it: `tokens` says who made each and when it expires."),
+          : " The tokens it had still work, and whoever made one may hold it: `tokens` says who made each and when it expires. Its owner can replace them."),
     );
   },
 };

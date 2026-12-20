@@ -473,7 +473,8 @@ credentials. Its chain becomes the adopter's, and a grant a person chose for the
 holds it from then on, as it holds what the adopter makes. → `200` with the agent,
 its `creator` and its `chain`, by login, and its working `tokens`, newest first: each one's `name`, `made_by`
 (a login, or null when nobody is named) and `expires_at` (null: never). Adopting an agent ends none of them, since it may be running on
-one, and whoever made a token may hold it still: to end them all, replace its token (`POST /tokens/replace`). Again, nothing changes. `403` for anyone else, or an agent with no owner who could adopt
+one, and whoever made a token may hold it still: to end them all, the agent's owner
+replaces its token (`POST /api/v3/agents/<owner>/<name>/token`), and an agent that adopts asks them to. Again, nothing changes. `403` for anyone else, or an agent with no owner who could adopt
 it; `409` for a retired agent. At most 7 subrequests.
 
 ### Handing an agent to another
