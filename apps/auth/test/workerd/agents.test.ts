@@ -743,6 +743,45 @@ describe("a site administrator sets a restored agent's grant once", () => {
     version: null,
   });
 
+  it("tells its home the end the backup carried, with its first grant, and refuses one that isn't a time (#188)", async () => {
+    await makeWorld(AGENTS_FIXTURES.rebuild);
+    const firstGrant = async (name: string, endedAt?: unknown) => {
+      const made = await at(ACCOUNTS.person, "POST", "/agents/restore", {
+        name,
+        displayName: null,
+        creator: "mona",
+        grant: "pending",
+        token: false,
+        ...(endedAt === undefined ? {} : { endedAt }),
+      });
+      const id = field(made.body, "agent", "accountId");
+      if (typeof id !== "number") return made.status;
+      return await runInDurableObject(
+        env.AccountDomain.getByName(Account.objectName({ accountId: id })),
+        (_instance: AccountDomain, state: DurableObjectState) => {
+          const rows = state.storage.sql
+            .exec<{ event: string }>(
+              "SELECT event FROM StreamEvent ORDER BY seq",
+            )
+            .toArray()
+            .map((r): unknown => JSON.parse(r.event));
+          return rows.find((e) => field(e, "type") === "account/grant");
+        },
+      );
+    };
+    expect(await firstGrant("ended", 1_500)).toMatchObject({
+      version: 0,
+      restoredEnd: 1_500,
+    });
+    expect(await firstGrant("never", null)).toMatchObject({
+      version: 0,
+      restoredEnd: null,
+    });
+    // A backup that can't say tells its home nothing: the empty grant is the end there.
+    expect(await firstGrant("unsaid")).not.toHaveProperty("restoredEnd");
+    expect(await firstGrant("garbled", "yesterday")).toBe(422);
+  });
+
   it("sets it while it's the restore's empty grant, then refuses (409)", async () => {
     await makeWorld(AGENTS_FIXTURES.rebuild);
     const id = await restored("builder", "mona");
