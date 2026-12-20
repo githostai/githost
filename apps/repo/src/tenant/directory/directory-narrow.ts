@@ -16,7 +16,18 @@ import { HttpError } from "@githost/lib/http-error";
 import type * as Directory from "./directory.ts";
 
 /** The parameters searchParams writes. */
-const SEARCH_NARROW_KEYS = ["in", "owner", "pushed", "count"] as const;
+const SEARCH_NARROW_KEYS = [
+  "in",
+  "owner",
+  "topic",
+  "pushed",
+  "count",
+] as const;
+
+/** A topic as a repository holds it (repo-messages.ts takes no other): what `topic` narrows by. */
+function isTopic(v: string): boolean {
+  return /^[a-z0-9][a-z0-9-]{0,49}$/.test(v);
+}
 
 /** The longest login an owner narrowing takes. */
 const MAX_OWNER = 100;
@@ -28,6 +39,7 @@ function searchParams(
   return {
     in: n.in ?? null,
     owner: n.owner ?? null,
+    topic: n.topic ?? null,
     pushed:
       n.pushed === undefined
         ? null
@@ -52,12 +64,16 @@ function searchNarrowOf(params: URLSearchParams): Directory.SearchNarrow {
   const owner = params.get("owner");
   if (owner !== null && (owner === "" || owner.length > MAX_OWNER))
     contract("owner must be a login");
+  const topic = params.get("topic");
+  if (topic !== null && !isTopic(topic))
+    contract("topic must be a topic");
   const pushed = rangeOf(params.get("pushed"));
   const count = params.get("count");
   if (!(count === null || count === "1")) contract("count must be 1");
   return {
     ...(where === "name" || where === "description" ? { in: where } : {}),
     ...(owner === null ? {} : { owner }),
+    ...(topic === null ? {} : { topic }),
     ...(pushed === undefined ? {} : { pushed }),
     ...(count === null ? {} : { count: true }),
   };
@@ -132,6 +148,7 @@ const contract = (message: string): never => {
 };
 
 export {
+  isTopic,
   SEARCH_NARROW_KEYS,
   searchParams,
   searchText,

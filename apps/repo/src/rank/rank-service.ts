@@ -24,6 +24,7 @@ import type { DomainStub } from "@githost/lib/domain-fetch";
 import { HttpError } from "@githost/lib/http-error";
 import { nextPathSegment, type Routing } from "@githost/lib/routing";
 import { whileStopped } from "../while-stopped.ts";
+import * as DirectoryNarrow from "../tenant/directory/directory-narrow.ts";
 import type { Env } from "../cloudflare.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as RankClient from "./rank-client.ts";
@@ -122,6 +123,14 @@ function narrowOf(v: unknown): RankNarrow {
     (typeof owner === "string" && owner !== "" && owner.length <= MAX_OWNER)
   ))
     contract("narrow.owner must be a login");
+  const topic = v["topic"];
+  if (
+    !(
+      topic === undefined ||
+      (typeof topic === "string" && DirectoryNarrow.isTopic(topic))
+    )
+  )
+    contract("narrow.topic must be a topic");
   const pushed = v["pushed"];
   let range: RankNarrow["pushed"];
   if (pushed !== undefined) {
@@ -135,6 +144,7 @@ function narrowOf(v: unknown): RankNarrow {
   return {
     ...(where === "name" || where === "description" ? { in: where } : {}),
     ...(typeof owner === "string" ? { owner } : {}),
+    ...(typeof topic === "string" ? { topic } : {}),
     ...(range === undefined ? {} : { pushed: range }),
   };
 }

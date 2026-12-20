@@ -6,8 +6,8 @@
 // Each repository's row moves forward only: its facts by state_v, its visibility by vis_seq, so a
 // late or repeated write can't move it back. The Tenant's writer sends one version for both, its
 // Repo stream's epoch × 2³² + seq at the change, which is why one number orders facts and visibility
-// alike, across a transfer too. A privatized repository keeps its row, with public = 0 and no description, branch
-// or push time, as the mark that stops an older publicize; searches read public = 1 only.
+// alike, across a transfer too. A privatized repository keeps its row, with public = 0 and no description, topics,
+// branch or push time, as the mark that stops an older publicize; searches read public = 1 only.
 
 import { write, type Query, type Writer } from "./d1.ts";
 import { tokenCount } from "./tokens.ts";
@@ -40,6 +40,8 @@ export interface RepoFacts {
   readonly visSeq: number;
   readonly public: boolean;
   readonly description?: string | undefined;
+  /** Sent only while public, like the description. */
+  readonly topics?: readonly string[] | undefined;
   readonly defaultBranch?: string | undefined;
   readonly pushedAt?: number | undefined;
   /** Sent only while public, like the description. */
@@ -90,8 +92,8 @@ function merge(xs: readonly RepoFacts[]): RepoFacts[] {
 }
 
 // json_each's entries: [id, tenant, owner_lc, name, full_name, created_at, state_v, vis_seq,
-// public, description, default_branch, pushed_at, name_tokens, description_tokens, entry], read
-// as c.value->>0 .. ->>14. The token counts are the index's own (src/tokens.ts), for fts_stats.
+// public, description, default_branch, pushed_at, name_tokens, description_tokens, entry, topics],
+// read as c.value->>0 .. ->>15. The token counts are the index's own (src/tokens.ts), for fts_stats.
 const row = (f: RepoFacts): unknown[] => [
   f.id,
   f.tenant,
@@ -108,6 +110,7 @@ const row = (f: RepoFacts): unknown[] => [
   tokenCount(f.name),
   tokenCount(f.description),
   f.entry === undefined ? null : JSON.stringify(f.entry),
+  f.topics === undefined ? null : JSON.stringify(f.topics),
 ];
 
 /**
@@ -140,6 +143,11 @@ function visibilityQuery(json: string): Query<{ id: number }[]> {
       " THEN c.value->>14 WHEN " +
       pub +
       " THEN repo_facts.entry END, " +
+      "topics = CASE WHEN " +
+      fill +
+      " THEN c.value->>15 WHEN " +
+      pub +
+      " THEN repo_facts.topics END, " +
       "pushed_at = CASE WHEN " +
       pub +
       " THEN coalesce(c.value->>11, repo_facts.pushed_at) END " +
@@ -158,7 +166,8 @@ function stateQuery(json: string): Query<{ id: number }[]> {
       "description = CASE WHEN repo_facts.public = 1 THEN c.value->>9 END, " +
       "default_branch = CASE WHEN repo_facts.public = 1 THEN c.value->>10 END, " +
       "description_tokens = CASE WHEN repo_facts.public = 1 THEN c.value->>13 ELSE 0 END, " +
-      "entry = CASE WHEN repo_facts.public = 1 THEN c.value->>14 END " +
+      "entry = CASE WHEN repo_facts.public = 1 THEN c.value->>14 END, " +
+      "topics = CASE WHEN repo_facts.public = 1 THEN c.value->>15 END " +
       "FROM json_each(?) c WHERE repo_facts.id = c.value->>0 AND repo_facts.state_v < c.value->>6 " +
       "RETURNING repo_facts.id",
     params: [json],
@@ -182,9 +191,9 @@ function insertQuery(json: string): Query<{ id: number }[]> {
   return {
     sql:
       "INSERT INTO repo_facts (id, tenant, owner_lc, name, full_name, created_at, state_v, " +
-      "vis_seq, public, description, default_branch, pushed_at, name_tokens, description_tokens, entry) " +
+      "vis_seq, public, description, default_branch, pushed_at, name_tokens, description_tokens, entry, topics) " +
       "SELECT c.value->>0, c.value->>1, c.value->>2, c.value->>3, c.value->>4, c.value->>5, " +
-      "c.value->>6, c.value->>7, 1, c.value->>9, c.value->>10, c.value->>11, c.value->>12, c.value->>13, c.value->>14 " +
+      "c.value->>6, c.value->>7, 1, c.value->>9, c.value->>10, c.value->>11, c.value->>12, c.value->>13, c.value->>14, c.value->>15 " +
       "FROM json_each(?) c WHERE c.value->>8 = 1 ON CONFLICT (id) DO NOTHING RETURNING id",
     params: [json],
   };

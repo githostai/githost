@@ -1439,6 +1439,7 @@ const candidateOf = (r: Directory.RepoEntry): RankCandidate => ({
   fullName: r.ownerLogin + "/" + r.name,
   name: r.name,
   description: r.description,
+  topics: r.topics,
   defaultBranch: r.defaultBranch,
   pushedAt: r.pushedAt,
   createdAt: r.createdAt,
@@ -1464,6 +1465,7 @@ function entryOf(c: RankCandidate): Directory.RepoEntry | null {
     visibility: "public",
     createdAt: c.createdAt,
     description: c.description,
+    topics: c.topics,
     defaultBranch: c.defaultBranch,
     parentId: c.entry.parentId,
     updatedAt: c.entry.updatedAt,
@@ -1585,6 +1587,7 @@ function rankNarrowOf(n: Directory.SearchNarrow): RankNarrow {
   return {
     ...(n.in === undefined ? {} : { in: n.in }),
     ...(n.owner === undefined ? {} : { owner: n.owner }),
+    ...(n.topic === undefined ? {} : { topic: n.topic }),
     ...(n.pushed === undefined ? {} : { pushed: n.pushed }),
   };
 }
@@ -1742,15 +1745,20 @@ async function routeReadsService(
       const sort = url.searchParams.get("sort");
       if (!(sort === null || (ranked === "bm25" && sort === "updated")))
         return contract("sort=updated goes with rank=bm25");
-      // Ranked by relevance when asked and the words are there; else in the tier order.
-      if (ranked === "bm25" && rankTerms(q) > 0)
+      // Ranked by relevance when asked and the words are there, or a topic, which the stores
+      // index for every public repository; else in the tier order.
+      const narrow = DirectoryNarrow.searchNarrowOf(url.searchParams);
+      if (
+        ranked === "bm25" &&
+        (rankTerms(q) > 0 || narrow.topic !== undefined)
+      )
         return json(
           await rankedSearch(
             env,
             ports,
             reader,
             q,
-            DirectoryNarrow.searchNarrowOf(url.searchParams),
+            narrow,
             url.searchParams.get("cursor"),
             limitOf(url),
             sort === "updated" ? "updated" : "best",
@@ -1771,7 +1779,7 @@ async function routeReadsService(
           repoId: null,
           actorId: null,
           narrow: null,
-          search: DirectoryNarrow.searchNarrowOf(url.searchParams),
+          search: narrow,
         },
         searchKind(q),
       );

@@ -4,12 +4,15 @@ import {
   DIRECTORY_MIGRATIONS,
   FACTS_MIGRATIONS,
 } from "@githost/directory/schema";
-import facts from "../../../packages/directory/migrations/facts/0004-entry.sql";
+import factsTables from "../../../packages/directory/migrations/facts/0004-entry.sql";
+import factsTopics from "../../../packages/directory/migrations/facts/0005-topics.sql";
 import directory from "../../../packages/directory/migrations/directory/0020-no-project-folder.sql";
 import projectStatus from "../../../packages/directory/migrations/directory/0021-project-status.sql";
 
 /** The directory's schema (schema.ts DIRECTORY_MIGRATIONS), so tests see the tables D1 has. */
 const schema = directory + "\n" + projectStatus;
+/** The fact store's schema (schema.ts FACTS_MIGRATIONS). */
+const facts = factsTables + "\n" + factsTopics;
 
 let applied: Promise<void> | undefined;
 

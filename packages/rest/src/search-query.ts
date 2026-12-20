@@ -499,6 +499,8 @@ export interface RepoQuery {
   readonly in: "name" | "description" | undefined;
   /** org: or user:, the owner's login; null for any. */
   readonly owner: string | null;
+  /** topic:, a topic the repository has (lowercased); null for any. */
+  readonly topic: string | null;
   /** pushed:, in ms since the epoch. */
   readonly pushed: Range | undefined;
   /** sort:updated, the most recently pushed first; undefined for best match. */
@@ -509,13 +511,14 @@ export interface RepoQuery {
 
 /**
  * `q` as repo's merged search takes it: in:name and in:description (in:name,description is either),
- * org: and user: (an owner's login), and pushed: (GitHub's date ranges, as updated: reads them)
+ * org: and user: (an owner's login), topic: (one of its topics), and pushed: (GitHub's date ranges, as updated: reads them)
  * narrow it, and sort:updated orders it by the latest push; any other qualifier, one whose value
  * doesn't read, or a second value for one, is ignored (and said so).
  */
 export function repoQuery(q: string): RepoQuery {
   let where: RepoQuery["in"];
   let owner: string | null = null;
+  let topic: string | null = null;
   let pushed: Range | undefined;
   let sort: RepoQuery["sort"];
   const words: string[] = [];
@@ -542,13 +545,26 @@ export function repoQuery(q: string): RepoQuery {
             ? "name"
             : "description";
     else if ((k === "org" || k === "user") && OWNER.test(raw)) owner = raw;
+    else if (k === "topic" && TOPIC.test(raw.toLowerCase()))
+      topic = raw.toLowerCase();
     else if (k === "pushed" && rangeOf(raw, dayOf) !== undefined)
       pushed = rangeOf(raw, dayOf);
     else if (k === "sort" && /^updated(-desc)?$/i.test(raw)) sort = "updated";
     else ignored.push(t);
   }
-  return { words: words.join(" "), in: where, owner, pushed, sort, ignored };
+  return {
+    words: words.join(" "),
+    in: where,
+    owner,
+    topic,
+    pushed,
+    sort,
+    ignored,
+  };
 }
+
+/** A topic, as a repository holds it. */
+const TOPIC = /^[a-z0-9][a-z0-9-]{0,49}$/;
 
 /** An owner's login: a person's or an organization's. */
 const OWNER = /^[a-z\d](?:[a-z\d-]*[a-z\d])?$/i;
