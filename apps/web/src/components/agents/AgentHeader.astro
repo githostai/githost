@@ -183,15 +183,15 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {hasActs && (
         <div class="ah-acts">
           {steer && !halted && (running
-            ? !goalHere && <Button size="sm" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
-            : !state.live && !startHere && <Button size="sm" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : "Start a session…"}</Button>)}
+            ? !goalHere && <Button href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
+            : !state.live && !startHere && <Button href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : "Start a session…"}</Button>)}
           {steer && !halted && asleep && (
         <form method="post" action={sessionsPath(login)} class="ah-wake">
           <input type="hidden" name="session" value={live.id} />
-          <Button type="submit" size="sm" name="action" value="wake" icon="play">Wake</Button>
+          <Button type="submit" name="action" value="wake" icon="play">Wake</Button>
         </form>
       )}
-          {mayRestore && <Button size="sm" href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}
+          {mayRestore && <Button href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}
           {actsSlot !== "" && <Fragment set:html={actsSlot} />}
           {hasMore && <Menu label="More" caret class="ah-more" panelClass="ah-more-panel">
             <ul class="menu-list">

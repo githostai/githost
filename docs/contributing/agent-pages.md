@@ -68,8 +68,8 @@ them all.
 - **What it's for** is a line above its goal (`WhatItsFor.astro`), and stays true from one goal to the next. Anyone can read
   it, so its form says so. With none written, only those who may write it see that.
 - **Where its goal stands** is in words on its goal line: "Says it's done" while it waits for an answer; who said not yet,
-  when and why, until it says so again or the goal is changed; and, once it's done, who called it. "Done" never stands
-  without who called it. Colleagues see none of this but that it says it's done.
+  when and why, kept until it's answered again or the goal is changed; and, once it's done, the goal that was met, with
+  who called it done. "Done" never stands without who called it. Colleagues see none of this but that it says it's done.
 - **What it may do** is read from what its grant covers, checked against the server's own rules, and not from what was
   asked for.
 - **Taking its budget away** asks first, and says what it spends from then: its maker's budget, or nothing limits it. The

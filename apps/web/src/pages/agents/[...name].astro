@@ -528,7 +528,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {a !== null && head !== null && !imported && (
     <AgentHeader slot="header" {...head} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions"}>
-      {codespace && <Button slot="acts" size="sm" href={codespacePath(login)} icon="terminal">Open its codespace</Button>}
+      {codespace && <Button slot="acts" href={codespacePath(login)} icon="terminal">Open its codespace</Button>}
     </AgentHeader>
   )}
   {imported && (

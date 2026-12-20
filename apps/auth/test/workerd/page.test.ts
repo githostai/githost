@@ -197,6 +197,7 @@ describe("GET /page", () => {
         claim: null,
       },
       lastCall: null,
+      met: null,
       mayCall: false,
     });
     expect((await pageOf(agent.id, beside)).goal).toMatchObject({
