@@ -5,6 +5,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0003 from "../../migrations/repo/0003-tables.sql";
 import migration0004 from "../../migrations/repo/0004-deletion-told.sql";
 import migration0005 from "../../migrations/repo/0005-archived-at.sql";
+import migration0006 from "../../migrations/repo/0006-topics.sql";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Migration } from "@githost/lib/migrate";
@@ -16,6 +17,7 @@ const repoMigrations: readonly Migration[] = [
   { aspect: "repo", version: 3, name: "tables", sql: migration0003 },
   { aspect: "repo", version: 4, name: "deletion-told", sql: migration0004 },
   { aspect: "repo", version: 5, name: "archived-at", sql: migration0005 },
+  { aspect: "repo", version: 6, name: "topics", sql: migration0006 },
 ];
 
 /** The row as SQL holds it: settings as JSON, the version as a counter. */
@@ -26,6 +28,8 @@ type RepoRow = {
   readonly name: string;
   readonly description: string | null;
   readonly homepage: string | null;
+  /** A JSON array of names. */
+  readonly topics: string;
   readonly visibility: Repo.Visibility;
   readonly defaultBranch: string;
   readonly state: Repo.State;
@@ -42,7 +46,7 @@ type RepoRow = {
 };
 
 const COLUMNS =
-  "repo_id AS repoId, owner_id AS ownerId, tenant_id AS tenantId, name, description, homepage, " +
+  "repo_id AS repoId, owner_id AS ownerId, tenant_id AS tenantId, name, description, homepage, topics, " +
   "visibility, default_branch AS defaultBranch, state, generation, parent_id AS parentId, settings, " +
   "version, created_at AS createdAt, updated_at AS updatedAt, pushed_at AS pushedAt, " +
   "archived_at AS archivedAt, wiki_of AS wikiOf, wiki_id AS wikiId";
@@ -61,6 +65,14 @@ const DEFAULT_SETTINGS: Repo.Settings = {
   secretScanningPushProtection: true,
 };
 
+/** The stored topics: an array of names, or none where the column holds anything else. */
+function topicsOf(stored: string): readonly string[] {
+  const parsed: unknown = JSON.parse(stored);
+  return Array.isArray(parsed)
+    ? parsed.filter((t): t is string => typeof t === "string")
+    : [];
+}
+
 function fromRepoRow(row: RepoRow): Repo.Val {
   const parsed: unknown = JSON.parse(row.settings);
   const settings: Repo.Settings = {
@@ -74,6 +86,7 @@ function fromRepoRow(row: RepoRow): Repo.Val {
     name: row.name,
     description: row.description,
     homepage: row.homepage,
+    topics: topicsOf(row.topics),
     visibility: row.visibility,
     defaultBranch: row.defaultBranch,
     state: row.state,
@@ -181,11 +194,12 @@ function updateRepo(
       ? current.archivedAt
       : now;
   sql.exec(
-    "UPDATE repo SET name = ?, description = ?, homepage = ?, visibility = ?, default_branch = ?, " +
+    "UPDATE repo SET name = ?, description = ?, homepage = ?, topics = ?, visibility = ?, default_branch = ?, " +
       "settings = ?, archived_at = ?, version = version + 1, updated_at = ?",
     edit.name ?? current.name,
     edit.description !== undefined ? edit.description : current.description,
     edit.homepage !== undefined ? edit.homepage : current.homepage,
+    JSON.stringify(edit.topics ?? current.topics),
     edit.visibility ?? current.visibility,
     edit.defaultBranch ?? current.defaultBranch,
     JSON.stringify(settings),
