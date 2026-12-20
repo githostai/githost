@@ -100,4 +100,4 @@ function cancelRun(
   return ended;
 }
 
-export { cancelJob, cancelRun };
+export { cancelJob, cancelRun, stopJob };

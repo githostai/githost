@@ -205,13 +205,15 @@ function apply(
   };
   const runNow = (): Ci.RunVal | undefined =>
     CiRunsSql.selectRun(sql, repoId, runId);
+  // Its run is settled once, after the last job ended here: settling reads every job it has.
+  let ended = false;
   for (const e of s.end) {
     const job = jobAt(e.key);
     const run = runNow();
     if (job === undefined || run === undefined || stateOf(job) !== "waiting")
       continue;
     if (e.conclusion === "failure")
-      CiJobsOps.failJob(
+      CiJobsOps.putFailed(
         access,
         job.check,
         run,
@@ -219,13 +221,14 @@ function apply(
         now,
       );
     else
-      CiJobsOps.writeJob(
+      CiJobsOps.putJob(
         access,
         job.check,
         run,
         { status: "completed", conclusion: e.conclusion, completedAt: now },
         now,
       );
+    ended = true;
   }
   for (const r of s.ready) {
     const job = jobAt(r.key);
@@ -241,13 +244,14 @@ function apply(
     const g = r.concurrency;
     const wrong = g === undefined ? null : CiConcurrencyOps.wrongGroup(g);
     if (wrong !== null) {
-      CiJobsOps.failJob(
+      CiJobsOps.putFailed(
         access,
         job.check,
         run,
         { title: "Not started", why: "jobs." + job.plan.fileId + "." + wrong },
         now,
       );
+      ended = true;
       continue;
     }
     const place =
@@ -271,8 +275,12 @@ function apply(
   }
   for (const key of s.cancel) {
     const job = jobAt(key);
-    if (job !== undefined) CiCancelOps.cancelJob(access, runId, job.check, now);
+    const run = runNow();
+    if (job !== undefined && run !== undefined)
+      ended = CiCancelOps.stopJob(access, run, job.check, now) || ended;
   }
+  const run = runNow();
+  if (ended && run !== undefined) CiJobsOps.settleRun(access, run, now);
 }
 
 /**
