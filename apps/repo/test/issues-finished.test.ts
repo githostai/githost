@@ -99,19 +99,9 @@ describe("what agents finished", () => {
     });
   });
 
-  it("leaves out an issue its closer opened a moment before, unless a commit closed it", async () => {
+  it("says what closed an issue only where a commit or a pull request did, however soon", async () => {
     await withCollab((access) => {
-      closed(
-        access,
-        opened(access, "A record of a finding", agent),
-        T0 + 25_000,
-      );
-      closed(
-        access,
-        opened(access, "Somebody else's, fixed fast"),
-        T0 + 25_000,
-      );
-      closed(access, opened(access, "Its own, worked on", agent), T0 + 3e5);
+      closed(access, opened(access, "Its own, at once", agent), T0 + 25_000);
       const pushed = opened(access, "Its own, by a commit", agent);
       const row = IssuesSql.selectRow(access.context.sql, pushed);
       if (row === undefined) throw new Error("no issue");
@@ -129,8 +119,7 @@ describe("what agents finished", () => {
       );
       expect(all(access).map((x) => [x.title, x.commitOid, x.pull])).toEqual([
         ["Its own, by a commit", "ab12".repeat(10), 9],
-        ["Its own, worked on", null, null],
-        ["Somebody else's, fixed fast", null, null],
+        ["Its own, at once", null, null],
       ]);
     });
   });
@@ -153,12 +142,12 @@ describe("what agents finished", () => {
     });
   });
 
-  it("reads bounded rows with 600 closed, most of them records", async () => {
+  it("reads bounded rows with 600 closed", async () => {
     await withCollab((access) => {
       for (let i = 0; i < 600; i++)
         closed(
           access,
-          opened(access, "R" + String(i), i % 20 === 0 ? owner : agent, T0 + i),
+          opened(access, "R" + String(i), owner, T0 + i),
           T0 + i + 1_000,
         );
       const { sql } = access.context;
@@ -173,7 +162,7 @@ describe("what agents finished", () => {
       const r = IssuesFinished.finished(counted, { by: undefined, limit: 20 });
       expect(r.items).toHaveLength(20);
       const read = cursors.reduce((n, c) => n + c.rowsRead, 0);
-      expect(read).toBeLessThan(900);
+      expect(read).toBeLessThan(500);
     });
   });
 

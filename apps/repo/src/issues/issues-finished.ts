@@ -10,8 +10,7 @@
 // Commit ids in the words stay words: githost answers for one named by its id only once the engine has checked
 // that something here still reaches it, which is the commit page's to do.
 //
-// Bounds: LOOKED_AT rows, one event for each item shown or left out as a record, and for each shown what its
-// closer wrote within a minute.
+// Bounds: LOOKED_AT rows, then for each item shown one event and what its closer wrote within a minute.
 import { isAgentId } from "@githost/directory/read";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Issues from "./issues.ts";
@@ -23,11 +22,6 @@ const LOOKED_AT = 400;
 const WORDS_WITHIN_MS = 60_000;
 /** How much of them is answered: more than a line in a list shows. */
 const WORDS_MAX = 1_000;
-/**
- * An issue opened and closed by the same agent within this is a record of something, not work done
- * between the two: six of them, each open for under 25 seconds, read as six bugs fixed at once.
- */
-const RECORD_MS = 2 * 60_000;
 
 /** Who finished it and when; undefined for what nobody did, or was given up. */
 function finishedBy(
@@ -70,14 +64,6 @@ function finished(
       });
       continue;
     }
-    const closed = IssuesSql.selectClosedWith(sql, x.number, at);
-    if (
-      x.authorId === by &&
-      at - x.createdAt < RECORD_MS &&
-      closed.commitOid === null &&
-      closed.pull === null
-    )
-      continue;
     const words = IssuesSql.selectWordsAt(sql, {
       number: x.number,
       author: by,
@@ -89,7 +75,7 @@ function finished(
       ...item,
       isPull: false,
       words: words ?? null,
-      ...closed,
+      ...IssuesSql.selectClosedWith(sql, x.number, at),
     });
   }
   return { items };
