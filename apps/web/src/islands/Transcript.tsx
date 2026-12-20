@@ -904,7 +904,7 @@ export default function Transcript(p: Props) {
         </p>
       )}
       {rows.length === 0 ? (
-        <p className="tx-empty">
+        <p className="empty">
           {startingEmpty
             ? STATE_WORDS.starting
             : p.part

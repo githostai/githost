@@ -16,6 +16,7 @@
  * the repository (2), the restore (1), a free branch name to suggest (1, only after "already
  * exists"), then the log and its people (2). A removal is the repository (2) and the removal (1).
  */
+import Blankslate from "../../../components/Blankslate.astro";
 import Confirm from "../../../components/Confirm.astro";
 import Flash from "../../../components/Flash.astro";
 import Pagination from "../../../components/Pagination.astro";
@@ -124,7 +125,7 @@ const b = ref ? refName(ref) : null;
       />
     )}
     {log.length === 0 ? (
-      <p class="empty">{b ? <>No updates to {b}</> : all ? "No ref updates" : "No branch or tag updates"}{before ? " before this point" : " yet"}.</p>
+      <Blankslate icon="history" level={2} title={`${ref !== null ? `No updates to ${refName(ref)}` : all ? "No ref updates" : "No branch or tag updates"}${before !== undefined ? " before this point" : " yet"}`}>{before === undefined ? "Every push, with who made it and when, shows here." : <a href={repoActivityPath(name, ref)}>Back to the newest</a>}</Blankslate>
     ) : (
       <LogTable
         repo={name}

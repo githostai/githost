@@ -5,6 +5,7 @@
  * first, each with its newest status's state and words, its commit and ref, who made it and when.
  * Subrequests, at most: the repository (2), the page (1), the people (1): 4.
  */
+import Blankslate from "../../../../components/Blankslate.astro";
 import DataTable from "../../../../components/DataTable.astro";
 import Oid from "../../../../components/Oid.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
@@ -34,7 +35,7 @@ const title = environment === undefined ? "All deployments" : environment;
 <Layout title={`${title} · Deployments · ${name}`} repo={{ name, tab: "code", code: "deployments", detail: found.detail, openPulls: found.openPulls }}>
   <PageHeader title={title}><Fragment slot="description">Newest first · <a href={deploymentsPath(name)}>Environments</a></Fragment></PageHeader>
   {items.length === 0 ? (
-    <div class="empty stack"><p>{environment === undefined ? "No deployments yet." : `No deployments to ${environment}.`}</p></div>
+    <Blankslate icon="rocket" level={2} title={environment === undefined ? "No deployments yet" : `No deployments to ${environment} yet`}>Each one shows here with its commit, who deployed it and how it went.</Blankslate>
   ) : (
     <div class="stack">
       <DataTable caption={`Deployments${environment === undefined ? "" : ` to ${environment}`}, newest first`} captionHidden tallLinks>
