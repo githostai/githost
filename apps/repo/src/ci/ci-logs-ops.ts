@@ -22,6 +22,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { storageKey } from "../git/git-fetch.ts";
 import { mintPacksGrant, REQUEST_GRANT_MS } from "../repo/mint.ts";
+import * as ReleasesActor from "../releases/releases-actor.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 import * as CiLogsSql from "./ci-logs-sql.ts";
@@ -258,14 +259,7 @@ function logStored(
     armPrune(context.sql, now + PRUNE_EVERY_MS);
     // The whole log replaces its live parts: deleted once a reader tailing them has had time to finish.
     if (job.logParts > 0)
-      QueueSql.enqueue<DropPartsMessage>(
-        context.sql,
-        { type: "ci/drop-parts", jobId, parts: job.logParts },
-        {
-          priority: Queue.PRIORITY_BACKGROUND,
-          scheduled: now + PARTS_KEPT_MS,
-        },
-      );
+      enqueueDropParts(context, jobId, job.logParts, now + PARTS_KEPT_MS);
     return (
       CiRunsSql.selectJob(context.sql, context.entity.repoId, jobId) ??
       notFound(jobId)
@@ -425,11 +419,28 @@ async function liveLog(
   };
 }
 
-/** ci/drop-parts: a job's live parts, deleted once its whole log replaced them (logStored). */
+/**
+ * ci/drop-parts: a job's live parts, deleted once its whole log replaced them (logStored) or its run
+ * was deleted (ci-delete-ops.ts).
+ */
 interface DropPartsMessage {
   readonly type: "ci/drop-parts";
   readonly jobId: number;
   readonly parts: number;
+}
+
+/** Queue the delete of job `jobId`'s live parts for `at`, in the caller's transaction. */
+function enqueueDropParts(
+  context: Repo.Context,
+  jobId: number,
+  parts: number,
+  at: number,
+): void {
+  QueueSql.enqueue<DropPartsMessage>(
+    context.sql,
+    { type: "ci/drop-parts", jobId, parts },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
+  );
 }
 
 /**
@@ -621,7 +632,8 @@ function parseRunLogsSettle(body: unknown, built: boolean): Ci.RunLogsSettle {
  * POST /ci/runs/:id/attempts/:attempt/logs/built {token, bytes}: the ZIP the token's build wrote,
  * marked built. A token that no longer holds the mark (its build was taken over as dead) changes
  * nothing: the ZIP's key is the attempt's either way, and the build that holds the mark settles
- * it. The ZIP as built, for the download to serve.
+ * it. The ZIP as built, for the download to serve. One whose run was deleted while it was built is
+ * deleted too.
  */
 function builtRunLogs(
   access: Repo.ContextAccess,
@@ -631,6 +643,13 @@ function builtRunLogs(
   now: number,
 ): Ci.RunLogsBuilt {
   const { context } = access;
+  const { repoId } = context.entity;
+  if (CiRunsSql.selectRun(context.sql, repoId, runId) === undefined)
+    ReleasesActor.enqueueDelete(
+      context,
+      [logsZipKey(repoId, runId, attempt)],
+      now,
+    );
   completeAttempt(context, runId, attempt);
   context.storage.transactionSync(() => {
     if (
@@ -672,6 +691,7 @@ export {
   ownJob,
   writableLogJob,
   dropParts,
+  enqueueDropParts,
   liveLog,
   logPartUpload,
   LIVE_PAGE,

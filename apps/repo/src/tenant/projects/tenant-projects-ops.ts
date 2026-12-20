@@ -1,4 +1,4 @@
-// An owner's side of its Projects (the wiki's How-a-Projects-page-works): who someone is
+// An owner's side of its Projects (docs/contributing/projects.md): who someone is
 // to the owner, which a Project asks to decide its roles, and making a Project, numbered in the
 // directory and then constructed. The Project decides everything after that.
 import { reads } from "@githost/directory/d1";

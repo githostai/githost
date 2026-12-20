@@ -17,6 +17,8 @@ import {
  */
 const MAX_TEXT_REPOS: typeof Projects.MAX_TEXT_REPOS = 20;
 const MAX_VIEWS: typeof Projects.MAX_VIEWS = 50;
+const MAX_PASTE: typeof Projects.MAX_PASTE = 50;
+const MAX_PASTE_REPOS: typeof Projects.MAX_PASTE_REPOS = 5;
 
 /** The owner's Tenant making the Project it just numbered. */
 const CONSTRUCT = service(["repo"], "projects");
@@ -452,6 +454,23 @@ const PROJECTS_ROUTES: readonly Route[] = [
     // adds its row read and written again, and its change of state for the burn-up (2, and 4 more for
     // a Project whose past is still being seeded).
     rows: { read: 80, written: 110 },
+  },
+  {
+    aspect: "projects",
+    method: "POST",
+    path: "/items/values",
+    accepts: WRITE,
+    subrequests: 4 + MAX_PASTE_REPOS,
+    summary:
+      "Projects.ValuesSet {fieldId, sets ≤ MAX_PASTE of {itemId, value, was, reopen}} (a writer's; githost's web, a table's paste, clear and their Undo): one field's value on many items in one write → Projects.FramedValuesSet: the items that hold it and what each held before, those left because they no longer held `was`, and those waiting. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2); with Status, at most MAX_PASTE_REPOS of the issues' Repos, one call each, told all of theirs, to close them when Auto-close issue says so or take that close back. Items of the repositories past those wait, unset.",
+    // Each item read with its values, before and after (2 × MAX_PASTE × (1 + MAX_FIELDS)), the field
+    // and the Project with the caller's role (≈ 20); written: each item's value and its own row, with
+    // their indexes (2 × PER_ROW each), and with Status an issue closed: its row again and its
+    // burn-up history (2 × PER_ROW).
+    rows: {
+      read: 2 * MAX_PASTE * (1 + MAX_FIELDS) + 20,
+      written: MAX_PASTE * 4 * PER_ROW + 10,
+    },
   },
   {
     aspect: "projects",

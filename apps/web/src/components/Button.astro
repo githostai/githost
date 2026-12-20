@@ -12,7 +12,8 @@ import type { IconName } from "./icons";
 import Icon from "./Icon.astro";
 interface Props {
   variant?: "default" | "primary" | "danger" | "outline-danger" | "invisible" | "link";
-  size?: "sm" | "md" | "lg";
+  /** xl: the one way in on a public page (Get started), larger than any control in the app. */
+  size?: "sm" | "md" | "lg" | "xl";
   href?: string | undefined;
   type?: "button" | "submit" | "reset";
   name?: string;

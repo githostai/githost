@@ -1,4 +1,4 @@
-// The usage aspect's ops (the wiki's How-budgets-and-spend-work, "How a model call is counted"): what
+// The usage aspect's ops (docs/contributing/agents.md, "Budgets and spend"): what
 // an agent's sessions used, priced (usage.ts) and spent from the budget it spends from
 // (budget-spend-ops.ts), and that added up again for its pages. Nothing of it is kept here: a budget's
 // ledger is the one record of what was spent.

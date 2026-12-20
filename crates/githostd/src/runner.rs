@@ -738,7 +738,7 @@ struct Login {
     spent: bool,
     /// A session not under Remote Control was launched in this container start: unsandboxed, it
     /// could leave something asking the login door before githostd does, so the login isn't asked
-    /// for here (rev-auth's condition on #56) and a launch under Remote Control needs a new
+    /// for here (#56) and a launch under Remote Control needs a new
     /// container, as when spent.
     others: bool,
 }
@@ -1239,7 +1239,7 @@ fn shm_root(home: &Path) -> PathBuf {
 
 /// A fresh folder `name`, mode 0700, in `root`: `root` made 0700 if it isn't there, and trusted
 /// only if it's a real folder (never a link), ours, and 0700, since /dev/shm is anyone's to write
-/// and `root`'s name can be guessed (rev-auth on #138). `name` is made new: anything there is
+/// and `root`'s name can be guessed (#138). `name` is made new: anything there is
 /// removed first. None when any of that doesn't hold; the caller falls back to its own folder.
 fn private_dir_in(root: &Path, name: &str) -> Option<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
@@ -2109,13 +2109,22 @@ impl Runner {
             // Git asks the runner for the agent's credential on githost, and only there. The
             // empty helper first clears every helper configured before it (system, global, the
             // repository's), so nothing else, like the person's keychain, answers for githost.
-            ("GIT_CONFIG_COUNT", "3".into()),
+            // And what git would otherwise start from a repository's own config, whoever runs git in
+            // the session's folders, Claude Code included: this outranks the repository's.
+            ("GIT_CONFIG_COUNT", "6".into()),
             ("GIT_CONFIG_KEY_0", "credential.helper".into()),
             ("GIT_CONFIG_VALUE_0", String::new()),
             ("GIT_CONFIG_KEY_1", format!("credential.{host}.helper")),
             ("GIT_CONFIG_VALUE_1", helper),
             ("GIT_CONFIG_KEY_2", format!("credential.{host}.useHttpPath")),
             ("GIT_CONFIG_VALUE_2", "false".into()),
+            ("GIT_CONFIG_KEY_3", "core.fsmonitor".into()),
+            ("GIT_CONFIG_VALUE_3", "false".into()),
+            ("GIT_CONFIG_KEY_4", "core.pager".into()),
+            ("GIT_CONFIG_VALUE_4", "cat".into()),
+            ("GIT_CONFIG_KEY_5", "protocol.ext.allow".into()),
+            ("GIT_CONFIG_VALUE_5", "never".into()),
+            ("GIT_PAGER", "cat".into()),
             ("GIT_AUTHOR_NAME", name.clone()),
             ("GIT_AUTHOR_EMAIL", email.clone()),
             ("GIT_COMMITTER_NAME", name),
@@ -2427,7 +2436,7 @@ impl Runner {
         } else if self.cfg.container.is_some() {
             // The owner's login here, from a session under Remote Control: an unsandboxed session
             // could read it. It's given back first (the file gone, the lease let go, spent), and
-            // this launch goes to a new container (rev-auth's reverse case on #56).
+            // this launch goes to a new container (#56).
             if self.holds_login() {
                 self.give_back_login();
                 return Err(SPENT.into());

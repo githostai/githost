@@ -95,7 +95,8 @@ const note = flash(Astro.url);
 const editing = devices.find((d) => d.id === Astro.url.searchParams.get("edit"));
 const confirming =
   Astro.url.searchParams.get("confirm") === "remove" ? devices.find((d) => d.id === Astro.url.searchParams.get("id")) : undefined;
-// Subjects first: muting one is what the notifications page offers; a repository is GitHub parity.
+// Subjects first: muting one is what the notifications page offers; muting a repository is as on
+// GitHub.
 const mutedSubjects = muted.filter((m) => m.kind !== "repo");
 const mutedRepos = muted.filter((m) => m.kind === "repo");
 /** A thread's or subject's subject key, `7|Issue|12`, as people say it: "Issue #12". */
@@ -282,6 +283,6 @@ const mobile = (d: PushDevice) => /iphone|ipad|android|phone|pixel|galaxy/i.test
   .dev-check { display: flex; gap: var(--space-2); align-items: center; }
   .dev-times { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
   .dev-foot { display: flex; gap: var(--space-2); justify-content: flex-end; }
-  :global(.device-on) { display: grid; gap: var(--space-3); justify-items: start; }
-  :global(.device-on .field) { width: min(100%, 20rem); }
+  :global(.device-on) { display: grid; gap: var(--space-3); justify-items: start; } /* global: an island's markup, which carries no scope (ThisDevice's form) */
+  :global(.device-on .field) { width: min(100%, 20rem); } /* global: an island's markup, which carries no scope (ThisDevice's form) */
 </style>

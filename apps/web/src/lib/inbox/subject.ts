@@ -23,3 +23,9 @@ export function askOf(subject: {
   if (url.searchParams.has("start")) return "Start it again";
   return undefined;
 }
+
+/** A page on this host from a full URL: its path and fragment, so it opens here whatever the origin. */
+export const localOf = (url: string): string =>
+  url.startsWith("http")
+    ? new URL(url).pathname + new URL(url).search + new URL(url).hash
+    : url;
