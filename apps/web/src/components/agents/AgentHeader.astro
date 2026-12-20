@@ -156,7 +156,7 @@ const hasActs = steer || hasMore || actsSlot !== "";
           {state.unheard !== undefined && <span class="ah-unheard">not getting messages <Time at={state.unheard} format="lasting" /></span>}
         </span>}
       </p>
-      {resting !== null && <Resting rest={resting} />}
+      {resting !== null && <Resting rest={resting} stateAt={state.at} />}
       <p class="ah-line ah-from">
         {sameHand ? <span class="ah-sep">started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span class="ah-sep"><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span class="ah-sep">started by <a href={whoHref(creator)}>{who(creator)}</a></span>}
         {forWhom !== null && <span class="ah-sep">for <a href={profilePath(forWhom)}>{who(forWhom)}</a></span>}
