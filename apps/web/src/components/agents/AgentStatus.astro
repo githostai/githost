@@ -109,7 +109,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
         <Icon name="alert" />
         <div class="sr-why">
           {trouble.kind === "unheard" ? (
-            <p><strong>It's running, but what's sent to it isn't getting through</strong>{trouble.since !== null && <>, since <Time at={trouble.since} format="words" /></>}.</p>
+            <p><strong>It's running, but what's sent to it isn't getting through</strong>{trouble.since !== null && Date.now() - trouble.since >= 60_000 && <>, since <Time at={trouble.since} format="words" /></>}.</p>
           ) : (
             <p><strong>Stopped by itself: {causeWords(trouble.cause)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.{trouble.until !== null && <> It goes on by itself <Time at={trouble.until} format="words" />.</>}</p>
           )}

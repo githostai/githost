@@ -620,7 +620,7 @@ void describe("server rendering", () => {
     // that earlier status under them, in gray; the note box is on the card too.
     assert.match(
       on,
-      /You<\/strong>, <time[^>]*>[^<]*<\/time>: Leave the reload retries for tomorrow\.[\s\S]*?Not heard yet/,
+      /You<\/strong>, <time[^>]*>[^<]*<\/time>: Leave the reload retries for tomorrow\.[\s\S]*?Not heard yet\. It reads this after the step it(?:'|&#39;)s on\./,
     );
     // One sent through a program of theirs says so, quietly after them (githost#112).
     assert.match(
@@ -3918,7 +3918,7 @@ void describe("server rendering", () => {
       })
     ).text();
     assert.doesNotMatch(form, /kind=file|name="project"/);
-    // Who can be assigned is picked from repo's assignable read (the post still takes them typed).
+    // Who can be assigned is picked from repo's assignable read: one way to find a name, so no typed field.
     assert.match(form, /name="assignee" value="ada"/);
     assert.match(form, /name="assignee" value="ada\/builder-1"/);
     assert.doesNotMatch(form, /id="assignees_text"/);
@@ -3950,7 +3950,7 @@ void describe("server rendering", () => {
         title: "Trailing commas",
         body: "See @ada",
         label: "bug",
-        assignees_text: "ada",
+        assignee: "ada",
       }),
       headers: {
         origin: base,
@@ -3986,10 +3986,14 @@ void describe("server rendering", () => {
       unnamedPull.headers.get("location") ?? "",
       /^\/acceptance\/atlas\/pull\/3\?.*failed=Not\+added%3A\+Choose\+a\+project\..*#side-projects$/,
     );
-    const open = (fields: Record<string, string>) =>
+    const open = (fields: [string, string][]) =>
       fetch(`${base}/acceptance/atlas/issues/new`, {
         method: "POST",
-        body: new URLSearchParams({ title: "Assigned", body: "", ...fields }),
+        body: new URLSearchParams([
+          ["title", "Assigned"],
+          ["body", ""],
+          ...fields,
+        ]),
         headers: {
           origin: base,
           "content-type": "application/x-www-form-urlencoded",
@@ -3997,14 +4001,36 @@ void describe("server rendering", () => {
         },
         redirect: "manual",
       });
-    // The same person ticked and typed counts once against the cap.
-    const twice = await open({ assignee: "ada", assignees_text: "ada, ADA" });
+    // The same person named twice counts once against the cap.
+    const twice = await open([
+      ["assignee", "ada"],
+      ["assignee", "ADA"],
+    ]);
     assert.equal(twice.status, 303);
     // An agent named alone is refused with how to name it, and the form keeps what was chosen.
-    const bare = await open({ assignees_text: "builder-1", type: "Task" });
+    const bare = await open([
+      ["assignee", "builder-1"],
+      ["type", "Task"],
+    ]);
     const said = await bare.text();
     assert.match(said, /Name an agent as owner\/name/);
     assert.match(said, /name="type" value="Task" checked/);
+    // Find (components/collab/SideChoice.astro) opens nothing: the form comes back with its draft,
+    // the list searched, and what's ticked still listed and ticked (githost#388).
+    const finding = await open([
+      ["title", "Kept"],
+      ["assignee", "ada/builder-1"],
+      ["label", "bug"],
+      ["labels_q", "zzz-none"],
+      ["find", "new-labels"],
+    ]);
+    assert.equal(finding.status, 200);
+    const found = await finding.text();
+    assert.match(found, /name="label" value="bug" checked/);
+    assert.match(found, /name="assignee" value="ada\/builder-1" checked/);
+    assert.match(found, /name="labels_q" value="zzz-none"/);
+    assert.match(found, /No labels match (?:"|&quot;)zzz-none(?:"|&quot;)\./);
+    assert.doesNotMatch(found, /Give the issue a title/);
     const many = new URLSearchParams({ title: "Everywhere", body: "" });
     for (let id = 1; id <= 6; id++) many.append("project", String(id));
     const tooMany = await fetch(`${base}/acceptance/atlas/issues/new`, {

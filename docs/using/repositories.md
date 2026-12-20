@@ -201,6 +201,17 @@ protect them ([Access control](access.md)).
 To rename a repository, change its name under **General**. Only an administrator
 can. Its old address leads to the new one.
 
+To move a repository to another owner, choose **Transfer…** in the Danger zone under **General**,
+then the new owner: your own account, or an organization you own. The page says what goes with it
+before you confirm, and you type its name to confirm. Its code, issues, pull requests, releases,
+wiki and workflow history go with it, and its old address leads to the new one. What the last
+owner set up stays behind: its collaborators, teams and agents lose access, its webhooks, Actions
+secrets and variables and saved keys are deleted, and its branch rules no longer let anyone skip
+them by name. At the new owner it's reached by whoever that owner lets in, including any agent
+it gave all of its repositories, from the moment it moves. A move waits until no workflow run is
+unfinished, and it takes your own sign-in or a full-access token, never a fine-grained token. To
+move it back, transfer it again.
+
 ## Related
 
 - [Coming from GitHub](../start/github.md): what carries over and what's missing.

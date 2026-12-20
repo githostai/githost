@@ -8974,6 +8974,38 @@ jobs:
   );
 
   await check(
+    "an issue showing more of its repository's images than one read asks about offers to delete none past it, in a fixed number of calls",
+    async () => {
+      // Its worst case: 101 images from the repository in one comment, one past what the read of
+      // which the viewer may delete asks about (lib/repo/deletable-images.ts). They're never
+      // uploaded, so none may be deleted, and the menu offers none of them.
+      const opened = await api<{ number: number }>(
+        "POST",
+        "/api/v3/repos/acceptance/atlas/issues",
+        { body: { title: "Screens from the kiosk" } },
+      );
+      const many = Array.from(
+        { length: 101 },
+        (_, i) =>
+          `![Screen ${String(i + 1)}](/acceptance/atlas/images/5c1ee7a2-9b4d-4e3f-8a6c-${(0xabcdef000000 + i).toString(16)})`,
+      ).join("\n");
+      await api(
+        "POST",
+        `/api/v3/repos/acceptance/atlas/issues/${String(opened.number)}/comments`,
+        { body: { body: many } },
+      );
+      const r = await b.get(
+        `/acceptance/atlas/issues/${String(opened.number)}`,
+      );
+      expect(r.status === 200, `got ${r.status}`);
+      expect(
+        r.html.includes("Screen 101") && !r.html.includes("delete-image="),
+        "Delete image offered for an image the viewer may not delete",
+      );
+    },
+  );
+
+  await check(
     "a reader sees issues without triage or close controls, and is told why",
     async () => {
       const c = browser();
@@ -10151,6 +10183,78 @@ jobs:
         `revoking it: ${cut.status} ${cut.location ?? ""}`,
       );
       is("then revoked", await as(pagedToken, "GET", "/api/v3/user"), 401);
+    },
+  );
+
+  await check(
+    "a repository moves to an organization its person owns, from Settings' Danger zone; its old address leads there",
+    async () => {
+      await guild();
+      const made = await b.post("/new", {
+        owner: "ada",
+        name: "moving",
+        visibility: "private",
+      });
+      expect(
+        made.status === 303 && made.location === "/ada/moving",
+        `create ada/moving: ${made.status} ${made.location}`,
+      );
+      const S = "/ada/moving/settings";
+      const pick = await b.get(`${S}?confirm=transfer`);
+      expect(
+        /<option value="guild"[^>]*>guild<\/option>/.test(pick.html) &&
+          !pick.html.includes('<option value="ada"'),
+        `guild isn't offered, or ada/moving's own owner is: ${pick.status} ${
+          /<select id="move-to"[\s\S]*?<\/select>/.exec(pick.html)?.[0] ??
+          "no picker"
+        }`,
+      );
+      let v = await audit(`${S}?confirm=transfer`, pick.html);
+      expect(v.length === 0, v.join("\n    "));
+      const ask = await b.get(`${S}?confirm=transfer&to=guild`);
+      expect(
+        ask.html.includes("Transfer ada/moving to guild?") &&
+          ask.html.includes("Transfer ada/moving</button>") &&
+          /<strong[^>]*>Goes with it:<\/strong>/.test(ask.html) &&
+          // A new repository has nobody to lose and nothing to delete: those lines are left out.
+          !ask.html.includes("Loses access:") &&
+          !ask.html.includes("Deleted:"),
+        `the confirmation doesn't name the act and what goes, or names what isn't there: ${ask.status} ${
+          /<div class="confirm-body[\s\S]*?<\/ul>/.exec(ask.html)?.[0] ??
+          ask.html.slice(0, 400)
+        }`,
+      );
+      v = await audit(`${S}?confirm=transfer&to=guild`, ask.html);
+      expect(v.length === 0, v.join("\n    "));
+      const wrong = await b.post(S, {
+        action: "transfer",
+        to: "guild",
+        verify: "moving",
+      });
+      expect(
+        wrong.status === 303 &&
+          wrong.location?.includes("Nothing+was+moved") === true,
+        `a wrong name: ${wrong.status} ${wrong.location}`,
+      );
+      const moved = await b.post(S, {
+        action: "transfer",
+        to: "guild",
+        verify: "ada/moving",
+      });
+      expect(
+        moved.status === 303 &&
+          moved.location?.startsWith("/guild/moving/settings?done=") === true,
+        `the move: ${moved.status} ${moved.location}`,
+      );
+      const there = await b.get("/guild/moving");
+      expect(there.status === 200, `guild/moving: ${there.status}`);
+      const old = await b.get("/ada/moving");
+      expect(
+        old.status === 301 || old.status === 302 || old.status === 308
+          ? old.location?.startsWith("/guild/moving") === true
+          : false,
+        `the old address: ${old.status} ${old.location}`,
+      );
     },
   );
 
