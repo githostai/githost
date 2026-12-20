@@ -59,6 +59,8 @@ const c = view?.computer ?? null;
     </>
   ) : (
     <form method="post" action={here} class="jc-ask stack">
+      {/* Enter in the field below presses a form's first submit button, and neither answer is to be given by accident: this one does nothing. */}
+      <button type="submit" disabled hidden></button>
       <p class="jc-lead">
         A computer that <strong>says it’s {c?.name}</strong> <Label size="sm" variant="attention" title="Any computer can call itself this; githost can’t check.">Unverified</Label> wants to run {theirs} agents.
       </p>
