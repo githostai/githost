@@ -591,10 +591,12 @@ export function touchRule(): Unseen[] {
 // a confirmation's red), so a reader sees at a glance what the page is for. Where a page saves in
 // sections, each section's Save is an ordinary button, and while a Confirm asks, the page's own
 // primary goes quiet (docs/contributing/ui.md). Returns the loud buttons' words when a page shows
-// more than one; what's closed (a menu, a dialog) isn't shown and isn't counted. Loud is read from
+// more than one act; what's closed (a menu, a dialog) isn't shown and isn't counted. Loud is read from
 // the drawn fill, so a quieted primary counts as what it looks like.
 export function loudRule(): string[] {
-  const plain = getComputedStyle(document.body).getPropertyValue("--bg-canvas").trim();
+  const plain = getComputedStyle(document.body)
+    .getPropertyValue("--bg-canvas")
+    .trim();
   const probe = document.createElement("div");
   probe.style.background = plain;
   document.body.append(probe);
@@ -606,17 +608,30 @@ export function loudRule(): string[] {
     ),
   ].filter((e) => {
     if (getComputedStyle(e).backgroundColor === canvas) return false;
-    if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+      return false;
     const r = e.getBoundingClientRect();
     return r.width >= 1 && r.height >= 1;
   });
-  if (loud.length < 2) return [];
-  return loud.map((e) =>
-    (e.textContent.trim() !== "" ? e.textContent : (e.getAttribute("aria-label") ?? ""))
+  // One act shown twice (the same words, going to the same place) is still one act.
+  const acts = new Map<string, string>();
+  for (const e of loud) {
+    const words = (
+      e.textContent.trim() !== ""
+        ? e.textContent
+        : (e.getAttribute("aria-label") ?? "")
+    )
       .trim()
-      .replace(/\s+/g, " ")
-      .slice(0, 24),
-  );
+      .replace(/\s+/g, " ");
+    const to =
+      e instanceof HTMLAnchorElement
+        ? e.href
+        : e instanceof HTMLButtonElement
+          ? `${e.formAction} ${e.name}=${e.value}`
+          : "";
+    acts.set(`${words}\n${to}`, words.slice(0, 24));
+  }
+  return acts.size < 2 ? [] : [...acts.values()];
 }
 
 // Doubled spacing (a probe, `--rule margins`, not a gate check): a child with its own outer margin

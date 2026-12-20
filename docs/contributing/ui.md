@@ -77,7 +77,8 @@ sections, as settings do, gives each section an ordinary Save: no one section is
 gives its rows ordinary buttons too. While something asks in place (a `Confirm`, an edit, a line comment, an agent
 out of budget), its button is the page's one loud act: whatever asks carries `data-awaits`, and button.css draws
 the page's other primary and merge buttons as default ones until it's answered, so no page has to. The UI gate's
-`loudRule` fails a page that shows two loud buttons at once: primary, Merge's green and a confirmation's red all count.
+`loudRule` fails a page that shows two loud acts at once: primary, Merge's green and a confirmation's red all count, and
+loud buttons with the same words going to the same place are one act, as a long page's Sign in at its top and its end.
 
 Every confirmation is a `Confirm`. Its title names the act and the thing ("Delete geo/orbit?"), its body says what ends and
 what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it". Where an act changes several kinds of
