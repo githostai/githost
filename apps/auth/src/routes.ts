@@ -1470,8 +1470,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     // The person asked is still in the organization that owns it (1), then their POST /machines/ask (1).
     subrequests: 2,
-    // Measured in auth's own tests (rows-from-units.ts): at most 89 read and 30 written past the floor.
-    rows: { read: 130, written: 40 },
+    // Measured at one kept session and at every one (session.test.ts, "begins within its declared
+    // rows"): 57 and 497 read, 16 and 20 written. Two reads grow with the sessions kept, and
+    // KEEP_SESSIONS (200) caps both. One is the conversation's earlier start, by nativeId, which has
+    // no index. The other is pruning's OFFSET past the kept ones. An index would cost a write per
+    // session, about a thousand reads, to save about 200 reads per begin.
+    rows: { read: 620, written: 40 },
     summary:
       "The agent itself, from githost's plugin, as a Claude Code session starts on a person's own machine with no runner: its run, started by its person on that machine, idempotent on `nativeId` (a resumed conversation is the same run, woken if asleep); another conversation ends the one before, renewed. 409 busy while a runner's session is live. Answers whether its transcript may go up (`transcripts`: the answer of the person whose machine it is, asked each time, at most 2). 23 W at an agent's first start (measured, its queued messages included), none for a repeat that moves nothing.",
   },

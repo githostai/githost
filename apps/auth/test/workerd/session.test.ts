@@ -8024,6 +8024,54 @@ describe("a session on a person's own machine, beside the runners' (its plugin b
     ]);
   });
 
+  it("begins within its declared rows, with one session kept or every one (#220)", async () => {
+    await world();
+    let cursors: { rowsRead: number; rowsWritten: number }[] = [];
+    await runInDurableObject(
+      env.AccountDomain.getByName(Account.objectName({ accountId: AGENT })),
+      (instance, state) => {
+        if (!(instance instanceof AccountDomain))
+          throw new Error("not an Account");
+        const sql = instance.context?.sql ?? state.storage.sql;
+        const exec = sql.exec.bind(sql);
+        Object.defineProperty(sql, "exec", {
+          configurable: true,
+          value: (query: string, ...bindings: unknown[]) => {
+            const cursor = exec(query, ...bindings);
+            cursors.push(cursor);
+            return cursor;
+          },
+        });
+      },
+    );
+    const measured = async (): Promise<{ read: number; written: number }> => {
+      cursors = [];
+      const id = await begin();
+      await leave(id, "ended");
+      cursors = [];
+      const again = await begin();
+      const rows = {
+        read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+        written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
+      };
+      await leave(again, "ended");
+      return rows;
+    };
+    const one = await measured();
+    await inAccount(AGENT, (c) => {
+      for (let i = 0; i < Session.KEEP_SESSIONS + Session.PRUNE_SESSIONS; i++)
+        endedSession(c, "kept-" + String(i), 10 + i);
+    });
+    const every = await measured();
+    const declared = ACCOUNT_ROUTES.find(
+      (r) => r.method === "POST" && r.path === "/session/machine",
+    )?.rows;
+    // The class floor (10 read, 1 written) is the token check's, counted here too.
+    expect(every.read).toBeLessThanOrEqual((declared?.read ?? 0) + 10);
+    expect(every.written).toBeLessThanOrEqual((declared?.written ?? 0) + 1);
+    expect(one.read).toBeLessThanOrEqual(every.read);
+  });
+
   it("sleeps once nothing has listened for a while, and runs again when something does", async () => {
     await world();
     const id = await begin();
