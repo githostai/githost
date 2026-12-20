@@ -65,7 +65,6 @@ import * as SessionSql from "../session/session-sql.ts";
 import * as GoalDomain from "../goal/goal-domain.ts";
 import * as PageDomain from "../page/page-domain.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
-import * as StopOps from "../stop/stop-ops.ts";
 import * as StopSql from "../stop/stop-sql.ts";
 import * as MachineDomain from "../machine/machine-domain.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
