@@ -1,4 +1,4 @@
-// The Inbox's actor queue (backend-actor; ../inbox-domain.md, "The actor queue"): every message type,
+// The Inbox's actor queue (backend-actor): every message type,
 // its receiver and its policy. slots/settle, wake/judge and timeline/send each wait as one message, brought
 // forward by what's due sooner; the rest are enqueued behind their aspect's mark (inbox-marks.ts), so at
 // most one per delay class waits. The alarm's declared cost is 1 + 1 + 8 + 1 (retention's prune is 0;

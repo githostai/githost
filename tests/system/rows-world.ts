@@ -545,6 +545,30 @@ export async function startWorld(): Promise<World> {
     // with an open pull request, 3 W more to the default branch, and 25 R and 9 W more here, where the
     // writer's home isn't the repository's.
     // Each cut to what a push writes lowers `rows` with it.
+    // REST issue search as gh pages it: one a page, each next page the one its Link names. Each
+    // run of the second action goes a page deeper than the last, so a page whose cost grew with
+    // its depth would show it.
+    const searchPath =
+      "/api/v3/search/issues?per_page=1&q=" +
+      encodeURIComponent("is:pr repo:" + repo);
+    let searchNext: string | null = null;
+    const searchPage = async (path: string): Promise<void> => {
+      const res = await fetch(base + path, {
+        headers: { Authorization: "Bearer " + reader.token },
+      });
+      const text = await res.text();
+      if (res.status !== 200)
+        throw new Error(
+          `GET ${path}: ${String(res.status)} ${text.slice(0, 400)}`,
+        );
+      const next = /<([^>]+)>;\s*rel="next"/.exec(
+        res.headers.get("link") ?? "",
+      );
+      searchNext =
+        next?.[1] === undefined
+          ? null
+          : new URL(next[1]).pathname + new URL(next[1]).search;
+    };
     const actions = (longPollS: number): readonly Action[] => [
       {
         name: "git push, one commit",
@@ -657,6 +681,14 @@ export async function startWorld(): Promise<World> {
       {
         name: "git fetch of the wiki, two new saves",
         act: () => git(wikiCopy, "fetch", "-q", "origin"),
+      },
+      {
+        name: "REST issue search, a first page of 1",
+        act: () => searchPage(searchPath),
+      },
+      {
+        name: "REST issue search, the next page of 1 by its Link, a page deeper each run",
+        act: () => searchPage(searchNext ?? searchPath),
       },
       {
         name: "status, what it's on",

@@ -833,7 +833,8 @@ describe("RepoService /code", () => {
   it("resolves an abbreviated id in one engine lookup over every pack, as git: one commit, none, or ambiguous", async () => {
     const OLD = "7".repeat(40);
     const TWINS = ["8888888a" + "0".repeat(32), "8888888b" + "0".repeat(32)];
-    const found: Record<string, string[]> = {
+    const found: Record<string, string[] | null> = {
+      "6666666": null,
       "7777777": [OLD],
       "8888888": TWINS,
       "2222222": [MAIN],
@@ -849,7 +850,10 @@ describe("RepoService /code", () => {
               ok: true,
               value: {
                 commits: Object.fromEntries(
-                  (params.prefixes as string[]).map((p) => [p, found[p] ?? []]),
+                  (params.prefixes as string[]).map((p) => [
+                    p,
+                    p in found ? found[p] : [],
+                  ]),
                 ),
               },
             }
@@ -893,6 +897,15 @@ describe("RepoService /code", () => {
       status: 422,
       value: {
         message: `short SHA 8888888 is ambiguous: it could be any of ${TWINS.join(", ")}`,
+      },
+    });
+    // More than the engine looks at: ambiguous too, with none named.
+    expect(await tree("6666666")).toEqual({
+      ok: false,
+      status: 422,
+      value: {
+        message:
+          "short SHA 6666666 is ambiguous: too many objects start with it to name them, so give more of the id",
       },
     });
     // Upper case too, as git takes it.

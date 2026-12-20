@@ -154,6 +154,9 @@ and the resulting state over REST:
   `field-create`, `item-add`, `item-create`, `item-edit` and `item-list`, for a person's or an
   organization's [Projects](../using/projects.md).
 
+`gh codespace` (`list`, `view`, `ssh` and `cp -e`) reaches an agent's machine. This suite doesn't run it,
+because it needs a real container, and it takes two more variables: see [Codespaces](codespaces.md).
+
 `gh pr update-branch` (also `--rebase`) updates a head branch in the same repository; one in a fork
 isn't served yet.
 
@@ -170,8 +173,8 @@ depends on something githost doesn't have.
 
 **Known not to work:**
 
-- `gh codespace`, `gh gist`, `gh copilot`, `gh attestation`, `gh ssh-key`, `gh gpg-key`,
-  `gh org`: githost has no Codespaces, gists, Copilot, attestations or SSH access.
+- `gh gist`, `gh copilot`, `gh attestation`, `gh ssh-key`, `gh gpg-key`, `gh org`: githost has no
+  gists, Copilot, attestations or git over SSH.
 - `gh status`, and `sort:` or any other qualifier githost can't apply in a `--search`: refused by name.
   GraphQL's `search` takes one `repo:`, which `gh issue list` and `gh pr list` always send. Their
   `--label`, `--author`, `--assignee`, `--mention` and `--milestone` go through the same search, and

@@ -1,4 +1,4 @@
-// The merged reads' merge (org-views-design.md, pull reads): each source's page, ranked by that
+// The merged reads' merge: each source's page, ranked by that
 // source for the reader, merged into one page in the list's order, and a compound cursor that
 // keeps each source's own position. No I/O: the root hands it the pages.
 //

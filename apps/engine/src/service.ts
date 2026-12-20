@@ -1,4 +1,4 @@
-// EngineService's pack routes (program design/repo-packs.md, "EngineService"): the streams and the
+// EngineService's pack routes: the streams and the
 // storage calls repo makes outside any repository's Container. Each verifies its pack grant first
 // (grants.ts), then touches only what the grant names. Copied from the gateway's git.ts
 // (streamPacks) and internal.ts (delete, list), minus the side-band framing, which git does now.
@@ -285,7 +285,7 @@ function isParted(v: unknown): v is PartedPack {
   );
 }
 
-/** A parted pack's prefix: a cover's, `<repo>/cover-<ms>-<uuid>` (cover-flight.md). */
+/** A parted pack's prefix: a cover's, `<repo>/cover-<ms>-<uuid>`. */
 const PARTED_PREFIX = /^[^/]+\/cover-[A-Za-z0-9-]+$/;
 
 /** The storage key a pack key sits under: `r7` of `r7/….pack`. */
@@ -528,7 +528,7 @@ const COVER_PART_KEY = /^[^/]+\/cover-[A-Za-z0-9-]{1,80}\/([0-9]|[1-3][0-9])$/;
 /** A code search segment's key, which is its R2 key (search.rs key_name; egress.ts). */
 const SEGMENT_KEY = /^search\/[^/]+\/[A-Za-z0-9-]+\.seg$/;
 
-/** A flight's part, which is its R2 key: `flights/<repo>/<flight>/<part>` (clone-via-r2.md). */
+/** A flight's part, which is its R2 key: `flights/<repo>/<flight>/<part>`. */
 const FLIGHT_PART_KEY = /^flights\/[^/]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/;
 
 /** A stored pack's key: `<repo>/<name>.pack`, one segment under the prefix. */
@@ -539,7 +539,7 @@ const PACK_KEY = /^[^/]+\/[A-Za-z0-9._-]+\.pack$/;
  * its key, which must sit under the push grant's write prefix (its own repository) and not exist.
  * With `index`, its index comes first in the body (or, with `indexAfter`, last: a pack made as it
  * streams knows its index only at its end) and is stored beside the pack once the pack is:
- * so no reader indexes it (engine-reads.md I1), and none sees an index without its pack.
+ * so no reader indexes it, and none sees an index without its pack.
  */
 export async function putRoute(
   body: ReadableStream<Uint8Array>,

@@ -1,4 +1,4 @@
-// The Network Domain's contract (forks.md, "The ledger"): one object per fork network, named
+// The Network Domain's contract: one object per fork network, named
 // `n<rootRepoId>`, holding who borrows which pack. Only repo calls it, under its own `network` seal:
 // no other Worker binds the class.
 

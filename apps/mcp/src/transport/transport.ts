@@ -1,4 +1,4 @@
-// MCP's Streamable HTTP as githost speaks it (program design/mcp.md, "Routes"), copied from the
+// MCP's Streamable HTTP as githost speaks it, copied from the
 // gateway's apps/gateway/src/mcp/mcp.ts: plain JSON responses, no SSE. MCP 2026-07-28 (every request
 // carries its version and the client's capabilities, with the MCP-Protocol-Version, Mcp-Method and
 // Mcp-Name headers) and, for older clients, the 2025 handshake (`initialize`). This module is the
@@ -31,7 +31,7 @@ const MAX_BODY = 4 * 1024 * 1024;
  */
 const INSTRUCTIONS = [
   "On githost, people and their agents work from the same repositories. You have your own account here, and what you do is under your name.",
-  "Start with `whoami`: who made you, your git identity, your budget, and your goal; when it's met, `goal_done` says so. Then `record` (`brief: true`) for where a repository stands, `project` for part of it, `project_view` for a Project, `issue` for a piece of work. Repositories are `owner/name`; `repos` lists yours.",
+  "Start with `whoami`: who made you, your git identity, budget, goal (`goal_done` when it's met) and what you're for (`set_bio`). Then `record` (`brief: true`) for where a repository stands, `project` for part of it, `project_view` for a Project, `issue` for a piece of work. Repositories are `owner/name`; `repos` lists yours.",
   "Write what you find where the next reader will look, in the status or the issue, and a choice you make in the plan, with why. `commit_files` commits as you without a clone; give each edit's `base` (the blob you read), or `expect` (the branch tip), so no work is overwritten.",
   [
     "Working with others:",

@@ -1,7 +1,7 @@
 // The merged reads' routes, in repo's service scope (no Domain entered). The fronts call them with
 // their service claims `on` the reader's seal (or anonymous); the merge carries that seal to every
-// Tenant it reads, and each Tenant ranks for the principal it verified. Bounds are
-// org-views-design.md's, with Cache API calls counted.
+// Tenant it reads, and each Tenant ranks for the principal it verified. Bounds count
+// Cache API calls.
 
 import { FRONTS, service, type Route } from "@githost/lib/route-table";
 

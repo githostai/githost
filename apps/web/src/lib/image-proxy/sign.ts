@@ -47,7 +47,7 @@ const rings = new Map<string, Promise<ImageProxyRing>>();
 
 /**
  * IMAGE_PROXY_KEYS, a JSON list of `{kid, key}` with key base64 or base64url of at least 32 bytes
- * (the shape of every symmetric ring, secrets.md), as a ring. Entries that aren't well formed are
+ * (the shape of every symmetric ring), as a ring. Entries that aren't well formed are
  * left out, so a malformed secret signs nothing rather than signing with a weak key. Cached per
  * string.
  */

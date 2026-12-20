@@ -441,6 +441,20 @@ async function pasteAction({
       );
     return said;
   };
+  // "Auto-close issue", the last of GitHub's five workflows, is off until someone turns it on.
+  const on = await fetch(
+    `${base}/users/${me.name}/projects/${String(number)}/workflows`,
+    {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie: `githost_session=${session}`, origin: base },
+      body: new URLSearchParams({ workflow: "5", enabled: "on", option: done }),
+    },
+  );
+  if (!(on.headers.get("location") ?? "").includes("done="))
+    throw new Error(
+      `auto-close: ${String(on.status)} ${String(on.headers.get("location"))}`,
+    );
   return {
     name: `projects: a table's paste of Done over ${String(PASTED)} issues, closing them, then its Undo`,
     act: async () => {
