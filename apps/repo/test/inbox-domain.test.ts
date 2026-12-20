@@ -7255,6 +7255,42 @@ describe("what's ready (GET /ready)", () => {
     expect(kinds(await ready(name))).toEqual([]);
   });
 
+  it("brings back a review put away with Done when it's withdrawn and asked again at once, and stays silent where it wasn't put away", async () => {
+    const asked = (v: number, review: "0" | "1") =>
+      on(
+        REPOS.personRepo,
+        1,
+        v,
+        "review_requested",
+        { review },
+        { review: review === "1" ? "0" : "1" },
+      );
+    for (const done of [true, false]) {
+      const name = await fresh("person");
+      await deliver(name, asked(10, "1"));
+      await settle(name);
+      const [thread] = (await threadsOf(name, "person")).threads;
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(thread?.threadId) + (done ? "/done" : "/read"),
+        as("person"),
+      );
+      await deliver(name, asked(11, "0"));
+      expect(kinds(await ready(name))).toEqual([]);
+      await deliver(name, asked(12, "1"));
+      expect(kinds(await ready(name))).toEqual(["review:1"]);
+      await settle(name);
+      expect(kinds(await ready(name))).toEqual(["review:1"]);
+      expect(
+        (await threadsOf(name, "person")).threads.map((t) => [
+          t.subject.number,
+          t.reason,
+        ]),
+      ).toEqual(done ? [[1, "review_requested"]] : []);
+    }
+  });
+
   it("offers a review only while it's their move, and tells them nothing when that changes", async () => {
     const name = await fresh("person");
     const ask = (v: number) =>
@@ -7305,9 +7341,12 @@ describe("what's ready (GET /ready)", () => {
     expect(kinds(await ready(name))).toEqual(["review:1"]);
     // Nothing is kept of a pull request they hold nothing about.
     await deliver(name, turn(30, "1", 2));
-    expect((await threadsOf(name, "person", "?all=true")).threads).toHaveLength(
-      1,
-    );
+    expect(kinds(await ready(name))).toEqual(["review:1"]);
+    expect(
+      (await threadsOf(name, "person", "?all=true")).threads.filter(
+        (t) => t.subject.number === 2,
+      ),
+    ).toEqual([]);
   });
 
   it("holds 3 of a kind in one repository and 20 in all, reading what it shows however many wait", async () => {

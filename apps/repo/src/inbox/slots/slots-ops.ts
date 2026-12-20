@@ -409,6 +409,27 @@ function noteAsk(
   AsksSql.writePending(sql, key, [...pending, ask]);
 }
 
+/** The facets that say something is asked of the principal until it's answered or withdrawn: "1" or "0". */
+const STANDING: ReadonlySet<string> = new Set(["review", "assigned"]);
+
+/**
+ * Whether `value` asks again for what the principal put away with Done (at `done`). Withdrawn and asked
+ * again before it settled, it would compare the same and say nothing, while what's ready shows it
+ * (asks.ts): put away, it's a new ask, and rings as one. Without a Done it stays silent.
+ */
+const askedAnew = (
+  k: string,
+  value: string,
+  v: number,
+  seen: Held[string] | undefined,
+  done: number,
+): boolean =>
+  STANDING.has(k) &&
+  value === "1" &&
+  seen?.[0] === "1" &&
+  seen[1] <= done &&
+  v > done;
+
 /**
  * Fold a delivery into its slot (the principal's own repository notification, or a subject with no
  * repository). Returns the slot's deadline when one is pending, undefined when nothing is. Call
@@ -440,6 +461,8 @@ function deliverSlot(
     }
     const n0 = now[k];
     if (n0 === undefined || n0[1] < st.v) {
+      if (askedAnew(k, value, st.v, seen[k], row?.askDone ?? 0))
+        seen[k] = ["0", st.v - 1, "r"];
       now[k] = [value, st.v, reason];
       moved = true;
     }

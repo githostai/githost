@@ -659,7 +659,7 @@ export async function startWorld(): Promise<World> {
               markdown: "a round's word",
             });
         },
-        rows: { read: 2000, written: 400 },
+        rows: { read: 800, written: 190 },
       },
       {
         name: "commit_files",
