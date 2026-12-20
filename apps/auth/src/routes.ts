@@ -1344,7 +1344,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "The wake consumer asks whether the agent wakes for what waits, whoever caused it, and where its session runs: an asleep session does, unless its budget is spent or it's asleep on its owner's Claude limit. A canceled one is started again, going on with its conversation, by what its owner or someone in its chain addressed to it since, if whoever started it still may.",
     // Asleep and woken: 12 R, 1 W. Canceled, with nothing addressed to it since: none. Canceled and started
-    // again, its most: a start's 128 R, 17 W, and its walk of the sessions kept (KEEP_SESSIONS, 200).
+    // again, its most: a start's 128 R, 17 W, and its walk of the sessions kept (KEEP_SESSIONS, 200), to let go of
+    // those past them. Knowing which without the walk takes a count or a number kept for each: something
+    // more to keep right, and a row written, which costs what a thousand read do.
     rows: { read: 340, written: 20 },
   },
   {
