@@ -132,12 +132,24 @@ function accepted(a: Accepts, opened: OpenedClaims | undefined): boolean {
   }
 }
 
+/** What kind of claims these are, for the log: who stated them and what for, never whose they are. */
+function kindOf({ iss, claims }: OpenedClaims): string {
+  return claims.kind === "service"
+    ? `${iss}'s service claim for ${claims.purpose} (${claims.acting.kind})`
+    : `${iss}'s ${claims.kind} claims`;
+}
+
 /** 401 unless the claims are one the route accepts. */
 function requireAccepted(
-  route: Pick<Route, "accepts">,
+  route: Pick<Route, "method" | "path" | "accepts">,
   opened: OpenedClaims | undefined,
 ): void {
   if (route.accepts.some((a) => accepted(a, opened))) return;
+  // A caller its row should name shows here, by route.
+  if (opened !== undefined)
+    console.warn(
+      `route-guard: ${route.method} ${route.path} doesn't take ${kindOf(opened)}`,
+    );
   // A CI job's token is a good credential that this route isn't for: 403, so its client isn't sent
   // for another (a workflow's GITHUB_TOKEN, as GitHub words it).
   if (opened?.claims.kind === "job")
