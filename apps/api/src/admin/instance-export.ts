@@ -70,7 +70,7 @@ const PROJECT_EXPORT = "/api/admin/projects/[0-9]+/export";
 const EXPORT_READS: readonly (readonly [string, RegExp])[] = [
   ["GET", /^\/api\/admin\/export\/accounts$/],
   ["GET", new RegExp("^/api/admin/accounts/" + NAME + "$")],
-  ["GET", new RegExp("^/api/v3/admin/accounts/" + NAME + "/plan$")],
+  ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/plan$")],
   // An owner's agents holding all of its repositories (admin-agents-all.ts), as each holds it now.
   ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/agents-all$")],
   ["GET", /^\/api\/admin\/signin$/],

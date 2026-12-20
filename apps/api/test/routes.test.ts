@@ -3260,12 +3260,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/refused",
+    route: "/api/admin/accounts/:login/refused",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      const res = await call(w, "GET", "/api/v3/admin/accounts/mona/refused", {
+      const res = await call(w, "GET", "/api/admin/accounts/mona/refused", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       expect(res.status).toBe(200);
@@ -3274,7 +3274,7 @@ const CASES: readonly Case[] = [
   },
   {
     method: "POST",
-    route: "/api/v3/admin/accounts/:login/refused/replay",
+    route: "/api/admin/accounts/:login/refused/replay",
     name: "a site administrator",
     exact: false,
     async run() {
@@ -3282,7 +3282,7 @@ const CASES: readonly Case[] = [
       const res = await call(
         w,
         "POST",
-        "/api/v3/admin/accounts/mona/refused/replay",
+        "/api/admin/accounts/mona/refused/replay",
         {
           auth: "Bearer " + w.accounts.admin.token,
           body: { stream: { kind: "account", id: 9 }, seq: 3 },
@@ -3294,12 +3294,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/caps",
+    route: "/api/admin/accounts/:login/caps",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "GET", "/api/v3/admin/accounts/mona/caps", {
+      await call(w, "GET", "/api/admin/accounts/mona/caps", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -3307,12 +3307,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PUT",
-    route: "/api/v3/admin/accounts/:login/caps",
+    route: "/api/admin/accounts/:login/caps",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PUT", "/api/v3/admin/accounts/mona/caps", {
+      await call(w, "PUT", "/api/admin/accounts/mona/caps", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { agents: 2_000, reason: "runs a program" },
       });
@@ -3321,12 +3321,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/plan",
+    route: "/api/admin/accounts/:login/plan",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "GET", "/api/v3/admin/accounts/mona/plan", {
+      await call(w, "GET", "/api/admin/accounts/mona/plan", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -3334,12 +3334,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/places",
+    route: "/api/admin/accounts/:login/places",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "GET", "/api/v3/admin/accounts/mona/places", {
+      await call(w, "GET", "/api/admin/accounts/mona/places", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -3347,12 +3347,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PUT",
-    route: "/api/v3/admin/accounts/:login/places",
+    route: "/api/admin/accounts/:login/places",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PUT", "/api/v3/admin/accounts/mona/places", {
+      await call(w, "PUT", "/api/admin/accounts/mona/places", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { jobs: 100, sessions: 100 },
       });
@@ -3361,12 +3361,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/machines",
+    route: "/api/admin/accounts/:login/machines",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "GET", "/api/v3/admin/accounts/mona/machines", {
+      await call(w, "GET", "/api/admin/accounts/mona/machines", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -3374,12 +3374,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PUT",
-    route: "/api/v3/admin/accounts/:login/machines",
+    route: "/api/admin/accounts/:login/machines",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PUT", "/api/v3/admin/accounts/mona/machines", {
+      await call(w, "PUT", "/api/admin/accounts/mona/machines", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { limit_usd: 50 },
       });
@@ -3388,12 +3388,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PUT",
-    route: "/api/v3/admin/accounts/:login/plan",
+    route: "/api/admin/accounts/:login/plan",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PUT", "/api/v3/admin/accounts/mona/plan", {
+      await call(w, "PUT", "/api/admin/accounts/mona/plan", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { plan: "pro", reason: "restored" },
       });
@@ -3402,12 +3402,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PATCH",
-    route: "/api/v3/admin/users/:login/rate_limit",
+    route: "/api/admin/users/:login/rate_limit",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PATCH", "/api/v3/admin/users/mona/rate_limit", {
+      await call(w, "PATCH", "/api/admin/users/mona/rate_limit", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { rate_limit: { core: 100 } },
       });
@@ -3416,17 +3416,14 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/users/:login/notification-stats",
+    route: "/api/admin/users/:login/notification-stats",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(
-        w,
-        "GET",
-        "/api/v3/admin/users/mona/notification-stats?hours=2",
-        { auth: "Bearer " + w.accounts.admin.token },
-      );
+      await call(w, "GET", "/api/admin/users/mona/notification-stats?hours=2", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
       return w;
     },
   },

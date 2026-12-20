@@ -134,21 +134,25 @@ async function main(system: System): Promise<void> {
     body?: unknown,
   ) => {
     const binary = body instanceof Uint8Array;
-    const r = await fetch(`${system.base}/api/v3${path}`, {
-      method,
-      headers: {
-        ...(token === null ? {} : { authorization: `Bearer ${token}` }),
-        "content-type": binary
-          ? "application/octet-stream"
-          : "application/json",
+    // A path under /api/ as it is; any other is REST v3's.
+    const r = await fetch(
+      `${system.base}${path.startsWith("/api/") ? path : "/api/v3" + path}`,
+      {
+        method,
+        headers: {
+          ...(token === null ? {} : { authorization: `Bearer ${token}` }),
+          "content-type": binary
+            ? "application/octet-stream"
+            : "application/json",
+        },
+        body:
+          body === undefined
+            ? null
+            : binary
+              ? new Blob([new Uint8Array(body)])
+              : JSON.stringify(body),
       },
-      body:
-        body === undefined
-          ? null
-          : binary
-            ? new Blob([new Uint8Array(body)])
-            : JSON.stringify(body),
-    });
+    );
     const text = await r.text();
     let json: unknown = null;
     try {
@@ -238,14 +242,14 @@ async function main(system: System): Promise<void> {
       await ok(
         system.admin,
         "GET",
-        `/admin/accounts/${encodeURIComponent(login)}/plan`,
+        `/api/admin/accounts/${encodeURIComponent(login)}/plan`,
       ),
     );
   const setPlan = (login: string, name: string) =>
     ok(
       system.admin,
       "PUT",
-      `/admin/accounts/${encodeURIComponent(login)}/plan`,
+      `/api/admin/accounts/${encodeURIComponent(login)}/plan`,
       { plan: name, reason: "test" },
     );
   const notices = async (who: Account, want: number) =>
@@ -318,7 +322,7 @@ async function main(system: System): Promise<void> {
       ) =>
         (await send(token, body === undefined ? "GET" : "PUT", path, body))
           .status;
-      const A = `/admin/accounts/${a.login}/plan`;
+      const A = `/api/admin/accounts/${a.login}/plan`;
       eq(
         [
           await status(null, "/user/plan"),
@@ -362,7 +366,7 @@ async function main(system: System): Promise<void> {
         reason: "restored",
         changed_at: "2026-02-01T00:00:00.000Z",
       };
-      await ok(system.admin, "PUT", `/admin/accounts/${a.login}/plan`, was);
+      await ok(system.admin, "PUT", `/api/admin/accounts/${a.login}/plan`, was);
       eq(
         (await adminPlan(a.login)).assignment,
         {
@@ -378,7 +382,7 @@ async function main(system: System): Promise<void> {
           await send(
             system.admin.token,
             "PUT",
-            `/admin/accounts/${a.login}/plan`,
+            `/api/admin/accounts/${a.login}/plan`,
             { plan: "free", changed_at: "yesterday" },
           )
         ).status,
@@ -424,7 +428,7 @@ async function main(system: System): Promise<void> {
         body: JSON.stringify({ login: "house" }),
       });
       eq(house.status, 201, `the administrator's own: ${await house.text()}`);
-      await ok(system.admin, "PUT", "/admin/accounts/house/plan", {
+      await ok(system.admin, "PUT", "/api/admin/accounts/house/plan", {
         plan: "paid",
         reason: "ours",
       });

@@ -401,7 +401,7 @@ export async function ciChecks(t: Helpers) {
   // Every repository here is acceptance's, which pays for their jobs: 20 run at once by default
   // (repo tenant places-ops.ts), and a 256-job run and its re-run below would keep the rest of this
   // part waiting. The operator's own form gives acceptance more.
-  await ok("PUT", "/api/v3/admin/accounts/acceptance/places", {
+  await ok("PUT", "/api/admin/accounts/acceptance/places", {
     body: { jobs: 1000 },
   });
   await t.mkRepo(R, {

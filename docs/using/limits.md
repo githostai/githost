@@ -78,12 +78,12 @@ service. Each change is kept: who made it, when, and the reason given.
 ```sh
 # Read: each limit in force, its default, and the change that set it, with the latest changes.
 curl -H "Authorization: Bearer $SESSION" \
-  https://githost.example/api/v3/admin/accounts/mona/caps
+  https://githost.example/api/admin/accounts/mona/caps
 
 # Raise mona's agents to 2,000 and set her tokens back to the default.
 curl -X PUT -H "Authorization: Bearer $SESSION" -H "Content-Type: application/json" \
   -d '{"agents": 2000, "tokens": null, "reason": "runs a program of agents"}' \
-  https://githost.example/api/v3/admin/accounts/mona/caps
+  https://githost.example/api/admin/accounts/mona/caps
 ```
 
 Each limit takes a whole number from 1 up to its highest raise, or `null` for the default. A name

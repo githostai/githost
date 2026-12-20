@@ -1,8 +1,8 @@
 // What an account's cloud machines (its agents' and codespaces') cost this month, and the most they
 // may (repo's Tenant, machine-time aspect), as a site administrator reads and sets it:
-// - `GET /api/v3/admin/accounts/:login/machines` → {account, month, month_ends_at, limit_usd, used_usd,
+// - `GET /api/admin/accounts/:login/machines` → {account, month, month_ends_at, limit_usd, used_usd,
 //   running, usd_per_hour}. `limit_usd` is null where there's no limit, as it is until one is set.
-// - `PUT /api/v3/admin/accounts/:login/machines {limit_usd}`: dollars a month, or null for no limit.
+// - `PUT /api/admin/accounts/:login/machines {limit_usd}`: dollars a month, or null for no limit.
 //   Answers as GET.
 // 404 for anyone but a site administrator; 422 for an agent, whose machine counts against its owner.
 //
@@ -33,7 +33,7 @@ const answer = (account: string, state: State): Response =>
     ),
   });
 
-/** @route GET /api/v3/admin/accounts/:login/machines */
+/** @route GET /api/admin/accounts/:login/machines */
 async function getAdminMachines(
   call: AdminCall,
   login: string,
@@ -42,7 +42,7 @@ async function getAdminMachines(
   return answer(login, await TenantClient.machines(access, ref));
 }
 
-/** @route PUT /api/v3/admin/accounts/:login/machines */
+/** @route PUT /api/admin/accounts/:login/machines */
 async function putAdminMachines(
   call: AdminCall,
   login: string,

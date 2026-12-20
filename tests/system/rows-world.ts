@@ -426,7 +426,7 @@ export async function startWorld(): Promise<World> {
     ])
       await rest(
         "PATCH",
-        `/api/v3/admin/users/${encodeURIComponent(login)}/rate_limit`,
+        `/api/admin/users/${encodeURIComponent(login)}/rate_limit`,
         person,
         { rate_limit: UNTHROTTLED },
       );

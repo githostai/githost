@@ -330,7 +330,7 @@ export const ownerCapsShape = (login: string, caps: Caps | null) => ({
  * `PATCH /user/agents/:login {rate_limit: {core?, graphql?} | null}`: an owner caps one of their
  * agents' rate limits, up to the defaults (docs/api/rate-limits.md); null clears them. The agent's
  * Account decides (its person owner sets core and graphql; the secondary limits are an
- * administrator's, at PATCH /admin/users/:login/rate_limit). Calls: ownAgent (2), auth's PUT /rate
+ * administrator's, at PATCH /api/admin/users/:login/rate_limit). Calls: ownAgent (2), auth's PUT /rate
  * (1).
  */
 export async function capOwnAgent(
