@@ -422,6 +422,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/agents/:name",
     accepts: [principal, service(FRONTS, "resolve")],
     subrequests: 0,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "`owner/name` to the agent's id, at the owner's object. A name that isn't one answers the same 404 as one the caller may not see.",
   },
@@ -586,6 +588,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/tree/making/:id",
     accepts: [service(["auth"], "tree")],
     subrequests: 0,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 2 written past the floor.
+    rows: { read: 10, written: 5 },
     summary:
       "At the maker: the child wasn't made, so its record goes and any budget it was given comes back, from the queue (budget/land). 404 when it isn't recorded.",
   },
@@ -595,6 +599,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/tree/children/:id/reassign",
     accepts: [principal, service(FRONTS, "agents")],
     subrequests: 3,
+    // Measured in auth's own tests (rows-from-units.ts): at most 6 read and 4 written past the floor.
+    rows: { read: 20, written: 7 },
     summary:
       "{to}: this account hands one of the agents it made to `to`, another of them, which then answers for it, its creator heading its chain (202 {agent, to}). The account itself (an agent's session may), its person owner or an owner of its organization (1), never on a fine-grained token. 404 not one of its agents; 422 `to` not one either, the same one, or a chain too deep; 409 a retired agent, a `to` revoked or retired (each one's profile, 2). Its grant stays; once it arrives, `to`'s choice, if a person made one, reaches it. A budget of its own goes with it; without one, it spends from `to`'s from then on. The `tree/step` saga moves it; a repeat while it's moving answers the same.",
   },
@@ -604,6 +610,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/tree/children/:id",
     accepts: [service(["auth"], "tree")],
     subrequests: 0,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary: "A creator drops a child (a saga's step).",
   },
   {
@@ -1315,6 +1323,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/:id",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "One of the agent's sessions by id, with its usage and the session that renewed it (404 no-session): who may read GET /session.",
   },
@@ -1624,6 +1634,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/transcripts/:session",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "A page of a session's transcript (R2): the agent itself, its person owner, or its chain (still a member, 1), and no one else, a site administrator included; anyone else is answered 404 as for no such session.",
   },
@@ -1633,6 +1645,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/transcripts/:session/whole",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
+    // Measured in auth's own tests (rows-from-units.ts): at most 8 read and 10 written past the floor.
+    rows: { read: 20, written: 15 },
     summary:
       "A session's whole transcript, streamed from its one R2 object (1), to whoever may read its pages (1), checked as they ask: there's no link or key that opens it to anyone else; 202 with how far it's assembled until it is, its assembly queued (transcript/whole, a window a message).",
   },
@@ -1656,6 +1670,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [runner, principal, service(FRONTS, "session")],
     // A machine's session: its person still in the organization (1), and their answer (1).
     subrequests: 2,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "Check where a transcript part starts: the session's runner, or the agent itself for its own session on a person's machine while its person says its transcripts go to githost (else refused `not-chosen`).",
   },
