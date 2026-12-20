@@ -11,10 +11,11 @@
 #
 # Off: `gh workflow disable watch -R githostai/githost`. A run that's up sees that within five minutes and stops.
 #
-# Settings, as repository variables (no commit needed):
-#   vars.WATCH_HOST   the instance (default https://githost.ai)
+# Settings, as repository variables (no commit needed). Only the mirror has defaults for the first two, githost.ai's:
+# anywhere else the watch stays off until WATCH_HOST is set, and a run somebody starts without both fails, saying so.
+#   vars.WATCH_HOST   the instance
+#   vars.WATCH_REPO   a public repository on it, read by two of the checks
 #   vars.WATCH_BACKUP_HOURS  how old its newest good backup may be (default 13; 0 to not look)
-#   vars.WATCH_REPO   a public repository on it, read by two of the checks (default githost/githost)
 #
 # The drill: `gh workflow run watch -R githostai/githost -f drill=true`. It checks a URL that fails, so it opens an outage
 # issue labeled `drill` too; the run that's watching the real instance closes it after ten minutes. Add `-f of=backup`
@@ -56,7 +57,9 @@ permissions:
 
 jobs:
   watch:
-    if: github.server_url == 'https://github.com'
+    if: >-
+      github.server_url == 'https://github.com' &&
+      (github.repository == 'githostai/githost' || vars.WATCH_HOST != '' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     # GitHub's own limit. keep.ts ends itself before it.
     timeout-minutes: 360
