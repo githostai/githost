@@ -291,8 +291,8 @@ service (`claude --bg`), less the variables `githost-runner` knows to blank, so 
 you wouldn't hand the agents. Run only agents you'd trust with each other's work, and with
 your files, on one computer. An agent's package caches are in its folder too, so it downloads its own.
 
-- **The rest of your computer isn't hidden from it.** An agent can read whatever else you can: your
-  other projects, and keys and saved sign-ins in your home folder. What its shell reaches over the
+- **The rest of your computer isn't hidden from it.** An agent can read what else is there, such as
+  your other projects, your files and your keys. What its shell reaches over the
   network is githost, and what Claude Code allows beyond that.
 - **It needs Claude Code 2.1.348 or later,** the first one this was tried with. `githost-runner` starts no
   agent with an older one.
