@@ -1077,6 +1077,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "May an agent's container start, {runnerId}: 403 machine-limit once the month's limit on what cloud machines cost is reached, and the runner is told when it's raised or the month turns; 403 over-limit past the period's minutes, which it shares with CI. Reads two rows for each machine running, and only where a limit is set.",
+    // Who holds a place, a row each, and at a limit what each machine running has cost (2 more): which
+    // the places bound (20 unless the operator raised it). 69 R at a limit beside 20, 29 R with none;
+    // a refusal keeps the wait and queues the tell (tenant-domain.test.ts).
+    rows: { read: 70, written: 5 },
   },
   {
     aspect: "usage",
@@ -1123,6 +1127,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "usage")],
     subrequests: 0,
     summary: "Record engine time per push (for the operator; never limited).",
+    // The push's id kept once, and the period's seconds: 7 R, 5 W.
+    rows: { read: 10, written: 5 },
   },
   {
     aspect: "usage",

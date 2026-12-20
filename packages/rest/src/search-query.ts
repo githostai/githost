@@ -135,7 +135,7 @@ const TOKEN = /"[^"]*"(?=\s|$)|[^\s:"]+:(?:"[^"]*"|[^\s"])+|\S+/g;
  * A query's tokens, without a parenthesis standing alone: gh sends `( what was typed ) repo:…`, and
  * every token has to match anyway, so the group adds nothing. As a word it would match nothing.
  */
-const tokensOf = (q: string): string[] =>
+export const tokensOf = (q: string): string[] =>
   (q.match(TOKEN) ?? []).filter((t) => t !== "(" && t !== ")");
 
 /**
