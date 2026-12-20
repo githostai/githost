@@ -2,17 +2,17 @@
    line, one sheet, a quiet foot. Providers are full-width buttons with their mark in ink; an "or"
    rule separates them from the name-and-token form. */
 .auth {
-  margin: var(--space-7) auto 0;
+  margin: var(--space-7) auto 0; /* spacing: sets a page's parts apart, farther than its sections */
   max-width: 25rem;
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--gap-rows);
 }
 .auth-head {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   text-align: center;
 }
 .auth-head h1 {
@@ -28,8 +28,8 @@
 .auth-sheet {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-6) var(--space-5);
+  gap: var(--gap-rows);
+  padding: var(--space-6) var(--space-5); /* spacing: a sheet standing alone on its page has more room than one in a column */
   border: 1px solid var(--border-surface);
   border-radius: var(--radius-container);
   background: var(--bg-canvas);
@@ -48,7 +48,7 @@
 .auth-sheet form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--gap-rows);
   margin: 0;
 }
 .auth-foot {
@@ -66,7 +66,7 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-inline);
 }
 .provider-form {
   margin: 0;
@@ -74,7 +74,7 @@
 .provider-btn {
   width: 100%;
   justify-content: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   font-weight: var(--fw-medium);
 }
 .provider-mark {
@@ -93,7 +93,7 @@
 .auth-or {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-parts);
   margin: 0;
   font-size: var(--text-meta);
   color: var(--fg-muted);
@@ -106,10 +106,10 @@
 }
 @media (max-width: 33.99rem) {
   .auth {
-    margin-top: var(--space-4);
+    margin-top: var(--gap-rows);
   }
   .auth-sheet {
-    padding: var(--space-5) var(--space-4);
+    padding: var(--pad-sheet);
   }
 }
 .auth-as {

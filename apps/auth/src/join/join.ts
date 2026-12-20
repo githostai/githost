@@ -91,6 +91,8 @@ interface JoinAnswerBody {
 interface JoinAnswered {
   readonly join: string;
   readonly account: string;
+  /** Which settings list its computers: a person's own, or the organization's. */
+  readonly accountType: "Organization" | "User";
   readonly words: readonly string[];
   /** Seconds left: the computer's clock may be wrong. */
   readonly expiresIn: number;

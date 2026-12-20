@@ -12,7 +12,7 @@
  * here (1), 7 in all.
  */
 import CodeHome from "../../../components/CodeHome.astro";
-import { codeHomeData } from "../../../lib/code-home";
+import { codeHomeData, newestOf } from "../../../lib/code-home";
 import CloneMenu from "../../../components/CloneMenu.astro";
 import FileList from "../../../components/FileList.astro";
 import Flash from "../../../components/Flash.astro";
@@ -22,7 +22,7 @@ import RefBar from "../../../components/RefBar.astro";
 import WatchButton from "../../../components/WatchButton.astro";
 import Layout from "../../../layouts/Layout.astro";
 import * as WatchesClient from "@githost/repo/watches-client";
-import type { Commit, Tree, TreeCommits } from "../../../lib/api";
+import type { Tree, TreeCommits } from "../../../lib/api";
 import { ApiError } from "../../../lib/api-error";
 import { findWatch, folderGlob, watchable, watchRef } from "../../../lib/watch";
 import { archivePath, blobPath, branchesPath, cloneUrl, newBranchPath, refName, repoParam, shortRef, tagsPath, treePath } from "../../../lib/format";
@@ -81,7 +81,7 @@ const watching = findWatch(watches, glob, on, base) !== undefined;
 // GitHub's "Add file", for whoever may write, on a branch.
 const canAdd = current.startsWith("refs/heads/") && viewerCan(repo, "contents:write");
 const note = flash(Astro.url);
-const head = entryCommits === null ? null : Object.values(entryCommits.commits).reduce<Commit | null>((a, c) => (a === null || c.committer.at > a.committer.at ? c : a), null);
+const head = newestOf(entryCommits);
 ---
 {home !== undefined ? <CodeHome name={name} asked={asked} {...home} /> : (
 <Layout title={`${path || "Files"} · ${name}`} repo={{ name, tab: "code", code: "files", detail: repo, openPulls: found.openPulls, primary: true }}>
