@@ -23,6 +23,7 @@ import * as BudgetClient from "@githost/auth/budget-client";
 import type * as Credential from "@githost/auth/credential";
 import * as CredentialClient from "@githost/auth/credential-client";
 import type * as Session from "@githost/auth/session";
+import type * as Machine from "@githost/auth/machine";
 import * as SessionClient from "@githost/auth/session-client";
 import {
   accountByLogin,
@@ -592,6 +593,11 @@ export interface AgentProfile {
   readonly uses: AgentKeys;
   /** What it may do, in sentences (may-do.ts); null off the overview, or where auth refuses the viewer. */
   readonly mayDo: MayDo;
+  /**
+   * The viewer's computers its kept sessions ran on, each with their choice for it alone (auth's
+   * machine choices): empty off the overview, and for anyone whose computer it never ran on.
+   */
+  readonly transcripts: readonly Machine.Choice[];
 }
 
 /** How many of its stream's newest entries the overview reads, and how many it shows. */
@@ -864,7 +870,7 @@ async function readableOf(
  * is the Activity tab's cursor, or the Repositories tab's key.
  *
  * Bounds, in subrequests: the directory 1; its Account's page read (its account, tree, grant,
- * goal, sessions, budget and tokens), its owner's runners and its repositories, together, 3, and on the overview what a stop put down 1;
+ * goal, sessions, budget, the viewer's computers it ran on and tokens), its owner's runners and its repositories, together, 3, and on the overview what a stop put down 1;
  * with them its activity: on the newest page its home's and the merged reads' (whose tail the page
  * follows), 2, and on the overview those below it 1; on an older page its home's 1, again from the
  * newest for a cursor it refuses 1, or the merged reads instead where the home refuses the viewer
@@ -1087,6 +1093,8 @@ async function profileOf(
   );
   // What it may do: its repositories' names join the batch below.
   const mayDoRead = tab === "overview" ? partOrNull(page.grant) : null;
+  const transcripts =
+    tab === "overview" ? (partOrNull(page.machines)?.machines ?? []) : [];
   const pullEntries = pullsRead?.reviews ?? [];
   const chain = [...tree.chain];
   const kept =
@@ -1426,6 +1434,7 @@ async function profileOf(
                 : { goal: ended.goal },
           },
     cascade: tree.cascade,
+    transcripts,
     mayDo: mayDo(
       mayDoRead,
       (id) => {
@@ -1708,7 +1717,9 @@ export type AgentAct =
   /** Say what it's for, in a line anyone can read; empty says nothing. */
   | { readonly kind: "bio"; readonly bio: string }
   | { readonly kind: "wake" }
-  | { readonly kind: "revoke" };
+  | { readonly kind: "revoke" }
+  /** For good: its work goes back to its owner, the agents it made to its creator; why, when given. */
+  | { readonly kind: "retire"; readonly reason: string | null };
 
 /** What an act did, for the page's flash: a fund's resume, a start's session. */
 export interface Acted {
@@ -1975,6 +1986,11 @@ export async function agentAct(
     case "revoke":
       await onAccount(s, "auth revoke agent", (a) =>
         AgentsClient.revokeAccount(a, ref),
+      );
+      return none;
+    case "retire":
+      await onAccount(s, "auth retire agent", (a) =>
+        AgentsClient.retireAgent(a, ref, { reason: act.reason }),
       );
       return none;
   }

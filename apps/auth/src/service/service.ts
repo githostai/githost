@@ -274,6 +274,11 @@ interface ServiceAccountCreateBody {
    * seal), never after now. Absent: now.
    */
   readonly createdAt?: number | undefined;
+  /**
+   * Its ids on the instances a backup came from, oldest first: an instance restore's alone (its seal).
+   * A commit's noreply address that names one of them is this account's (githost#197).
+   */
+  readonly formerIds?: readonly number[] | undefined;
 }
 
 /** POST /accounts' answer. */

@@ -2103,6 +2103,7 @@ export type { TreeNotice };
 export {
   CASCADE_PAGE,
   requireRestorer,
+  requireRetirer,
   requireRevoker,
   STEP_COST,
   tellNotice,

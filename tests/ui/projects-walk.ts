@@ -3319,6 +3319,45 @@ try {
     );
   });
 
+  // The item panel: an issue's text, its last comments and the Project's own fields, set there.
+  await section("panel", async () => {
+    const it = (await itemsOf(main)).find((x) => x.content_type === "Issue");
+    const n = it?.content?.number;
+    if (it === undefined || n === undefined)
+      throw new Error("no issue in Harbor 1.0");
+    await api("POST", `/repos/rhea/harbor/issues/${String(n)}/comments`, {
+      body: "Checked on the night crew's phones: **fine**.",
+    });
+    const at = `${main.path}/views/1?pane=issue&itemId=${String(it.id)}`;
+    await page.goto(BASE + at);
+    const pane = page.locator("#pj-pane");
+    await pane.waitFor();
+    const said = await pane.locator(".pj-pane-comment").allInnerTexts();
+    check(
+      "the panel shows the issue's last comments, rendered",
+      said.some((t) => t.includes("Checked on the night crew's phones: fine.")),
+      said,
+    );
+    await four("panel", at);
+    const estimate = pane.getByLabel("Estimate", { exact: true });
+    const want = String(Number(await estimate.inputValue()) + 2);
+    await estimate.fill(want);
+    await pane.getByRole("button", { name: "Save" }).click();
+    await page.waitForLoadState("load");
+    await page.locator("#pj-pane").waitFor();
+    const done = await flash(page);
+    check(
+      "a field saved in the panel stays in the panel, saying so",
+      (await page
+        .locator("#pj-pane")
+        .getByLabel("Estimate", { exact: true })
+        .inputValue()) === want &&
+        done.some((t) => t.includes("Set Estimate.")),
+      done,
+    );
+    await picture(page, "panel-saved.desk-light");
+  });
+
   await section("order", async () => {
     const p0 = await newProject("Harbor tabs", []);
     await newView(p0.path, "board");
