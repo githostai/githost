@@ -39,13 +39,14 @@ function attachedOf(v: unknown): HandedLine[] {
   return v.flatMap((l: unknown) => {
     if (!isObject(l)) return [];
     const { key, fired, until, since, told } = l;
-    return isStr(key) && isStr(fired) && isInt(until) && isInt(since)
+    return isStr(key) && isStr(fired) && isInt(until)
       ? [
           {
             key,
             fired,
             until,
-            since,
+            // Attached before `since` was kept: counted from when it's held until, which is later.
+            since: isInt(since) ? since : until,
             ...(told === true ? { told: true as const } : {}),
             said: undefined,
           },
@@ -68,11 +69,18 @@ function lines(context: Ctx.Context): readonly HandedLine[] {
   return context.handed;
 }
 
-/** As an attachment keeps it: the newest that fit. */
+/**
+ * As an attachment keeps it: the newest that fit, those said unheard first, since forgetting one
+ * would leave auth's unheard mark with no acknowledgment to clear it.
+ */
 function toAttach(context: Ctx.Context): unknown[] {
   const kept: unknown[] = [];
   let size = 0;
-  for (const { key, fired, until, since, told } of lines(context)) {
+  const all = lines(context);
+  for (const { key, fired, until, since, told } of [
+    ...all.filter((l) => l.told === true),
+    ...all.filter((l) => l.told !== true),
+  ]) {
     const line = { key, fired, until, since, ...(told ? { told } : {}) };
     size += JSON.stringify(line).length;
     if (size > ATTACHED_MAX) break;

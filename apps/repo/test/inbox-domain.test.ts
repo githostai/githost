@@ -3911,7 +3911,7 @@ describe("the agents' channel and the wake", () => {
     next.ws.close(1000, "done");
   });
 
-  it("says a listening agent is unheard once what it was handed waits unacknowledged half an hour, and heard at its acknowledgment (githost#337)", async () => {
+  it("says a listening agent is unheard once what it was handed waits unacknowledged two hours, and heard at its acknowledgment (githost#337)", async () => {
     fake.roles.set(
       String(REPOS.personRepo) + ":" + String(A.stranger),
       "write",
@@ -3925,16 +3925,16 @@ describe("the agents' channel and the wake", () => {
     const ready = frames[1];
     if (ready?.kind !== "ready") throw new Error("not ready");
     fake.wakes = [];
-    // Listening all along, and each poll handed it again: within the half hour nothing is said.
+    // Listening all along, and each poll handed it again: within the two hours nothing is said.
     for (let i = 0; i < 2; i++) {
-      await settle(name, 10 * 60_000);
+      await settle(name, 50 * 60_000);
       const poll = await openChannel(name);
       await until(() => poll.frames.length >= 2);
       poll.ws.close(1000, "done");
     }
     expect(fake.wakes).toEqual([]);
     // Past it: one wake, which auth takes for a running session that isn't hearing.
-    await settle(name, 15 * 60_000);
+    await settle(name, 25 * 60_000);
     expect(fake.wakes.map((m) => m.kind)).toEqual(["wake"]);
     expect(fake.wakes[0]).toMatchObject({ reasons: ["mention"] });
     // Said once: going on listening says nothing more, and owes no "took".
@@ -3976,7 +3976,7 @@ describe("the agents' channel and the wake", () => {
       "/deliveries/" + ready.delivery.deliveryId + "/ack",
       as("agent"),
     );
-    await settle(name, 2 * 60 * 60_000);
+    await settle(name, 3 * 60 * 60_000);
     expect(fake.wakes).toEqual([]);
     ws.close(1000, "done");
   });

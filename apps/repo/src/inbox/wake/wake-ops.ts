@@ -92,10 +92,11 @@ const GONE_AFTER_MS = 5 * 60_000;
 const GONE_STEPS_MS: readonly number[] = [5 * 60_000, 10 * 60_000, 15 * 60_000];
 /**
  * A line handed to a listening session and not acknowledged for this long: the session listens but
- * doesn't take it in (githost#337). Long, since the plugin acknowledges only once the session took the
- * text, which a turn may put off until it ends.
+ * doesn't take it in (githost#337). Long: the plugin acknowledges once the text entered the session,
+ * which waits for the running turn's next step, and one step (a build, a test run) can take most of an
+ * hour. Assumed, not measured: no one step takes two. A turn's end would be the exact moment to judge.
  */
-const UNHEARD_AFTER_MS = 30 * 60_000;
+const UNHEARD_AFTER_MS = 2 * 60 * 60_000;
 /** The first re-wake waits this long; each next one twice the last. */
 const REWAKE_MS = 60_000;
 /** The most wakes said for the same causes before a listen. */
@@ -421,8 +422,9 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
       try {
         await context.ports.wake.send(j.message);
         Handed.tell(context, j.before);
-        next = Handed.oldestUntold(context);
-        if (next !== undefined) next += UNHEARD_AFTER_MS;
+        // Judged again at once, so a wake's or gone's own next time is armed too (check arms the
+        // next unheard time beside them).
+        next = at;
       } catch (error) {
         console.warn("inbox wake: the unheard send failed", error);
         next = at + SEND_RETRY_MS;
