@@ -11,7 +11,7 @@ import type {
 } from "@githost/auth/agents";
 import { iso } from "@githost/github-shapes/time";
 import type { Deps } from "./deps.ts";
-import { namesOf, type Names } from "./names.ts";
+import { namesOf, readsNow, type Names } from "./names.ts";
 
 /** A cascade under way, in the gateway's wire names. */
 function cascadeJson(c: Cascade) {
@@ -32,7 +32,7 @@ function cascadeJson(c: Cascade) {
 const loginOf = (names: Names, id: number): string =>
   names.accounts.get(id)?.login ?? "#" + String(id);
 
-/** A repository's `owner/name`, or `#id` for one the directory no longer names. */
+/** A repository's `owner/name`, or `#id` for one the directory no longer names or the caller can't read. */
 function repoNameOf(names: Names, id: number): string {
   const d = names.repos.get(id);
   return d === undefined ? "#" + String(id) : d.owner + "/" + d.name;
@@ -87,10 +87,18 @@ function reposOf(t: Tree): number[] {
  * The agent's tree on its user: creator and chain (agents in it as `owner/name` Bots), retirement,
  * cascade and stop for anyone who sees the agent; its grant and narrowings when auth answered them,
  * which it does only for the near (the agent, its chain, its person owner, a site administrator),
- * so rest decides nothing here. Calls: the directory batch of its names (1; 0 for none).
+ * so rest decides nothing here. A repository the reader can't open is its id alone: its name may be a later
+ * one. Calls: the directory batch of its names and the repositories the caller reads (1 each; 0 for none).
  */
 export async function agentTree(deps: Deps, t: Tree) {
-  const names = await namesOf(deps, reposOf(t), peopleOf(t));
+  const [all, read] = await Promise.all([
+    namesOf(deps, reposOf(t), peopleOf(t)),
+    readsNow(deps, reposOf(t)),
+  ]);
+  const names: Names = {
+    ...all,
+    repos: new Map([...all.repos].filter(([id]) => read.has(id))),
+  };
   const creator =
     t.creatorId === null ? undefined : names.accounts.get(t.creatorId);
   const out = {

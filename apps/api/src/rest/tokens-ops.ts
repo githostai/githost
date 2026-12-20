@@ -14,8 +14,8 @@
 // Tokens is (apps/web/src/lib/account/tokens.ts): auth decides who may (a full credential, never a
 // session token; the account itself, its owner or chain, an administrator) and checks the body.
 // auth names repositories by id: a token's names are read as the caller reads them (repo's
-// readable, one call), so a repository the caller can't see is refused as one that isn't there; a
-// listing names them from the directory (one batch).
+// readable, one call), so a repository the caller can't see is refused as one that isn't there, and a
+// listing leaves it out.
 //
 // Subrequests, past the caller's (CALLER_CALLS): the account by login (1, none for the caller's
 // own); then list 3 (auth's list, the repositories' and the organizations' names), create 3 (the
@@ -27,12 +27,12 @@ import {
   accountsByIds,
   agentsByLogins,
   namedByIds,
-  reposByIds,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { onlyFields } from "@githost/rest/body";
 import { idsOf, parseLimits } from "@githost/rest/limits";
-import { readableBy } from "./limits.ts";
+import { MAX_READABLE } from "@githost/repo/reads";
+import { readableBy, readableOf } from "./limits.ts";
 import { json } from "./rest-http.ts";
 import {
   READ_METER,
@@ -131,15 +131,20 @@ async function list(call: RestCall, holder: Holder): Promise<Response> {
       ),
     ),
   ];
-  // A deleted repository the directory no longer names drops out of the list.
+  // One deleted since, or that the caller can't read any more, is left out: its name may be a later one.
+  // The first MAX_READABLE are read at once, and no more.
   const directory = call.directory;
   const orgIds = page.tokens.flatMap((t) =>
     t.agentsOrg === null ? [] : [t.agentsOrg],
   );
-  const [named, orgs] = await Promise.all([
-    reposByIds(directory, ids),
+  const asked = ids.slice(0, MAX_READABLE);
+  const [read, orgs] = await Promise.all([
+    asked.length === 0
+      ? undefined
+      : readableOf(call, r.caller, { names: [], ids: asked }),
     accountsByIds(directory, orgIds),
   ]);
+  const named = new Map(read?.found.map((f) => [f.repo.repoId, f.repo]));
   const response = json(
     page.tokens.map((t) =>
       tokenOut(
@@ -148,7 +153,9 @@ async function list(call: RestCall, holder: Holder): Promise<Response> {
           ? "all"
           : t.repositories.flatMap((id) => {
               const repo = named.get(id);
-              return repo === undefined ? [] : [`${repo.owner}/${repo.name}`];
+              return repo === undefined
+                ? []
+                : [`${repo.ownerLogin}/${repo.name}`];
             }),
         t.agentsOrg === null ? null : (orgs.get(t.agentsOrg)?.login ?? "ghost"),
         undefined,

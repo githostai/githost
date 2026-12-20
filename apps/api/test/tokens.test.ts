@@ -1,6 +1,7 @@
 // Fine-grained tokens over REST through api (src/rest/tokens-ops.ts), and an agent's retirement
 // (src/rest/principals-ops.ts postRetire): auth's routes at the account on the caller's seal, main's
 // shapes back, repositories by name.
+import type * as Credential from "@githost/auth/credential";
 import { describe, expect, it } from "vitest";
 import { fakeWorld } from "./fakes.ts";
 import { call } from "./http.ts";
@@ -39,6 +40,34 @@ describe("REST v3 tokens", () => {
     expect(toAccount(w)).toEqual([
       ["a" + String(2 ** 40 + 1025), "GET", "/tokens"],
     ]);
+  });
+
+  it("leaves out a repository the caller can't read any more, as one deleted since", async () => {
+    const hidden = { id: 888, owner_id: 1, name: "not-theirs" };
+    const w = fakeWorld({
+      repos: [hidden],
+      account: (s) => {
+        const a = tokenAccount(s);
+        if (s.method !== "GET" || s.path !== "/tokens") return a;
+        const page = a?.body as Credential.TokenList;
+        return {
+          status: 200,
+          body: {
+            ...page,
+            tokens: page.tokens.map((t) => ({
+              ...t,
+              repositories: [hidden.id, 501, 999_999],
+            })),
+          } satisfies Credential.TokenList,
+        };
+      },
+    });
+    const r = await call(w, "GET", "/api/v3/users/mona/scout/tokens", {
+      auth: "Bearer " + w.accounts.person.token,
+    });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject([{ repositories: ["acceptance/pin"] }]);
+    expect(JSON.stringify(r.body)).not.toContain(hidden.name);
   });
 
   it("mints one with its repositories as the caller reads them, the text once", async () => {

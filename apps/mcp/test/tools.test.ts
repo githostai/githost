@@ -4824,8 +4824,16 @@ describe("the supervisor tools", () => {
     expect(list?.name).toBe("a" + String(SCOUT));
     expect(list?.path).toBe("/session/list?limit=5");
 
-    // A grant comes back as set_grant takes it, its repositories by name; one gone is counted.
+    // A grant comes back as set_grant takes it, its repositories by name; one gone, and one the
+    // caller can't open (502, hubot/kiosk), are counted and never named.
     const granted = fakeWorld({
+      reads: () => ({
+        status: 200,
+        body: {
+          ...ALL_READ,
+          found: [{ asked: "mona/kiosk", repo: KIOSK }],
+        } satisfies Reads.ReadableAnswer,
+      }),
       account: (s) =>
         s.path === "/grant"
           ? {
@@ -4833,7 +4841,7 @@ describe("the supervisor tools", () => {
               body: {
                 grant: {
                   scopes: { contents: "write", issues: "read" },
-                  repos: [501, 999],
+                  repos: [501, 502, 999],
                   refs: null,
                   paths: null,
                   expiresAt: null,
@@ -4857,7 +4865,7 @@ describe("the supervisor tools", () => {
       grant: {
         permissions: { contents: "write", issues: "read" },
         repositories: ["mona/kiosk"],
-        repositories_not_found: 1,
+        repositories_not_found: 2,
         refs: null,
         paths: null,
         expires_at: null,

@@ -831,9 +831,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/users/:username",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 5,
     summary:
-      "A person, an organization (as anyone sees it) or an owned agent (`owner/name`, retired too; its tree included for an account, its public face to a stranger): rest getUser (≤4).",
+      "A person, an organization (as anyone sees it) or an owned agent (`owner/name`, retired too; its tree included for an account, its public face to a stranger): rest getUser (≤5).",
   },
   {
     aspect: "rest",
@@ -5574,7 +5574,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "The caller's fine-grained tokens, never the secrets: auth's GET /tokens at its own Account on its seal (1), which refuses a fine-grained or session credential, and the repositories' and organizations' names from the directory (2). x-githost-truncated when ended ones were cut.",
+      "The caller's fine-grained tokens, never the secrets: auth's GET /tokens at its own Account on its seal (1), which refuses a fine-grained or session credential, its repositories as the caller reads them (1) and the organizations' names (1). x-githost-truncated when ended ones were cut.",
   },
   {
     aspect: "principals",
@@ -5610,7 +5610,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "Another account's tokens (an agent's by its owner, chain or org owner; auth decides): the account by login (1), auth's GET /tokens (1), the repositories' and organizations' names (2).",
+      "Another account's tokens (an agent's by its owner, chain or org owner; auth decides): the account by login (1), auth's GET /tokens (1), the repositories as the caller reads them (1), the organizations' names (1).",
   },
   {
     aspect: "principals",

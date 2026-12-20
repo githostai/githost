@@ -26,6 +26,7 @@ import {
   type Account,
 } from "@githost/github-shapes/users";
 import { candidates, loginsIn } from "./bodies.ts";
+import { MAX_READABLE, readable as readReadable } from "@githost/repo/reads";
 import { HttpError } from "@githost/lib/http-error";
 import { invalid } from "./body.ts";
 import type { Deps, Viewer } from "./deps.ts";
@@ -114,6 +115,21 @@ export interface Names {
   readonly accounts: ReadonlyMap<number, Account>;
   /** Of the agents named, the retired ones: history still names them. */
   readonly retired: ReadonlySet<number>;
+}
+
+/**
+ * Which of `ids` the caller reads now, of the first MAX_READABLE: for names kept from when they were
+ * chosen, whose reader may have lost the repository since. One not read, past the first or whose owner
+ * doesn't answer isn't in it. 1 call; none for none.
+ */
+export async function readsNow(
+  deps: Pick<Deps, "reads">,
+  ids: readonly number[],
+): Promise<ReadonlySet<number>> {
+  const asked = [...new Set(ids)].slice(0, MAX_READABLE);
+  if (asked.length === 0) return new Set();
+  const { found } = await readReadable(deps.reads, { names: [], ids: asked });
+  return new Set(found.map((f) => f.repo.repoId));
 }
 
 /** `xs` in lists of at most MAX_LOOKUP, as each directory lookup takes them. */

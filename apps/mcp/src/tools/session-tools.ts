@@ -10,12 +10,7 @@ import type * as Account from "@githost/auth/account";
 import type * as Agents from "@githost/auth/agents";
 import type * as Budget from "@githost/auth/budget";
 import type * as Session from "@githost/auth/session";
-import {
-  namedByIds,
-  repoAndLogins,
-  reposByIds,
-  type Named,
-} from "@githost/directory/read";
+import { namedByIds, repoAndLogins, type Named } from "@githost/directory/read";
 import { permissionsOfToken, type Principal } from "@githost/lib/claims";
 import * as IssuesClient from "@githost/repo/issues-client";
 import { HttpError } from "@githost/lib/http-error";
@@ -36,6 +31,7 @@ import {
   type ToolContext,
   type ToolResult,
 } from "./tool.ts";
+import { namesNow } from "./names-now.ts";
 import { gitIdentity } from "@githost/lib/git-identity";
 
 /** Micro-dollars as USD. */
@@ -126,7 +122,7 @@ async function goalIssue(
  * What the credential this call came on may do: `full` for a session or a full-access token, which
  * reach what the account does (an agent's within its grant, which whoami doesn't read); a
  * fine-grained token's permissions (metadata read always), repositories by name ("all", or those it
- * names that still exist), refs and paths (null: any), and when it ends. Over REST the same
+ * names that it can open now), refs and paths (null: any), and when it ends. Over REST the same
  * permissions come back on every answer, as `X-Githost-Token-Permissions` (docs/api/auth.md).
  */
 async function credentialView(
@@ -136,19 +132,14 @@ async function credentialView(
 ): Promise<Record<string, unknown>> {
   const token = principal.token;
   const limits = grant?.grant ?? null;
-  // The token's and the grant's repositories, named in one directory read.
+  // The token's and the grant's repositories, as the caller reads them now, in one read.
   const ids = [
     ...(token === null || token.repos === "all" ? [] : token.repos),
     ...(limits === null || limits.repos === "all" ? [] : limits.repos),
   ];
-  const named = await reposByIds(ctx.directory, ids);
+  const named = await namesNow(ctx, ids);
   const reposOf = (repos: readonly number[] | "all"): unknown =>
-    repos === "all"
-      ? "all"
-      : repos.flatMap((id) => {
-          const r = named.get(id);
-          return r === undefined ? [] : [r.owner + "/" + r.name];
-        });
+    repos === "all" ? "all" : repos.flatMap((id) => named.get(id) ?? []);
   const own: Record<string, unknown> =
     token === null
       ? { kind: "full" }

@@ -1,11 +1,11 @@
 // Tokens as Settings → Tokens reads and writes them, the viewer's own (a full-access one too) or,
 // with `?for=owner/name`, an agent's they own: auth's credential client at that Account, on the viewer's
 // seal (auth decides who may: the account itself, its person owner, an administrator). A token
-// reaches repositories by id; the directory names them for the list, and resolves the names the
-// form takes. It also lists the agents a token made, and revokes the ones picked. The rows are
+// reaches repositories by id: the list names those the viewer reads now, and the form takes names the
+// viewer reads. It also lists the agents a token made, and revokes the ones picked. The rows are
 // lib/tokens.ts's Token.
 //
-// Bounds, in subrequests: tokensOf 2 (the list, then the directory's names for its repositories)
+// Bounds, in subrequests: tokensOf 3 (the list, then its repositories as the viewer reads them and, in one batch, the names of its organizations and of whoever made each)
 // plus 1 for an agent's (its id by login); createToken 1, plus 1 for named repositories (repo's
 // readable read, up to MAX_READABLE of them, as the viewer may see them), and 1 for an agent's;
 // createFullToken 1; tokenAgents 2 (a page of ids, the directory's names);
@@ -18,11 +18,10 @@ import {
   MAX_LOOKUP,
   accountsByIdsQuery,
   agentsByIdsQuery,
-  agentsByLogins,
   batch,
+  agentsByLogins,
   isAgentId,
   namedByIds,
-  reposByIdsQuery,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { MAX_READABLE } from "@githost/repo/reads";
@@ -76,9 +75,6 @@ export async function tokenOwner(
   return { accountId: found.id };
 }
 
-/** Most repository ids one read names: ten of the directory's queries in one batch. */
-const TOKEN_REPOS_NAMED = 10 * MAX_LOOKUP;
-
 /**
  * The owner's tokens, live ones first, then ended ones newest first (auth keeps those 90 days).
  * `cut`: there were more than auth lists on one page, and ended ones were left out.
@@ -98,13 +94,9 @@ export async function tokensOf(
       ),
     ),
   ];
-  const ids = all.slice(0, TOKEN_REPOS_NAMED);
+  const ids = all.slice(0, MAX_READABLE);
   const asked = new Set(ids);
-  // The directory names a hundred repositories a query; up to TOKEN_REPOS_NAMED go in one batch.
-  const chunks: number[][] = [];
-  for (let i = 0; i < ids.length; i += MAX_LOOKUP)
-    chunks.push(ids.slice(i, i + MAX_LOOKUP));
-  // The organizations whose agents they manage, and who made each for another, in the same batch.
+  // The organizations whose agents they manage, and who made each for another, in one batch.
   const accountIds = [
     ...new Set([
       ...list.tokens.flatMap((t) =>
@@ -115,21 +107,36 @@ export async function tokensOf(
       ),
     ]),
   ].slice(0, MAX_LOOKUP);
-  const repos = new Map<number, string>();
-  const logins = new Map<number, string>();
-  if (chunks.length > 0 || accountIds.length > 0) {
-    s.budget.spend("directory repos and accounts by id");
-    const [people, agents, ...rows] = await batch(await s.directory(), [
-      accountsByIdsQuery(accountIds.filter((id) => !isAgentId(id))),
-      agentsByIdsQuery(accountIds.filter(isAgentId)),
-      ...chunks.map(reposByIdsQuery),
-    ] as const);
-    for (const a of people) logins.set(a.id, a.login);
-    for (const a of agents) logins.set(a.id, `${a.owner}/${a.name}`);
-    for (const r of rows.flat()) repos.set(r.id, `${r.owner}/${r.name}`);
-  }
-  // A repository the directory was asked for and doesn't name is deleted (only its owner's deleted
-  // list shows those): null. One past what one read names is only counted: undefined.
+  const [read, logins] = await Promise.all([
+    ids.length === 0
+      ? undefined
+      : s.withSeal(async (on) => {
+          const { reads } = await s.rest(on);
+          s.budget.spend("repo reads readable");
+          return ReadsClient.readable(reads, { names: [], ids });
+        }),
+    (async () => {
+      const logins = new Map<number, string>();
+      if (accountIds.length === 0) return logins;
+      s.budget.spend("directory accounts by id");
+      const [people, agents] = await batch(await s.directory(), [
+        accountsByIdsQuery(accountIds.filter((id) => !isAgentId(id))),
+        agentsByIdsQuery(accountIds.filter(isAgentId)),
+      ] as const);
+      for (const a of people) logins.set(a.id, a.login);
+      for (const a of agents) logins.set(a.id, `${a.owner}/${a.name}`);
+      return logins;
+    })(),
+  ]);
+  const repos = new Map(
+    read?.found.map((f) => [
+      f.repo.repoId,
+      `${f.repo.ownerLogin}/${f.repo.name}`,
+    ]),
+  );
+  // One whose owner didn't answer, or past what one read takes, is only counted: undefined. One the
+  // viewer can't open, deleted or no longer theirs to read, is null: its name may be a later one.
+  for (const id of read?.unread.ids ?? []) asked.delete(id);
   const named = (id: number): string | null | undefined =>
     asked.has(id) ? (repos.get(id) ?? null) : undefined;
   return {
@@ -157,7 +164,7 @@ function row(
             const n = named(id);
             return n === null || n === undefined ? [] : [n];
           }),
-    deleted: ids.filter((id) => named(id) === null).length,
+    closed: ids.filter((id) => named(id) === null).length,
     unread: ids.filter((id) => named(id) === undefined).length,
     refs: t.refs === null ? null : [...t.refs],
     agentsOrg:
