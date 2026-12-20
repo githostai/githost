@@ -2,7 +2,7 @@
 // scripts/backup-statuses.ts):
 //
 //   GET  /api/admin/accounts/:login/statuses?after= → {statuses, next}: every one, oldest first
-//   POST /api/admin/accounts/:login/statuses {statuses} → {restored}
+//   POST /api/admin/accounts/:login/statuses {statuses} → {restored, unfound: {speakers, repositories}}
 //
 // The first is a site administrator's and the instance's backup's (instance-export.ts), the second the
 // instance's own restore's alone (instance-restore.ts). What an

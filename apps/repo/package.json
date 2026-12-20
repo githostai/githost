@@ -49,6 +49,7 @@
     "./packs-client": "./src/packs/packs-client.ts",
     "./paths": "./src/repo/paths.ts",
     "./projects": "./src/projects/projects.ts",
+    "./projects-filter": "./src/projects/projects-filter.ts",
     "./projects-client": "./src/projects/projects-client.ts",
     "./project-items-client": "./src/project-items/project-items-client.ts",
     "./patterns": "./src/repo/patterns.ts",

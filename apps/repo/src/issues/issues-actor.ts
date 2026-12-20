@@ -115,9 +115,10 @@ const issuesPolicies: Queue.Policies<IssuesMessage> = {
   "issues/closes": {
     kind: "must-not-be-lost",
     why: "A page of a default-branch move's commits read for closing keywords (issues-closing.ts): ordered after the move, and paged so no step grows with the push. The message is its record, and its range's row once a step leaves more to do; a failed read is counted and retried, and a range that keeps failing is dropped, logged. Lost, the issues it names would stay open.",
-    // The engine's log and the directory's owner login.
+    // The engine's log and the directory's owner login. At most 15 read past a message's floor in the
+    // rows and system suites: the pack list it reads is kept in memory until something writes packs.
     cost: 2,
-    rows: { read: 40, written: 6 },
+    rows: { read: 30, written: 6 },
   },
   "issues/pull-closes": {
     kind: "must-not-be-lost",

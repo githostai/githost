@@ -38,6 +38,7 @@ import {
   withCollab,
 } from "./fixtures/collab-world.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
+import globCount from "../migrations/watches-repo/0004-glob-count.sql";
 import * as ReplicationOps from "../src/replication/replication-ops.ts";
 
 const A = "a".repeat(40);
@@ -359,6 +360,35 @@ describe("watches: a watch's writes", () => {
     expect(many.globs).toBe(many.counted);
     expect(many.globs).toBe(89 * 10 + 1);
     expect(many.read).toBe(few.read);
+  });
+
+  it("counts the globs a repository already held when the count arrives, and follows them from there", async () => {
+    await withCollab((access) => {
+      for (let i = 0; i < 3; i++)
+        WatchesOps.put(
+          access,
+          reader(2000 + i),
+          "w",
+          { ref: null, paths: ["a/**", "b/**"] },
+          T0,
+        );
+      // As a repository was before the count: its globs, and no count or triggers.
+      const sql = access.context.sql;
+      sql.exec("DROP TRIGGER watch_glob_count_ai");
+      sql.exec("DROP TRIGGER watch_glob_count_ad");
+      sql.exec("DROP TABLE watch_glob_count");
+      sql.exec(globCount);
+      expect(WatchesSql.countGlobs(sql)).toBe(6);
+      WatchesOps.put(
+        access,
+        reader(2000),
+        "w",
+        { ref: null, paths: ["x"] },
+        T0,
+      );
+      WatchesOps.remove(access, reader(2001), "w", T0);
+      expect(WatchesSql.countGlobs(sql)).toBe(3);
+    });
   });
 
   it("keeps a replaced or removed watch as a version, and restores it (also after removal)", async () => {

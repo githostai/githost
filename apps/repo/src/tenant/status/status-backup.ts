@@ -44,5 +44,16 @@ interface SavedPage {
 /** The most a restore takes at once: each names at most five repositories, and the directory looks up 100. */
 const RESTORE_PAGE = 20;
 
-export type { NamedRepo, SavedPage, SavedStatus };
+/** A page of a backup's statuses put back: how many, and what they named that isn't here (#475). */
+interface Restored {
+  readonly restored: number;
+  readonly unfound: {
+    /** Statuses whose speaker is no account here, or not this owner or one of its agents: the ghost's now. */
+    readonly speakers: number;
+    /** Repositories named by a name nobody here has: no repository here, as one not restored. */
+    readonly repositories: number;
+  };
+}
+
+export type { NamedRepo, Restored, SavedPage, SavedStatus };
 export { RESTORE_PAGE };
