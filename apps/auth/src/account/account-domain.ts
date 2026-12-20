@@ -198,7 +198,10 @@ class AccountDomain extends DurableObject<Env> {
         retrying: alarmInfo?.isRetry,
         entity: "account:" + context.selfName,
         receive: async (access, message) => {
-          left -= AccountActor.policies[message.type].cost + FOUND_RETRIES;
+          left -= QueueOps.charged(
+            AccountActor.policies[message.type].cost,
+            FOUND_RETRIES,
+          );
           // Each message is a unit of work: its own Reads of each database, made as it starts.
           await AccountActor.receive(
             {
@@ -220,6 +223,16 @@ class AccountDomain extends DurableObject<Env> {
     } finally {
       await QueueOps.scheduleNextAlarm(context, Date.now());
     }
+  }
+
+  /**
+   * A unit's view of what the Domain holds now, as it is in memory (no row read afresh), else
+   * undefined: for a test that set something on the kept state and runs what follows on it.
+   */
+  view(directory: Reads, signin: Reads): Account.Context | undefined {
+    return this.context === undefined
+      ? undefined
+      : this.unitOf(this.context, directory, signin);
   }
 
   /**

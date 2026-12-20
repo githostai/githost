@@ -77,9 +77,10 @@ interface QueueDrainParams<C extends Queue.Context, M extends Queue.Message> {
    */
   readonly budget?: number | undefined;
   /**
-   * What every message may make past its type's cost, whatever its type: a unit of work's own
-   * lookups, such as the directory's one primary retry (directory d1.ts FOUND_RETRIES). Charged to
-   * each message as it runs, so a drain of many stays within its budget. Undefined: 0.
+   * What a message may make past its type's cost: a unit of work's own lookups, such as the
+   * directory's one primary retry (directory d1.ts FOUND_RETRIES). Charged to each message whose type
+   * makes any call (a cost of 0 makes none, so it can't make that one), so a drain of many stays
+   * within its budget. Undefined: 0.
    */
   readonly perMessage?: number | undefined;
   /** The wait before a failed message's next attempt, from its attempts and its type's retry policy. */
@@ -227,7 +228,7 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
         continue;
       }
       const retry = policy.retry ?? RETRY;
-      const cost = policy.cost + (params.perMessage ?? 0);
+      const cost = charged(policy.cost, params.perMessage ?? 0);
       if (params.budget !== undefined && cost > params.budget) {
         QueueSql.hold(context.sql, message, {
           until: now() + OVER_BUDGET_HOLD_MS,
@@ -415,7 +416,7 @@ function drainBudget<C extends Queue.Context, M extends Queue.Message>(
     budgetLeft: () => budget - spent,
     receive: async (access, message) => {
       // The drain runs only types with a policy, so every message here has its cost.
-      spent += (costs.get(message.type) ?? 0) + perMessage;
+      spent += charged(costs.get(message.type) ?? 0, perMessage);
       await receive(access, message);
     },
   };
@@ -426,10 +427,20 @@ function maxCost<M extends Queue.Message>(
   policies: Queue.Policies<M>,
   perMessage = 0,
 ): number {
-  return (
-    perMessage +
-    Math.max(0, ...Object.values<Queue.TypePolicy>(policies).map((p) => p.cost))
+  return Math.max(
+    0,
+    ...Object.values<Queue.TypePolicy>(policies).map((p) =>
+      charged(p.cost, perMessage),
+    ),
   );
+}
+
+/**
+ * What a message of a type costing `cost` is charged: its cost, and `perMessage` when it makes any
+ * call at all (a type of cost 0 makes none, so none of a unit's own lookups either).
+ */
+function charged(cost: number, perMessage: number): number {
+  return cost === 0 ? 0 : cost + perMessage;
 }
 
 export type {
@@ -452,6 +463,7 @@ export {
   forgetQueue as forget,
   drainQueue as drain,
   drainBudget,
+  charged,
   maxCost,
   scheduleNextAlarm,
   QUEUE_DRAIN_MAX as DRAIN_MAX,

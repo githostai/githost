@@ -2706,7 +2706,7 @@ describe("threads: settling, counts and reads", () => {
       });
       const one = async (): Promise<void> => {
         await runInDurableObject(stubOf(name), async (d: InboxDomain) => {
-          const context = d.initContext(reads(env.directory));
+          const context = d.view(reads(env.directory));
           if (context === undefined) throw new Error("the Inbox isn't open");
           await RetentionOps.prune(
             { context },
@@ -4183,7 +4183,7 @@ describe("push: devices, the allowlist, quiet hours", () => {
     const left = await runInDurableObject(
       stubOf(name),
       async (d: InboxDomain) => {
-        const context = d.initContext(reads(env.directory));
+        const context = d.view(reads(env.directory));
         if (context === undefined) throw new Error("the Inbox isn't open");
         const { sql } = context;
         for (const key of ["a", "b", "c"])

@@ -340,8 +340,8 @@ async function world(): Promise<World> {
           const files = w.filesAt.get(commit ?? "") ?? w.files;
           const during = w.onCode;
           w.onCode = null;
-          if (during !== null && instance.context !== undefined)
-            during(instance.unitOf(instance.context, reads(env.directory)));
+          const context = instance.view(reads(env.directory));
+          if (during !== null && context !== undefined) during(context);
           return Promise.resolve({
             ok: true as const,
             value: {
@@ -542,7 +542,7 @@ const rows = (w: World) =>
 /** The Repo's context, as its routes and steps see it. */
 const contextOf = (w: World) =>
   runInDurableObject(w.stub, (instance: RepoDomain) => {
-    const context = instance.initContext(reads(env.directory));
+    const context = instance.view(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return context;
   });
@@ -550,7 +550,7 @@ const contextOf = (w: World) =>
 /** One ci/dispatch step at `now`, every one due taken with it, or only `taken` of them. */
 const step = (w: World, now = Date.now(), taken = -1) =>
   runInDurableObject(w.stub, async (instance: RepoDomain) => {
-    const context = instance.initContext(reads(env.directory));
+    const context = instance.view(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     // As the alarm would: the ci/dispatch due by now is claimed and runs.
     context.sql.exec(
@@ -590,7 +590,7 @@ function takeQueued(
 
 const runDue = (w: World, now: number) =>
   runInDurableObject(w.stub, async (instance: RepoDomain) => {
-    const context = instance.initContext(reads(env.directory));
+    const context = instance.view(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     const due = context.sql
       .exec<{
@@ -611,7 +611,7 @@ const runDue = (w: World, now: number) =>
 /** Send the queued ci/charge messages, as the alarm would, and answer what they carried. */
 const sendCharges = (w: World) =>
   runInDurableObject(w.stub, async (instance: RepoDomain) => {
-    const context = instance.initContext(reads(env.directory));
+    const context = instance.view(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     const rows = context.sql
       .exec<{ payload: string }>(
@@ -642,7 +642,7 @@ const queued = (w: World) =>
  */
 const drive = (w: World, from = Date.now()) =>
   runInDurableObject(w.stub, async (instance: RepoDomain) => {
-    const context = instance.initContext(reads(env.directory));
+    const context = instance.view(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     // A route's own alarm may hold one: it's run by then.
     for (let quiet = 0, n = 0; quiet < 3;) {
@@ -829,7 +829,7 @@ const runNow = (w: World, nth?: number) =>
 
 const withAccess = <T>(w: World, fn: (access: Repo.ContextAccess) => T) =>
   runInDurableObject(w.stub, (instance: RepoDomain) => {
-    const context = instance.initContext(reads(env.directory));
+    const context = instance.view(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn({ context, claims: undefined, iss: undefined });
   });

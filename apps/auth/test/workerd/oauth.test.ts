@@ -520,13 +520,8 @@ describe("connecting an OAuth client to mcp", () => {
     const standing = await runInDurableObject(
       stub,
       (instance: AccountDomain, state: DurableObjectState) => {
-        if (instance.context === undefined)
-          throw new Error("the account isn't open");
-        const context = instance.unitOf(
-          instance.context,
-          reads(env.directory),
-          reads(env.signin),
-        );
+        const context = instance.view(reads(env.directory), reads(env.signin));
+        if (context === undefined) throw new Error("the account isn't open");
         const now = Date.now();
         endAccount(context, { revokedAt: now }, now, NOBODY);
         // Reopened, as a restore would (verify reads the row back first): nothing of the

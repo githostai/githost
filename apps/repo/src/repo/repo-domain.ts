@@ -406,6 +406,16 @@ class RepoDomain extends DurableObject<Env> {
   }
 
   /**
+   * A unit's view of what the Domain holds now, as it is in memory (no row read afresh), else
+   * undefined: for a test that set something on the kept state and runs what follows on it.
+   */
+  view(directory: Reads): Repo.Context | undefined {
+    return this.context === undefined
+      ? undefined
+      : this.unitOf(this.context, directory);
+  }
+
+  /**
    * The Domain's context for one unit of work if constructed (whatever its state), else undefined:
    * the kept state, with ports reading the directory through `directory`, the unit's one Reads.
    */

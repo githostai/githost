@@ -14299,7 +14299,7 @@ describe("retention", () => {
     });
     const used = await rowsOf(stub, () =>
       runInDurableObject(stub, (instance: TenantDomain) => {
-        const context = instance.initContext(directoryReads(env.directory));
+        const context = instance.view(directoryReads(env.directory));
         if (context === undefined) throw new Error("no context");
         RetentionOps.prune(context, Date.now());
       }),

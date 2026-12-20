@@ -963,7 +963,7 @@ describe("ci/dispatch", () => {
     const people = await runInDurableObject(
       w.stub,
       (instance: RepoDomain, state: DurableObjectState) => {
-        const context = instance.initContext(reads(env.directory));
+        const context = instance.view(reads(env.directory));
         if (context === undefined) throw new Error("not constructed");
         const { sql } = context;
         return state.storage.transactionSync(() => {

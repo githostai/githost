@@ -799,16 +799,11 @@ describe("the engine's claim for a container", () => {
     // Where its harness's own small calls go, as its job tells the runner.
     const small = (): Promise<unknown> =>
       runInDurableObject(stubOf("agent"), (instance) => {
-        if (
-          !(instance instanceof AccountDomain) ||
-          instance.context === undefined
-        )
+        if (!(instance instanceof AccountDomain))
           throw new Error("not an Account that has woken");
-        const context = instance.unitOf(
-          instance.context,
-          reads(env.directory),
-          reads(env.signin),
-        );
+        const context = instance.view(reads(env.directory), reads(env.signin));
+        if (context === undefined)
+          throw new Error("not an Account that has woken");
         return SessionOps.smallModelOf(
           context,
           SessionSql.selectLive(context.sql, ACCOUNTS.agent),

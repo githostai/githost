@@ -789,6 +789,16 @@ class TenantDomain extends DurableObject<Env> {
   }
 
   /**
+   * A unit's view of what the Domain holds now, as it is in memory (no row read afresh), else
+   * undefined: for a test that set something on the kept state and runs what follows on it.
+   */
+  view(directory: Reads): Tenant.Context | undefined {
+    return this.context === undefined
+      ? undefined
+      : unitOf(this.context, directory);
+  }
+
+  /**
    * The Domain's context for one unit of work if constructed, else undefined: the kept state, and
    * `directory`, the unit's one Reads.
    */
@@ -1033,7 +1043,8 @@ class TenantDomain extends DurableObject<Env> {
     opened: OpenedClaims | undefined,
     directory: Reads,
   ): Promise<AgentGrant | null> {
-    const context = this.initContext(directory);
+    // The route has just read the entity: what's kept will do, with no row read again.
+    const context = this.view(directory);
     const c = actingAgent(opened);
     if (opened === undefined || context === undefined || c === undefined)
       return null;

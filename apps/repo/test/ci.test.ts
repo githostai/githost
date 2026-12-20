@@ -137,7 +137,7 @@ describe("ci checks and statuses", () => {
     );
     expect(stranger.status).toBe(404);
     await runInDurableObject(stub, (instance: RepoDomain) => {
-      const context = instance.initContext(reads(env.directory));
+      const context = instance.view(reads(env.directory));
       if (context === undefined) throw new Error("no context");
       const otherWriter: Issues.Acting = recorded({
         actor: { accountId: 33, ownerId: null },

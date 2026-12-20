@@ -88,15 +88,10 @@ async function call(
 
 async function inAgent<T>(run: (c: Account.Context) => T): Promise<T> {
   return await runInDurableObject(stubOf("agent"), (instance) => {
-    if (!(instance instanceof AccountDomain) || instance.context === undefined)
-      throw new Error("no context");
-    return run(
-      instance.unitOf(
-        instance.context,
-        reads(env.directory),
-        reads(env.signin),
-      ),
-    );
+    if (!(instance instanceof AccountDomain)) throw new Error("no context");
+    const context = instance.view(reads(env.directory), reads(env.signin));
+    if (context === undefined) throw new Error("no context");
+    return run(context);
   });
 }
 
@@ -470,16 +465,9 @@ describe("an agent's goal", () => {
     expect(await wakesQueued()).toEqual([later + 1]);
     const fire = (wakeAt: number) =>
       runInDurableObject(stubOf("agent"), async (instance) => {
-        if (
-          !(instance instanceof AccountDomain) ||
-          instance.context === undefined
-        )
-          throw new Error("no context");
-        const context = instance.unitOf(
-          instance.context,
-          reads(env.directory),
-          reads(env.signin),
-        );
+        if (!(instance instanceof AccountDomain)) throw new Error("no context");
+        const context = instance.view(reads(env.directory), reads(env.signin));
+        if (context === undefined) throw new Error("no context");
         const session = SessionSql.selectLive(context.sql, AGENT)?.id ?? "";
         await SessionOps.tellRested(context, { session, wakeAt });
       });

@@ -1544,7 +1544,7 @@ describe("forks", () => {
     const refused = await runInDurableObject(
       domain(forkId),
       async (instance: RepoDomain) => {
-        const context = instance.initContext(reads(env.directory));
+        const context = instance.view(reads(env.directory));
         if (context === undefined) throw new Error("the fork isn't live");
         try {
           await ForksOps.lend(
