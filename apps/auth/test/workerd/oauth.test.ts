@@ -9,7 +9,9 @@ import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
 import { SELF, env, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, inject, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
-import type { AccountDomain } from "../../src/account/account-domain.ts";
+import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as ConnectorActor from "../../src/connector/connector-actor.ts";
+import { PRUNE_GRANTS } from "../../src/connector/connector-ops.ts";
 import { NOBODY } from "@githost/lib/audit";
 import { endAccount } from "../../src/account/account-ops.ts";
 import * as AccountSql from "../../src/account/account-sql.ts";
@@ -25,6 +27,7 @@ import {
   type AnyFixture,
 } from "./replay.ts";
 import { countRowsAt, expectWithinRoute, type Rows } from "./rows-at.ts";
+import { expectWithin, spentBy } from "./rows-spent.ts";
 
 const ORIGIN = "http://127.0.0.1:8787";
 const RESOURCE = ORIGIN + "/mcp";
@@ -731,5 +734,176 @@ describe("what a connection's routes read and write at the person's Account", ()
       ...Object.entries(many),
     ])
       expectWithinRoute(label.replace(/ \(.*\)$/, ""), rows);
+  });
+});
+
+/** What the person's Account holds of its connections: each grant's id, and how many tokens each has. */
+async function heldConnections(): Promise<Readonly<Record<string, number>>> {
+  return await runInDurableObject(stubOf("person"), (_instance, state) => {
+    const { sql } = state.storage;
+    const held: Record<string, number> = {};
+    for (const { id } of sql
+      .exec<{ id: string }>("SELECT id FROM ConnectorGrant")
+      .toArray())
+      held[id] = 0;
+    for (const { grantId, n } of sql
+      .exec<{ grantId: string; n: number }>(
+        "SELECT grantId, count(*) AS n FROM ConnectorToken GROUP BY grantId",
+      )
+      .toArray())
+      held[grantId] = n;
+    return held;
+  });
+}
+
+/** One connector/prune step at the person's Account, as its queue runs it: the rows it spent. */
+async function pruneStep(): Promise<{ read: number; written: number }> {
+  return await runInDurableObject(stubOf("person"), async (instance) => {
+    if (!(instance instanceof AccountDomain)) throw new Error("not an Account");
+    const context = instance.initContext(
+      reads(env.directory),
+      reads(env.signin),
+    );
+    if (context === undefined) throw new Error("not constructed");
+    return await spentBy(context, (c) =>
+      ConnectorActor.receive({ context: c }, { type: "connector/prune" }),
+    );
+  });
+}
+
+/** Whether a connector/prune step waits on the person's queue. */
+async function pruneWaits(): Promise<boolean> {
+  return await runInDurableObject(
+    stubOf("person"),
+    (_instance, state) =>
+      state.storage.sql
+        .exec<{ n: number }>(
+          "SELECT count(*) AS n FROM actor_queue WHERE type = 'connector/prune'",
+        )
+        .one().n > 0,
+  );
+}
+
+describe("removing the connections that no longer stand", () => {
+  beforeEach(async () => {
+    await makeWorld(SERVICE_FIXTURES.connections);
+  });
+
+  it("removes an ended connection with its tokens, and keeps a standing one's, so a reuse is still caught", async () => {
+    // One connection that stands, refreshed twice: its first refresh token is rotated history.
+    const kept = await exchangeCode(await approvedCode());
+    const first = String(field(kept.body, "refresh_token"));
+    const second = await tokenCall({
+      grant_type: "refresh_token",
+      refresh_token: first,
+    });
+    expect(second.status).toBe(200);
+    expect(
+      (
+        await tokenCall({
+          grant_type: "refresh_token",
+          refresh_token: String(field(second.body, "refresh_token")),
+        })
+      ).status,
+    ).toBe(200);
+    // Another, ended from Settings.
+    const ended = await exchangeCode(await approvedCode());
+    const listed = await send(
+      asPerson("GET", "/service/connections", "connections", null),
+    );
+    const connections = field(listed.body, "connections");
+    const ids = Array.isArray(connections)
+      ? connections.map((c: unknown) => String(field(c, "id")))
+      : [];
+    expect(ids.length).toBe(2);
+    const before = await heldConnections();
+    // Newest first: the one just made is the one to end.
+    const [endedId = "", keptId = ""] = ids;
+    expect(
+      (
+        await send({
+          ...asPerson(
+            "DELETE",
+            "/service/connections/" + encodeURIComponent(endedId),
+            "connections",
+            null,
+          ),
+          route: "/service/connections/:id",
+        })
+      ).status,
+    ).toBe(204);
+    expect(await pruneWaits()).toBe(true);
+    await pruneStep();
+    expect(await heldConnections()).toEqual({ [keptId]: before[keptId] });
+    expect(before[keptId]).toBe(6);
+    // Its tokens are refused as they were before it went.
+    expect(
+      (await verify(String(field(ended.body, "access_token")))).status,
+    ).toBe(401);
+    // The standing connection's first refresh token, used again: the connection ends.
+    const reused = await tokenCall({
+      grant_type: "refresh_token",
+      refresh_token: first,
+    });
+    expect(field(reused.body, "error_description")).toBe(
+      "refresh token reused; the connection is revoked",
+    );
+  });
+
+  it("removes the connections that ended by time once a new one is made", async () => {
+    await oldConnections(0, 0, 0);
+    await runInDurableObject(stubOf("person"), (_instance, state) => {
+      const { sql } = state.storage;
+      const now = Date.now();
+      // One idle 31 days, one past its end; neither was ever revoked.
+      for (const [id, endsAt, lastUsedAt] of [
+        ["idle", now + 86_400_000, now - 31 * 86_400_000],
+        ["over", now - 1_000, now - 2_000],
+      ] as const) {
+        sql.exec(
+          "INSERT INTO ConnectorGrant (id, clientId, clientName, redirectUri, resource, scope, createdAt, endsAt, lastUsedAt, revokedAt) VALUES (?, ?, 'Old', ?, ?, 'mcp', ?, ?, ?, NULL)",
+          id,
+          CLIENT_ID,
+          CLIENT_REDIRECT,
+          RESOURCE,
+          now - 40 * 86_400_000,
+          endsAt,
+          lastUsedAt,
+        );
+        sql.exec(
+          "INSERT INTO ConnectorToken (hash, grantId, kind, pair, expiresAt, createdAt) VALUES (?, ?, 'refresh', ?, NULL, ?)",
+          crypto.randomUUID(),
+          id,
+          id,
+          now - 40 * 86_400_000,
+        );
+      }
+    });
+    expect((await exchangeCode(await approvedCode())).status).toBe(200);
+    expect(await pruneWaits()).toBe(true);
+    await pruneStep();
+    const held = await heldConnections();
+    expect(Object.keys(held)).toHaveLength(1);
+    expect(held["idle"]).toBeUndefined();
+    expect(held["over"]).toBeUndefined();
+  });
+
+  it("removes a page of tokens a step, and asks again while there are more", async () => {
+    await oldConnections(PRUNE_GRANTS + 5, 120, 0);
+    const steps: { read: number; written: number }[] = [];
+    for (let i = 0; i < 10 && (i === 0 || (await pruneWaits())); i++) {
+      await runInDurableObject(stubOf("person"), (_instance, state) => {
+        state.storage.sql.exec(
+          "DELETE FROM actor_queue WHERE type = 'connector/prune'",
+        );
+      });
+      const spent = await pruneStep();
+      expectWithin("connector/prune", spent);
+      steps.push(spent);
+    }
+    // 25 connections of 120 tokens, 1,000 a step: four steps, the last finding none left to ask for.
+    expect(steps).toHaveLength(4);
+    expect(await heldConnections()).toEqual({});
+    console.log("connector/prune steps " + JSON.stringify(steps));
   });
 });

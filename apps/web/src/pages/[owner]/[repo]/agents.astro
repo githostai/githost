@@ -82,7 +82,7 @@ const none = said.length === 0 && done.length === 0;
     <div data-aw-said>
       {said.length > 0 ? (
         <ol class="said-list" aria-label="What each agent last said">
-          {first.map((a) => <AgentStatus agent={a} viewer={null} links={links} within={name} mentionHref={mentionHref} whose={several ? ownerOf(a.login) : null} />)}
+          {first.map((a) => <AgentStatus agent={a} viewer={null} links={links} within={name} mentionHref={mentionHref} whose={several ? ownerOf(a.login) : null} restUnderMore />)}
         </ol>
       ) : !none && <p class="aw-still">No agent has said anything here in the last day.</p>}
     </div>
@@ -103,7 +103,7 @@ const none = said.length === 0 && done.length === 0;
         <details class="aw-rest">
           <summary>{plural(rest.length, "more agent")}</summary>
           <ol class="said-list" aria-label={`What ${plural(rest.length, "more agent")} last said`}>
-            {rest.map((a) => <AgentStatus agent={a} viewer={null} links={links} within={name} mentionHref={mentionHref} whose={several ? ownerOf(a.login) : null} />)}
+            {rest.map((a) => <AgentStatus agent={a} viewer={null} links={links} within={name} mentionHref={mentionHref} whose={several ? ownerOf(a.login) : null} restUnderMore />)}
           </ol>
         </details>
       )}

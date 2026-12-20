@@ -452,7 +452,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "POST",
     path: "/connector/token",
-    // A code's exchange counts the standing connections by reading every connection the person ever made, a row each, which nothing removes (tests/system/rows.json): 207 R, 12 W beside 200. A refresh: 9 R, 10 W.
+    // A code's exchange counts the standing connections, a row for each the person holds: at most the 100 that may
+    // stand, and those ended since the last connector/prune step, which the end queued. 207 R, 12 W beside 200 ended
+    // and not yet removed; it queues that step itself. A refresh: 9 R, 10 W.
     rows: { read: 260, written: 15 },
     accepts: [raw],
     subrequests: 0,
@@ -474,7 +476,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "GET",
     path: "/connector/grants",
-    // Reads every connection the person ever made, a row each, which nothing removes (tests/system/rows.json): 202 R beside 200.
+    // A row for each connection the person holds: at most the 100 that may stand, and those ended since the last
+    // connector/prune step. 202 R beside 200 ended and not yet removed.
     rows: { read: 260, written: 0 },
     accepts: [service(["auth"], "connections")],
     subrequests: 0,
@@ -484,7 +487,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "DELETE",
     path: "/connector/grants/:id",
-    // Ends every token the connection ever issued, about 4 rows read and 1 written each, and its refreshes add a pair an hour, which nothing removes (tests/system/rows.json): 820 R, 205 W beside 200.
+    // Ends every token the connection issued, about 4 rows read and 1 written each. A standing connection keeps its
+    // rotated tokens, a pair for each refresh, so a reused one is caught (tests/system/rows.json): 820 R, 205 W
+    // beside 200. connector/prune removes them after.
     rows: { read: 1030, written: 260 },
     accepts: [service(["auth"], "connections")],
     subrequests: 0,

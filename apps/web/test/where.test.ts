@@ -51,8 +51,14 @@ void describe("what a form offers", () => {
       ],
     };
     const line = offered([bare], kept).find((c) => c.value === "r2");
-    assert.match(line?.detail ?? "", /Without Claude Code's sandbox.*change any file the person who joined it can/);
-    assert.doesNotMatch(offered([laptop], kept).find((c) => c.value === "r2")?.detail ?? "", /sandbox/);
+    assert.match(
+      line?.detail ?? "",
+      /Without Claude Code's sandbox.*change any file the person who joined it can/,
+    );
+    assert.doesNotMatch(
+      offered([laptop], kept).find((c) => c.value === "r2")?.detail ?? "",
+      /sandbox/,
+    );
   });
   void it("is any of several, githost, the one and then the other, then each computer, one that's on first", () => {
     assert.deepEqual(

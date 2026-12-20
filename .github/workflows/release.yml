@@ -16,9 +16,11 @@
 #
 # The Linux programs are linked to no library of the system's, so one runs on any distribution.
 #
-# Before any of it is drafted, `try` installs the packed program with Homebrew on a Mac and a Linux with
-# no Rust, joins a githost served there, and runs agents under it: a stand-in's, then a real Claude Code's,
-# which has to be kept to its own files. Every credential, githost and the model are made up.
+# Beside the draft, `try` installs the packed program with Homebrew on a Mac and a Linux with no Rust,
+# joins a githost served there, and runs agents under it: a stand-in's, then a real Claude Code's, which
+# has to be kept to its own files, and `walk` follows the guide. Every credential, githost and the model
+# are made up. The draft doesn't wait for them: while githost is in development a release is for using,
+# and what they find goes into the next one, so whoever publishes reads them as they come.
 name: release
 
 run-name: release ${{ inputs.version }}${{ inputs.draft && ', a draft' || ', built and kept nowhere' }}
@@ -341,7 +343,7 @@ jobs:
 
   release:
     name: sums and formula
-    needs: [build, try, walk]
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

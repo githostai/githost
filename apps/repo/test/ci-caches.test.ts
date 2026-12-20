@@ -441,6 +441,35 @@ describe("the cache's rows", () => {
     expect(r.written).toBeLessThanOrEqual(RESERVE.written);
   }, 120_000);
 
+  it("restore a broad prefix's newest entry from the newest made, and a prefix none of those match from its whole range", async () => {
+    const c = await filled(1000);
+    // 100 entries of another kind made after the thousand: none of the newest match npm-linux-.
+    await runInDurableObject(
+      c.w.stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "WITH RECURSIVE i(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM i WHERE k < 100) " +
+            "INSERT INTO ci_caches (scope, key, version, size, status, created_at, accessed_at) " +
+            "SELECT 'refs/heads/main', 'pip-linux-' || k, ?, 1, 'ready', 2000 + k, 2000 + k FROM i",
+          V,
+        );
+      },
+    );
+    const hit = async (prefix: string) => {
+      const res = await c.door(
+        "/lookup",
+        "POST",
+        JSON.stringify({ keys: ["none", prefix], version: V }),
+      );
+      const body: { hit?: { key: string } } = await res.json();
+      return body.hit?.key;
+    };
+    expect(await hit("npm-linux-")).toBe("npm-linux-1000");
+    expect(await hit("pip-linux-")).toBe("pip-linux-100");
+    expect(await hit("npm-linux-99")).toBe("npm-linux-999");
+    expect(await hit("go-")).toBeUndefined();
+  }, 120_000);
+
   it("evict the least recently used past MAX_CACHE_ENTRIES", async () => {
     const c = await filled(CiCachesOps.MAX_CACHE_ENTRIES);
     const made = await c.door(

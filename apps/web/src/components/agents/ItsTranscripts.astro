@@ -43,7 +43,7 @@ const where = (m: Machine.Choice) =>
     </li>
   ) : (
     <li>
-      <form id={`tr-${m.machineId}`} method="post" action={page}>
+      <form id={`tr-${m.machineId}`} method="post" action={page} data-awaits>
         <input type="hidden" name="machine" value={m.machineId} />
         <div class="set-body">
           <fieldset class="tr-choices">
