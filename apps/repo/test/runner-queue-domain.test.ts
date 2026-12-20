@@ -4390,7 +4390,10 @@ describe("a container runner", () => {
     for (let i = 0; i < 4; i++) {
       await endReport("it stopped");
       await later(0);
-      expect(f.sent.at(-1)).toMatchObject({ state: "asleep", cut: "it stopped" });
+      expect(f.sent.at(-1)).toMatchObject({
+        state: "asleep",
+        cut: "it stopped",
+      });
       expect(await wokenByAccount("it stopped")).toMatchObject({
         cut: "it stopped",
       });
