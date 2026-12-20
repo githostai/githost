@@ -1,5 +1,5 @@
-// Adding a computer with a code, at the account it will belong to (the wiki's
-// How-a-persons-computer-runs-agents, "Joining with a code"). Whoever may add a computer makes the code and
+// Adding a computer with a code, at the account it will belong to
+// (docs/contributing/runners.md, "Joining a computer"). Whoever may add a computer makes the code and
 // says yes to the computer that answered it, each time signed in to githost themselves: never on a token,
 // nor in a browser a token opened. The person at the computer says yes there. Only then does the computer
 // collect a credential, with the secret it answered with.
@@ -121,25 +121,48 @@ async function look(
   return view(access.context, row);
 }
 
+/** POST /joins/:id/add's body: the words the page showed, and who else may start agents there. */
+function parseAdd(body: Readonly<Record<string, unknown>>): {
+  readonly words: string;
+  readonly others: readonly number[];
+} {
+  const { words, others = [] } = body;
+  if (
+    !Array.isArray(others) ||
+    others.length > Join.MAX_OTHERS ||
+    !others.every((id) => typeof id === "number" && AccountOps.isId(id))
+  )
+    throw invalid(
+      "others: at most " + String(Join.MAX_OTHERS) + " account ids",
+    );
+  return { words: typeof words === "string" ? words : "", others };
+}
+
 /**
  * POST /joins/:id/add: the page's yes, to the computer whose three words it showed. The words come back with
- * it, so a yes is only ever to what was on the page.
+ * it, so a yes is only ever to what was on the page. Whoever says it registers the computer, so it's theirs to
+ * say who else may start agents on it (RunnerOps.changeAllowed): nobody, unless they name them here.
  */
 async function add(
   access: Account.ContextAccess,
   id: string,
-  words: string,
+  yes: { readonly words: string; readonly others: readonly number[] },
   now: number,
 ): Promise<Join.View> {
   const by = await RunnerOps.requireRole(access, "owner");
   const { context } = access;
   const { accountId } = RunnerOps.requireLiveOwner(context);
   RunnerOps.requireRoom(context);
-  if (find(context, id, now)?.words !== words) throw noJoin();
+  if (find(context, id, now)?.words !== yes.words) throw noJoin();
   const row = JoinSql.add(
     context.sql,
     { accountId, id },
-    { id: by, now, runnerId: RunnerOps.newRunnerId() },
+    {
+      id: by,
+      now,
+      runnerId: RunnerOps.newRunnerId(),
+      others: [...new Set(yes.others)].filter((other) => other !== by),
+    },
   );
   if (row !== undefined) return view(context, row);
   // Pressed twice: it's as it was said the first time.
@@ -205,7 +228,7 @@ async function answer(
   const { context } = access;
   const codeHash = await Credential.hash(body.code);
   const secretHash = await Credential.hash(body.secret);
-  const { login } = RunnerOps.requireLiveOwner(context);
+  const { login, type } = RunnerOps.requireLiveOwner(context);
   const words = pickWords();
   const row = JoinSql.answer(context.sql, codeHash, {
     secretHash,
@@ -221,6 +244,7 @@ async function answer(
   return {
     join: row.id,
     account: login,
+    accountType: type === "Organization" ? "Organization" : "User",
     words: words.split(" "),
     expiresIn: Math.floor((row.expiresAt - now) / 1000),
   };
@@ -329,6 +353,20 @@ async function collect(
         createdBy: addedBy,
         createdAt: now,
       });
+      for (const allowedId of Join.othersOf(row))
+        RunnerSql.changeAllowed(
+          context.sql,
+          { accountId, id: runnerId },
+          {
+            allowedId,
+            change: "added",
+            changedBy: addedBy,
+            // Said by a person signed in themselves: a code's routes refuse a token, and a browser one
+            // opened, before they come here (AccountDomain, requireSignedInPerson).
+            through: "session",
+            at: now,
+          },
+        );
       return;
     }
     if (
@@ -362,6 +400,7 @@ export {
   look,
   make,
   noJoin,
+  parseAdd,
   parseAnswer,
   refuse,
   said,

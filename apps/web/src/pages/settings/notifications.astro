@@ -95,7 +95,8 @@ const note = flash(Astro.url);
 const editing = devices.find((d) => d.id === Astro.url.searchParams.get("edit"));
 const confirming =
   Astro.url.searchParams.get("confirm") === "remove" ? devices.find((d) => d.id === Astro.url.searchParams.get("id")) : undefined;
-// Subjects first: muting one is what the notifications page offers; a repository is GitHub parity.
+// Subjects first: muting one is what the notifications page offers; muting a repository is as on
+// GitHub.
 const mutedSubjects = muted.filter((m) => m.kind !== "repo");
 const mutedRepos = muted.filter((m) => m.kind === "repo");
 /** A thread's or subject's subject key, `7|Issue|12`, as people say it: "Issue #12". */
@@ -275,13 +276,13 @@ const mobile = (d: PushDevice) => /iphone|ipad|android|phone|pixel|galaxy/i.test
   for (const el of document.querySelectorAll<HTMLInputElement>("input[data-browser-zone]")) if (el.value === "") el.value = zone;
 </script>
 <style>
-  .dev-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }
-  .dev-edit { display: grid; gap: var(--space-4); padding: var(--space-4); border-top: 1px solid var(--border-muted); }
-  .dev-quiet { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
-  .dev-quiet legend { font-weight: var(--fw-semibold); padding: 0; margin-bottom: var(--space-2); }
-  .dev-check { display: flex; gap: var(--space-2); align-items: center; }
-  .dev-times { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
-  .dev-foot { display: flex; gap: var(--space-2); justify-content: flex-end; }
-  :global(.device-on) { display: grid; gap: var(--space-3); justify-items: start; } /* global: an island's markup, which carries no scope (ThisDevice's form) */
+  .dev-actions { display: flex; flex-wrap: wrap; gap: var(--space-inline); justify-content: flex-end; }
+  .dev-edit { display: grid; gap: var(--gap-rows); padding: var(--gap-rows); border-top: 1px solid var(--border-muted); }
+  .dev-quiet { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-inline); }
+  .dev-quiet legend { font-weight: var(--fw-semibold); padding: 0; margin-bottom: var(--space-inline); }
+  .dev-check { display: flex; gap: var(--space-inline); align-items: center; }
+  .dev-times { display: flex; gap: var(--space-inline); align-items: center; flex-wrap: wrap; }
+  .dev-foot { display: flex; gap: var(--space-inline); justify-content: flex-end; }
+  :global(.device-on) { display: grid; gap: var(--space-parts); justify-items: start; } /* global: an island's markup, which carries no scope (ThisDevice's form) */
   :global(.device-on .field) { width: min(100%, 20rem); } /* global: an island's markup, which carries no scope (ThisDevice's form) */
 </style>

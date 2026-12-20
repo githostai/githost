@@ -67,6 +67,7 @@ const REPO_FIXTURES = {
       createdAt: 0,
       updatedAt: 0,
       pushedAt: null,
+      archivedAt: null,
       wikiOf: null,
       wikiId: null,
     },
@@ -352,7 +353,7 @@ const REPO_FIXTURES = {
     match: ["name", "oid"],
   } satisfies Fixture<null, Refs.Branch>,
   anonymousListsTheBranches: {
-    name: "anyone lists a public repository's branches, a page at a time, with the total",
+    name: "anyone lists a public repository's branches, a page at a time, and whether another follows",
     method: "GET",
     route: "/refs/branches",
     path: "/refs/branches?page=1&per_page=30",
@@ -362,9 +363,9 @@ const REPO_FIXTURES = {
     status: 200,
     answer: {
       items: [{ name: "main", oid: MAIN, protected: false }],
-      total: 1,
+      more: false,
     },
-    match: ["total"],
+    match: ["more"],
   } satisfies Fixture<null, Refs.BranchPage>,
   webCountsBranchesAndTags: {
     name: "web counts the branches and tags for the repository home",

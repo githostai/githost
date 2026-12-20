@@ -1,7 +1,6 @@
 ---
-import Count from "../../components/Count.astro";
 import Pagination from "../../components/Pagination.astro";
-import { atLeast, exactly, keyAt, keyLinks } from "../../lib/paging";
+import { keyAt, keyLinks } from "../../lib/paging";
 import Button from "../../components/Button.astro";
 import Flash from "../../components/Flash.astro";
 import Icon from "../../components/Icon.astro";
@@ -9,11 +8,12 @@ import PageHeader from "../../components/PageHeader.astro";
 import Time from "../../components/Time.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
-import { myWatches, unwatch, watchKey, type MyWatch } from "../../lib/account/watching";
+import { myWatches, unwatch, unwatchRepo, watchKey, type MyWatch } from "../../lib/account/watching";
 import { blobPath, repoPath, settingsPath, treePath } from "../../lib/format";
 import { flash } from "../../lib/page";
 
-// Settings → Watching: every path you watch, in every repository, from a page's Watch button, an
+// Settings → Watching: the repositories you watch whole (the Watch menu in a repository's header), then
+// every path you watch, in every repository, from a page's Watch button, an
 // agent's MCP call or the API, with the branch it follows and when it last notified you; Unwatch on each.
 // Unwatching asks nothing first: nothing is lost, and Watch on the page makes it again.
 // The viewer's Inbox's copies of their watches, named by the directory; Unwatch goes to the
@@ -28,6 +28,15 @@ if (Astro.request.method === "POST") {
   const repo = String(form.get("repo") ?? "");
   const id = String(form.get("id") ?? "");
   const repoId = Number(form.get("repoId") ?? "");
+  if (String(form.get("action") ?? "") === "unwatch-repo" && Number.isSafeInteger(repoId) && repoId > 0) {
+    try {
+      await unwatchRepo(services, repoId);
+      return Astro.redirect(withQ({ done: `Unwatched ${repo}. You still hear about what you take part in there.`, gone: `repo:${repoId}`, at: String(Date.now()) }), 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(withQ({ failed: `That didn't work: ${e.message}.` }), 303);
+    }
+  }
   if (String(form.get("action") ?? "") === "unwatch" && id !== "" && Number.isSafeInteger(repoId) && repoId > 0) {
     try {
       await unwatch(services, repoId, id);
@@ -54,11 +63,7 @@ const links = keyLinks(Astro.url, at, watchPage.next);
 const ended = Date.now() - Number(Astro.url.searchParams.get("at") ?? 0);
 const gone = ended >= 0 && ended < 60_000 ? Astro.url.searchParams.get("gone") : null;
 const list = watchPage.items.filter((w) => `${w.repoId}:${w.id}` !== gone);
-// The Inbox gives no total: the first page counts exactly when it's the only one, else at least
-// what it holds and one more; a later page counts only its own (the trail is the browser's to send).
-const n = list.length;
-const total = at.after === null ? (watchPage.next === null ? exactly(n) : atLeast(n + 1)) : atLeast(n);
-const why = at.after === null ? "Counted to this page: the rest are on the pages after it" : "Counted on this page: the ones before it aren't counted again";
+const whole = watchPage.repos.filter((r) => `repo:${r.repoId}` !== gone);
 const note = flash(Astro.url);
 // By repository, as the Inbox lists them; watches whose repository is gone last, unlinked, so
 // they can still be ended.
@@ -77,35 +82,70 @@ const linkOf = (repo: string, ref: string | null, glob: string): string | null =
   return ref !== null ? blobPath(repo, ref, glob) : `${repoPath(repo)}/blob?${new URLSearchParams({ path: glob })}`;
 };
 const words = (glob: string): string => {
-  if (glob === "**") return "Everything";
+  if (glob === "**") return "Every file";
   const dir = folderOf(glob);
   return dir !== null ? `${dir}/` : glob;
 };
 // A deleted repository's watch can't be ended (its Repo answers 404) until the purge drops it from
 // the Inbox; its row says why instead of offering Unwatch.
+/** A repository's name over its watched files: under "Files and folders" when the repositories watched whole come first. */
+const RepoHeading = whole.length > 0 ? "h3" : "h2";
 const endable = (repo: string | null): boolean => repo !== null;
 ---
 <SettingsLayout title="Watching" current="watching">
   <PageHeader title="Watching">
     <Fragment slot="description">
-      Paths you hear about when someone else changes them: once, until you read the notification. An agent can also wait for one thing, such as a build finishing. Watch from any file, folder or project page; agents watch through githost's MCP server.
+      What you hear about beyond what you take part in: everything said and released in a repository, or changes to a file or folder. Choose Watch at the top of a repository, or on a file or folder in it. Agents watch through githost's MCP server, and can also wait for one thing, such as a build finishing.
     </Fragment>
   </PageHeader>
 
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
 
-    {list.length > 0 && <p class="set-count"><Count n={total} one="watch" many="watches" why={why} /></p>}
-    {list.length === 0 ? (
+    {whole.length > 0 && (
+      <section aria-labelledby="w-repos" class="watch-kind">
+        <div class="set-head watch-head"><h2 id="w-repos">Repositories</h2></div>
+        <div class="set-sheet">
+          <ul class="set-rows" aria-labelledby="w-repos">
+            {whole.map((r) => (
+              <li>
+                <div class="set-row">
+                  <div class="set-who">
+                    <span class="set-icon" aria-hidden="true"><Icon name="eye" /></span>
+                    <div class="set-row-main">
+                      <p class="set-row-h watch-paths"><a href={repoPath(r.name)}>{r.name}</a></p>
+                      <p class="set-row-d">Every release, issue and pull request, and what's said on them. Watching since <Time at={r.since} />.</p>
+                    </div>
+                  </div>
+                  <div class="set-row-side">
+                    <form method="post" action={here}>
+                      <input type="hidden" name="action" value="unwatch-repo" />
+                      <input type="hidden" name="repo" value={r.name} />
+                      <input type="hidden" name="repoId" value={String(r.repoId)} />
+                      <Button type="submit" size="sm" aria-label={`Unwatch ${r.name}`}>Unwatch</Button>
+                    </form>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+        {watchPage.moreRepos && <p class="muted small">These are the first {whole.length}. <code>GET /user/subscriptions</code> lists them all.</p>}
+      </section>
+    )}
+    {list.length === 0 ? whole.length === 0 && (
       <section class="set-sec" aria-label="Watching">
         <div class="set-sheet">
-          <p class="set-empty"><Icon name="eye" /> You aren't watching anything. Choose Watch on a file, folder or project page to hear when someone else changes it.</p>
+          <p class="set-empty"><Icon name="eye" /> You aren't watching anything. Choose Watch at the top of a repository to hear what's said in it, or on a file or folder to hear when someone else changes it.</p>
         </div>
       </section>
-    ) : repos.map((repo, i) => (
+    ) : (
+      <section class="watch-kind" aria-label="Files and folders">
+        {whole.length > 0 && <div class="set-head watch-head"><h2>Files and folders</h2></div>}
+        {repos.map((repo, i) => (
       <section aria-labelledby={`w-${i}`} class="set-sec">
         <div class="set-head">
-          <h2 id={`w-${i}`}>{repo !== null ? <a href={repoPath(repo)}>{repo}</a> : "Deleted repositories"}</h2>
+          <RepoHeading id={`w-${i}`}>{repo !== null ? <a href={repoPath(repo)}>{repo}</a> : "Deleted repositories"}</RepoHeading>
         </div>
         <div class="set-sheet">
           <ul class="set-rows" aria-labelledby={`w-${i}`}>
@@ -156,11 +196,17 @@ const endable = (repo: string | null): boolean => repo !== null;
           </ul>
         </div>
       </section>
-    ))}
+        ))}
+      </section>
+    )}
     <Pagination label="Watch pages" previous={links.previous} following={links.next} />
   </div>
 </SettingsLayout>
 <style>
+  /* One kind of watch: its head, then its sheets, closer to each other than the two kinds are. */
+  .watch-kind { display: flex; flex-direction: column; gap: var(--gap-rows); }
+  /* A head over several sheets, in line with the words in them as each sheet's own head is. */
+  .watch-head { padding-inline: var(--head-inset); }
   .watch-paths { overflow-wrap: anywhere; }
   /* Why there's no Unwatch: a fact about this one, in ink. */
   .watch-gone { margin: 0; font-size: var(--text-sm); }

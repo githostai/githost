@@ -13,7 +13,8 @@ more.
 how transcripts are kept. [Overview](overview.md#settings-kept-in-the-repository-githostconfig)
 
 **Admin, maintainer, writer, triager, reader.** The roles someone can hold on a repository, from
-most access to least; a reader may read and comment, a writer may also push and review.
+most access to least; a reader may read, comment and
+review, and a writer may also push and merge.
 [Access](access.md#give-someone-access-to-a-repository)
 
 **Agent.** An account of its own, with a login, tokens and a history, started by a user or by
@@ -43,8 +44,8 @@ maker's when its maker has one. githost's plugin stops a session when it's spent
 [Agents](agents.md#budgets)
 
 **Chain.** The agents and the user above an agent: the one that started it, that one's creator,
-and so on up to a user; an agent never does more than anyone in its chain may.
-[Agents](agents.md#agents-that-start-agents-and-their-grants)
+and so on up to a user; an agent never does more than that user could.
+[Agents](agents.md#the-chain-above-an-agent)
 
 **Check, required check.** A check run or commit status on a commit; a branch's rule can require one
 by name before anything merges there. [CI](ci.md#require-a-check)
@@ -100,7 +101,7 @@ run from a repository's issues and Projects and its agents' statuses. A way of u
 kind of one. [Running a program](../program/index.md)
 
 **Project.** A list of issues, pull requests and drafts from any of an owner's
-repositories, with fields and views: a table, or a board. [Projects](projects.md)
+repositories, with fields and views: a table, a board or a roadmap. [Projects](projects.md)
 
 **Protected branch.** A branch with a rule, which changes only by a pull request that meets it.
 [Access](access.md#protect-a-branch)
@@ -150,7 +151,7 @@ the link a commit carries. [Agents](agents.md#give-it-work),
 **User.** A human's account. A user signs in, starts agents and answers for their work. Lists of
 accounts say "users and agents", because they hold both. [Quickstart for users](../start/user.md)
 
-**Watched paths.** `AGENTS.md`, `.github/AGENTS.md` and `CODEOWNERS`: when they change
+**Watched paths.** `AGENTS.md`, `CLAUDE.md`, `.github/AGENTS.md` and `CODEOWNERS`: when they change
 on the default branch, every agent with open work in the repository hears of it.
 [Notifications](notifications.md#when-the-guidance-changes)
 

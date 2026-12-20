@@ -429,8 +429,24 @@ function listThreads(
   if (q.place === "repository") where.push("t.repo_id IS NOT NULL");
   if (q.place === "account") where.push("t.repo_id IS NULL");
   if (after !== null) {
-    where.push("(t.updated_at < ? OR (t.updated_at = ? AND t.thread_id < ?))");
-    args.push(after.updatedAt, after.updatedAt, after.threadId);
+    where.push("(t.updated_at, t.thread_id) < (?, ?)");
+    args.push(after.updatedAt, after.threadId);
+  }
+  if (q.skip !== undefined && q.skip > 0) {
+    // The last thread skipped is found without its slot, and the page goes on from it: an OFFSET on
+    // the page itself would join every thread it passes over.
+    const passed = sql
+      .exec<{ updatedAt: number; threadId: number }>(
+        "SELECT t.updated_at AS updatedAt, t.thread_id AS threadId FROM threads t WHERE " +
+          where.join(" AND ") +
+          " ORDER BY t.updated_at DESC, t.thread_id DESC LIMIT 1 OFFSET ?",
+        ...args,
+        q.skip - 1,
+      )
+      .toArray()[0];
+    if (passed === undefined) return { threads: [], next: null };
+    where.push("(t.updated_at, t.thread_id) < (?, ?)");
+    args.push(passed.updatedAt, passed.threadId);
   }
   const rows = sql
     .exec<ThreadRow>(
@@ -438,10 +454,9 @@ function listThreads(
         COLUMNS +
         " WHERE " +
         where.join(" AND ") +
-        " ORDER BY t.updated_at DESC, t.thread_id DESC LIMIT ? OFFSET ?",
+        " ORDER BY t.updated_at DESC, t.thread_id DESC LIMIT ?",
       ...args,
       q.limit,
-      q.skip ?? 0,
     )
     .toArray();
   const last = rows.at(-1);
@@ -558,6 +573,51 @@ function doneThread(sql: SqlStorage, threadId: number): string | undefined {
     .toArray()[0]?.key;
 }
 
+/** Away this long, and the next look starts a new visit (githost#157, "Since they last looked"). */
+const VISIT_GAP_MS = 30 * 60_000;
+/** Within a visit, when it was last seen is kept to the minute: a load a minute writes nothing. */
+const VISIT_TICK_MS = 60_000;
+
+/**
+ * A look at Home at `now`: where "since" counts from, the start of the visit before this one, or null
+ * on a first visit. A visit starts after VISIT_GAP_MS away and holds still while it lasts, on every
+ * device, with nothing to press. Three markers (visit:start, visit:last, visit:since), read together.
+ */
+function visit(sql: SqlStorage, now: number): number | null {
+  const held = new Map(
+    sql
+      .exec<{ thing: string; at: number }>(
+        "SELECT thing, at FROM marks WHERE thing IN ('visit:start', 'visit:last', 'visit:since')",
+      )
+      .toArray()
+      .map((r) => [r.thing, r.at] as const),
+  );
+  const put = (thing: string, at: number) =>
+    sql
+      .exec(
+        "INSERT INTO marks (thing, at) VALUES (?, ?) ON CONFLICT (thing) DO UPDATE SET at = excluded.at RETURNING thing",
+        thing,
+        at,
+      )
+      .toArray();
+  const start = held.get("visit:start");
+  const last = held.get("visit:last");
+  const since = held.get("visit:since") ?? null;
+  if (start === undefined || last === undefined) {
+    put("visit:start", now);
+    put("visit:last", now);
+    return null;
+  }
+  if (now - last > VISIT_GAP_MS) {
+    put("visit:since", start);
+    put("visit:start", now);
+    put("visit:last", now);
+    return start;
+  }
+  if (now - last > VISIT_TICK_MS) put("visit:last", now);
+  return since;
+}
+
 /**
  * Move the read marker for `thing` to `at` unless it's already later (two tabs can't move it back);
  * `at` 0 only reads. Where it stood before.
@@ -623,6 +683,7 @@ export {
   insertNotice,
   listThreads as list,
   moveMark,
+  visit,
   readKeys,
   readThread as read,
   readUpTo,

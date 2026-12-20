@@ -230,6 +230,7 @@ function review(
     ),
     parent: row.parent,
     typeId: row.typeId,
+    milestone: row.milestone,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     closedAt: row.closedAt,
@@ -268,6 +269,28 @@ function label(sql: SqlStorage, repoId: number, labelId: number): Outgoing[] {
       ];
 }
 
+/** A milestone as it stands after its event, as `label` says a label. */
+function milestone(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+): Outgoing[] {
+  const row = IssuesSql.selectMilestoneRow(sql, number);
+  return row === undefined
+    ? []
+    : [
+        {
+          type: "repo/milestone",
+          repoId,
+          milestone: {
+            number,
+            title: row.title,
+            deleted: row.deletedAt !== null,
+          },
+        },
+      ];
+}
+
 /**
  * A feed payload, without its fields when they'd outgrow a feed row. `tell` and `own` are for notify,
  * which reads them from the event itself: whom it tells, and what each hears.
@@ -297,7 +320,9 @@ function translate(
     case "repo.created":
       return [created(repo), facts(sql, repo)];
     case "repo.edited": {
-      const out: Outgoing[] = [];
+      // A restore from a backup brings the date it was created, which only its creation sends.
+      const out: Outgoing[] =
+        event.payload["restore"] === true ? [created(repo)] : [];
       if (
         event.payload.renamedFrom !== null &&
         event.payload.renamedFrom !== undefined
@@ -386,14 +411,15 @@ function translate(
         ? (event.actor?.accountId ?? null)
         : null,
   };
-  const labelId = Number(event.subject.id);
+  const subjectId = Number(event.subject.id);
+  const named = Number.isSafeInteger(subjectId) && subjectId > 0;
   const out: Outgoing[] = about
     ? [feed, review(sql, repoId, number, added)]
-    : event.subject.kind === "label" &&
-        Number.isSafeInteger(labelId) &&
-        labelId > 0
-      ? [feed, ...label(sql, repoId, labelId)]
-      : [feed];
+    : event.subject.kind === "label" && named
+      ? [feed, ...label(sql, repoId, subjectId)]
+      : event.subject.kind === "milestone" && named
+        ? [feed, ...milestone(sql, repoId, subjectId)]
+        : [feed];
   if (OPEN_PULL_EVENTS.has(event.type)) out.push(facts(sql, repo));
   if (wrote === "changed" && words !== undefined)
     out.unshift({
@@ -407,4 +433,14 @@ function translate(
   return out;
 }
 
-export { NONE_ADDED, checks, created, facts, feedRef, review, translate };
+export {
+  NONE_ADDED,
+  checks,
+  created,
+  facts,
+  feedRef,
+  label,
+  milestone,
+  review,
+  translate,
+};

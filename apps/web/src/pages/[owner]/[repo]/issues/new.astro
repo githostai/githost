@@ -176,6 +176,6 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
   /* Without the sidebar the form keeps a reading width. */
   .new-issue:not(.cols) { max-width: 48rem; }
   /* The island's hint, under the title; empty (and taking no room) when there's nothing like it. */
-  .field :global(.similar-h) { margin: var(--space-1) 0 0; } /* global: an island's markup, which carries no scope (SimilarIssues) */
-  .field :global(.similar-list) { list-style: none; margin: var(--space-1) 0 0; padding: 0; display: grid; gap: var(--space-1); } /* global: an island's markup, which carries no scope (SimilarIssues) */
+  .field :global(.similar-h) { margin: var(--space-pair) 0 0; } /* global: an island's markup, which carries no scope (SimilarIssues) */
+  .field :global(.similar-list) { list-style: none; margin: var(--space-pair) 0 0; padding: 0; display: grid; gap: var(--space-pair); } /* global: an island's markup, which carries no scope (SimilarIssues) */
 </style>

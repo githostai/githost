@@ -3,8 +3,8 @@
 // owner, so a page never shows it to a member.
 //
 // The Tenant names everyone and every team an entry names: as they were called then, or as now where
-// the log kept no name. Where neither is there (a team since deleted, a directory that didn't answer),
-// the sentence says the number.
+// the log kept no name, and a Project by its title as now. Where neither is there (a team or a Project
+// since deleted, a directory that didn't answer), the sentence says the number.
 //
 // Bounds, in subrequests: auditOf 1 (the Tenant).
 
@@ -96,6 +96,7 @@ const WHY: Readonly<Record<string, string>> = {
   "with-repository": "with the repository it belongs to",
   "maker-shut-out": "as its maker was shut out",
   "maker-left": "as its maker left the organization",
+  "maker-demoted": "as its maker is no longer an owner of the organization",
   "adopted-above": "as an agent above it was adopted",
   retired: "as the agent was retired",
   "agent-retired": "as the agent was retired",
@@ -136,6 +137,14 @@ const FIELD: Readonly<Record<string, string>> = {
   givenAt: "Given",
   savedBy: "Saved by",
   savedAt: "Saved",
+};
+/** A goal's states in words (auth's goal.ts); one not listed reads as its own word. */
+const GOAL_STATE: Readonly<Record<string, string>> = {
+  working: "working on it",
+  says_done: "says it’s done",
+  idle: "resting",
+  done: "done",
+  cleared: "cleared",
 };
 /** A grant's own words for a field, where another kind's differ: a choice's effort is what it runs at. */
 const GRANT_FIELD: Readonly<Record<string, string>> = {
@@ -221,6 +230,8 @@ function valueWords(
   if (typeof v === "number" && k.endsWith("By")) return named(v);
   if (typeof v === "number" && k === "allotted")
     return `$${(v / 1e6).toFixed(2)}`;
+  if (what === "goal" && k === "state" && typeof v === "string")
+    return GOAL_STATE[v] ?? v;
   if (typeof v === "string")
     return k === "role" || k === "base" ? (roleWord(v) ?? v) : v;
   if (Array.isArray(v) && v.every((x) => typeof x === "string"))
@@ -358,6 +369,10 @@ function sentenceOf(
     }
     case "bypass":
       return `${by} went past a branch rule on ${r.on}`;
+    case "run": {
+      const n = before?.["number"];
+      return `${by} deleted workflow run${typeof n === "number" ? ` #${String(n)}` : ""} from ${r.on}`;
+    }
     case "token":
       return `${by} ${made ? "made" : gone ? "revoked" : "changed"} a token for ${who}`;
     case "grant":
@@ -412,6 +427,14 @@ function sentenceOf(
   }
 }
 
+/** A Project by its title, quoted since a title has spaces; by its number only when it's gone. */
+function projectNamed(l: Audit.Listed, id: number | string): string {
+  const title = l.projects.find((n) => n.id === Number(id))?.name;
+  return title === undefined
+    ? `project ${String(id)}`
+    : `the Project “${title}”`;
+}
+
 /**
  * One entry in words. `accepted`: its act is someone taking up an invitation, which ends the
  * invitation and gives the role or the membership at once (acceptedActs).
@@ -447,7 +470,9 @@ export function rowOf(
             ? named(e.on.id)
             : e.on.kind === "team"
               ? team(e.on.id)
-              : `${e.on.kind} ${String(e.on.id)}`,
+              : e.on.kind === "project"
+                ? projectNamed(l, e.on.id)
+                : `${e.on.kind} ${String(e.on.id)}`,
     who:
       e.who === null
         ? null

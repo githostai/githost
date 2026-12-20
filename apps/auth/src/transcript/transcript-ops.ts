@@ -30,6 +30,7 @@ import * as ChainSince from "@githost/lib/chain-since";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import * as TranscriptLeaks from "./transcript-leaks.ts";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
@@ -315,7 +316,7 @@ async function appendTranscript(
           objectKey,
           now + Transcript.GONE_GRACE_MS,
         );
-      scheduleAfterChange(context);
+      scheduleGone(context);
       return again;
     }
     const dropped = TranscriptSql.appendPart(
@@ -325,7 +326,7 @@ async function appendTranscript(
       final,
       now,
     );
-    if (dropped > 0) scheduleAfterChange(context);
+    if (dropped > 0) scheduleGone(context);
     const oldest = start === 0 ? firstTimeIn(bytes) : undefined;
     if (oldest !== undefined)
       SessionSql.beganBy(
@@ -489,9 +490,9 @@ async function readTranscript(
 // ---- Retention
 
 /**
- * Have the retention pass run when it's next due (not before `notBefore`), unless it's already due
- * as soon: a sooner time takes a new generation, so the message queued for the later one finds
- * itself stale. Call it in the transaction of the change.
+ * Have the retention pass run when it's next due (not before `notBefore`), for a change to when a
+ * transcript goes or to the gone list. It reads every transcript kept. Call it in the transaction of
+ * the change.
  */
 function scheduleAfterChange(context: Account.Context, notBefore = 0): void {
   const { sql } = context;
@@ -500,8 +501,26 @@ function scheduleAfterChange(context: Account.Context, notBefore = 0): void {
     TranscriptSql.nextGone(sql, accountId),
     TranscriptSql.nextExpiry(sql, accountId),
   ].filter((t): t is number => t !== null);
-  if (due.length === 0) return;
-  const dueAt = Math.max(Math.min(...due), notBefore);
+  if (due.length > 0)
+    schedulePass(context, Math.max(Math.min(...due), notBefore));
+}
+
+/**
+ * The same for a change to the gone list alone, which moves no transcript's own time: the transcripts
+ * kept aren't read. The pass finds both when it runs.
+ */
+function scheduleGone(context: Account.Context): void {
+  const dueAt = TranscriptSql.nextGone(context.sql, context.entity.accountId);
+  if (dueAt !== null) schedulePass(context, dueAt);
+}
+
+/**
+ * Queue the retention pass for `dueAt`, unless it's already due as soon: a sooner time takes a new
+ * generation, so the message queued for the later one finds itself stale.
+ */
+function schedulePass(context: Account.Context, dueAt: number): void {
+  const { sql } = context;
+  const accountId = context.entity.accountId;
   const mark = TranscriptSql.selectRetention(sql, accountId);
   if (mark !== undefined && mark.dueAt <= dueAt) return;
   const generation = (mark?.generation ?? 0) + 1;
@@ -546,12 +565,14 @@ async function retain(
         kept,
       );
     }
-    return TranscriptSql.selectGoneDue(
+    const gone = TranscriptSql.selectGoneDue(
       sql,
       accountId,
       now,
       Transcript.GONE_PER_PASS,
     );
+    countItems(Transcript.MOVE_PER_PASS - movable + gone.length);
+    return gone;
   });
   if (keys === undefined) return;
   // R2 first: a failed delete keeps the keys, for a pass a grace later.
@@ -722,7 +743,7 @@ async function mergeParts(context: Account.Context): Promise<void> {
       next.merged.objectKey,
       Date.now() + Transcript.GONE_GRACE_MS,
     );
-    scheduleAfterChange(context);
+    scheduleGone(context);
     return next;
   });
   if (plan === undefined) return;
@@ -750,7 +771,7 @@ async function mergeParts(context: Account.Context): Promise<void> {
         plan.ref,
         read.missing.start + read.missing.length,
       );
-    scheduleAfterChange(context);
+    scheduleGone(context);
     if (TranscriptSql.selectMergeDue(sql, accountId) !== undefined)
       scheduleMerge(context);
   });
@@ -830,7 +851,7 @@ async function askWhole(
       },
       now + Transcript.GONE_GRACE_MS,
     );
-    scheduleAfterChange(context);
+    scheduleGone(context);
     scheduleWhole(context);
     return {
       ready: false,
@@ -980,7 +1001,7 @@ async function stepWholes(
         w.objectKey,
         now + Transcript.GONE_GRACE_MS,
       );
-    scheduleAfterChange(context);
+    scheduleGone(context);
     if (TranscriptSql.selectWholeDue(sql, accountId) !== undefined)
       scheduleWhole(context);
   });

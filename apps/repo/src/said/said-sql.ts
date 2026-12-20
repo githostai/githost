@@ -166,6 +166,37 @@ function removeRestored(
   );
 }
 
+/** The repositories a status names, and the issue it names first in another, as a restore changes them. */
+interface SaidNaming {
+  readonly names: readonly number[];
+  readonly first: Issue | null;
+}
+
+/** By its row; undefined for one that isn't here, or whose names aren't a list. */
+function selectNames(sql: SqlStorage, seq: number): SaidNaming | undefined {
+  const row = sql
+    .exec<SaidRow>("SELECT " + COLUMNS + " FROM said WHERE seq = ?", seq)
+    .toArray()[0];
+  if (row === undefined) return undefined;
+  const { names, said } = keptOf(row);
+  return names === undefined || names === "hidden"
+    ? undefined
+    : { names, first: said.first };
+}
+
+function updateNames(
+  sql: SqlStorage,
+  seq: number,
+  { names, first }: SaidNaming,
+): void {
+  sql.exec(
+    "UPDATE said SET names = ?, first = ? WHERE seq = ?",
+    JSON.stringify(names),
+    first === null ? null : JSON.stringify(first),
+    seq,
+  );
+}
+
 /** The index range an `of` reads: a condition and what it binds. */
 function rangeOf(of: Said.Of): readonly [string, readonly SqlStorageValue[]] {
   switch (of.kind) {
@@ -248,4 +279,6 @@ export {
   remove,
   removeRestored,
   select,
+  selectNames,
+  updateNames,
 };

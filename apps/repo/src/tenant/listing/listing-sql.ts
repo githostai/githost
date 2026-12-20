@@ -152,8 +152,7 @@ function modelsOf(text: string | null): readonly string[] | null {
 type GoalSaid = {
   readonly claimed: Listing.GoalClaim["evidence"] | null;
   readonly call: Listing.GoalCall | null;
-  /** The goal's version: absent in what was kept before it was. */
-  readonly version?: number | null;
+  readonly version: number | null;
 };
 
 function goalOf(r: Row): Listing.Goal | null {
@@ -177,10 +176,15 @@ function goalOf(r: Row): Listing.Goal | null {
 
 /** Its machine as setMachine wrote it; null while it has none. */
 function machineOf(r: Row): Listing.Machine | null {
-  if (!isAgentSize(r.machineSize)) return null;
+  if (
+    !isAgentSize(r.machineSize) ||
+    !isMachineState(r.machineState) ||
+    r.machineSince === null
+  )
+    return null;
   return {
     size: r.machineSize,
-    state: isMachineState(r.machineState) ? r.machineState : null,
+    state: r.machineState,
     since: r.machineSince,
     idleMinutes: r.machineIdleMinutes,
     repoId: r.machineRepoId,

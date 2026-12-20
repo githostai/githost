@@ -3,6 +3,7 @@
 import { requireReportFor } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import { skipParam } from "@githost/lib/page-skip";
+import { countItems } from "@githost/lib/row-meter-part";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { json, openedOf, writerOrJob } from "../issues/issues-http.ts";
@@ -15,6 +16,7 @@ import { matchRoute, requireAccepted } from "../route-guard.ts";
 import type * as Ci from "./ci.ts";
 import * as CiArtifactsOps from "./ci-artifacts-ops.ts";
 import * as CiControlOps from "./ci-control-ops.ts";
+import * as CiDeleteOps from "./ci-delete-ops.ts";
 import * as CiDispatchSql from "./ci-dispatch-sql.ts";
 import * as CiJobRateOps from "./ci-job-rate-ops.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
@@ -282,7 +284,7 @@ const runCursor = (url: URL): number | null =>
     ? null
     : (Parse.queryInt(url, "cursor") ?? null);
 
-const notFoundAs = (what: string, id: number): never => {
+const notFoundAs = (what: string, id: number | string): never => {
   throw new HttpError({
     status: 404,
     type: "not-found",
@@ -894,6 +896,7 @@ async function routeCi(
         limit,
         skipParam(url),
       );
+      countItems(limit);
       const page: Ci.CheckAnnotations = {
         ...pageOf(items, limit, (a) => String(a.annotationId)),
         headOid: check.headOid,
@@ -939,6 +942,8 @@ async function routeCi(
           cursor === null ? null : stateCursor(cursor),
           limit,
         );
+        const total = CiSql.countChecksAt(sql, oid);
+        countItems(total);
         return json({
           ...pageOf(
             items,
@@ -946,7 +951,7 @@ async function routeCi(
             (c) =>
               String(CiSql.checkRank(c.status, c.conclusion)) + ":" + c.name,
           ),
-          total: CiSql.countChecksAt(sql, oid),
+          total,
         });
       }
       const items = CiSql.selectChecksAt(
@@ -958,9 +963,11 @@ async function routeCi(
         skipParam(url),
       );
       // The commit's count with the page, as GitHub's `total_count` answers it.
+      const total = CiSql.countChecksAt(sql, oid);
+      countItems(total);
       return json({
         ...pageOf(items, limit, (c) => c.name),
-        total: CiSql.countChecksAt(sql, oid),
+        total,
       });
     }
     case "GET /ci/states": {
@@ -985,6 +992,7 @@ async function routeCi(
       await allows(access, "checks:read");
       const oid = CiOps.oidOf(Parse.param(params, "oid"), "sha");
       const limit = Parse.queryLimit(url, MAX_PAGE);
+      countItems(limit);
       const items = CiSql.selectStatusHistory(
         sql,
         repoId,
@@ -999,15 +1007,15 @@ async function routeCi(
       await allows(access, "checks:read");
       const oid = CiOps.oidOf(Parse.param(params, "oid"), "sha");
       const limit = Parse.queryLimit(url, MAX_PAGE);
-      return json(
-        CiSql.selectRollup(
-          sql,
-          repoId,
-          oid,
-          rollupCursorOf(url.searchParams.get("cursor")),
-          limit,
-        ),
+      const rollup = CiSql.selectRollup(
+        sql,
+        repoId,
+        oid,
+        rollupCursorOf(url.searchParams.get("cursor")),
+        limit,
       );
+      countItems(rollup.checkRunsTotal + rollup.statusesTotal);
+      return json(rollup);
     }
     case "GET /ci/commits/:oid/status": {
       await allows(access, "checks:read");
@@ -1035,6 +1043,14 @@ async function routeCi(
       const id = Parse.numberParam(params, "id");
       return json(
         CiRunsSql.selectWorkflow(sql, repoId, id) ?? notFoundAs("workflow", id),
+      );
+    }
+    case "GET /ci/workflows/files/:file": {
+      await allows(access, "actions:read");
+      const file = Parse.param(params, "file");
+      return json(
+        CiControlOps.workflowNamed(sql, repoId, file).known ??
+          notFoundAs("workflow", file),
       );
     }
     case "GET /ci/workflows/:id(\\d+)/runs":
@@ -1159,6 +1175,11 @@ async function routeCi(
         ),
         201,
       );
+    }
+    case "DELETE /ci/runs/:id(\\d+)": {
+      await can(access, "actions:write");
+      CiDeleteOps.deleteRun(access, Parse.numberParam(params, "id"), now);
+      return new Response(null, { status: 204 });
     }
     case "POST /ci/runs/:id(\\d+)/cancel": {
       const answer = await can(access, "actions:write");

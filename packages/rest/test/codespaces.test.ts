@@ -44,15 +44,10 @@ void describe("a codespace's state", () => {
     assert.equal(stateOf(at("running"), "Shutdown"), "Available");
     assert.equal(stateOf(at("starting"), "Shutdown"), "Starting");
     assert.equal(stateOf(at("starting"), "Available"), "Available");
+    assert.equal(stateOf(at("starting"), "Queued"), "Queued");
+    assert.equal(stateOf(at("asleep"), "Queued"), "Queued");
+    assert.equal(stateOf(at("running"), "Queued"), "Available");
     assert.equal(stateOf(at("stopping"), "Available"), "ShuttingDown");
-  });
-
-  void it("goes by its session where its machine's was never told", () => {
-    assert.equal(stateOf(at("running"), null), "Available");
-    assert.equal(stateOf(at("unheard"), null), "Available");
-    assert.equal(stateOf(at("starting"), null), "Starting");
-    assert.equal(stateOf(at("asleep"), null), "Shutdown");
-    assert.equal(stateOf(at("none"), null), "Shutdown");
   });
 });
 
@@ -123,7 +118,7 @@ void describe("one codespace", () => {
     const { deps, counts } = world(mona);
     const started = await actOnCodespace(deps, NAME, "start");
     assert.equal(started.state, "Starting");
-    // A goal in a repository the caller can't read shows none (rev-auth on #394).
+    // A goal in a repository the caller can't read shows none (#394).
     assert.equal(started.repository, null);
     assert.ok(total(counts) <= BOUNDS.actOnCodespace);
     const stopped = await actOnCodespace(world(mona).deps, NAME, "stop");

@@ -102,7 +102,18 @@ export class AccountDomain {
               version: 2,
               claim: null,
             },
-            lastCall: null,
+            // ada said not yet to its claim on this goal: the page says who, when and why.
+            lastCall: {
+              verdict: "not_yet",
+              reason: "The refunds aren't in it yet.\nSee the March sheet.",
+              evidence: [],
+              overrules: null,
+              seq: 3,
+              by: 101,
+              at: Date.UTC(2026, 11, 2),
+              version: 2,
+            },
+            met: null,
             mayCall: true,
           }),
         );
@@ -115,7 +126,12 @@ export class AccountDomain {
         (sent.goal.body === "Both refunds count." || sent.goal.body === "")
       )
         return json(
-          JSON.stringify({ goal: null, lastCall: null, mayCall: false }),
+          JSON.stringify({
+            goal: null,
+            lastCall: null,
+            met: null,
+            mayCall: false,
+          }),
         );
     }
     if (request.method === "PUT" && path === "/goal")
@@ -133,14 +149,21 @@ export class AccountDomain {
           headers: { "content-type": "application/json" },
         });
       return this.name === `a${2 ** 40 + 1}`
-        ? json(JSON.stringify({ goal: null, lastCall: null, mayCall: false }))
+        ? json(
+            JSON.stringify({
+              goal: null,
+              lastCall: null,
+              met: null,
+              mayCall: false,
+            }),
+          )
         : new Response(JSON.stringify({ message: "Not yours to call" }), {
             status: 403,
             headers: { "content-type": "application/json" },
           });
     }
     // builder-1's grant, as ada reads it: its pushes are limited, and it may start agents on Sonnet 5.5
-    // and Haiku 5.5, up to high effort (#236). Every other Account's isn't the mock's to answer.
+    // and Haiku 5.5, up to high effort (githost#236). Every other Account's isn't the mock's to answer.
     if (
       request.method === "GET" &&
       path === "/grant" &&
@@ -177,6 +200,7 @@ export class AccountDomain {
                 claim: null,
               },
               lastCall: null,
+              met: null,
               mayCall: true,
             }),
           )
@@ -196,6 +220,7 @@ export class AccountDomain {
                   claim: null,
                 },
                 lastCall: null,
+                met: null,
                 mayCall: false,
               }),
             )
@@ -236,6 +261,7 @@ export class AccountDomain {
           // ada's agents, read by ada: all hers to steer, fund, revoke and restore; giving is an agent's.
           may: {
             goal: true,
+            bio: true,
             start: true,
             wake: true,
             stop: true,
@@ -424,7 +450,7 @@ async function runnerRoutes(
         holder: { agentId: 2 ** 40 + 1, until: Date.now() + 5 * 60_000 },
       }),
     );
-  // Where agents run asks whether this instance runs containers, and the start form whether the agent could run in
+  // Runners asks whether this instance runs containers, and the start form whether the agent could run in
   // one: it does, and no Claude credential is kept.
   if (method === "GET" && path === "/claude")
     return json(
@@ -750,7 +776,12 @@ const view = (
   login,
   type,
   name,
-  bio: type === "User" ? "Compilers, mostly." : "",
+  bio:
+    type === "User"
+      ? "Compilers, mostly."
+      : login === "ada/ledger-bot"
+        ? "Keeps the books balanced."
+        : "",
   // As the directory has them: people since January 5, agents since November 3.
   createdAt: type === "User" ? Date.UTC(2026, 0, 5) : Date.UTC(2026, 10, 3),
   retiredAt: null,
@@ -788,6 +819,15 @@ const PUBLIC: Record<string, ReturnType<typeof view>> = {
     {
       ownerId: 101,
       revokedAt: Date.UTC(2026, 10, 20),
+    },
+  ),
+  [`a${String(2 ** 40 + 5)}`]: view(
+    2 ** 40 + 5,
+    "ada/ledger-bot",
+    "Bot",
+    "ledger-bot",
+    {
+      ownerId: 101,
     },
   ),
   [`a${String(2 ** 40 + 9)}`]: view(

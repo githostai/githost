@@ -21,7 +21,7 @@ import Layout from "../../../layouts/Layout.astro";
 import { ApiError } from "../../../lib/api-error";
 import { viewerCan } from "../../../lib/can";
 import { failure } from "../../../lib/collab-forms";
-import { blobPath, comparePath, repoParam, shortRef, treePath } from "../../../lib/format";
+import { blobPath, comparePath, refName, repoParam, shortRef, treePath } from "../../../lib/format";
 import { loadFound } from "../../../lib/page";
 import { commitOffer, type Folder, freshFields, MAX_COMMIT_BYTES, MAX_FILE_BYTES, MAX_UPLOAD_FILES, messageOf, pathOf, postedFields, targetOf, tipOf, uploadFiles } from "../../../lib/repo/file-writes";
 import { repoPage } from "../../../lib/repo/page";
@@ -37,7 +37,8 @@ if (found instanceof Response) return found;
 const repo = found.detail;
 // Someone whose access went while they chose files is told so by the refusal: Repo refuses the commit.
 if (!posted && !viewerCan(repo, "contents:write")) return Astro.rewrite("/404");
-const branch = (q.get("ref") ?? "").replace(/^refs\/heads\//, "") || (repo.defaultBranch ?? "");
+// Without one in the link, the default branch: its name, as the pages read it as a full ref.
+const branch = (q.get("ref") ?? "").replace(/^refs\/heads\//, "") || refName(repo.defaultBranch ?? "");
 const dir = (q.get("path") ?? "").replace(/^\/+|\/+$/g, "");
 const code = await s.code();
 /** The folder at `ref`; one that isn't there yet is made by the commit. */
@@ -280,10 +281,10 @@ const parts = dir === "" ? [] : dir.split("/");
 </script>
 <style>
   .up-top:not(:has(> :not(input))) { display: none; }
-  .up-where { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .up-where { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); }
   .up-path ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; font-size: var(--text-md); }
   .up-path li { overflow-wrap: anywhere; }
-  .up-path li + li::before { content: "/"; padding-inline: var(--space-1); color: var(--fg-muted); }
+  .up-path li + li::before { content: "/"; padding-inline: var(--space-pair); color: var(--fg-muted); }
   .up-path a { color: var(--fg-accent); text-decoration: none; }
   .up-path li:first-child a { font-weight: var(--fw-semibold); }
   .up-path a:hover { text-decoration: underline; }

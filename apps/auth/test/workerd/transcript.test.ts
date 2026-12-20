@@ -38,6 +38,7 @@ import {
   setMembers,
   storeRunner,
 } from "./replay.ts";
+import { expectWithin, spentBy } from "./rows-spent.ts";
 
 const AGENT = ACCOUNTS.agent;
 
@@ -752,6 +753,131 @@ describe("retention of a large transcript", () => {
   });
 });
 
+describe("an agent that keeps as many sessions as it may", () => {
+  /** Each session but s1 over a day ago, with a transcript still kept. */
+  const keepAll = (c: Account.Context): void => {
+    for (let i = 2; i <= Session.KEEP_SESSIONS; i++) {
+      const id = "s" + String(i);
+      seedEnded(c, id, Date.now() - Transcript.DAY_MS);
+      seedParts(c, id, 1, 0);
+    }
+  };
+
+  /** s1 over, so the others can be added: an agent has one live session at most. */
+  const endS1 = (c: Account.Context, at: number): void => {
+    SessionSql.move(c.sql, { accountId: AGENT, id: "s1" }, "ended", at, {
+      why: "stopped",
+    });
+  };
+
+  it("has a full retention pass within what its message declares", async () => {
+    await world();
+    await emptyBucket();
+    const now = Date.now();
+    const full = Transcript.MOVE_PER_PASS;
+    const spent = await inAgent(async (c) => {
+      endS1(c, now - Transcript.TRANSCRIPT_DAYS * Transcript.DAY_MS);
+      seedParts(c, "s1", full, 0);
+      keepAll(c);
+      for (let i = 0; i < Transcript.GONE_PER_PASS; i++)
+        TranscriptSql.markGone(c.sql, AGENT, "gone/" + String(i), now - 1);
+      c.storage.transactionSync(() => {
+        TranscriptOps.scheduleAfterChange(c);
+      });
+      const mark = TranscriptSql.selectRetention(c.sql, AGENT);
+      return await spentBy(c, (counted) =>
+        TranscriptOps.retain(counted, mark?.generation ?? 0, now),
+      );
+    });
+    expect(spent.written).toBeGreaterThan(full);
+    expectWithin(
+      "transcript/retention",
+      spent,
+      full + Transcript.GONE_PER_PASS,
+    );
+  });
+
+  it("has its parts merged, and a whole assembled, without reading the others", async () => {
+    await world();
+    await emptyBucket();
+    const text = await appendLines(
+      0,
+      Array.from({ length: Transcript.MERGE_AT }, (_, i) => lineOf(i)),
+    );
+    await inAgent((c) => {
+      endS1(c, Date.now());
+      keepAll(c);
+    });
+    const merged = await inAgent((c) =>
+      spentBy(c, (counted) => TranscriptOps.mergeParts(counted)),
+    );
+    expect((await mergeState()).parts).toBe(
+      Transcript.MERGE_AT - (Transcript.MERGE_PARTS - 1),
+    );
+    expect(merged.read).toBeLessThan(Session.KEEP_SESSIONS);
+    expectWithin("transcript/merge", merged);
+    const assembled = await inAgent((c) => {
+      const now = Date.now();
+      const ref = { accountId: AGENT, session: "s1" };
+      TranscriptSql.startWhole(
+        c.sql,
+        {
+          ...ref,
+          keptFrom: 0,
+          upTo: text.length,
+          objectKey: Transcript.wholeKey(ref, "whole"),
+          askedAt: now,
+        },
+        now + Transcript.GONE_GRACE_MS,
+      );
+      return spentBy(c, (counted) =>
+        TranscriptOps.stepWholes(counted, Date.now()),
+      );
+    });
+    expect(
+      await inAgent(
+        (c) =>
+          TranscriptSql.selectWhole(c.sql, { accountId: AGENT, session: "s1" })
+            ?.readyAt ?? null,
+      ),
+    ).not.toBeNull();
+    expect(assembled.read).toBeLessThan(Session.KEEP_SESSIONS);
+    expectWithin("transcript/whole", assembled);
+  });
+});
+
+/** A transcript of `parts` parts of 10 bytes from `from`, its objects never put. */
+function seedParts(
+  context: Account.Context,
+  session: string,
+  parts: number,
+  from: number,
+): void {
+  context.sql
+    .exec(
+      "INSERT INTO Transcript (accountId, session, bytes, keptFrom, parts, finalAt, keepDays) " +
+        "VALUES (?, ?, ?, ?, ?, NULL, NULL) RETURNING session",
+      AGENT,
+      session,
+      from + parts * 10,
+      from,
+      parts,
+    )
+    .toArray();
+  context.sql
+    .exec(
+      "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ?) " +
+        "INSERT INTO TranscriptPart (accountId, session, start, length, objectKey) " +
+        "SELECT ?, ?, ? + i * 10, 10, 'seeded/' || ? || '/' || i FROM n RETURNING start",
+      parts - 1,
+      AGENT,
+      session,
+      from,
+      session,
+    )
+    .toArray();
+}
+
 /** An ended session in the record. */
 function seedEnded(context: Account.Context, id: string, at: number): void {
   seedSession(context, id, at);
@@ -1241,6 +1367,56 @@ async function openSeal(bearer: string): Promise<OpenedClaims> {
   if (opened === undefined) throw new Error("the seal didn't open");
   return opened;
 }
+
+describe("finding the part that holds a byte", () => {
+  it("reads as much at the end of a long transcript as at its start", async () => {
+    await world();
+    const ref = { accountId: AGENT, session: "s1" };
+    const found = await inAgent((c) => {
+      for (let i = 0; i < 500; i++)
+        c.sql.exec(
+          "INSERT INTO TranscriptPart (accountId, session, start, length, objectKey) VALUES (?, 's1', ?, 10, ?)",
+          AGENT,
+          i * 10,
+          "k" + String(i),
+        );
+      const exec = c.sql.exec.bind(c.sql);
+      const cursors: { readonly rowsRead: number }[] = [];
+      Object.defineProperty(c.sql, "exec", {
+        configurable: true,
+        value: (query: string, ...bindings: unknown[]) => {
+          const cursor = exec(query, ...bindings);
+          cursors.push(cursor);
+          return cursor;
+        },
+      });
+      const counted = <T>(run: () => T): { value: T; read: number } => {
+        cursors.length = 0;
+        const value = run();
+        return { value, read: cursors.reduce((n, x) => n + x.rowsRead, 0) };
+      };
+      try {
+        const at = (from: number) => ({
+          one: counted(() => TranscriptSql.selectPartAt(c.sql, ref, from)),
+          many: counted(() =>
+            TranscriptSql.selectPartsIn(c.sql, ref, from, from + 20, 10),
+          ),
+        });
+        return { first: at(5), last: at(4_965) };
+      } finally {
+        Reflect.deleteProperty(c.sql, "exec");
+      }
+    });
+    expect(found.first.one.value?.start).toBe(0);
+    expect(found.last.one.value?.start).toBe(4_960);
+    expect(found.first.many.value.map((p) => p.start)).toEqual([0, 10, 20]);
+    expect(found.last.many.value.map((p) => p.start)).toEqual([
+      4_960, 4_970, 4_980,
+    ]);
+    expect(found.last.one.read).toBeLessThanOrEqual(found.first.one.read + 1);
+    expect(found.last.many.read).toBeLessThanOrEqual(found.first.many.read + 1);
+  });
+});
 
 describe("the whole transcript (program#390)", () => {
   async function whole(as: "person" | "agent" | "stranger" = "person") {

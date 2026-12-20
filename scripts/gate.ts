@@ -298,6 +298,13 @@ const SUITES: Suite[] = [
   // The backup test (tests/backup/run.ts): scripts/backup.ts's export and restore end to end, on a
   // seeded instance and onto a second, empty one. Same version only: there is no data migration.
   { name: "backup", cmd: [node, "tests/backup/run.ts"], prebuilt: true },
+  // The same end to end where nothing serves the acceptance interface (tests/backup/plain.ts), as on
+  // nearly every self-hosted instance.
+  {
+    name: "backup-plain",
+    cmd: [node, "tests/backup/plain.ts"],
+    prebuilt: true,
+  },
   // The scheduled backup (tests/backup/scheduled.ts): backup-scheduled.ts as its Container runs it, with
   // no credential, through BackupEgress's own code and api's instance-export reads, to a locked bucket.
   {
@@ -473,7 +480,7 @@ if (args.includes("--plan")) {
     ["api/2"],
     ["api/3"],
     ["web", "battery", "gh"],
-    ["billing", "backup", "backup-scheduled", "rows"],
+    ["billing", "backup", "backup-plain", "backup-scheduled", "rows"],
     ["serve"],
     ["ui", "signin"],
   ];
@@ -614,8 +621,10 @@ function tell(name: string, log: string, why: string): void {
   // Its failures first, each with the lines after it (what was expected, and where), since a
   // suite's summary tables push them out of any tail and the run keeps no artifact; then the tail.
   // A failure is check.ts's or vitest's FAIL, TAP's not ok, node --test's ✖ or vitest's ×, and
-  // `pnpm -r` puts the package's name before each line ("apps/mcp test: ✖ …").
-  const fail = /^(?:\S+ test(?::\S+)?: )?\s*(?:(?:FAIL|not ok)\b|✖ |× )/;
+  // `pnpm -r` puts the package's name before each line ("apps/mcp test: ✖ …"). Or it's an error of tsc's, oxlint's
+  // (an annotation, on GitHub) or a scan's: check.ts's FAIL comes after its step's output, so it doesn't show them.
+  const fail =
+    /^(?:\S+ test(?::\S+)?: )?\s*(?:(?:FAIL|not ok)\b|✖ |× )|^(?:::)?error[ :]|: error (?:TS\d|\S+\()/;
   const kept = new Set<number>();
   let failures = 0;
   for (let i = 0; i < lines.length && kept.size < FAIL_LINES; i++) {

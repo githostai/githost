@@ -271,6 +271,11 @@ interface Delivery {
    * anything: a facet that isn't held is left alone, and nothing rings.
    */
   readonly rewrite?: boolean | undefined;
+  /**
+   * Each facet in `state.now` is so, and it's no news: held as seen already, on a slot this Inbox has.
+   * It tells nobody anything, and only what's ready follows it (slots/asks.ts: whose move a review is).
+   */
+  readonly quiet?: boolean | undefined;
   /** The recipient reads the repository as a site administrator. */
   readonly admin: boolean;
   /** How the comment that mentions the recipient asked to be heard; absent or null: no choice. */
@@ -574,8 +579,8 @@ interface Device {
 }
 
 /**
- * `POST /marks/:thing`: a read marker for something that isn't a thread (the home feed, a
- * project's record). Moves it to `at` unless it's already later (two tabs can't move it back);
+ * `POST /marks/:thing`: a read marker for something that isn't a thread (a project's
+ * record). Moves it to `at` unless it's already later (two tabs can't move it back);
  * `at: 0` only reads.
  */
 interface MarkBody {
@@ -585,6 +590,11 @@ interface MarkBody {
 interface MarkAnswer {
   /** Where the mark stood before this call; null if never set. */
   readonly previous: number | null;
+}
+
+/** `POST /visit`: where "since" counts from, the start of the visit before this one; null on a first. */
+interface VisitAnswer {
+  readonly since: number | null;
 }
 
 interface ViewingBody {
@@ -832,6 +842,7 @@ export type {
   Subscription,
   MarkBody,
   MarkAnswer,
+  VisitAnswer,
   MessageBody,
   Held,
   MessageAnswer,

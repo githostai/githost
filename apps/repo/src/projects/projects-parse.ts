@@ -272,6 +272,7 @@ function parseItemsQuery(url: URL): Projects.ItemsQuery {
     first,
     after: url.searchParams.get("after") ?? undefined,
     texts: url.searchParams.get("texts") === "1",
+    whole: url.searchParams.get("whole") === "1",
   };
 }
 
@@ -309,12 +310,12 @@ const MAX_WORDS = 20;
 
 /** GET /archive: `?query` words of a title, `?first`, `?after`. */
 function parseArchiveQuery(url: URL): Projects.ArchiveQuery {
-  const { first, after } = parseItemsQuery(url);
+  const { first, after, whole } = parseItemsQuery(url);
   const words = (url.searchParams.get("query") ?? "")
     .slice(0, Projects.MAX_TITLE)
     .split(/\s+/)
     .filter((w) => w !== "");
-  return { words: words.slice(0, MAX_WORDS), first, after };
+  return { words: words.slice(0, MAX_WORDS), first, after, whole };
 }
 
 /** POST /archive. */
@@ -334,6 +335,32 @@ function parseArchiveSet(b: Json): Projects.ArchiveSet {
     items: items.map((v: unknown) => id(v, "each item")),
     archived,
   };
+}
+
+function parseValuesSet(b: Json): Projects.ValuesSet {
+  const sets = b["sets"];
+  if (
+    !Array.isArray(sets) ||
+    sets.length === 0 ||
+    sets.length > Projects.MAX_PASTE
+  )
+    return contract(
+      "sets must be a list of 1 to " + String(Projects.MAX_PASTE),
+    );
+  const parsed = sets.map((v: unknown) => {
+    if (!isObject(v)) return contract("each set must be an object");
+    // `was` has to be said, null for none: a write that leaves it out would overwrite anything.
+    if (v["was"] === undefined) return contract("each set says what it was");
+    return {
+      itemId: id(v["itemId"], "itemId"),
+      value: value(v["value"]),
+      was: value(v["was"]),
+      reopen: reopenOf(v["reopen"]) ?? null,
+    };
+  });
+  if (new Set(parsed.map((x) => x.itemId)).size !== parsed.length)
+    return contract("each item at most once");
+  return { fieldId: id(b["fieldId"], "fieldId"), sets: parsed };
 }
 
 function parseItemsAdd(b: Json): Projects.ItemsAdd {
@@ -956,6 +983,7 @@ function parseViewItemsQuery(url: URL): Projects.ViewItemsQuery {
     first,
     after: url.searchParams.get("after"),
     texts: url.searchParams.get("texts") === "1",
+    whole: url.searchParams.get("whole") === "1",
   };
 }
 
@@ -1031,15 +1059,29 @@ function parseInsightsQuery(url: URL): Projects.InsightsQuery {
   };
 }
 
-/** GET /insights/burnup: `range` (2w by default) and `filter`. */
+/** GET /insights/burnup: `range` (2w by default; `from` and `to` with a custom one) and `filter`. */
 function parseBurnupQuery(url: URL): Projects.BurnupQuery {
   const p = url.searchParams;
-  const range = p.get("range") ?? "2w";
+  const named = p.get("range") ?? "2w";
+  const range =
+    Projects.BURNUP_RANGES.find((r) => r === named) ??
+    contract("range must be " + Projects.BURNUP_RANGES.join(", "));
   const filter = p.get("filter");
+  const moment = (k: "from" | "to"): number | null => {
+    const v = p.get(k);
+    if (v === null) return null;
+    if (range !== "custom") contract(k + " goes with range=custom");
+    return /^\d{1,15}$/.test(v)
+      ? Number(v)
+      : contract(k + " is a moment in milliseconds");
+  };
+  const from = moment("from");
+  const to = moment("to");
+  if (from !== null && to !== null && from > to) contract("from is after to");
   return {
-    range:
-      Projects.BURNUP_RANGES.find((r) => r === range) ??
-      contract("range must be " + Projects.BURNUP_RANGES.join(", ")),
+    range,
+    from,
+    to,
     filter: filter === null ? null : filterOf(filter),
   };
 }
@@ -1153,6 +1195,7 @@ export {
   parseOptionPatch,
   parseArchiveQuery,
   parseArchiveSet,
+  parseValuesSet,
   parseFactsTold,
   parseItemAdd,
   parseItemsAdd,

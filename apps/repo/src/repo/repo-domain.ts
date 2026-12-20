@@ -55,9 +55,7 @@ import * as ExportOps from "../export/export-ops.ts";
 import { routeImports } from "../imports/imports-http.ts";
 import * as ImportsSql from "../imports/imports-sql.ts";
 import { routeOverlaps } from "../overlaps/overlaps-http.ts";
-import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as DefaultChecksSql from "../default-checks/default-checks-sql.ts";
-import * as ForksOps from "../forks/forks-ops.ts";
 import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
 import { routeSaid } from "../said/said-http.ts";
@@ -406,8 +404,6 @@ class RepoDomain extends DurableObject<Env> {
       activeStream: undefined,
       ports: this.portsOf(),
     };
-    // And the one recount of its fork count, where it has forks (forks migration 9).
-    ForksOps.recountBackfill(this.context, Date.now());
     return this.context;
   }
 
@@ -530,19 +526,6 @@ class RepoDomain extends DurableObject<Env> {
             });
           MembersOps.changed(context, change, Date.now());
         } else forgetRoles(context);
-        return new Response(null, { status: 204 });
-      case "facts":
-        requireAccepted(
-          matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
-            .route,
-          opened,
-        );
-        context.storage.transactionSync(() => {
-          const now = Date.now();
-          if (context.entity.settings.archived)
-            ReplicationOps.recordFacts(context, now);
-          DefaultChecksOps.begin(context, now);
-        });
         return new Response(null, { status: 204 });
       case "agent-work": {
         const { route, params } = matchRoute(

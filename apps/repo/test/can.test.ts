@@ -283,7 +283,6 @@ async function decideCounted(
         directory: {
           claimWiki: () => Promise.reject(new Error("unused")),
           settle: () => Promise.reject(new Error("unused")),
-          liveRepos: async (ids: readonly number[]) => new Set(ids),
           wikiOf: async () => null,
           markDeleted: async () => {},
           restore: async () => {},
@@ -1105,7 +1104,7 @@ describe("can: branch protection", () => {
       }),
     ).toEqual({ ok: true, role: "write", bypass: "refs/heads/main" });
     // A force push past the rule is the admin's alone, as on GitHub: the named bypass covers pull
-    // requests only (rev-git's G-git-41).
+    // requests only.
     const force = { ...push("main"), force: true };
     expect(
       await decide({
@@ -1128,8 +1127,7 @@ describe("can: branch protection", () => {
         tell,
       }),
     ).toEqual({ ok: true, role: "admin", bypass: "refs/heads/main" });
-    // A rule without a pull request requirement: an admin's force push past it is named too
-    // (rev-authority).
+    // A rule without a pull request requirement: an admin's force push past it is named too.
     expect(
       await decide({
         claims: person(PERSON),
@@ -1713,7 +1711,6 @@ describe("can: path grants", () => {
           directory: {
             claimWiki: () => Promise.reject(new Error("unused")),
             settle: () => Promise.reject(new Error("unused")),
-            liveRepos: async (ids: readonly number[]) => new Set(ids),
             wikiOf: async () => null,
             markDeleted: async () => {},
             restore: async () => {},

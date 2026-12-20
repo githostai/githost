@@ -120,8 +120,8 @@ function isIds(v: unknown): v is Record<string, IdKind> {
 }
 
 /**
- * `v` as a manifest a restore reads, or a reason it isn't one: the format first, then the shape
- * (B-6). Only what a restore reads is kept.
+ * `v` as a manifest a restore reads, or a reason it isn't one: the format first, then the shape.
+ * Only what a restore reads is kept.
  */
 function restorable(v: unknown, format: number): RestoreManifest | string {
   if (!isObject(v)) return "the manifest isn't an export's";
@@ -559,7 +559,10 @@ const REPO_SETTINGS = [
   "homepage",
   "default_branch",
   "settings",
+  "archived_at",
   "created_at",
+  "updated_at",
+  "pushed_at",
 ];
 
 const CREATES =

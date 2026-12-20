@@ -508,7 +508,7 @@ export async function v3Checks(t: Helpers) {
       );
       expect(
         /rel="next"/.test(first.headers.link ?? "") &&
-          /cursor=/.test(first.headers.link!),
+          /[?&]after=[^>]*&page=2>/.test(first.headers.link!),
         `link ${first.headers.link}`,
       );
       const firstRepo = must(first.data[0], "page 1's first repository");
@@ -2518,10 +2518,11 @@ export async function v3Checks(t: Helpers) {
       ] as const) {
         const first = await call1({});
         const tag = first.headers.etag;
-        // A repository is tagged by its version, `"<n>"` (docs/api/v3.md); the rest by their body.
+        // A repository is tagged by its version and the counts shown with it, `"<n>.<n>.<n>.<n>"`
+        // (docs/api/v3.md); the rest by their body.
         expect(
           what === "repos.get"
-            ? /^"\d+"$/.test(tag ?? "")
+            ? /^"\d+(\.\d+){3}"$/.test(tag ?? "")
             : /^W\/"[A-Za-z0-9_-]{22}"$/.test(tag ?? ""),
           `${what}: etag ${tag}`,
         );

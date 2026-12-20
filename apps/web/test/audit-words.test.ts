@@ -22,6 +22,7 @@ const listed = (
     { id: AGENT, name: "geo/atlas" },
   ],
   teams: [{ id: 8_000_001, name: "core" }],
+  projects: [],
   repository: null,
   ...l,
   entry: {
@@ -255,4 +256,34 @@ void test("an agent suspended, retired, restored or moved is a sentence with no 
       after: { creator: 5 },
     }).sentence.startsWith("mona moved geo/atlas under "),
   );
+});
+
+void test("a Project is named by its title, and by its number only when nothing has its name", () => {
+  const on = { kind: "project", id: 5 } as const;
+  const def = {
+    on,
+    who: { kind: "account", id: 101 },
+    after: { role: "admin" },
+  } as const;
+  strictEqual(
+    rowOf("geo", listed(def, { projects: [{ id: 5, name: "Launch plan" }] }))
+      .on,
+    "the Project “Launch plan”",
+  );
+  strictEqual(rowOf("geo", listed(def)).on, "project 5");
+});
+
+void test("a goal's state reads in words, not as it's stored", () => {
+  const { changes } = rowOf(
+    "geo",
+    listed({
+      on: { kind: "agent", id: AGENT },
+      what: "goal",
+      before: { state: "says_done" },
+      after: { state: "working" },
+    }),
+  );
+  deepStrictEqual(changes, [
+    { name: "State", before: "says it’s done", after: "working on it" },
+  ]);
 });

@@ -56,7 +56,13 @@
     {
       "operation": "RepositoryInfo",
       "sha256": "c2ecded2dc8f9889",
-      "commands": ["gh repo clone", "gh pr create", "gh pr checkout"],
+      "commands": [
+        "gh repo clone",
+        "gh pr create",
+        "gh pr checkout",
+        "gh workflow run",
+        "gh repo sync"
+      ],
       "query": "fragment repo on Repository {\n    id\n    databaseId\n    name\n    owner { login }\n    sshUrl\n    hasIssuesEnabled\n    description\n    hasWikiEnabled\n    viewerPermission\n    defaultBranchRef {\n      name\n    }\n  }\n\n  query RepositoryInfo($owner: String!, $name: String!) {\n    repository(owner: $owner, name: $name) {\n      ...repo\n      parent {\n        ...repo\n      }\n      mergeCommitAllowed\n      rebaseMergeAllowed\n      squashMergeAllowed\n    }\n  }",
       "variables": {
         "name": "repo-ghmxi9caid",
@@ -1028,7 +1034,12 @@
     {
       "operation": "RepositoryReleaseByTag",
       "sha256": "52a6343c19ea6caa",
-      "commands": ["gh release view"],
+      "commands": [
+        "gh release view",
+        "gh release download",
+        "gh release edit",
+        "gh release delete"
+      ],
       "query": "query RepositoryReleaseByTag($name:String!$owner:String!$tagName:String!){repository(owner: $owner, name: $name){release(tagName: $tagName){databaseId,isDraft}}}",
       "variables": {
         "name": "repo-ghmxsdowqj",
@@ -1406,6 +1417,18 @@
         "owner": "acceptance",
         "repo": "issue-ghmxi9caid"
       }
+    },
+    {
+      "operation": "RepoRulesetList",
+      "sha256": "6a4bf4ca96b91929",
+      "commands": ["gh ruleset list"],
+      "query": "query RepoRulesetList($limit: Int!, $endCursor: String, $includeParents: Boolean, $owner: String!, $repo: String!) {\n  level: repository(owner: $owner, name: $repo) {\n\nrulesets(first: $limit, after: $endCursor, includeParents: $includeParents) {\n  totalCount\n  nodes {\n    databaseId\n    name\n    target\n    enforcement\n    source {\n      __typename\n      ... on Repository { owner: nameWithOwner }\n      ... on Organization { owner: login }\n    }\n    rules {\n      totalCount\n    }\n  }\n  pageInfo {\n    hasNextPage\n    endCursor\n  }\n}}}",
+      "variables": {
+        "includeParents": true,
+        "limit": 30,
+        "owner": "gwen",
+        "repo": "more-ghmxvjxacj"
+      }
     }
   ],
   "rest": [
@@ -1507,17 +1530,30 @@
     {
       "method": "GET",
       "path": "/repos/acceptance/run-{R}/actions/workflows",
-      "commands": ["gh run list"]
+      "commands": ["gh run list", "gh workflow list"]
     },
     {
       "method": "GET",
       "path": "/repos/acceptance/run-{R}/actions/runs/{n}",
-      "commands": ["gh run watch", "gh api", "gh run view", "gh run rerun"]
+      "commands": [
+        "gh run watch",
+        "gh api",
+        "gh run view",
+        "gh run rerun",
+        "gh run cancel",
+        "gh run delete"
+      ]
     },
     {
       "method": "GET",
       "path": "/repos/acceptance/run-{R}/actions/workflows/{n}",
-      "commands": ["gh run watch", "gh run view", "gh run rerun"]
+      "commands": [
+        "gh run watch",
+        "gh run view",
+        "gh run rerun",
+        "gh run cancel",
+        "gh run delete"
+      ]
     },
     {
       "method": "GET",
@@ -1532,7 +1568,7 @@
     {
       "method": "GET",
       "path": "/repos/acceptance/run-{R}/actions/runs/{n}/artifacts",
-      "commands": ["gh run view"]
+      "commands": ["gh run view", "gh run download"]
     },
     {
       "method": "GET",
@@ -1558,7 +1594,9 @@
         "gh search issues",
         "gh issue list",
         "gh pr status",
-        "gh pr list"
+        "gh pr list",
+        "gh issue status",
+        "gh pr edit"
       ]
     },
     {
@@ -1765,6 +1803,286 @@
       "method": "GET",
       "path": "/repos/acceptance/issue-{R}-a/issues/{n}/dependencies/blocked_by",
       "commands": ["gh api"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/acceptance/run-{R}/actions/workflows/quick.yml",
+      "commands": ["gh workflow view", "gh workflow run"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/acceptance/run-{R}/contents/.github%2Fworkflows%2Fquick.yml",
+      "commands": ["gh workflow view"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/acceptance/run-{R}/actions/workflows/slow.yml",
+      "commands": [
+        "gh workflow disable",
+        "gh api",
+        "gh workflow enable",
+        "gh workflow run"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/repos/acceptance/run-{R}/actions/workflows/{n}/disable",
+      "commands": ["gh workflow disable"]
+    },
+    {
+      "method": "PUT",
+      "path": "/repos/acceptance/run-{R}/actions/workflows/{n}/enable",
+      "commands": ["gh workflow enable"]
+    },
+    {
+      "method": "POST",
+      "path": "/repos/acceptance/run-{R}/actions/workflows/{n}/dispatches",
+      "commands": ["gh workflow run"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/acceptance/run-{R}/actions/workflows/slow.yml/runs",
+      "commands": ["gh api"]
+    },
+    {
+      "method": "POST",
+      "path": "/repos/acceptance/run-{R}/actions/runs/{n}/cancel",
+      "commands": ["gh run cancel"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/repos/acceptance/run-{R}/actions/runs/{n}",
+      "commands": ["gh run delete"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/acceptance/run-{R}/actions/workflows/quick.yml/runs",
+      "commands": ["gh api"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/acceptance/run-{R}/actions/artifacts/{n}/zip",
+      "commands": ["gh run download"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/acceptance/run-{R}/actions/caches",
+      "commands": ["gh cache list", "gh api"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/repos/acceptance/run-{R}/actions/caches",
+      "commands": ["gh cache delete"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/gwen/more-{R}/actions/secrets/public-key",
+      "commands": ["gh secret set"]
+    },
+    {
+      "method": "PUT",
+      "path": "/repos/gwen/more-{R}/actions/secrets/S_REPO",
+      "commands": ["gh secret set"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/gwen/more-{R}/actions/secrets",
+      "commands": ["gh secret list"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/repos/gwen/more-{R}/actions/secrets/S_REPO",
+      "commands": ["gh secret delete"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/gwen/more-{R}/actions/secrets/S_REPO",
+      "commands": ["gh api"]
+    },
+    {
+      "method": "GET",
+      "path": "/orgs/more-{R}/actions/secrets/public-key",
+      "commands": ["gh secret set"]
+    },
+    {
+      "method": "PUT",
+      "path": "/orgs/more-{R}/actions/secrets/S_ORG",
+      "commands": ["gh secret set"]
+    },
+    {
+      "method": "GET",
+      "path": "/orgs/more-{R}/actions/secrets",
+      "commands": ["gh secret list"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/orgs/more-{R}/actions/secrets/S_ORG",
+      "commands": ["gh secret delete"]
+    },
+    {
+      "method": "GET",
+      "path": "/orgs/more-{R}/actions/secrets/S_ORG",
+      "commands": ["gh api"]
+    },
+    {
+      "method": "POST",
+      "path": "/repos/gwen/more-{R}/actions/variables",
+      "commands": ["gh variable set"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/repos/gwen/more-{R}/actions/variables/V_REPO",
+      "commands": ["gh variable set"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/gwen/more-{R}/actions/variables/V_REPO",
+      "commands": ["gh variable get", "gh api"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/gwen/more-{R}/actions/variables",
+      "commands": ["gh variable list"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/repos/gwen/more-{R}/actions/variables/V_REPO",
+      "commands": ["gh variable delete"]
+    },
+    {
+      "method": "POST",
+      "path": "/repos/gwen/more-{R}/labels",
+      "commands": ["gh label create"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/repos/gwen/more-{R}/labels/walked",
+      "commands": ["gh label edit"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/gwen/more-{R}/labels/walked-on",
+      "commands": ["gh api"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/repos/gwen/more-{R}/labels/walked-on",
+      "commands": ["gh label delete"]
+    },
+    {
+      "method": "HEAD",
+      "path": "/repos/gwen/more-{R}/releases/tags/v1",
+      "commands": ["gh release create"]
+    },
+    {
+      "method": "POST",
+      "path": "/repos/gwen/more-{R}/releases",
+      "commands": ["gh release create"]
+    },
+    {
+      "method": "POST",
+      "path": "/repos/gwen/more-{R}/releases/{n}/assets",
+      "commands": ["gh release create"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/repos/gwen/more-{R}/releases/{n}",
+      "commands": ["gh release create", "gh release edit"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/gwen/more-{R}/releases/tags/v1",
+      "commands": [
+        "gh release download",
+        "gh release edit",
+        "gh api",
+        "gh release delete"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/gwen/more-{R}/releases/assets/{n}",
+      "commands": ["gh release download"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/repos/gwen/more-{R}/releases/{n}",
+      "commands": ["gh release delete"]
+    },
+    {
+      "method": "POST",
+      "path": "/repos/gwen/more-{R}/rulesets",
+      "commands": ["gh api"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/gwen/more-{R}/rulesets/{n}",
+      "commands": ["gh ruleset view"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/gwen/more-{R}/rules/branches/main",
+      "commands": ["gh ruleset check"]
+    },
+    {
+      "method": "GET",
+      "path": "/users/more-{R}",
+      "commands": ["gh repo create"]
+    },
+    {
+      "method": "POST",
+      "path": "/repos/more-{R}/up-{R}/forks",
+      "commands": ["gh repo fork"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/gwen/up-{R}",
+      "commands": ["gh api", "gh repo delete"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/gwen/up-{R}/git/ref/heads/main",
+      "commands": ["gh api"]
+    },
+    {
+      "method": "POST",
+      "path": "/repos/gwen/up-{R}/merge-upstream",
+      "commands": ["gh repo sync"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/repos/gwen/up-{R}",
+      "commands": ["gh repo delete"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/more-{R}/up-{R}",
+      "commands": ["gh api"]
+    },
+    {
+      "method": "POST",
+      "path": "/orgs/more-{R}/actions/variables",
+      "commands": ["gh variable set"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/orgs/more-{R}/actions/variables/V_ORG",
+      "commands": ["gh variable set"]
+    },
+    {
+      "method": "GET",
+      "path": "/orgs/more-{R}/actions/variables/V_ORG",
+      "commands": ["gh variable get", "gh api"]
+    },
+    {
+      "method": "GET",
+      "path": "/orgs/more-{R}/actions/variables",
+      "commands": ["gh variable list"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/orgs/more-{R}/actions/variables/V_ORG",
+      "commands": ["gh variable delete"]
     }
   ]
 }

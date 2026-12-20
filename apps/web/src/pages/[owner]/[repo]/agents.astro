@@ -18,12 +18,12 @@
  * Calls: the repository (2), then lib/repo/at-work.ts (4).
  */
 import AgentStatus from "../../../components/agents/AgentStatus.astro";
-import Icon from "../../../components/Icon.astro";
+import FinishedItem from "../../../components/agents/FinishedItem.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import Time from "../../../components/Time.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
-import { accountPath, agentShown, issuePath, plural, pullPath, repoParam, repoSearchPath, repoSettingsPath, settingsPath } from "../../../lib/format";
+import { accountPath, agentShown, plural, repoParam, repoSettingsPath, settingsPath } from "../../../lib/format";
 import { loadFound } from "../../../lib/page";
 import { readAtWork } from "../../../lib/repo/at-work";
 import { ownersOf, saidFirst } from "../../../lib/repo/at-work-words";
@@ -50,8 +50,8 @@ const ownerOf = (login: string) => login.slice(0, login.indexOf("/"));
 const shown = (login: string) => agentShown(login, several ? "" : ownerOf(login));
 // A name opens the agent's own page, which anyone may read. One that githost doesn't have stays words.
 const mentionHref = (login: string) => (mentioned.has(login.toLowerCase()) ? accountPath(login, "agent") : undefined);
-// What an agent brought here: its own page doesn't show a stranger that.
-const broughtHref = (login: string) => repoSearchPath(name, `author:${login}`, "pulls");
+/** How much of an agent's closing words a row of what's done shows: a line or two on a wide page. */
+const DONE_WORDS = 140;
 /** The owners named at the top; past these, each row says whose its agent is. */
 const NAMED = 3;
 const about = repo.description?.trim() ?? "";
@@ -92,10 +92,7 @@ const none = said.length === 0 && done.length === 0;
           <h2 id="done-h">{today ? "Done today" : "Done lately"}</h2>
           <ul class="aw-done">
             {done.map((d) => (
-              <li>
-                <a class="aw-pull" href={(d.isPull ? pullPath : issuePath)(name, d.number)}><Icon name={d.isPull ? "git-merge" : "issue-closed"} /><span><b>{d.title}</b> <small>#{d.number}</small><span class="sr-only">, {d.isPull ? "merged" : "closed"}</span></span></a>
-                <p class="aw-by"><a href={accountPath(d.by, "agent")}>{shown(d.by)}</a>, <Time at={d.at} format={today ? "words" : "date"} />{d.isPull && <> · <a class="aw-all" href={broughtHref(d.by)}>all its pull requests<span class="sr-only"> by {shown(d.by)}</span></a></>}</p>
-              </li>
+              <li><FinishedItem item={d} repo={name} words={DONE_WORDS}><a class="aw-by" href={accountPath(d.by, "agent")}>{shown(d.by)}</a>, <Time at={d.at} format={today ? "words" : "date"} /></FinishedItem></li>
             ))}
           </ul>
         </section>
@@ -228,30 +225,23 @@ const none = said.length === 0 && done.length === 0;
   }
 </script>
 <style>
-  .aw h2 { margin: var(--space-6) 0 var(--space-3); font-size: var(--text-lg); }
-  .aw-who { margin: 0 0 var(--space-4); font-size: var(--text-sm); color: var(--fg-muted); }
+  .aw h2 { margin: var(--gap-section) 0 var(--space-parts); font-size: var(--text-lg); }
+  .aw-who { margin: 0 0 var(--gap-rows); font-size: var(--text-sm); color: var(--fg-muted); }
   .aw-who a { display: inline-block; min-height: 24px; font-weight: var(--fw-semibold); }
   .aw-still { margin: 0; font-size: var(--text-body); color: var(--fg-muted); }
-  .aw-done { list-style: none; margin: 0; padding: var(--space-2) var(--space-5); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
-  .aw-done li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+  .aw-done { list-style: none; margin: 0; padding: var(--space-inline) var(--pad-inline); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
+  .aw-done li { padding-block: var(--space-parts); }
   .aw-done li + li { border-top: 1px solid var(--border-muted); }
-  .aw-pull { display: flex; align-items: center; gap: 0.625rem; min-width: 0; min-height: 44px; color: var(--fg-default); text-decoration: none; overflow-wrap: anywhere; }
-  .aw-pull :global(svg) { flex: none; color: var(--fg-done); } /* global: an icon this page draws (Icon's svg carries no scope) */
-  .aw-pull b { font-weight: var(--fw-medium); }
-  .aw-pull:is(:hover, :focus-visible) b { text-decoration: underline; }
-  .aw-pull small { color: var(--fg-muted); font-size: inherit; }
-  .aw-by { flex: none; margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-  .aw-by a { color: var(--fg-agent); font-weight: var(--fw-semibold); }
-  .aw-by .aw-all { color: inherit; font-weight: inherit; }
-  .aw-rest { margin-top: var(--space-6); }
-  .aw-rest > summary { display: flex; align-items: center; gap: var(--space-2); width: fit-content; min-height: 44px; list-style: none; cursor: pointer; color: var(--fg-accent); font-size: var(--text-body); font-weight: var(--fw-medium); }
+  .aw-by { color: var(--fg-agent); font-weight: var(--fw-semibold); }
+  .aw-rest { margin-top: var(--gap-section); }
+  .aw-rest > summary { display: flex; align-items: center; gap: var(--space-inline); width: fit-content; min-height: 44px; list-style: none; cursor: pointer; color: var(--fg-accent); font-size: var(--text-body); font-weight: var(--fw-medium); }
   .aw-rest > summary::-webkit-details-marker { display: none; }
-  .aw-rest[open] > summary { margin-bottom: var(--space-2); }
-  .aw-yours { margin: var(--space-6) 0 0; font-size: var(--text-body); }
+  .aw-rest[open] > summary { margin-bottom: var(--space-inline); }
+  .aw-yours { margin: var(--gap-section) 0 0; font-size: var(--text-body); }
   .aw-yours a { font-weight: var(--fw-semibold); }
   /* At the foot of the screen, so nothing being read moves or has its name covered. */
   .aw-new { position: fixed; inset: auto var(--space-4) var(--space-5); z-index: 5; display: flex; justify-content: center; pointer-events: none; }
-  .aw-new :global(button) { pointer-events: auto; display: block; max-width: 36rem; padding: var(--space-3) var(--space-4); border: 0; border-radius: var(--radius-container); background: var(--fg-default); color: var(--bg-canvas); box-shadow: var(--shadow-card); font: inherit; font-size: var(--text-sm); line-height: var(--lh-normal); text-align: start; cursor: pointer; overflow-wrap: anywhere; } /* global: markup this page's own script makes, which carries no scope (the new-work notice) */
+  .aw-new :global(button) { pointer-events: auto; display: block; max-width: 36rem; padding: var(--pad-row); border: 0; border-radius: var(--radius-container); background: var(--fg-default); color: var(--bg-canvas); box-shadow: var(--shadow-card); font: inherit; font-size: var(--text-sm); line-height: var(--lh-normal); text-align: start; cursor: pointer; overflow-wrap: anywhere; } /* global: markup this page's own script makes, which carries no scope (the new-work notice) */
   .aw-new :global(strong) { display: block; font-weight: var(--fw-semibold); } /* global: markup this page's own script makes, which carries no scope (the new-work notice) */
   .aw-new :global(span) { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } /* global: markup this page's own script makes, which carries no scope (the new-work notice) */
   .aw-new :global(small) { font-size: inherit; opacity: 0.8; } /* global: markup this page's own script makes, which carries no scope (the new-work notice) */
@@ -261,9 +251,5 @@ const none = said.length === 0 && done.length === 0;
   }
   @media (max-width: 40rem) {
     .aw-done { margin-inline: calc(var(--page-pad) * -1); border-radius: 0; border-inline: 0; padding-inline: var(--page-pad); }
-    .aw-done li { display: block; padding-block: var(--space-2); }
-    .aw-pull { align-items: flex-start; min-height: 0; padding-block: var(--space-1); }
-    .aw-pull :global(svg) { margin-top: 3px; } /* global: an icon this page draws (Icon's svg carries no scope) */
-    .aw-by { padding: 0 0 var(--space-1) 1.625rem; }
   }
 </style>

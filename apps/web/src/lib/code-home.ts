@@ -260,6 +260,18 @@ export async function codeHomeData(
 }
 
 /**
+ * The newest commit that changed any entry of a folder, which is the newest that changed the folder:
+ * it heads the list of files. Null when the entries' commits weren't read.
+ */
+export function newestOf(entries: TreeCommits | null): Commit | null {
+  if (entries === null) return null;
+  return Object.values(entries.commits).reduce<Commit | null>(
+    (a, c) => (a === null || c.committer.at > a.committer.at ? c : a),
+    null,
+  );
+}
+
+/**
  * The default branch's name when no branch has it: every branch was read and none is it, though
  * others are (a repository whose first push named another branch, or whose default was deleted).
  * The pages say so, rather than show another branch's files under the default's name or link to

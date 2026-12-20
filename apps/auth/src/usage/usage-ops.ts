@@ -213,17 +213,20 @@ const heard = new WeakMap<
 function noteTurn(
   context: Account.Context,
   ref: Session.Ref,
-  turn: Pick<Session.Turn, "state" | "at"> & { readonly answered: boolean },
+  turn: Pick<Session.Turn, "state" | "at"> & {
+    readonly answered: boolean;
+    readonly call: boolean;
+  },
   now: number,
 ): void {
   context.storage.transactionSync(() => {
     const last = heard.get(context.storage);
     const newest = last?.id === ref.id ? last.at : null;
-    // Written, it's what's stored; else remembered while it's the newest heard.
+    // Written, it's what's stored; else remembered while it's the newest heard. A call isn't: one after a
+    // turn's end can be told before it, and must not make it late.
     if (
       SessionSql.setActivity(context.sql, ref, turn, now, newest) ||
-      newest === null ||
-      turn.at > newest
+      (!turn.call && (newest === null || turn.at > newest))
     )
       heard.set(context.storage, { id: ref.id, at: turn.at });
     if (turn.answered) SessionOps.turnRan(context, ref, turn.at, now);
@@ -271,7 +274,7 @@ async function reportUsage(
     noteTurn(
       context,
       session,
-      { state, at, answered: used({ state, at, usage, turn }) },
+      { state, at, answered: used({ state, at, usage, turn }), call: false },
       now,
     );
   return recordedOf(standing);
@@ -285,10 +288,35 @@ interface ClaudeUsedBody {
   readonly budgetId: number | null;
   /** null: the call was answered with an error, and used nothing. */
   readonly usage: Session.TurnTokens | null;
+  /** Which of its container's reports it is; undefined: an engine that doesn't number them. */
+  readonly mark: Budget.Mark | undefined;
 }
 
-function parseClaudeUsed(body: unknown): ClaudeUsedBody {
+/** POST /usage/claude's other body: a container's reports are over, and every one was answered. */
+interface ClaudeOverBody {
+  readonly over: string;
+}
+
+/** A container's stream, as the engine named it. */
+const STREAM = /^[0-9a-f-]{36}$/;
+
+function parseMark(stream: unknown, seq: unknown): Budget.Mark | undefined {
+  if (stream === undefined && seq === undefined) return undefined;
+  if (typeof stream !== "string" || !STREAM.test(stream))
+    throw invalid("stream: the container's, as the engine names it");
+  if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 1)
+    throw invalid("seq: the report's number, from 1");
+  return { stream, seq };
+}
+
+function parseClaudeUsed(body: unknown): ClaudeUsedBody | ClaudeOverBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
+  const { over } = body;
+  if (over !== undefined) {
+    if (typeof over !== "string" || !STREAM.test(over))
+      throw invalid("over: the container's stream");
+    return { over };
+  }
   const { call, at, usage } = body;
   const budgetId = body.budgetId ?? null;
   if (!isName(call)) throw invalid("call: the engine's id for it");
@@ -304,6 +332,7 @@ function parseClaudeUsed(body: unknown): ClaudeUsedBody {
     at,
     budgetId,
     usage: usage === null ? null : parseModelTokens(usage),
+    mark: parseMark(body.stream, body.seq),
   };
 }
 
@@ -311,12 +340,12 @@ function parseClaudeUsed(body: unknown): ClaudeUsedBody {
  * POST /usage/claude: the engine's count of one call its container's agent made to Claude, on its
  * claim for this agent alone. Recorded on the agent's newest session there, whatever its state now (a
  * call that ends as the session stops was still paid for), and spent from the budget that let it go.
- * One that can't be reached gets it later (budget-spend-ops.ts): the engine tells a call's cost once, and
- * it was paid for whatever comes after.
+ * One that can't be reached gets it later (budget-spend-ops.ts). The engine tells a call's cost until it's
+ * answered, in order, so the mark it moves says what's counted, however late one is told again.
  */
 async function claudeUsed(
   access: Account.ContextAccess,
-  body: ClaudeUsedBody,
+  body: ClaudeUsedBody | ClaudeOverBody,
   now: number,
 ): Promise<void> {
   const { context, rid } = access;
@@ -327,6 +356,10 @@ async function claudeUsed(
       type: "not-found",
       message: "Not this container's agent",
     });
+  if ("over" in body) {
+    BudgetSpendOps.forgetStream(context, body.over);
+    return;
+  }
   // Refused by Claude, it used nothing.
   if (body.usage === null) return;
   // Before its budget is set up, its newest: what the call cost waits for that with the rest.
@@ -344,20 +377,27 @@ async function claudeUsed(
   const entries = entriesOf(context, session, "call:" + body.call, body.at, [
     body.usage,
   ]);
-  const { budgetId } = body;
+  const { budgetId, mark } = body;
   if (!LedgerSql.isSetUp(context))
-    BudgetSpendOps.queueSpend(context, { entries, budgetId, uncounted: true });
+    BudgetSpendOps.spendLater(
+      context,
+      { entries, budgetId, uncounted: true },
+      mark,
+    );
   else
     try {
-      await BudgetSpendOps.spend(context, rid, entries, budgetId);
+      await BudgetSpendOps.spend(context, rid, entries, budgetId, mark);
     } catch (error) {
+      // Not counted: the engine tells it again.
+      if (mark !== undefined && !BudgetSpendOps.isCounted(context, mark))
+        throw error;
       // It's counted here, and goes with the next or within minutes.
       console.error("usage/claude: telling its budget", accountId, error);
     }
   noteTurn(
     context,
     session,
-    { state: "working", at: body.at, answered: true },
+    { state: "working", at: body.at, answered: true, call: true },
     now,
   );
 }

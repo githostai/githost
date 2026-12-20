@@ -2,7 +2,7 @@
 // Search across githost: repositories you can read, on repo's merged reads (lib/search/read.ts:
 // names and descriptions holding the query's words, narrowed by in:, org:, user: and pushed:,
 // exact names first, then pushed newest first, by cursor), and the issues and pull
-// requests that involve you, on repo's merged reviews (words in titles, bodies and comments, and main's qualifiers). Code,
+// requests that involve you, on repo's merged reviews (words in titles, bodies and comments, and the pull request list's qualifiers). Code,
 // commits and issue text are searched per repository (/:owner/:repo/search): a query that looks like
 // code, or GitHub's ?type=code, says so and links to your repositories with the query carried
 // over. `?repo=` (the header's scope chip) goes straight to that repository's search.
@@ -12,7 +12,7 @@ import Layout from "../../layouts/Layout.astro";
 import type { SearchIssue, SearchPage, SearchRepo } from "../../lib/api";
 import { profilePath, repoHandle, repoSearchPath, searchPath } from "../../lib/format";
 import { loadFound } from "../../lib/page";
-import { SEARCH_LISTED, issueQuery, ownerNamed, recentRepos, repoQuery, searchIssues, searchRepos, type Counted } from "../../lib/search/read";
+import { SEARCH_LISTED, issueQuery, leftOut, ownerNamed, recentRepos, repoQuery, searchIssues, searchRepos, type Counted } from "../../lib/search/read";
 
 const KINDS: SearchKind[] = [
   { key: "repositories", label: "Repositories", icon: "repo", noun: ["repository", "repositories"], hint: "Exact names come first. Narrow with `in:name`, `org:`, `user:` and `pushed:`, or put the latest pushes first with `sort:updated`.", placeholder: "" },
@@ -91,7 +91,7 @@ if (moved === null && q.length > MAX_QUERY) {
 const of = counted ?? (ofParam === null ? undefined : { count: Number(ofParam[1]), capped: ofParam[2] === "+" });
 const there = (kind: string) => recent.slice(0, 3).map((r) => ({ label: `in ${repoHandle(r.name)}`, href: repoSearchPath(r.name, q || undefined, kind) }));
 const scopeLinks = [...(type === "issues" ? [] : [{ label: "involving you", href: searchPath(q, "issues") }]), ...there("code")];
-const ignored = type === "issues" ? asIssues.ignored : moved === null && !codeLike ? asRepos.ignored : [];
+const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : moved === null && !codeLike ? asRepos.ignored : [];
 ---
 <Layout title={q ? `${q} · Search` : "Search"} barTitle="Search">
   <PageHeader title="Search" description="Repositories you can read, and the issues and pull requests that involve you. Code and commits are searched on each repository's page." />

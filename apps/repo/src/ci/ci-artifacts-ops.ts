@@ -580,22 +580,48 @@ function deleteArtifact(
 ): void {
   const { context } = access;
   context.storage.transactionSync(() => {
-    const row = listed(context, artifactId);
-    ArtifactsSql.setState(context.sql, artifactId, "deleted", now);
-    if (row.state !== "ready") return;
-    ReleasesActor.enqueueDelete(
-      context,
-      [artifactKey(row.repoId, artifactId)],
-      now,
-    );
+    dropListed(context, [listed(context, artifactId)], now);
+  });
+}
+
+/** These listed artifacts, deleted, in the caller's transaction. */
+function dropListed(
+  context: Repo.Context,
+  rows: readonly ArtifactsSql.ArtifactRow[],
+  now: number,
+): void {
+  const stored = rows.filter((a) => a.state === "ready");
+  for (const a of rows)
+    ArtifactsSql.setState(context.sql, a.artifactId, "deleted", now);
+  for (const a of stored)
     ReleasesActor.enqueueSettle(
       context,
-      "artifact-gone:" + String(artifactId),
-      -row.bytes,
+      "artifact-gone:" + String(a.artifactId),
+      -a.bytes,
       undefined,
       now,
     );
-  });
+  ReleasesActor.enqueueDelete(
+    context,
+    stored.map((a) => artifactKey(a.repoId, a.artifactId)),
+    now,
+  );
+}
+
+/**
+ * Up to `limit` of a deleted run's listed artifacts, deleted, in the caller's transaction. Whether a
+ * full batch went, so the caller asks again. One still uploading is ci/abandon-artifact's.
+ */
+function dropOfRun(
+  context: Repo.Context,
+  runId: number,
+  limit: number,
+  now: number,
+): boolean {
+  const rows = ArtifactsSql.selectOfRun(context.sql, runId, limit);
+  countItems(rows.length);
+  dropListed(context, rows, now);
+  return rows.length === limit;
 }
 
 /**
@@ -606,6 +632,7 @@ function deleteArtifact(
 function expireArtifacts(context: Repo.Context, now: number): boolean {
   return context.storage.transactionSync(() => {
     const due = ArtifactsSql.selectDue(context.sql, now, EXPIRE_BATCH);
+    countItems(due.length);
     for (const a of due) {
       ArtifactsSql.setState(
         context.sql,
@@ -644,6 +671,7 @@ function receiveExpiry(context: Repo.Context, now: number): Promise<void> {
 export type { AbandonArtifactMessage, ExpireArtifactsMessage };
 export {
   ABANDON_MS,
+  EXPIRE_BATCH,
   receiveAbandon,
   runnerArtifacts,
   runnerZip,
@@ -661,6 +689,7 @@ export {
   artifactZip,
   completeArtifact,
   deleteArtifact,
+  dropOfRun,
   expireArtifacts,
   getArtifact,
   listArtifacts,

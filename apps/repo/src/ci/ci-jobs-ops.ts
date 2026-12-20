@@ -399,18 +399,18 @@ function failedTell(
 }
 
 /**
- * A job's new state, in its caller's transaction: the job, its events, its rank at its head (the
- * merge aspects told when what counts there moved), and its run's rollup and the run's events. The
- * job as it is now.
+ * A job's new state, in its caller's transaction: the job, its events, and its rank at its head (the
+ * merge aspects told when what counts there moved). Its run is the caller's to
+ * settle (settleRun), once for all the jobs it writes.
  */
-function writeJob(
+function putJob(
   access: Repo.ContextAccess,
   before: Ci.CheckVal,
   run: Ci.RunVal,
   report: Ci.JobReport,
   now: number,
   said?: Failure,
-): Ci.CheckVal {
+): void {
   const { context } = access;
   const { sql } = context;
   const repoId = context.entity.repoId;
@@ -516,10 +516,28 @@ function writeJob(
       after.headOid,
       now,
     );
-  const state = rollup(CiRunsSql.selectJobStates(sql, runId, run.attempt));
+}
+
+/**
+ * Run `run` stands as its jobs do, in its caller's transaction: its rollup and, when that moved, its
+ * events. It reads every job of the attempt, so a caller that writes several settles once, after them.
+ * How many jobs it read.
+ */
+function settleRun(
+  access: Repo.ContextAccess,
+  run: Ci.RunVal,
+  now: number,
+): number {
+  const { context } = access;
+  const { sql } = context;
+  const { runId } = run;
+  const states = CiRunsSql.selectJobStates(sql, runId, run.attempt);
+  const state = rollup(states);
   if (state.status !== run.status || state.conclusion !== run.conclusion) {
     CiRunsSql.updateRunState(sql, runId, state, now);
     if (state.status !== run.status && state.status !== "queued") {
+      const actor = run.triggeringActor;
+      const by = CiRunsSql.selectBy(sql, context.entity.repoId, runId);
       const payload = {
         workflowId: run.workflowId,
         runNumber: run.runNumber,
@@ -559,7 +577,19 @@ function writeJob(
         );
     }
   }
-  return after;
+  return states.length;
+}
+
+/** A job's new state (putJob) and its run's (settleRun), in its caller's transaction. */
+function writeJob(
+  access: Repo.ContextAccess,
+  before: Ci.CheckVal,
+  run: Ci.RunVal,
+  report: Ci.JobReport,
+  now: number,
+): void {
+  putJob(access, before, run, report, now);
+  settleRun(access, run, now);
 }
 
 /**
@@ -606,15 +636,15 @@ function reasonAnnotation(failure: Failure): Ci.AnnotationWrite {
   };
 }
 
-/** Job `job` of `run` ends failed, or cancelled, saying why, in its caller's transaction. */
-function failJob(
+/** Job `job` of `run` ends failed, or cancelled, saying why; its run is the caller's to settle. */
+function putFailed(
   access: Repo.ContextAccess,
   job: Ci.CheckVal,
   run: Ci.RunVal,
   failure: Failure,
   now: number,
 ): void {
-  writeJob(
+  putJob(
     access,
     job,
     run,
@@ -627,6 +657,18 @@ function failJob(
     now,
     failure,
   );
+}
+
+/** Job `job` of `run` ends failed, or cancelled, saying why, and its run with it if it was the last. */
+function failJob(
+  access: Repo.ContextAccess,
+  job: Ci.CheckVal,
+  run: Ci.RunVal,
+  failure: Failure,
+  now: number,
+): void {
+  putFailed(access, job, run, failure, now);
+  settleRun(access, run, now);
 }
 
 /**
@@ -684,14 +726,8 @@ function failRun(
     jobs.push(job);
   }
   for (const job of jobs)
-    if (job.status !== "completed")
-      failJob(
-        access,
-        job,
-        CiRunsSql.selectRun(sql, repoId, runId) ?? run,
-        failure,
-        now,
-      );
+    if (job.status !== "completed") putFailed(access, job, run, failure, now);
+  settleRun(access, run, now);
 }
 
 /**
@@ -760,6 +796,9 @@ export {
   WORKFLOW_JOB,
   clip,
   failJob,
+  putFailed,
+  putJob,
+  settleRun,
   reasonAnnotation,
   failRun,
   parseJobReport,

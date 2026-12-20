@@ -1,7 +1,7 @@
 ---
 title: Data retention
 description: "What githost keeps forever, how long you can undo a deletion, and what expires and when."
-order: 5
+order: 7
 ---
 
 # Data retention

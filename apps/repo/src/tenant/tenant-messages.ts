@@ -1,9 +1,5 @@
-// The Tenant Domain's actor queue: every aspect's messages, dispatched by type (backend-actor):
-// places' word that one is free, reach's members' logins, retention's scheduled prune, usage's
-// notices to auth, and views' deliveries to homes.
-// directory's archived backfill, places' word that one is free, reach's members' logins, retention's scheduled prune, stops' visits,
+// The Tenant Domain's actor queue: every aspect's messages, dispatched by type (backend-actor).
 import * as Queue from "@githost/lib/queue";
-import * as DirectoryActor from "./directory/directory-actor.ts";
 import * as FactsActor from "./facts/facts-actor.ts";
 import * as IngestActor from "./ingest/ingest-actor.ts";
 import * as ListingActor from "./listing/listing-actor.ts";
@@ -16,7 +12,6 @@ import * as UsageActor from "./usage/usage-actor.ts";
 import * as ViewsActor from "./views/views-actor.ts";
 
 type TenantMessage =
-  | DirectoryActor.Message
   | FactsActor.Message
   | IngestActor.Message
   | ListingActor.Message
@@ -33,8 +28,6 @@ async function receiveTenantMessage(
 ): Promise<void> {
   // By the whole type, which narrows the message for each aspect's receiver.
   switch (message.type) {
-    case "directory/archived":
-      return DirectoryActor.receive(access, message);
     case "facts/write":
       return FactsActor.receive(access, message);
     case "ingest/replay":
@@ -51,8 +44,13 @@ async function receiveTenantMessage(
     case "reach/logins":
     case "reach/audit-names":
     case "reach/member-left":
+    case "reach/owner-demoted":
     case "reach/forget":
-    case "reach/invited":
+    case "reach/withdrawn":
+    case "reach/limited":
+    case "reach/made-copy":
+    case "reach/moved":
+    case "reach/retired":
     case "reach/owners":
     case "told/invited":
     case "told/role":
@@ -70,7 +68,6 @@ async function receiveTenantMessage(
 }
 
 const tenantPolicies: Queue.Policies<TenantMessage> = {
-  ...DirectoryActor.policies,
   ...FactsActor.policies,
   ...IngestActor.policies,
   ...ListingActor.policies,

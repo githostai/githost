@@ -27,16 +27,16 @@ const verb = op === "archive" ? "Archive" : "Restore";
   <button type="reset" class="btn btn-sm btn-invisible">Clear<span class="sr-only"> the selection</span></button>
 </form>
 <style>
-  .pick-bar { position: fixed; z-index: 30; inset-inline: 0; bottom: var(--space-4); width: max-content; max-width: calc(100vw - 2 * var(--space-4)); margin: 0 auto; display: none; align-items: center; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-overlay); }
+  .pick-bar { position: fixed; z-index: 30; inset-inline: 0; bottom: var(--space-4); width: max-content; max-width: calc(100vw - 2 * var(--space-4)); margin: 0 auto; display: none; align-items: center; gap: var(--space-inline); padding: var(--space-inline); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-overlay); }
   :global(html:has([data-pick]:checked)) .pick-bar { display: flex; }
   /* The row in focus stays clear of the bar (WCAG 2.4.11). */
   :global(html:has([data-pick]:checked)) { scroll-padding-bottom: 5rem; }
-  :global(html:has([data-pick]:checked) body) { padding-bottom: 5rem; }
+  :global(html:has([data-pick]:checked) body) { padding-bottom: 5rem; } /* spacing: room for the control set over it */
   /* Checking every one takes JavaScript. */
   :global(.pick-all) { visibility: hidden; }
   :global(html.pick-js .pick-all) { visibility: visible; }
-  :global(:is([data-pick], .pick-all)) { flex: none; inline-size: 16px; block-size: 16px; margin: 4px; }
-  @media (pointer: coarse) { :global(:is([data-pick], .pick-all)) { inline-size: 20px; block-size: 20px; margin: 12px; } .pick-bar .btn { min-height: 44px; } }
+  :global(:is([data-pick], .pick-all)) { flex: none; inline-size: 16px; block-size: 16px; margin: 4px; } /* spacing: sets it on the line beside it by eye */
+  @media (pointer: coarse) { :global(:is([data-pick], .pick-all)) { inline-size: 20px; block-size: 20px; margin: 12px; } .pick-bar .btn { min-height: 44px; } } /* spacing: a control's own anatomy */
 </style>
 <script>
   // How many are checked, on the button; and the one box that checks them all.

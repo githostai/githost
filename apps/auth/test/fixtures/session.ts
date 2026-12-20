@@ -5,6 +5,7 @@ import type * as Ledger from "../../src/budget/ledger.ts";
 import type * as Plan from "../../src/plan/plan.ts";
 import type * as Inbound from "@githost/lib/inbound";
 import type * as Session from "../../src/session/session.ts";
+import type * as Stop from "../../src/stop/stop.ts";
 import { ACCOUNTS, type Fixture } from "./fixture.ts";
 
 const start = {
@@ -48,6 +49,7 @@ const start = {
     waitsUntil: null,
     remoteControl: false,
     remoteControlUrl: null,
+    remoteControlLink: null,
     model: null,
     effort: null,
     modelFrom: null,
@@ -145,6 +147,7 @@ const sessionById = {
     waitsUntil: null,
     remoteControl: false,
     remoteControlUrl: null,
+    remoteControlLink: null,
     model: null,
     effort: null,
     modelFrom: null,
@@ -468,6 +471,19 @@ const ends = {
   ],
 } satisfies Fixture<null, Session.Ends>;
 
+const keyStanding = {
+  name: "the engine asks whether the agent may use its saved keys now",
+  method: "GET",
+  route: "/stop/standing",
+  path: "/stop/standing",
+  account: "agent",
+  caller: { kind: "service", iss: "engine", purpose: "key", for: "agent" },
+  body: null,
+  status: 200,
+  answer: { may: true },
+  match: ["may"],
+} satisfies Fixture<null, Stop.KeyStanding>;
+
 const limited = {
   name: "its owner's runner says when the month's limit stops its container",
   method: "POST",
@@ -655,9 +671,27 @@ const budgetSpare = {
   caller: { kind: "service", iss: "auth", purpose: "budget", for: "stranger" },
   body: null,
   status: 200,
-  answer: { login: "mona/scout", able: true, spare: null },
-  match: ["login", "able", "spare"],
+  answer: {
+    login: "mona/scout",
+    able: true,
+    budgetId: ACCOUNTS.agent,
+    spare: null,
+  },
+  match: ["login", "able", "budgetId", "spare"],
 } satisfies Fixture<null, Budget.Spare>;
+
+const budgetAbove = {
+  name: "its owner asks what an agent a person made spends from with no budget: nothing limits it",
+  method: "GET",
+  route: "/budget/above",
+  path: "/budget/above",
+  account: "agent",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: null,
+  status: 200,
+  answer: { next: null },
+  match: ["next"],
+} satisfies Fixture<null, Budget.NextAnswer>;
 
 /** The agent has 1 USD left (fixtures.test.ts funds it first). */
 const allotShort = {
@@ -1057,6 +1091,7 @@ const SESSION_FIXTURES = {
   retell,
   sessionToken,
   ends,
+  keyStanding,
   limited,
   usage,
   claudeUsed,
@@ -1077,6 +1112,7 @@ const SESSION_FIXTURES = {
   above,
   setBudget,
   budgetSpare,
+  budgetAbove,
   setPlan,
   sessionById,
   setPlanRefused,

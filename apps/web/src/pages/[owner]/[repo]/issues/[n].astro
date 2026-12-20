@@ -244,26 +244,7 @@ const open = issue.state === "open";
 </Layout>
 
 <style>
-  .issue-facts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 0; color: var(--fg-muted); }
+  .issue-facts { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-inline); margin: 0; color: var(--fg-muted); }
   .issue-facts > span:first-child { color: var(--fg-default); }
   @media (min-width: 64rem) { .issue-facts { display: none; } }
-  /* Convert to sub-issue. Where there's a fine pointer it follows its checklist line, shown on hover or
-     focus; on touch it's always there, on a row of its own under the line, its words where the
-     line's wrapped text starts. */
-  .conv :global(.convert-b) { font-size: var(--text-sm); color: var(--fg-muted); } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
-  .conv :global(form.convert) { display: block; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
-  .conv :global(form.convert .convert-b) { padding-inline: 0; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
-  /* With a fine pointer in a window of 40rem and more, it follows its line's text, out of the flow,
-     so showing it moves nothing: the form is a zero-width box right after the text, and the button
-     hangs from it over padding the line keeps for it. In a narrower window that room would cost the
-     text too much, so it's a row of its own there, always shown, as on touch. */
-  @media (hover: hover) and (pointer: fine) and (width >= 40rem) {
-    .conv :global(li:has(> form.convert)) { padding-inline-end: 11rem; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
-    .conv :global(li > form.convert) { display: inline-block; position: relative; inline-size: 0; block-size: 1lh; vertical-align: top; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
-    /* The gap is margin, not padding, so the focus ring keeps clear of the last word; the button is
-       one line tall with its ring inside it, so the ring keeps clear of the line above too. */
-    .conv :global(li > form.convert .convert-b) { position: absolute; inset-inline-start: 0; margin-inline-start: var(--space-2); top: 50%; translate: 0 -50%; white-space: nowrap; padding-inline: var(--space-1); min-height: 1lh; --focus-offset: -2px; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
-    .conv :global(li:not(:hover):not(:focus-within) > form.convert) { opacity: 0; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
-    .conv :global(li:not(:hover):not(:focus-within) > form.convert .convert-b) { pointer-events: none; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
-  }
 </style>

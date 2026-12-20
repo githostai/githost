@@ -27,6 +27,7 @@
 // names), start 2 (the start, the names), PATCH 3 (the live session, the set, the names), renew 3,
 // cancel 2, suspend 2, remove 2, wake 2, transcript 1, usage 1.
 import { updateProfile } from "@githost/auth/account-client";
+import type { RemoteControlLink } from "@githost/lib/remote-control";
 import * as Budget from "@githost/auth/budget";
 import * as Session from "@githost/auth/session";
 import * as Ending from "@githost/auth/ending";
@@ -94,6 +95,10 @@ const notFound = (): HttpError => fail(404, "Not Found");
 
 const iso = (ms: number | null): string | null =>
   ms === null ? null : new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+/** A Remote Control link's state: live or not, since when, and the cause when it isn't. */
+const linkOut = (link: RemoteControlLink | null): unknown =>
+  link === null ? null : { ...link, since: iso(link.since) };
 
 /** The caller's seal, and the agent the path names. */
 interface Resolved {
@@ -217,6 +222,7 @@ function endingOut(
     endedWhy: s.endedWhy,
     wakeRefused: s.wakeRefused,
     waitsUntil: s.waitsUntil ?? null,
+    queued: s.queued,
     exhausted: false,
     by: renewer ?? login(s.endedBy),
     place: s.place,
@@ -320,6 +326,8 @@ function sessionOut(
     // Whether it runs under Remote Control; its link only for the person whose login it runs on.
     remote_control: s.remoteControl,
     remote_control_url: s.remoteControlUrl,
+    // Whether that link is live, since when, and why not: null while it isn't running, or unsaid.
+    remote_control_link: linkOut(s.remoteControlLink),
     // What it runs on, in its harness's own words, and where each came from.
     model: s.model,
     effort: s.effort,

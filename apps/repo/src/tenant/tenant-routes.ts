@@ -1,4 +1,4 @@
-// Every route the Tenant Domain serves (program design/tenant.md, "Routes"). Paths are within the
+// Every route the Tenant Domain serves. Paths are within the
 // Tenant's object, `t<accountId>`. The edge reads the claims once, before the gate, and checks
 // `aud`; then a Tenant not constructed answers 404 to everything but `POST /`.
 //
@@ -7,7 +7,7 @@
 
 //
 // A route a principal calls may be acting for an agent, so its bound counts one read of the agent's
-// grant version at its home Tenant (`GET /reach/grants/:accountId`, system-design.md's claims; 401
+// grant version at its home Tenant (`GET /reach/grants/:accountId`; 401
 // grant-stale on an older seal). A Tenant that is the agent's home reads its own row instead.
 //
 // A route that changes who may do what also tells up to TOLD_AT_ONCE repositories to forget the
@@ -70,10 +70,11 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "A batch of ≤100 events from one stream, in increasing seq order, applied in one transaction. Answers {acked, refused}. Recipients are computed here; the send runs on the next alarm turn.",
     // Measured at 16 and 11 for one event, 84 and 83 for ten. The design's event is 8 and 6. An
-    // agent's retirement also drops its made_agents row, 7 R 3 W with that row's triggers.
+    // agent's retirement also drops its made_agents row, 7 R 3 W with that row's triggers, and up to
+    // RETIRED_AT_ONCE (4) of its rows here: 84 and 45 in all, with the rest queued.
     rows: {
-      read: 43,
-      written: 20,
+      read: 78,
+      written: 42,
       each: { read: 10, written: 8, most: MAX_DELIVER_EVENTS },
     },
   },
@@ -134,7 +135,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "shown")],
     subrequests: 0,
     summary:
-      "Which of these agents (?ids=, 1 to 100) have a role on a repository, for its Agents page: {agents: ids}. Judged as a request of theirs is (judgedRank), over the whole chain this Tenant keeps for each, without what being public gives. About 15 rows read for each, and 12 more for each agent above it: at most 100 for one whose chain is as deep as one may be (MAX_CHAIN), 10,000 for a page.",
+      "Which of these agents (?ids=, 1 to 100) have a role on a repository, for its Agents page: {agents: ids}. Judged as a request of theirs is (judgedRank), over the whole chain this Tenant keeps for each, without what being public gives. About 8 rows read for each, its own and its chain's person's, however deep its chain: at most 10, 1,000 for a page.",
     rows: { read: 20, written: 0 },
   },
   {
@@ -205,7 +206,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{role, epoch} for ?repoId=&accountId=&chain= (≤8 ids): the lowest role over the principal and each link, with an agent's grant and its version (one read at its home Tenant, &homeId=, when that isn't this one). 400 chain-too-long; 403 no-grant for an agent whose home holds none.",
-    rows: { read: 50, written: 0 },
+    // An agent's first request here fills its rows' path where they were given before it was known:
+    // once for a row, its index with it.
+    rows: { read: 50, written: 2 },
   },
   {
     aspect: "reach",
@@ -283,19 +286,6 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "reach",
-    method: "GET",
-    path: "/reach/compare",
-    whileStopped: true,
-    accepts: [service(["auth"], "role-compare")],
-    subrequests: 0,
-    // A page is at most 500 pairs of an agent and a repository (one agent's are never split) and 50
-    // agents, about 100 rows read a pair, and the conversion of the whole Tenant, put back.
-    rows: { read: 100_000, written: 20_000 },
-    summary:
-      "A page of every agent here against every repository here, its role by today's rule beside the one its own rows would give (?agentId=&repoId=, where the last page got to): Reach.RoleComparison, the counts and the agents to look at first, named only where the name is everyone's to see or githost's own. It runs the conversion in a transaction it puts back, so it changes nothing, and goes when the new rule decides.",
-  },
-  {
-    aspect: "reach",
     method: "POST",
     path: "/reach/members/which",
     whileStopped: true,
@@ -322,6 +312,17 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The org's members by account id, paged (?after=&limit=), only owners or only members with ?role= (an index, in the read), and the total of the role asked (a trigger-kept count).",
+  },
+  {
+    aspect: "reach",
+    method: "GET",
+    path: "/reach/members/:accountId/below",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "How many agents below an account hold anything here, counted to 100 (an org owner): those that lose it if the account leaves. An agent's makers are read from the directory where they aren't known here (≤1).",
+    // The caller's standing, then two index seeks for each agent counted (101 at most).
+    rows: { read: 240, written: 0 },
   },
   {
     aspect: "reach",
@@ -572,7 +573,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["api"], "reach"), service(["api"], "admin")],
     subrequests: 1,
     summary:
-      "A page of a repository's direct grants as written, by account id (?after, ?limit ≤100): {grants: [{accountId, role, refs, paths}], next}, for its export (a repository admin, or a site administrator's backup through api).",
+      "A page of a repository's direct grants as they hold now, by account id (?after, ?limit ≤100): {grants: [{accountId, role, refs, paths, giverRoot}], next}, a row a live withdrawal takes left out and one it caps at its cap, for its export (a repository admin, or a site administrator's backup through api).",
   },
   {
     aspect: "reach",
@@ -599,9 +600,11 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/reach/access/:repoId/:accountId",
     accepts: [principal],
-    subrequests: 1 + TOLD_AT_ONCE,
+    // The directory twice: an agent's home, and its path where this Tenant doesn't hold its tree; then
+    // its home, for its grant.
+    subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "A direct grant (a repository admin): an agent, an org member, or a change to a person's grant; a person new to it is invited instead (422). `refs` or `paths` left out stays as it is; null lifts it. It replaces an invitation they have waiting here, and starts from its limits. 200 {role, refs, paths}, the grant in force. The grant is an outbox item to the grantee's home; another owner's agent's home is read from the directory once (1). Or a token with agents: write for this organization, its person an owner: up to maintain, on a repository it names, for the organization's own agent whose grant fits inside it and who isn't an admin there.",
+      "A direct grant (a repository admin): an agent, an org member, or a change to a person's grant; a person new to it is invited instead (422). An agent whose grant doesn't name the repository, or gives an organization's own agent less, is refused too (422 `outside-grant`, `above-grant`). `refs` or `paths` left out stays as it is; null lifts it. It replaces an invitation they have waiting here, and starts from its limits. 200 {role, refs, paths}, the grant in force. The grant is an outbox item to the grantee's home; another owner's agent's home is read from the directory once (1). Or a token with agents: write for this organization, its person an owner: never admin, on a repository it names, for the organization's own agent whose grant fits inside it and who isn't an admin there.",
     rows: { read: 18, written: 10 },
   },
   {
@@ -618,19 +621,94 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/reach/restore/:repoId/:accountId",
     accepts: [service(["api"], "admin")],
-    subrequests: 1 + TOLD_AT_ONCE,
+    subrequests: 2 + TOLD_AT_ONCE,
     summary:
       "A direct grant restored from a backup (a site administrator, whom api has asked auth about): written as it was, with no invitation for a person new to the repository or another owner's agent. An agent's home is read from the directory once (1). With `role: null`, an agent shut out again, unless it has a grant here now; 400 for a person.",
+  },
+  {
+    aspect: "reach",
+    method: "PUT",
+    path: "/reach/restore/agents/:accountId/all",
+    accepts: [service(["api"], "admin")],
+    // The directory once for the agent's home, once for its path where this Tenant doesn't hold its tree.
+    subrequests: 2 + TOLD_AT_ONCE,
+    summary:
+      "\"All of <owner>'s repositories\" given back to one of this owner's agents from a backup (a site administrator, whom api has asked auth about): {role, giverRoot} as the backup had them, given now at the agent's path, no owner asked. 422 for anyone but this owner's own agent. 200 the row.",
+    rows: { read: 40, written: 16 },
   },
   {
     aspect: "reach",
     method: "DELETE",
     path: "/reach/access/:repoId/:accountId",
     accepts: [principal],
-    subrequests: 2 + TOLD_AT_ONCE,
+    // The directory once for an agent's path where neither its row nor this Tenant holds it.
+    subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "Withdraw a direct grant and an invitation waiting here; a non-member's home is told in the request (1), so it's gone at once.",
+      "Withdraw a direct grant and an invitation waiting here; a non-member's home is told in the request (1), so it's gone at once. From an agent, it's withdrawn from every agent it made too, in the same act: one mark at its path refuses the repository below it from the next request, and the queue deletes their rows a page at a time (MECHANISMS.md §2).",
     rows: { read: 18, written: 10 },
+  },
+  {
+    aspect: "reach",
+    method: "POST",
+    path: "/reach/agents/:accountId/like",
+    accepts: [service(["repo"], "made-copy")],
+    subrequests: 0,
+    summary:
+      "From an agent's home, as it's made by another agent: a page of what its maker holds here (≤25 repositories, from {after}: the ones {repos} names, or every one, its \"all of\" row last) given to it at its {path}, each at what its maker holds now, with its branch and path limits, never over a row it has nor where it's kept out. {next}: the repository to go on after, or null (MECHANISMS.md §2).",
+    // About 28 read and 13 written a repository, and the last page reads each row its maker has.
+    rows: { read: 800, written: 400 },
+  },
+  {
+    aspect: "reach",
+    method: "POST",
+    path: "/reach/agents/:accountId/path",
+    accepts: [service(["repo"], "made-copy")],
+    subrequests: 0,
+    summary:
+      "From an agent's home, as it answers to someone else now: its rows here take its new {path}, so a withdrawal from its new maker reaches them. What's already withdrawn or limited above it here is done to them first. Told twice, it changes nothing. 204.",
+    // 3 read and 2 written a repository it has a row on, all at once, so it escapes nothing.
+    rows: { read: 600, written: 420 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
+    path: "/reach/agents/all",
+    accepts: [service(["api"], "admin")],
+    subrequests: 0,
+    summary:
+      "A page of the agents given \"all of <owner>'s repositories\" here, by account id (?after, ?limit ≤100), as each holds it now: {agents: [{accountId, role, giverRoot}], next}, for a site administrator's backup through api. A row a live withdrawal takes is left out, and one it caps carries its cap.",
+    // A row each on the page (≤100), and the owner-wide marks over them.
+    rows: { read: 110, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
+    path: "/reach/agents/:accountId/all",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "An agent's \"all of <owner>'s repositories\" row here: {role, givenAt}, or null. Anyone inside the Tenant.",
+    rows: { read: 8, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "PUT",
+    path: "/reach/agents/:accountId/all",
+    accepts: [principal],
+    subrequests: 1 + TOLD_AT_ONCE,
+    summary:
+      "Give one of this owner's agents \"all of <owner>'s repositories\" at {role}, covering repositories made later: one row (the owner, on a full credential; never the agent itself). Lowered, the agents below it are capped in the same act (a mark), then their rows in pages. The directory once for its path where this Tenant doesn't hold its tree. 200 the row.",
+    rows: { read: 40, written: 16 },
+  },
+  {
+    aspect: "reach",
+    method: "DELETE",
+    path: "/reach/agents/:accountId/all",
+    accepts: [principal],
+    subrequests: TOLD_AT_ONCE,
+    summary:
+      'Take "all of <owner>\'s repositories" from an agent and from every agent below it, in the same act (one mark on every repository here), its own collaborator rows staying. 204.',
+    rows: { read: 40, written: 16 },
   },
   {
     aspect: "reach",
@@ -1026,7 +1104,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "Pull requests and issues (?filter=&state=&repoId=&cursor=&limit=), newest update first; a search's qualifiers narrow them (?authorId=&involvedId=&noAssignee=true&requestedId=&mentionedId=&commenterId=&involvesId=&ownerId=&labels=<JSON groups of names>&noLabel=true&parent=&type=&hasParent=&typed=&subIssues=&merged=&draft=&comments=a..b&updated=a..b&created=a..b&closed=a..b&mergedAt=a..b), and ?count=1 counts a first page's matches (at most 1,000).",
+      "Pull requests and issues (?filter=&state=&repoId=&cursor=&limit=), newest update first; a search's qualifiers narrow them (?authorId=&involvedId=&noAssignee=true&requestedId=&mentionedId=&commenterId=&involvesId=&ownerId=&labels=<JSON groups of names>&notLabels=<the same>&noLabel=true&parent=&type=&hasParent=&typed=&subIssues=&merged=&draft=&base=&review=&status=&comments=a..b&updated=a..b&created=a..b&closed=a..b&mergedAt=a..b), and ?count=1 counts a first page's matches (at most 1,000).",
   },
   // views
   {
@@ -1209,6 +1287,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Agents, whoever spoke last first and then those that never have, each with the newest thing it said or null (?creatorId=&after=&limit=, at most 100): the agents an account made, or every agent here, for whoever reads those statuses. ?repoId= adds when each last acted there; the front has judged its viewer reads that repository.",
+    // The Tenant's row, then each agent of the page asked for: its place in the index, its newest
+    // words, and with ?repoId= when it last acted there. Measured 2 an agent (rows-world.ts, Home).
+    rows: { read: 10, written: 0, each: { read: 3, written: 0, most: 100 } },
   },
   {
     aspect: "status",

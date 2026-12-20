@@ -117,8 +117,23 @@ interface BudgetSpentMessage {
 interface BudgetSpare {
   readonly login: string;
   readonly able: boolean;
+  /** Whose budget that comes out of, its own or one above it. */
+  readonly budgetId: number;
   /** null: no limit. */
   readonly spare: number | null;
+}
+
+/**
+ * GET /budget/above: what an agent spends from with no budget of its own, as it stands now. Null: nothing
+ * above it has a budget, so nothing limits it.
+ */
+interface BudgetNext {
+  readonly budgetId: number;
+  /** What's left of it, in micro-dollars; never less than 0. */
+  readonly left: number;
+}
+interface BudgetNextAnswer {
+  readonly next: BudgetNext | null;
 }
 
 /** A budget that was spent has something left again: tell the agents that spent from it, a page a time. */
@@ -392,6 +407,16 @@ type BudgetAsked =
   | { readonly kind: "beyond"; readonly message: string };
 
 /**
+ * Which of a container's reports one is: the engine numbers each container's (`stream`) from 1 and sends
+ * them in order, trying one again until it's answered. So one at or before the last counted is counted
+ * already, whenever it comes.
+ */
+interface BudgetMark {
+  readonly stream: string;
+  readonly seq: number;
+}
+
+/**
  * POST /budget/ask's body: what a message call asks for, as the engine read it; null in either, it
  * named none. Each is held to the limit its session's starter set.
  */
@@ -509,6 +534,7 @@ export type {
   BudgetLowMessage as LowMessage,
   BudgetSpentMessage as SpentMessage,
   BudgetSpare as Spare,
+  BudgetNextAnswer as NextAnswer,
   BudgetRaisedMessage as RaisedMessage,
   BudgetTellMessage as TellMessage,
   BudgetToldMessage as ToldMessage,
@@ -543,6 +569,7 @@ export type {
   BudgetStanding as Standing,
   BudgetAsked as Asked,
   BudgetAskBody as AskBody,
+  BudgetMark as Mark,
   BudgetReader as Reader,
   BudgetReaders as Readers,
 };

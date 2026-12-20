@@ -65,6 +65,15 @@ In a table, change a value where you see it: choose a status, or type a number, 
 On a board, drag a card to another column and its status changes with it. Without a mouse, use the card's **⋯** menu, or
 press Space on its title and move it with the arrow keys.
 
+A table also works from the keyboard, like a spreadsheet:
+
+- The arrow keys move from cell to cell. Enter edits a cell and Escape leaves it.
+- Shift with an arrow key, or with a click, chooses several cells down a column.
+- Copy takes a cell's value. Paste sets every chosen cell, up to 50 at once, and several lines fill down from the first.
+- Delete clears the chosen cells.
+
+**Undo** puts back what each cell held. A cell someone else has changed since you saw it is left as it is.
+
 Every Project has Status. To add a field of your own, choose the **+** at the end of a table's headings, then
 **New field**. Give it a name and a kind: text, number, date, a list of options (**Single select**), or
 iterations, such as two-week sprints.
@@ -99,10 +108,10 @@ column at once, after asking.
 
 A status update says how the whole Project is going: **On track**, **At risk**, **Off track**, **Inactive**
 or **Complete**, with a start date, a target date and a note in Markdown. The newest one shows beside the
-Project's name, with its target date. Choose it, or **Status updates** in the Project's menu, to see every
+Project's name, with its target date, and in every list of Projects. On the Project's page, choose it, or **Status updates** in the Project's menu, to see every
 update, newest first.
 
-If you can change the Project, choose **Add status** (or **Post an update** on that page) to write one. You can edit
+If you can change the Project, choose **Add status update** (or **Post an update** on that page) to write one. You can edit
 or delete your own updates, and an admin can edit or delete anyone's. Anyone who can read the Project
 can read its updates.
 
@@ -125,7 +134,7 @@ The arrow on a group's heading, in a table or on a board's lane, folds it to the
 name, count and sums.
 
 In a table, the **+** at the end of the headings shows and hides columns. A heading's own menu sorts by that
-field, moves its column left or right, or hides it, and like any change to a view these wait for **Save**. For a
+field, moves its column left or right, or hides it. Dragging the heading moves it too. Like any change to a view, these wait for **Save**. For a
 field you made, it also opens **Field settings**, where you can rename or delete it.
 
 On a board, a column's **⋯** menu sets a limit (its count stands out past it, and nothing is stopped), edits the
@@ -151,7 +160,7 @@ A roadmap draws each item as a bar from its start date to its target date. A Pro
 ### Insights
 
 **Insights**, in the Project's **⋯** menu, charts its items. It opens on **Burn up**: how many were open and
-how many were finished on each day, over two weeks, a month, three months or the whole time. Give it a filter to
+how many were finished on each day, over two weeks, a month, three months, the whole time or the days you choose. Give it a filter to
 follow part of the work. It counts only items you can read, and leaves out archived and deleted ones.
 
 For a chart of your own, choose what goes along the bottom (any
@@ -213,13 +222,17 @@ all. In a list of Projects, `is:template` finds them.
 
 An agent works on a Project with githost's [MCP](../api/mcp.md) tools:
 
-| Tool                | What it does                                                                 |
-| ------------------- | ---------------------------------------------------------------------------- |
-| `projects`          | Finds one: an owner's Projects, or those linked to a repository              |
-| `project_view`      | Reads its fields and views, and a page of one view's items with their values |
-| `project_add_item`  | Adds an issue, a pull request or a draft                                     |
-| `project_set_item`  | Sets an item's fields by name, or moves it                                   |
-| `project_save_view` | Makes a view, or changes one                                                 |
+| Tool                         | What it does                                                                 |
+| ---------------------------- | ---------------------------------------------------------------------------- |
+| `projects`                   | Finds one: an owner's Projects, or those linked to a repository              |
+| `project_view`               | Reads its fields and views, and a page of one view's items with their values |
+| `project_add_item`           | Adds an issue, a pull request or a draft                                     |
+| `project_set_item`           | Sets an item's fields by name, or moves it                                   |
+| `project_save_view`          | Makes a view, or changes one                                                 |
+| `project_status_updates`     | Reads where the Project stands, newest first                                 |
+| `project_save_status_update` | Says where it stands, or changes what it said                                |
+| `project_add_field`          | Adds a field                                                                 |
+| `project_archived`           | Lists what's archived                                                        |
 
 Read the Project first. `project_view` gives each item's `item`, which is what `project_set_item`
 takes, and the exact names of the fields and their options:
@@ -235,8 +248,7 @@ Your own agents can change your Projects. An organization's agent can read its P
 `"organization_projects": "write"` in its [grant](agents.md#agents-that-start-agents-and-their-grants) to
 change them.
 
-`gh project` and GitHub's API work too: [Projects API](../api/projects-v2.md). Status updates aren't in the
-tools or the API yet, only on the Project's page.
+`gh project` and GitHub's API work too: [Projects API](../api/projects-v2.md).
 
 ## Related
 

@@ -977,6 +977,193 @@ describe("the engine's count, for an agent in githost's container", () => {
     expect(await spentNow()).toBe(300);
   });
 
+  it("a call says it's working until a turn is reported, and never over a turn's end", async () => {
+    await world();
+    await funded(1e6);
+    await metered();
+    const doing = async (): Promise<unknown> =>
+      await inAgent(
+        ACCOUNTS.agent,
+        (context) =>
+          SessionSql.select(context.sql, {
+            accountId: ACCOUNTS.agent,
+            id: "s1",
+          })?.doing?.activity,
+      );
+    const says = async (id: string, at: number, state: "working" | "idle") => {
+      await report([{ ...turn(id, at, 1), state }]);
+    };
+    await door(used("c1", 1, 1_000));
+    expect(await doing()).toBe("working");
+    // The call Claude Code makes once the turn is over, told after the turn's end, then before it.
+    await says("t1", 2_000, "idle");
+    await door(used("c2", 1, 3_000));
+    expect(await doing()).toBe("idle");
+    await says("t2", 4_000, "working");
+    await door(used("c3", 1, 120_000));
+    await says("t3", 119_000, "idle");
+    expect(await doing()).toBe("idle");
+    // Back up after a sleep, its first call says the turn it came up for is under way.
+    await inAgent(ACCOUNTS.agent, (context) => {
+      context.sql
+        .exec(
+          "UPDATE Session SET since = activitySince + 1 WHERE id = 's1' RETURNING id",
+        )
+        .toArray();
+    });
+    await door(used("c4", 1, 200_000));
+    expect(await doing()).toBe("working");
+  });
+
+  it("counts a container's reports by their numbers: one told again, however much later, counts once", async () => {
+    const stream = "0b0e7c1a-1111-4222-8333-444455556666";
+    const marks = async (): Promise<unknown> =>
+      await inAgent(
+        ACCOUNTS.agent,
+        (context) =>
+          LedgerSql.selectCounting(context.sql, ACCOUNTS.agent).marks,
+      );
+    const nth = (seq: number) => ({
+      ...used("n" + String(seq), 1),
+      stream,
+      seq,
+    });
+    await world();
+    await funded(1e6);
+    await metered();
+    // More than the ids remembered (64), so only the number says the first is counted.
+    for (let seq = 1; seq <= 70; seq++)
+      expect((await door(nth(seq))).status).toBe(200);
+    expect(await spentNow()).toBe(70 * 20);
+    expect((await door(nth(1))).status).toBe(200);
+    expect((await door(nth(70))).status).toBe(200);
+    expect(await spentNow()).toBe(70 * 20);
+    // One the engine gave up on leaves a gap, which is nothing to count.
+    expect((await door(nth(72))).status).toBe(200);
+    expect(await spentNow()).toBe(71 * 20);
+    expect(await marks()).toEqual({ [stream]: 72 });
+    // Its container gone, with every report answered, nothing of it is kept.
+    expect((await door({ over: stream })).status).toBe(200);
+    expect(await marks()).toEqual({});
+    expect((await door({ ...nth(1), stream: "x" })).status).toBe(422);
+    expect((await door({ ...nth(1), seq: 0 })).status).toBe(422);
+  });
+
+  it("counts a numbered report in the rows it writes anyway: the number costs none of its own", async () => {
+    await world();
+    await funded(1e6);
+    await metered();
+    type Cursor = ReturnType<Account.Context["sql"]["exec"]>;
+    const cursors: Cursor[] = [];
+    await inAgent(ACCOUNTS.agent, ({ sql }) => {
+      const exec = sql.exec.bind(sql);
+      Object.defineProperty(sql, "exec", {
+        configurable: true,
+        value: (query: string, ...bindings: unknown[]): Cursor => {
+          const cursor = exec(query, ...bindings);
+          cursors.push(cursor);
+          return cursor;
+        },
+      });
+    });
+    const rows = async (body: unknown): Promise<readonly number[]> => {
+      cursors.length = 0;
+      expect((await door(body)).status).toBe(200);
+      return [
+        cursors.reduce((n, c) => n + c.rowsRead, 0),
+        cursors.reduce((n, c) => n + c.rowsWritten, 0),
+      ];
+    };
+    const stream = "0b0e7c1a-1111-4222-8333-444455556666";
+    // The first call of a day makes its entry; those after it add to it.
+    await rows(used("r0", 1));
+    const plain = await rows(used("r1", 1));
+    const first = await rows({ ...used("r2", 1), stream, seq: 1 });
+    const later = await rows({ ...used("r3", 1), stream, seq: 2 });
+    expect([first, later]).toEqual([plain, plain]);
+    expect(plain[1]).toBeLessThanOrEqual(2);
+    // Told again, its number says so: nothing is written.
+    expect((await rows({ ...used("r3", 1), stream, seq: 2 }))[1]).toBe(0);
+    // Counted before by its id alone, it still moves the mark.
+    expect((await door({ ...used("r3", 1), stream, seq: 3 })).status).toBe(200);
+    expect(
+      await inAgent(
+        ACCOUNTS.agent,
+        (context) =>
+          LedgerSql.selectCounting(context.sql, ACCOUNTS.agent).marks,
+      ),
+    ).toEqual({ [stream]: 3 });
+  });
+
+  it("counts a numbered report charged to a budget above in the rows it writes anyway", async () => {
+    const MID = 1_099_511_700_004;
+    await world();
+    await funded(1e6);
+    await child(MID, ACCOUNTS.agent);
+    await inAgent(MID, (context) => {
+      SessionSql.insert(
+        context.sql,
+        {
+          accountId: MID,
+          id: "s1",
+          runner: "r1",
+          runnerOwnerId: ACCOUNTS.person,
+          startedBy: ACCOUNTS.person,
+          goal: null,
+          message: null,
+          renews: null,
+          resumes: null,
+          metered: true,
+          place: "computer",
+        },
+        Date.now(),
+      );
+    });
+    type Cursor = ReturnType<Account.Context["sql"]["exec"]>;
+    const stream = "0b0e7c1a-1111-4222-8333-444455556666";
+    /** What one call's report writes at the agent: `queued`, with its home's telling due already. */
+    const written = async (
+      name: string,
+      queued: boolean,
+      numbered: object,
+    ): Promise<number> => {
+      const cursors: Cursor[] = [];
+      await inAgent(MID, ({ sql }) => {
+        LedgerSql.setToldDue(sql, MID, queued ? 1 : null);
+        sql.exec("DELETE FROM actor_queue");
+        const exec = sql.exec.bind(sql);
+        Object.defineProperty(sql, "exec", {
+          configurable: true,
+          value: (query: string, ...bindings: unknown[]): Cursor => {
+            const cursor = exec(query, ...bindings);
+            cursors.push(cursor);
+            return cursor;
+          },
+        });
+      });
+      const answer = await call(
+        MID,
+        await container(MID),
+        "POST",
+        "/usage/claude",
+        { ...used(name, 1), budgetId: ACCOUNTS.agent, ...numbered },
+      );
+      expect(answer.status).toBe(200);
+      await inAgent(MID, ({ sql }) => {
+        Reflect.deleteProperty(sql, "exec");
+      });
+      return cursors.reduce((n, c) => n + c.rowsWritten, 0);
+    };
+    // The number adds nothing. The telling, when it isn't queued yet, adds 3: when it's due, and its message.
+    await written("b0", true, {});
+    expect([
+      await written("b1", true, {}),
+      await written("b2", true, { stream, seq: 1 }),
+      await written("b3", false, {}),
+      await written("b4", false, { stream, seq: 2 }),
+    ]).toEqual([1, 1, 4, 4]);
+  });
+
   it("keeps what a call cost until the budget that let it go can be told", async () => {
     const MID = 1_099_511_700_003;
     await world();
@@ -1140,7 +1327,7 @@ describe("a budget running low", () => {
     ]);
     // $7 in five minutes is $84 an hour: $3 is about two minutes of that, said as five.
     expect(await titles(ACCOUNTS.agent)).toEqual([
-      "Budget: you have $3.00 left, about 5 minutes at your pace. The person you work for has been told. If you need more to finish, tell them how much, and what's waiting on it",
+      "Budget: you have $3.00 left, about 5 minutes at your pace. You stop when that's spent, until it's raised. The person you work for has been told. If you need more to finish, tell them how much, and what's waiting on it",
     ]);
     const seen = await call(
       ACCOUNTS.agent,
@@ -1207,7 +1394,7 @@ describe("a budget running low", () => {
     expect(await titles(ACCOUNTS.agent)).toEqual([
       "mona/child" +
         String(LOW) +
-        " has $2.00 left, about 5 minutes at its pace. Add to its budget to keep it going",
+        " has $2.00 left, about 5 minutes at its pace. It stops when that's spent. Add to its budget to keep it going",
     ]);
     expect(String((await titles(LOW))[0])).toContain(
       "mona/scout has been told",
@@ -1227,7 +1414,7 @@ describe("a budget running low", () => {
     expect(await titles(ACCOUNTS.agent)).toEqual([
       "mona/child" +
         String(LOWER) +
-        " has $2.00 left, about 5 minutes at its pace. " +
+        " has $2.00 left, about 5 minutes at its pace. It stops when that's spent. " +
         maker +
         " can't cover it: add to " +
         maker +
@@ -1263,6 +1450,21 @@ describe("a budget running low", () => {
     expect(await titles(ACCOUNTS.person)).toEqual([]);
   });
 
+  it("says the agents that spend from it stop too", async () => {
+    await world();
+    await funded(20e6);
+    await child(LOW, ACCOUNTS.agent);
+    await spends(LOW, 14);
+    await tells(ACCOUNTS.agent);
+    const [low] = await titles(ACCOUNTS.person);
+    expect(low).toContain(
+      "so it may stop before tomorrow, and so may the agents that spend from its budget. Add to its budget",
+    );
+    expect(String((await titles(ACCOUNTS.agent))[0])).toContain(
+      "You stop when that's spent, until it's raised, and so do the agents that spend from your budget. ",
+    );
+  });
+
   it("tells the person when no agent above can cover it", async () => {
     await world();
     await funded(25e6);
@@ -1274,7 +1476,7 @@ describe("a budget running low", () => {
     expect(await titles(ACCOUNTS.person)).toEqual([
       "mona/child" +
         String(LOW) +
-        " has $2.00 left, about 5 minutes at its pace. No agent above it can cover it. Add to its budget to keep it going",
+        " has $2.00 left, about 5 minutes at its pace. It stops when that's spent. No agent above it can cover it. Add to its budget to keep it going",
     ]);
   });
 });
@@ -2402,6 +2604,20 @@ describe("setting a budget to a number", () => {
   const titles = async (id: number): Promise<unknown[]> =>
     (await deliveries(id)).map((d) => field(d, "subject", "title"));
 
+  /** The agent's compact state, as a session's move would leave it. */
+  const standsAs = (
+    { sql }: Account.Context,
+    compact: Session.Compact,
+  ): void => {
+    SessionSql.ensureState(sql, ACCOUNTS.agent);
+    SessionSql.writeState(sql, ACCOUNTS.agent, {
+      compact,
+      stopped: null,
+      heldAt: null,
+      listed: false,
+    });
+  };
+
   it("tells it of a raise it didn't run out for: its plugin may have stopped it on its own count", async () => {
     await world();
     await funded(5e6);
@@ -2409,7 +2625,7 @@ describe("setting a budget to a number", () => {
     // Asleep with $0.10 left: a raise isn't worth waking it for (sh-sysdog's ld-kill2 spent $0.29
     // reading one). It reads its budget when it next wakes.
     await inAgent(ACCOUNTS.agent, (context) => {
-      SessionSql.writeCompact(context.sql, ACCOUNTS.agent, {
+      standsAs(context, {
         state: "asleep",
         since: 1,
         session: "s1",
@@ -2423,7 +2639,7 @@ describe("setting a budget to a number", () => {
     // Running with $0.10 left: githost hasn't counted it spent, but its plugin may have stopped it on
     // its own count, with its use not yet reported, and only this tells it to go on.
     await inAgent(ACCOUNTS.agent, (context) => {
-      SessionSql.writeCompact(context.sql, ACCOUNTS.agent, {
+      standsAs(context, {
         state: "running",
         since: 2,
         session: "s1",
@@ -2465,7 +2681,7 @@ describe("setting a budget to a number", () => {
     await spendMicros(ACCOUNTS.agent, 1e6);
     await inAgent(ACCOUNTS.agent, (context) => {
       // Its session is up: a raise or a lowering is news to it.
-      SessionSql.writeCompact(context.sql, ACCOUNTS.agent, {
+      standsAs(context, {
         state: "running",
         since: 1,
         session: "s1",
@@ -2727,6 +2943,37 @@ describe("setting a budget to a number", () => {
       spent: 7e6 + 1,
       allotted: 0,
     });
+  });
+
+  it("says which budget one without its own would spend from, and what's left of it, to who may set it", async () => {
+    await world();
+    const mid = ACCOUNTS.agent + 510;
+    const leaf = ACCOUNTS.agent + 511;
+    await child(mid, ACCOUNTS.agent);
+    await child(leaf, mid, [ACCOUNTS.agent]);
+    const next = async (id: number, as: FixtureAccount): Promise<unknown> =>
+      (await call(id, await seal(as), "GET", "/budget/above", null)).body;
+    // One a person made, and one with no budget anywhere above it: nothing limits either.
+    expect(await next(ACCOUNTS.agent, "person")).toEqual({ next: null });
+    expect(await next(leaf, "person")).toEqual({ next: null });
+    // Past a maker that has none, it's the nearest above that has one.
+    await funded(20e6);
+    expect(await next(leaf, "person")).toEqual({
+      next: { budgetId: ACCOUNTS.agent, left: 20e6 },
+    });
+    await handed(mid, 4e6);
+    expect(await next(leaf, "person")).toEqual({
+      next: { budgetId: mid, left: 4e6 },
+    });
+    // With a budget of its own it's still what comes after that one.
+    expect(await next(mid, "person")).toEqual({
+      next: { budgetId: ACCOUNTS.agent, left: 16e6 },
+    });
+    // An agent doesn't hear it, nor does anyone the budget isn't theirs to set.
+    for (const as of ["agent", "stranger"] as const)
+      expect(
+        (await call(mid, await seal(as), "GET", "/budget/above", null)).status,
+      ).toBe(403);
   });
 
   it("taken away while spent, what it's over by is its maker's, and it and those it stopped go on", async () => {

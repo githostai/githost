@@ -1,9 +1,9 @@
-// Joining a computer with a code, from the computer's side (the wiki's
-// How-a-persons-computer-runs-agents, "Joining with a code"; crates/githostd/src/join.rs speaks it).
+// Joining a computer with a code, from the computer's side
+// (docs/contributing/runners.md, "Joining a computer"; crates/githostd/src/join.rs speaks it).
 // The computer has no credential yet: it has the code a person got from their page, and a secret it
 // made.
 //
-//   POST /api/runner/join {code, secret, name, system, capacity} → {join, account, words, expires_in (s)}
+//   POST /api/runner/join {code, secret, name, system, capacity} → {join, account, account_type, words, expires_in (s)}
 //   POST /api/runner/join/answer {join, secret, yes}             → 204: what the person there said
 //   POST /api/runner/join/collect {join, secret}                 → {state: "waiting" | "refused"},
 //                                                                  or {state: "joined", id, token}
@@ -94,6 +94,7 @@ async function offer(call: JoinCall): Promise<Response> {
   return answer({
     join: offered.join,
     account: offered.account,
+    account_type: offered.accountType,
     words: offered.words,
     expires_in: offered.expiresIn,
   });

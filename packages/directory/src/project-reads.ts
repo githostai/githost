@@ -5,6 +5,14 @@
 // once the caller opens it.
 import { batch, primary, query, type Query, type Reads } from "./d1.ts";
 
+/** Where a Project stands, as its newest status update says (GitHub's ProjectV2StatusUpdateStatus). */
+export type ProjectStatus =
+  | "ON_TRACK"
+  | "AT_RISK"
+  | "OFF_TRACK"
+  | "INACTIVE"
+  | "COMPLETE";
+
 /** A Project as the directory names it. */
 export interface DirectoryProject {
   readonly id: number;
@@ -22,6 +30,9 @@ export interface DirectoryProject {
   /** Its items not archived, and its fields. */
   readonly items: number;
   readonly fields: number;
+  /** Its newest status update's status and target date (YYYY-MM-DD); undefined where it gives none. */
+  readonly status: ProjectStatus | undefined;
+  readonly targetDate: string | undefined;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -40,12 +51,14 @@ interface ProjectRow {
   readme: string | null;
   items: number;
   fields: number;
+  status: ProjectStatus | null;
+  target_date: string | null;
   created_at: number;
   updated_at: number;
 }
 
 const COLUMNS =
-  "p.id, p.owner_id, a.login, a.type, p.number, p.title, p.public, p.closed, p.template, p.short_description, p.readme, p.items, p.fields, p.created_at, p.updated_at";
+  "p.id, p.owner_id, a.login, a.type, p.number, p.title, p.public, p.closed, p.template, p.short_description, p.readme, p.items, p.fields, p.status, p.target_date, p.created_at, p.updated_at";
 
 const project = (r: ProjectRow): DirectoryProject => ({
   id: r.id,
@@ -61,6 +74,8 @@ const project = (r: ProjectRow): DirectoryProject => ({
   readme: r.readme ?? undefined,
   items: r.items,
   fields: r.fields,
+  status: r.status ?? undefined,
+  targetDate: r.target_date ?? undefined,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });
@@ -105,6 +120,20 @@ export async function projectById(
     params: [id],
   });
   return row === undefined ? undefined : project(row);
+}
+
+/** Projects by id, at most MAX_PROJECTS_PAGE, as a query to batch: their ids and titles. */
+export function projectTitlesQuery(
+  ids: readonly number[],
+): Query<{ id: number; title: string }[]> {
+  if (ids.length > MAX_PROJECTS_PAGE)
+    throw new Error(
+      "projectTitlesQuery takes at most " + String(MAX_PROJECTS_PAGE),
+    );
+  return {
+    sql: "SELECT id, title FROM projects WHERE id IN (SELECT value FROM json_each(?))",
+    params: [JSON.stringify(ids)],
+  };
 }
 
 /** Projects by id, at most MAX_PROJECTS_PAGE; one not there is left out. One subrequest. */

@@ -344,7 +344,7 @@ impl Gate {
         // The trigger is the count's own share, without build_weight's base: that base (400 MiB) is
         // past FETCH_WEIGHT itself, so with it every fetch would top up, and wait in the builds' lane
         // its own lane exists to keep it out of. Once it fires, the fetch is a clone's work (caches,
-        // the delta window), and is weighed as a clone of its count is (rev-eng).
+        // the delta window), and is weighed as a clone of its count is.
         if BUILD_PER_OBJECT * objects <= held {
             return Ok(None);
         }
@@ -453,7 +453,7 @@ impl Gate {
     /// with them: it fits beside the other requests, and the container's memory holds it under
     /// PRESSURE, counting everything held at the larger of its estimate and the real anon: a repack
     /// early in its count is far below its peak, and the clones let in then mustn't meet its growth,
-    /// nor each other's (rev-eng). A job (a compaction repack: 554 s of 4M objects on r112, admitted alone) never turns
+    /// nor each other's. A job (a compaction repack: 554 s of 4M objects on r112, admitted alone) never turns
     /// a clone away while there's memory for it, and a request is never preempted: a job's estimate
     /// is only an estimate, and the memory is the truth (r112 2026-12-17: an 8089 MiB estimate, 893
     /// MiB anon at its peak, both its clones "busy" after 120 s behind it).
@@ -633,7 +633,7 @@ impl Spool {
         }
         h.blocked += t.elapsed();
         // The whole window at once: grown by doubling, it would hold half again as much while it
-        // moves (rev-eng).
+        // moves.
         if h.data.capacity() == 0 {
             h.data.reserve_exact(SPOOL as usize);
         }
@@ -766,7 +766,7 @@ impl Filling {
         self.packs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// `n` more bytes fetched, as they arrive: one large pack's fill moves too (rev-eng, plat-git's
+    /// `n` more bytes fetched, as they arrive: one large pack's fill moves too (for
     /// FOLLOW_STALL_MS, which only a progress that moved resets).
     pub(crate) fn fetched(&self, n: u64) {
         self.bytes.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
@@ -1020,7 +1020,7 @@ pub(crate) fn begin(plan: Plan) -> Result<Start, Busy> {
 /// packs that come without a stored index are indexed under an index permit in the builds' lane.
 /// Run after the admission, that would be a second permit taken while the first is held, in one
 /// lane: a request queued between them, waiting for the first's room, holds up the second, and
-/// nothing moves until the cap (rev-eng, platform-lead on plat-pack's flight-first). A failed
+/// nothing moves until the cap. A failed
 /// `prepare` fails the flight, as a busy gate does, and its followers hear why. A joiner runs no
 /// `prepare`: the flight it joins was prepared by its leader. A joiner's wait for the admission
 /// (its plan's cap, and 5 s) counts the leader's `prepare` too.
@@ -1356,7 +1356,7 @@ impl Start {
                 let writer = s.spawn(|| store_parts(&flight, parts, size));
                 // A flight built for one request that no follow opens in UNFOLLOWED: its head was
                 // lost (a cut, then a retry that started another) and no one will read it, so its
-                // build stops and gives its permit back (rev-eng on clone-follow).
+                // build stops and gives its permit back.
                 if flight.alone {
                     s.spawn(|| {
                         let t = Instant::now();
@@ -1382,7 +1382,7 @@ impl Start {
                 });
                 // A file flight's permit goes with its build. A fileless one's stays until its parts
                 // are stored: its spool still holds up to SPOOL of the pack, let go at the uploads'
-                // pace, and the gate counted that as this permit's (rev-eng on /9).
+                // pace, and the gate counted that as this permit's.
                 let held = if flight.spool.is_some() {
                     Some(permit)
                 } else {
@@ -1390,7 +1390,7 @@ impl Start {
                     None
                 };
                 // In memory, the build waits on its parts' uploads whenever SPOOL is full: how long,
-                // so a slow egress shows as what it costs the build (rev-eng on /9).
+                // so a slow egress shows as what it costs the build.
                 if let Some(sp) = &flight.spool {
                     let blocked = lock(&sp.held).blocked;
                     eprintln!("flight {} {}: built in memory, {} bytes; the build waited {blocked:?} on its parts' uploads", flight.repo, flight.hash, lock(&flight.state).written);
@@ -1459,7 +1459,7 @@ fn store_parts(flight: &Flight, parts: &dyn Parts, size: u64) -> Res<()> {
             let finish = if last { Some(Finish { total: written, trailer: body.trailer(written)?, parts: n + 1 }) } else { None };
             // A pack past twice its estimate put most of itself in the doubled parts and the 40th:
             // long gaps for its followers. Said, so the estimates (RepoDomain's bytes for a cover,
-            // pack_bytes for a clone) can be checked against what was built (rev-eng on /8).
+            // pack_bytes for a clone) can be checked against what was built.
             if last && flight.bytes > 0 && written > 2 * flight.bytes {
                 eprintln!("flight {} {}: {written} bytes built, {:.1}x its estimate of {}; {} parts", flight.repo, flight.hash, written as f64 / flight.bytes as f64, flight.bytes, n + 1);
             }
@@ -1830,7 +1830,7 @@ mod tests {
         drop(job);
 
         // And the requests already in beside it count too: a second one the budget among requests
-        // would take is refused once the estimates held reach the memory (rev-eng).
+        // would take is refused once the estimates held reach the memory.
         let l: u64 = 1 << 40;
         let g = leak(Gate::new("t", l / 2, l));
         let job = g.admit_job(l / 2).expect("alone");
@@ -1886,7 +1886,7 @@ mod tests {
     }
 
     /// A fetch admitted at FETCH_WEIGHT whose count brings deep history takes the rest of its weight
-    /// in the builds' lane; one its permit covers takes nothing more (rev-eng, platform-lead).
+    /// in the builds' lane; one its permit covers takes nothing more.
     #[test]
     fn a_fetch_that_counts_deep_history_tops_up_in_the_builds_lane() {
         let g = leak(Gate::new("t", 1 << 30, 0));
@@ -1904,7 +1904,7 @@ mod tests {
         assert_eq!(g.status().held, 0);
     }
 
-    /// A queued job never holds up a request (rev-eng, platform-lead): a request that fits passes a
+    /// A queued job never holds up a request: a request that fits passes a
     /// job waiting for room for a whole history, and the job goes only once no request waits.
     #[test]
     fn a_request_that_fits_passes_a_queued_job() {
@@ -2153,7 +2153,7 @@ mod tests {
             });
             let follower = s.spawn(|| events(&flight, 0));
             /// The parts, noting whether the permit's spool weight was still held for a part put
-            /// after the build ended (rev-eng on /9: the spool outlives the build).
+            /// after the build ended (the spool outlives the build).
             struct Held<'k>(&'k Kept, &'k Flight, std::sync::atomic::AtomicBool);
             impl Parts for Held<'_> {
                 fn put(&self, repo: &str, hash: &str, part: Part<'_>) -> Res<u64> {
@@ -2285,7 +2285,7 @@ mod tests {
     }
 
     /// A prepared flight is known before its admission, prepared with no permit held, then admitted;
-    /// a failed `prepare` fails it, and a follower hears why (rev-eng, platform-lead: a cover's fill).
+    /// a failed `prepare` fails it, and a follower hears why (a cover's fill).
     #[test]
     fn a_flight_is_known_while_it_prepares_and_a_failed_prepare_fails_it() {
         let repo = format!("prep-{}", crate::unique_id());

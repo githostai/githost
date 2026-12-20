@@ -1,4 +1,4 @@
-// EngineService's CI log routes (program design/ci.md, "Logs"): a job's log stored whole once its
+// EngineService's CI log routes: a job's log stored whole once its
 // runner uploads it, and read back a bounded range at a time. Logs live under `ci/<repo>/logs/<job>`
 // in the engine's bucket, beside `packs/` and `tmp/` and never under them, so collection, which
 // lists and deletes only `packs/<repo>/`, can't reach one. Each route verifies a `log` grant from

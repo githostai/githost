@@ -1,6 +1,7 @@
 // What a Project does (projects.ts): who may, then the change, over the object's own tables. Every
 // call reaches beyond the object only through its ports, each one subrequest: the owner's Tenant for
 // the caller's standing, an item's Repo for its facts, the directory for logins and the index.
+import type { StatusFacts } from "@githost/directory/projects";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Issues from "../issues/issues.ts";
 import * as Projects from "./projects.ts";
@@ -20,12 +21,14 @@ interface ProjectPorts {
   /**
    * The caller's standing with the owner, and which of `repos` (items' repositories) it reads, each
    * as its own owner's Tenant says (POST /projects/standing): the directory says whose each is (1),
-   * then the Project's owner's Tenant and those of up to two others (3).
+   * then the Project's owner's Tenant and those of up to two others (3), or three (4) for a whole
+   * read; `how` says which others (Projects.OwnersAsk).
    */
   readonly standing: (
     ownerId: number,
     repos: readonly number[],
-  ) => Promise<Projects.StandingAnswer>;
+    how: Projects.OwnersAsk,
+  ) => Promise<Projects.StandingAnswer & Partial<Projects.OwnersAsked>>;
   /**
    * Ask the next owners of `repos` (up to MAX_OWNERS_ASKED) that have no remembered answer for the
    * caller, and remember theirs: the directory (1) and the Tenants (1 + 3, the Project's owner fresh).
@@ -99,6 +102,12 @@ interface ProjectPorts {
       readonly reopen: number | null;
     },
   ) => Promise<Projects.StatusTold>;
+  /** One Repo told many of its items' Statuses (PUT /project-items/statuses/:projectId). */
+  readonly statuses: (
+    repoId: number,
+    projectId: number,
+    items: readonly Projects.StatusTell[],
+  ) => Promise<Projects.StatusesTold>;
   /** Its Repo forgets that it's an item here (DELETE /project-items/:n/:projectId). */
   readonly leave: (
     repoId: number,
@@ -147,6 +156,12 @@ interface ProjectPorts {
     id: number,
     counts: { readonly items: number; readonly fields: number },
   ) => Promise<void>;
+  /** The directory's word of where the Project stands: its newest status update, changed at `at`. */
+  readonly indexStatus: (
+    id: number,
+    newest: StatusFacts,
+    at: number,
+  ) => Promise<void>;
   /** The directory forgets the Project. */
   readonly indexRelease: (id: number) => Promise<void>;
   /** The directory links or unlinks a repository. */
@@ -191,6 +206,8 @@ function projectOf(ctx: ProjectContext): Projects.ProjectVal {
 /** The repositories the caller reads, and those whose owners weren't asked (Projects.MAX_OWNERS_ASKED). */
 type Readable = ReadonlySet<number> & {
   readonly unasked?: ReadonlySet<number>;
+  readonly left?: number;
+  readonly owners?: number;
 };
 
 /**
@@ -203,19 +220,23 @@ async function roleOf(
   ctx: ProjectContext,
   p: Projects.ProjectVal,
   repos: readonly number[],
+  how: Projects.OwnersAsk,
 ): Promise<{
   readonly role: Projects.ProjectRole | "none";
   readonly readable: Readable;
 }> {
-  const answer: Projects.StandingAnswer =
+  const answer: Projects.StandingAnswer & Partial<Projects.OwnersAsked> =
     ctx.caller === undefined && repos.length === 0
       ? { standing: "outside", readable: [], unasked: [], cap: null }
       : await ctx.ports.standing(
           p.ownerId,
           repos.slice(0, Projects.MAX_STANDING_REPOS),
+          how,
         );
   const readable: Readable = Object.assign(new Set(answer.readable), {
     unasked: new Set(answer.unasked),
+    left: answer.left ?? 0,
+    owners: answer.owners ?? 0,
   });
   const standing = answer.standing;
   const role: Projects.ProjectRole | "none" =
@@ -253,6 +274,18 @@ async function roleOf(
   return { role: best, readable };
 }
 
+/**
+ * A request's refusal, as whoever asked may hear it: someone who reads the Project hears why, and
+ * anyone else gets its 404. One already known to read it (`readers`) isn't asked about again. A 404
+ * passes as it is, so one thrown before `allowed` says only "Not Found", as `notFound` does.
+ */
+async function refusal(ctx: ProjectContext, e: unknown): Promise<unknown> {
+  if (!(e instanceof HttpError) || e.status === 404 || e.status >= 500)
+    return e;
+  if (!readers.has(ctx)) await allowed(ctx, "read");
+  return e;
+}
+
 /** The distinct repositories of these items (drafts have none), for roleOf. */
 function reposOf(items: readonly Projects.ItemVal[]): number[] {
   const ids = new Set<number>();
@@ -272,7 +305,7 @@ function reposOfItem(ctx: ProjectContext, itemId: number): number[] {
  * The item as the caller may see it: an issue or pull request in a repository it doesn't read is
  * GitHub's REDACTED item, its content gone and its values with it ("You don't have permission to
  * see this item"): a Project's field on it (a status, a note) can say what the issue is, so a public
- * Project shows none of it to someone who doesn't read the repository (rev-auth, githost#133).
+ * Project shows none of it to someone who doesn't read the repository (githost#133).
  */
 function seen(readable: Readable, item: Projects.ItemVal): Projects.ItemVal {
   const c = item.content;
@@ -284,6 +317,8 @@ function seen(readable: Readable, item: Projects.ItemVal): Projects.ItemVal {
       readable.unasked?.has(c.facts.repoId) === true
         ? { type: "Redacted", unasked: true }
         : { type: "Redacted" },
+    // When its Status changed or its issue closed is the issue's news too.
+    movedAt: null,
     values: [],
   };
 }
@@ -295,15 +330,20 @@ interface Access {
   readonly readable: Readable;
 }
 
+/** The requests whose caller `allowed` found reads the Project. */
+const readers = new WeakSet<ProjectContext>();
+
 /** At least `need`, or 404 for one who can't read it and 403 for one who reads but can't do this. */
 async function allowed(
   ctx: ProjectContext,
   need: Projects.ProjectRole,
   repos: readonly number[] = [],
+  how: Projects.OwnersAsk = "read",
 ): Promise<Access> {
   const project = projectOf(ctx);
-  const { role, readable } = await roleOf(ctx, project, repos);
+  const { role, readable } = await roleOf(ctx, project, repos, how);
   if (role === "none") return notFound();
+  readers.add(ctx);
   if (Projects.ROLE_RANK[role] < Projects.ROLE_RANK[need])
     return forbidden(
       need === "admin"
@@ -313,6 +353,73 @@ async function allowed(
   if (need !== "read" && ctx.caller === undefined)
     return forbidden("Sign in to change a Project");
   return { project, role, readable };
+}
+
+/** An owner that couldn't be asked just now: a whole read says so, never that the item is hidden. */
+const notAnswered = (): never => {
+  throw new HttpError({
+    status: 503,
+    type: "unavailable",
+    message:
+      "Whether you can read some of this Project's items couldn't be checked just now: try again",
+  });
+};
+
+/** Whether this item is hidden only because its repository's owner wasn't asked. */
+function isUnasked(readable: Readable, item: Projects.ItemVal): boolean {
+  const c = item.content;
+  return (
+    (c.type === "Issue" || c.type === "PullRequest") &&
+    !readable.has(c.facts.repoId) &&
+    readable.unasked?.has(c.facts.repoId) === true
+  );
+}
+
+/**
+ * A whole page in the Project's order (ItemsQuery.whole): the items before the first whose owner
+ * wasn't asked. The owners are asked in the page's order, so the first item's always is, and a page
+ * that would start at one unasked is one whose owner didn't answer.
+ */
+function beforeUnasked(
+  readable: Readable,
+  items: readonly Projects.ItemVal[],
+): readonly Projects.ItemVal[] {
+  const at = items.findIndex((i) => isUnasked(readable, i));
+  return at === -1 ? items : at === 0 ? notAnswered() : items.slice(0, at);
+}
+
+/**
+ * Where a whole read that needs every owner's answer stands (ItemsQuery.whole): undefined once
+ * they've all answered, else the cursor that checks the next ones. It ends: past a call for each
+ * MAX_OWNERS_ASKED owners and SPARE_CHECKS more, or past the repositories one standing call takes,
+ * it says it can't be done here. What it says rests on the Project's repositories alone.
+ */
+function stillChecking(
+  readable: Readable,
+  repos: readonly number[],
+  { checks, after }: { readonly checks: number; readonly after: string | null },
+): string | undefined {
+  const inOrder =
+    " List its items without a filter, sort or search instead: that needs no such check";
+  if (repos.length > Projects.MAX_STANDING_REPOS)
+    return invalid(
+      "This Project has items from more than " +
+        Projects.MAX_STANDING_REPOS.toLocaleString("en-US") +
+        " repositories, too many to check which you can read before filtering them." +
+        inOrder,
+    );
+  if ((readable.unasked?.size ?? 0) === 0) return undefined;
+  if (readable.left === 0) return notAnswered();
+  const most =
+    Math.ceil((readable.owners ?? 0) / Projects.MAX_OWNERS_ASKED) +
+    Projects.SPARE_CHECKS;
+  if (checks + 1 >= most)
+    return invalid(
+      // Not how many owners: redacted items don't say, so neither does this.
+      "This Project has items from too many other owners to check in time which you can read." +
+        inOrder,
+    );
+  return Projects.checkCursor(checks + 1, after);
 }
 
 /** The directory's counts, as the Project holds them now (after an item or a field comes or goes). */
@@ -835,7 +942,7 @@ async function link(
 ): Promise<void> {
   const { project } = await allowed(ctx, "admin");
   // GitHub's rule: linking takes write on the repository too, so a Project admin can't attach one
-  // it only reads (rev-auth, githost#133). Unlinking is the Project's own act.
+  // it only reads (githost#133). Unlinking is the Project's own act.
   if (linked) {
     const permission = await ctx.ports.repoPermission(repoId);
     if (
@@ -946,14 +1053,15 @@ function iterationOf(
   const iterations =
     given.iterations.length > 0
       ? given.iterations.map((it) => {
-          if (!Number.isSafeInteger(it.duration) || it.duration < 1)
-            invalid("an iteration's duration must be a number of days");
-          const kept = it.id !== null && had(it.id) ? it.id : undefined;
           // As the field's own: an iteration active today then started within the last 98 days,
           // which is how the kept window finds every active one (projects-sql.ts keptIterationsOf).
-          // One stored before the cap keeps its length, so a field holding one can still be saved.
-          if (it.duration > 98 && kept === undefined)
-            invalid("an iteration's duration must be at most 98 days");
+          if (
+            !Number.isSafeInteger(it.duration) ||
+            it.duration < 1 ||
+            it.duration > 98
+          )
+            invalid("an iteration's duration must be 1 to 98 days");
+          const kept = it.id !== null && had(it.id) ? it.id : undefined;
           return {
             id: kept ?? newId(),
             title: checkName(it.title),
@@ -1152,9 +1260,15 @@ async function items(
     first,
     after: q.after === undefined ? undefined : parseCursor(q.after),
   });
-  const kept = q.texts ? Projects.withinTextRepos(page.items) : page.items;
+  const asked = q.texts ? Projects.withinTextRepos(page.items) : page.items;
+  const { readable } = await allowed(
+    ctx,
+    "read",
+    reposOf(asked),
+    q.whole ? "inOrder" : "read",
+  );
+  const kept = q.whole ? beforeUnasked(readable, asked) : asked;
   const more = page.more || kept.length < page.items.length;
-  const { readable } = await allowed(ctx, "read", reposOf(kept));
   const last = kept.at(-1);
   const rows = kept.map((i) => seen(readable, i));
   return {
@@ -1164,6 +1278,7 @@ async function items(
       total: page.total,
       after: more && last !== undefined ? cursorOf(last) : null,
     },
+    unasked: kept.some((i) => isUnasked(readable, i)),
   };
 }
 
@@ -1231,38 +1346,57 @@ const archivedCursorOf = (i: Projects.ItemVal): string =>
 /**
  * GET /archive: the archived items, the latest archived first, for anyone who reads the Project. A
  * search asks which repositories the caller reads first, so it matches only what they can; without
- * one, only the page's own are asked about (≤ MAX_PAGE), however many the archive holds.
+ * one, only the page's own are asked about (≤ MAX_PAGE), however many the archive holds. A whole
+ * search answers once every owner has (stillChecking).
  */
 async function archive(
   ctx: ProjectContext,
   q: Projects.ArchiveQuery,
 ): Promise<Projects.FramedArchive> {
+  const place = Projects.parseCheckCursor(q.after ?? null);
   const read = (readable: readonly number[]) =>
     ProjectsSql.selectArchived(ctx.sql, {
       words: q.words,
       readable,
       first: Math.min(Math.max(q.first, 0), Projects.MAX_PAGE),
-      after: q.after === undefined ? undefined : parseCursor(q.after),
+      after: place.after === null ? undefined : parseCursor(place.after),
     });
-  const whole = q.words.length === 0 ? read([]) : undefined;
+  const unsearched = q.words.length === 0 ? read([]) : undefined;
+  const repos =
+    unsearched === undefined
+      ? ProjectsSql.selectArchivedRepos(ctx.sql)
+      : reposOf(unsearched.items);
   const { role, readable } = await allowed(
     ctx,
     "read",
-    whole === undefined
-      ? ProjectsSql.selectArchivedRepos(ctx.sql)
-      : reposOf(whole.items),
+    repos,
+    !q.whole ? "read" : unsearched === undefined ? "whole" : "inOrder",
   );
-  const page = whole ?? read([...readable]);
-  const last = page.items.at(-1);
-  const rows = page.items.map((i) => seen(readable, i));
+  if (q.whole && unsearched === undefined) {
+    const after = stillChecking(readable, repos, place);
+    if (after !== undefined)
+      return {
+        ...framed(ctx, []),
+        role,
+        page: { rows: [], total: 0, after },
+        unasked: true,
+      };
+  }
+  const page = unsearched ?? read([...readable]);
+  const kept = q.whole ? beforeUnasked(readable, page.items) : page.items;
+  const more = page.more || kept.length < page.items.length;
+  const last = kept.at(-1);
+  const rows = kept.map((i) => seen(readable, i));
   return {
     ...framed(ctx, rows),
     role,
     page: {
       rows,
       total: page.total,
-      after: page.more && last !== undefined ? archivedCursorOf(last) : null,
+      after: more && last !== undefined ? archivedCursorOf(last) : null,
     },
+    // Judged by the repositories asked about, not by what matched.
+    unasked: (readable.unasked?.size ?? 0) > 0 && !q.whole,
   };
 }
 
@@ -1294,6 +1428,144 @@ async function setArchived(
     seen(readable, i),
   );
   return { ...framed(ctx, items), items };
+}
+
+/** Two values as the same: by key, a text's line ends whichever way a form or a page spells them. */
+function sameValue(
+  a: Projects.ValueSet["value"],
+  b: Projects.ValueSet["value"],
+): boolean {
+  const key = (v: Projects.ValueSet["value"]) =>
+    heldKey(v)?.replace(/\r\n?/g, "\n");
+  return key(a) === key(b);
+}
+
+/**
+ * POST /items/values: one field's value on many items, each its own, in one write (a table's paste,
+ * its clear, and their Undo). A value that doesn't fit the field refuses the whole write before
+ * anything is written. An item that's gone, or whose repository the caller doesn't read, is left
+ * out; one that no longer holds what the caller saw (`was`) stays as it is, and is named.
+ *
+ * A Status is told to the issues' Repos as one item's is, closing or reopening them, but one call a
+ * Repo, side by side, to at most MAX_PASTE_REPOS: the items of the repositories past those wait,
+ * unwritten, and are named. One that holds its value already is neither written nor told, so the
+ * same write again goes on to them.
+ */
+async function setValues(
+  ctx: ProjectContext,
+  p: Projects.ValuesSet,
+): Promise<Projects.FramedValuesSet> {
+  const ids = p.sets.map((x) => x.itemId);
+  const { readable } = await allowed(
+    ctx,
+    "write",
+    reposOf(ProjectsSql.selectItemsById(ctx.sql, ids)),
+  );
+  const field =
+    ProjectsSql.selectField(ctx.sql, p.fieldId) ??
+    invalid(`no field ${String(p.fieldId)} here`);
+  if (!CUSTOM.has(field.dataType))
+    invalid(`${field.name} comes from the issue itself: change it there`);
+  const sets = p.sets.map((x) => ({
+    ...x,
+    stored: x.value === null ? undefined : storedOf(ctx.sql, field, x.value),
+  }));
+  const isStatus = ProjectsSql.fieldNamed(ctx.sql, "Status") === p.fieldId;
+  const closeAt = isStatus ? autoCloseAt(ctx) : null;
+  // Read again after the wait: another write may have come between.
+  const byId = new Map(
+    ProjectsSql.selectItemsById(ctx.sql, ids).map((i) => [i.itemId, i]),
+  );
+  const changed: number[] = [];
+  const waiting: number[] = [];
+  const items = new Map<number, Projects.ItemVal>();
+  const before = new Map<number, Projects.ItemValueWas>();
+  const tells = new Map<number, Projects.StatusTell[]>();
+  for (const s of sets) {
+    const had = byId.get(s.itemId);
+    if (had === undefined || seen(readable, had).content.type === "Redacted")
+      continue;
+    const v = had.values.find((x) => x.fieldId === p.fieldId);
+    const held = v === undefined ? null : valueSetOf(v);
+    const was: Projects.ItemValueWas = {
+      itemId: had.itemId,
+      value: held,
+      autoClose: null,
+      closedAt: null,
+      reopened: null,
+    };
+    if (sameValue(held, s.value)) {
+      items.set(had.itemId, had);
+      before.set(had.itemId, was);
+      continue;
+    }
+    if (!sameValue(held, s.was)) {
+      changed.push(had.itemId);
+      continue;
+    }
+    const facts = isStatus ? Projects.contentFacts(had.content) : undefined;
+    if (
+      facts !== undefined &&
+      !tells.has(facts.repoId) &&
+      tells.size >= Projects.MAX_PASTE_REPOS
+    ) {
+      waiting.push(had.itemId);
+      continue;
+    }
+    ProjectsSql.setValue(ctx.sql, had.itemId, p.fieldId, s.stored, ctx.now);
+    ProjectsSql.touchItem(ctx.sql, had.itemId, ctx.now);
+    const now = itemAfter(ctx, had, [{ fieldId: p.fieldId, stored: s.stored }]);
+    items.set(had.itemId, now);
+    before.set(had.itemId, was);
+    if (facts === undefined) continue;
+    const status = statusIn(ctx, now.values);
+    const tell: Projects.StatusTell = {
+      number: facts.number,
+      itemId: had.itemId,
+      status,
+      reopen: s.reopen,
+      close:
+        s.reopen === null &&
+        status !== null &&
+        status.optionId === closeAt &&
+        !facts.isPull &&
+        facts.state === "open",
+    };
+    tells.set(facts.repoId, [...(tells.get(facts.repoId) ?? []), tell]);
+  }
+  if (items.size > 0) ProjectsSql.touchProject(ctx.sql, ctx.now);
+  // Written first, then told: a Repo's answer may come after another write here.
+  await Promise.all(
+    [...tells].map(async ([repoId, its]) => {
+      const told = await tellStatuses(ctx, repoId, its);
+      for (const [n, t] of its.entries()) {
+        const answer = told[n];
+        const now = items.get(t.itemId);
+        const was = before.get(t.itemId);
+        if (answer === undefined || now === undefined || was === undefined)
+          continue;
+        before.set(t.itemId, {
+          ...was,
+          autoClose: answer.autoClose,
+          closedAt:
+            answer.autoClose === "closed"
+              ? (answer.issue?.closedAt ?? null)
+              : null,
+          reopened: answer.reopened,
+        });
+        if (answer.issue !== null)
+          items.set(t.itemId, restated(ctx, now, answer.issue));
+      }
+    }),
+  );
+  const shown = [...items.values()].map((i) => seen(readable, i));
+  return {
+    ...framed(ctx, shown),
+    items: shown,
+    before: [...before.values()],
+    changed,
+    waiting,
+  };
 }
 
 async function item(ctx: ProjectContext, itemId: number): Promise<WithItem> {
@@ -1984,6 +2256,7 @@ async function offered(
         archivedAt: null,
         createdAt: ctx.now,
         updatedAt: ctx.now,
+        movedAt: null,
         values: [],
       })
     );
@@ -2414,9 +2687,9 @@ async function assigned(
         was,
         issue,
         {
-          parentTitle: was.parentTitle ?? null,
-          draft: was.draft ?? false,
-          linkedPulls: was.linkedPulls ?? [],
+          parentTitle: was.parentTitle,
+          draft: was.draft,
+          linkedPulls: was.linkedPulls,
           reviewers: [],
         },
         named,
@@ -2628,6 +2901,27 @@ async function tellStatus(
         issue: null,
       };
     });
+}
+
+/** tellStatus for many of one Repo's issues, in one call; failed, the write stands the same way. */
+async function tellStatuses(
+  ctx: ProjectContext,
+  repoId: number,
+  items: readonly Projects.StatusTell[],
+): Promise<readonly Projects.StatusTold[]> {
+  try {
+    return (await ctx.ports.statuses(repoId, projectOf(ctx).id, items)).told;
+  } catch (error) {
+    console.error(
+      "project-items statuses failed; the Repo learns them at each issue's next change:",
+      error instanceof Error ? error.message : String(error),
+    );
+    return items.map((t) => ({
+      autoClose: t.close ? "failed" : null,
+      reopened: t.reopen === null ? null : "failed",
+      issue: null,
+    }));
+  }
 }
 
 /** updateProjectV2ItemPosition: after an item, or first for null. */
@@ -3522,7 +3816,8 @@ async function page(
  * GitHub's view items (GET …/views/{n}/items): the view's filter, in its order, a page. A view with
  * no filter and no sort is in the Project's own order: its page is read down items_position, a page's
  * rows and their values, with a cursor on (position, id). Any other is cut from the open items the
- * object keeps (selectLiveItems), read whole on the first such read of a wake.
+ * object keeps (selectLiveItems), read whole on the first such read of a wake; a whole one answers
+ * once every owner has (stillChecking).
  */
 async function viewItems(
   ctx: ProjectContext,
@@ -3539,9 +3834,15 @@ async function viewItems(
       first: q.first,
       after: q.after === null ? undefined : parseCursor(q.after),
     });
-    const kept = q.texts ? Projects.withinTextRepos(got.items) : got.items;
+    const asked = q.texts ? Projects.withinTextRepos(got.items) : got.items;
+    const { project, readable } = await allowed(
+      ctx,
+      "read",
+      reposOf(asked),
+      q.whole ? "inOrder" : "read",
+    );
+    const kept = q.whole ? beforeUnasked(readable, asked) : asked;
     const more = got.more || kept.length < got.items.length;
-    const { project, readable } = await allowed(ctx, "read", reposOf(kept));
     const rows = kept.map((i) => seen(readable, i));
     const last = kept.at(-1);
     return {
@@ -3552,12 +3853,32 @@ async function viewItems(
         total: got.total,
         after: more && last !== undefined ? cursorOf(last) : null,
       },
+      unasked: kept.some((i) => isUnasked(readable, i)),
       view,
       views,
     };
   }
+  const place = Projects.parseCheckCursor(q.after);
   const live = copied(ctx);
-  const { project, role, readable } = await allowed(ctx, "read", reposOf(live));
+  const repos = reposOf(live);
+  const { project, role, readable } = await allowed(
+    ctx,
+    "read",
+    repos,
+    q.whole ? "whole" : "read",
+  );
+  if (q.whole) {
+    const after = stillChecking(readable, repos, place);
+    if (after !== undefined)
+      return {
+        project,
+        fields: fieldsWith(ctx.sql, [], [view.filter]),
+        page: { rows: [], total: 0, after },
+        unasked: true,
+        view,
+        views,
+      };
+  }
   // Redacted before filtering, so a filter can't find what the caller can't read.
   const items = live.map((i) => seen(readable, i));
   const fields = fieldsWith(ctx.sql, items, [view.filter]);
@@ -3572,12 +3893,14 @@ async function viewItems(
       role,
       views,
     },
-    q,
+    { ...q, after: place.after },
   );
   return {
     project,
     fields,
     page: { rows: got.items, total: got.total, after: got.after },
+    // Judged by the Project's repositories, not by what matched.
+    unasked: (readable.unasked?.size ?? 0) > 0,
     view,
     views,
   };
@@ -3721,25 +4044,29 @@ async function burnup(
     now: ctx.now,
   });
   const items = readableItems.filter(match);
-  const asked = ProjectsBurnup.rangeFrom(q.range, items, ctx.now);
+  const { since, from: asked, to } = ProjectsBurnup.askedSpan(q, ctx.now);
   const states = ProjectsSql.selectStates(
     ctx.sql,
-    asked,
+    since,
     Projects.MAX_STATE_ROWS,
   );
+  const full = states.length >= Projects.MAX_STATE_ROWS;
+  // Days before the first item have nothing to draw, so a range that reads every change starts there.
+  // With more changes than it reads, that day is known only if each item's add was among them.
+  const begins =
+    since > 0 || (full && !ProjectsBurnup.addsRead(items, states))
+      ? asked
+      : Math.min(
+          Math.max(asked, ProjectsBurnup.firstAdd(items, states, ctx.now)),
+          to,
+        );
   // Past the most read, the chart starts at the oldest change read: before it, a state is a guess.
-  const cut =
-    states.length >= Projects.MAX_STATE_ROWS
-      ? (states[states.length - 1]?.at ?? null)
-      : null;
-  const from = cut ?? asked;
-  const drawn = ProjectsBurnup.burnupPoints({
-    items,
-    states,
-    from,
-    to: ctx.now,
-  });
-  const reading = ProjectsSql.itemStatesPending(ctx.sql);
+  const oldest = full ? (states[states.length - 1]?.at ?? null) : null;
+  const cut = oldest !== null && oldest > begins ? oldest : null;
+  const from = cut ?? begins;
+  // A custom range may end before the oldest change read: nothing in it is known.
+  const unknown = from > to;
+  const drawn = ProjectsBurnup.burnupPoints({ items, states, from, to });
   return {
     project,
     fields,
@@ -3749,10 +4076,9 @@ async function burnup(
       resolveChart(named, c),
     ),
     step: drawn.step,
-    points: reading ? [] : drawn.points,
-    reading,
+    points: unknown ? [] : drawn.points,
     from,
-    to: ctx.now,
+    to,
     historyFrom: ProjectsSql.statesFrom(ctx.sql),
     cut,
     total: items.length,
@@ -3825,7 +4151,11 @@ async function statusUpdates(
     project,
     role,
     updates: got.updates,
-    total: ProjectsSql.countStatusUpdates(ctx.sql),
+    // The count reads every update, so a first page that holds them all is its own count.
+    total:
+      q.after === null && !got.more
+        ? got.updates.length
+        : ProjectsSql.countStatusUpdates(ctx.sql),
     after: got.more && last !== undefined ? String(last.id) : null,
   };
 }
@@ -3851,6 +4181,16 @@ function checkStatusUpdate(
   return { ...s, body };
 }
 
+/** A status update written: the Project touched, and the directory told the newest as it is now (1). */
+async function statusWritten(ctx: ProjectContext): Promise<void> {
+  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  await ctx.ports.indexStatus(
+    projectOf(ctx).id,
+    ProjectsSql.newestStatus(ctx.sql),
+    ctx.now,
+  );
+}
+
 /** POST /status-updates: a writer's, as the caller. */
 async function createStatusUpdate(
   ctx: ProjectContext,
@@ -3864,7 +4204,7 @@ async function createStatusUpdate(
     creator,
     ctx.now,
   );
-  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  await statusWritten(ctx);
   return made;
 }
 
@@ -3901,7 +4241,7 @@ async function patchStatusUpdate(
       }),
       ctx.now,
     ) ?? notFound();
-  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  await statusWritten(ctx);
   return saved;
 }
 
@@ -3912,7 +4252,7 @@ async function deleteStatusUpdate(
 ): Promise<void> {
   await ownStatusUpdate(ctx, id);
   ProjectsSql.deleteStatusUpdate(ctx.sql, id);
-  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  await statusWritten(ctx);
 }
 
 export type {
@@ -3938,6 +4278,7 @@ async function checkOwners(
 }
 
 export {
+  refusal,
   checkOwners,
   grid,
   access,
@@ -3999,6 +4340,7 @@ export {
   fieldUse,
   patchOption,
   patchItem,
+  setValues,
   remove,
   setArchived,
   roleOf,

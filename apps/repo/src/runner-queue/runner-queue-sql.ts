@@ -1,5 +1,6 @@
 // The runner-queue aspect's table: the one runner this queue is. Only this module writes it.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import queued0001 from "../../migrations/runner-queue/runner-queued/0001-state.sql";
 import migration0008 from "../../migrations/runner-queue/runner/0008-tables.sql";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
@@ -9,6 +10,7 @@ import type * as RunnerQueue from "./runner-queue.ts";
 
 const runnerMigrations: readonly Migration[] = [
   { aspect: "runner-queue", version: 8, name: "tables", sql: migration0008 },
+  { aspect: "runner-queued", version: 1, name: "state", sql: queued0001 },
 ];
 
 type RunnerRow = {

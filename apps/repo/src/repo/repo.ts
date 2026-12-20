@@ -114,6 +114,11 @@ interface RepoVal extends RepoDef, RepoVersioned {
   /** The last push to any ref, or null. */
   readonly pushedAt: Millis | null;
   /**
+   * When it was archived; null while it isn't (settings.archived), and in one archived before this
+   * was kept. A wiki doesn't keep it: its repository's says.
+   */
+  readonly archivedAt: Millis | null;
+  /**
    * In a wiki, its parent's id: who may read and write it is decided as for the parent (can.ts).
    * Null for any other repository.
    */
@@ -170,10 +175,17 @@ interface RepoView {
    */
   readonly forksCount?: number;
   /**
+   * How many watch it (GitHub's subscribers_count): one row, kept by triggers. Always answered by
+   * GET /; optional for the views other callers build (tests' fakes): read as 0.
+   */
+  readonly subscribersCount?: number;
+  /**
    * The caller holds a role here (owner, grant, team, membership), not only the visibility's read:
    * who holds roles is shown to those inside.
    */
   readonly inside: boolean;
+  /** Set when the caller watches it (the subscriptions aspect): they're told what's said here. */
+  readonly subscribed?: true;
   /**
    * Set when the caller's token or grant doesn't include this public repository: it's read as a
    * visitor's, and nothing may be done here as the caller.

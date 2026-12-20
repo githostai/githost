@@ -39,6 +39,7 @@ import type { Services } from "../services/request";
 import type { StartCause } from "../started";
 import type { HeaderFacts } from "./agent-header";
 import { aboutIds, aboutOf, readAbout } from "./agent-about";
+import { restingSince } from "./agent-state";
 import { isCurrent, sessionIds } from "./page-parts";
 import { listRunners } from "./runners";
 import { wokenFromOf, wokenOn } from "./woken-from";
@@ -80,7 +81,7 @@ export interface TranscriptChunk {
   readonly end: number;
 }
 
-/** How many of the agent's latest shown acts a session page reads, as main's did. */
+/** How many of the agent's latest shown acts a session page reads. */
 const ACTS_SHOWN = 50;
 
 const bytesOf = (text: string): number => new TextEncoder().encode(text).length;
@@ -456,6 +457,8 @@ export async function deleteTranscript(
 export interface SessionTick {
   /** As the page's header says it (shownState): out of budget, unreachable, and the rest. */
   readonly state: string;
+  /** It's up and between turns (agent-state.ts restingSince). */
+  readonly resting: boolean;
   readonly events: readonly GitEvent[];
 }
 
@@ -491,6 +494,7 @@ export async function sessionTick(
         ? budgetFrom(budget.state)
         : null,
     ),
+    resting: restingSince(session) !== null,
     events: feed.events,
   };
 }
@@ -518,7 +522,7 @@ export async function agentActivity(
   cursor: string | null,
   limit: number,
 ): Promise<AgentActivity> {
-  // Its home shows it to whoever auth shows its sessions (plat-git aligns the readers).
+  // Its home shows it to whoever auth shows its sessions.
   const answer = await s.withSeal(async (on) => {
     s.budget.spend("tenant agent activity");
     return Tenant.agentActivity(

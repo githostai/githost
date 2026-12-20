@@ -27,8 +27,8 @@ const at = Astro.params.repo === undefined ? undefined : `${repoPath(repoParam(A
   <div class="md-preview" role="region" aria-label="Preview" aria-live="polite" tabindex="-1" hidden></div>
 </div>
 <style>
-  .md-tabs { margin-block-end: var(--space-2); }
-  .md-preview { padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-canvas); overflow-wrap: anywhere; }
+  .md-tabs { margin-block-end: var(--space-inline); }
+  .md-preview { padding: var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-canvas); overflow-wrap: anywhere; }
   .md-preview:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: -1px; }
 </style>
 <script>

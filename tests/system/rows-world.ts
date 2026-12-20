@@ -6,6 +6,7 @@
 //   person made do (messages between agents, usage reports, the runner's polls, reports and
 //   transcript appends) is in the round too;
 // - a database Project of the person's (rows-projects.ts);
+// - a repository for what's done to one issue or pull request (rows-items.ts);
 // - a repository with mods (rows-mods.ts), and the rest without any;
 // - an agent in githost's own container and two held-back secrets it may use (rows-held.ts);
 // - an agent with a budget, and those it made that spend from it or have a share (rows-budgets.ts).
@@ -26,6 +27,7 @@ import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import { field, upkeep } from "./rows.ts";
 import { budgetActions } from "./rows-budgets.ts";
 import { heldActions } from "./rows-held.ts";
+import { itemActions } from "./rows-items.ts";
 import { modsActions } from "./rows-mods.ts";
 import { projectActions } from "./rows-projects.ts";
 
@@ -306,6 +308,31 @@ export async function startWorld(): Promise<World> {
       base: "main",
     });
 
+    // One whose review is asked of the other agent, into a branch nothing else goes to.
+    await git(side, "push", "-q", "origin", "HEAD:refs/heads/asked-base");
+    await git(side, "commit", "-q", "--allow-empty", "-m", "asked");
+    await git(side, "push", "-q", "origin", "HEAD:refs/heads/asked");
+    const asked = Number(
+      field(
+        await rest("POST", `/api/v3/repos/${repo}/pulls`, writer.token, {
+          title: "a review asked for",
+          head: "asked",
+          base: "asked-base",
+        }),
+        "number",
+      ),
+    );
+    await rest(
+      "POST",
+      `/api/v3/repos/${repo}/pulls/${String(asked)}/requested_reviewers`,
+      writer.token,
+      {
+        reviewers: [
+          field(await rest("GET", "/api/v3/user", reader.token), "login"),
+        ],
+      },
+    );
+
     // More open work, beside the round's: each step's branches hold one new file of their own, so none
     // overlaps the round's. Its pull request is into `release`, not main: a push to main checks every
     // open pull request into it again, a cost of each one's own and not the push's growth.
@@ -485,7 +512,14 @@ export async function startWorld(): Promise<World> {
       JSON.stringify({ type: "assistant", message: "x".repeat(900) }) + "\n";
 
     const me: Agent = { name: PERSON, token: person };
-    const projects = await projectActions({ me, repo: "shop", rest, tool });
+    const projects = await projectActions({
+      base,
+      session: signedIn.session,
+      me,
+      repo: "shop",
+      rest,
+      tool,
+    });
     const held = await heldActions({
       base,
       keys: join(state, "keys.json"),
@@ -510,20 +544,27 @@ export async function startWorld(): Promise<World> {
       tokenOf,
     });
 
+    const makeRepo = async (name: string): Promise<string> =>
+      String(
+        field(
+          await admin("repos", { name, writers: [writer.name, reader.name] }),
+          "url",
+        ),
+      );
+    const items = await itemActions({
+      writer,
+      reader,
+      dir: tmp,
+      makeRepo,
+      git,
+      rest,
+      tool,
+    });
     const mods = await modsActions({
       writer,
       reader,
       dir: tmp,
-      makeRepo: async (name) =>
-        String(
-          field(
-            await admin("repos", {
-              name,
-              writers: [writer.name, reader.name],
-            }),
-            "url",
-          ),
-        ),
+      makeRepo,
       git,
       rest,
     });
@@ -622,6 +663,19 @@ export async function startWorld(): Promise<World> {
             number: issue,
             markdown: "a round's comment",
           }),
+      },
+      {
+        // The turn changes twice, and the reviewer's Inbox hears each (githost#386).
+        name: "a review's question, then its author's answer",
+        act: async () => {
+          for (const who of [reader, writer])
+            await tool(who, "comment", {
+              repo,
+              number: asked,
+              markdown: "a round's word",
+            });
+        },
+        rows: { read: 800, written: 190 },
       },
       {
         name: "commit_files",
@@ -813,6 +867,7 @@ export async function startWorld(): Promise<World> {
       ...projects.actions,
       ...held,
       ...budgets,
+      ...items,
       ...mods,
     ];
     return {

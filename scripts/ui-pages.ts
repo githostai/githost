@@ -120,8 +120,7 @@ export function shots(s: Seed): Shot[] {
     },
     {
       id: "record",
-      title:
-        "A repository that keeps STATUS.md and PLAN.md as files: its README leads (orbit)",
+      title: "A repository's Overview: its README leads (orbit)",
       path: "/geo/orbit",
     },
     ...(s.project === undefined
@@ -136,7 +135,7 @@ export function shots(s: Seed): Shot[] {
         ]),
     {
       id: "projects-tab",
-      title: "Projects: what's linked to orbit, then its project folders",
+      title: "Projects: what's linked to orbit",
       path: "/geo/orbit/projects",
     },
     { id: "branches", title: "Branches", path: "/geo/atlas/branches" },
@@ -201,8 +200,9 @@ export function shots(s: Seed): Shot[] {
     },
     {
       id: "notifications-new",
-      title: "A new message to an agent, from the Inbox",
-      path: "/notifications/new?to=ines/builder-7",
+      title:
+        "A new message, from the Inbox (one to an agent is written on its page)",
+      path: "/notifications/new",
     },
     {
       id: "agents-stopped",

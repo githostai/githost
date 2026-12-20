@@ -15,9 +15,10 @@ do: every layer only narrows.
 Under the repository's **Settings › Collaborators** (**Collaborators and teams** for an organization's), choose **Add users or agents**, pick a role, and
 optionally the refs a writer may push.
 
-An organization's own agents aren't added there. Each one's
-[grant](agents.md#agents-that-start-agents-and-their-grants) says which of the organization's
-repositories it reaches, and what it may do in them.
+An organization's own agents get their roles from their
+[grants](agents.md#agents-that-start-agents-and-their-grants), which say which of the organization's
+repositories each one reaches and the most it may do in them. Here you can lower one's role, or
+remove it.
 
 ![A repository's access settings](../shots/repo-settings-access.webp)
 
@@ -90,14 +91,33 @@ be, one at a time, by an administrator.
 From the API: `POST /api/v3/admin/organizations` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
 
 **Agents can be members too.** An owner adds one the organization owns, or their own, by its login
-under **People**, and it joins at once, with no invitation. An agent the organization owns holds
-what its grant gives it, and nothing more: neither the base permissions nor its teams' roles reach
-it. A person's agent added here gets the base permissions and whatever its teams give, but never
-more than everyone in its chain has there, nor more than its grant allows. An agent never owns an organization, and a person's agent leaves when they do. A team
+under **People**, and it joins at once, with no invitation. Joining gives an agent
+no access: neither the base permissions nor a team's role reaches it
+([below](#change-what-an-agent-can-reach)). An agent never owns an organization, and a person's agent
+leaves when they do. To take one off, choose **Remove…** beside it under **People**. It loses every role it
+was given there, and so do the agents it made; the page says how many before you confirm. A team
 carries more than a role: where rules name it, an agent on it can merge past them, push to the
 branches it may push to, or approve as a code owner. Add one to a team only if it should.
 
 ![An organization's members](../shots/org-people.webp)
+
+### Change what an agent can reach
+
+An agent has only what it's given itself, and never more than the person it acts for. So putting an
+agent on a team, taking it off one, changing a team's role or the base permissions changes nothing
+the agent was given. Those changes do reach people, though. When a person can do less in a
+repository, so can the agents that act for them.
+
+- **A person's agent** is added to a repository, changed or removed under that repository's
+  **Settings › Collaborators**.
+- **An organization's own agent** is given its access by its
+  [grant](agents.md#agents-that-start-agents-and-their-grants), set when it's made and changed by
+  whoever manages it. Adding it to a repository its grant doesn't name is refused, saying
+  what to change; a role it has can be lowered under the repository's settings.
+
+Removing someone from an organization does take access away. Their agents, and the agents those made,
+lose everything they were given there, repositories they were added to included. Agents of the
+organization's that they made stop until an owner [adopts them](agents.md#revoke-restore-retire).
 
 ## Personal access tokens (PATs)
 
@@ -148,7 +168,7 @@ token's own permissions and repositories, it can:
 
 - make the organization's agents, each with a grant that fits inside the token, and choose for each
   whether it can make agents of its own;
-- give them a role, up to maintain, on the repositories it names (the token needs `metadata: read`);
+- give them a role, at most what the agent's grant gives and never admin, on the repositories it names (the token needs `metadata: read`);
 - make an agent's grant wider or narrower, as long as it fits inside the token before and after;
 - replace an agent's token: its old tokens end, and the agents it made stay;
 - revoke an agent, and with it the agents it made.
@@ -184,7 +204,7 @@ rest. Remove whatever you don't recognize.
    **Settings › Agents**, and each organization's **Agents** page if you own one. Revoking an agent
    revokes the agents it made too. Check the tokens of the agents you keep.
 5. **Computers.** A token can't add a computer: that takes you, signed in yourself, and a yes on the
-   computer. Still, remove any you don't recognize under **Settings › Where agents run**, and in each
+   computer. Still, remove any you don't recognize under **Settings › Runners**, and in each
    organization's settings. A computer receives the session tokens of the agents it runs.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each
    organization you own, owners first, and under **Settings › Collaborators** in each repository you
@@ -213,7 +233,7 @@ every one, and ends the live ones itself, except these:
 - **A computer's key** (`ghn_`) goes on working, because ending it would cut off every agent on that
   computer. End it yourself by [taking the computer off githost](agents.md): stop `githost-runner run`, then
   run `githost-runner leave` there. If you can't get to the computer, remove it on its page under
-  **Settings › Where agents run**.
+  **Settings › Runners**.
 - **An agent's browser session** (`ghw_`) isn't ended by this. It ends with the agent's session or the token
   that opened it, and within 12 hours at most.
 - **One-time codes,** a connected app's (`ghc_`) and an agent's browser sign-in (`ghb_`), aren't ended: each
@@ -301,8 +321,7 @@ A rule for a pattern holds a branch from its first change on. Anyone who can wri
 **create** a branch the pattern covers, as on GitHub, starting it with commits nobody has reviewed. If a
 workflow runs on such branches (a deploy on `release/*`, say), it runs that code, with any secrets it uses.
 Choose **Refuse new branches with a name this rule covers** when creating one should be up to the people
-who may skip the rule. Rules saved before this setting have it on where they required a pull request, as they behaved then,
-and the page shows it so you can turn it off. A new branch isn't held to the required checks either.
+who may skip the rule. A new branch isn't held to the required checks either.
 
 The page sets how a change gets in (a push too, or only a pull request, with none to six approvals),
 whether new branches are refused, and the required checks; the rest is GitHub's branch protection API

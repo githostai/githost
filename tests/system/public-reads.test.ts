@@ -183,7 +183,8 @@ void describe("a credential on a public repository it leaves out", () => {
         ),
       ),
     );
-    // An agent whose grant is set as a restore sets it: the API's way to give one a list.
+    // An agent whose grant is set as a restore sets it: the API's way to give one a list. A role its
+    // grant leaves out is refused, so it's given both repositories, then its owner narrows the grant.
     const agent = OWNER + "/granted";
     const bot = await made(
       `/api/admin/accounts/${encodeURIComponent(agent)}`,
@@ -196,7 +197,9 @@ void describe("a credential on a public repository it leaves out", () => {
       token,
       {
         method: "PUT",
-        body: { grant: { permissions, repositories: listed } },
+        body: {
+          grant: { permissions, repositories: [...listed, owner + "/open"] },
+        },
       },
     );
     strictEqual(set.status, 200, await set.text());
@@ -210,6 +213,19 @@ void describe("a credential on a public repository it leaves out", () => {
       );
       ok(added.ok, `${name}: ${String(added.status)} ${await added.text()}`);
     }
+    const itsGrant = `/api/v3/agents/${owner}/granted/grant`;
+    const had: unknown = await (await call(itsGrant, admin.session)).json();
+    const narrowed = await call(itsGrant, admin.session, {
+      method: "PUT",
+      body: {
+        version: field(had, "version"),
+        grant: { permissions, repositories: listed },
+      },
+    });
+    ok(
+      narrowed.ok,
+      `narrowed: ${String(narrowed.status)} ${await narrowed.text()}`,
+    );
     // Both credentials work where they're meant to, so what they read of `open` isn't a stranger's
     // answer to a bad one.
     for (const [who, credential] of outside) {

@@ -30,7 +30,7 @@ export function iso(ms: number): string {
   return new Date(ms).toISOString();
 }
 
-// ---- Time zones. A moment a person reads is in their own zone (design-head, 2026-12-17: never in
+// ---- Time zones. A moment a person reads is in their own zone (never in
 // UTC). In the browser that's the browser's zone. On the server it's the zone the request carries
 // (lib/zone.ts: the `tz` cookie each page sets, else Cloudflare's guess from the address), read
 // per request through zoneSource; undefined is a render that mustn't depend on who asked (a cached
@@ -123,6 +123,53 @@ export function momentDay(ms: number, now = Date.now()): string {
   }).format(ms);
 }
 
+/** The day a moment fell on in the reader's zone, as a date field holds it ("2026-12-20"). */
+export const dateValue = (ms: number): string =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: currentZone() ?? "UTC",
+  }).format(ms);
+
+/**
+ * The moment `time` ("12:00:00.000") comes on `day` ("2026-12-20") in the reader's zone; undefined
+ * when that's no day. A time the clocks skip reads as the one an hour on.
+ */
+export function momentOn(day: string, time: string): number | undefined {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return undefined;
+  const wall = Date.parse(`${day}T${time}Z`);
+  if (Number.isNaN(wall) || new Date(wall).toISOString().slice(0, 10) !== day)
+    return undefined;
+  const zone = currentZone() ?? "UTC";
+  /** What the zone's clocks are ahead of UTC at `ms`. */
+  const ahead = (ms: number): number => {
+    const p = new Map(
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: zone,
+        hourCycle: "h23",
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+        hour: "numeric",
+        minute: "numeric",
+        second: "numeric",
+      })
+        .formatToParts(ms)
+        .map((x) => [x.type, Number(x.value)]),
+    );
+    const at = (k: Intl.DateTimeFormatPartTypes): number => p.get(k) ?? 0;
+    const shown = Date.UTC(
+      at("year"),
+      at("month") - 1,
+      at("day"),
+      at("hour"),
+      at("minute"),
+      at("second"),
+    );
+    return shown - Math.floor(ms / 1000) * 1000;
+  };
+  // The offset is asked at the guess, then at where that lands: right on either side of a change.
+  return wall - ahead(wall - ahead(wall));
+}
+
 /** The day someone chose, written out ("December 20, 2026"), from the end of that day the API
  * keeps (lib/keys-form.ts readUntil: 23:59:59.999 UTC of the day chosen). A day, so in no zone. */
 export function longDay(ms: number): string {
@@ -164,7 +211,7 @@ export function relative(ms: number, now = Date.now()): string {
   const d = Math.round(h / 24);
   if (d < 30) return say(d, "d");
   // Past a month, the day in the site's form ("Nov 10", the year when it isn't this one), as day
-  // groups and dates write it (design-head, 2026-12-15), never the raw ISO day: the reader's day.
+  // groups and dates write it, never the raw ISO day: the reader's day.
   return momentDay(ms, now);
 }
 
@@ -470,7 +517,7 @@ export interface ListFilter {
 /** Target: `/<owner>/<repo>/pulls`. */
 export const repoPullsPath = (repo: string, state?: string | ListFilter) =>
   `${repoPath(repo)}/pulls${query(typeof state === "string" ? { state } : (state ?? {}))}`;
-/** Target: `/<owner>/<repo>/pull/<n>` (also the old review pages' successor). */
+/** `/<owner>/<repo>/pull/<n>`. */
 export const pullPath = (repo: string, id: string | number) =>
   `${repoPath(repo)}/pull/${seg(String(id))}`;
 /** Target: `/<owner>/<repo>/pull/<n>/commits`. */
@@ -750,9 +797,16 @@ export function editPath(repo: string, branch: string, path: string): string {
   return `${repoPath(repo)}/edit?${new URLSearchParams({ ref: branch, path })}`;
 }
 /** "Add file" › "Create new file": the editor on a new file in the folder `dir` at `branch`. */
-export function addFilePath(repo: string, branch: string, dir = ""): string {
+export function addFilePath(
+  repo: string,
+  branch: string,
+  dir = "",
+  /** The name the editor opens with. */
+  filename = "",
+): string {
   const q = new URLSearchParams({ ref: branch, new: "1" });
   if (dir !== "") q.set("path", dir);
+  if (filename !== "") q.set("filename", filename);
   return `${repoPath(repo)}/edit?${q}`;
 }
 /** "Add file" › "Upload files" into the folder `dir` at `branch`. */
@@ -817,7 +871,7 @@ export const queuePath = (repo: string, branch: string) =>
     .join("/")}`;
 
 /**
- * An agent's name as it reads beside its owner (design-head): "builder-1" where "for ada" follows
+ * An agent's name as it reads beside its owner: "builder-1" where "for ada" follows
  * or is said, the full "ada/builder-1" anywhere else. `owner` undefined: the full name.
  */
 export const agentShown = (login: string, owner: string | undefined): string =>
@@ -826,7 +880,7 @@ export const agentShown = (login: string, owner: string | undefined): string =>
     : login;
 
 /**
- * Whether whom an agent acts for goes without saying (#392 item 4: "plat-record for githost" on
+ * Whether whom an agent acts for goes without saying ("builder-1 for githost" on
  * every row): it's the owner of the repository the agent acted in (`where`, "owner/name" or an
  * owner), the viewer, or the account that owns the viewer (an agent's own owner). Anywhere else, an
  * agent from another owner in your repository, the owner is said. Pure.

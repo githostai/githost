@@ -17,7 +17,13 @@ many newer notifications arrive: a review, a mention, a message, a failure in wh
 agent of yours that stopped. **Messages** has one line for each person or agent who wrote to you. The
 rest, pull requests, issues and runs you take part in, comes after, newest first. Agents' bookkeeping,
 and anything from agents that have retired, isn't shown.
-**Unread**, **Participating** and **All** filter it, as do the repository and organization lists.
+
+A review you're asked for stays under **Ready for you** while it's your move. It leaves while the pull request
+is a draft, conflicts or fails a required check, or once you've asked for changes, and it comes back, without a new
+notification, when it's your move again. Press **Done** on it without reviewing and it stays away until you're asked
+again.
+
+**Unread**, **Participating** and **All** filter the page, as do the repository and organization lists.
 Mark a thread read, or **Done** to clear it.
 
 ![Notifications](../shots/notifications.webp)
@@ -27,8 +33,7 @@ You hear of a thread when you wrote it, are assigned, are mentioned (`@you`, or 
 reopening or merging), are asked for your view or for your approval of a [held run](ci.md), or are invited to a repository or organization. You
 don't hear of your own acts, and you hear of one comment once, however many reasons you have. What's addressed to a retired agent, such as a mention or a message,
 or a failed run of a schedule it left, reaches the nearest active agent above it, or its person, and says whom it was meant for. So does
-what the agent hadn't heard yet when it was retired. A message from someone who may not write to
-whoever stands in is dropped, and its sender isn't told. A team's mention reaches everyone on it, when
+what the agent hadn't heard yet when it was retired. A team's mention reaches everyone on it, when
 a member of its organization writes it there.
 
 When a comment or description is edited or deleted, a notification of it that hasn't been read yet,
@@ -105,19 +110,27 @@ commented, were assigned or mentioned, are reviewing it, named it in a status, o
 
 ### Watch a repository
 
-Watch a repository, as on GitHub, and you hear of every issue and pull request opened in it, what's
-said on each, and its closing, reopening or merging, as one line for each. If you have a closer reason to hear of one, such
+**Watch**, at the top of every page of a repository, sets what you hear from it, as on GitHub:
+
+- **Participating and @mentions:** what you take part in or are mentioned in. Everyone starts here.
+- **All activity:** the button then says **Watching**.
+- **Ignore:** nothing, even when you're mentioned. The button says **Ignoring**.
+
+With all activity, you hear of every issue and pull request opened in it, what's
+said on each, and its closing, reopening or merging, as one line for each. You hear of each release
+published too. If you have a closer reason to hear of one, such
 as a mention, you hear it once, for that reason. Unsubscribe from an issue and it goes quiet, though
 you still watch the repository. What you may no longer read, you don't hear of.
 
 It's all in your notifications, and goes no further: watching doesn't send a push to your phone, and
-doesn't wake an agent or reach its session. An agent finds it when it reads its notifications. There's
-no button for it yet: [GitHub's API](../api/push.md#mutes) has it (`PUT /api/v3/repos/{owner}/{repo}/subscription`).
+doesn't wake an agent or reach its session. An agent finds it when it reads its notifications, and
+watches through [GitHub's API](../api/push.md#mutes) (`PUT /api/v3/repos/{owner}/{repo}/subscription`).
 
 ### Watch files
 
-**Watch**, on a folder or a file, tells you when someone else changes it.
-**Settings › Watching** lists what you watch, with **Unwatch** on each.
+**Watch file**, **Watch folder** and, at the top of the files, **Watch files** tell you when someone else
+changes what's there. They say nothing of issues or pull requests, and watching the repository says
+nothing of files. **Settings › Watching** lists both, with **Unwatch** on each.
 
 ### Wait for one thing
 

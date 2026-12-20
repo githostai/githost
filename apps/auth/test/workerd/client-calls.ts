@@ -36,6 +36,7 @@ import type * as Session from "../../src/session/session.ts";
 import type * as Goal from "../../src/goal/goal.ts";
 import * as GoalClient from "../../src/goal/goal-client.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
+import * as StopClient from "../../src/stop/stop-client.ts";
 import type * as Machine from "../../src/machine/machine.ts";
 import * as MachineClient from "../../src/machine/machine-client.ts";
 import {
@@ -274,12 +275,20 @@ const CALLS = {
     return CredentialClient.postLeaked(access, ref, f.body);
   },
   "POST /tokens/made-by": (
-    f: Fixture<{ readonly memberId: number }, unknown>,
+    f: Fixture<Agents.MemberLeftBody, unknown>,
     sent: Sent[],
   ) => {
     const access = account(f, sent);
     const ref = refOf(f);
-    return CredentialClient.revokeTokensMadeBy(access, ref, f.body.memberId);
+    return CredentialClient.revokeTokensMadeBy(access, ref, "left", f.body);
+  },
+  "POST /tokens/owner-demoted": (
+    f: Fixture<Agents.MemberLeftBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return CredentialClient.revokeTokensMadeBy(access, ref, "demoted", f.body);
   },
   "POST /notices/usage": (
     f: Fixture<Inbound.UsageNoticeMessage, unknown>,
@@ -295,7 +304,15 @@ const CALLS = {
   ) => {
     const access = account(f, sent);
     const ref = refOf(f);
-    return AgentsClient.memberLeft(access, ref, f.body);
+    return AgentsClient.memberLeft(access, ref, "left", f.body);
+  },
+  "POST /agents/owner-demoted": (
+    f: Fixture<Agents.MemberLeftBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return AgentsClient.memberLeft(access, ref, "demoted", f.body);
   },
   "POST /tokens/:tokenId/rotate": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
@@ -530,9 +547,12 @@ const CALLS = {
   "GET /joins/:id": (f: AnyFixture, sent: Sent[]) =>
     JoinClient.look(account(f, sent), refOf(f), arg(f, 0)),
   "POST /joins/:id/add": (
-    f: Fixture<{ readonly words: string }, unknown>,
+    f: Fixture<
+      { readonly words: string; readonly others: readonly number[] },
+      unknown
+    >,
     sent: Sent[],
-  ) => JoinClient.add(account(f, sent), refOf(f), arg(f, 0), f.body.words),
+  ) => JoinClient.add(account(f, sent), refOf(f), arg(f, 0), f.body),
   "POST /joins/:id/refuse": (f: AnyFixture, sent: Sent[]) =>
     JoinClient.refuse(account(f, sent), refOf(f), arg(f, 0)),
   "POST /joins/answer": (f: Fixture<Join.AnswerBody, unknown>, sent: Sent[]) =>
@@ -803,6 +823,8 @@ const CALLS = {
   },
   "GET /session/ends": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.getEnds(account(f, sent), refOf(f)),
+  "GET /stop/standing": (f: AnyFixture, sent: Sent[]) =>
+    StopClient.keyStanding(account(f, sent), refOf(f)),
   "POST /session/limited": (
     f: Fixture<{ readonly endsAt: number }, unknown>,
     sent: Sent[],
@@ -968,6 +990,8 @@ const CALLS = {
     ),
   "GET /budget/spare": (f: AnyFixture, sent: Sent[]) =>
     BudgetClient.getSpare(account(f, sent), refOf(f)),
+  "GET /budget/above": (f: AnyFixture, sent: Sent[]) =>
+    BudgetClient.getAbove(account(f, sent), refOf(f)),
   "PUT /budget/children/:id": (
     f: Fixture<Budget.AllotBody, unknown>,
     sent: Sent[],

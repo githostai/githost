@@ -4,6 +4,8 @@
 // whose authors still read the head; `forks/copy-head`, such a pull's head stored in its base;
 // `forks/head-gone`, this repository's deletion told to them.
 import * as Queue from "@githost/lib/queue";
+import { MAX_TRACKING } from "../pulls/pulls.ts";
+import { MAX_LENT_PACKS, MAX_REFS_PAGE } from "./forks.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as ForksAdopt from "./forks-adopt.ts";
 import * as ForksCopy from "./forks-copy.ts";
@@ -15,8 +17,7 @@ type ForksMessage =
   | ForksOps.FollowMessage
   | ForksAdopt.AdoptMessage
   | ForksCopy.CopyHeadMessage
-  | ForksOps.HeadGoneMessage
-  | ForksOps.RecountMessage;
+  | ForksOps.HeadGoneMessage;
 
 async function receiveForksMessage(
   access: Queue.ReceiveAccess<Repo.Context>,
@@ -35,8 +36,6 @@ async function receiveForksMessage(
       return ForksCopy.copyHeadStep(access.context, message);
     case "forks/follow":
       return ForksOps.followStep(access.context, message, Date.now());
-    case "forks/recount":
-      return ForksOps.recountStep(access.context, message, Date.now());
     default:
       return Queue.unknownMessage(message);
   }
@@ -47,38 +46,59 @@ const forksPolicies: Queue.Policies<ForksMessage> = {
     kind: "must-not-be-lost",
     why: "A fork whose copy stops has only some of its parent's branches and tags, and nothing would finish it. One page from the parent, and the ledger's borrow when the page met a newer pack.",
     cost: 2,
+    // Its items are the page's refs and packs: a ref is written with its log; a pack new here is
+    // listed, against the fork's list read once for the page. 11,506 read and 9,502 written for a
+    // page of 1,000 refs and 1,000 packs (500 new), measured.
+    rows: {
+      read: 40,
+      written: 10,
+      each: { read: 8, written: 8, most: MAX_REFS_PAGE + MAX_LENT_PACKS },
+    },
   },
   "forks/sync-outgoing": {
     kind: "must-not-be-lost",
     why: "A fork's push to a branch that heads pulls elsewhere: lost, those pulls keep the old head (their diff, checks and mergeability) until the branch moves again. One call to each of ≤ 3 bases; the rest go to the next step.",
     cost: 3,
+    // Three bases a step, whatever their number: 9 read and 5 written, measured.
+    rows: { read: 20, written: 8 },
   },
   "forks/adopt": {
     kind: "must-not-be-lost",
     why: "A deleted fork's pulls here: lost, they lose their heads at its purge, and the ledger holds its packs for this repository for good. The first step is the ledger's borrow; then one pull a step: the payer's reserve, the engine's adopt; the last, the ledger's release, its borrow of any needed again, and the engine's delete.",
     cost: 3,
+    // One pull a step. It grows with what this repository lists, which storing a head reads about
+    // seven times (3,736 read with 500 packs listed, 269 with 5), and with the deleted fork's pulls
+    // here, two rows each to find the next. Writes stay at a stored head's: 16, measured.
+    rows: { read: 7800, written: 24 },
   },
   "forks/copy-head": {
     kind: "must-not-be-lost",
     why: "A fork pull's head, stored in its base: lost, the pull is gone once its author loses the fork, and its row's due time would keep the next copy from being queued. Queued so a fork's push never waits on it. The fork's loan, the payer's reserve, the engine's adopt; a failure schedules its own retry.",
     cost: 3,
+    // One head. It grows with what this repository lists, which storing it reads about seven times:
+    // 3,532 read with 500 packs listed, 65 with 5; 17 written, measured.
+    rows: { read: 7500, written: 24 },
   },
   "forks/follow": {
     kind: "must-not-be-lost",
     why: "A head repository's push that pulls here follow: lost, they keep the old head (their diff, checks and mergeability) until the branch moves again. The head's answer of which authors still read it, ≤ 2 calls (MAX_TRACKING authors, 64 a call), and the Tenant's of whom a required review counts the pusher as, 1.",
     cost: 3,
+    // Its items are the pulls that follow: each a head move (revision, compute, queue). 9,603 read
+    // and 2,706 written for 100, 99 and 33 for one, measured.
+    rows: {
+      read: 20,
+      written: 8,
+      each: { read: 100, written: 28, most: MAX_TRACKING },
+    },
   },
   "forks/head-gone": {
     kind: "must-not-be-lost",
     why: "A deleted or restored repository's pulls into other repositories: lost, those pulls go on asking a deleted one for their head's objects, and lose them at its purge, or show a restored one as deleted. One base a step: its call; a base with more pulls to mark is asked again.",
     cost: 1,
-  },
-  "forks/recount": {
-    kind: "must-not-be-lost",
-    why: "The one recount of a repository's fork count: lost, a fork deleted before its parent was told stays counted for good, and the count says more than the list. One call to the directory a step, ≤ 100 forks.",
-    cost: 1,
-    // A page of 100 read, at most all of them marked gone, and the count moved once.
-    rows: { read: 340, written: 120 },
+    // One base a step, and nothing written but the next. It reads the packs it lends (the whole list,
+    // lending none past MAX_LENT_PACKS) and finds the next base among its branches' bases, about four
+    // rows each: 902 read with 500 packs and 100 bases, measured.
+    rows: { read: 1500, written: 4 },
   },
 };
 

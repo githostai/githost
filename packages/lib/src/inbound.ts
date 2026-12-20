@@ -8,7 +8,7 @@
 //
 // The producers' contract: repo's Inbox puts `WakeMessage` and `TookMessage` on `githost-wake`,
 // repo's RunnerQueue puts `SessionMovedMessage` and its machine's messages (`runner/…`) on `githost-session-moved`, and repo's Tenant puts
-// `MemberLeftMessage` on `githost-member-left` and `UsageNoticeMessage` on `githost-usage-notice`.
+// `MemberLeftMessage` and `OwnerDemotedMessage` on `githost-member-left` and `UsageNoticeMessage` on `githost-usage-notice`.
 // repo's push hooks put `ModStartMessage` on `githost-mod-start`, and auth answers each on the
 // repository's `POST /push-hooks/start-answer`; repo's issues put `AssignStartMessage` there too. repo's receive puts `CredentialLeakedMessage` on
 // `githost-credential-leaked` for the githost tokens a refused push held.
@@ -16,6 +16,10 @@
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
 import { ranOnOf, type RanOn } from "./agent-model.ts";
+import {
+  remoteControlLinkOf,
+  type RemoteControlLink,
+} from "./remote-control.ts";
 import {
   isIdleMinutes,
   isMachineState,
@@ -130,9 +134,15 @@ const SESSION_STATES = [
 ] as const;
 type InboundSessionState = (typeof SESSION_STATES)[number];
 
+/**
+ * A kept entry's `repo` for the agent's whole folder, when saving it failed with work only in it. No
+ * repository's is: theirs are relative to that folder.
+ */
+const WHOLE_FOLDER = "/";
+
 /** One repository's work at a session's end, as the runner kept it (or couldn't). */
 interface InboundKeptWork {
-  /** The repository's folder, relative to the agent's. */
+  /** The repository's folder, relative to the agent's, or WHOLE_FOLDER. */
   readonly repo: string;
   /**
    * The repository on githost the work went to, `owner/name`, where the runner said; absent from
@@ -173,6 +183,11 @@ interface InboundSessionMovedMessage {
    * Absent from a RunnerQueue older than it.
    */
   readonly remoteControlUrl?: string | null | undefined;
+  /**
+   * Whether that link is live, since when and why not, as of the move; null until its runner says.
+   * Absent from a RunnerQueue older than it.
+   */
+  readonly remoteControlLink?: RemoteControlLink | null | undefined;
   /**
    * What its newest answer really ran on, as of the move; null until a turn said. Absent from a
    * RunnerQueue older than it.
@@ -390,7 +405,7 @@ function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
 
 /**
  * A person left an organization (removed, or left themselves): the credentials they made for its
- * agents end (rev-authority A2b). `at` is the Tenant's clock at the removal; a rejoin after it
+ * agents end. `at` is the Tenant's clock at the removal; a rejoin after it
  * doesn't bring them back.
  */
 interface InboundMemberLeftMessage {
@@ -400,11 +415,25 @@ interface InboundMemberLeftMessage {
   readonly at: number;
 }
 
+/**
+ * An owner of an organization became a member of it: the credentials they made for its agents end,
+ * but for agents they head. `at` is the Tenant's clock at the change; being made an owner again after
+ * it doesn't bring them back.
+ */
+interface InboundOwnerDemotedMessage {
+  readonly kind: "owner-demoted";
+  readonly orgId: number;
+  readonly memberId: number;
+  readonly at: number;
+}
+
 /** Is `v` a message auth's `githost-member-left` consumer accepts? */
-function isMemberLeftMessage(v: unknown): v is InboundMemberLeftMessage {
+function isMemberLeftMessage(
+  v: unknown,
+): v is InboundMemberLeftMessage | InboundOwnerDemotedMessage {
   return (
     isRecord(v) &&
-    v["kind"] === "member-left" &&
+    (v["kind"] === "member-left" || v["kind"] === "owner-demoted") &&
     isId(v["orgId"]) &&
     isId(v["memberId"]) &&
     isTime(v["at"])
@@ -651,6 +680,9 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
       (typeof v["until"] === "number" && Number.isSafeInteger(v["until"]))) &&
     (v["remoteControlUrl"] === undefined ||
       isNullableString(v["remoteControlUrl"])) &&
+    (v["remoteControlLink"] === undefined ||
+      v["remoteControlLink"] === null ||
+      remoteControlLinkOf(v["remoteControlLink"]) !== undefined) &&
     (v["ran"] === undefined ||
       v["ran"] === null ||
       ranOnOf(v["ran"]) !== undefined) &&
@@ -715,6 +747,7 @@ export type {
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
   InboundMemberLeftMessage as MemberLeftMessage,
+  InboundOwnerDemotedMessage as OwnerDemotedMessage,
   InboundUsageAgent as UsageAgent,
   InboundUsageMetric as UsageMetric,
   InboundUsageNoticeMessage as UsageNoticeMessage,
@@ -724,6 +757,7 @@ export type {
 };
 export {
   NOT_RENEWED,
+  WHOLE_FOLDER,
   WAKE_QUEUE,
   SESSION_MOVED_QUEUE,
   MEMBER_LEFT_QUEUE,

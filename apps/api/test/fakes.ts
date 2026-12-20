@@ -452,9 +452,9 @@ async function reportSeal(repoId: number, job: number): Promise<string> {
   });
 }
 
-/** The engine's claim for one of its containers' agents, or another issuer's or purpose's like it. */
+/** The engine's claim for one of its containers' agents (or naming none), or another issuer's or purpose's like it. */
 async function keyUseSeal(
-  agentId: number,
+  agentId: number | undefined,
   {
     iss = "engine",
     purpose = "key",
@@ -465,8 +465,11 @@ async function keyUseSeal(
     ring: "service",
   });
   return await signClaims(key, {
-    sub: { kind: "service", purpose, for: agentId },
-    aud: ["api", "repo"],
+    sub:
+      agentId === undefined
+        ? { kind: "service", purpose, anonymous: true }
+        : { kind: "service", purpose, for: agentId },
+    aud: ["api", "auth", "repo"],
     exp: Date.now() + 60_000,
     rid: "test-" + String(++sealsSigned),
   });
@@ -710,6 +713,7 @@ async function fakeServiceJoin(s: Sent): Promise<Answer> {
     body: {
       join: JOIN_ID,
       account: "mona",
+      accountType: "User",
       words: ["apple", "river", "stone"],
       expiresIn: 899,
     },
@@ -1030,7 +1034,7 @@ function fakePitr(s: Sent): Answer | undefined {
   };
 }
 
-/** An administrator's reads of an account (B-17..B-20): mona (101) and her agent scout. */
+/** An administrator's reads of an account: mona (101) and her agent scout. */
 function fakeAdminAccount(s: Sent): Answer | undefined {
   const id = Number(s.name.replace(/^\D+/, ""));
   const agent = id === SCOUT_ID;
@@ -2381,7 +2385,7 @@ function fakeOrgPeople(s: Sent): Answer | undefined {
         };
   if (s.method === "DELETE" && s.path === "/reach/teams/7")
     return { status: 204, body: null };
-  // A team's grant on the org's repository pin (501): B-13.
+  // A team's grant on the org's repository pin (501).
   if (s.method === "PUT" && s.path === "/reach/teams/7/grants/501")
     return { status: 204, body: null };
   if (s.method === "DELETE" && s.path === "/reach/teams/7")
@@ -2743,6 +2747,20 @@ async function fakeTenant(
         next: null,
       } satisfies Reach.ShutOutAnswer,
     };
+  // The owner's agents holding all of its repositories, for a backup: scout (its own tree gave it), the
+  // retired gone, and one the directory doesn't name.
+  if (s.method === "GET" && /^\/reach\/agents\/all(\?.*)?$/.test(s.path))
+    return {
+      status: 200,
+      body: {
+        agents: [
+          { accountId: SCOUT_ID, role: "write", giverRoot: SCOUT_ID },
+          { accountId: 2 ** 40 + 1026, role: "read", giverRoot: null },
+          { accountId: 2 ** 40 + 999_999, role: "read", giverRoot: null },
+        ],
+        next: null,
+      } satisfies Reach.AgentsAllAnswer,
+    };
   // A repository's direct grants for its export: scout and one the directory doesn't name, then mona.
   const direct = /^\/reach\/repos\/\d+\/grants(\?.*)?$/.exec(s.path);
   if (s.method === "GET" && direct !== null)
@@ -2992,6 +3010,7 @@ const REPO_VIEW: Repo.View = {
     state: "live",
     generation: 0,
     parentId: null,
+    archivedAt: null,
     wikiOf: null,
     wikiId: null,
     settings: {
@@ -3123,6 +3142,7 @@ const CHECKED: Omit<Extract<CheckState, { objects: number }>, "id"> = {
   missing: [{ id: "9".repeat(40), root: "1".repeat(40), is_root: false }],
   set_apart_total: 0,
   set_apart: [],
+  names: { dot_git: 0, linked_gitmodules: 0, too_long: 0, other: 0 },
 };
 
 /** Reclaim's state as repo's GET /packs/reclaim answers it (Packs.ReclaimState). */
@@ -3289,6 +3309,8 @@ async function fakeRepo(
           removed: null,
         } satisfies Said.Val,
       };
+    if (s.method === "POST" && s.path === "/statuses/names")
+      return { status: 200, body: { named: 1 } };
     if (s.method === "POST")
       return {
         status: 201,
@@ -3796,8 +3818,22 @@ function fakeCi(s: Sent): Answer | undefined {
         status: 200,
         body: { items: [run], next: null, total: 1 } satisfies Ci.RunsPage,
       };
-    if (s.path.startsWith("/ci/workflows/3"))
+    if (s.path === "/ci/workflows/3" || s.path === "/ci/workflows/files/ci.yml")
       return { status: 200, body: workflow };
+    if (s.path === "/ci/workflows/files/none.yml")
+      return {
+        status: 404,
+        body: { type: "not-found", message: "workflow none.yml not found" },
+      };
+    // One past the list's first page: only asking for it finds it.
+    if (s.path === "/ci/workflows/files/past-the-page.yml")
+      return {
+        status: 200,
+        body: {
+          ...workflow,
+          path: ".github/workflows/past-the-page.yml",
+        } satisfies Ci.WorkflowVal,
+      };
     if (/^\/ci\/workflows(\?|$)/.test(s.path))
       return {
         status: 200,
@@ -3838,6 +3874,8 @@ function fakeCi(s: Sent): Answer | undefined {
       status: 200,
       body: { runId: 8, attempt: 2, dispatchId: "d-8" } satisfies Ci.Rerun,
     };
+  if (s.method === "DELETE" && s.path === "/ci/runs/8")
+    return { status: 204, body: null };
   if (s.method === "POST" && s.path === "/ci/runs/8/cancel")
     return { status: 202, body: run };
   // Job 7, running, its log live in three parts; any other id is a check run, not a job.
@@ -5169,7 +5207,7 @@ function directoryRows(
   }
   // The accounts export (exportAccounts): accounts and live owned agents ("owner/name") by login
   // after the first param, up to the second. Before the agents' lookup by id, which it also matches.
-  if (sql.includes("FROM accounts WHERE login_lc > ?1 UNION ALL")) {
+  if (sql.includes("FROM accounts WHERE login_lc > ?1 AND (id != 1 OR")) {
     const [after, n] = params;
     const agents = DIRECTORY.agents.map((g) => {
       const owner = DIRECTORY.accounts.find((a) => a.id === g.owner_id);
@@ -5360,6 +5398,8 @@ interface FakeOptions {
 
 /** The reach read's answers: scout's live session, whether it's spent, and roles on acceptance/pin. */
 interface FakeReach {
+  /** The agents above scout, its maker first; none when a person made it. */
+  readonly above?: readonly number[] | undefined;
   readonly session: {
     readonly state: "starting" | "running" | "asleep" | "stopping";
     readonly goal: { readonly repo: string; readonly number: number } | null;
@@ -5410,8 +5450,8 @@ async function fakeAccountReach(s: Sent, reach: FakeReach): Promise<Answer> {
     status: 200,
     body: {
       ownerId: 101,
-      creatorId: 101,
-      chain: [101],
+      creatorId: reach.above?.[0] ?? 101,
+      chain: [...(reach.above ?? []), 101],
       grant: reach.grant ?? null,
       session: reach.session,
       exhausted: reach.exhausted,

@@ -2,12 +2,12 @@
 // objects staged into an empty repository, then committed in one transaction. Every route is the
 // repository's admins' (members:admin) on api's S(api, export), as the export's are.
 //
-// - start: the manifest checked (B-6), and the staging made; an earlier restore's staging it
+// - start: the manifest checked, and the staging made; an earlier restore's staging it
 //   replaces has its open uploads aborted. At most MAX_OPEN_UPLOADS subrequests.
-// - rows: a page staged with its ids rewritten (B-7); a `people` page resolves its logins here in
+// - rows: a page staged with its ids rewritten; a `people` page resolves its logins here in
 //   one directory batch.
 // - objects: an upload started (one R2 call) or completed (one), or a whole object recorded; RepoService
-//   carries the bytes (B-8..B-10). A restore holds at most MAX_OPEN_UPLOADS open.
+//   carries the bytes. A restore holds at most MAX_OPEN_UPLOADS open.
 // - commit: the bytes reserved at the payer (one Tenant call), then one transaction, then the
 //   uploads never completed aborted (at most MAX_OPEN_UPLOADS).
 // - drop, and export/restore-expire: the staging goes, its open uploads aborted (at most
@@ -35,6 +35,7 @@ import { MIGRATIONS } from "../repo/repo-domain.ts";
 import { ACCEPTANCE_ORG_ID, liveRow } from "../repo/repo-ops.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
 import type * as ExportActor from "./export-actor.ts";
 import * as ExportOps from "./export-ops.ts";
@@ -51,6 +52,7 @@ import { GHOST_ID, remapRow, type Remap } from "./restore-remap.ts";
 import * as RestoreSegment from "./restore-segment.ts";
 import * as RestoreSql from "./restore-sql.ts";
 import { overLimit } from "../repo/over-limit.ts";
+import * as WikiIndexNote from "../wiki/wiki-index-note.ts";
 import * as PushHooksSchedule from "../pushhooks/pushhooks-schedule.ts";
 import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
 
@@ -88,7 +90,7 @@ function staging(context: Repo.Context, id: string): RestoreSql.Manifest {
       );
 }
 
-/** Begin a restore of `body` (an export's manifest) into this repository, which must be empty (B-6). */
+/** Begin a restore of `body` (an export's manifest) into this repository, which must be empty. */
 async function start(
   access: Repo.ContextAccess,
   body: unknown,
@@ -115,7 +117,7 @@ async function start(
   return { id };
 }
 
-/** Stage one page of `table`: {columns, rows}, its ids rewritten for this instance (B-7). */
+/** Stage one page of `table`: {columns, rows}, its ids rewritten for this instance. */
 async function rows(
   access: Repo.ContextAccess,
   id: string,
@@ -178,7 +180,7 @@ function remapOf(context: Repo.Context, m: RestoreSql.Manifest): Remap {
   };
 }
 
-/** The R2 key a restore's object path names in this repository, or a 400 (B-5's rule). */
+/** The R2 key a restore's object path names in this repository, or a 400. */
 function keyOf(access: Repo.ContextAccess, id: string, path: string): string {
   restorer(access);
   return (
@@ -247,7 +249,7 @@ interface RestoreSegmentMap {
   readonly targetRepo: number;
 }
 
-/** An object RepoService stored whole (B-8): its bytes counted toward the commit's reservation. */
+/** An object RepoService stored whole: its bytes counted toward the commit's reservation. */
 async function stored(
   access: Repo.ContextAccess,
   id: string,
@@ -263,7 +265,7 @@ async function stored(
  */
 const MAX_OPEN_UPLOADS = 8;
 
-/** A multipart upload begun for `path` (B-9), owned by this restore until it completes or ends. */
+/** A multipart upload begun for `path`, owned by this restore until it completes or ends. */
 async function upload(
   access: Repo.ContextAccess,
   id: string,
@@ -306,7 +308,7 @@ async function abortOpen(
       });
 }
 
-/** Where a part of this restore's upload `handle` goes; 404 for one it doesn't own (B-9). */
+/** Where a part of this restore's upload `handle` goes; 404 for one it doesn't own. */
 async function part(
   access: Repo.ContextAccess,
   id: string,
@@ -320,7 +322,7 @@ async function part(
   return { key: u.key, uploadId: u.r2Upload };
 }
 
-/** The upload `handle` completed from its parts (B-10), and its bytes counted. */
+/** The upload `handle` completed from its parts, and its bytes counted. */
 async function complete(
   access: Repo.ContextAccess,
   id: string,
@@ -355,7 +357,8 @@ async function complete(
 const CALL: RestoreSql.Budget = { rows: 2_000, bytes: 4 << 20 };
 
 /**
- * What an export leaves out as derived and no trigger keeps (export-tables.ts), built again by the
+ * What an export leaves out as derived and no trigger keeps (export-tables.ts), or none kept yet in
+ * the version that made the backup, built again by the
  * aspect each belongs to, a page at a time: each takes at most `limit` rows past `after` and answers
  * how many it took and the last; fewer than `limit` and it's done. Whether an open pull can merge
  * isn't exported either: its base is told it moved (merge/compute), a page of bases at a time.
@@ -375,6 +378,8 @@ const DERIVED: readonly ((
       PullsSql.keepVerdictsFrom(a.context.sql, Number(after ?? 0), limit),
     (a, after, limit) => WatchesSql.putGlobsFrom(a.context.sql, after, limit),
     (a, after, limit) =>
+      SubscriptionsSql.recountFrom(a.context.sql, after, limit),
+    (a, after, limit) =>
       MergeSql.keepOpenFrom(a.context.sql, Number(after ?? 0), limit),
     (a, after, limit, now) => {
       const bases = MergeSql.selectOpenBases(a.context.sql, after ?? "", limit);
@@ -392,7 +397,7 @@ const DERIVED: readonly ((
  * aspects are made at the export's migrations, and from then until it's done the repository is the
  * restore's (RepoDomain answers it alone, and holds its queue). Then the rows, the aspects brought
  * forward, and what's derived, each in steps of at most CALL. The last records `repo.edited`, so the
- * directory and the Tenant take the restored description and default branch, settles the
+ * directory and the Tenant take the restored description, default branch and dates, settles the
  * reservation, and aborts the uploads never completed (at most MAX_OPEN_UPLOADS).
  */
 async function commit(
@@ -548,6 +553,10 @@ async function commit(
         now,
         { act: Acts.NOBODY },
       );
+      // The log it brought was never its to send, and its owner's Tenant has nothing of its issues and
+      // pulls, so those are told from the queue; a wiki's pages by its index, which shares them.
+      ReplicationOps.retell(context);
+      if (after.wikiOf !== null) WikiIndexNote.noteTip(sql, now);
       // The packs it brought may supersede none, but collection's mark wasn't exported: arm it.
       CollectOps.rearm(sql, now);
       // Nor was the last scan's reachable set (export-tables.ts pack_reach): until one is taken here,

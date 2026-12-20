@@ -1,4 +1,4 @@
-// Dates in the UI are American English with an explicit locale (the owner's rule), never the
+// Dates in the UI are American English with an explicit locale, never the
 // runtime's default.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -6,11 +6,13 @@ import {
   accountPath,
   bytes,
   clock,
+  dateValue,
   dayOf,
   longDate,
   longDay,
   moment,
   momentDay,
+  momentOn,
   profilePath,
   setZoneSource,
   shortDate,
@@ -37,7 +39,7 @@ void test("long dates are American English: December 3, 2026", () => {
 });
 
 void test("past a month, a relative time is the site's day", () => {
-  // The year only when it isn't the current one (design-head, 2026-12-15).
+  // The year only when it isn't the current one.
   assert.equal(relative(dec3, dec3 + 40 * 86_400_000), "Dec 3, 2026");
   assert.equal(relative(Date.UTC(2026, 9, 6, 9), dec3), "Oct 6");
 });
@@ -124,4 +126,34 @@ void test("a ref's short name is what git takes back; its label is for reading",
   assert.equal(shortRef("refs/tags/deployed/x/1"), "deployed/x/1");
   assert.equal(shortRef("refs/heads/main"), "main");
   assert.equal(refName("refs/tags/v1"), "tag v1");
+});
+
+void test("a day chosen in a date field is the reader's day, across a clock change", () => {
+  setZoneSource(() => "America/Los_Angeles");
+  const end = "23:59:59.999";
+  assert.equal(
+    momentOn("2026-10-31", end),
+    Date.UTC(2026, 10, 1, 6, 59, 59, 999),
+  );
+  assert.equal(
+    momentOn("2026-11-01", end),
+    Date.UTC(2026, 10, 2, 7, 59, 59, 999),
+  );
+  assert.equal(
+    momentOn("2026-03-08", "12:00:00.000"),
+    Date.UTC(2026, 2, 8, 19),
+  );
+  assert.equal(dateValue(Date.UTC(2026, 11, 4, 3)), "2026-12-03");
+  setZoneSource(() => "Asia/Tokyo");
+  assert.equal(
+    momentOn("2026-12-03", "12:00:00.000"),
+    Date.UTC(2026, 11, 3, 3),
+  );
+  setZoneSource(() => undefined);
+  assert.equal(
+    momentOn("2026-12-03", end),
+    Date.UTC(2026, 11, 3, 23, 59, 59, 999),
+  );
+  for (const no of ["", "2026-02-30", "2026-13-01", "Dec 3", "2026-12-03T00"])
+    assert.equal(momentOn(no, end), undefined);
 });
