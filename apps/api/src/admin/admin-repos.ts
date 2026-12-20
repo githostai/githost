@@ -1,5 +1,4 @@
-// An administrator's routes on one repository (the gateway's /api/admin/repos/{r}/…, program
-// tests/parity/engine.ts E-19/E-20):
+// An administrator's routes on one repository:
 // - `POST /api/admin/repos/{r}/kept/expire {before?}` → 202 `{before, kept}`: the repository's kept
 //   tips kept at or before `before` (ISO 8601, at most now; now when absent) expire on repo's next
 //   pass, at once, and reclaim's scan is due then, so packs only they reached are released. It ends

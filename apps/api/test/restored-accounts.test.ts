@@ -1,5 +1,5 @@
-// The people and agents a restore puts back (src/admin/admin-restored-accounts.ts; program
-// tests/parity/backup.ts B-23 and B-25), by the name a backup exports each under.
+// The people and agents a restore puts back (src/admin/admin-restored-accounts.ts), by the name a
+// backup exports each under.
 import { describe, expect, it } from "vitest";
 import {
   MADE_ACCOUNT_ID,
