@@ -4789,7 +4789,7 @@ jobs:
       const ask = await b.get("/una?confirm=cut-off");
       expect(
         /<form[^>]*action="\/una"/.test(ask.html) &&
-          ask.html.includes("Yes, sign una out"),
+          ask.html.includes("Sign una out everywhere"),
         "the sign-out confirmation doesn't post to /una",
       );
       const cutOff = await b.post("/una", { action: "cut-off" });
