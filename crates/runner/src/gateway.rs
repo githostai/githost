@@ -513,7 +513,8 @@ const KEPT_BACK: usize = 4 << 20;
 const A_LITTLE: usize = 64 << 10;
 const A_WHILE: Duration = Duration::from_secs(1);
 
-/// Whole parts as one stream, the next fetched while this one is read: two in memory at most.
+/// Whole parts as one stream, the next fetched while this one is read: two in memory at most, and the
+/// end of a third (KEPT_BACK).
 struct Parts {
     /// Parts still to come from `next`.
     left: usize,
@@ -558,6 +559,9 @@ impl Read for Parts {
                 } else {
                     match self.next.recv_timeout(A_WHILE) {
                         Ok(part) => {
+                            // The one after is being fetched now, so this one's room goes: only its end is kept.
+                            let end = self.here.get_ref()[self.here.position() as usize..].to_vec();
+                            self.here = std::io::Cursor::new(end);
                             self.then = Some(part.map_err(std::io::Error::other)?);
                             self.left -= 1;
                             continue;
