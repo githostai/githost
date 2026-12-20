@@ -1965,14 +1965,6 @@ describe("pulls: how many reviews and line comments it has", () => {
         T0 + 2,
       );
       const few = reads();
-      // As a repository from before the counts has it: the rows, and neither the table nor a trigger.
-      for (const { name } of sql
-        .exec<{ name: string }>(
-          "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'pull_review_counts_%'",
-        )
-        .toArray())
-        sql.exec("DROP TRIGGER " + name).toArray();
-      sql.exec("DROP TABLE pull_review_counts").toArray();
       for (let i = 0; i < 30; i++)
         PullsOps.commentOnLine(
           access,
@@ -1981,6 +1973,14 @@ describe("pulls: how many reviews and line comments it has", () => {
           { path: "a.ts", line: 1, body: "Again" },
           T0 + 3 + i,
         );
+      // As a repository from before the counts has it: the rows, and neither the table nor a trigger.
+      for (const { name } of sql
+        .exec<{ name: string }>(
+          "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'pull_review_counts_%'",
+        )
+        .toArray())
+        sql.exec("DROP TRIGGER " + name).toArray();
+      sql.exec("DROP TABLE pull_review_counts").toArray();
       sql.exec(reviewCounts).toArray();
       return {
         few,

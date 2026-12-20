@@ -7,7 +7,6 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
-import { STEP_PAGE_ROWS } from "./wiki.ts";
 
 /** The fronts' writes on the caller's seal. */
 const COLLAB = service(FRONTS, "collab");
@@ -15,6 +14,11 @@ const COLLAB = service(FRONTS, "collab");
 const ADMIN = service(["api"], "admin");
 /** A parent telling its wiki what changed (wiki/sync), and a wiki asking (wiki/state). */
 const SYNC = service(["repo"], "wiki");
+
+/** Pages one step of a wiki's index reads: the engine's own limit for one read (code.rs MAX_BLOBS). */
+const STEP_PAGES = 100;
+/** The rows each page a step changes may take, at most: wiki/index's ceiling, and GET /wiki/search's. */
+const STEP_PAGE_ROWS = { read: 5, written: 22, most: STEP_PAGES } as const;
 
 const WIKI_ROUTES: readonly Route[] = [
   {
@@ -101,4 +105,4 @@ const WIKI_ROUTES: readonly Route[] = [
   },
 ];
 
-export { WIKI_ROUTES };
+export { STEP_PAGES, STEP_PAGE_ROWS, WIKI_ROUTES };

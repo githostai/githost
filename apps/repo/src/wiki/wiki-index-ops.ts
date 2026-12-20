@@ -3,7 +3,7 @@
 // search that reads it.
 //
 // - A step reads the branch's files (one engine call), forgets the pages that changed or went, then
-//   reads and indexes at most Wiki.STEP_PAGES of those missing (one more). What's left is the difference
+//   reads and indexes at most STEP_PAGES of those missing (one more). What's left is the difference
 //   between the files and the rows, so there's no list to keep: a step that fails, or never ran,
 //   leaves the next one the same work.
 // - A search takes a step itself when the index is behind. So a page saved a moment ago is found, and
@@ -30,12 +30,13 @@ import { titleOf, WikiIndex } from "./wiki-links.ts";
 import * as WikiIndexSql from "./wiki-index-sql.ts";
 import { noteShare } from "./wiki-index-note.ts";
 import { wikiPort } from "./wiki-port.ts";
+import { STEP_PAGES } from "./wiki-routes.ts";
 import * as Wiki from "./wiki.ts";
 import { SEARCH_TEXT } from "../tenant/ingest/ingest.ts";
 import { linesOf, matchOf, showing, unmarked } from "./wiki-query.ts";
 import type { IndexMessage } from "./wiki-index-note.ts";
 
-/** The bytes of the pages one step reads (Wiki.STEP_PAGES): the engine's own limit for one read. */
+/** The bytes of the pages one step reads (STEP_PAGES): the engine's own limit for one read. */
 const STEP_BYTES = 4 << 20;
 /** A longer page is found by its title alone (code.rs MAX_BLOB_TEXT). */
 const MAX_INDEXED_BYTES = 256 << 10;
@@ -70,7 +71,7 @@ function wantedOf(entries: readonly CodeTreeEntry[]): Map<string, Wanted> {
 function batchOf(missing: readonly Wanted[]): Wanted[] {
   const batch: Wanted[] = [];
   let bytes = 0;
-  for (const w of missing.slice(0, Wiki.STEP_PAGES)) {
+  for (const w of missing.slice(0, STEP_PAGES)) {
     const size = w.entry.size ?? 0;
     const read = size > MAX_INDEXED_BYTES ? 0 : size;
     if (batch.length > 0 && bytes + read > STEP_BYTES) break;

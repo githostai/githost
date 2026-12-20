@@ -13,10 +13,6 @@ const MAX_PAGE_BYTES = 1 << 20;
 
 /** The files one read of a wiki lists (one engine call, `tree` recursive): its pages' index. */
 const MAX_WIKI_FILES = 10_000;
-/** Pages one step of a wiki's index reads: the engine's own limit for one read (code.rs MAX_BLOBS). */
-const STEP_PAGES = 100;
-/** The rows each page a step changes may take, at most: wiki/index's ceiling, and GET /wiki/search's. */
-const STEP_PAGE_ROWS = { read: 5, written: 22, most: STEP_PAGES } as const;
 
 /** `POST /wiki` in the parent: its wiki, made now if it has none. */
 interface WikiMade {
@@ -243,11 +239,4 @@ export type {
   WikiPages as Pages,
   WikiPort as Port,
 };
-export {
-  MAX_PAGE_BYTES,
-  MAX_SHARED,
-  MAX_WIKI_FILES,
-  STEP_PAGES,
-  STEP_PAGE_ROWS,
-  wikiName,
-};
+export { MAX_PAGE_BYTES, MAX_SHARED, MAX_WIKI_FILES, wikiName };
