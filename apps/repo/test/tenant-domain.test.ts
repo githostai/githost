@@ -12218,6 +12218,104 @@ describe("the feed and reviews, as a reader sees them", () => {
     }
   });
 
+  it("walks at most a bounded part of the order a page, however large the repository, and its cursor finds the rest", async () => {
+    const out = await runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (tenant: TenantDomain) => {
+        const context = tenant.initContext();
+        if (context === undefined) throw new Error("no Tenant");
+        const { sql } = context;
+        const exec = sql.exec.bind(sql);
+        const sizes: Record<number, unknown> = {};
+        for (const size of [1500, 6000]) {
+          sql.exec("DELETE FROM reviews");
+          sql.exec("DELETE FROM repo_milestones");
+          // Five of them, the oldest, in a milestone: the newest first walks every other entry to reach them.
+          sql.exec(
+            "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at, milestone) " +
+              "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < ?) " +
+              "SELECT ?, x, CASE x % 4 WHEN 0 THEN 'pull' ELSE 'issue' END, 'open', 'Entry', 1, '[]', ? + x, " +
+              "CASE WHEN x <= 5 THEN 1 END FROM c",
+            size,
+            REPOS.orgRepo,
+            T0,
+          );
+          sql.exec(
+            "INSERT INTO repo_milestones VALUES (?, 1, 'few', 'few', 0)",
+            REPOS.orgRepo,
+          );
+          let cursor: string | null = null;
+          const pages: {
+            read: number;
+            listed: number;
+            incomplete: boolean;
+            total?: Reviews.Total | undefined;
+          }[] = [];
+          do {
+            let a: Reviews.ReviewsAnswer;
+            const counted: ReturnType<SqlStorage["exec"]>[] = [];
+            try {
+              Object.defineProperty(sql, "exec", {
+                configurable: true,
+                value: (q: string, ...b: unknown[]) => {
+                  const c = exec(q, ...b);
+                  counted.push(c);
+                  return c;
+                },
+              });
+              a = ReviewsOps.list(
+                context,
+                { kind: "all" },
+                {
+                  filter: "all",
+                  state: "all",
+                  repoId: REPOS.orgRepo,
+                  kind: null,
+                  q: null,
+                  cursor,
+                  limit: 30,
+                  narrow: { milestone: "few", count: cursor === null },
+                },
+                Date.now(),
+              );
+            } finally {
+              Reflect.deleteProperty(sql, "exec");
+            }
+            const read = counted.reduce((n, c) => n + c.rowsRead, 0);
+            pages.push({
+              read,
+              listed: a.reviews.length,
+              incomplete: a.incomplete === true,
+              ...(a.total === undefined ? {} : { total: a.total }),
+            });
+            cursor = a.cursor;
+          } while (cursor !== null && pages.length < 20);
+          sizes[size] = {
+            found: pages.reduce((n, p) => n + p.listed, 0),
+            pages: pages.length,
+            most: Math.max(...pages.map((p) => p.read)),
+            first: { incomplete: pages[0]?.incomplete, total: pages[0]?.total },
+            last: pages.at(-1)?.incomplete,
+          };
+        }
+        return sizes;
+      },
+    );
+    for (const size of [1500, 6000]) {
+      expect(out[size]).toMatchObject({
+        // Every match is found by following the cursor, and the last page says the list is done.
+        found: 5,
+        last: false,
+        // The first page stops short and says so, and its count says "at least".
+        first: { incomplete: true, total: { capped: true } },
+      });
+    }
+    // A page reads as much in a repository four times the size: its walk is bounded, not the repository.
+    const most = (size: number): number => (out[size] as { most: number }).most;
+    expect(most(6000)).toBeLessThan(6500);
+    expect(Math.abs(most(6000) - most(1500))).toBeLessThan(200);
+  });
+
   it("pages issues and pull requests across repositories in one order, either way, where they tie on the update time too", async () => {
     const other = REPOS.orgRepo + 1;
     const pages = await runInDurableObject(
