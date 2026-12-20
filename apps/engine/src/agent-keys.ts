@@ -138,7 +138,8 @@ async function keyClaim(
           : caller.kind === "mirror"
             ? { kind: "service", purpose: "mirror-key", anonymous: true }
             : { kind: "service", purpose: "job-key", anonymous: true },
-      aud: ["api", "repo"],
+      // auth too, for an agent's: api asks its account whether it may use them now (key-ops.ts).
+      aud: caller.kind === "agent" ? ["api", "auth", "repo"] : ["api", "repo"],
       exp: now + CLAIMS_MS,
       rid: crypto.randomUUID(),
     },

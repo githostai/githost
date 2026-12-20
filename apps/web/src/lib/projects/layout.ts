@@ -1,4 +1,4 @@
-// What every Projects layout is given (the wiki's How-a-Projects-page-works): it draws these and reads nothing.
+// What every Projects layout is given (docs/contributing/projects.md): it draws these and reads nothing.
 
 import type { ProjectVal, ViewVal } from "@githost/repo/projects";
 import type { CellGap, ProjectCan } from "./project-page";

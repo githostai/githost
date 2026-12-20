@@ -428,6 +428,8 @@ class ProjectDomain extends DurableObject<Env> {
     this.sql = ctx.storage.sql;
     this.schema = new Schema(ctx.storage, MIGRATIONS, {
       apply: migrateUnderExport,
+      // A restore's commit puts its rows in a step a call, at the export's migrations: no Project yet.
+      held: () => ProjectsRestore.committing(ctx.storage.sql),
     });
   }
 

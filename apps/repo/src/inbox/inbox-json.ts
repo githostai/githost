@@ -359,7 +359,7 @@ function nullable<T>(
   return value === undefined ? { ok: false } : { ok: true, value };
 }
 
-const REACH: readonly Inbox.ReachChoice[] = ["now", "send"];
+const REACH: readonly Inbox.ReachChoice[] = ["now", "send", "list"];
 const reachOf = (v: unknown): Inbox.ReachChoice | undefined =>
   REACH.find((r) => r === v);
 
@@ -385,7 +385,7 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
   const state = nullable(body.state, slotStateOf);
   if (!state.ok) return "state must be a SlotState or null";
   const reach = nullable(body.reach, reachOf);
-  if (!reach.ok) return 'reach must be "now", "send" or null';
+  if (!reach.ok) return 'reach must be "now", "send", "list" or null';
   if (typeof body.look !== "boolean" || typeof body.admin !== "boolean")
     return "look and admin must be booleans";
   if (body.rewrite !== undefined && typeof body.rewrite !== "boolean")

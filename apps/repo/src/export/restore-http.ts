@@ -58,7 +58,7 @@ async function body(request: Request): Promise<Record<string, unknown>> {
 const pathOf = (b: Record<string, unknown>): string =>
   typeof b.path === "string" ? b.path : invalid("path is required");
 
-/** A table's page: {columns: string[], rows: array[]} (B-7). */
+/** A table's page: {columns: string[], rows: array[]}. */
 function pageOf(b: Record<string, unknown>): {
   columns: string[];
   rows: unknown[][];
@@ -78,7 +78,7 @@ function pageOf(b: Record<string, unknown>): {
   return { columns, rows: out };
 }
 
-/** An upload's parts: [{partNumber, etag}], none malformed (B-10). S3's quoted ETags unquoted. */
+/** An upload's parts: [{partNumber, etag}], none malformed. S3's quoted ETags unquoted. */
 function partsOf(v: unknown): R2UploadedPart[] {
   const bad = (): never =>
     invalid("body must be {parts: [{partNumber, etag}]}");
