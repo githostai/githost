@@ -894,9 +894,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/runner/link",
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 0,
-    rows: { read: 10, written: 1 },
+    rows: { read: 12, written: 4 },
     summary:
-      "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. 204.",
+      "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row; back after being told offline, runner/back queued, which settles the line its going made (githost#229). 204.",
   },
   {
     aspect: "place",
