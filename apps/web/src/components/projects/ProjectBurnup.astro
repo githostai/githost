@@ -143,7 +143,7 @@ const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
           ) : (
             <BurnupChart points={points} labelledby="bu-title" since={beganInRange ? (read.historyFrom ?? undefined) : undefined} />
           )}
-          {cutTo !== undefined && <p class="small muted pjb-note">This range has more changes than one chart reads, so it starts on {momentDay(cutTo)}. Earlier days can't be drawn: a chart works back to them from today, one change at a time.</p>}
+          {cutTo !== undefined && <p class="small muted pjb-note">Days before {momentDay(cutTo)} can't be shown yet.</p>}
           {beganInRange && read.historyFrom !== null && <p class="small muted pjb-note">Before {dayOf(read.historyFrom)}, this is worked out from when each item was added and last closed, so an item closed and reopened before then looks open all along, and one removed since isn't there at all.</p>}
           {sumName !== undefined && !empty && <p class="small muted pjb-note">Each item counts for its {sumName} as it is now, on every day.</p>}
           {read.unread > 0 && <p class="small muted pjb-note">{read.unread === 1 ? "1 item isn't" : `${numberText(read.unread)} items aren't`} counted: {read.unread === 1 ? "it's" : "they're"} in repositories you can't read.</p>}
