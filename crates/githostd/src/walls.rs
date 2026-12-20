@@ -441,13 +441,32 @@ fn sandbox_works(env: &[(String, String)]) -> Result<(), String> {
             .stdin(std::process::Stdio::null())
             .output()
     };
-    if run("socat", &["-V"]).is_err() || run("bwrap", &["--version"]).is_err() {
+    // Claude Code names no bubblewrap: each command line says `bwrap`, found by the agent's shell on a
+    // PATH of its own, which the person's shell files may order differently from the session's, and the
+    // system's copy (which Ubuntu's own profile restricts) can be found there whatever this PATH says.
+    // So every one an agent could reach has to work.
+    let bwraps = bwraps(env);
+    if run("socat", &["-V"]).is_err() || bwraps.is_empty() {
         return Err(format!(
             "{NO}: install the packages `bubblewrap` and `socat`"
         ));
     }
+    for bwrap in &bwraps {
+        sandbox_works_in(bwrap, &run).map_err(|why| format!("{NO}: {why}"))?;
+    }
+    Ok(())
+}
+
+/// Claude Code's sandbox, as its helper takes its first step, in the bubblewrap at `bwrap`. If not, why,
+/// and what to change.
+#[cfg(target_os = "linux")]
+fn sandbox_works_in(
+    bwrap: &Path,
+    run: &dyn Fn(&str, &[&str]) -> std::io::Result<std::process::Output>,
+) -> Result<(), String> {
+    let at = bwrap.display().to_string();
     let tried = run(
-        "bwrap",
+        &at,
         &[
             "--new-session",
             "--die-with-parent",
@@ -471,30 +490,42 @@ fn sandbox_works(env: &[(String, String)]) -> Result<(), String> {
              checked\" >&2; exit 1; }; exec unshare --user --map-root-user unshare --mount --pid --fork true",
         ],
     )
-    .map_err(|e| format!("{NO}: bwrap: {e}"))?;
+    .map_err(|e| format!("{at}: {e}"))?;
     if tried.status.success() {
         return Ok(());
     }
     let said = String::from_utf8_lossy(&tried.stderr);
     Err(format!(
-        "{NO}: bubblewrap is installed, but Claude Code's sandbox can't start in it ({}). \
+        "bubblewrap is installed, but Claude Code's sandbox can't start in {at} ({}). \
          https://code.claude.com/docs/en/sandbox-troubleshooting says what to change{}",
         said.lines().last().unwrap_or("it gave no reason").trim(),
-        path_of("bwrap", env)
-            .and_then(|at| elsewhere(&at))
-            .unwrap_or_default()
+        elsewhere(bwrap).unwrap_or_default()
     ))
 }
 
-/// Where `program` is on `env`'s PATH, its links followed.
+/// Every bubblewrap an agent's shell could run: each `bwrap` on `env`'s PATH, and the system's, each once
+/// by where its links lead.
 #[cfg(target_os = "linux")]
-fn path_of(program: &str, env: &[(String, String)]) -> Option<PathBuf> {
-    let (_, path) = env.iter().find(|(k, _)| k == "PATH")?;
-    std::env::split_paths(path)
-        .map(|d| d.join(program))
-        .find(|p| p.is_file())?
-        .canonicalize()
-        .ok()
+fn bwraps(env: &[(String, String)]) -> Vec<PathBuf> {
+    let on_path = env
+        .iter()
+        .find(|(k, _)| k == "PATH")
+        .map(|(_, path)| std::env::split_paths(path).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let mut found: Vec<PathBuf> = Vec::new();
+    for dir in on_path
+        .into_iter()
+        .chain(["/usr/bin", "/bin", "/usr/local/bin"].map(PathBuf::from))
+    {
+        let p = dir.join("bwrap");
+        if let Ok(real) = p.canonicalize()
+            && real.is_file()
+            && !found.contains(&real)
+        {
+            found.push(real);
+        }
+    }
+    found
 }
 
 /// What to add for a bubblewrap that isn't the system's. Ubuntu lets one start by its path, and that
