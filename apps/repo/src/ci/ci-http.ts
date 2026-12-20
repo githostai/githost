@@ -11,7 +11,6 @@ import * as Parse from "../issues/issues-parse.ts";
 import { actingOf } from "../repo/acting.ts";
 import { allows, can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
-import { countItems } from "@githost/lib/row-meter-part";
 import { MAX_PAGE } from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import type * as Ci from "./ci.ts";

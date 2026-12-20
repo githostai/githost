@@ -84,6 +84,34 @@ export default async function more(t: GhCtx) {
       );
     },
   );
+  await check(
+    "gh variable set, get, list, delete: an organization's",
+    async () => {
+      const all = ["--org", org];
+      const set = (value: string) =>
+        me.gh([
+          "variable",
+          "set",
+          "V_ORG",
+          ...all,
+          "--visibility",
+          "all",
+          "--body",
+          value,
+        ]);
+      await set("one");
+      await set("two");
+      eq(
+        (await me.gh(["variable", "get", "V_ORG", ...all])).stdout.trim(),
+        "two",
+        "get",
+      );
+      const l = await me.gh(["variable", "list", ...all]);
+      expect(/V_ORG\s+two\s.*ALL/i.test(l.stdout), `list:\n${l.stdout}`);
+      await me.gh(["variable", "delete", "V_ORG", ...all]);
+      expect(await gone(`orgs/${org}/actions/variables/V_ORG`), "still there");
+    },
+  );
   await check("gh label create, edit, delete", async () => {
     await me.gh([
       "label",

@@ -371,7 +371,7 @@ async function jobFor(
     needs: job.needs,
     github: plan.github,
     inputs: plan.inputs,
-    vars: CiSecretsOps.varsOf(context),
+    vars: CiSecretsOps.varsOf(context, plan.orgVars),
     secrets,
     allSecrets: job.secrets === "all",
     instance: job.instance,
