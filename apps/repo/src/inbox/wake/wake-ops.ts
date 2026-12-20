@@ -114,7 +114,7 @@ const SEND_RETRY_MS = 60_000;
  * Judge at `at`, or sooner if a judgment already waits (a settle, the last close, the session asleep,
  * a listen owing a took): it's made from what's stored then, and queues the next. In a transaction.
  */
-function armJudge(context: Ctx.Context, at: number): void {
+function armJudge(context: Ctx.Kept, at: number): void {
   QueueSql.ensure(context.sql, JUDGE, {
     priority: Queue.PRIORITY_FOREGROUND,
     scheduled: at,
@@ -491,7 +491,7 @@ function listen(context: Ctx.Context, at: number): void {
 }
 
 /** Whether a line that may wake the agent waits unacked: one row of the partial index, at most. */
-function anyWaiting(context: Ctx.Context): boolean {
+function anyWaiting(context: Ctx.Kept): boolean {
   return (
     SlotsSql.waiting(context.sql, 1, ChainSql.selectScope(context.sql)).length >
     0
@@ -503,7 +503,7 @@ function anyWaiting(context: Ctx.Context): boolean {
  * has had time to open. Whether it's gone is judged GONE_AFTER_MS on, unless a judgment is armed
  * already, which judges that too: a long-poll's closes, one a poll, write nothing. In a transaction.
  */
-function stopListening(context: Ctx.Context, at: number): void {
+function stopListening(context: Ctx.Kept, at: number): void {
   context.channelClosedAt = at;
   const row = WakeSql.select(context.sql);
   if (row === undefined || row.tookAt === null) return;

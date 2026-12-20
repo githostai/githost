@@ -10,6 +10,7 @@
 // roots, is shown to let requests in, and to stay right when one of them is a push or a check.
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub } from "@cloudflare/workers-types";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
@@ -39,7 +40,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -74,7 +75,7 @@ async function repository(
   engine: Engine.Port,
 ): Promise<void> {
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
-    instance.ports = { ...instance.portsOf(), engine };
+    instance.ports = { ...instance.portsOf(reads(env.directory)), engine };
   });
   const construct = await testSeal({
     iss: "repo",

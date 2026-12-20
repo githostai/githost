@@ -259,6 +259,8 @@ export async function inOrLinked(
   readonly inIt: readonly {
     readonly row: DirectoryProject;
     readonly status: ProjectItemsClient.Listed["status"];
+    /** Its item in that Project, for the sidebar's Fields. */
+    readonly itemId: number;
   }[];
   readonly could: readonly DirectoryProject[];
 }> {
@@ -286,7 +288,9 @@ export async function inOrLinked(
     (seen.insideOf !== undefined && p.ownerId === seen.insideOf);
   const inIt = page.rows.flatMap((x) => {
     const row = rows.get(x.projectId);
-    return row !== undefined && sees(row) ? [{ row, status: x.status }] : [];
+    return row !== undefined && sees(row)
+      ? [{ row, status: x.status, itemId: x.itemId }]
+      : [];
   });
   const held = new Set(page.rows.map((x) => x.projectId));
   return { inIt, could: linked.filter((p) => !held.has(p.id)) };

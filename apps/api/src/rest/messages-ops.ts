@@ -12,7 +12,7 @@
 // To yourself, it's a handover to your own next session.
 //
 // Subrequests, past the caller's (CALLER_CALLS): the recipient (1), the Inbox (1).
-import { accountByLogin, agentsByLogins, reads } from "@githost/directory/read";
+import { accountByLogin, agentsByLogins } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "@githost/repo/inbox";
 import { json } from "./rest-http.ts";
@@ -60,7 +60,7 @@ async function postMessage(call: RestCall, login: string): Promise<Response> {
       type: "unauthenticated",
       message: "Requires authentication",
     });
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   const to = login.includes("/")
     ? [...(await agentsByLogins(directory, [login], "retired-too")).values()][0]
     : await accountByLogin(directory, login).then((a) =>
@@ -117,7 +117,7 @@ async function getMessage(
       type: "unauthenticated",
       message: "Requires authentication",
     });
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   const to = login.includes("/")
     ? [...(await agentsByLogins(directory, [login], "retired-too")).values()][0]
     : await accountByLogin(directory, login).then((a) =>

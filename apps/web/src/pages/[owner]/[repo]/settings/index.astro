@@ -432,7 +432,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
                   <p class="set-row-h">{archived ? "Unarchive this repository" : "Archive this repository"}</p>
                   <p class="set-row-d">{archived ? "It's archived: read-only for everyone. Unarchiving lets people push, open issues and pull requests, and run workflows again." : "Mark it archived and read-only: nobody can push, open or comment on issues and pull requests, or run workflows. Everyone who could read it still can, and you can unarchive it here."}</p>
                 </div>
-                {confirm !== "archive" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=archive#danger`}>{archived ? "Unarchive this repository…" : "Archive this repository…"}</Button></div>}
+                {confirm !== "archive" && <div class="set-row-side"><Button href={`${here}?confirm=archive#danger`}>{archived ? "Unarchive this repository…" : "Archive this repository…"}</Button></div>}
               </div>
               {confirm === "archive" && (
                 <Confirm id="archive" neutral title={archived ? `Unarchive ${fullName}?` : `Archive ${fullName}?`} action={here} value={archived ? "unarchive" : "archive"} confirm={`${archived ? "Unarchive" : "Archive"} ${fullName}`} cancel={`${here}#danger`}>

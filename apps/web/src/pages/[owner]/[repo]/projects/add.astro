@@ -8,7 +8,6 @@ import PageHeader from "../../../../components/PageHeader.astro";
 import Layout from "../../../../layouts/Layout.astro";
 import { repoParam } from "../../../../lib/format";
 import { addToProject } from "../../../../lib/projects/add-to-project";
-import { projectHref } from "../../../../lib/projects/project-lists";
 
 const name = repoParam(Astro.params);
 const page = await addToProject(Astro, name);
@@ -49,7 +48,6 @@ const searched = query !== "" || more;
                 <span class="atp-title">{p.title}</span>
                 <span class="atp-meta small muted">{p.ownerLogin} · #{p.number}{p.linked && " · linked to this repository"}{p.public ? "" : " · private"}</span>
               </span>
-              <a class="atp-open small" href={projectHref(p)}>Open<span class="sr-only"> {p.title}</span></a>
             </label>
           ))}
         </fieldset>
@@ -74,6 +72,5 @@ const searched = query !== "" || more;
   .atp-row input { flex: none; inline-size: 16px; block-size: 16px; }
   .atp-what { display: flex; flex-direction: column; gap: var(--space-line); min-width: 0; flex: 1; }
   .atp-title { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
-  .atp-open { flex: none; min-height: 24px; display: inline-flex; align-items: center; }
   .atp-go { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
 </style>

@@ -18,7 +18,6 @@
 import {
   accountsByLoginsQuery,
   primary,
-  reads,
   repoByNameQuery,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -81,7 +80,7 @@ async function restoredWiki(
   owner: string,
   parent: string,
 ): Promise<Response> {
-  const [repos] = await primary(reads(call.env.directory), [
+  const [repos] = await primary(call.directory, [
     repoByNameQuery(owner, parent),
   ] as const);
   const repo = repos[0];
@@ -121,7 +120,7 @@ async function postRestoredRepo(call: AdminCall): Promise<Response> {
   );
   if (wiki)
     return await restoredWiki(call, token, owner, name.replace(WIKI, ""));
-  const [accounts] = await primary(reads(call.env.directory), [
+  const [accounts] = await primary(call.directory, [
     accountsByLoginsQuery([owner]),
   ] as const);
   const account = accounts[0];

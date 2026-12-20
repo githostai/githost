@@ -5,7 +5,6 @@
 // threads until slots/settle fires it; an account notice is its own thread at once. Every write is
 // one transaction; nothing here awaits.
 import * as MentionsOps from "../mentions/mentions-ops.ts";
-import { reads } from "@githost/directory/d1";
 import { messageEnds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import {
@@ -192,10 +191,7 @@ type Reachable = { readonly home: number };
  * there's no such account (404): an organization, or a revoked agent. The directory says so (1).
  */
 async function requireMessageable(context: Ctx.Context): Promise<Reachable> {
-  const ends = await messageEnds(
-    reads(context.env.directory),
-    context.entity.accountId,
-  );
+  const ends = await messageEnds(context.directory, context.entity.accountId);
   if (ends === undefined) return noOne();
   return { home: ends.root };
 }

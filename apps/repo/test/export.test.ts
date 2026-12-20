@@ -5,6 +5,7 @@ import { ELSEWHERE, remapRow } from "../src/export/restore-remap.ts";
 import type { SqlStorage, SqlStorageValue } from "@cloudflare/workers-types";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -109,7 +110,7 @@ async function repository(
 async function payer(repoId: number): Promise<number[]> {
   const reserved: number[] = [];
   await runInDurableObject(domain(repoId), (instance: RepoDomain) => {
-    const real = portsFromEnv(env);
+    const real = portsFromEnv(env, reads(env.directory));
     instance.ports = {
       ...real,
       tenant: {
@@ -337,7 +338,7 @@ describe("RepoService /export", () => {
     const r = await repository("private");
     const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
     await runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       for (let i = 0; i < 1_000; i++) {
         context.sql.exec(
@@ -717,7 +718,7 @@ describe("RepoService /export", () => {
     const kept = await body<Manifest>(await call(r.name, "POST", ""), 201);
     await runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
       instance.context = undefined;
-      instance.initContext();
+      instance.initContext(reads(env.directory));
     });
     expect((await call(r.name, "GET", "/" + kept.id)).status).toBe(200);
   });
@@ -914,7 +915,7 @@ describe("RepoService /export", () => {
       );
     const expireNow = (): Promise<void> =>
       runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no repository");
         ExportOps.expire(context, m.id);
       });
@@ -2912,7 +2913,7 @@ describe("restore: no upload left open", () => {
     await sql(r.repoId, (s) => s.exec("UPDATE _r_state SET until = 0"));
     RestoreSql.forgetAllHeld();
     await runInDurableObject(domain(r.repoId), async (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       await RestoreOps.expire(context, r.id);
     });
@@ -3066,7 +3067,7 @@ describe("restore: a commit in steps (proof.githost.ai, Dec 19: one transaction 
     await runInDurableObject(
       domain(dst.repoId),
       async (instance: RepoDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("not constructed");
         context.sql.exec("UPDATE _r_state SET until = 0");
         RestoreSql.forgetAllHeld();
@@ -3098,7 +3099,7 @@ describe("restore: a commit in steps (proof.githost.ai, Dec 19: one transaction 
         domain(dst.repoId),
         async (instance: RepoDomain) => {
           await instance.alarm();
-          const context = instance.initContext();
+          const context = instance.initContext(reads(env.directory));
           if (context === undefined) throw new Error("not constructed");
           return RestoreSql.committing(context.sql);
         },
@@ -3355,7 +3356,7 @@ describe("a deleted repository that can still be undeleted (githost#197)", () =>
     expect(await deletion(dst.repoId)).toEqual(now);
     // And once its restore has ended, as it does when its time is up: its first answer may be lost.
     await runInDurableObject(domain(dst.repoId), (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       RestoreSql.drop(context.sql);
     });
@@ -3409,7 +3410,7 @@ describe("a deleted repository that can still be undeleted (githost#197)", () =>
   it("is deleted for good when its restore stops before marking it", async () => {
     const dst = await heldCopy(await deleted());
     await runInDurableObject(domain(dst.repoId), (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       RestoreSql.hold(context.sql, dst.id, 1);
     });

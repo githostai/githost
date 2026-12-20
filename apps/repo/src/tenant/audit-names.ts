@@ -4,7 +4,6 @@
 // other list here. An agent's name stays when it's retired, as the directory keeps it.
 //
 // A page of names a message, each one directory read; the last queues the next day's first.
-import { reads } from "@githost/directory/d1";
 import { accountsByIds, isAgentId } from "@githost/directory/read";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as Queue from "@githost/lib/queue";
@@ -54,7 +53,7 @@ async function step(
     (n) => n.name !== null && Number(n.id) > 0 && !isAgentId(Number(n.id)),
   );
   const found = await accountsByIds(
-    reads(context.env.directory),
+    context.directory,
     named.map((n) => Number(n.id)),
   );
   context.storage.transactionSync(() => {

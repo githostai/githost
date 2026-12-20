@@ -46,7 +46,7 @@ interface ReplayMessage {
 }
 
 /** The deployed code's id: its version's, else its commit; null where neither is known (tests, dev). */
-function codeOf(context: Tenant.Context): string | null {
+function codeOf(context: Tenant.Kept): string | null {
   const v = codeVersionOf(context.env.VERSION, context.env.GITHOST_COMMIT);
   return v.id ?? v.tag;
 }
@@ -55,7 +55,7 @@ function codeOf(context: Tenant.Context): string | null {
  * At a wake (1 row read): on code it hasn't woken with, queue a replay if anything is kept. That
  * includes the first wake with this aspect, so what was refused before it is taken again too.
  */
-function woke(context: Tenant.Context, code: string | null): void {
+function woke(context: Tenant.Kept, code: string | null): void {
   if (code === null) return;
   const { sql } = context;
   const marker = ReplaySql.select(sql);

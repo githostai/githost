@@ -105,7 +105,13 @@ const safari: Browser | null =
 const pages: Page[] = [];
 
 try {
-  const { token, session } = await claimFirstAdminSession(BASE, code, "rhea");
+  // Named as a person would name the token a script writes with, so pages read "rhea via deploy script".
+  const { token, session } = await claimFirstAdminSession(
+    BASE,
+    code,
+    "rhea",
+    "deploy script",
+  );
   const call = async <T>(
     as: string,
     m: string,
@@ -3175,7 +3181,7 @@ try {
     );
   });
 
-  await section("pick", async () => {
+  await section("listpick", async () => {
     const p0 = await newProject("Harbor triage", []);
     await page.goto(BASE + "/rhea/harbor/issues");
     await page.waitForLoadState("load");
@@ -3223,6 +3229,13 @@ try {
         ),
       [items, await flash(page)],
     );
+    const named = page.locator(".flash a", { hasText: "Harbor triage" });
+    check(
+      "and its name there is a link to the project",
+      (await named.count()) === 1 &&
+        (await named.getAttribute("href")) === p0.path,
+      await named.getAttribute("href").catch(() => null),
+    );
     await picture(page, "pick-added.desk-light");
     // Without script: the form still sends what was ticked.
     const ctx = await chrome.newContext({
@@ -3248,6 +3261,101 @@ try {
       );
     }
     await ctx.close();
+  });
+
+  await section("sidefields", async () => {
+    const n = (await itemsOf(main)).find((x) => x.content_type === "Issue")
+      ?.content?.number;
+    if (n === undefined) throw new Error("no issue in Harbor 1.0");
+    const issue = `/rhea/harbor/issues/${String(n)}`;
+    await page.goto(BASE + issue);
+    const link = page
+      .locator(".sp-row", { hasText: "Harbor 1.0" })
+      .locator("a.sp-fields", { hasText: "All fields" });
+    await link.waitFor();
+    await link.click();
+    await page.waitForURL(/\/fields\?/);
+    await page.waitForLoadState("load");
+    const asked = new URL(page.url());
+    const names = await page.locator(".if-name").allInnerTexts();
+    check(
+      "Fields, from an issue's sidebar, lists the project's own fields with their values",
+      ["Status", "Priority", "Estimate", "Notes", "Target date"].every((f) =>
+        names.some((x) => x.trim() === f),
+      ),
+      names,
+    );
+    await four("sidefields", asked.pathname + asked.search);
+    // Values other than those it has, whatever earlier sections set.
+    const estimate = page.getByLabel("Estimate", { exact: true });
+    const was = Number(await estimate.inputValue());
+    const want = String(was + 3);
+    const priority = page.getByLabel("Priority", { exact: true });
+    const had = await priority.locator("option:checked").innerText();
+    const pick = had === "High" ? "Low" : "High";
+    await estimate.fill(want);
+    await priority.selectOption({ label: pick });
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.waitForURL((u) => u.pathname === issue);
+    await page.waitForLoadState("load");
+    const said = await flash(page);
+    await picture(page, "sidefields-saved.desk-light");
+    await page.goto(BASE + asked.pathname + asked.search);
+    const now = [
+      await page.getByLabel("Estimate", { exact: true }).inputValue(),
+      await page
+        .getByLabel("Priority", { exact: true })
+        .locator("option:checked")
+        .innerText(),
+    ];
+    check(
+      "Save sets both there and comes back to the issue saying which",
+      now[0] === want &&
+        now[1] === pick &&
+        said.some((t) =>
+          t.includes("Set Priority and Estimate in Harbor 1.0."),
+        ),
+      [said, now],
+    );
+  });
+
+  // The item panel: an issue's text, its last comments and the Project's own fields, set there.
+  await section("panel", async () => {
+    const it = (await itemsOf(main)).find((x) => x.content_type === "Issue");
+    const n = it?.content?.number;
+    if (it === undefined || n === undefined)
+      throw new Error("no issue in Harbor 1.0");
+    await api("POST", `/repos/rhea/harbor/issues/${String(n)}/comments`, {
+      body: "Checked on the night crew's phones: **fine**.",
+    });
+    const at = `${main.path}/views/1?pane=issue&itemId=${String(it.id)}`;
+    await page.goto(BASE + at);
+    const pane = page.locator("#pj-pane");
+    await pane.waitFor();
+    const said = await pane.locator(".pj-pane-comment").allInnerTexts();
+    check(
+      "the panel shows the issue's last comments, rendered",
+      said.some((t) => t.includes("Checked on the night crew's phones: fine.")),
+      said,
+    );
+    await four("panel", at);
+    const estimate = pane.getByLabel("Estimate", { exact: true });
+    const want = String(Number(await estimate.inputValue()) + 2);
+    await estimate.fill(want);
+    await pane.getByRole("button", { name: "Save" }).click();
+    await page.waitForLoadState("load");
+    await page.locator("#pj-pane").waitFor();
+    const done = await flash(page);
+    check(
+      "a field saved in the panel stays in the panel, saying so",
+      (await page
+        .locator("#pj-pane")
+        .getByLabel("Estimate", { exact: true })
+        .inputValue()) === want &&
+        done.some((t) => t.includes("Set Estimate.")),
+      done,
+    );
+    await picture(page, "panel-saved.desk-light");
   });
 
   await section("order", async () => {

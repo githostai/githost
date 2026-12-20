@@ -1485,7 +1485,8 @@ export function trailRule({ tolerance = 1.5 } = {}): Inset[] {
   const next = (h: Element): Element | undefined => {
     let n = h.nextElementSibling;
     while (n !== null) {
-      if (getComputedStyle(n).display === "contents") {
+      // Pagination wrapping a list with its pager (`.paged`) stands for the list it wraps.
+      if (n.matches(".paged") || getComputedStyle(n).display === "contents") {
         const kid = [...n.children].find(shows);
         if (kid !== undefined) return kid;
       } else if (shows(n)) return n;

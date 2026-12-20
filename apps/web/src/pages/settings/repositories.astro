@@ -39,7 +39,8 @@ const settling = Astro.url.searchParams.get("settling") === "1";
     {purged !== null && <Flash variant="success" title="Deleted for good." focus>{purged} is gone. Its storage no longer counts, and its name is free within moments.</Flash>}
     {settling && <Flash variant="attention" focus>It's still being deleted. Try again in a minute.</Flash>}
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    <DeletedRepos owner={me.name} rows={rows} here={here} confirming={confirming} />
-    <Pagination label="Pages of deleted repositories" previous={links.previous} following={links.next} />
+    <Pagination label="Pages of deleted repositories" previous={links.previous} following={links.next}>
+      <DeletedRepos owner={me.name} rows={rows} here={here} confirming={confirming} />
+    </Pagination>
   </div>
 </SettingsLayout>

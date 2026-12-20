@@ -994,7 +994,7 @@ function forgetPending(context: Repo.Context): void {
 }
 
 /** Whether every destination has everything recorded for it: what the delete saga waits for. */
-function drained(context: Repo.Context): boolean {
+function drained(context: Repo.Kept): boolean {
   const { sql } = context;
   return (
     ReplicationSql.selectFanoutDone(sql) >=

@@ -20,6 +20,7 @@ import {
   type ObjectRows,
   type Route,
 } from "@githost/lib/route-table";
+import { FOUND_RETRIES } from "@githost/directory/d1";
 
 /** The Account Domain's routes. */
 const ACCOUNT_ROUTES: readonly Route[] = [
@@ -2363,6 +2364,15 @@ const SERVICE_ROUTES: readonly Route[] = [
       "A new organization, its creator (the claim's `for`, or the seal it's `on`) its first owner; or, for a site administrator (their Account, 1), a person or an organization with no owner (`ownerless`, a restore's): the directory claim (D1, 1), then the account's POST / (1), with the bio given from the start. An organization with an owner reads its creator's cap on organizations made first (their Account's GET /caps, 1), and the claim refuses it, in the same statement that counts them, past it: 422 too_many_organizations.",
   },
   {
+    aspect: "accounts",
+    method: "POST",
+    path: "/service/accounts/ids-above",
+    accepts: [service(["api"], "create")],
+    subrequests: 1,
+    summary:
+      "An instance restore's alone (its seal), before it makes any account: {account, agent}, the backup's highest ids. Every id given after is above them (githost#197), so a former id a restored account keeps is never someone new's own: the directory's write (D1, 1). Asked again, or for less, it changes nothing. 204; 403 for any other caller.",
+  },
+  {
     aspect: "oauth",
     method: "GET",
     path: "/service/oauth/request",
@@ -2400,13 +2410,20 @@ const SERVICE_ROUTES: readonly Route[] = [
   },
 ];
 
-/** The most subrequests any one auth invocation makes: what `limits.subrequests` is set from. */
+/**
+ * The most subrequests any one auth invocation makes: what `limits.subrequests` is set from. Past
+ * its route's own, a unit may make found()'s one primary retry for the directory, the one database
+ * auth reads through it (d1.ts FOUND_RETRIES).
+ */
 function maxSubrequests(): number {
-  return Math.max(
-    ...ACCOUNT_ROUTES.map((r) => r.subrequests),
-    ...PUBLIC_ROUTES.map((r) => r.subrequests),
-    ...SERVICE_ROUTES.map((r) => r.subrequests),
-    ...CONSUMERS.map((c) => c.maxBatchSize * c.subrequestsPerMessage),
+  return (
+    FOUND_RETRIES +
+    Math.max(
+      ...ACCOUNT_ROUTES.map((r) => r.subrequests),
+      ...PUBLIC_ROUTES.map((r) => r.subrequests),
+      ...SERVICE_ROUTES.map((r) => r.subrequests),
+      ...CONSUMERS.map((c) => c.maxBatchSize * c.subrequestsPerMessage),
+    )
   );
 }
 

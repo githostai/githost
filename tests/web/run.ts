@@ -14194,6 +14194,11 @@ jobs:
         "/api/v3/repos/pt-tools/work/issues",
         { body: { title: "Wire the importer" } },
       );
+      await api(
+        "POST",
+        `/api/v3/repos/pt-tools/work/issues/${String(issue.number)}/comments`,
+        { body: { body: "Start with the **labels**." } },
+      );
       const { organization } = await gql<{ organization: { id: string } }>(
         'query{organization(login:"pt-tools"){id}}',
       );
@@ -14282,6 +14287,27 @@ jobs:
           `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields/nosuch`,
         );
         expect(gone.status === 404, `a field that isn't one: ${gone.status}`);
+        // Every field it holds there, from the sidebar's Fields: the item with its Project's fields,
+        // and a save that changes nothing says so.
+        const fields = `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields`;
+        const all = await b.get(`${fields}?item=${issueItem}`);
+        expect(
+          all.status === 200 && shows(all.html, "Fields in Tools"),
+          `${fields}: ${all.status}`,
+        );
+        inBudget(fields, all);
+        const kept = await b.post(fields, {
+          item: String(issueItem),
+          back: `/pt-tools/work/issues/${issue.number}`,
+        });
+        expect(
+          kept.status === 303 &&
+            decodeURIComponent(
+              (kept.location ?? "").replace(/\+/g, " "),
+            ).includes("Nothing changed in Tools."),
+          `${fields} POST: ${kept.status} ${kept.location ?? ""}`,
+        );
+        inBudget(fields, kept);
       }
 
       // The sidebar's Projects (components/collab/SideProjects.astro) at its worst case: the issue
@@ -14561,7 +14587,9 @@ jobs:
       expect(
         issuePane.status === 200 &&
           shows(issuePane.html, "Wire the importer") &&
-          issuePane.html.includes(`href="${issuePage}"`),
+          issuePane.html.includes(`href="${issuePage}"`) &&
+          issuePane.html.includes("1 comment") &&
+          issuePane.html.includes("<strong>labels</strong>"),
         `the issue's panel: ${issuePane.status}`,
       );
       inBudget(issuePaneAt, issuePane);
@@ -16229,6 +16257,9 @@ jobs:
       await asked("/organizations/new", 200);
       await asked("/orgs/guild/teams", 200, [guild]);
       await asked("/settings/repositories", 200);
+      // A computer's transcripts page reads the person's computers once, whichever it is: one that
+      // isn't theirs is the same read, then a 404.
+      await asked("/settings/runners/computers/not-a-computer-of-yours", 404);
       await asked("/orgs/guild/settings/repositories", 200, [guild]);
       await asked("/orgs/guild/settings/audit-log?why=repository-made", 200, [
         guild,

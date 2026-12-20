@@ -71,6 +71,8 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [NO_MODEL, "no-model"],
   // githostd's sentence (cause.rs): its session never began, and trying again didn't help.
   [/hasn't answered since it was last started/i, "unanswered"],
+  // githostd's sentence (cause.rs): every command its session ran failed in Claude Code's sandbox.
+  [/sandbox can't run/i, "sandbox-failed"],
   // Before fetch-failed: a role's guide that couldn't be fetched is its role, not its repository.
   [/role'?s guide|^role: /i, "role-unread"],
   [
@@ -183,6 +185,8 @@ function sentence(
       return "Claude refused its last turn";
     case "unanswered":
       return "didn't answer after its last start";
+    case "sandbox-failed":
+      return "every command failed, since Claude Code's sandbox can't run on its computer";
     case "no-model":
       return noModel(text) ?? "its model wasn't found";
     case "no-key":
@@ -293,6 +297,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   unanswered: {
     words:
       "hasn't answered since it was last started, though githost tried again. Wake it, or send it a message",
+    act: "start",
+  },
+  "sandbox-failed": {
+    words:
+      "stopped: every command failed, since Claude Code's sandbox can't run on its computer. The guide says which computers agents work on; or start it on githost's own",
     act: "start",
   },
   "no-model": {
@@ -435,7 +444,8 @@ function endingOf(f: EndingFacts): Ending | null {
       read === "limit" ||
         read === "no-model" ||
         read === "no-key" ||
-        read === "unanswered"
+        read === "unanswered" ||
+        read === "sandbox-failed"
         ? read
         : "turn-refused",
       null,

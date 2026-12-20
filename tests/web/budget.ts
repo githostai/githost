@@ -119,6 +119,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/issues/[n].astro": 15, // +1 which of its images the viewer may delete (one read, only when it shows any); +2 a refused relationship, drawn with what was typed: the title search that found it (repo reads reviews) and its refused write; repo, …/issues/:n/page (issue, its timeline's window: head, Load more slice, tail), …/issues/:n/lists (menus), what agents said they're on about it (1), plus the shell's and page's fixed calls
   "[owner]/[repo]/issues/index.astro": 12,
   "[owner]/[repo]/issues/new.astro": 13, // the repository (2), the labels, milestones and who can be assigned (3), and for triage the types (1) and the linked Projects (2); started from a Project, that Project (1); a post names its people (1), opens it (1) and adds it to the Projects chosen (at most 5, or the starting one and 4 more, which adds it and sets its place: 2), then redirects, or, refused, draws the form again; plus the shell's fixed calls
+  "[owner]/[repo]/issues/[n]/projects/[project]/fields/index.astro": 8, // the repository (2) and the item with its Project's fields (1), saving it (1), plus the shell's fixed calls
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field].astro": 9, // the repository (2), the Project's fields and the issue's place in it (2), setting it (1), plus the shell's fixed calls
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field]/menu.astro": 6, // the repository (2) and the Project's fields and the issue's place in it (2), plus the session's
   "[owner]/[repo]/preview.astro": 8, // the repository (2) and the text rendered as a comment's is (at most 3), plus the shell's fixed calls
@@ -221,12 +222,12 @@ export const CEILINGS: Record<string, number> = {
   // in one read from its object (1), whatever the number of items.
   "orgs/[org]/projects/[n]/views/[v]/export.ts": 4,
   "users/[user]/projects/[n]/views/[v]/export.ts": 4,
-  "orgs/[org]/projects/[n]/views/[v].astro": 9,
+  "orgs/[org]/projects/[n]/views/[v].astro": 11, // +2 with an issue open in the panel: its last comments and their authors (below)
   "[owner]/[repo]/projects/add.astro": 7, // the repository (2), the viewer's standing with its owner (1) and the Projects to choose from (1); a post adds every number ticked in one batch (1) and redirects; plus the shell's 2
   "orgs/[org]/projects/[n]/views/[v]/add.astro": 7, // the Project, then the repository and whether the viewer may read it, its issues and which are already items (or recent repositories), plus the shell's 2
   "orgs/[org]/projects/[n]/views/[v]/new.astro": 5, // the Project, then the viewer's recent repositories and the Project's links (none once a repository is named: it hands on), plus the shell's 2
   "users/[user]/projects/[n]/index.astro": 4,
-  "users/[user]/projects/[n]/views/[v].astro": 9,
+  "users/[user]/projects/[n]/views/[v].astro": 11, // +2 with an issue open in the panel: its last comments and their authors (below)
   "users/[user]/projects/[n]/views/[v]/add.astro": 7, // the Project, then the repository and whether the viewer may read it, its issues and which are already items (or recent repositories), plus the shell's 2
   "users/[user]/projects/[n]/views/[v]/new.astro": 5, // the Project, then the viewer's recent repositories and the Project's links (none once a repository is named: it hands on), plus the shell's 2
   // A Project's settings (lib/projects/project-settings.ts): the shell's 2, the directory's number
@@ -239,9 +240,11 @@ export const CEILINGS: Record<string, number> = {
   // (1). Then it redirects. Refused, it draws the view with what was typed instead of redirecting,
   // which would lose it: the number, the page and the item (3), and, when someone else converted the
   // draft meanwhile, its issue's text (1) as HTML (3). A view with the panel open reads the item (1)
-  // and, for an issue or pull request, its text the same way, in place of a Load more's cell.
-  "orgs/[org]/projects/[n]/items/[item].astro": 13,
-  "users/[user]/projects/[n]/items/[item].astro": 13,
+  // and, for an issue or pull request, its text the same way, in place of a Load more's cell, with
+  // its last comments (1, read beside the text) and who wrote them (1), rendered in the same call as
+  // the text. Its fields, saved from the panel, are the item (1) and one PATCH (1), then a redirect.
+  "orgs/[org]/projects/[n]/items/[item].astro": 15,
+  "users/[user]/projects/[n]/items/[item].astro": 15,
   // A Project's workflows (lib/projects/project-workflows.ts): the shell's 2, the directory's number
   // (1), the workflows (1). A form makes one write in its place, then redirects; a new auto-add also
   // looks up the repository it names (1).

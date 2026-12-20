@@ -48,6 +48,13 @@ void test("a failure on the home page says what its agent's page says", () => {
     ),
     causeWords("unanswered"),
   );
+  assert.equal(
+    failed(
+      "turn",
+      "Every command it ran failed: Claude Code's sandbox can't run on this computer.",
+    ),
+    causeWords("sandbox-failed"),
+  );
   assert.equal(failed("start", "something else"), causeWords("start-failed"));
   assert.equal(
     failed("wake-refused", "something else"),

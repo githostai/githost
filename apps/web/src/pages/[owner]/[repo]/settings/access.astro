@@ -213,59 +213,60 @@ const writes = (p: Permission) => order[p] <= order.push;
         <p class="set-count"><Count n={directCount} why="Counted to this page: the rest are on the pages after it" /> given access here</p>
       </div>
       {org !== null && <p class="set-sub ink-links">Besides these, {org}’s owners administer it, and every person in {org} has {ownsOrg ? <a href={`${orgSettingsPath(org)}/member-privileges`}>its base permissions</a> : "its base permissions"} on it. <a href={peoplePath(name)}>Everyone who can reach it</a> is on People.</p>}
-      <div class="set-sheet">
-        {collaborators.length === 0 ? (
-          <p class="set-empty">Nobody has been given access here{org !== null ? `: it’s reached through ${org}` : ": only its administrators reach it"}.</p>
-        ) : (
-          <ul class="set-rows" aria-labelledby="direct-h">
-            {collaborators.map((c) => (
-              <li class="ac-row">
-                <div class="set-row">
-                  <div class="set-who">
-                    <IdentityMark name={c.login} kind={c.type} size={32} />
-                    <div class="set-row-main">
-                      <p class="set-row-h"><a href={accountPath(c.login, c.type)} class="set-name">{c.login}</a>{c.type === "Bot" && <> <Label size="sm">Agent</Label></>}</p>
-                      {/* A cap that leaves nothing leads: the grant below it doesn't hold. */}
-                      {c.limitedBy?.permission === null && (
-                        <p class="set-row-d"><Label variant="attention" size="sm">no access</Label> <a href={accountPath(c.limitedBy.login, c.limitedBy.type)}>{c.limitedBy.login}</a> has none here, and an agent can do no more than whoever it works for.</p>
-                      )}
-                      <p class="set-row-d">
-                        <span class="ac-perm">{permissionLabel(c.permission)}</span>
-                        {" · "}
-                        {c.refPatterns?.length ? (
-                          <>limited to {c.refPatterns.map((p, i) => <>{i > 0 && ", "}<span title={p}>{refLimitWords(p)}</span></>)}</>
-                        ) : writes(c.permission) ? "pushes to any branch" : PERMISSIONS.find((p) => p.key === c.permission)?.hint}
-                        {c.paths?.length && writes(c.permission) ? <>, changing only {c.paths.map((p, i) => <>{i > 0 && ", "}<code>{p}</code></>)}</> : null}
-                      </p>
-                      {c.maker !== null && (
-                        <p class="set-row-d">Made by <a href={accountPath(c.maker.login, c.maker.type)}>{c.maker.login}</a></p>
-                      )}
-                      {c.limitedBy && c.limitedBy.permission !== null && (
-                        <p class="set-row-d ac-limited">
-                          Limited to what <a href={accountPath(c.limitedBy.login, c.limitedBy.type)}>{c.limitedBy.login}</a> can do: {permissionLabel(c.limitedBy.permission)} here.
+      <Pagination label="Pages of users and agents" previous={links.previous} following={links.next}>
+        <div class="set-sheet">
+          {collaborators.length === 0 ? (
+            <p class="set-empty">Nobody has been given access here{org !== null ? `: it’s reached through ${org}` : ": only its administrators reach it"}.</p>
+          ) : (
+            <ul class="set-rows" aria-labelledby="direct-h">
+              {collaborators.map((c) => (
+                <li class="ac-row">
+                  <div class="set-row">
+                    <div class="set-who">
+                      <IdentityMark name={c.login} kind={c.type} size={32} />
+                      <div class="set-row-main">
+                        <p class="set-row-h"><a href={accountPath(c.login, c.type)} class="set-name">{c.login}</a>{c.type === "Bot" && <> <Label size="sm">Agent</Label></>}</p>
+                        {/* A cap that leaves nothing leads: the grant below it doesn't hold. */}
+                        {c.limitedBy?.permission === null && (
+                          <p class="set-row-d"><Label variant="attention" size="sm">no access</Label> <a href={accountPath(c.limitedBy.login, c.limitedBy.type)}>{c.limitedBy.login}</a> has none here, and an agent can do no more than whoever it works for.</p>
+                        )}
+                        <p class="set-row-d">
+                          <span class="ac-perm">{permissionLabel(c.permission)}</span>
+                          {" · "}
+                          {c.refPatterns?.length ? (
+                            <>limited to {c.refPatterns.map((p, i) => <>{i > 0 && ", "}<span title={p}>{refLimitWords(p)}</span></>)}</>
+                          ) : writes(c.permission) ? "pushes to any branch" : PERMISSIONS.find((p) => p.key === c.permission)?.hint}
+                          {c.paths?.length && writes(c.permission) ? <>, changing only {c.paths.map((p, i) => <>{i > 0 && ", "}<code>{p}</code></>)}</> : null}
                         </p>
-                      )}
+                        {c.maker !== null && (
+                          <p class="set-row-d">Made by <a href={accountPath(c.maker.login, c.maker.type)}>{c.maker.login}</a></p>
+                        )}
+                        {c.limitedBy && c.limitedBy.permission !== null && (
+                          <p class="set-row-d ac-limited">
+                            Limited to what <a href={accountPath(c.limitedBy.login, c.limitedBy.type)}>{c.limitedBy.login}</a> can do: {permissionLabel(c.limitedBy.permission)} here.
+                          </p>
+                        )}
+                      </div>
                     </div>
+                    {manage && removing !== c && (
+                      <div class="set-row-side">
+                        <Button size="sm" href={`${withQ({ edit: c.login })}#grant`} aria-label={`Change ${c.login}'s access`}>Change…</Button>
+                        <Button size="sm" href={`${withQ({ confirm: "remove", login: c.login })}#remove`} aria-label={`Remove ${c.login}’s access`}>Remove…</Button>
+                      </div>
+                    )}
                   </div>
-                  {manage && removing !== c && (
-                    <div class="set-row-side">
-                      <Button size="sm" href={`${withQ({ edit: c.login })}#grant`} aria-label={`Change ${c.login}'s access`}>Change…</Button>
-                      <Button size="sm" href={`${withQ({ confirm: "remove", login: c.login })}#remove`} aria-label={`Remove ${c.login}’s access`}>Remove…</Button>
-                    </div>
+                  {removing === c && (
+                    <Confirm id="remove" title={`Remove ${c.login}?`} action={back} value="remove" confirm={`Remove ${c.login}`} cancel={back}>
+                      {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git and the API alike. What a public repository shows everyone stays.` : `${c.login} loses direct access at once: git and the API alike. Access through a team, the organization or a public repository stays.`}
+                      <input slot="fields" type="hidden" name="login" value={c.login} />
+                    </Confirm>
                   )}
-                </div>
-                {removing === c && (
-                  <Confirm id="remove" title={`Remove ${c.login}?`} action={back} value="remove" confirm={`Remove ${c.login}`} cancel={back}>
-                    {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git and the API alike. What a public repository shows everyone stays.` : `${c.login} loses direct access at once: git and the API alike. Access through a team, the organization or a public repository stays.`}
-                    <input slot="fields" type="hidden" name="login" value={c.login} />
-                  </Confirm>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-        <Pagination label="Pages of users and agents" previous={links.previous} following={links.next} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Pagination>
     </section>
 
     {view.shutOut.length > 0 && (

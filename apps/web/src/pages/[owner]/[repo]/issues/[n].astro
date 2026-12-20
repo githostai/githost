@@ -40,7 +40,7 @@ import { repoPage } from "../../../../lib/repo/page";
 import * as IssuesClient from "@githost/repo/issues-client";
 import OnIt from "../../../../components/collab/OnIt.astro";
 import { onIt } from "../../../../lib/repo/on-it";
-import { issuePath, newIssuePath, pageWhere, plural, pullPath, repoParam } from "../../../../lib/format";
+import { agentNamed, issuePath, newIssuePath, pageWhere, plural, pullPath, repoParam } from "../../../../lib/format";
 import { editConflict } from "../../../../lib/edit-conflict";
 import { uncheckedItems, withConvert } from "../../../../lib/checklist";
 import { storedTexts } from "../../../../lib/repo/stored-texts";
@@ -215,12 +215,12 @@ const open = issue.state === "open";
       <Fragment slot="next">
         {open && (isMine ? (
           <NextBand tone="author" icon="person" mine>
-            <strong>Assigned to you.</strong>{moving[0] ? <> Linked pull request: <a href={pullPath(name, moving[0].src.number)}>#{moving[0].src.number}</a>{moving[0].by !== null && ` by ${moving[0].by.login}`}.</> : assigned.length > 1 ? <> With {names(issue.assignees.filter((u) => u.login !== meName).map((u) => sentenceName(u, naming)))}.</> : null}
+            <strong>Assigned to you.</strong>{moving[0] ? <> Linked pull request: <a href={pullPath(name, moving[0].src.number)}>#{moving[0].src.number}</a>{moving[0].by !== null && ` by ${agentNamed(moving[0].by.login, undefined, naming.where, naming.me).shown}`}.</> : assigned.length > 1 ? <> With {names(issue.assignees.filter((u) => u.login !== meName).map((u) => sentenceName(u, naming)))}.</> : null}
             <a slot="action" class="btn btn-sm" href="#new-comment">Comment</a>
           </NextBand>
         ) : moving[0] ? (
           <NextBand tone="progress" icon="git-pull-request">
-            <span>Linked pull request: <a href={pullPath(name, moving[0].src.number)}>{moving[0].src.title} <span class="muted">#{moving[0].src.number}</span></a>{moving[0].by !== null && ` by ${moving[0].by.login}`}.{alsoMoving !== undefined ? <> Also mentioned in #{alsoMoving.src.number}{alsoMoving.by !== null && ` by ${alsoMoving.by.login}`}.</> : moving.length > 2 ? <> {moving.length - 1} more pull requests mention it.</> : null}</span>
+            <span>Linked pull request: <a href={pullPath(name, moving[0].src.number)}>{moving[0].src.title} <span class="muted">#{moving[0].src.number}</span></a>{moving[0].by !== null && ` by ${agentNamed(moving[0].by.login, undefined, naming.where, naming.me).shown}`}.{alsoMoving !== undefined ? <> Also mentioned in #{alsoMoving.src.number}{alsoMoving.by !== null && ` by ${agentNamed(alsoMoving.by.login, undefined, naming.where, naming.me).shown}`}.</> : moving.length > 2 ? <> {moving.length - 1} more pull requests mention it.</> : null}</span>
           </NextBand>
         ) : null)}
       </Fragment>

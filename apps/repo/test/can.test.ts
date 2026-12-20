@@ -7,6 +7,7 @@ import * as Acts from "../src/acts/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { unusedForks } from "./fixtures/forks-port.ts";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -307,7 +308,7 @@ async function decideCounted(
       });
       const claims =
         c.seed === undefined ? c.claims : c.seed(state.storage.sql);
-      const built = instance.initContext();
+      const built = instance.initContext(reads(env.directory));
       if (built === undefined) throw new Error("not constructed");
       const context = { ...built, ports };
       const outcome = async (): Promise<Outcome> => {
@@ -1733,7 +1734,7 @@ describe("can: path grants", () => {
             rename: () => Promise.resolve("renamed" as const),
           },
         });
-        const built = instance.initContext();
+        const built = instance.initContext(reads(env.directory));
         if (built === undefined) throw new Error("not constructed");
         const context = {
           ...built,

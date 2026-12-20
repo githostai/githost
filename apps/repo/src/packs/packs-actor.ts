@@ -366,7 +366,7 @@ async function releaseBorrowedStep(
 }
 
 /** Whether the purge's packs are all deleted. */
-const purged = (context: Repo.Context): boolean =>
+const purged = (context: Repo.Kept): boolean =>
   PacksSql.selectPurged(context.sql);
 
 const packsPolicies: Queue.Policies<PacksMessage> = {

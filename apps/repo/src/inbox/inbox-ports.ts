@@ -4,7 +4,6 @@
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
 import { storageKey } from "../git/git-fetch.ts";
 import type { Env } from "../cloudflare.ts";
-import { reads } from "@githost/directory/d1";
 import {
   answersFor,
   messageSender,
@@ -59,19 +58,18 @@ function inboxPortsFromEnv(env: Env): Ctx.Ports {
       },
     },
     held: {
-      answersFor: (agent, recipient) =>
-        answersFor(reads(env.directory), agent, recipient),
+      answersFor: (r, agent, recipient) => answersFor(r, agent, recipient),
       async take(agent) {
         await InboxClient.held(await forwardAccess(env), { accountId: agent });
       },
     },
     heir: {
-      async of(accountId) {
-        const found = await standIns(reads(env.directory), [accountId]);
+      async of(r, accountId) {
+        const found = await standIns(r, [accountId]);
         return found.get(accountId) ?? null;
       },
-      async sender(accountId) {
-        const found = await messageSender(reads(env.directory), accountId);
+      async sender(r, accountId) {
+        const found = await messageSender(r, accountId);
         // As the directory has them now: no session sends what's passed on.
         return found === null ? null : { ...found, session: null };
       },
@@ -91,8 +89,8 @@ function inboxPortsFromEnv(env: Env): Ctx.Ports {
       },
     },
     tenant: {
-      async ofRepos(repoIds) {
-        return (await tenantsOf(reads(env.directory), [], repoIds)).repos;
+      async ofRepos(r, repoIds) {
+        return (await tenantsOf(r, [], repoIds)).repos;
       },
       async grant(homeId, accountId) {
         const home: Tenant.Ref = { tenantId: homeId };

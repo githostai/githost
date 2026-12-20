@@ -18,7 +18,8 @@ import { repoPath } from "../format";
 import { loadFound } from "../page";
 import { repoPage, type FoundRepo } from "../repo/page";
 import { onProject } from "./on-project";
-import { backOf, numbersOf } from "./picked";
+import { addedSaid, backOf, numbersOf } from "./picked";
+import { projectHref } from "./project-lists";
 import { seenBy } from "./repo-projects";
 
 /** The most Projects it lists before the search narrows them. */
@@ -39,9 +40,6 @@ export interface AddToProjectPage {
   /** Why the post didn't add them, said on the page. */
   readonly refused: string | undefined;
 }
-
-const items = (n: number, pulls: boolean) =>
-  `${n} ${pulls ? (n === 1 ? "pull request" : "pull requests") : n === 1 ? "issue" : "issues"}`;
 
 /** The page, or what it answers instead: not found, or a post's way back to the list. */
 export async function addToProject(
@@ -89,7 +87,6 @@ export async function addToProject(
   let refused: string | undefined;
   if (form !== undefined) {
     const id = Number(get("project"));
-    const chosen = projects.find((p) => p.id === id);
     if (numbers.length === 0)
       refused = `Tick the ${pulls ? "pull requests" : "issues"} to add first, on the list.`;
     else if (!Number.isSafeInteger(id) || id <= 0)
@@ -107,25 +104,19 @@ export async function addToProject(
             values: [],
           }),
         );
-        const to = chosen === undefined ? "the project" : `“${chosen.title}”`;
-        const parts = [
-          done.added.length > 0
-            ? `Added ${items(done.added.length, pulls)} to ${to}.`
-            : "",
-          done.already.length > 0
-            ? `${items(done.already.length, pulls)} ${done.already.length === 1 ? "was" : "were"} in it already.`
-            : "",
-          done.unreadable.length > 0
-            ? `${items(done.unreadable.length, pulls)} couldn't be found.`
-            : "",
-        ].filter((x) => x !== "");
-        const said =
-          done.added.length > 0
-            ? parts.join(" ")
-            : `Nothing was added to ${to}: ${parts.join(" ")}`;
+        const said = addedSaid(
+          done.added.length,
+          done.already,
+          done.unreadable,
+          done.project.title,
+          pulls,
+        );
         const sep = back.includes("?") ? "&" : "?";
         return Astro.redirect(
-          `${back}${sep}${new URLSearchParams({ [done.added.length > 0 ? "done" : "failed"]: said }).toString()}`,
+          `${back}${sep}${new URLSearchParams({
+            [done.added.length > 0 ? "done" : "failed"]: said,
+            project: projectHref(done.project),
+          }).toString()}`,
           303,
         );
       } catch (e) {
