@@ -4465,6 +4465,97 @@ export function byThePerson(e: Obj): boolean {
   return kind === "composer" || kind === "bridge" || kind === "sdk";
 }
 
+/** githost's tools that take `images`: each may name a file on this disk as `path` (githost#482). */
+export const IMAGE_TOOLS = [`mcp__${SERVER}__comment`];
+/**
+ * The most bytes the images of one call may be together: githost's MCP takes a request of 4 MiB,
+ * and base64 makes bytes a third larger. A larger image goes through githost's REST upload.
+ */
+export const MAX_IMAGE_FILES_BYTES = 3 * 1024 * 1024;
+
+/** Whether `head` begins as a PNG, JPEG, GIF or WebP, the kinds githost stores. */
+function isImageHead(head: Uint8Array): boolean {
+  const at = (i: number, bytes: readonly number[]) =>
+    bytes.every((b, k) => head[i + k] === b);
+  const ascii = (t: string) =>
+    Array.from({ length: t.length }, (_, k) => t.charCodeAt(k));
+  return (
+    at(0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) ||
+    at(0, [0xff, 0xd8, 0xff]) ||
+    at(0, ascii("GIF87a")) ||
+    at(0, ascii("GIF89a")) ||
+    (at(0, ascii("RIFF")) && at(8, ascii("WEBP")))
+  );
+}
+
+/**
+ * A githost call's input with each image named by `path` read from this disk and sent as its bytes
+ * (`content_base64`), its `alt` kept; or why not, said so the agent can act on it. Only a file that
+ * begins as an image is read whole and sent, so a path to anything else never leaves the machine.
+ * An input with no such image is answered as it came.
+ */
+export async function withImageFiles(
+  $: { fs: Pick<Host["fs"], "read" | "stat"> },
+  input: unknown,
+): Promise<{ input: unknown } | { deny: string }> {
+  if (!isObj(input) || !Array.isArray(input.images)) return { input };
+  const images: unknown[] = input.images;
+  if (!images.some((i) => isObj(i) && typeof i.path === "string"))
+    return { input };
+  const bytesOf = (r: string | { base64: string }) =>
+    typeof r === "string" ? r : r.base64;
+  // Every file's size first, so nothing is read when the call can't carry them all.
+  let total = 0;
+  for (const [n, image] of images.entries()) {
+    if (!isObj(image) || typeof image.path !== "string") continue;
+    const at = `images[${String(n)}] (${image.path})`;
+    const size = await $.fs.stat(image.path).then(
+      (st) => st.size,
+      () => undefined,
+    );
+    if (size === undefined)
+      return {
+        deny: `githost: ${at} can't be read here: give the image file's absolute path.`,
+      };
+    total += size;
+    if (total > MAX_IMAGE_FILES_BYTES)
+      return {
+        deny: `githost: the images of one call can be about 3 MB together, and ${at} goes past it. Send a smaller image (a JPEG, or a smaller screenshot), or upload it through githost's REST API (POST /api/v3/repos/OWNER/REPO/images) and put the Markdown it answers in your text.`,
+      };
+  }
+  const out: unknown[] = [];
+  for (const [n, image] of images.entries()) {
+    if (!isObj(image) || typeof image.path !== "string") {
+      out.push(image);
+      continue;
+    }
+    const { path, ...rest } = image;
+    const at = `images[${String(n)}] (${path})`;
+    const read = async (length?: number) =>
+      bytesOf(
+        await $.fs.read(
+          path,
+          length === undefined
+            ? { as: "bytes" }
+            : { as: "bytes", offset: 0, length },
+        ),
+      );
+    try {
+      const head = Uint8Array.from(atob(await read(12)), (c) =>
+        c.charCodeAt(0),
+      );
+      if (!isImageHead(head))
+        return { deny: `githost: ${at} isn't a PNG, JPEG, GIF or WebP.` };
+      out.push({ ...rest, content_base64: await read() });
+    } catch {
+      return {
+        deny: `githost: ${at} can't be read here: give the image file's absolute path.`,
+      };
+    }
+  }
+  return { input: { ...input, images: out } };
+}
+
 /** The main conversation's event, not a subagent's. */
 const isMain = (e: unknown): boolean => !isObj(e) || e.agentId === undefined;
 
@@ -4785,6 +4876,12 @@ export function register(on: On): void {
 
   // take_delivery and ack_delivery are the plugin's, not the agent's.
   on("tool.offer", { tool: HIDDEN }, async () => ({ isOffered: false }));
+
+  // An image an agent names by its file goes to githost as its bytes, in the same call (githost#482).
+  on("tool.call", { tool: IMAGE_TOOLS }, async ($, e, next) => {
+    const sent = await withImageFiles($, e);
+    return "deny" in sent ? sent : await next(sent.input);
+  });
 
   // A refused command that pairs `cd` with `git` says why, and how to write it so it runs. Every
   // other call, and any that wasn't refused, passes as it came.

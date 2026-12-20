@@ -1,0 +1,111 @@
+// An image an agent names by its file reaches githost as its bytes, in the same call as its comment
+// (githost#482): withImageFiles reads each `path` from the disk, checks its size and its first bytes,
+// and sends `content_base64` in its place.
+//
+//   node --test plugins/githost/test/images.test.ts
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  IMAGE_TOOLS,
+  MAX_IMAGE_FILES_BYTES,
+  withImageFiles,
+} from "../hooks/register.ts";
+
+const PNG = Uint8Array.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 1, 2,
+]);
+const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
+
+/** A disk of `files`, recording each read. */
+function disk(files: Record<string, Uint8Array | number>) {
+  const reads: { path: string; length?: number | undefined }[] = [];
+  return {
+    reads,
+    fs: {
+      stat: async (path: string) => {
+        const f = files[path];
+        if (f === undefined) throw new Error("ENOENT");
+        return { size: typeof f === "number" ? f : f.length };
+      },
+      read: async (
+        path: string,
+        o: { as: "bytes"; offset?: number; length?: number },
+      ) => {
+        reads.push({ path, length: o.length });
+        const f = files[path];
+        if (!(f instanceof Uint8Array)) throw new Error("ENOENT");
+        const part = f.subarray(
+          o.offset ?? 0,
+          (o.offset ?? 0) + (o.length ?? f.length),
+        );
+        return { base64: b64(part) };
+      },
+    },
+  };
+}
+
+void test("the comment tool is the one that takes image files", () => {
+  assert.deepEqual(IMAGE_TOOLS, ["mcp__githost__comment"]);
+});
+
+void test("a path becomes the file's bytes, with its alt; an image given as bytes and the rest pass as they came", async () => {
+  const d = disk({ "/w/shot.png": PNG });
+  const input = {
+    repo: "o/r",
+    number: 1,
+    markdown: "![x](image:1)",
+    images: [
+      { path: "/w/shot.png", alt: "The page" },
+      { content_base64: "AAAA", alt: "Given" },
+    ],
+  };
+  const sent = await withImageFiles(d, input);
+  assert.deepEqual(sent, {
+    input: {
+      ...input,
+      images: [
+        { alt: "The page", content_base64: b64(PNG) },
+        { content_base64: "AAAA", alt: "Given" },
+      ],
+    },
+  });
+  // Its head first, then the whole of it.
+  assert.deepEqual(d.reads, [
+    { path: "/w/shot.png", length: 12 },
+    { path: "/w/shot.png", length: undefined },
+  ]);
+});
+
+void test("a call with no image files is answered as it came, reading nothing", async () => {
+  const d = disk({});
+  const input = { markdown: "hi", images: [{ content_base64: "AAAA" }] };
+  assert.deepEqual(await withImageFiles(d, input), { input });
+  assert.deepEqual(await withImageFiles(d, { markdown: "hi" }), {
+    input: { markdown: "hi" },
+  });
+  assert.deepEqual(d.reads, []);
+});
+
+void test("a file that isn't an image is refused after its first bytes, and never sent", async () => {
+  const d = disk({
+    "/home/me/.env": new TextEncoder().encode("TOKEN=secret\n"),
+  });
+  const sent = await withImageFiles(d, { images: [{ path: "/home/me/.env" }] });
+  assert.ok(
+    "deny" in sent && sent.deny.includes("isn't a PNG, JPEG, GIF or WebP"),
+  );
+  assert.deepEqual(d.reads, [{ path: "/home/me/.env", length: 12 }]);
+});
+
+void test("a missing file, and images past the request's room, are refused with what to do", async () => {
+  const missing = await withImageFiles(disk({}), {
+    images: [{ path: "/no.png" }],
+  });
+  assert.ok("deny" in missing && missing.deny.includes("absolute path"));
+  const d = disk({ "/a.png": MAX_IMAGE_FILES_BYTES - 10, "/b.png": 20 });
+  const big = await withImageFiles(d, {
+    images: [{ path: "/a.png" }, { path: "/b.png" }],
+  });
+  assert.ok("deny" in big && big.deny.includes("REST API"));
+});
