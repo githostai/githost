@@ -620,11 +620,11 @@ export const RULES: Rule[] = [
     kind: "ignore",
     why: "the interface's agents aren't backed up",
   },
-  // What a restore doesn't bring back yet, each with its issue; a rule goes when that's done.
+  // What doesn't hold yet, each with its issue; a rule goes when that's done.
   {
     re: /^repos\.[^.]+\.release(s\.\d+|\.\d+(\.one)?)\.assets\.\d+\.updated_at$/,
     kind: "ignore",
-    why: "#197: a restored release asset says it was updated at the restore",
+    why: "a download stamps an asset's updated_at, and the snapshot downloads each one (#197, where counting a download stops touching it)",
   },
   {
     re: /^repos\.[^.]+\.commits\.[0-9a-f]+\.committer$/,
