@@ -2109,13 +2109,22 @@ impl Runner {
             // Git asks the runner for the agent's credential on githost, and only there. The
             // empty helper first clears every helper configured before it (system, global, the
             // repository's), so nothing else, like the person's keychain, answers for githost.
-            ("GIT_CONFIG_COUNT", "3".into()),
+            // And what git would otherwise start from a repository's own config, whoever runs git in
+            // the session's folders, Claude Code included: this outranks the repository's.
+            ("GIT_CONFIG_COUNT", "6".into()),
             ("GIT_CONFIG_KEY_0", "credential.helper".into()),
             ("GIT_CONFIG_VALUE_0", String::new()),
             ("GIT_CONFIG_KEY_1", format!("credential.{host}.helper")),
             ("GIT_CONFIG_VALUE_1", helper),
             ("GIT_CONFIG_KEY_2", format!("credential.{host}.useHttpPath")),
             ("GIT_CONFIG_VALUE_2", "false".into()),
+            ("GIT_CONFIG_KEY_3", "core.fsmonitor".into()),
+            ("GIT_CONFIG_VALUE_3", "false".into()),
+            ("GIT_CONFIG_KEY_4", "core.pager".into()),
+            ("GIT_CONFIG_VALUE_4", "cat".into()),
+            ("GIT_CONFIG_KEY_5", "protocol.ext.allow".into()),
+            ("GIT_CONFIG_VALUE_5", "never".into()),
+            ("GIT_PAGER", "cat".into()),
             ("GIT_AUTHOR_NAME", name.clone()),
             ("GIT_AUTHOR_EMAIL", email.clone()),
             ("GIT_COMMITTER_NAME", name),
