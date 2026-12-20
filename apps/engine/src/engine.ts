@@ -1632,9 +1632,9 @@ export interface Split {
    * How many of the roots, from the first, a clone or fetch may reach (refs, pull request heads);
    * the rest only keep what they reach (kept tips, drafts, the queue).
    */
-  visible?: number;
+  visible: number;
   /** Listed packs no clone or fetch is given. */
-  hidden?: string[];
+  hidden: string[];
 }
 
 /** A Container job: repo's pack maintenance, reported by queue (PackJobReport). */
@@ -1654,9 +1654,9 @@ export type Job =
       roots: JobRoots;
       /**
        * Key for the reachable set the engine stores (`<repo>/<id>.reach`, packstore.ts
-       * validReachKey): what a read by id may be given (readable.rs). Absent: not stored.
+       * validReachKey): what a read by id may be given (readable.rs).
        */
-      reach?: string;
+      reach: string;
     } & Split)
   /**
    * Copy `pack`'s live entries into a new pack under `key`; what roots that moved since the
@@ -1672,15 +1672,15 @@ export type Job =
       extra: string;
       /**
        * Key for a pack of the live entries only roots past `visible` reach, which repo lists
-       * hidden: stored only when there are some. Only with `visible`.
+       * hidden: stored only when there are some.
        */
-      kept?: string;
+      kept: string;
       /**
        * Key for a pack of what kept roots (past `visible`) that moved since the engine's record
        * newly reach and only `pack` holds, which repo lists hidden (reclaim.rs collect): stored only
-       * then. Only with `visible`; without it such a collect fails rather than list them for clones.
+       * then.
        */
-      extraKept?: string;
+      extraKept: string;
     } & Split)
   /**
    * A read-only connectivity check from the roots stored at `rootsKey` (reclaim.rs check), over
@@ -1842,15 +1842,15 @@ export interface CheckResult {
   missing: { id: string; root: string; is_root: boolean }[];
   /**
    * Objects a visible root reaches that only a hidden pack holds: stored, but a clone or a push that
-   * needs one fails. 0 and [] from an engine from before the split's check.
+   * needs one fails.
    */
   set_apart_total: number;
   set_apart: { id: string; root: string; is_root: boolean }[];
   /**
    * The walked trees' entries whose names a push is now refused for (githost_commit's check_name), by
-   * kind: counts alone, never a name or a path. Absent from an engine from before the count.
+   * kind: counts alone, never a name or a path.
    */
-  names?: NameCounts | undefined;
+  names: NameCounts;
 }
 /** Entries by the rule their names break (githost_commit's NameFault). */
 export interface NameCounts {
@@ -1946,18 +1946,16 @@ export interface ScanResult {
     live: number;
     /** Bytes of entries nothing reaches. */
     unreachable: number;
-    /** Of `live`, the bytes only roots past `visible` reach. Absent from an engine before it. */
-    hidden?: number;
+    /** Of `live`, the bytes only roots past `visible` reach. */
+    hidden: number;
     /** Entries an older pack holds (exact). */
     duplicates: number;
   }[];
   reachable: number;
   /** Roots the engine couldn't find. */
   missing: number;
-  /** Whether it was asked for `hidden` (an engine before it never says). */
-  split?: boolean;
-  /** The key its reachable set was stored under: the job's `reach`; absent from an engine before it. */
-  reach?: string;
+  /** The key its reachable set was stored under: the job's `reach`. */
+  reach: string;
 }
 /** `objects: 0`: nothing of the pack is live, nothing stored. */
 export interface RewriteResult extends RepackResult {
@@ -1969,10 +1967,9 @@ export interface RewriteResult extends RepackResult {
    */
   extras: (RepackResult & { hidden?: boolean })[];
   /**
-   * The pack of what only roots past `visible` reach, null when there was none: present only when
-   * the job asked for it (`kept`) and the engine knows how. Absent, the output holds it all.
+   * The pack of what only roots past `visible` reach (the job's `kept`), null when there was none.
    */
-  kept?: RepackResult | null;
+  kept: RepackResult | null;
 }
 
 /**

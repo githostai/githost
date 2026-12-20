@@ -329,14 +329,13 @@ async function hour(repoId: number, shape: typeof SHAPE): Promise<Hour> {
                       bytes: p.bytes,
                       live: old ? p.bytes - 1_000 : p.bytes,
                       unreachable: old ? 1_000 : 0,
+                      hidden: 0,
                       duplicates: 0,
                     };
                   }),
                   reachable: roots,
                   missing: 0,
-                  ...(req.job.reach === undefined
-                    ? {}
-                    : { reach: req.job.reach }),
+                  reach: req.job.reach,
                 },
               }
             : req.job.kind === "rewrite"

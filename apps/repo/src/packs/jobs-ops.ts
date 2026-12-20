@@ -517,9 +517,7 @@ async function swap(
           [
             ...(result.value.objects > 0 ? [result.value.key] : []),
             ...result.value.extras.map((x) => x.key),
-            ...(result.value.kept === undefined || result.value.kept === null
-              ? []
-              : [result.value.kept.key]),
+            ...(result.value.kept === null ? [] : [result.value.kept.key]),
           ],
           now,
           "rewrite",
@@ -760,25 +758,21 @@ function parseResult(v: unknown): JobResult {
                         ),
                   )
                 : bad("a rewrite's report lists its extras"),
-              // Absent from an engine before the split (clone-carries.md, step 2).
-              ...(value.kept === undefined
-                ? {}
-                : value.kept === null
-                  ? { kept: null }
+              kept:
+                value.kept === null
+                  ? null
                   : isRecord(value.kept) &&
                       typeof value.kept.key === "string" &&
                       count(value.kept.objects) &&
                       count(value.kept.bytes)
                     ? {
-                        kept: {
-                          key: value.kept.key,
-                          objects: value.kept.objects,
-                          bytes: value.kept.bytes,
-                        },
+                        key: value.kept.key,
+                        objects: value.kept.objects,
+                        bytes: value.kept.bytes,
                       }
                     : bad(
-                        "a rewrite's kept pack names its key, objects and bytes",
-                      )),
+                        "a rewrite's kept pack is null, or names its key, objects and bytes",
+                      ),
             },
           };
     case "scan":
@@ -794,23 +788,26 @@ function parseResult(v: unknown): JobResult {
             count(p.bytes) &&
             count(p.live) &&
             count(p.unreachable) &&
-            count(p.duplicates)
+            count(p.duplicates) &&
+            count(p.hidden)
               ? {
                   key: p.key,
                   bytes: p.bytes,
                   live: p.live,
                   unreachable: p.unreachable,
+                  hidden: p.hidden,
                   duplicates: p.duplicates,
-                  ...(count(p.hidden) ? { hidden: p.hidden } : {}),
                 }
               : bad(
-                  "a scanned pack names its key, bytes, live, unreachable and duplicates",
+                  "a scanned pack names its key, bytes, live, hidden, unreachable and duplicates",
                 ),
           ),
           reachable: count(value.reachable) ? value.reachable : 0,
           missing: count(value.missing) ? value.missing : 0,
-          ...(value.split === true ? { split: true } : {}),
-          ...(typeof value.reach === "string" ? { reach: value.reach } : {}),
+          reach:
+            typeof value.reach === "string"
+              ? value.reach
+              : bad("a scan names the reachable set it stored"),
         },
       };
     case "index":
@@ -870,32 +867,29 @@ function parseResult(v: unknown): JobResult {
           missing_total: value.missing_total,
           complete: value.complete,
           missing: missing.map(namedObject),
-          // An engine from before the split's check says nothing of these.
           set_apart_total: count(value.set_apart_total)
             ? value.set_apart_total
-            : 0,
+            : bad("a check counts what it set apart"),
           set_apart: Array.isArray(value.set_apart)
             ? value.set_apart.map(namedObject)
-            : [],
-          // Counts alone, by kind; an engine from before the count says nothing.
-          ...(isRecord(value.names)
+            : bad("a check names what it set apart"),
+          // Counts alone, by kind.
+          names: isRecord(value.names)
             ? {
-                names: {
-                  dot_git: count(value.names.dot_git)
-                    ? value.names.dot_git
-                    : bad("a check's names are counts"),
-                  linked_gitmodules: count(value.names.linked_gitmodules)
-                    ? value.names.linked_gitmodules
-                    : bad("a check's names are counts"),
-                  too_long: count(value.names.too_long)
-                    ? value.names.too_long
-                    : bad("a check's names are counts"),
-                  other: count(value.names.other)
-                    ? value.names.other
-                    : bad("a check's names are counts"),
-                },
+                dot_git: count(value.names.dot_git)
+                  ? value.names.dot_git
+                  : bad("a check's names are counts"),
+                linked_gitmodules: count(value.names.linked_gitmodules)
+                  ? value.names.linked_gitmodules
+                  : bad("a check's names are counts"),
+                too_long: count(value.names.too_long)
+                  ? value.names.too_long
+                  : bad("a check's names are counts"),
+                other: count(value.names.other)
+                  ? value.names.other
+                  : bad("a check's names are counts"),
               }
-            : {}),
+            : bad("a check counts the names a push is refused for"),
         },
       };
     }

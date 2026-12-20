@@ -57,11 +57,13 @@ function rootsMixedRepo(h: Harness): void {
                 bytes: 1000,
                 live: 1000,
                 unreachable: 0,
+                hidden: 0,
                 duplicates: 0,
               },
             ],
             reachable: 1,
             missing: 0,
+            reach: job.reach,
           },
         },
       } as PackJobReport;

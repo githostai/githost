@@ -41,6 +41,9 @@ import { noEngine, attest, rootsRead } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 
+/** A reachable set no job here asked for: a scan that reports it leaves the set in force as it was. */
+const UNASKED_REACH = "r0/unasked.reach";
+
 function stub(repoId: number): DurableObjectStub<RepoDomain> {
   return env.RepoDomain.getByName(
     "r" + String(repoId),
@@ -461,6 +464,7 @@ describe("reclaim", () => {
             bytes: 1000,
             live: 500,
             unreachable: 500,
+            hidden: 0,
             duplicates: 0,
           },
         ],
@@ -550,6 +554,7 @@ describe("reclaim", () => {
       bytes: 1000,
       live: 1000 - unreachable,
       unreachable,
+      hidden: 0,
       duplicates: 0,
     });
     await reportAndSwap(9250, scan, {
@@ -591,8 +596,7 @@ describe("reclaim", () => {
     });
     await step(9250);
     const again = started[1];
-    if (again?.job.kind !== "scan" || again.job.reach === undefined)
-      throw new Error("no second scan");
+    if (again?.job.kind !== "scan") throw new Error("no second scan");
     const second = again.job.reach;
     await reportAndSwap(9250, again, {
       ok: true,
@@ -601,6 +605,7 @@ describe("reclaim", () => {
         packs: [live(p0, 0), live(p2, 0)],
         reachable: 26,
         missing: 0,
+        reach: UNASKED_REACH,
       },
     });
     await inRepo(9250, (c) => {
@@ -627,6 +632,7 @@ describe("reclaim", () => {
       bytes: 1000,
       live: 1000 - unreachable,
       unreachable,
+      hidden: 0,
       duplicates: 0,
     });
     await reportAndSwap(9272, scan, {
@@ -739,7 +745,14 @@ describe("reclaim", () => {
       kind: "scan",
       value: {
         packs: [
-          { key: p0, bytes: 1000, live: 1000, unreachable: 0, duplicates: 0 },
+          {
+            key: p0,
+            bytes: 1000,
+            live: 1000,
+            unreachable: 0,
+            hidden: 0,
+            duplicates: 0,
+          },
         ],
         reachable: 10,
         missing: 0,
@@ -907,6 +920,7 @@ describe("reclaim", () => {
       bytes: 1000,
       live: 1000 - unreachable,
       unreachable,
+      hidden: 0,
       duplicates: 0,
     });
     await reportAndSwap(9264, scan, {
@@ -1042,6 +1056,7 @@ describe("reclaim", () => {
       bytes: 1000,
       live: 1000 - unreachable,
       unreachable,
+      hidden: 0,
       duplicates: 0,
     });
     // Both hold a refused ref's commits, as far as anyone knew: p2's are reached after all.
@@ -1059,6 +1074,7 @@ describe("reclaim", () => {
         packs: [live(p0, 0), live(p1, 400), live(p2, 0)],
         reachable: 25,
         missing: 0,
+        reach: UNASKED_REACH,
       },
     });
     await inRepo(9201, async (c) => {
@@ -1205,6 +1221,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 500,
               unreachable: 500,
+              hidden: 0,
               duplicates: 0,
             },
           ],
@@ -1496,6 +1513,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 0,
               unreachable: 1000,
+              hidden: 0,
               duplicates: 0,
             },
           ],
@@ -1566,6 +1584,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 0,
               unreachable: 1000,
+              hidden: 0,
               duplicates: 0,
             },
           ],
@@ -1627,6 +1646,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 0,
               unreachable: 1000,
+              hidden: 0,
               duplicates: 0,
             },
           ],
@@ -1681,6 +1701,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 0,
               unreachable: 1000,
+              hidden: 0,
               duplicates: 0,
             },
           ],
@@ -1782,10 +1803,18 @@ describe("reclaim", () => {
       kind: "scan",
       value: {
         packs: [
-          { key: p0, bytes: 1000, live: 1000, unreachable: 0, duplicates: 0 },
+          {
+            key: p0,
+            bytes: 1000,
+            live: 1000,
+            unreachable: 0,
+            hidden: 0,
+            duplicates: 0,
+          },
         ],
         reachable: 1,
         missing: 0,
+        reach: UNASKED_REACH,
       },
     };
     // A scan that settles: the stray cadence now runs from it.
@@ -1880,11 +1909,13 @@ describe("reclaim", () => {
             bytes: 1000,
             live: 400,
             unreachable: 600,
+            hidden: 0,
             duplicates: 0,
           },
         ],
         reachable: 1,
         missing: 0,
+        reach: UNASKED_REACH,
       },
     });
     const done = (req: JobRequest | undefined) => {
@@ -1961,11 +1992,13 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 0,
               unreachable: 1000,
+              hidden: 0,
               duplicates: 0,
             },
           ],
           reachable: 1,
           missing: 0,
+          reach: UNASKED_REACH,
         },
       });
     } finally {
@@ -1997,11 +2030,13 @@ describe("reclaim", () => {
             bytes: 1000,
             live: 400,
             unreachable: 600,
+            hidden: 0,
             duplicates: 0,
           },
         ],
         reachable: 1,
         missing: 0,
+        reach: UNASKED_REACH,
       },
     });
     // A push between the list stored for the scan and the rewrite: the rewrite has it only in its
@@ -2184,6 +2219,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 0,
               unreachable: 1000,
+              hidden: 0,
               duplicates: 0,
             },
             {
@@ -2191,6 +2227,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 900,
               unreachable: 100,
+              hidden: 0,
               duplicates: 0,
             },
           ],
@@ -2220,6 +2257,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 0,
               unreachable: 1000,
+              hidden: 0,
               duplicates: 0,
             },
             {
@@ -2227,6 +2265,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 1000,
               unreachable: 0,
+              hidden: 0,
               duplicates: 0,
             },
           ],
@@ -2331,10 +2370,18 @@ describe("reclaim", () => {
       kind: "scan",
       value: {
         packs: [
-          { key: p0, bytes: 1000, live: 1000, unreachable: 0, duplicates: 0 },
+          {
+            key: p0,
+            bytes: 1000,
+            live: 1000,
+            unreachable: 0,
+            hidden: 0,
+            duplicates: 0,
+          },
         ],
         reachable: 10,
         missing: 0,
+        reach: UNASKED_REACH,
       },
     });
     await runInDurableObject(stub(9221), async (instance: RepoDomain) => {
@@ -2431,11 +2478,13 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 900,
               unreachable: 100,
+              hidden: 0,
               duplicates: 0,
             },
           ],
           reachable: 9,
           missing: 0,
+          reach: UNASKED_REACH,
         },
       });
       expect(await ahead()).toEqual(["packs/swap", "packs/reclaim"]);
@@ -2443,7 +2492,14 @@ describe("reclaim", () => {
       report(started[1], {
         ok: true,
         kind: "rewrite",
-        value: { key, objects: 9, bytes: 900, deduplicated: 0, extras: [] },
+        value: {
+          key,
+          objects: 9,
+          bytes: 900,
+          deduplicated: 0,
+          extras: [],
+          kept: null,
+        },
       });
       expect((await ahead())[0]).toBe("packs/swap");
       expect(PacksSql.select(c.sql).map((p) => p.key)).toEqual([key]);
@@ -2488,10 +2544,12 @@ describe("reclaim", () => {
         bytes: 1000,
         live: 1000 - n,
         unreachable: n,
+        hidden: 0,
         duplicates: 0,
       })),
       reachable: 9,
       missing: 0,
+      reach: UNASKED_REACH,
     },
   });
 
@@ -2522,8 +2580,22 @@ describe("reclaim", () => {
       PacksSql.replaceLive(
         c.sql,
         [
-          { key: p0, bytes: 1000, live: 900, unreachable: 100, duplicates: 0 },
-          { key: p1, bytes: 1000, live: 1000, unreachable: 0, duplicates: 0 },
+          {
+            key: p0,
+            bytes: 1000,
+            live: 900,
+            unreachable: 100,
+            hidden: 0,
+            duplicates: 0,
+          },
+          {
+            key: p1,
+            bytes: 1000,
+            live: 1000,
+            unreachable: 0,
+            hidden: 0,
+            duplicates: 0,
+          },
         ],
         Date.now() - 60_000,
       );
@@ -2597,7 +2669,16 @@ describe("reclaim", () => {
       ReclaimOps.noteMerged(c.sql);
       PacksSql.replaceLive(
         c.sql,
-        [{ key: p0, bytes: 1000, live: 900, unreachable: 100, duplicates: 0 }],
+        [
+          {
+            key: p0,
+            bytes: 1000,
+            live: 900,
+            unreachable: 100,
+            hidden: 0,
+            duplicates: 0,
+          },
+        ],
         Date.now(),
       );
       await finish(c, started, rewritten(started));
@@ -2660,8 +2741,22 @@ describe("reclaim's state (GET /packs/reclaim)", () => {
       PacksSql.replaceLive(
         c.sql,
         [
-          { key: p0, bytes: 1000, live: 1000, unreachable: 0, duplicates: 0 },
-          { key: p1, bytes: 1000, live: 600, unreachable: 400, duplicates: 0 },
+          {
+            key: p0,
+            bytes: 1000,
+            live: 1000,
+            unreachable: 0,
+            hidden: 0,
+            duplicates: 0,
+          },
+          {
+            key: p1,
+            bytes: 1000,
+            live: 600,
+            unreachable: 400,
+            hidden: 0,
+            duplicates: 0,
+          },
         ],
         at,
       );

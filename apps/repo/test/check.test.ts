@@ -208,6 +208,7 @@ describe("the connectivity check (POST /packs/check, GET /packs/check/:id)", () 
       missing: [{ id: oid(9), root: oid(1), is_root: false }],
       set_apart_total: 1,
       set_apart: [{ id: oid(8), root: oid(1), is_root: false }],
+      names: { dot_git: 0, linked_gitmodules: 0, too_long: 0, other: 0 },
     };
     expect(
       (await report(9301, id, { ok: true, kind: "check", value })).status,

@@ -362,21 +362,14 @@ function jobOf(raw: unknown, v: Verified): Job {
     const visible = get("visible");
     const hidden = get("hidden");
     if (
-      visible !== undefined &&
-      (typeof visible !== "number" ||
-        !Number.isSafeInteger(visible) ||
-        visible < 0)
+      typeof visible !== "number" ||
+      !Number.isSafeInteger(visible) ||
+      visible < 0
     )
       return bad("A job's visible roots are a count");
-    if (
-      hidden !== undefined &&
-      (!strings(hidden) || !hidden.every((k) => live.has(k)))
-    )
+    if (!strings(hidden) || !hidden.every((k) => live.has(k)))
       return bad("A job's hidden packs are live packs");
-    return {
-      ...(visible === undefined ? {} : { visible }),
-      ...(hidden === undefined ? {} : { hidden }),
-    };
+    return { visible, hidden };
   };
   switch (kind) {
     case "repack": {
@@ -393,18 +386,12 @@ function jobOf(raw: unknown, v: Verified): Job {
     case "scan": {
       const reach = get("reach");
       if (
-        reach !== undefined &&
-        (typeof reach !== "string" ||
-          !validReachKey(reach) ||
-          !reach.startsWith(`${v.claim.repo}/`))
+        typeof reach !== "string" ||
+        !validReachKey(reach) ||
+        !reach.startsWith(`${v.claim.repo}/`)
       )
         return bad("A scan's reach is a set of this repository");
-      return {
-        kind,
-        roots: jobRoots(),
-        ...split(),
-        ...(reach === undefined ? {} : { reach }),
-      };
+      return { kind, roots: jobRoots(), ...split(), reach };
     }
     case "check":
       return { kind, roots: jobRoots(), ...split() };
@@ -496,34 +483,12 @@ function jobOf(raw: unknown, v: Verified): Job {
       const key = newKey();
       const extra = newKey("extra");
       if (extra === key) return bad("A rewrite's extra key isn't its key");
-      const s = split();
-      let extraKept: string | undefined;
-      if (get("extraKept") !== undefined) {
-        extraKept = newKey("extraKept");
-        if (
-          extraKept === key ||
-          extraKept === extra ||
-          get("kept") === extraKept ||
-          s.visible === undefined
-        )
-          return bad(
-            "A rewrite's extraKept key is one of its own, with visible roots",
-          );
-      }
-      const more = extraKept === undefined ? {} : { extraKept };
-      if (get("kept") === undefined)
-        return {
-          kind,
-          pack,
-          roots: jobRoots(),
-          key,
-          extra,
-          ...more,
-          ...s,
-        };
       const kept = newKey("kept");
-      if (kept === key || kept === extra || s.visible === undefined)
-        return bad("A rewrite's kept key is a third, with visible roots");
+      if (kept === key || kept === extra)
+        return bad("A rewrite's kept key is a third of its own");
+      const extraKept = newKey("extraKept");
+      if (extraKept === key || extraKept === extra || extraKept === kept)
+        return bad("A rewrite's extraKept key is a fourth of its own");
       return {
         kind,
         pack,
@@ -531,8 +496,8 @@ function jobOf(raw: unknown, v: Verified): Job {
         key,
         extra,
         kept,
-        ...more,
-        ...s,
+        extraKept,
+        ...split(),
       };
     }
     case "index": {
@@ -676,10 +641,7 @@ async function withRoots(
 
 /** A job's split as the engine's body reads it (reclaim.rs Split). */
 function splitBody(job: Split): Record<string, unknown> {
-  return {
-    ...(job.visible === undefined ? {} : { visible: job.visible }),
-    ...(job.hidden === undefined ? {} : { hidden: job.hidden }),
-  };
+  return { visible: job.visible, hidden: job.hidden };
 }
 
 /** The engine's answer as the report's: its JSON, which repo reads by kind (engine.ts). */
@@ -819,13 +781,10 @@ function checkResult(value: unknown): CheckResult | undefined {
   const total = get("missing_total");
   const complete = get("complete");
   const missing = named(get("missing"));
-  // Absent from an engine from before the split's check: nothing set apart said.
-  const apartTotal = get("set_apart_total") ?? 0;
-  const apart = named(get("set_apart") ?? []);
-  // Absent from an engine from before the count; a malformed one is no answer.
-  const names = get("names");
-  const counted = names === undefined ? undefined : nameCounts(names);
-  if (names !== undefined && counted === undefined) return undefined;
+  const apartTotal = get("set_apart_total");
+  const apart = named(get("set_apart"));
+  const counted = nameCounts(get("names"));
+  if (counted === undefined) return undefined;
   if (
     typeof objects !== "number" ||
     typeof roots !== "number" ||
@@ -844,7 +803,7 @@ function checkResult(value: unknown): CheckResult | undefined {
     missing,
     set_apart_total: apartTotal,
     set_apart: apart,
-    ...(counted === undefined ? {} : { names: counted }),
+    names: counted,
   };
 }
 
@@ -1433,9 +1392,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
                 body: {
                   packs: v.scope.keys,
                   ...splitBody(job),
-                  ...(job.kind === "scan" && job.reach !== undefined
-                    ? { reach: job.reach }
-                    : {}),
+                  ...(job.kind === "scan" ? { reach: job.reach } : {}),
                 },
                 roots: job.roots,
               }
@@ -1476,10 +1433,8 @@ export class EngineDomain extends DurableObject<EngineEnv> {
                         pack: job.pack,
                         key: job.key,
                         extra: job.extra,
-                        ...(job.kept === undefined ? {} : { kept: job.kept }),
-                        ...(job.extraKept === undefined
-                          ? {}
-                          : { extra_kept: job.extraKept }),
+                        kept: job.kept,
+                        extra_kept: job.extraKept,
                         ...splitBody(job),
                         wait: true,
                       },
