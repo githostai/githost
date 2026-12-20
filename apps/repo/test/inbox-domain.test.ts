@@ -1047,7 +1047,6 @@ describe("the Inbox's edge", () => {
     };
     const one = await ackOf(1);
     const six = await ackOf(6);
-    console.log("ack rows", JSON.stringify({ one: one.rows, six: six.rows }));
     expect(one.heard).toEqual([100]);
     expect(six.heard).toEqual([100, 101, 102, 103, 104, 105]);
     // Past the first, each mention heard costs what the route declares for one.

@@ -292,13 +292,14 @@ const INBOX_ROUTES: readonly Route[] = [
     summary: "Ack a taken delivery. Idempotent.",
     // Past the lines it ends, an ack of one told unheard marks its agent heard again and arms the
     // judge that says so (githost#337): 2 more. Its items are the mentions it hears, each told to its
-    // comment's repository as "seen by": at most a line's newest PENDING_MOST, on each line.
+    // comment's repository as "seen by": at most a line's newest PENDING_MOST, on each line. Measured:
+    // one mention 19 read and 10 written, six 44 and 30.
     rows: {
       read: 70,
       written: 28,
       each: {
-        read: 4,
-        written: 5,
+        read: 5,
+        written: 4,
         most: DELIVERY_LINES * PENDING_MOST,
       },
     },
