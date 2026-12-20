@@ -3711,15 +3711,15 @@ void describe("server rendering", () => {
       /endpoint&quot;:\[0,&quot;\/acceptance\/atlas\/similar&quot;\]/,
     );
     const like = await fetch(
-      `${base}/acceptance/atlas/similar?similar=${encodeURIComponent("Quote aware fields")}`,
+      `${base}/acceptance/atlas/similar?similar=${encodeURIComponent("Empty parse input")}`,
       { headers: { cookie: `githost_session=${SESSION}` } },
     );
     assert.equal(like.status, 200);
     assert.deepEqual(await like.json(), {
       similar: [
         {
-          number: 102,
-          title: "Quote-aware fields",
+          number: 5,
+          title: "Empty input crashes parse()",
           pull: false,
         },
       ],

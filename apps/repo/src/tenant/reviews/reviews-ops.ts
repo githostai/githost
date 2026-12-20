@@ -189,7 +189,7 @@ function listedPull(
   };
 }
 
-/** A row's labels (json_group_array's), each a name and a color. */
+/** A row's labels (json_group_array's), each a name and a color, by name whatever its case. */
 function labelsOf(stored: string): Reviews.ListedLabel[] {
   const v: unknown = JSON.parse(stored);
   if (!Array.isArray(v)) return [];
@@ -201,7 +201,8 @@ function labelsOf(stored: string): Reviews.ListedLabel[] {
     if (typeof name === "string" && typeof color === "string")
       out.push({ name, color });
   }
-  return out;
+  const key = (l: Reviews.ListedLabel): string => l.name.toLowerCase();
+  return out.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 }
 
 function entryOf(
@@ -312,6 +313,42 @@ function list(
         )
       : undefined;
   const out: Reviews.Listed[] = [];
+  // One person's open pull requests, newest update first: their keys read once and sorted, then
+  // the page's rows by key.
+  const person = waiting
+    ? null
+    : ReviewsSql.personUpdated(context.sql, {
+        ...filters,
+        after,
+        cap: Reviews.MAX_COUNT,
+      });
+  if (person !== null) {
+    let i = 0;
+    while (out.length < q.limit && i < person.keys.length) {
+      const keys = person.keys.slice(
+        i,
+        i + Math.min(STEP, q.limit - out.length),
+      );
+      const rows = ReviewsSql.reviewsByKeys(context.sql, { self, rank, keys });
+      for (const r of rows) {
+        i++;
+        after = { key: r.updatedAt, repoId: r.repoId, number: r.number };
+        if (DirectoryOps.readerSees(r, granted)) out.push(entryOf(reader, r));
+        if (out.length === q.limit) break;
+      }
+    }
+    return {
+      reviews: out,
+      // Past the cap there's more, read again from the last row's place.
+      cursor:
+        (i < person.keys.length || person.capped) && after !== null
+          ? cursorOf(after, order)
+          : null,
+      ...(total === undefined ? {} : { total }),
+      ...(person.capped ? { incomplete: true } : {}),
+      ...withheld,
+    };
+  }
   let scanned = 0;
   while (out.length < q.limit && scanned < MAX_SCAN) {
     // What the page still lacks and one more, so a page whose rows the reader sees reads no more.

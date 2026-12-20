@@ -207,6 +207,8 @@ function changeOf(v: unknown): Inbox.Change | undefined {
     case "draft":
     case "next":
       return on === undefined ? undefined : { kind: v.kind, on };
+    case "base":
+      return isStr(v.to) ? { kind: "base", to: v.to } : undefined;
     case "comments":
       return isInt(v.count) ? { kind: "comments", count: v.count } : undefined;
     case "referenced":

@@ -50,6 +50,7 @@ import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
 import * as Reach from "../src/tenant/reach/reach.ts";
 import { within } from "../src/tenant/reach/within.ts";
 import * as ReviewsOps from "../src/tenant/reviews/reviews-ops.ts";
+import * as ReviewsSql from "../src/tenant/reviews/reviews-sql.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import type * as Usage from "../src/tenant/usage/usage.ts";
 import * as ViewsSql from "../src/tenant/views/views-sql.ts";
@@ -11651,7 +11652,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     ).toEqual([1, 3, 2]);
   });
 
-  it("lists one person's open pull requests the longest waiting first from their own rows, reading as many rows however many others are open", async () => {
+  it("lists one person's open pull requests from their own rows, longest waiting or newest first, reading as many rows however many others are open", async () => {
     const t = tenantName("org");
     const waitsOn = (accounts: number[]): Partial<Reviews.Entry> => ({
       pull: {
@@ -11706,7 +11707,11 @@ describe("the feed and reviews, as a reader sees them", () => {
     // Reopened, #2 waits from then: after #1's restart.
     expect(await numbers(requested)).toEqual([1, 2]);
 
-    const read = () =>
+    const read = (
+      sort: "waiting" | "updated",
+      limit = 30,
+      cursor: string | null = null,
+    ) =>
       runInDurableObject(
         env.TenantDomain.getByName(t),
         (tenant: TenantDomain) => {
@@ -11731,10 +11736,10 @@ describe("the feed and reviews, as a reader sees them", () => {
               repoId: null,
               kind: "pull",
               q: null,
-              sort: "waiting",
+              sort,
               narrow: { requestedId: A.person },
-              cursor: null,
-              limit: 30,
+              cursor,
+              limit,
             },
             Date.now(),
           );
@@ -11742,15 +11747,52 @@ describe("the feed and reviews, as a reader sees them", () => {
           return {
             numbers: page.reviews.map((r) => r.number),
             read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+            cursor: page.cursor,
+            incomplete: page.incomplete === true,
           };
         },
       );
-    const few = await read();
+    const few = await read("waiting");
     expect(few.numbers).toEqual([1, 2]);
+    // Newest update first: #2 reopened last.
+    const newest = await read("updated");
+    expect(newest.numbers).toEqual([2, 1]);
     await deliver(t, orgStream, others(300));
-    expect(await read()).toEqual(few);
-    // The route's declared 60 holds for this page.
+    expect(await read("waiting")).toEqual(few);
+    expect(await read("updated")).toEqual(newest);
+    // The route's declared 60 holds for these pages. Rows read, with 60 or 360 others open: the
+    // longest waiting 10 either way; the newest first 14 either way, where walking the Tenant's
+    // open pull requests read 135 and 255.
     expect(few.read).toBeLessThanOrEqual(60);
+    expect(newest.read).toBeLessThanOrEqual(60);
+    expect(newest).toMatchObject({ cursor: null, incomplete: false });
+    // A page at a time, from the last row's place.
+    const first = await read("updated", 1);
+    expect(first.numbers).toEqual([2]);
+    const second = await read("updated", 1, first.cursor);
+    expect(second).toMatchObject({ numbers: [1], cursor: null });
+    // Past the cap, the list says it's incomplete and goes on from where it stopped.
+    const capped = await runInDurableObject(
+      env.TenantDomain.getByName(t),
+      (tenant: TenantDomain) => {
+        const context = tenant.initContext();
+        if (context === undefined) throw new Error("no Tenant");
+        return ReviewsSql.personUpdated(context.sql, {
+          state: "open",
+          repoId: null,
+          kind: "pull",
+          authorId: null,
+          involvedId: null,
+          match: null,
+          narrow: { requestedId: A.person },
+          closed: [],
+          after: null,
+          cap: 1,
+        });
+      },
+    );
+    expect(capped?.keys.length).toBe(1);
+    expect(capped?.capped).toBe(true);
   });
 
   it("searches bodies and comments too, as each update carries them, up to 16,000 characters", async () => {

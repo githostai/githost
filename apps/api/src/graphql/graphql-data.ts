@@ -267,6 +267,11 @@ class GraphqlData {
   private readonly logins = new Memo<ReadonlyMap<string, number>>();
   private readonly forkViews = new Memo<Repo.View | null>();
   private readonly others = new Memo<GraphqlOtherRepo | null>();
+  private othersWaiting: {
+    readonly repoId: number;
+    readonly answer: (o: GraphqlOtherRepo | null) => void;
+    readonly fail: (error: unknown) => void;
+  }[] = [];
   private readonly labelPages = new Memo<Repo.Page<Issues.LabelVal>>();
   private readonly assignablePages = new Memo<Repo.Page<Account>>();
   private readonly labelPicks = new Memo<Issues.Picker<Issues.LabelVal>>();
@@ -378,21 +383,46 @@ class GraphqlData {
   }
 
   /**
-   * A repository not opened for the request (a fork's parent), as the caller reads it: its Tenant
-   * entry from repo's merged `readable` on the caller's seal (1), and its owner from the
-   * directory's names (1), in parallel (the `repoParent` source, 2). null when the caller can't
-   * read it or the directory no longer names it.
+   * A repository not opened for the request (a fork's parent, a Project item's), as the caller
+   * reads it: its Tenant entry from repo's merged `readable` on the caller's seal (1), and its owner
+   * from the directory's names (1), in parallel (the `repoParent` and `projectItemRepos` sources,
+   * 2). Those asked for together, such as every item's on a page, are read together, up to
+   * OTHER_REPOS_A_READ at once. null when the caller can't read it or the directory no longer
+   * names it.
    */
   otherRepo(repoId: number): Promise<GraphqlOtherRepo | null> {
-    return this.others.once("other " + String(repoId), async () => {
+    return this.others.once(
+      "other " + String(repoId),
+      () =>
+        new Promise((answer, fail) => {
+          this.othersWaiting.push({ repoId, answer, fail });
+          if (this.othersWaiting.length === 1)
+            setTimeout(() => void this.readOthers(), 0);
+        }),
+    );
+  }
+
+  /** Read the repositories waiting, OTHER_REPOS_A_READ at a time. */
+  private async readOthers(): Promise<void> {
+    const some = this.othersWaiting.splice(0, OTHER_REPOS_A_READ);
+    if (this.othersWaiting.length > 0)
+      setTimeout(() => void this.readOthers(), 0);
+    const ids = some.map((w) => w.repoId);
+    try {
       const [found, names] = await Promise.all([
-        readReadable(this.deps.reads, { names: [], ids: [repoId] }),
-        namesOf(this.deps, [repoId], []),
+        readReadable(this.deps.reads, { names: [], ids }),
+        namesOf(this.deps, ids, []),
       ]);
-      const entry = found.found.find((f) => f.repo.repoId === repoId)?.repo;
-      const dir = names.repos.get(repoId);
-      return entry === undefined || dir === undefined ? null : { entry, dir };
-    });
+      for (const w of some) {
+        const entry = found.found.find((f) => f.repo.repoId === w.repoId)?.repo;
+        const dir = names.repos.get(w.repoId);
+        w.answer(
+          entry === undefined || dir === undefined ? null : { entry, dir },
+        );
+      }
+    } catch (error) {
+      for (const w of some) w.fail(error);
+    }
   }
 
   /**
@@ -1545,6 +1575,9 @@ type GraphqlPullCommits = Awaited<
 >;
 /** One of them. */
 type GraphqlPullCommit = GraphqlPullCommits["items"][number];
+
+/** The most repositories one `readable` read names (repo's MAX_READABLE). */
+const OTHER_REPOS_A_READ = 100;
 
 /** A repository read beside the opened ones: its Tenant entry as the caller reads it, and its names. */
 interface GraphqlOtherRepo {

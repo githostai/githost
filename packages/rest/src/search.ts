@@ -862,7 +862,12 @@ export async function searchIssues(
     total_count: Math.min(total, MAX_RESULTS),
     // A sort other than the read's own orders only the window read: said so when more matched.
     incomplete_results:
-      answers.some((a) => a.total?.capped === true || (a.omitted ?? 0) > 0) ||
+      answers.some(
+        (a) =>
+          a.total?.capped === true ||
+          (a.omitted ?? 0) > 0 ||
+          a.incomplete === true,
+      ) ||
       (sorted !== read && total > read.length),
     // githost's own: a search that finds nothing for want of a permission isn't taken for "none".
     ...(withheld.length === 0 ? {} : { withheld }),

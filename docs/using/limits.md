@@ -36,7 +36,8 @@ agents count against the organization, and yours against you.
 limit, how many machines are running, and when the month turns, in your own time. It's in dollars, at
 an hourly rate for each size of machine, which the page lists, so you can work out what an hour takes.
 Nobody is charged by it. Time on a [computer of your own](agents.md#set-up-a-computer-to-run-agents)
-never counts. What an agent spends on Claude isn't in it either: that's the agent's
+never counts. On a githost with plans, an agent's container time also comes out of the plan's minutes,
+the same allowance CI's checks use, and once those are used up its containers wait for the next month too. What an agent spends on Claude isn't in it either: that's the agent's
 [budget](agents.md).
 
 - **At 80%,** you get one [notification](notifications.md), naming the agents that used the most. An

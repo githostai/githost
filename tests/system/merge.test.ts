@@ -330,4 +330,52 @@ void describe("merging a pull request on serve:system", () => {
       ok(typeof read(body, "repository.owner.id") === "number", name);
     }
   });
+
+  void it("moves the pull requests into a deleted branch to where it merged, and closes those into one that never merged", async () => {
+    const work = join(tmp, "atlas");
+    const url = `${base.replace("://", `://ines:${token}@`)}/geo/atlas.git`;
+    const open = async (head: string, into: string): Promise<string> => {
+      await git(work, "checkout", "-q", "-B", head);
+      writeFileSync(join(work, `${head}.txt`), `${head}\n`);
+      await git(work, "add", "-A");
+      await git(work, "commit", "-qm", `Add ${head}`);
+      await git(work, "push", "-q", url, head);
+      const made = await api("POST", `${REPO}/pulls`, {
+        title: `Add ${head}`,
+        head,
+        base: into,
+      });
+      return `${REPO}/pulls/${String(field(made, "number"))}`;
+    };
+    const first = await open("first", "main");
+    const second = await open("second", "first");
+    await git(work, "push", "-q", url, "HEAD:refs/heads/unmerged");
+    const third = await open("third", "unmerged");
+    await until("mergeable", 60, async () =>
+      field(await api("GET", first), "mergeable") === true ? true : undefined,
+    );
+    await api("PUT", `${first}/merge`, { merge_method: "merge" });
+    await git(work, "push", "-q", url, "--delete", "first", "unmerged");
+    const stands = async (pull: string): Promise<unknown[]> => {
+      const p = await api("GET", pull);
+      return [field(p, "state"), field(field(p, "base"), "ref")];
+    };
+    const said = async (pull: string): Promise<unknown[]> =>
+      list(await api("GET", `${pull.replace("/pulls/", "/issues/")}/events`))
+        .map((e) => field(e, "event"))
+        .filter((e) => e !== "head_ref_pushed");
+    await until("third closed", 60, async () =>
+      (await stands(third))[0] === "closed" ? true : undefined,
+    );
+    await until("second moved", 60, async () =>
+      (await stands(second))[1] === "main" ? true : undefined,
+    );
+    deepStrictEqual(await stands(second), ["open", "main"]);
+    deepStrictEqual(await stands(third), ["closed", "unmerged"]);
+    ok((await said(second)).includes("automatic_base_change_succeeded"));
+    deepStrictEqual((await said(third)).slice(-2), [
+      "base_ref_deleted",
+      "closed",
+    ]);
+  });
 });

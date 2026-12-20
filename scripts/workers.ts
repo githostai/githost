@@ -2,10 +2,10 @@
 // (`cf build --mode local` and `astro build`, .cloudflare/output/v1/) run in one
 // Miniflare, in serve's own process.
 //
-// Why Miniflare directly, not `cf dev` or `vite preview` (program projects/selfhost/notebooks/deps.md,
-// "Where this points for serve"): serve runs one prebuilt build with no network after install, and
-// every request should reach workerd with no Node hop. `vite preview` puts Vite's Node server and
-// dispatchFetch in front of every request and fetches workers.cloudflare.com at start; `cf dev` and
+// Why Miniflare directly, not `cf dev` or `vite preview`: serve runs one prebuilt build with no
+// network after install, and every request should reach workerd with no Node hop. `vite preview`
+// puts Vite's Node server and dispatchFetch in front of every request and fetches
+// workers.cloudflare.com at start; `cf dev` and
 // `wrangler dev` add a proxy Worker, an inspector and watchers. Miniflare is the layer all of them
 // build on, documented for advanced use (developers.cloudflare.com/workers/testing/miniflare/), and
 // v5 takes the same configuration shape as cloudflare.config.ts. Since v5, Miniflare discovers no

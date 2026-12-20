@@ -657,8 +657,8 @@ export const PER_SECOND = Number(env("BACKUP_PER_SECOND") ?? 40);
  * The exports this process holds open, by id, each with how to drop it. A signal (a Container
  * stopped, a run timed out, Ctrl-C) ends Node without running exportRepo's `finally`, and an export
  * left open keeps its snapshot's triggers on the repository: on 2026-12-16 one left open by a run
- * that died mid-download made every write to githost/program fail once a deploy added a column
- * (program projects/selfhost/notebooks/restore-plan.md). So a signal drops them first. A SIGKILL
+ * that died mid-download made every write to githost/program fail once a deploy added a column.
+ * So a signal drops them first. A SIGKILL
  * can't be caught: the server's lease on a snapshot is the guard for that.
  */
 const openExports = new Map<string, () => Promise<unknown>>();
@@ -1292,8 +1292,12 @@ export async function restoreRepo(
   c: Client,
   dir: string,
   full: string,
-  /** Told the restore's id as soon as the repository's object gives it, before anything is sent into it. */
-  begun?: (id: string) => Promise<void>,
+  /**
+   * Told the restore's id as soon as the repository's object gives it, before anything is sent into
+   * it; and again, `committing`, before its commit is first asked for, from when it can't be abandoned
+   * and begun again but goes on (commitRestore).
+   */
+  begun?: (id: string, committing?: true) => Promise<void>,
 ) {
   const problems = await verifyExport(dir);
   if (problems.length > 0)
@@ -1360,7 +1364,27 @@ export async function restoreRepo(
       );
   }
   if (contents.keys !== undefined) await restoreKeys(c, api, id, dir);
-  return c.json("POST", `${api}/restore/${id}/commit`);
+  await begun?.(id, true);
+  return await commitRestore(c, api, id);
+}
+
+/**
+ * Restore `id`'s commit, asked for until it's done: each answer is a bounded part of it (the
+ * repository's object writes at most so much a request), and each ask goes on where the last stopped,
+ * so one asked again after a stop loses nothing. `api` is the repository's path (repoPath).
+ */
+export async function commitRestore(
+  c: Client,
+  api: string,
+  id: string,
+): Promise<{ rows: number }> {
+  for (;;) {
+    const r = await c.json<{ done: boolean; rows: number }>(
+      "POST",
+      `${api}/restore/${encodeURIComponent(id)}/commit`,
+    );
+    if (r.done) return { rows: r.rows };
+  }
 }
 
 /**
@@ -2419,21 +2443,34 @@ export async function restoreAll(
         throw new Error(
           `${parent}, whose wiki this is, didn't come back, so its wiki isn't restored into a repository of that name that may be someone else's`,
         );
-      // Begun before a stop: its object never committed it, so it's empty; abandoned and begun again.
-      if (was?.state === "begun" && was.id !== null) {
-        const r = await c.req(
-          "DELETE",
-          `${api}/restore/${encodeURIComponent(was.id)}`,
-          {
-            ok: [204, 404],
-          },
-        );
-        await r.arrayBuffer();
-      }
+      // Begun before a stop. Its commit begun: it goes on from where it was. Not yet: nothing of it
+      // is the repository's, so it's abandoned and begun again.
       const dir = await from.repo(name);
-      await restoreRepo(c, dir, name, (id) =>
-        say({ repos: { [name]: { state: "begun", id } } }),
-      );
+      if (was?.state === "begun" && was.id !== null && was.committing === true)
+        await commitRestore(c, api, was.id);
+      else {
+        if (was?.state === "begun" && was.id !== null) {
+          const r = await c.req(
+            "DELETE",
+            `${api}/restore/${encodeURIComponent(was.id)}`,
+            {
+              ok: [204, 404],
+            },
+          );
+          await r.arrayBuffer();
+        }
+        await restoreRepo(c, dir, name, (id, committing) =>
+          say({
+            repos: {
+              [name]: {
+                state: "begun",
+                id,
+                ...(committing === true ? { committing } : {}),
+              },
+            },
+          }),
+        );
+      }
       const failures: RestoreFailure[] = [];
       if (parent === undefined) {
         // A grant to one of the acceptance interface's own agents isn't a failure: they were left out.
