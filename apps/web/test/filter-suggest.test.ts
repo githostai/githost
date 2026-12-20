@@ -87,6 +87,12 @@ void test("past the colon, the values the qualifier takes", () => {
   assert.deepEqual(labels("sprint:s"), ["Sprint 1", "Sprint 2"]);
   assert.deepEqual(labels("no:pr"), ["priority"]);
   assert.deepEqual(labels("assignee:"), ["@me"]);
+  // A select's option carries its color for its dot; nothing else does.
+  const colors = (text: string) =>
+    suggest(text, text.length, fields)?.items.map((i) => i.color);
+  assert.deepEqual(colors("status:d"), ["GRAY"]);
+  assert.deepEqual(colors("sprint:s"), [undefined, undefined]);
+  assert.deepEqual(colors("st"), [undefined]);
   // What's typed whole offers nothing more.
   assert.deepEqual(labels("is:open"), []);
   assert.deepEqual(labels("label:"), []);

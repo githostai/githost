@@ -4,7 +4,7 @@
 // Project's fields, which the page already holds (≤ 50 fields, ≤ 50 options each, the iterations'
 // kept window), so it asks nothing of the server. The repository's own projects-filter.ts is what
 // the words mean; this only offers them.
-import type { FieldVal } from "@githost/repo/projects";
+import type { FieldVal, OptionColor } from "@githost/repo/projects";
 
 /** A field as the box needs it: its qualifier and the values it offers. */
 interface SuggestField {
@@ -14,6 +14,8 @@ interface SuggestField {
   readonly name: string;
   /** What it offers after its colon, in order. */
   readonly values: readonly string[];
+  /** A select's options' colors, by name, for the dot beside each as the table draws it. */
+  readonly colors: Readonly<Record<string, OptionColor>>;
 }
 
 /** One suggestion: what the list shows, what replaces the word being typed, and a short note. */
@@ -21,6 +23,8 @@ interface Suggestion {
   readonly label: string;
   readonly insert: string;
   readonly note: string;
+  /** A select option's color; undefined for anything else. */
+  readonly color: OptionColor | undefined;
 }
 
 /** The suggestions for the word at the caret, and where that word is in the text. */
@@ -93,6 +97,7 @@ function suggestFields(fields: readonly FieldVal[]): SuggestField[] {
           : f.dataType === "DATE"
             ? ["@today"]
             : f.options.map((o) => o.name),
+      colors: Object.fromEntries(f.options.map((o) => [o.name, o.color])),
     }));
 }
 
@@ -147,7 +152,12 @@ function suggest(
     const offer = (q: string, note: string): void => {
       if (seen.has(q) || !q.startsWith(typed)) return;
       seen.add(q);
-      items.push({ label: q + ":", insert: negate + q + ":", note });
+      items.push({
+        label: q + ":",
+        insert: negate + q + ":",
+        note,
+        color: undefined,
+      });
     };
     for (const [q, note] of QUALIFIERS) offer(q, note);
     for (const f of fields) offer(f.qualifier, f.name);
@@ -160,12 +170,11 @@ function suggest(
       .slice(comma + 1)
       .replace(/^"/, "")
       .toLowerCase();
+    const field = fields.find((f) => f.qualifier === qualifier);
     const values =
       qualifier === "has" || qualifier === "no"
         ? fields.map((f) => f.qualifier)
-        : (FIXED_VALUES[qualifier] ??
-          fields.find((f) => f.qualifier === qualifier)?.values ??
-          []);
+        : (FIXED_VALUES[qualifier] ?? field?.values ?? []);
     for (const v of new Set(values)) {
       if (!v.toLowerCase().startsWith(typed) || v.toLowerCase() === typed)
         continue;
@@ -173,6 +182,7 @@ function suggest(
         label: v,
         insert: negate + body.slice(0, colon + 1) + before + quoted(v),
         note: "",
+        color: field?.colors[v],
       });
     }
   }
