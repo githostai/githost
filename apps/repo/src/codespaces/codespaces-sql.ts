@@ -1,4 +1,5 @@
-// The codespaces aspect's DO SQL (migrations/codespaces). Only codespaces-ops writes it.
+// The codespaces aspect's DO SQL (migrations/codespaces). Only codespaces-ops writes it, but for deleteAll,
+// which keys' settling calls when the repository moves to a new payer.
 // A value here is always a box sealed to the engine's keys ring; nothing here opens it.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as KeyPlace from "@githost/lib/key-place";
@@ -168,6 +169,23 @@ function deleteSecret(sql: SqlStorage, name: string): boolean {
     sql.exec("DELETE FROM codespaces_secrets WHERE name = ?", name)
       .rowsWritten > 0
   );
+}
+
+/**
+ * Every secret here and its selections: the repository moved to a new payer, whose people set their own.
+ * Keys' settling calls it, so the tables may not be here: a keys object builds them at its first codespaces
+ * request, and one that never had any has nothing to delete.
+ */
+function deleteAll(sql: SqlStorage): void {
+  const built = sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'codespaces_secrets'",
+    )
+    .one().n;
+  if (built === 0) return;
+  sql.exec("DELETE FROM codespaces_selected");
+  sql.exec("DELETE FROM codespaces_selected_agents");
+  sql.exec("DELETE FROM codespaces_secrets");
 }
 
 function selectSelected(
@@ -537,6 +555,7 @@ export {
   countSecrets,
   countSelected,
   deleteSecret,
+  deleteAll,
   migrations,
   putKey,
   putSecret,

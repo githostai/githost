@@ -16,6 +16,10 @@
  *
  * Slot `fields` goes inside the form, above the buttons: GitHub's "type the name to confirm"
  * input for what can't be undone (the page checks the typed value; `required` is only a hint).
+ *
+ * Slot `facts`, for a confirmation that changes several kinds of thing: `<li>`s under the body, one
+ * kind each, led by a `<strong>` that says what happens to it ("Deleted:"), so the person can scan
+ * for what they'd lose. Leave out a line with nothing in it.
  */
 import Icon from "./Icon.astro";
 interface Props {
@@ -46,6 +50,7 @@ const H = `h${level}` as "h2" | "h3" | "h4";
   </div>
   <div class="confirm-body">
     <p class="confirm-text"><slot /></p>
+    {Astro.slots.has("facts") && <ul class="confirm-facts"><slot name="facts" /></ul>}
     <form method="post" action={action} class="confirm-form">
       {Astro.slots.has("fields") && <slot name="fields" />}
       <div class="confirm-acts">

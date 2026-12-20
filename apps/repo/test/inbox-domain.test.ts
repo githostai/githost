@@ -4948,6 +4948,21 @@ describe("the agents' channel and the wake", () => {
     expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(1);
   });
 
+  it("wakes one whose session never began for a message sent after it slept (#464)", async () => {
+    const name = await fresh("agent");
+    // Started, it never answered, and its runner put it to sleep with nothing waiting.
+    await ok(name, "POST", "/asleep", auth("asleep"), {
+      sessionId: "s-1",
+      at: 0,
+    });
+    await settle(name, 2 * 60_000);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(0);
+    // Its person sends it a message.
+    await deliver(name, delivery(1, { event: "m1" }));
+    await settle(name, 35_000);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(1);
+  });
+
   it("wakes at once one that listened, then slept with something new waiting", async () => {
     const name = await fresh("agent");
     const first = await openChannel(name);

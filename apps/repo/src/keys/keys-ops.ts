@@ -32,6 +32,7 @@ import { mintRepoSeal } from "../repo/mint.ts";
 import type * as Reach from "../tenant/reach/reach.ts";
 import type * as Tenant from "../tenant/tenant.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
+import * as CodespacesSql from "../codespaces/codespaces-sql.ts";
 import * as Keys from "./keys.ts";
 import * as KeysSql from "./keys-sql.ts";
 
@@ -221,6 +222,7 @@ function causedBy(
 /**
  * Whose the repository is, as Repo just said it. When it has changed hands since, every use here ends:
  * whoever has it now chose none of the agents given its keys, and that holds if it comes back too.
+ * When it has a new payer (a person moved it), the saved keys go as well.
  * False when Repo said it before a transfer this object has already heard of. `cause`: the transfer's
  * act, when Repo says it; a write that gets here first can't.
  */
@@ -234,8 +236,10 @@ function settled(
   const held = KeysSql.selectOwner(sql);
   if (held !== undefined && owner.generation <= held.generation)
     return owner.generation === held.generation;
-  // Both owners get a copy of what the transfer ended.
-  if (held !== undefined)
+  // Both owners get a copy of what the transfer ended, each key named by its whole id: an object
+  // from before the log has no scope until it's written here.
+  if (held !== undefined) {
+    KeysSql.putOwner(sql, held, Keys.keysName(context.ref));
     AuditSql.act(
       storage,
       causedBy(cause, now, "repository-transferred", [
@@ -252,8 +256,16 @@ function settled(
         KeysSql.deleteJobs(sql);
         // Asked of the last owner, by agents whoever has it now didn't choose.
         KeysSql.deleteAsks(sql);
+        // Saved by the last owner's people, for their own use: they stay with them, and whoever
+        // has it now saves their own. A retired agent's hand-back stays with one payer, so keeps them.
+        if (held.tenantId !== owner.tenantId) {
+          KeysSql.deleteSaved(sql);
+          // A repository's Codespaces secrets live here too (`r<repoId>`), set by the same people.
+          CodespacesSql.deleteAll(sql);
+        }
       },
     );
+  }
   KeysSql.putOwner(sql, owner, Keys.keysName(context.ref));
   return true;
 }

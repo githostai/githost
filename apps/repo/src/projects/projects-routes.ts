@@ -698,7 +698,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 5,
     summary:
       "Projects.FramedViewItems: GitHub's view items, the view's filter applied, in its order, a page (first, after, texts as GET /items's), with the view and every view (≤ MAX_VIEWS); view 0 is the first view. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). With ?whole=1 a page in the Project's order ends before the first item whose owner wasn't asked, and a filtered or sorted one asks three more owners (3), answering no rows, `unasked` and a cursor that goes on while some are left.",
-    rows: { read: 100, written: 0 },
+    // And a filter's iteration offsets past the kept window: at most 212 rows (projects-sql.ts fieldsTitled).
+    rows: { read: 100 + 212, written: 0 },
   },
   {
     aspect: "projects",

@@ -213,13 +213,24 @@ interface RepoEdit {
   readonly settings?: Partial<RepoSettings> | undefined;
 }
 
-/** POST /transfer. Applied only while the owner is still `from` and `generation` is newer. */
+/** POST /transfer. Applied only while the owner is still `from`; the repository picks the next generation. */
 interface RepoTransfer {
   readonly from: AccountId;
   readonly to: AccountId;
   readonly toTenant: AccountId;
-  readonly generation: number;
   readonly reason: "user" | "retire";
+}
+
+/**
+ * GET /transfer: what a person's move would leave behind here, for the confirmation to name.
+ * People, teams and saved keys are counted where they're kept, the Tenant and the keys object.
+ */
+interface RepoLeftBehind {
+  readonly hooks: number;
+  readonly secrets: number;
+  readonly variables: number;
+  /** Branch rules that let someone skip them by name, which stops. */
+  readonly bypassRules: number;
 }
 
 /** Why a ref moved (the gateway's ref_log `reason`). */
@@ -412,6 +423,7 @@ export type {
   RepoView as View,
   RepoEdit as Edit,
   RepoTransfer as Transfer,
+  RepoLeftBehind as LeftBehind,
   RepoRefUpdate as RefUpdate,
   RepoRefReason as RefReason,
   RepoErrorType as ErrorType,

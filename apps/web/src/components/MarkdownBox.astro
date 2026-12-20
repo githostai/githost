@@ -5,34 +5,72 @@
  * (pages/[owner]/[repo]/preview.astro), without leaving the page or losing a word. Without
  * JavaScript it's the box alone.
  *
+ * On a repository's page it also takes images (githost/githost#482): a button, a paste or a drop.
+ * Each asks first for a sentence on what the image shows, then goes up to the repository's images
+ * (pages/[owner]/[repo]/images) while a line in the text says so, and its Markdown takes that line's
+ * place. A refusal is said in the box in the server's own words, and the text is left as it was.
+ *
  * @example <MarkdownBox><textarea name="body" …></textarea></MarkdownBox>
  */
 // Drawn by the preview's answer, so its styles have to be on the page that shows it.
 import "./collab/Body.astro";
+import Button from "./Button.astro";
 import { repoParam, repoPath } from "../lib/format";
+import { IMAGE_LIMIT_SAID } from "../lib/markdown-box";
 interface Props {
   /** On a line's comment, the lines a suggestion would replace: encoded in the page, since they're
    *  code, and code is only ever text there (an attribute keeps a `<` as it is). */
   original?: string | undefined;
 }
 const { original } = Astro.props;
-// The repository its page is of, which says what #12 means; on a page of none, it's the box alone.
-const at = Astro.params.repo === undefined ? undefined : `${repoPath(repoParam(Astro.params))}/preview`;
+// The repository its page is of, which says what #12 means and keeps the images; on a page of none,
+// it's the box alone.
+const repo = Astro.params.repo === undefined ? undefined : repoPath(repoParam(Astro.params));
 ---
-<div class="md-box" data-md-box={at} data-original={original === undefined ? undefined : encodeURIComponent(original)}>
+<div class="md-box" data-md-box={repo === undefined ? undefined : `${repo}/preview`} data-md-images={repo === undefined ? undefined : `${repo}/images`} data-original={original === undefined ? undefined : encodeURIComponent(original)}>
   <div class="view-tabs md-tabs" role="group" aria-label="View" hidden>
     <button type="button" class="view-tab" data-md-view="write" aria-pressed="true">Write</button>
     <button type="button" class="view-tab" data-md-view="preview" aria-pressed="false">Preview</button>
   </div>
   <slot />
   <div class="md-preview" role="region" aria-label="Preview" aria-live="polite" tabindex="-1" hidden></div>
+  <div class="md-image" hidden>
+    <div class="md-image-add">
+      <Button size="sm" icon="upload" data-md-pick="">Add an image</Button>
+      <span class="hint">{IMAGE_LIMIT_SAID}</span>
+      <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" data-md-file hidden />
+    </div>
+    <div class="md-image-alt" role="group" aria-label="Describe the image" hidden>
+      <label class="md-image-ask">
+        <span>What does <b data-md-name></b> show?</span>
+        <input type="text" class="input" data-md-alt maxlength="1000" autocomplete="off" />
+      </label>
+      <span class="hint">One sentence, for anyone who can't see it. It goes in the text with the image.</span>
+      <div class="md-image-act">
+        <Button size="sm" data-md-put="">Add image</Button>
+        <Button size="sm" data-md-drop="">Cancel</Button>
+      </div>
+    </div>
+    <p class="md-image-said small" role="status" aria-live="polite"></p>
+  </div>
 </div>
 <style>
   .md-tabs { margin-block-end: var(--space-inline); }
   .md-preview { padding: var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-canvas); overflow-wrap: anywhere; }
   .md-preview:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: -1px; }
+  .md-image { display: flex; flex-direction: column; gap: var(--space-inline); margin-block-start: var(--space-inline); }
+  .md-image[hidden], .md-image-alt[hidden] { display: none; }
+  .md-image-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); }
+  .md-image-alt { display: flex; flex-direction: column; gap: var(--space-pair); padding: var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-subtle); }
+  .md-image-ask { display: flex; flex-direction: column; gap: var(--space-pair); }
+  .md-image-ask b { overflow-wrap: anywhere; }
+  .md-image-act { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
+  .md-image-said { margin: 0; }
+  .md-image-said:empty { display: none; }
+  .md-image-said.md-refused { color: var(--fg-danger); }
 </style>
 <script>
-  import { previewBoxes } from "../lib/markdown-box";
+  import { previewBoxes, imageBoxes } from "../lib/markdown-box";
   previewBoxes(document);
+  imageBoxes(document);
 </script>

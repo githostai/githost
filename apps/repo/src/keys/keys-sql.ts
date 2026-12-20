@@ -404,12 +404,17 @@ function deleteJobs(sql: SqlStorage): void {
   sql.exec("DELETE FROM keys_jobs RETURNING job_id").toArray();
 }
 
+/** Every saved key, each with its entry: the repository moved to a new payer. */
+function deleteSaved(sql: SqlStorage): void {
+  sql.exec("DELETE FROM keys_saved RETURNING number").toArray();
+}
+
 /** Every key and every use of one, each with its entry: the repository is purged. */
 function deleteKeys(sql: SqlStorage): void {
   deleteUsers(sql);
   deleteAllWorkflows(sql);
   deleteAllMirror(sql);
-  sql.exec("DELETE FROM keys_saved RETURNING number").toArray();
+  deleteSaved(sql);
 }
 
 type WorkflowsRow = {
@@ -858,6 +863,7 @@ export {
   countAsks,
   countAsksBy,
   deleteAsk,
+  deleteSaved,
   setTold,
   deleteAsks,
   hasAsk,
