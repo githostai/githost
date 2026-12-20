@@ -117,6 +117,7 @@ async function joins(answer: string): Promise<string> {
   );
   let said = "";
   let answered = 0;
+  let typed = 0;
   c.stdout.on("data", (d: Buffer) => {
     said += d.toString();
     const asked = said.split("[y/N]").length - 1;
@@ -126,13 +127,15 @@ async function joins(answer: string): Promise<string> {
     }
     if (asked === 2 && answered === 1) {
       answered = 2;
-      // Nothing more is typed, so `cat` ends after it: a moment after, since a Mac's script can pass
-      // on the end of its input before what came just ahead of it.
       setTimeout(() => {
         c.stdin.write(answer);
-        setTimeout(() => c.stdin.end(), 1500);
+        typed = said.length;
       }, 300);
     }
+    // Nothing more is typed, so `cat` ends, but only once join has said what follows the answer: a
+    // Mac's script can pass on the end of its input ahead of what came just before it.
+    if (typed > 0 && said.length > typed && !c.stdin.writableEnded)
+      c.stdin.end();
   });
   const late = setTimeout(() => c.kill(), 90_000);
   await new Promise((done) => c.on("close", done));
