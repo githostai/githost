@@ -15,6 +15,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
+import type * as Credential from "../credential/credential.ts";
 import * as CredentialClient from "../credential/credential-client.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
 import { signService } from "../sign.ts";
@@ -124,7 +125,7 @@ async function noticeStopped(
 /**
  * One step: a leaving's first tells the owners what stopped (noticeStopped, 1). Then up to MEMBER_LEFT_PAGE
  * agents past the cursor have the member's tokens revoked, in order; the cursor moves past each that
- * answered. A failure stops the step there and tries again later; a full page queues the next at
+ * answered, and stays at one that has more to end. A failure stops the step there and tries again later; a full page queues the next at
  * once; a short one ends the walk. Never throws.
  */
 async function step(
@@ -157,8 +158,9 @@ async function step(
   });
   let after = walk.after;
   for (const accountId of ids) {
+    let more: Credential.MadeByMore | undefined;
     try {
-      await CredentialClient.revokeTokensMadeBy(
+      more = await CredentialClient.revokeTokensMadeBy(
         { AccountDomain: context.env.AccountDomain, token },
         { accountId },
         lost,
@@ -168,6 +170,12 @@ async function step(
       console.error("member-left: an agent didn't answer", accountId, error);
       AgentsSql.advanceMemberLeft(context.sql, lost, memberId, walk.at, after);
       queueStep(context, lost, memberId, Date.now() + MEMBER_LEFT_RETRY_MS);
+      return;
+    }
+    // It has more of their tokens than one ask ends: the next step begins with it again.
+    if (more !== undefined) {
+      AgentsSql.advanceMemberLeft(context.sql, lost, memberId, walk.at, after);
+      queueStep(context, lost, memberId, Date.now());
       return;
     }
     after = accountId;

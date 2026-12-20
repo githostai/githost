@@ -2181,20 +2181,23 @@ function revokeToken(
  */
 const CLOCKS_APART_MS = 10_000;
 
+/** The tokens one ask ends for a demotion: the walk asks again while there are more. */
+const DEMOTED_PAGE = 5;
+
 /**
- * The live tokens `madeBy` made for this account by `at` end, with the sessions their sign-ins opened:
+ * The live tokens `madeBy` made for this account by `at` end, a page of them for a demotion, with the sessions their sign-ins opened:
  * they left the organization that owns it, or own it no longer. One they made after, once they were
  * back, stays. A token the agent made with one of theirs ends as that one does. Whether an agent's
- * grant version went up,
- * for the route to deliver; false when there was nothing of theirs.
+ * grant version went up (`bumped`), for the route to deliver, and whether there may be `more`.
  */
 function revokeMadeBy(
   context: Account.Context,
   lost: Agents.StandingLost,
   { memberId: madeBy, at }: Agents.MemberLeftBody,
   now: number,
-): boolean {
+): { readonly bumped: boolean; readonly more: boolean } {
   const { sql, entity } = context;
+  const limit = lost === "demoted" ? DEMOTED_PAGE : null;
   // Nobody's act: it follows from their change of standing, which the organization's log has.
   const ended = AuditActs.act(
     context,
@@ -2213,16 +2216,20 @@ function revokeMadeBy(
         madeBy,
         at + CLOCKS_APART_MS,
         now,
+        limit,
       ),
   );
-  if (ended.length === 0) return false;
+  if (ended.length === 0) return { bumped: false, more: false };
   for (const tokenId of ended)
     CredentialSql.deleteSessionsOpenedBy(sql, {
       accountId: entity.accountId,
       tokenId,
     });
   scheduleAfterChange(context);
-  return AgentsOps.bumpGrantVersion(context, now);
+  return {
+    bumped: AgentsOps.bumpGrantVersion(context, now),
+    more: ended.length === limit,
+  };
 }
 
 /**

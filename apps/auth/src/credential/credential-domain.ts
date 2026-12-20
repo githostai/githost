@@ -369,7 +369,8 @@ async function postLeaked(
  * at /tokens/owner-demoted, owns it no longer; its walk calls, under `S(auth, member-left)`. The tokens
  * they made here by `at` end. At the top of its chain, a former owner still runs it as any member does,
  * so nothing changes here; when they left, the organization stops it too, and its session with it
- * (SessionOps.stopCreatorLeft). Its grant version goes up and reaches its home Tenant (1) when either
+ * (SessionOps.stopCreatorLeft). A demotion's end a page at a time: {more: true} while there may be
+ * others. Its grant version goes up and reaches its home Tenant (1) when either
  * changed anything.
  */
 async function postTokensMadeBy(
@@ -382,7 +383,12 @@ async function postTokensMadeBy(
   const heads = SessionOps.chainOf(access.context).at(-1) === memberId;
   if (lost === "demoted" && heads) return new Response(null, { status: 204 });
   const now = Date.now();
-  const revoked = CredentialOps.revokeMadeBy(access.context, lost, body, now);
+  const { bumped, more } = CredentialOps.revokeMadeBy(
+    access.context,
+    lost,
+    body,
+    now,
+  );
   // Nobody's act, as the tokens' end: it follows from their leaving, which the organization's log has.
   const stopped =
     lost === "left" &&
@@ -391,14 +397,16 @@ async function postTokensMadeBy(
       { actor: Audit.NOBODY, now, from: { act: null, why: "maker-left" } },
       () => SessionOps.stopCreatorLeft(access.context, memberId, now),
     );
-  if (revoked || stopped)
+  if (bumped || stopped)
     await AgentsOps.deliverGrantChange(
       access,
       stopped
         ? "The person it worked for left the organization"
         : "Tokens its maker made are revoked",
     );
-  return new Response(null, { status: 204 });
+  return more
+    ? AccountOps.json({ more } satisfies Credential.MadeByMore)
+    : new Response(null, { status: 204 });
 }
 
 /**

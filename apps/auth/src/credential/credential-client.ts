@@ -201,16 +201,22 @@ async function createFullToken(
 
 /**
  * `POST /tokens/made-by` for someone who left the organization, or `/tokens/owner-demoted` for a former
- * owner of it: end the tokens `memberId` made here by `at` (`S(auth, member-left)`).
+ * owner of it: end the tokens `memberId` made here by `at` (`S(auth, member-left)`). {more} while there may
+ * be others, so it's to be asked again; undefined: there are none.
  */
 async function revokeTokensMadeBy(
   access: Client.AccountAccess,
   ref: Account.Ref,
   lost: Agents.StandingLost,
   body: Agents.MemberLeftBody,
-): Promise<void> {
+): Promise<Credential.MadeByMore | undefined> {
   const path = lost === "left" ? "/tokens/made-by" : "/tokens/owner-demoted";
-  await Client.callAccount(access, ref, "POST", path, { json: body });
+  const response = await Client.callAccount(access, ref, "POST", path, {
+    json: body,
+  });
+  return response.status === 204
+    ? undefined
+    : await response.json<Credential.MadeByMore>();
 }
 
 /**

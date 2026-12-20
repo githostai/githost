@@ -709,7 +709,13 @@ interface CredentialLeakedResult {
   readonly unknown: number;
 }
 
+/** POST /tokens/owner-demoted's answer while there may be more tokens to end: ask again. */
+interface CredentialMadeByMore {
+  readonly more: true;
+}
+
 export type {
+  CredentialMadeByMore as MadeByMore,
   CredentialBrowserVal as BrowserVal,
   CredentialBrowserCodeBody as BrowserCodeBody,
   CredentialBrowserCode as BrowserCode,

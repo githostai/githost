@@ -1891,7 +1891,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "member-left")],
     subrequests: 1,
     summary:
-      "At an agent: `memberId` owns its organization no longer, and is a member of it. The tokens they made here by `at` end, and those the agent made with one of them, with the sessions they opened; none when they head its chain. Its grant version goes up and reaches its home Tenant (1) when any did.",
+      "At an agent: `memberId` owns its organization no longer, and is a member of it. The tokens they made here by `at` end, and those the agent made with one of them, with the sessions they opened; none when they head its chain. At most 5 an ask: 200 {more: true} while there may be others, and the walk asks again; 204 when there are none. Its grant version goes up and reaches its home Tenant (1) when any did.",
+    rows: { read: 120, written: 70 },
   },
 ];
 

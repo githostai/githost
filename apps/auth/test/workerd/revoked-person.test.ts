@@ -18,6 +18,7 @@
 //
 // Revoking one of the person's own tokens leaves their agents working, by design: an agent holds
 // tokens of its own (docs/using/access.md).
+import type { SqlStorage } from "@cloudflare/workers-types";
 import {
   env,
   runDurableObjectAlarm,
@@ -26,6 +27,7 @@ import {
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
+import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
   ACCOUNTS,
@@ -166,6 +168,34 @@ async function hear(lost: "left" | "demoted", at: number): Promise<void> {
     { memberId: ACCOUNTS.person, at },
   );
   expect(heard.status, JSON.stringify(heard.body)).toBe(204);
+}
+
+/** The rows account `id`'s object reads and writes from now until the answer is called, as they're billed. */
+async function countRows(
+  id: number,
+): Promise<() => { read: number; written: number }> {
+  const cursors: ReturnType<SqlStorage["exec"]>[] = [];
+  let counting = true;
+  await runInDurableObject(stubAt(id), (instance, state) => {
+    if (!(instance instanceof AccountDomain)) throw new Error("not an Account");
+    const sql = instance.context?.sql ?? state.storage.sql;
+    const exec = sql.exec.bind(sql);
+    Object.defineProperty(sql, "exec", {
+      configurable: true,
+      value: (query: string, ...bindings: unknown[]) => {
+        const cursor = exec(query, ...bindings);
+        if (counting) cursors.push(cursor);
+        return cursor;
+      },
+    });
+  });
+  return () => {
+    counting = false;
+    return {
+      read: cursors.reduce((sum, { rowsRead }) => sum + rowsRead, 0),
+      written: cursors.reduce((sum, { rowsWritten }) => sum + rowsWritten, 0),
+    };
+  };
 }
 
 /** The keys of the notices the organization's owners have of agents that stopped. */
@@ -709,6 +739,48 @@ describe("an owner of an organization made a member of it", () => {
     expect(await newest(own.id)).toMatchObject({ state: "stopping" });
     expect(await newest(other.id)).toMatchObject({ state: "running" });
     expect(await stoppedNotices()).toBe(1);
+  });
+
+  it("loses every token they made for an agent, however many", async () => {
+    const { other, token } = await twoAgents();
+    const tokens = [token];
+    for (let i = 0; i < 11; i++) tokens.push(await mintedBy(other.id));
+    await setMembers("org", ["stranger"], ["person"]);
+    await hear("demoted", Date.now());
+    await settle(ACCOUNTS.org);
+    for (const each of tokens)
+      expect(await verifies(other.id, each)).toBe(false);
+    expect(await verifies(other.id, other.token)).toBe(true);
+  });
+
+  it("ends them within the rows its route declares, however many there are", async () => {
+    const { other } = await twoAgents();
+    for (let i = 0; i < 29; i++) await mintedBy(other.id);
+    const asks: { status: number; read: number; written: number }[] = [];
+    do {
+      const rows = await countRows(other.id);
+      const answer = await call(
+        other.id,
+        await serviceSeal("auth", "member-left", { for: other.id }),
+        "POST",
+        "/tokens/owner-demoted",
+        { memberId: ACCOUNTS.person, at: Date.now() },
+      );
+      asks.push({ status: answer.status, ...rows() });
+    } while (asks.at(-1)?.status === 200 && asks.length < 20);
+    // Five an ask, and a last one that finds none.
+    expect(asks.map(({ status }) => status)).toEqual([
+      200, 200, 200, 200, 200, 200, 204,
+    ]);
+    const declared = ACCOUNT_ROUTES.find(
+      ({ path, aspect }) =>
+        path === "/tokens/owner-demoted" && aspect === "credential",
+    )?.rows;
+    if (declared === undefined) throw new Error("no rows declared");
+    for (const { read, written } of asks) {
+      expect(read).toBeLessThanOrEqual(declared.read);
+      expect(written).toBeLessThanOrEqual(declared.written);
+    }
   });
 
   it("keeps a token they made once they owned it again", async () => {

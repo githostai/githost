@@ -222,7 +222,9 @@ function revokeToken(
 
 /**
  * Revoke the live personal tokens `madeBy` made for the account by `until`, and those that came from
- * one they made by then, whoever made these; their ids (TokenMadeBy, TokenOriginBy).
+ * one they made by then, whoever made these: at most `limit` of them (null: all). Their ids. Each half
+ * reads its own index (TokenMadeBy, TokenOriginBy) and stops at `limit`: the two in one condition would
+ * read every token the account ever had.
  */
 function revokeTokensMadeBy(
   sql: SqlStorage,
@@ -230,17 +232,19 @@ function revokeTokensMadeBy(
   madeBy: number,
   until: number,
   now: number,
+  limit: number | null,
 ): readonly string[] {
   return sql
     .exec<{ tokenId: string }>(
-      "UPDATE Token SET revokedAt = ? WHERE accountId = ? AND kind = 'p' AND revokedAt IS NULL AND " +
-        "((madeBy = ? AND createdAt <= ?) OR (originBy = ? AND originAt <= ?)) RETURNING tokenId",
+      "UPDATE Token SET revokedAt = ?1 WHERE accountId = ?2 AND tokenId IN (" +
+        "SELECT tokenId FROM (SELECT tokenId FROM Token INDEXED BY TokenMadeBy WHERE accountId = ?2 AND madeBy = ?3 AND createdAt <= ?4 AND kind = 'p' AND revokedAt IS NULL LIMIT ?5) " +
+        "UNION SELECT tokenId FROM (SELECT tokenId FROM Token INDEXED BY TokenOriginBy WHERE accountId = ?2 AND originBy = ?3 AND originAt <= ?4 AND kind = 'p' AND revokedAt IS NULL LIMIT ?5) " +
+        "LIMIT ?5) RETURNING tokenId",
       now,
       accountId,
       madeBy,
       until,
-      madeBy,
-      until,
+      limit ?? -1,
     )
     .toArray()
     .map((r) => r.tokenId);
@@ -419,17 +423,25 @@ function deleteRetention(
     .toArray()[0];
 }
 
-/** When the oldest ended personal token of the account is due to go; null when none has ended. */
+/**
+ * When the oldest ended personal token of the account is due to go; null when none has ended or will.
+ * The first of TokenEnded, which holds this account's alone, so one row however many there are. The
+ * range passes over the tokens that never end: nulls come first.
+ */
 function selectNextEndedDue(sql: SqlStorage, accountId: number): number | null {
   const row = sql
-    .exec<{ ended: number | null }>(
-      "SELECT min(" +
+    .exec<{ ended: number }>(
+      "SELECT " +
         ENDED +
-        ") AS ended FROM Token WHERE accountId = ? AND kind = 'p'",
+        " AS ended FROM Token INDEXED BY TokenEnded WHERE accountId = ? AND kind = 'p' AND " +
+        ENDED +
+        " >= 0 ORDER BY " +
+        ENDED +
+        " LIMIT 1",
       accountId,
     )
-    .one();
-  return row.ended === null ? null : row.ended + ENDED_TOKEN_KEEP_MS;
+    .toArray()[0];
+  return row === undefined ? null : row.ended + ENDED_TOKEN_KEEP_MS;
 }
 
 const SESSION_TOKEN_COLUMNS = "accountId, hash, session, createdAt, expiresAt";
