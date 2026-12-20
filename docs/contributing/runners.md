@@ -94,6 +94,7 @@ So **any code that looks at a clone has to allow for one that isn't back yet.** 
 
 A stop, a retirement and a renewal push what the agent hadn't pushed (`ended.rs`). githostd reads the clone as data and runs none of its git configuration or hooks, since the agent could have written those.
 
+- **When githost says to wait, githostd waits and asks again,** for up to five minutes over the session's repositories. What it still can't push stays in the agent's folder.
 - **The agent's person is told when work couldn't be pushed,** and whether its folder was saved. When everything was pushed, a folder that couldn't be saved is only logged.
 - **A renewal checks budget, room and disk before it ends the old session.** githost counts it only when githostd says the old session ended. Otherwise the old one carries on as it was.
 
