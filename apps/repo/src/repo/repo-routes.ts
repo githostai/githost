@@ -185,6 +185,8 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "What a person's move would leave behind here, for its confirmation: webhooks, Actions secrets and variables, and branch rules anyone may skip by name (members:admin).",
+    // Counts over each table at its limit: MAX_HOOKS 20, MAX_SECRETS 100, MAX_VARIABLES 500, MAX_RULES 100; and the role's.
+    rows: { read: 20 + 100 + 500 + 100 + 10, written: 0 },
   },
   // events
   {

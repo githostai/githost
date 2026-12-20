@@ -10166,11 +10166,14 @@ jobs:
       expect(
         ask.html.includes("Transfer ada/moving to guild?") &&
           ask.html.includes("Transfer ada/moving</button>") &&
-          ask.html.includes("<strong>Goes with it:</strong>") &&
+          /<strong[^>]*>Goes with it:<\/strong>/.test(ask.html) &&
           // A new repository has nobody to lose and nothing to delete: those lines are left out.
           !ask.html.includes("Loses access:") &&
           !ask.html.includes("Deleted:"),
-        "the confirmation doesn't name the act and what goes, or names what isn't there",
+        `the confirmation doesn't name the act and what goes, or names what isn't there: ${ask.status} ${
+          /<div class="confirm-body[\s\S]*?<\/ul>/.exec(ask.html)?.[0] ??
+          ask.html.slice(0, 400)
+        }`,
       );
       v = await audit(`${S}?confirm=transfer&to=guild`, ask.html);
       expect(v.length === 0, v.join("\n    "));
