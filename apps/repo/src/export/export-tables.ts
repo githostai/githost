@@ -176,12 +176,15 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   },
 
   // Images in what people wrote (the bytes travel as R2 objects at images/<repo id>/<image id>).
-  // Rows still `uploading` have no object: restore drops them.
+  // Rows still `uploading`, or gone, have no object: restore drops them.
   images: {
     repo_id: "repo",
     uploader_id: "account",
     uploader_owner_id: "account",
   },
+  // The outside images' bytes held (githost#488). Restore drops the images still uploading, so the
+  // count it carries may stand above theirs by what was in flight: it errs toward refusing.
+  images_allowance: {},
 
   // Deployments: what was deployed where, how each went, and the environments.
   environments: { repo_id: "repo" },

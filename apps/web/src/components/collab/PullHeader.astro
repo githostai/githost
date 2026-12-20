@@ -7,9 +7,9 @@
  * @example <PullHeader repo={name} pull={pull} tab="conversation" />
  */
 import type { Pull } from "../../lib/collab";
-import { authorMove, checksFailing, headBranch, kindOf, ms, names, ownersOf, sentenceName } from "../../lib/collab";
+import { authorMove, checksFailing, headBranch, kindOf, ms, names, ownersOf, sentenceName, type PageNaming } from "../../lib/collab";
 import Session from "../Session.astro";
-import { commitPath, plural, pullCommitsPath, pullFilesPath, pullPath, queuePath } from "../../lib/format";
+import { commitPath, pageWhere, plural, pullCommitsPath, pullFilesPath, pullPath, queuePath } from "../../lib/format";
 import { ordinal } from "../../lib/collab-forms";
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
@@ -21,6 +21,7 @@ import Who from "../Who.astro";
 import IssueState from "./IssueState.astro";
 import ItemHead from "./ItemHead.astro";
 import NextBand from "./NextBand.astro";
+const naming: PageNaming = { where: pageWhere(Astro.params, Astro.url.pathname), me: Astro.locals.me };
 interface Props {
   repo: string;
   pull: Pull;
@@ -62,7 +63,7 @@ const w = conflict || failing ? { kind: "author" as const, logins: [pull.user.lo
 // An agent in a sentence goes by its own name: "runner-cloud", never "githost/runner-cloud".
 const bare = (login: string): string => login.slice(login.indexOf("/") + 1);
 const waitLine = !open || !w || w.kind === "nobody" ? null
-  : w.kind === "author" ? (draft ? `${sentenceName(pull.user)} is still working on it` : failing ? "Required checks are failing" : authorMove(sentenceName(pull.user), pull.base.ref, conflict))
+  : w.kind === "author" ? (draft ? `${sentenceName(pull.user, naming)} is still working on it` : failing ? "Required checks are failing" : authorMove(sentenceName(pull.user, naming), pull.base.ref, conflict))
   : w.kind === "reviewers" ? (w.logins.length ? `Ready for ${names(w.logins.map(bare))} to review` : "Ready for review")
   : w.logins.length ? `Ready for ${names(w.logins.map(bare))} to merge` : "Ready to merge";
 // Provenance: whom the author acts for, and the latest session that says why (from GET pull).
