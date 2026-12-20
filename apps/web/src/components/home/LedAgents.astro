@@ -1,0 +1,81 @@
+---
+/**
+ * The agents the reader leads directly, on Home (lib/home/led.ts): a line or two each, in the agent's own
+ * words, with when it said them. One that has stopped says that and why, in place of its last words,
+ * which aren't current. With `goals`, where no Project's order says what the work is for, each opens
+ * with the goal it was set.
+ *
+ * @example <LedAgents agents={led} goals={orders.length === 0} me={me} who={home.who} />
+ */
+import { leadWords, type LedAgent } from "../../lib/home/led";
+import type { People } from "../../lib/repo/collab";
+import { refKey, statusParts, statusRefs } from "../../lib/status-refs";
+import { accountPath, agentShown, issuePath, ownerObvious } from "../../lib/format";
+import IdentityMark from "../IdentityMark.astro";
+import StatusText from "../StatusText.astro";
+import Time from "../Time.astro";
+
+interface Props {
+  agents: readonly LedAgent[];
+  goals: boolean;
+  me: Parameters<typeof ownerObvious>[2];
+  who: People;
+}
+const { agents, goals, me, who } = Astro.props;
+
+type Issue = NonNullable<NonNullable<LedAgent["said"]>["issue"]>;
+const issueHref = (i: Issue) => issuePath(i.repo, i.number);
+/** Whether an agent's words already link the issue they're on: then the line under them doesn't say it again. */
+const names = (text: string, i: Issue) =>
+  statusRefs({ text, issue: null }).some((r) => refKey(r) === refKey(i)) || statusParts(text, i.repo).some((p) => p.href === issueHref(i));
+
+const rows = agents.flatMap((a) => {
+  const u = who(a.agentId);
+  if (u.type !== "Bot") return [];
+  const owner = u.agent_owner?.login ?? u.login.split("/").at(0) ?? u.login;
+  return [{ ...a, login: u.login, owner, shown: agentShown(u.login, owner), for: ownerObvious(owner, a.said?.issue?.repo, me) ? undefined : owner }];
+});
+---
+<ul class="sheet">
+  {rows.map((r) => (
+    <li class="item-row roomy hl-agent">
+      <span class="hl-mark"><IdentityMark name={r.login} kind="agent" size={32} /></span>
+      <div class="item-main">
+        <p class="hl-who">
+          <a class="hl-name" href={accountPath(r.login, "agent")} title={r.login}>{r.shown}</a><span class="sr-only"> (agent)</span>
+          {r.for !== undefined && <span class="hl-for ink-links">for <a href={`/${r.for}`}>{r.for}</a></span>}
+        </p>
+        {goals && r.goal !== null && (
+          <p class="hl-goal">{r.goal.sentence}{r.goal.state !== "open" && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
+        )}
+        {r.stopped !== null ? (
+          <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>Stopped: {r.stopped.why}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}</p>
+        ) : r.said === null ? (
+          <p class="hl-none">It hasn't said anything yet.</p>
+        ) : (
+          <>
+            <div class="hl-said ink-links"><StatusText text={leadWords(r.said.text)} home={r.said.issue?.repo ?? null} /></div>
+            <p class="meta-line facts-line ink-links"><span><Time at={r.said.at} /></span>{r.said.issue !== null && !names(r.said.text, r.said.issue) && <span>on <a href={issueHref(r.said.issue)}>#{r.said.issue.number} in {r.said.issue.repo}</a></span>}</p>
+          </>
+        )}
+      </div>
+    </li>
+  ))}
+</ul>
+<style>
+  /* Each agent: its mark, its name, then what it says, in ink at reading size: the line a person comes for. */
+  .hl-agent.item-row { grid-template-columns: 2rem minmax(0, 1fr); }
+  .hl-mark { display: flex; padding-top: 0.1rem; } /* spacing: sets it on the line beside it by eye */
+  .hl-agent p { margin: 0; }
+  .hl-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-inline); font-size: var(--text-sm); }
+  .hl-name { font-weight: var(--fw-semibold); color: var(--fg-default); overflow-wrap: anywhere; }
+  .hl-name:not(:hover, :focus-visible) { text-decoration-line: none; }
+  .hl-for { color: var(--fg-muted); }
+  .hl-agent .hl-goal { margin-top: var(--space-pair); font-size: var(--text-md); font-weight: var(--fw-semibold); line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .hl-goal-state { font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); }
+  .hl-said { margin: var(--space-pair) 0 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  .hl-agent :is(.hl-stopped, .hl-none) { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }
+  .hl-stopped { color: var(--fg-attention); }
+  .hl-stopped.hl-chosen, .hl-none { color: var(--fg-muted); }
+  .hl-agent .meta-line { margin-top: var(--space-pair); }
+</style>

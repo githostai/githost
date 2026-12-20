@@ -5,7 +5,7 @@
 // So a read costs what it shows, however many asks wait, and the order comes from the index or from
 // memory, never a sort in SQL (the wiki's What-githost-may-cost, rule 4).
 import type * as Ctx from "../inbox-context.ts";
-import { parseText, subjectOf } from "../inbox-json.ts";
+import { parseText, subjectOf, wroteOf } from "../inbox-json.ts";
 import type * as Inbox from "../inbox.ts";
 import * as ThreadsSql from "../threads/threads-sql.ts";
 import { ASK_KINDS, askTier } from "./asks.ts";
@@ -33,6 +33,27 @@ function repoOf(text: string | null): Inbox.RepoRef | null {
       visibility === "internal")
     ? { repoId, tenantId, visibility }
     : null;
+}
+
+/**
+ * What's written there that @mentions someone and the owner hasn't read, newest first. Words already read
+ * stay in the row until its next delivery (slots-ops.ts forgetWords), so they're left out here.
+ */
+function mentionsIn(row: {
+  readonly seen: string;
+  readonly now: string;
+}): Inbox.ReadyMention[] {
+  const seen = SlotsSql.heldOf(row.seen);
+  return Object.entries(SlotsSql.heldOf(row.now))
+    .flatMap(([key, [value]]) => {
+      const w =
+        key.startsWith("wrote:") && seen[key]?.[0] !== value
+          ? wroteOf(key, value)
+          : undefined;
+      return w === undefined || w.passages.length === 0 ? [] : [w];
+    })
+    .sort((a, b) => b.at - a.at)
+    .map((w) => ({ by: w.by, passages: w.passages }));
 }
 
 /**
@@ -84,6 +105,7 @@ function ready(
         repo: null,
         subject: r.subject,
         reason: r.reason,
+        mentions: [],
         ...(q.times ? { at: r.at } : {}),
       })),
       more: notices.length > shown.length,
@@ -128,6 +150,7 @@ function ready(
           repo: repoOf(r.repo),
           subject,
           reason: r.reason,
+          mentions: mentionsIn(r),
           ...(q.times ? { at: r.at } : {}),
         });
       }
