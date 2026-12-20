@@ -139,7 +139,6 @@ import type * as Places from "./places/places.ts";
 import * as UsageActor from "./usage/usage-actor.ts";
 import * as UsageOps from "./usage/usage-ops.ts";
 import * as UsageSql from "./usage/usage-sql.ts";
-import * as DirectoryArchivedOps from "./directory/directory-archived-ops.ts";
 import * as FactsOps from "./facts/facts-ops.ts";
 import * as AgentReachOps from "./views/agent-reach-ops.ts";
 import * as FactsSql from "./facts/facts-sql.ts";
@@ -746,7 +745,6 @@ class TenantDomain extends DurableObject<Env> {
     // Once an instance wakes: what its migrations left pending (search's backfill, and the
     // listing's, whose first page goes in now).
     FactsOps.resume(this.context, Date.now());
-    DirectoryArchivedOps.resume(this.context, Date.now());
     ListingFillOps.resume(this.context);
     // On new code, what ingest refused is taken again (a deploy may have fixed why).
     RefusedReplayOps.woke(this.context, RefusedReplayOps.codeOf(this.context));
