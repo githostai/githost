@@ -10,7 +10,7 @@ import ReleaseForm from "../../../../components/repo/ReleaseForm.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import Layout from "../../../../layouts/Layout.astro";
 import { viewerCan } from "../../../../lib/can";
-import { refName, releasePath, releasesPath, repoParam, shortRef } from "../../../../lib/format";
+import { editReleasePath, refName, releasePath, releasesPath, repoParam, shortRef } from "../../../../lib/format";
 import { repoPage } from "../../../../lib/repo/page";
 import { readRefs } from "../../../../lib/repo/read";
 import { answerRelease, type ReleaseState, shortTarget } from "../../../../lib/repo/release-writes";
@@ -27,7 +27,7 @@ if (!posted && !viewerCan(repo, "contents:write")) return Astro.rewrite("/404");
 let state: ReleaseState;
 if (posted) {
   const answer = await answerRelease(s, found, await Astro.request.formData());
-  if ("done" in answer) return Astro.redirect(`${releasePath(name, answer.tag)}?${new URLSearchParams({ done: answer.done })}`, 303);
+  if ("done" in answer) return Astro.redirect(`${answer.again ? editReleasePath(name, answer.tag) : releasePath(name, answer.tag)}?${new URLSearchParams({ done: answer.done })}`, 303);
   state = answer;
 } else state = { fields: { tag: Astro.url.searchParams.get("tag") ?? "", target: shortTarget(repo.defaultBranch ?? ""), name: "", body: "", prerelease: false, latest: true }, opened: undefined };
 const { refs } = await readRefs(s, found);
@@ -39,6 +39,6 @@ const tags = refs.filter((r) => r.name.startsWith("refs/tags/")).map((r) => shor
   {branches.length === 0 ? (
     <p class="blankslate inline">A release names a commit, and there are none here yet. Push one first.</p>
   ) : (
-    <ReleaseForm {...state} branches={branches} tags={tags} cancel={releasesPath(name)} posted={posted} />
+    <ReleaseForm {...state} branches={branches} tags={tags} cancel={releasesPath(name)} posted={posted} send={`${releasesPath(name)}/assets`} />
   )}
 </Layout>

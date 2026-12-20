@@ -33,6 +33,7 @@ import type * as Releases from "./releases.ts";
 import {
   ASSET_PART_BYTES,
   assetKey,
+  LISTED_ASSETS,
   MAX_ASSET_BYTES,
   MAX_ASSET_PARTS,
   MAX_ASSETS,
@@ -500,6 +501,34 @@ function unchanged(patch: Releases.Patch, current: ReleasesSql.Row): void {
 }
 
 /** `PATCH /releases/:id`: publishing a draft sets publishedAt and creates its tag if it must. */
+/** Delete those of `assetIds` that are the release's, in the caller's transaction: their bytes one settle. */
+function removeAssets(
+  context: Repo.Context,
+  releaseId: number,
+  assetIds: readonly number[],
+  now: number,
+): void {
+  const gone = [...new Set(assetIds)].flatMap((id) =>
+    ReleasesSql.selectAsset(context.sql, id)?.releaseId === releaseId
+      ? (ReleasesSql.deleteAsset(context.sql, id) ?? [])
+      : [],
+  );
+  if (gone.length === 0) return;
+  ReleasesActor.enqueueSettle(
+    context,
+    // An asset goes once, so the first one's id names this removal alone.
+    "assets-gone:" + String(gone[0]!.assetId),
+    -gone.reduce((n, a) => n + a.bytes, 0),
+    undefined,
+    now,
+  );
+  ReleasesActor.enqueueDelete(
+    context,
+    gone.map((a) => assetKey(a.repoId, a.assetId)),
+    now,
+  );
+}
+
 async function updateRelease(
   access: Repo.ContextAccess,
   releaseId: number,
@@ -508,6 +537,8 @@ async function updateRelease(
 ): Promise<Releases.Val> {
   const { context } = access;
   boundText(patch);
+  if ((patch.removeAssets?.length ?? 0) > LISTED_ASSETS)
+    invalid("removeAssets names at most " + String(LISTED_ASSETS) + " assets");
   if (patch.tag !== undefined && !validTag(patch.tag))
     invalid("tag_name is not a valid tag name");
   const before =
@@ -537,6 +568,7 @@ async function updateRelease(
     }
     if (tag !== current.tag || target !== current.target || !draft)
       settleTag(access, answer, tag, target, commit, draft, checked, now);
+    removeAssets(context, releaseId, patch.removeAssets ?? [], now);
     const wasDraft = current.draft !== 0;
     const updated =
       ReleasesSql.update(context.sql, releaseId, {
@@ -991,8 +1023,10 @@ async function assetPart(
  * `POST /releases/assets/:id/parts/complete` (contents:write, the uploader): R2's multipart upload
  * completed from `parts`, then the asset `uploaded`. 400 when R2 refuses the parts (the upload stays,
  * for a retry); 422 when R2 holds another size than was reserved, the asset removed as an abort
- * removes it. Completing an uploaded asset answers it again. Subrequests: can()'s Tenant call, R2's
- * complete.
+ * removes it. With `as`, it takes that name and the file that had it goes, in the transaction that
+ * makes it `uploaded`: a reader finds the old file or the new, and an upload that fails or is
+ * abandoned leaves the old. Completing an uploaded asset answers it again. Subrequests: can()'s
+ * Tenant call, R2's complete.
  */
 async function completeAssetParts(
   access: Repo.ContextAccess,
@@ -1003,6 +1037,7 @@ async function completeAssetParts(
   const { context } = access;
   if (complete.parts.length === 0 || complete.parts.length > MAX_ASSET_PARTS)
     invalid("parts lists 1 to " + String(MAX_ASSET_PARTS) + " parts");
+  if (complete.as !== undefined) checkAssetName(complete.as);
   const { draft } = assetOf(access, assetId);
   const actor = authorOf(await writer(access, draft, "Asset", undefined));
   const target = context.storage.transactionSync(() => {
@@ -1043,10 +1078,20 @@ async function completeAssetParts(
       removeUpload(context, asset, now);
       return undefined;
     }
+    if (complete.as !== undefined && complete.as !== asset.name) {
+      // One still uploading goes too: the file that's whole has the name, rather than be refused at its end.
+      const old = ReleasesSql.selectAssetByName(
+        context.sql,
+        asset.releaseId,
+        complete.as,
+      );
+      if (old !== undefined)
+        removeAssets(context, asset.releaseId, [old.assetId], now);
+    }
     return ReleasesSql.updateAsset(
       context.sql,
       assetId,
-      { state: "uploaded" },
+      { name: complete.as, state: "uploaded" },
       now,
     );
   });

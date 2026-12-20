@@ -230,7 +230,6 @@ const PARTS = [
   "goal",
   "agent-browser",
   "record",
-  "conversations",
   "files",
   "paths",
   "scoped",
@@ -241,7 +240,6 @@ const PARTS = [
   "messages",
   "oauth",
   "hooks",
-  "settle",
   "fetch",
   "own-hosts",
 ];
@@ -2776,9 +2774,6 @@ async function main() {
     await (await import("./agent-browser.ts")).run(helpers);
   // The record summary: pushes to several branches, read back in one Repo DO call (tests/api/record.ts).
   if (part("record")) await (await import("./record.ts")).run(helpers);
-  // Conversations: issue files and database issues through one read layer, written as the caller.
-  if (part("conversations"))
-    await (await import("./conversations.ts")).run(helpers);
   // Server-side commits: POST /files and GitHub's contents writes (tests/api/files.ts).
   if (part("files")) await (await import("./files.ts")).run(helpers);
   if (part("paths")) await (await import("./path-grants.ts")).run(helpers);
@@ -2805,43 +2800,6 @@ async function main() {
   }
   // githost as the OAuth authorization server for /mcp: the owner's connector (tests/api/oauth.ts).
   if (part("oauth")) await (await import("./oauth.ts")).run(helpers);
-  // Notifications settle, through real pushes: it serves its own host with the waits a tenth of
-  // production's, since this host fires everything at once (tests/api/settle.ts).
-  if (part("settle"))
-    await check(
-      'settle: a card dragged to the top and back tells no one; left there, "you\'re next" once (own host, NOTIFY_SETTLE=0.1)',
-      async () => {
-        const r = await new Promise<{ code: number | null; out: string }>(
-          (resolve) => {
-            const c = spawn(
-              process.execPath,
-              [join(root, "tests/api/settle.ts"), "--serve"],
-              {
-                cwd: root,
-                env: {
-                  ...process.env,
-                  PORT: "",
-                  ACCEPTANCE_TOKEN,
-                  GITHOST_NOTIFY_SETTLE: "",
-                },
-                stdio: ["ignore", "pipe", "pipe"],
-              },
-            );
-            let out = "";
-            c.stdout.on("data", (d: Buffer) => (out += d));
-            c.stderr.on("data", (d: Buffer) => (out += d));
-            c.on("exit", (code) => resolve({ code, out }));
-          },
-        );
-        expect(
-          r.code === 0,
-          `settle.ts exited ${r.code}:\n${r.out
-            .split("\n")
-            .filter((l) => /PASS|FAIL|Error/.test(l))
-            .join("\n")}`,
-        );
-      },
-    );
   if (part("forks")) {
     await (await import("./forks.ts")).run(helpers);
     // The parent's collection around a fork, the repack merge cap, the frozen-pack rewrite and the
@@ -3862,13 +3820,14 @@ async function main() {
           [pr.number],
           "no:label",
         );
-        // The old in:title (a comment's word isn't a title's) is refused here by name: issue search
-        // applies no in: qualifier, and says so rather than answer more than was asked
-        // (packages/rest/src/search.ts applied).
+        // in:title matches titles alone: a comment's word isn't a title's. in:body isn't served,
+        // and is refused by name rather than answer more than was asked (packages/rest/src/search.ts).
         const inTitle = await isearch(`zc${R} in:title repo:${IF}`, alice);
+        eq([inTitle.status, inTitle.json.total_count], [200, 0], "in:title");
+        const inBody = await isearch(`zc${R} in:body repo:${IF}`, alice);
         expect(
-          inTitle.status === 422 && /in:title/.test(inTitle.text),
-          `in:title: ${inTitle.status} ${inTitle.text.slice(0, 200)}`,
+          inBody.status === 422 && /in:body/.test(inBody.text),
+          `in:body: ${inBody.status} ${inBody.text.slice(0, 200)}`,
         );
         eq(
           (await isearch(`${iw} is:sometimes repo:${IF}`, alice)).status,

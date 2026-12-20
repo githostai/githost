@@ -24,6 +24,9 @@ const { label, section } = Astro.props;
   .window { --page-pad: clamp(1rem, 2.4vw, 2rem); margin: 0; border-radius: 16px; border: 1px solid var(--border-default); background: var(--bg-page); box-shadow: var(--shadow-overlay), 0 30px 80px -20px light-dark(rgb(30 60 70 / 0.22), rgb(0 0 0 / 0.6)); }
   .in { overflow: clip; border-radius: 15px; }
   .in :global(.app-header) { position: static; }
+  /* The repository header as this picture was composed: no Fork button, and a tab's count on the plain neutral. */
+  .in :global(.repo-actions) { display: none; }
+  .in :global(.repo-tabs .underline-nav a .counter) { background: var(--bg-neutral); }
   /* It sits beside its words on anything wider than a phone, drawn smaller than life so a page still shows enough of itself. */
   @media (min-width: 44rem) { .in { zoom: 0.72; } }
   @media (min-width: 64rem) { .in { zoom: 0.8; } }

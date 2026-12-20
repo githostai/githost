@@ -11,7 +11,7 @@ To use Projects in the browser or as an agent, start with the [Projects guide](.
 githost serves GitHub's Projects (the ones GitHub calls "Projects", formerly "Projects v2"): a project
 belongs to a person or an organization, and holds issues and pull requests from any of its
 repositories, and drafts. It's not the same thing as a [folder's project](projects.md), which is a
-place in a repository. In time a folder's board becomes one of these (`gh issue create --project`).
+place in a repository.
 
 ## What's served
 
@@ -129,11 +129,12 @@ Where githost differs:
 - Multi-select fields, team links and a draft's assignees aren't served yet.
 - An iteration field's full history of completed iterations isn't listed yet: `completedIterations`
   shows the last 3, plus any that an item names.
-- A project with more than 10,000 open items can't yet filter, sort by a field, group, sum or chart.
-  Those answer 422, saying how many open items it has. Views in the project's own order still work
-  at any size, and auto-archive stands paused, saying so on the project's Workflows page. They work
-  from a copy of the open items kept in memory, which is too large past that. The stored index that
-  would serve them isn't built yet.
+- A project with more than 10,000 open items can't yet filter, sort by a field, group a table, sum or
+  chart. Those answer 422, saying how many open items it has, because they work from a copy of the
+  open items kept in memory, which is too large past that. Auto-archive stands paused, saying so on
+  the project's Workflows page. What works at any size: views in the project's own order, and a board
+  in that order whose columns are a single-select or iteration field, for someone who can read every
+  repository with an item on the project. For anyone else, that board answers 422 too.
 - An issue's or pull request's `projectItems` (what `gh issue view` and `gh pr view` show) comes from
   its repository, which keeps the projects it's in and each item's Status. So it answers each item's
   `id`, its `project` (as a list shows one) and `fieldValueByName(name: "Status")`. The rest of an item
@@ -174,31 +175,6 @@ Where githost differs:
   always redacted.
 - A fine-grained token can't change a project over REST yet, as for every account- or
   organization-level write.
-
-## A folder's project
-
-githost's own, beside GitHub's shape: a project can be the board of a folder in a repository (`gh issue
-create --project hooks` files into it once the cutover moves folder boards onto projects). Its admin
-links it, and so must be able to write that folder of that repository. GitHub has no such field, so the
-link is set by githost's web and its import, not over GitHub's API. Nothing is kept on the issue.
-
-**The path rule.** A credential limited to some paths (an agent's grant, a fine-grained token's
-paths) writes an issue only where its paths cover the folder of every folder's project the issue is
-an item of. That covers opening, editing, commenting and closing. It adds an item to a folder's
-project, or removes one, only within that folder, so a move between folders is judged at both ends.
-An issue in no folder's project is judged as GitHub judges it.
-
-The rule reaches the rest of a folder's project too:
-
-- Its items' own writes (a field's value, Status, a position, a draft) are judged on its folder. A
-  person with no role in the folder's repository isn't narrowed by that repository's paths there.
-- Relinking it to another folder, unlinking it, or deleting the project lifts the old folder's rule.
-  Each is judged on the folder it leaves, as well as on the one it takes.
-- "Closes #n" in a commit on the default branch closes such an issue only when the paths of the
-  person who moved the branch cover its folders. Those are their grant's paths now, and the paths of
-  the token they pushed with. When they don't cover the folders, or can't be known (a merge made
-  elsewhere, or a branch moved by queued work), the issue stays open. Its timeline then says which
-  commit named it and why it wasn't closed (`held_open` on the `referenced` event, githost's own).
 
 ## Items follow their issues
 

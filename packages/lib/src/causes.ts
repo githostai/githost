@@ -60,8 +60,13 @@ const CAUSE_TABLE = {
   budget: { ...waits, next: "fund", audited: true },
   /** Its provider's usage or rate limit: asleep until it resets (`until`). */
   limit: waits,
-  /** Its machine stopped answering, or lost its session (a replaced or restarted machine). */
+  /** Its machine stopped answering, or lost its session (a replaced machine). */
   "machine-lost": failed,
+  /**
+   * Its machine stopped in the middle of its turn; its session is kept, asleep, and githost wakes it to
+   * carry on, until it's stopped three times in a row.
+   */
+  "machine-stopped": waits,
   /** It couldn't fetch a repository it works from. */
   "fetch-failed": failed,
   /** Its role's guide couldn't be read. */
@@ -74,12 +79,16 @@ const CAUSE_TABLE = {
   "never-taken": failed,
   /** Its machine has no working credential for its model provider. */
   credential: failed,
+  /** Its provider refused the key it was given: a new one is saved first, or it fails the same way again. */
+  "key-refused": failed,
   /** Its machine's disk is full. */
   "disk-full": failed,
   /** Its saved memory couldn't be restored or saved. */
   "memory-failed": failed,
   /** Its provider refused its last turn for good. */
   "turn-refused": waits,
+  /** There's no model by the name it was started with, or none it can use: it's started again on another. */
+  "no-model": waits,
   /** Its provider failed, its own retries included: nobody's doing here, and its next message wakes it. */
   "provider-away": waits,
   /** The program that runs it stopped without being asked to; its session is kept, asleep. */

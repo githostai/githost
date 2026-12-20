@@ -4,8 +4,10 @@
 // repositories opened before execution, and one Domain call per source on the caller's seal. What
 // each field may load is fixed in graphql-sources.ts, which graphql-plan.ts charges. Nothing here
 // decides access or changes state on its own: every Domain decides on the seal.
+import { ASSOCIATION } from "@githost/github-shapes/issues";
 import { JOB_ID } from "@githost/directory/read";
 import { JOB_USER } from "@githost/github-shapes/users";
+import { accountLogin } from "@githost/rest/search-query";
 import { Kind, type GraphQLResolveInfo, type SelectionSetNode } from "graphql";
 import {
   accountNodeId,
@@ -47,6 +49,7 @@ import {
 } from "./graphql-data.ts";
 import type { GraphqlPlan } from "./graphql-plan.ts";
 import * as GraphqlProjects from "./graphql-projects.ts";
+import * as GraphqlUserStatus from "./graphql-user-status.ts";
 import { FORK_VIEW_FIELDS } from "./graphql-sources.ts";
 
 /** What every resolver reads: the request's data, its plan, and who is asking. */
@@ -61,6 +64,8 @@ interface GraphqlContext {
   readonly createRepo: RepoCreate;
   /** The Projects it reaches (graphql-projects.ts), on the caller's seal. */
   readonly projects: GraphqlProjects.ProjectData;
+  /** Who said what they're on (graphql-user-status.ts). */
+  readonly statuses: GraphqlUserStatus.StatusContext;
 }
 
 // Field arguments, as the schema (graphql-schema.ts) declares them: graphql-js has coerced and
@@ -83,6 +88,7 @@ interface IssueFiltersArgs {
   readonly mentioned: string | null | undefined;
   readonly labels: readonly string[] | null | undefined;
   readonly milestone: string | null | undefined;
+  readonly states: readonly string[] | null | undefined;
   readonly since: string | null | undefined;
 }
 interface IssuesArgs extends PageArgs {
@@ -442,6 +448,14 @@ class ActorNode {
   viewerCanCreateProjects(): boolean {
     return this.ctx.viewer !== null;
   }
+  /** What it says it's on, as the viewer may read it (graphql-user-status.ts). */
+  status(): Promise<GraphqlUserStatus.UserStatusNode | null> {
+    return GraphqlUserStatus.userStatus(
+      this.ctx.statuses,
+      this.a,
+      (a) => new ActorNode(this.ctx, a),
+    );
+  }
   /** githost, on a Bot: who it acts for, as the directory names it (0 calls). */
   agentOwner(): ActorNode | null {
     const o = this.a.owner;
@@ -562,6 +576,7 @@ interface RepoFacts {
 }
 
 function factsOf(r: GraphqlRepo): RepoFacts {
+  if ("entry" in r) return otherFactsOf(r);
   const v = r.view.repo;
   return {
     id: r.dir.id,
@@ -855,7 +870,10 @@ class RepositoryNode {
       this.ctx,
       r,
       given(a.branch) ??
-        r.view.repo.defaultBranch.replace(/^refs\/heads\//, ""),
+        ("view" in r
+          ? r.view.repo.defaultBranch
+          : (r.entry.defaultBranch ?? "main")
+        ).replace(/^refs\/heads\//, ""),
     );
   }
   async pullRequest(a: NumberArgs): Promise<PullRequestNode> {
@@ -873,22 +891,14 @@ class RepositoryNode {
   }
   async issues(a: IssuesArgs): Promise<Connection<IssueNode>> {
     const r = this.opened();
-    const states = a.states ?? [];
-    const [one, ...others] = states;
     const f = a.filterBy;
-    const people = [f?.assignee, f?.createdBy, f?.mentioned].flatMap((l) => {
-      const g = given(l);
-      return g === undefined || g === "*" || g === "none" ? [] : [g];
-    });
-    const ids =
-      people.length === 0
-        ? new Map<string, number>()
-        : await this.ctx.data.accounts(people);
+    const [one, ...others] = a.states ?? f?.states ?? [];
     /** An account filter: undefined when not given, null for a login no account has. */
     const who = (l: string | null | undefined): number | undefined | null => {
       const g = given(l);
-      if (g === undefined) return undefined;
-      return ids.get(g.toLowerCase()) ?? null;
+      return g === undefined
+        ? undefined
+        : this.ctx.data.planned(accountLogin(g));
     };
     const assigneeArg = given(f?.assignee);
     const assignee =
@@ -913,7 +923,6 @@ class RepositoryNode {
     const n = wanted(a);
     const q: Issues.Query = {
       pulls: false,
-      files: true,
       state:
         one !== undefined && others.length === 0
           ? one === "CLOSED"
@@ -1225,15 +1234,6 @@ function reactionGroups(r: Issues.ReactionCounts) {
     viewerHasReacted: false,
   }));
 }
-
-const ASSOCIATION = {
-  owner: "OWNER",
-  member: "MEMBER",
-  collaborator: "COLLABORATOR",
-  contributor: "CONTRIBUTOR",
-  "first-time": "FIRST_TIME_CONTRIBUTOR",
-  none: "NONE",
-} as const;
 
 function labelOf(r: GraphqlRepo, l: Issues.LabelVal) {
   return {
@@ -1608,20 +1608,68 @@ class IssueNode extends Conversation {
           isEnabled: t.isEnabled,
         };
   }
-  /** Its parent, as a link shows it (issueFamily); the rest of it loads only when asked. */
-  async parent(): Promise<IssueNode | null> {
-    const p = (await this.family()).parent;
-    return p === null ? null : headNode(this.ctx, this.scope, p);
+  /** This issue, as a link to it from another repository names it. */
+  private key(): Issues.Elsewhere {
+    return { repoId: this.scope.dir.id, number: this.number };
   }
-  /** Its sub-issues in their order, as links show them: all of them in the one family read, at most 100. */
+  /**
+   * Its parent, as a link shows it (issueFamily); the rest of it loads only when asked. One in
+   * another repository is read there as the caller (linksElsewhere): null when they can't open it, or
+   * its end doesn't list this issue. One past what the request reads is an error on this field alone.
+   */
+  async parent(): Promise<IssueNode | null> {
+    const f = await this.family();
+    if (f.parent !== null) return headNode(this.ctx, this.scope, f.parent);
+    if (f.parentElsewhere === null) return null;
+    const p = await this.ctx.data.elsewhere(f.parentElsewhere, this.key());
+    if (p === "unread")
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        "#" +
+          String(this.number) +
+          "'s parent is in another repository, and this request already reads as many as one may: ask for it by itself.",
+      );
+    return p === null ? null : headNode(this.ctx, p.scope, p.issue);
+  }
+  /**
+   * Its sub-issues in their order, as links show them: at most 100, in the one family read. Those in
+   * other repositories are read there as the caller (linksElsewhere), and left out where they can't
+   * open them or that end names another parent. Those past what the request reads are left out too,
+   * and stay in `totalCount`.
+   */
   async subIssues(a: PageArgs): Promise<Connection<IssueNode>> {
-    const all = (await this.family()).subIssues;
+    const f = await this.family();
+    const here = new Map(f.subIssues.map((h) => [h.number, h]));
+    const me = this.key();
+    let unread = 0;
+    const all = await Promise.all(
+      f.subIssueOrder.map(
+        async ({ repoId, number }): Promise<readonly IssueNode[]> => {
+          if (repoId === null) {
+            const h = here.get(number);
+            return h === undefined ? [] : [headNode(this.ctx, this.scope, h)];
+          }
+          const found = await this.ctx.data.elsewhere({ repoId, number });
+          if (found === "unread") {
+            unread += 1;
+            return [];
+          }
+          const parent = found?.issue.parentElsewhere;
+          return found !== null &&
+            parent?.repoId === me.repoId &&
+            parent.number === me.number
+            ? [headNode(this.ctx, found.scope, found.issue)]
+            : [];
+        },
+      ),
+    );
+    const items = all.flat();
     return pageConnection(
-      { items: all, next: null },
+      { items, next: null },
       cursorAfter(a.after),
       wanted(a),
-      all.length,
-      (h) => headNode(this.ctx, this.scope, h),
+      items.length + unread,
+      (n) => n,
     );
   }
   async subIssuesSummary() {
@@ -1634,30 +1682,50 @@ class IssueNode extends Conversation {
       percentCompleted: total === 0 ? 0 : Math.floor((completed * 100) / total),
     };
   }
-  /** What blocks it, as links show them: all of them in the one family read, at most 50. */
+  /**
+   * What blocks it, as links show them: at most 50, in the one family read. Those in other
+   * repositories are read there as the caller (linksElsewhere). One they can't open, or past what
+   * the request reads, is left out of the nodes and stays in `totalCount`, as in issueDependenciesSummary.
+   */
   async blockedBy(
     a: PageArgs & DependencyOrder,
   ): Promise<Connection<IssueNode>> {
-    return this.linked(a, (await this.family()).blockedBy);
+    const f = await this.family();
+    return await this.linked(a, f.blockedBy, f.away?.blockedBy ?? []);
   }
   /** What it blocks, the same way. */
   async blocking(
     a: PageArgs & DependencyOrder,
   ): Promise<Connection<IssueNode>> {
-    return this.linked(a, (await this.family()).blocking);
+    const f = await this.family();
+    return await this.linked(a, f.blocking, f.away?.blocking ?? []);
   }
   async issueDependenciesSummary(): Promise<Issues.DependencyCounts> {
     return (await this.shared()).value.dependencies;
   }
-  private linked(
+  private async linked(
     a: PageArgs & DependencyOrder,
     found: readonly Issues.Dependency[],
-  ): Connection<IssueNode> {
+    away: readonly Issues.DependencyElsewhere[],
+  ): Promise<Connection<IssueNode>> {
     const { field, direction } = a.orderBy ?? LATEST_LINKED;
-    const at = (d: Issues.Dependency): number =>
-      field === "CREATED_AT" ? d.createdAt : d.addedAt;
+    const at = (d: {
+      readonly createdAt: number;
+      readonly addedAt: number;
+    }): number => (field === "CREATED_AT" ? d.createdAt : d.addedAt);
     const sign = direction === "ASC" ? 1 : -1;
-    const items = [...found].sort((x, y) => {
+    const others = await Promise.all(
+      away.map(async ({ addedAt, ...to }) => {
+        const l = await this.ctx.data.elsewhere(to);
+        return l === null || l === "unread"
+          ? []
+          : [{ ...l.issue, addedAt, scope: l.scope }];
+      }),
+    );
+    const items = [
+      ...found.map((d) => ({ ...d, scope: this.scope })),
+      ...others.flat(),
+    ].sort((x, y) => {
       const apart = at(x) - at(y);
       return sign * (apart === 0 ? x.number - y.number : apart);
     });
@@ -1665,8 +1733,8 @@ class IssueNode extends Conversation {
       { items, next: null },
       cursorAfter(a.after),
       wanted(a),
-      items.length,
-      (d) => headNode(this.ctx, this.scope, d),
+      found.length + away.length,
+      (d) => headNode(this.ctx, d.scope, d),
     );
   }
 }
@@ -3238,6 +3306,24 @@ const rootValue = {
     a: { readonly login: string },
     ctx: GraphqlContext,
   ): Promise<ActorNode> {
+    // An agent by its `owner/name`, so a GitHub client asks what it's on as it would any user's.
+    if (a.login.includes("/")) {
+      const agent = await GraphqlUserStatus.agentNamed(
+        ctx.statuses.deps,
+        a.login,
+      );
+      if (agent === undefined)
+        throw new GqlFail(
+          "NOT_FOUND",
+          "Could not resolve to a User with the login of '" + a.login + "'.",
+        );
+      return new ActorNode(ctx, {
+        id: agent.id,
+        login: agent.login,
+        type: "Bot",
+        owner: { login: agent.owner, type: agent.ownerType },
+      });
+    }
     return new ActorNode(
       ctx,
       await GraphqlProjects.accountNamed(ctx, a.login, "User"),
@@ -3450,6 +3536,19 @@ const rootValue = {
     return {
       clientMutationId: mutationId(i),
       issue: new IssueNode(ctx, scope, j.value.number, j),
+    };
+  },
+  async changeUserStatus(
+    { input: i }: Input<GraphqlUserStatus.ChangeUserStatusInput>,
+    ctx: GraphqlContext,
+  ) {
+    return {
+      clientMutationId: i.clientMutationId ?? null,
+      status: await GraphqlUserStatus.changeUserStatus(
+        ctx.statuses,
+        i,
+        (a) => new ActorNode(ctx, a),
+      ),
     };
   },
   async addComment(

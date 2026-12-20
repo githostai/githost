@@ -40,6 +40,7 @@ import * as RecordEvent from "../events/record.ts";
 import type { Command } from "../packs/packs.ts";
 import * as JobsOps from "../packs/jobs-ops.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
+import * as RepoSql from "../repo/repo-sql.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
 import { holdsUnreadable } from "../packs/plan.ts";
@@ -450,6 +451,7 @@ async function openReceive(
     bytes: reserved,
     use: "push",
     deletes,
+    counted: ReplicationOps.streams(repo),
   });
   if (!held.ok) return { overLimit: held, refs: refused };
 
@@ -459,43 +461,28 @@ async function openReceive(
   const key = `${prefix}/${String(now)}-${crypto.randomUUID()}.pack`;
   const windowMs = pushWindowMs(req.declared);
   const exp = now + windowMs;
-  // An older RepoService's staged push (git.ts ReceiveStart.staged): its upload made here, as then,
-  // and owned by the receive from the transaction that records both.
-  const upload =
-    req.staged && !deletes
-      ? await context.env.packs.createMultipartUpload(`packs/${key}`)
-      : undefined;
-  const recorded = (): PacksSql.Val[] =>
-    context.storage.transactionSync(() => {
-      // Not the hidden packs (clone-carries.md, step 2): what a push builds on is then always in a
-      // pack a clone is given, so no push makes a ref reach into a hidden one.
-      const listed = PacksSql.select(context.sql).filter((p) => !p.hidden);
-      PacksSql.insertReceive(context.sql, {
-        id,
-        packKey: key,
-        reservation: held.reservationId,
-        exp,
-        sealHash: access.sealHash ?? null,
-        startedAt: now,
-        reserved,
-        listed: listed.map((p) => p.key),
-        uploadId: upload?.uploadId ?? null,
-      });
-      QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
-        context.sql,
-        { type: "packs/receive-expire", id },
-        { priority: Queue.PRIORITY_BACKGROUND, scheduled: exp },
-      );
-      return listed;
+  const packs = context.storage.transactionSync((): PacksSql.Val[] => {
+    // Not the hidden packs (clone-carries.md, step 2): what a push builds on is then always in a
+    // pack a clone is given, so no push makes a ref reach into a hidden one.
+    const listed = PacksSql.select(context.sql).filter((p) => !p.hidden);
+    PacksSql.insertReceive(context.sql, {
+      id,
+      packKey: key,
+      reservation: held.reservationId,
+      exp,
+      sealHash: access.sealHash ?? null,
+      startedAt: now,
+      reserved,
+      listed: listed.map((p) => p.key),
+      uploadId: null,
     });
-  let packs: PacksSql.Val[];
-  try {
-    packs = recorded();
-  } catch (error) {
-    // Never owned: ended here.
-    await upload?.abort().catch(() => undefined);
-    throw error;
-  }
+    QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
+      context.sql,
+      { type: "packs/receive-expire", id },
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: exp },
+    );
+    return listed;
+  });
   const keys = packs.map((p) => p.key);
   const live = new Set(keys);
   const scope: GrantScope = {
@@ -534,7 +521,6 @@ async function openReceive(
     started: {
       id,
       notice: held.notice,
-      uploadId: upload?.uploadId ?? null,
       engine: {
         grant,
         scope,
@@ -630,15 +616,17 @@ async function commitReceive(
     repoId: repo.repoId,
     bytes: o.bytes - reserved,
     use: "push",
+    counted: ReplicationOps.streams(repo),
   });
   if (!more.ok) return applyReceive(access, req, sent, overLimitWords(more));
   const report = applyReceive(access, req, sent);
-  PacksActor.enqueueSettleOf(
-    context.sql,
-    "receive-more:" + req.id,
-    more.reservationId,
-    0,
-  );
+  if (more.reservationId !== "")
+    PacksActor.enqueueSettleOf(
+      context.sql,
+      "receive-more:" + req.id,
+      more.reservationId,
+      0,
+    );
   return report;
 }
 
@@ -659,7 +647,8 @@ function applyReceive(
   const subject = subjectOf(access);
   /** The receive's pack key, once it's taken. */
   let stagedKey: string | undefined;
-  return context.storage.transactionSync((): Report => {
+  // What it sets off waits in one row (queue-sql.ts together).
+  return QueueSql.together(context.storage, (): Report => {
     const report = applyIn();
     // A pack written to R2 before the engine saw it is there whatever the engine answered: garbage
     // unless this commit listed it, in this same transaction, so no refusal, duplicate or early end
@@ -926,6 +915,7 @@ function applyReceive(
       reason: "push",
       session,
       factsWithEvent: true,
+      pushedBytes: o.stored && PacksActor.countsPushed(receive) ? o.bytes : 0,
       // Not when a ref was refused: it may be the one that would have been chosen, and the engine
       // looked for the hooks there.
       choosesDefault:
@@ -1136,6 +1126,12 @@ function applyReceive(
       );
       JobsOps.noteInsert(sql, now);
       PacksActor.enqueueSettle(context, receive, o.bytes);
+      // Counted with the refs it moved (write.pushedBytes); a push that only opened a pull request
+      // moved none.
+      if (applied.length === 0 && PacksActor.countsPushed(receive)) {
+        RepoSql.addPushedBytes(sql, o.bytes);
+        ReplicationOps.recordFacts(context, now);
+      }
     } else {
       if (o.stored)
         PacksSql.insertGarbage(sql, receive.packKey, "no ref applied", now);

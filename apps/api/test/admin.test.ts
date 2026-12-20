@@ -889,8 +889,10 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
     expect(objects).toEqual([
       ["a101", "/pitr"],
       ["a101", "/pitr/restart"],
+      ["a101", "/pitr/ended"],
       ["a" + String(2 ** 40 + 1), "/pitr"],
       ["a" + String(2 ** 40 + 1), "/pitr/restart"],
+      ["a" + String(2 ** 40 + 1), "/pitr/ended"],
     ]);
     const first = w.sent.find((s) => s.path === "/pitr");
     if (first === undefined) throw new Error("no call");
@@ -1889,34 +1891,32 @@ describe("an account as a backup carries it (B-17..B-20)", () => {
 
 describe("GET /api/instance", () => {
   it("answers main's shape on a stranger's claim, charging the address, never reading a credential", async () => {
-    for (const path of ["/api/instance", "/api/signin"]) {
-      const w = fakeWorld();
-      const r = await call(w, "GET", path, {
-        auth: "Bearer " + w.accounts.admin.token,
-      });
-      expect(r.status).toBe(200);
-      expect(r.body).toEqual({
-        name: "Acme",
-        join: "invite",
-        providers: [{ id: "github", name: "GitHub" }],
-        claim: false,
-        plans: null,
-        version: null,
-      });
-      // The credential isn't verified: the sign-in info is the same for everyone.
-      expect(w.sent.map((s) => [s.method, s.path])).toEqual([
-        ["GET", "/service/signin/info"],
-      ]);
-      const info = w.sent[0];
-      if (info === undefined) throw new Error("no call");
-      expect(await claimAt(info, "auth")).toEqual({
-        iss: "api",
-        purpose: "sign-in",
-        acting: "anonymous",
-      });
-      expect(w.anon.keys).toHaveLength(1);
-      expect(w.subrequests()).toBe(2);
-    }
+    const w = fakeWorld();
+    const r = await call(w, "GET", "/api/instance", {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({
+      name: "Acme",
+      join: "invite",
+      providers: [{ id: "github", name: "GitHub" }],
+      claim: false,
+      plans: null,
+      version: null,
+    });
+    // The credential isn't verified: the sign-in info is the same for everyone.
+    expect(w.sent.map((s) => [s.method, s.path])).toEqual([
+      ["GET", "/service/signin/info"],
+    ]);
+    const info = w.sent[0];
+    if (info === undefined) throw new Error("no call");
+    expect(await claimAt(info, "auth")).toEqual({
+      iss: "api",
+      purpose: "sign-in",
+      acting: "anonymous",
+    });
+    expect(w.anon.keys).toHaveLength(1);
+    expect(w.subrequests()).toBe(2);
   });
 
   it("answers the commit the instance was deployed from as version, with no call for it", async () => {

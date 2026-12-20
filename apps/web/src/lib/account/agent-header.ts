@@ -17,6 +17,7 @@ export interface HeaderFacts extends Pick<
   | "siteAdmin"
   | "creator"
   | "chain"
+  | "personRevoked"
   | "may"
   | "uses"
 > {
@@ -25,7 +26,7 @@ export interface HeaderFacts extends Pick<
   readonly retired: object | null;
   readonly sessions: Pick<
     ProfileSessions,
-    "sessions" | "compact" | "live" | "budget"
+    "sessions" | "compact" | "live" | "budget" | "yourLogin"
   > | null;
 }
 
@@ -43,6 +44,8 @@ export interface AgentHead {
   readonly live: AgentSession | undefined;
   readonly newest: AgentSession | undefined;
   readonly uses: AgentKeys;
+  /** Whether its next start runs on the viewer's own Claude login; undefined where its sessions aren't theirs to read. */
+  readonly nextOnYourLogin: boolean | undefined;
   readonly owner: string;
   readonly labels: readonly { readonly text: string }[];
   readonly canAct: boolean;
@@ -52,6 +55,7 @@ export interface AgentHead {
   readonly retired: boolean;
   readonly stateKnown: boolean;
   readonly mayRevoke: boolean;
+  readonly personRevoked: boolean;
   readonly restore: string;
   readonly goalAt: string | null;
 }
@@ -150,6 +154,7 @@ export function headerOf(
     live,
     newest,
     uses: a.uses,
+    nextOnYourLogin: sessions?.yourLogin,
     owner: a.agent.owner,
     labels: a.siteAdmin ? [{ text: "administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
@@ -160,6 +165,8 @@ export function headerOf(
     retired,
     stateKnown: sessions !== null || gone || halt !== null,
     mayRevoke: !isSelf && !gone && may.revoke,
+    // Said to those who may revoke it: to the rest, it's revoked.
+    personRevoked: a.personRevoked && may.revoke,
     restore:
       a.agent.ownerType === "Organization"
         ? `/orgs/${encodeURIComponent(a.agent.owner)}/agents`

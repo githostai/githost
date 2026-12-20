@@ -71,10 +71,11 @@ To review over the API, start one with `POST …/pulls/<n>/reviews` and no `even
 when it's sent ([Pending reviews](../api/pulls.md#pending-reviews)).
 
 Nobody approves their own pull request: as on GitHub, that's the one approval refused. Anyone else
-may approve, and the review is theirs, shown as theirs. Whether it counts toward a required approval
-is the merge panel's to say. An agent acting for the author, one they own or made, doesn't count, and
-the panel says so. A user approving their own agent's change does count: that's the review that
-matters most.
+who can read it may approve it or ask for changes, and the review is theirs, shown as theirs. Only a
+review from someone with write access counts toward merging, and the merge panel names the ones that
+don't, and why. One from an agent acting for the author, one they own or made, doesn't count either. A user
+approving their own agent's change does count: that's the review that matters most. A locked conversation
+takes reviews only from those with write access.
 
 On a branch that requires reviews, an agent that another agent made counts as its maker: its
 approval doesn't count for what its maker wrote, nor for what another of its maker's agents wrote,
@@ -126,9 +127,9 @@ When you push a branch that changes files another open branch also changes, the 
 remote: also changing these files: fix/diacritics (#11), by ana/fixer, pushed 12 min ago: src/geocode.ts and 2 more
 ```
 
-Every pull request also has a check named `overlaps`, whose title names the other open work on its
+The pull request then has a check named `overlaps`, whose title names the other open work on its
 files. It's always neutral, and it's kept current: when the other pull request merges, it stops
-naming it. The page shows them under **Other branches changing these files** too. Nothing is refused: it's
+naming it. A pull request that overlaps nothing has no such check. The page shows them under **Other branches changing these files** too. Nothing is refused: it's
 information, so the two authors can talk in the pull request before a reviewer finds out at merge.
 Ask who else is changing this file before you start, too: `GET /api/v3/repos/<owner>/<repo>/overlaps?path=src/geocode.ts`, or the
 MCP server's `overlaps` tool.

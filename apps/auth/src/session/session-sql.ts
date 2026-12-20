@@ -29,6 +29,7 @@ import migration0011 from "../../migrations/session/0011-prepare-grant.sql";
 import migration0012 from "../../migrations/session/0012-listed-folds.sql";
 import migration0013 from "../../migrations/session/0013-activity.sql";
 import stopped0001 from "../../migrations/session-stopped/0001-stopped.sql";
+import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
 import woken0001 from "../../migrations/session-woken/0001-woken-from.sql";
 import place0001 from "../../migrations/session-place/0001-place.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
@@ -104,6 +105,13 @@ const sessionMigrations: readonly Migration[] = [
   },
   // A column of Session, its own aspect likewise.
   { aspect: "session-place", version: 1, name: "place", sql: place0001 },
+  // And why it's on githost when its computer comes first.
+  {
+    aspect: "session-overflowed",
+    version: 1,
+    name: "overflowed",
+    sql: overflowed0001,
+  },
 ];
 
 /**
@@ -130,7 +138,7 @@ const fromMigrations: readonly Migration[] = [
 const COLUMNS =
   "accountId, id, runner, runnerOwnerId, harness, state, since, startedAt, startedBy, goal, " +
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
-  "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
+  "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, activity, activitySince, activityAt, metered, " +
   "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place";
 
@@ -282,29 +290,40 @@ function selectLastMetered(
   return row === undefined ? undefined : Session.fromRow(row);
 }
 
+/** The same activity said again is written at most this often: every call to Claude says one. */
+const ACTIVITY_MS = 60_000;
+
 /**
  * What a session was doing at `at`, by its own clock: nothing changes when something newer said
- * otherwise, and since when moves only when the activity does. Whether it did.
+ * otherwise, and since when moves only when the activity does. Whether it was written. The same again within
+ * ACTIVITY_MS of the last written isn't written (0 W), so `activityAt` can be that much behind;
+ * `newest`, the latest time heard and not written, stands in for it, while it's within that minute of
+ * what's stored.
  */
 function setActivity(
   sql: SqlStorage,
   ref: Session.Ref,
   said: { readonly state: Session.Activity; readonly at: number },
   now: number,
+  newest: number | null = null,
 ): boolean {
-  const [moved] = sql
-    .exec<{ moved: number }>(
+  const written = sql
+    .exec(
       "UPDATE Session SET activitySince = CASE WHEN activity IS ?1 THEN activitySince ELSE ?2 END, " +
         "activity = ?1, activityAt = ?3 " +
-        "WHERE accountId = ?4 AND id = ?5 AND (activityAt IS NULL OR activityAt <= ?3) RETURNING activitySince = ?2 AS moved",
+        "WHERE accountId = ?4 AND id = ?5 AND (activityAt IS NULL OR activityAt <= ?3) " +
+        "AND NOT coalesce(?7 > ?3 AND ?7 >= activityAt AND ?7 < activityAt + ?6, 0) " +
+        "AND (activity IS NOT ?1 OR activityAt <= ?3 - ?6) RETURNING accountId",
       said.state,
       now,
       said.at,
       ref.accountId,
       ref.id,
+      ACTIVITY_MS,
+      newest,
     )
     .toArray();
-  return moved?.moved === 1;
+  return written.length > 0;
 }
 
 /** When the agent's last session ended, of those kept; null when none has. */
@@ -383,7 +402,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ") VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -398,6 +417,7 @@ function insertSession(
       def.resumes,
       now,
       def.startedBy,
+      def.overflowed ?? null,
       def.cause === undefined || def.cause === null
         ? null
         : JSON.stringify(def.cause),

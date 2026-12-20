@@ -26,6 +26,7 @@
 
 import { updateProfile } from "@githost/auth/account-client";
 import { getPlanUsage } from "@githost/auth/plan-client";
+import * as PlaceClient from "@githost/auth/place-client";
 import { setRateCaps } from "@githost/auth/ratelimit-client";
 import {
   accountsByLoginsQuery,
@@ -729,9 +730,34 @@ async function patchOrgAgent(
 ): Promise<Response> {
   const deps = await depsOf(call, WRITE_METER);
   const body = await bodyOf(call.request);
-  const caps = Agents.ownerCapsOf(body["rate_limit"]);
-  const { person } = await orgAndPerson(deps, orgLogin, orgLogin + "/" + name);
+  const runsOn = body["runs_on"];
+  if (runsOn !== undefined && body["rate_limit"] !== undefined)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: "change runs_on or rate_limit, one at a time",
+    });
+  const place = runsOn === undefined ? null : Agents.placeOfBody(runsOn);
+  const caps =
+    runsOn === undefined ? Agents.ownerCapsOf(body["rate_limit"]) : null;
+  const { org, person } = await orgAndPerson(
+    deps,
+    orgLogin,
+    orgLogin + "/" + name,
+  );
   if (person === undefined || person.type !== "Bot") return notFound();
+  if (runsOn !== undefined)
+    return json(
+      Agents.placeShape(
+        person.login,
+        await PlaceClient.set(
+          deps.auth,
+          { accountId: org.id },
+          person.id,
+          place,
+        ),
+      ),
+    );
   const view = await setRateCaps(deps.auth, { accountId: person.id }, { caps });
   return json(Agents.ownerCapsShape(person.login, view.caps));
 }

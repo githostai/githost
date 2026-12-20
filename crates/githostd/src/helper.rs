@@ -44,7 +44,7 @@ pub fn serve(
     let socket = Path::new(addr);
     if socket.as_os_str().len() > 100 {
         return Err(std::io::Error::other(format!(
-            "socket path too long for a Unix socket ({} bytes): {}; set `socket` in config.json",
+            "socket path too long for a Unix socket ({} bytes): {}; set `helper` in config.json to a shorter path",
             socket.as_os_str().len(),
             socket.display()
         )));
@@ -118,7 +118,7 @@ pub fn ask(addr: &str, nonce: &str) -> Result<(String, String), String> {
             .map_err(|e| e.to_string())?;
     } else {
         let s = UnixStream::connect(addr)
-            .map_err(|e| format!("githostd isn't answering at {addr}: {e}"))?;
+            .map_err(|e| format!("githost-runner isn't answering at {addr}: {e}"))?;
         s.set_read_timeout(t).ok();
         (&s).write_all(req.as_bytes()).map_err(|e| e.to_string())?;
         BufReader::new(&s)
@@ -146,10 +146,10 @@ fn connect_tcp(a: &str) -> Result<std::net::TcpStream, String> {
         .iter()
         .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()));
     let Some(proxy) = proxy else {
-        return Err(format!("githostd isn't answering at {a}: {e}"));
+        return Err(format!("githost-runner isn't answering at {a}: {e}"));
     };
     through_proxy(&proxy, a).map_err(|p| {
-        format!("githostd isn't answering at {a}: {e}; nor through the sandbox's proxy: {p}")
+        format!("githost-runner isn't answering at {a}: {e}; nor through the sandbox's proxy: {p}")
     })
 }
 
@@ -254,7 +254,7 @@ pub fn credential(op: &str, socket: &str, nonce: &str) -> i32 {
             0
         }
         Err(e) => {
-            eprintln!("githostd credential: {e}");
+            eprintln!("githost-runner credential: {e}");
             1
         }
     }
@@ -271,7 +271,7 @@ pub fn token(socket: &str, nonce: &str) -> i32 {
             0
         }
         Err(e) => {
-            eprintln!("githostd token: {e}");
+            eprintln!("githost-runner token: {e}");
             1
         }
     }

@@ -58,6 +58,7 @@ import * as ImportsSql from "../imports/imports-sql.ts";
 import { routeOverlaps } from "../overlaps/overlaps-http.ts";
 import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as DefaultChecksSql from "../default-checks/default-checks-sql.ts";
+import * as ForksOps from "../forks/forks-ops.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
@@ -98,7 +99,6 @@ import {
   requireService,
   type OpenedClaims,
 } from "@githost/lib/claims";
-import { codeVersionOf } from "@githost/lib/code-version";
 import { errorText, HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { type Migration, Schema } from "@githost/lib/migrate";
@@ -139,6 +139,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...WikiIndexSql.migrations,
   ...ActsSql.migrations,
   ...EventsSql.migrations,
+  ...PacksSql.rootsLogMigrations,
   ...RefsSql.migrations,
   ...ProtectionSql.migrations,
   ...IssuesSql.migrations,
@@ -348,6 +349,7 @@ class RepoDomain extends DurableObject<Env> {
         // goes last (backend-domain), the alarm and the queue with it.
         await this.ctx.storage.deleteAll();
         QueueOps.forget(context);
+        RefsSql.forget(context.sql);
         this.context = undefined;
         this.schema.forget();
       } else await QueueOps.scheduleNextAlarm(context, Date.now());
@@ -376,6 +378,8 @@ class RepoDomain extends DurableObject<Env> {
     };
     // Once a wake: branches open before overlaps kept rows get theirs. A fetch or alarm arms the alarm.
     OverlapsOps.backfill(this.context, Date.now());
+    // And the one recount of its fork count, where it has forks (forks migration 9).
+    ForksOps.recountBackfill(this.context, Date.now());
     return this.context;
   }
 
@@ -402,15 +406,6 @@ class RepoDomain extends DurableObject<Env> {
     });
     const [segment, rest] = nextPathSegment(routing.path);
     if (segment === undefined) return this.routeRoot(routing, opened);
-    // Which code answers (serving.ts), whatever the repository's state and before it's read.
-    if (segment === "version" && isPathEnd(rest)) {
-      requireAccepted(
-        matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
-          .route,
-        opened,
-      );
-      return json(codeVersionOf(this.env.VERSION, this.env.GITHOST_COMMIT));
-    }
     if ((segment === "restore" || segment === "purge") && isPathEnd(rest))
       return this.routeDeleted(routing, opened, segment);
     // Point-in-time recovery (S(api, admin)): before the object reads its own state, which may be

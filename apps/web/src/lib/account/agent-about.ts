@@ -54,14 +54,16 @@ export function aboutIds({ page }: AboutRead): number[] {
   ];
 }
 
-/** Its header's facts, with `who` naming each account. */
+/** Its header's facts, with `who` naming each account, and whether an id is a person whose account is revoked. */
 export function aboutOf(
   { agent, page, uses }: AboutRead,
   who: (id: number) => string,
+  personRevoked: (id: number) => boolean,
 ): HeaderFacts {
   const account = partOrThrow(page.account);
   const tree = partOrThrow(page.tree);
-  const newest = partOrNull(page.sessions)?.sessions ?? null;
+  const list = partOrNull(page.sessions);
+  const newest = list?.sessions ?? null;
   const spend = partOrNull(page.budget);
   const current = newest?.find(isCurrent);
   const shown = newest?.map((x) => sessionFrom(x, agent.login, who)) ?? null;
@@ -72,19 +74,21 @@ export function aboutOf(
     siteAdmin: account.siteAdmin,
     creator: tree.creatorId === null ? null : who(tree.creatorId),
     chain: tree.chain.map(who),
+    personRevoked: tree.chain.some(personRevoked),
     may: page.may,
     uses,
     goal: partOrNull(page.goal)?.goal ?? null,
     halt: tree.stopped?.reason === "stopped" ? tree.stopped : null,
     retired: tree.retired,
     sessions:
-      shown === null
+      list === null || shown === null
         ? null
         : {
             sessions: shown,
             compact: compactOf(current),
             live: shown.find((x) => x.id === current?.id),
             budget: spend === null ? null : budgetFrom(spend.state),
+            yourLogin: list.yourLogin,
           },
   };
 }

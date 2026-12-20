@@ -149,19 +149,16 @@ describe("merge: the gate", () => {
       },
     });
     expect(strict.blockers.map((b) => b.rule)).toEqual(["unknown"]);
-    // Behind in commits, and not in code: the base gained only issues and comments.
-    const upToDate = {
-      ...base,
-      protection: protectedBy({
-        ...Protection.MIGRATED,
-        reviews: null,
-        checks: { strict: true, contexts: [], runner: [] },
-      }),
-    };
-    expect(evaluate(upToDate).mergeableState).toBe("behind");
-    expect(evaluate({ ...upToDate, hasTipCode: true }).mergeableState).toBe(
-      "clean",
-    );
+    expect(
+      evaluate({
+        ...base,
+        protection: protectedBy({
+          ...Protection.MIGRATED,
+          reviews: null,
+          checks: { strict: true, contexts: [], runner: [] },
+        }),
+      }).mergeableState,
+    ).toBe("behind");
   });
 
   it("counts neither the author's approval nor its agent's", () => {
@@ -982,7 +979,7 @@ describe("merge: the hooks", () => {
         );
         return MergeSql.selectAutoMerge(access.context.sql, n) !== null;
       };
-      MergeSql.clearCompute(access.context.sql, n);
+      access.context.sql.exec("DELETE FROM actor_queue");
       const enabler = keeps(acting(OWNER, "admin"));
       const computes = queued(access).filter(
         (m) => m.type === "merge/compute",
@@ -1027,17 +1024,19 @@ describe("merge: the hooks", () => {
       const n = openPull(access);
       MergeOps.opened(access, n, "main", T0);
       MergeOps.opened(access, 99, "main", T0);
-      MergeSql.clearCompute(access.context.sql, n);
+      access.context.sql.exec("DELETE FROM actor_queue");
       MergeOps.baseStep(access, "main", 0, T0 + 1);
+      MergeOps.baseStep(access, "main", 0, T0 + 2);
       return {
         n,
         listed: MergeSql.selectOpenPage(access.context.sql, "main", 0, 10),
-        marked: MergeSql.markCompute(access.context.sql, n, T0 + 2),
+        computes: queued(access).filter((m) => m.type === "merge/compute")
+          .length,
       };
     });
     expect(out.listed).toEqual([out.n]);
-    // Already marked by the step, so a second cause doesn't enqueue again.
-    expect(out.marked).toBe(false);
+    // One waits already, so a second cause doesn't queue another.
+    expect(out.computes).toBe(1);
   });
 });
 

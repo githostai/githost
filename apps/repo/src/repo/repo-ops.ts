@@ -24,7 +24,6 @@ import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
-import * as RecordOps from "../record/record-ops.ts";
 import * as RecordSql from "../record/record-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
@@ -188,6 +187,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
   const { sql, entity } = access.context;
   const usage =
     answer.role === "admin" ? await usageOf(access, entity.tenantId) : null;
+  const viewer = Can.subjectOf(access).accountId;
   return {
     repo: entity,
     permission: answer.role,
@@ -195,11 +195,14 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     // Bounded: at most Protection.MAX_RULES rows.
     protectedRefs: ProtectionSql.list(sql).map((r) => r.pattern),
     openPulls: IssuesSql.countOpenPulls(sql),
-    forksCount: ForksSql.selectForkCount(sql),
+    openIssues: IssuesSql.selectStateCounts(sql, false).open,
+    // The forks this reader's list shows: the public ones, and their own private ones (≤ 100, by index).
+    forksCount:
+      ForksSql.selectForkCount(sql) +
+      (viewer === null ? 0 : ForksSql.selectOwnForkCount(sql, viewer)),
     inside: answer.inside,
     ...(answer.visitor === true ? { visitor: true } : {}),
     record: RecordSql.hasRecord(sql),
-    issueFiles: RecordOps.keepsIssueFiles(sql),
     usage,
     ...sourceOf(sql, entity.parentId),
   };

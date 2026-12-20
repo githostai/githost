@@ -26,7 +26,7 @@ import {
 import { movedTo } from "./lib/docs/sections";
 import { TOP_LEVEL } from "./lib/nav";
 import { isChangeover } from "./lib/changeover";
-import { caughtPage } from "./lib/caught-page";
+import { caughtPage, pageAt } from "./lib/caught-page";
 import { imageProxy } from "./lib/image-proxy/serve";
 import { ZONE_COOKIE, onlyZoneCookie, runInZone, zoneOf } from "./lib/zone";
 import {
@@ -658,7 +658,7 @@ const handle = async (
   }
   const rendered = await caughtPage(
     () => (front ? next("/-/front") : next()),
-    next,
+    (to) => next(pageAt(to, ctx.request, ctx.url)),
   );
   // Prerendered pages (the docs, the changelog) are built in Node, hold no rendered Markdown of
   // anyone's, and have no bindings to sign with.
@@ -805,6 +805,10 @@ async function keepingWords(
   // What the save's own answer set still goes to the browser.
   for (const c of res?.headers.getSetCookie() ?? [])
     page.headers.append("set-cookie", c);
+  // A refusal for coming too soon still says when to come back.
+  const again = res?.headers.get("retry-after");
+  if (again !== null && again !== undefined)
+    page.headers.set("retry-after", again);
   page.headers.set(
     "x-githost-web-subrequests",
     String(ctx.locals.services.budget.used),

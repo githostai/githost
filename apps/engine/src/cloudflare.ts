@@ -9,19 +9,19 @@ import type {
 } from "@cloudflare/workers-types";
 import type { WorkerVersionMetadata } from "@cloudflare/workers-types";
 import type { BackupDomain } from "./backup-domain.ts";
+import type { RestoreDomain } from "./restore-domain.ts";
 import type { ContainerDomain } from "./container-domain.ts";
 import type { EngineDomain } from "./engine-domain.ts";
 import type { JobDomain } from "./job-domain.ts";
-import type { RunnerDomain } from "./runner-domain.ts";
 
 interface EngineEnv {
   readonly EngineDomain: DurableObjectNamespace<EngineDomain>;
   readonly JobDomain: DurableObjectNamespace<JobDomain>;
-  /** Retired (runner-domain.ts); nothing here calls it. */
-  readonly RunnerDomain: DurableObjectNamespace<RunnerDomain>;
   readonly ContainerDomain: DurableObjectNamespace<ContainerDomain>;
   /** The instance's scheduled backup (backup-domain.ts). */
   readonly BackupDomain: DurableObjectNamespace<BackupDomain>;
+  /** A site administrator's restore from a backup in the bucket (restore-domain.ts). */
+  readonly RestoreDomain: DurableObjectNamespace<RestoreDomain>;
   /** Its upload's version: the tag is the commit a deploy uploaded from (config/workers.ts `version`); absent in tests. */
   readonly VERSION?: WorkerVersionMetadata | undefined;
   /**

@@ -293,7 +293,7 @@ async function main(): Promise<void> {
     cwd: root,
     stdio: "inherit",
   });
-  const githostd = join(root, "target", "debug", "githostd");
+  const githostd = join(root, "target", "debug", "githost-runner");
 
   // The person, as an administrator hands one in: made, then signed in once through their link.
   // A sign-in link is made in the administrator's signed-in session, never with a token.
@@ -473,7 +473,7 @@ async function main(): Promise<void> {
     must(r.status === 200, `the computer's page → ${r.status}`);
     return text;
   };
-  const SAYS = "githostd on this computer says";
+  const SAYS = "githost-runner on this computer says";
 
   let session = "";
   const state = async (): Promise<Sessions> =>
@@ -544,6 +544,13 @@ async function main(): Promise<void> {
   }
   const runnerView = async (): Promise<RunnerView> =>
     ok<RunnerView>("GET", "/api/runner", runnerToken);
+  /** Whether its owner's list of computers has it online, which the Account answers by itself. */
+  const listedOnline = async (): Promise<boolean | undefined> =>
+    (
+      await ok<{
+        runners: readonly { readonly id: string; readonly online: boolean }[];
+      }>("GET", "/api/v3/user/runners", person.token)
+    ).runners.find((r) => r.id === runner.id)?.online;
 
   await check(
     "conditions: the computer's page says githostd uses acceptEdits in place of the auto it was set to",
@@ -565,6 +572,7 @@ async function main(): Promise<void> {
       must(v.online, `online is ${String(v.online)}`);
       must(v.asked_at === null, `it took over HTTP at ${String(v.asked_at)}`);
       must(v.left_at === null, `it left at ${String(v.left_at)}`);
+      must((await listedOnline()) === true, "its owner's list has it offline");
     },
   );
 
@@ -774,8 +782,9 @@ async function main(): Promise<void> {
         `the ended commit's author is ${author}; the agent's own commit's is ${own}`,
       );
       must(
-        git(check, "log", "-1", "--format=%cn", "refs/e2e/kept") === "githostd",
-        "the ended commit's committer isn't githostd",
+        git(check, "log", "-1", "--format=%cn", "refs/e2e/kept") ===
+          "githost-runner",
+        "the ended commit's committer isn't githost-runner",
       );
       // Create-only: the agent can't move or delete its ended work, even with the same ref name.
       const topic = git(check, "rev-parse", "origin/topic");
@@ -1025,14 +1034,61 @@ async function main(): Promise<void> {
   let secondSession = "";
 
   await check(
+    "where it runs: an agent its person made has their computer, says what it lacks for githost, and changes back",
+    async () => {
+      const choose = (place: string | null) =>
+        call<{ runs_on: unknown; runs_on_now: { place: string } | null }>(
+          "PATCH",
+          `/api/v3/user/agents/${encodeURIComponent(second.login)}`,
+          person.token,
+          { runs_on: place === null ? null : { place } },
+        );
+      const page = async (): Promise<string> =>
+        (
+          await fetch(new URL(`/agents/${second.login}?tab=sessions`, BASE), {
+            headers: { cookie: `githost_session=${webSession}` },
+          })
+        ).text();
+      must(
+        (await page()).includes("Runs on your computers"),
+        "its page doesn't say it runs on your computers",
+      );
+      const cloud = await choose("githost");
+      must(
+        cloud.status === 200 && cloud.json.runs_on_now?.place === "githost",
+        `choosing githost: ${String(cloud.status)} ${cloud.text}`,
+      );
+      // No Claude credential is kept here, so a start on githost is refused, never sent to the computer.
+      const refused = await call("POST", secondPath, person.token, {
+        message: "Nowhere to go.",
+      });
+      must(
+        refused.status === 422,
+        `a start on githost with no credential: ${String(refused.status)}`,
+      );
+      const back = await choose("computer-or-githost");
+      must(back.status === 200, `choosing both: ${String(back.status)}`);
+    },
+  );
+
+  await check(
     "leave: refused while githostd runs with the same folder, and nothing changes",
     async () => {
-      const s = await ok<Session>("POST", secondPath, person.token, {
-        runner: runner.id,
-        repos: [repo.full_name],
-        message: "Leave something behind.",
-      });
+      // No runner named: it goes where it's chosen to run, the computer, which is on and has room.
+      const s = await ok<Session & { place: string; waits: string | null }>(
+        "POST",
+        secondPath,
+        person.token,
+        {
+          repos: [repo.full_name],
+          message: "Leave something behind.",
+        },
+      );
       secondSession = s.id;
+      must(
+        s.place === "computer" && s.waits === null,
+        `placed on ${s.place}, waiting for ${String(s.waits)}`,
+      );
       await until("running", 120, async () =>
         (await ok<Sessions>("GET", secondPath, person.token)).sessions[0]
           ?.state === "running"
@@ -1053,7 +1109,7 @@ async function main(): Promise<void> {
       });
       const r = leave();
       must(
-        r.status === 2 && r.stderr.includes("githostd is running with"),
+        r.status === 2 && r.stderr.includes("githost-runner is running with"),
         `leave beside a running githostd: ${String(r.status)} ${r.stderr}`,
       );
       must(
@@ -1064,9 +1120,18 @@ async function main(): Promise<void> {
   );
 
   await check(
-    "leave: the session ended with its work saved, the computer removed itself, and what githostd put here is gone",
+    "offline: githostd stopped, and its owner's list says so at once, though it called a moment ago",
     async () => {
       await stopGroup(current);
+      await until("offline in the list", 15, async () =>
+        (await listedOnline()) === false ? true : undefined,
+      );
+    },
+  );
+
+  await check(
+    "leave: the session ended with its work saved, the computer removed itself, and what githostd put here is gone",
+    async () => {
       const r = leave();
       must(
         r.status === 0 && r.stdout.includes(`took this computer off ${BASE}`),

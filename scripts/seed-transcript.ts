@@ -164,7 +164,7 @@ export function longTranscript(o: TranscriptOf): string[] {
   };
 
   user(
-    `Begin. You are ${o.login} on githost (http://127.0.0.1).\n\nFrom ${o.by}, who started you:\n${o.brief}`,
+    `Begin. You are ${o.login} on githost (http://127.0.0.1). What others wrote for you is quoted below, each line after a >.\n\nFrom ${o.by}, who started you:\n${o.brief.replace(/^/gm, "> ")}`,
   );
   say("I'll read the plan and what's open before I give anyone work.");
 

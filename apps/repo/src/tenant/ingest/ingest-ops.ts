@@ -28,12 +28,13 @@ import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as TenantSql from "../tenant-sql.ts";
 import type * as Tenant from "../tenant.ts";
+import * as UsageActor from "../usage/usage-actor.ts";
 import * as UsageOps from "../usage/usage-ops.ts";
 import { isAgentId } from "@githost/directory/read";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isIdleMinutes, isMachineState } from "@githost/lib/machine-state";
+import { countItems } from "@githost/lib/row-meter-part";
 import { excerptIn } from "../../events/excerpt.ts";
-import { withoutSentence } from "../../events/words.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as WaitingOps from "../waiting/waiting-ops.ts";
 import type * as Directory from "../directory/directory.ts";
@@ -584,6 +585,7 @@ function parseEvent(v: unknown): StreamEvent | null {
         isIntOrNull(v.parentId) &&
         isInt(v.updatedAt) &&
         isIntOrNull(v.pushedAt) &&
+        (v.pushedBytes === undefined || isInt(v.pushedBytes)) &&
         isLastPush(v.lastPush) &&
         isInt(v.refs) &&
         isInt(v.openPulls) &&
@@ -602,6 +604,9 @@ function parseEvent(v: unknown): StreamEvent | null {
             lastPush: v.lastPush,
             refs: v.refs,
             openPulls: v.openPulls,
+            ...(v.pushedBytes === undefined
+              ? {}
+              : { pushedBytes: v.pushedBytes }),
             ...(v.archived === undefined ? {} : { archived: v.archived }),
             ...(v.publicStatuses === undefined
               ? {}
@@ -650,7 +655,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             actorId: v.actorId,
             actorHome: v.actorHome,
             kind: v.kind,
-            payload: withoutSentence(v.payload),
+            payload: v.payload,
             involved: v.involved,
             subject: parseSubject(v.subject),
             title: isStr(v.title) ? v.title : null,
@@ -678,17 +683,15 @@ function parseEvent(v: unknown): StreamEvent | null {
     case "review/upsert": {
       const entry = parseReview(v.entry);
       const added = addedOf(v.added);
-      if (entry === null || added === null) return null;
+      if (entry === null || added === null || !isStr(v.text)) return null;
       // Bounded here too: what a sender sends is never more than the index keeps.
-      return isStr(v.text)
-        ? {
-            ...base,
-            type: v.type,
-            entry,
-            added,
-            text: v.text.slice(0, SEARCH_TEXT),
-          }
-        : { ...base, type: v.type, entry, added };
+      return {
+        ...base,
+        type: v.type,
+        entry,
+        added,
+        text: v.text.slice(0, SEARCH_TEXT),
+      };
     }
     case "review/removed":
       return isInt(v.repoId) && isInt(v.number)
@@ -1030,20 +1033,28 @@ function applyEvent(
       return true;
     case "repo/facts":
       // A repository not listed here (deleted, in its window) takes none: its restore sends them.
-      DirectorySql.setFacts(sql, {
-        repoId: e.repoId,
-        description: e.description,
-        defaultBranch: e.defaultBranch,
-        parentId: e.parentId,
-        updatedAt: e.updatedAt,
-        pushedAt: e.pushedAt ?? 0,
-        lastPushRef: e.lastPush?.ref ?? null,
-        lastPushId: e.lastPush?.accountId ?? null,
-        refs: e.refs,
-        openPulls: e.openPulls,
-        archived: e.archived ?? null,
-        publicStatuses: e.publicStatuses ?? null,
-      });
+      if (
+        DirectorySql.setFacts(sql, {
+          repoId: e.repoId,
+          description: e.description,
+          defaultBranch: e.defaultBranch,
+          parentId: e.parentId,
+          updatedAt: e.updatedAt,
+          pushedAt: e.pushedAt ?? 0,
+          lastPushRef: e.lastPush?.ref ?? null,
+          lastPushId: e.lastPush?.accountId ?? null,
+          refs: e.refs,
+          openPulls: e.openPulls,
+          archived: e.archived ?? null,
+          publicStatuses: e.publicStatuses ?? null,
+        }) !== undefined &&
+        e.pushedBytes !== undefined
+      )
+        UsageActor.enqueueCrossing(
+          sql,
+          UsageOps.heard(sql, e.repoId, e.pushedBytes),
+          Date.now(),
+        );
       return true;
     case "repo/checks":
       // As with facts: a repository not listed here takes none, and its restore sends them.
@@ -1134,7 +1145,7 @@ function applyEvent(
         );
       return true;
     case "review/upsert":
-      ReviewsSql.upsertReview(sql, e.entry, e.text ?? "", e.at);
+      ReviewsSql.upsertReview(sql, e.entry, e.text, e.at);
       ReviewsSql.addedPeople(sql, e.entry.repoId, e.entry.number, e.added);
       if (e.entry.state !== "open")
         WaitingOps.closed(context, e.entry.repoId, e.entry.number);
@@ -1314,6 +1325,7 @@ function failClosed(
  */
 function deliver(context: Tenant.Context, body: unknown): DeliverAnswer {
   const batch = parseDeliver(body);
+  countItems(batch.events.length);
   try {
     return applyBatch(context, batch);
   } catch (error) {
@@ -1456,7 +1468,11 @@ function applyBatch(
               return true;
             }).applied
           ) {
-            reject(seq, raw, (type ?? "account/?") + ": unreadable; agent denied");
+            reject(
+              seq,
+              raw,
+              (type ?? "account/?") + ": unreadable; agent denied",
+            );
             last = seq;
             continue;
           }

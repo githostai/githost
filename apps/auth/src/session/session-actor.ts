@@ -42,6 +42,17 @@ interface SessionWaitedMessage {
   readonly attempt?: number | undefined;
 }
 
+/**
+ * Wake a session its machine stopped under, in the middle of its turn, to carry on, unless something
+ * holds the agent; `how`: what its runner said; `attempt`: failures before it.
+ */
+interface SessionCutMessage {
+  readonly type: "session/cut";
+  readonly session: string;
+  readonly how: string;
+  readonly attempt?: number | undefined;
+}
+
 /** Wake a session at the time it asked for as it rested; `attempt`: failures before it. */
 interface SessionRestedMessage {
   readonly type: "session/rested";
@@ -90,6 +101,7 @@ type SessionMessage =
   | SessionLineMessage
   | SessionStopMessage
   | SessionWaitedMessage
+  | SessionCutMessage
   | SessionRestedMessage
   | SessionRetireMessage;
 
@@ -104,6 +116,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     kind: "must-not-be-lost",
     why: "A start answers once its session is recorded, and only this reads its guide and queues its runner's job: if it's lost, the session stays starting for good and the agent never runs. Queued because a program's engine may take minutes to read a guide, longer than a request should wait, and so a failed read or enqueue is tried again with backoff. The receiver never throws: a try that may pass later queues its own successor, and one refused for good, or still failing after ten minutes, ends the start as failed, so none is left starting.",
     cost: 3,
+    rows: { read: 30, written: 7 },
   },
   "session/listed": {
     kind: "must-not-be-lost",
@@ -126,6 +139,13 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     why: "Scheduled for when its owner's Claude limit resets: an agent asleep on it is woken only by this, since its Inbox's wakes are held until then. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good ends the wait.",
     cost: 1,
   },
+  "session/cut": {
+    kind: "must-not-be-lost",
+    why: "Queued as a session its machine stopped under goes to sleep: nothing new waits for it, so nothing else wakes it, and its person sees an agent asleep mid-task. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good is let go.",
+    cost: 2,
+    // Its session, stop, goal and budget read, the wake's mark written, and a successor queued.
+    rows: { read: 80, written: 12 },
+  },
   "session/rested": {
     kind: "must-not-be-lost",
     why: "Scheduled for the wake-up an agent set itself before resting: once its process is put to sleep, the harness's timer is gone, and only this starts it again. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good is let go.",
@@ -135,6 +155,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     kind: "must-not-be-lost",
     why: "Queued with the retire of an agent with no open session: nothing else tells its runner, so if this is lost the agent's folder stays on its computer for good. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good (the runner removed, say) is logged and let go.",
     cost: 1,
+    rows: { read: 20, written: 4 },
   },
 };
 
@@ -159,6 +180,8 @@ async function receiveSessionMessage(
       return await SessionOps.tellStop(access.context, message);
     case "session/waited":
       return await SessionOps.tellWaited(access.context, message);
+    case "session/cut":
+      return await SessionOps.tellCut(access.context, message);
     case "session/rested":
       return await SessionOps.tellRested(access.context, message);
     case "session/retire":
@@ -176,6 +199,7 @@ export type {
   SessionStopMessage as StopMessage,
   SessionUnheardMessage as UnheardMessage,
   SessionWaitedMessage as WaitedMessage,
+  SessionCutMessage as CutMessage,
   SessionRestedMessage as RestedMessage,
   SessionRetireMessage as RetireMessage,
 };

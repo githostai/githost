@@ -9,7 +9,6 @@ import type * as IssueTypes from "../tenant/issue-types/issue-types.ts";
 import type * as Places from "../tenant/places/places.ts";
 import type * as Reach from "../tenant/reach/reach.ts";
 import type * as Status from "../tenant/status/status.ts";
-import type * as StatusLinks from "../tenant/status/status-links.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
 import type * as Repo from "./repo.ts";
 
@@ -17,6 +16,7 @@ import type * as Repo from "./repo.ts";
 type TenantReserved =
   | {
       readonly ok: true;
+      /** Empty: nothing is held, only for a push whose bytes are counted (Usage.ReserveBody.counted). */
       readonly reservationId: string;
       /** What a push says when the payer's storage is past 80% of its plan. */
       readonly notice?: string | undefined;
@@ -96,14 +96,6 @@ interface TenantPort {
     statusId: number,
     body: Status.RemovedFrom,
   ): Promise<void>;
-  /**
-   * `POST /statuses/links` at the agents' home: the issue files these name are issues now. Each as it
-   * stands there after; none where the home is gone.
-   */
-  linkStatuses(
-    homeId: Repo.AccountId,
-    body: StatusLinks.Linking,
-  ): Promise<readonly StatusLinks.Linked[]>;
   /** `DELETE /directory/repos/:repoId`, with the act that purged it. 204 also when already gone. */
   unlist(
     tenantId: Repo.AccountId,

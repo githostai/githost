@@ -15,7 +15,9 @@ import migration0004 from "../../migrations/forks/0004-made-by.sql";
 import migration0005 from "../../migrations/forks/0005-reserved.sql";
 import migration0006 from "../../migrations/forks/0006-head-told.sql";
 import migration0008 from "../../migrations/forks/0008-count.sql";
+import migration0009 from "../../migrations/forks/0009-recount.sql";
 import pullHeads0001 from "../../migrations/fork-pull-heads/0001-fork-pull-heads.sql";
+import pullHeads0002 from "../../migrations/fork-pull-heads/0002-roots-log.sql";
 import type * as Pulls from "../pulls/pulls.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Forks from "./forks.ts";
@@ -41,11 +43,18 @@ const forksMigrations: readonly Migration[] = [
   { aspect: "forks", version: 6, name: "head-told", sql: migration0006 },
   { aspect: "forks", version: 7, name: "made-by-column", run: madeByColumn },
   { aspect: "forks", version: 8, name: "count", sql: migration0008 },
+  { aspect: "forks", version: 9, name: "recount", sql: migration0009 },
   {
     aspect: "fork-pull-heads",
     version: 1,
     name: "fork-pull-heads",
     sql: pullHeads0001,
+  },
+  {
+    aspect: "fork-pull-heads",
+    version: 2,
+    name: "roots-log",
+    sql: pullHeads0002,
   },
 ];
 
@@ -217,7 +226,7 @@ function insertFork(
 }
 
 /** fork_count moves by `by` (the migration made its row). */
-function countFork(sql: SqlStorage, by: 1 | -1): void {
+function countFork(sql: SqlStorage, by: number): void {
   sql.exec(
     "UPDATE fork_count SET public = max(public + ?, 0) WHERE one = 1",
     by,
@@ -229,6 +238,17 @@ function countFork(sql: SqlStorage, by: 1 | -1): void {
  * Nothing for a repository that isn't a fork of this one, or a telling that changes nothing.
  */
 function markForkGone(sql: SqlStorage, repoId: number, gone: boolean): void {
+  if (setForkGone(sql, repoId, gone)) countFork(sql, gone ? -1 : 1);
+}
+
+/** Forks `repoIds` were deleted: each row says so, and the public ones leave the count in one write. */
+function markForksGone(sql: SqlStorage, repoIds: readonly number[]): void {
+  const left = repoIds.filter((id) => setForkGone(sql, id, true)).length;
+  if (left > 0) countFork(sql, -left);
+}
+
+/** Fork `repoId`'s row says whether it's deleted: true when that changed and it's public, so the count moves. */
+function setForkGone(sql: SqlStorage, repoId: number, gone: boolean): boolean {
   const [row] = sql
     .exec<{ visibility: string }>(
       "UPDATE forks SET gone = ?1 WHERE repo_id = ?2 AND gone != ?1 RETURNING visibility",
@@ -236,7 +256,61 @@ function markForkGone(sql: SqlStorage, repoId: number, gone: boolean): void {
       repoId,
     )
     .toArray();
-  if (row?.visibility === "public") countFork(sql, gone ? -1 : 1);
+  return row?.visibility === "public";
+}
+
+/** The most of a reader's own private forks counted: past it, the count says that many. */
+const OWN_COUNTED = 100;
+
+/**
+ * The reader's own private direct forks not deleted (by owner or maker), as the list shows them beside
+ * the public ones: at most OWN_COUNTED rows, by index.
+ */
+function selectOwnForkCount(sql: SqlStorage, viewer: number): number {
+  const [row] = sql
+    .exec<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM (SELECT 1 FROM forks WHERE gone = 0 AND visibility != 'public' " +
+        "AND (owner_id = ?1 OR made_by = ?1) LIMIT ?2)",
+      viewer,
+      OWN_COUNTED,
+    )
+    .toArray();
+  return row?.n ?? 0;
+}
+
+/** Whether the one recount (forks/recount) is still to be queued. One row. */
+function recountDue(sql: SqlStorage): boolean {
+  return (
+    sql
+      .exec("SELECT 1 FROM fork_count WHERE one = 1 AND recounted = 0")
+      .toArray().length > 0
+  );
+}
+
+function setRecounted(sql: SqlStorage): void {
+  sql.exec("UPDATE fork_count SET recounted = 1 WHERE one = 1");
+}
+
+/**
+ * A page of fork rows by id, after `after`, those already marked gone among them: leaving them out here
+ * would read past any number of them to fill a page.
+ */
+function selectForkPage(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): {
+  readonly repoId: number;
+  readonly createdAt: number;
+  readonly gone: number;
+}[] {
+  return sql
+    .exec<{ repoId: number; createdAt: number; gone: number }>(
+      "SELECT repo_id AS repoId, created_at AS createdAt, gone FROM forks WHERE repo_id > ? ORDER BY repo_id LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray();
 }
 
 /** GitHub's forks_count: this repository's public direct forks not deleted. One row. */
@@ -480,7 +554,12 @@ export {
   insertFork,
   isHeld,
   markForkGone,
+  markForksGone,
+  recountDue,
   selectForkCount,
+  selectForkPage,
+  selectOwnForkCount,
+  setRecounted,
   letGo,
   parseCursor,
   selectForks,

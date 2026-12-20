@@ -4,6 +4,9 @@
 //   docker build -f crates/githostd/Dockerfile -t githost-agent:dev .
 //   node tests/runner/container/run.ts [image] [key|token]
 //
+// With BEFORE=<an earlier image>, the first container runs that one, and what it saved is woken by
+// `image`: what every agent asleep goes through when the image changes.
+//
 // Each container is thrown away, its disk with it, so whatever the agent still has came back from
 // where it was saved.
 import assert from "node:assert/strict";
@@ -12,6 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const IMAGE = process.argv[2] ?? "githost-agent:dev";
+let booted = false;
 /** What Claude Code is told it runs on (the engine's agent-start.ts): `key` or `token`. */
 const CLAUDE = process.argv[3] ?? "key";
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -104,6 +108,8 @@ const job = (
   });
 };
 function boot(saveSecs = 3): void {
+  const image = booted ? IMAGE : (process.env.BEFORE ?? IMAGE);
+  booted = true;
   docker([
     ...[
       "run",
@@ -136,7 +142,7 @@ function boot(saveSecs = 3): void {
       `GITHOST_CLAUDE=${CLAUDE}`,
       "-e",
       `GITHOSTD_SAVE_SECS=${String(saveSecs)}`,
-      IMAGE,
+      image,
     ],
   ]);
 }
@@ -442,7 +448,7 @@ try {
   );
   assert.match(
     s.states.find((y) => y.session === "s6" && y.state === "asleep")?.why ?? "",
-    /^its last turn failed: Claude's API refused the turn \(400\)$/,
+    /^its last turn failed: The model refused its last turn, and would refuse it again\.$/,
   );
   ask("/test/away", { away: null });
   step("its turn failed for good: githost is told why it sleeps");
@@ -505,6 +511,33 @@ try {
   );
   assert.deepEqual(ranOn(s, earlier), ["claude-sonnet-5-5 high"]);
   step("and so does its next wake");
+  await ends();
+
+  // Somebody mistypes a model's name: they're told which name there's no model for, where an agent
+  // that only went to sleep looks like one with nothing to do.
+  job("j18", "stop", "s7");
+  boot();
+  await until("stopped", (x) => x.acks.j18 !== undefined);
+  await ends();
+  job("j19", "start", "s8", {
+    message: "REMEMBER a slip",
+    agent: { ...agent, model: "claude-opus-55", effort: "medium" },
+  });
+  boot();
+  s = await until(
+    "the slip is answered for",
+    (x) =>
+      x.acks.j19?.ok === false ||
+      x.states.some((y) => y.session === "s8" && y.state === "asleep"),
+    180,
+  );
+  const answered = JSON.stringify([
+    s.acks.j19,
+    s.states.filter((y) => y.session === "s8"),
+  ]);
+  console.log(answered);
+  assert.match(answered, /failed.*claude-opus-55/);
+  step("a model that doesn't exist ends its first turn, and says which");
   await ends();
   s = state();
   console.log(

@@ -60,6 +60,8 @@ interface RunnerQueuePorts {
   sendDisk(message: Inbound.RunnerDiskMessage): Promise<void>;
   /** One send of its machine's transition to githost-session-moved. */
   sendMachine(message: Inbound.RunnerMachineMessage): Promise<void>;
+  /** One send of a computer's socket opening or closing to githost-session-moved. */
+  sendLink(message: Inbound.RunnerLinkMessage): Promise<void>;
   /** One send of a remove job's answer to githost-session-moved. */
   sendRemoved(message: Inbound.RunnerRemovedMessage): Promise<void>;
   /** Which of `ids` are owners of the organization `orgId` (its Tenant's members/which). */

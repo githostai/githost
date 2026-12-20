@@ -36,7 +36,7 @@ interface RefCommand {
   readonly reason?: Repo.RefReason | undefined;
   /**
    * The parts of the branch's rule this update was let past, by GitHub's rule names (`pull_request`,
-   * `non_fast_forward`): written to the audit log with it. Absent or empty: none.
+   * `non_fast_forward`, `creation`): written to the audit log with it. Absent or empty: none.
    */
   readonly skipped?: readonly string[] | undefined;
   /**
@@ -113,12 +113,6 @@ interface RefCounts {
   readonly tags: number;
 }
 
-/** The code commit under one or more issue commits, and how many of those there are. */
-interface StandsFor {
-  readonly oid: string;
-  readonly since: number;
-}
-
 /** Who moves the refs and why: recorded on each command's ref_log row. */
 interface RefWrite {
   /**
@@ -140,17 +134,6 @@ interface RefWrite {
    */
   readonly choosesDefault?: boolean | undefined;
   /**
-   * What githost wrote, where it isn't a push: an issue or a comment. `push` hooks judge it as any
-   * commit; nothing that reacts to a push does (push workflows, `push` hooks).
-   */
-  readonly as?: "issue" | undefined;
-  /**
-   * The commit this one stands for, where an issue route made it and checked that every path it writes
-   * is an issue's or a question's Markdown: it changes no code, so checks and approvals there hold
-   * here, and the pulls it heads move quietly. Never set for a pushed commit, whatever it changes.
-   */
-  readonly standsFor?: StandsFor | undefined;
-  /**
    * githost made the commit on top of the branch's head (or replayed it) for whoever asked, so it
    * carries what that head changed: the log keeps their act held to the limits of whoever brought
    * that head too, and its runs get secrets only if the head's would (ci-dispatch-ops.ts ownFiles).
@@ -160,6 +143,8 @@ interface RefWrite {
   readonly addsToHead?: true | undefined;
   /** The caller sends the repository's facts with the event it records for this write, not as a row of their own. */
   readonly factsWithEvent?: true | undefined;
+  /** What a push stored that nothing settles, for the repository's count (RepoSql.setPushedAt). */
+  readonly pushedBytes?: number | undefined;
 }
 
 /**
@@ -342,7 +327,6 @@ export type {
   RefResult as Result,
   RefLogQuery as LogQuery,
   RefWrite as Write,
-  StandsFor,
   RefListQuery as ListQuery,
   RefCounts as Counts,
   Branch,

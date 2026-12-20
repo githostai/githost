@@ -95,10 +95,10 @@ there's more (`rel="next"`). Follow it, or count pages to at most 10,000 items i
 threads), is a 422.
 
 **Who may do what** (today's grants; becomes `can()` actions): readers read, open issues and
-pull requests, comment, react, and edit or close their own; writers also triage (labels,
-assignees, milestones, locking, closing others', requesting reviewers), review (approve /
-request changes, not on their own pull request) and merge, within their ref scope. Outsiders
-get 404.
+pull requests, comment, review, react, and edit or close their own; writers also triage (labels,
+assignees, milestones, locking, closing others', requesting reviewers), dismiss reviews and merge,
+within their ref scope, and only their approvals and change requests count toward a merge. Nobody
+approves their own pull request. Outsiders get 404.
 
 **Events:** every write appends an event in the same transaction, attributed to the caller,
 with GitHub's webhook name as `type` and its `action`: `issues` (opened, edited, closed,
@@ -148,8 +148,7 @@ repository (422 otherwise); at most 10.
 {"total_count", "+1", "-1", "laugh", "confused", "heart", "hooray", "rocket", "eyes"}}`.
 
 Bodies are Markdown. `Accept: application/vnd.github.html+json` (or `full+json`) on this read, on
-the comments list, on one comment (`GET …/issues/comments/:id`, a database comment or an issue
-file's) and on `GET …/pulls/:number` adds each one rendered, as `body_html`, as the site renders it.
+the comments list, on one comment (`GET …/issues/comments/:id`) and on `GET …/pulls/:number` adds each one rendered, as `body_html`, as the site renders it.
 
 #### `PATCH /api/v3/repos/:owner/:repo/issues/:number`
 
@@ -159,7 +158,8 @@ triage. Closing a pull request here closes it unmerged; a merged one can't be re
 
 #### `PUT|DELETE /api/v3/repos/:owner/:repo/issues/:number/lock`
 
-`{"lock_reason"?}` (triage) → 204. A locked issue takes no new comments (403).
+`{"lock_reason"?}` (triage) → 204. A locked issue takes no new comments, and a locked pull
+request no new reviews either, except from those with write (403).
 
 #### `GET|POST /api/v3/repos/:owner/:repo/issues/:number/comments`
 
@@ -172,7 +172,7 @@ an @-mention asks the agent to look now. A working one hears it after the step i
 asleep one wakes for it ([Waking](runners.md#waking)). Naming an agent (`@owner/name`) doesn't
 mention its owner. Each mention participant of the `issue_comment` event carries `reach: "now"` when it
 was asked to look now. The comment and its every read (`GET …/comments`, `…/comments/:id`, the
-timeline, `…/conversations`) carry `reach: [{"agent", "act": "now"}]` for the agents its
+timeline) carry `reach: [{"agent", "act": "now"}]` for the agents its
 commenter asked to look now ("ines commented and asked builder-7 to look now"): the first 5 the
 body mentions are marked, and any past them hear it the same way. That's what the commenter did. What happened to the agent shows on the agent's own
 pages. Edits never wake or interrupt anyone. Without the field, a comment is as on GitHub.
@@ -347,13 +347,14 @@ read (the timeline event's actor is then `admin`; lists show it from then on), a
 branch stops following a deleted base at its next push.
 Opening one costs at most 13 subrequests; a re-sync, one queue invocation of at most 13.
 
-**`author_association`** (on the pull and its `pull_request` event payloads' `pull_request`) is
-GitHub's, **as of when the pull request opened**, and is **for display and payloads only**:
+**`author_association`** (on a pull and its `pull_request` event payloads' `pull_request`, an issue,
+a comment and a review) is
+GitHub's, **as of when each was written**, and is **for display and payloads only**:
 `OWNER` (the repository's owner), `COLLABORATOR` (a direct grant of write or more), `MEMBER`
 (write or more from anywhere else: the org's base role or ownership, a team, a Bot's owner, a
 site admin), `CONTRIBUTOR` (none of those, with a pull request merged here before), else `NONE`.
-Unlike GitHub, an org member who can only read is `NONE`. It is never updated: a later grant or
-revocation doesn't change it, reopening included. Anything that decides on trust (CI holding a
+Unlike GitHub, an org member who can only read is `NONE`. A later grant or
+revocation doesn't change it, reopening included; its author rewriting it does, to how they stand then. Anything that decides on trust (CI holding a
 fork's run for approval, say) must check the author's access live at the time of use (`can()`,
 one Repo DO call), never this field. Pull requests opened before it was kept read `COLLABORATOR`.
 
@@ -585,13 +586,16 @@ null.
 `{"event": "APPROVE"|"REQUEST_CHANGES"|"COMMENT", "body"?, "commit_id"?, "comments"?: [{"path",
 "line", "side"?, "start_line"?, "start_side"?, "body"}]}` → review: `{"id", "user", "body",
 "state": "APPROVED"|"CHANGES_REQUESTED"|"COMMENTED"|"DISMISSED", "commit_id",
-"submitted_at", "html_url", "pull_request_url", "revision"}`. APPROVE and REQUEST_CHANGES
-need write access in the base's scope and never the author; COMMENT is open to readers.
+"submitted_at", "html_url", "pull_request_url", "revision"}`. Whoever can comment on a pull request can
+give any of the three, except that its author can't APPROVE or REQUEST_CHANGES, nor can a credential
+limited to branches that leave its base out. **Only reviews from people with write access count
+toward a merge:** a reader's is shown, and satisfies no rule, holds nothing back and dismisses nobody's.
+It counts only if they could write when they gave it and still can when it merges.
 `commit_id`, if given, must be the current head. Without `event`, the review is pending (below).
 These are the reviews API's verdicts: APPROVE is `approve`,
 REQUEST_CHANGES `reject`. PUT edits the body (its author). At most 1,000 reviewers approve or request
-changes on one pull request, so the merge check reads every one's latest verdict: a new one past
-them is `422` (COMMENT still works, and those who did may again).
+changes on one pull request with write access, and 1,000 without, so the merge check reads every one's
+latest verdict: a new one past them is `422` (COMMENT still works, and those who did may again).
 A review asks the agents it mentions to look now as a comment does (see "Reaching an agent from a
 comment"): judged for its body and for each line comment's text, handed to notify with each one's
 mentions, kept on each, and read back as `reach` on the review and on each comment.

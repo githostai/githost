@@ -6,6 +6,8 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../migrations/releases/0001-releases.sql";
 import migration0002 from "../../migrations/releases/0002-latest.sql";
 import migration0003 from "../../migrations/releases/0003-parts.sql";
+import migration0004 from "../../migrations/releases/0004-roots-log.sql";
+import migration0005 from "../../migrations/releases/0005-roots-by-index.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Repo from "../repo/repo.ts";
 import type * as Releases from "./releases.ts";
@@ -15,6 +17,13 @@ const releasesMigrations: readonly Migration[] = [
   { aspect: "releases", version: 1, name: "releases", sql: migration0001 },
   { aspect: "releases", version: 2, name: "latest", sql: migration0002 },
   { aspect: "releases", version: 3, name: "parts", sql: migration0003 },
+  { aspect: "releases", version: 4, name: "roots-log", sql: migration0004 },
+  {
+    aspect: "releases",
+    version: 5,
+    name: "roots-by-index",
+    sql: migration0005,
+  },
 ];
 
 type ReleaseRow = {
@@ -116,11 +125,10 @@ function listAssetsOf(
         " FROM (SELECT asset_id, repo_id, release_id, name, label, content_type, bytes, state, " +
         "uploader_id, uploader_owner_id, downloads, created_at, updated_at, " +
         "ROW_NUMBER() OVER (PARTITION BY release_id ORDER BY asset_id) AS n " +
-        "FROM release_assets WHERE (state = 'uploaded' OR ? = 1) AND release_id IN (" +
-        releaseIds.map(() => "?").join(", ") +
-        ")) WHERE n <= ? ORDER BY release_id, asset_id",
+        "FROM release_assets WHERE (state = 'uploaded' OR ? = 1) AND release_id IN (SELECT value FROM json_each(?))" +
+        ") WHERE n <= ? ORDER BY release_id, asset_id",
       uploading ? 1 : 0,
-      ...releaseIds,
+      JSON.stringify(releaseIds),
       LISTED_ASSETS,
     )
     .toArray()

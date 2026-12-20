@@ -3,7 +3,7 @@
 // as a conversation is read. Its home decides who reads it (timeline-ops.ts readersOf).
 import { HttpError } from "@githost/lib/http-error";
 import * as Tenant from "@githost/repo/tenant";
-import { people } from "../repo/collab";
+import { peopleStanding } from "../repo/collab";
 import { namedOf } from "../reviews/read";
 import type { Services } from "../services/request";
 import { aboutIds, aboutOf, readAbout } from "./agent-about";
@@ -81,9 +81,9 @@ export async function exchange(
         throw e;
       }),
   ]);
-  const who = await people(s, aboutIds(read));
+  const { who, personRevoked } = await peopleStanding(s, aboutIds(read));
   return {
-    about: aboutOf(read, (id) => namedOf(who(id)).name),
+    about: aboutOf(read, (id) => namedOf(who(id)).name, personRevoked),
     said: (page?.events ?? [])
       .flatMap((e): Said[] =>
         e.kind === "message"

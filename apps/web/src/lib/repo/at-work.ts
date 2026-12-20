@@ -1,6 +1,6 @@
 // A repository's public Agents page (githost/githost#257): what each agent last said about the
-// repository in the last day, and the pull requests agents got merged. The statuses are the same for
-// every reader who may open it: the Repo picks each agent's words (its said/said-now-ops.ts), and
+// repository in the last day, and what agents got done: pull requests merged and issues closed. The
+// statuses are the same for every reader who may open it: the Repo picks each agent's words (its said/said-now-ops.ts), and
 // answers members what it answers strangers once the page is shown to everyone.
 //
 // On a public repository it's then read as someone who isn't signed in, whoever is looking, so nothing
@@ -9,25 +9,27 @@
 // the words point to has only the titles that viewer may see, so two readers' pages can differ.
 // Never share a copy of those.
 //
-// Bounds, in subrequests: 4. Side by side the statuses (1) and the closed pull requests changed last
-// (1), then the names and which agents the words mention (1), then what the words point to (1).
+// Bounds, in subrequests: 4. Side by side the statuses (1) and the closed pull requests and issues
+// changed last (1, as one list), then the names and which agents the words mention (1), then what the
+// words point to (1).
 import { MAX_LOOKUP, namedByIdsAndMentions } from "@githost/directory/read";
-import * as PullsClient from "@githost/repo/pulls-client";
 import type { CollabAccess } from "@githost/repo/issues-client";
+import * as IssuesClient from "@githost/repo/issues-client";
 import * as SaidClient from "@githost/repo/said-client";
 import type { Spoke } from "../account/spoke-words";
 import type { Services } from "../services/request";
 import { readStatusLinks } from "../status-links";
 import { agentsNamed, type RefsNow } from "../status-refs";
-import { doneOf, stillHere } from "./at-work-words";
+import { doneBy, doneOf, stillHere } from "./at-work-words";
 import { onRepo } from "./collab";
 import type { FoundRepo } from "./page";
 
-/** Closed pull requests one page reads. */
+/** Closed pull requests and issues one page reads. */
 const READ = 100;
 
-/** A merged pull request, and the agent that brought it. */
+/** A merged pull request and the agent that brought it, or a closed issue and the agent that closed it. */
 export interface Done {
+  readonly isPull: boolean;
   readonly number: number;
   readonly title: string;
   readonly by: string;
@@ -42,8 +44,10 @@ export interface AtWork {
   /** Newest first. */
   readonly said: readonly Spoke[];
   readonly done: readonly Done[];
-  /** Every one of `done` merged in the last day. */
+  /** Every one of `done` was in the last day. */
   readonly today: boolean;
+  /** The owners of these agents that are organizations, lowercased. */
+  readonly orgs: ReadonlySet<string>;
 }
 
 /** Whether anyone at all may open the page, signed in or not. */
@@ -68,12 +72,13 @@ export async function readAtWork(
   found: FoundRepo,
   now: number,
 ): Promise<AtWork> {
-  const [said, pulls] = await Promise.all([
+  const [said, closed] = await Promise.all([
     asItsReaders(s, found, "repo statuses", (a) =>
       SaidClient.now(a, found.repoId),
     ),
-    asItsReaders(s, found, "repo merged pulls", (a) =>
-      PullsClient.list(a, found.repoId, {
+    asItsReaders(s, found, "repo closed issues", (a) =>
+      IssuesClient.list(a, found.repoId, {
+        pulls: true,
         state: "closed",
         sort: "updated",
         direction: "desc",
@@ -81,24 +86,18 @@ export async function readAtWork(
       }),
     ),
   ]);
-  const merged = doneOf(
-    pulls.items.flatMap((p) =>
-      p.merged === null
+  const got = doneOf(
+    closed.items.flatMap((x) => {
+      const by = doneBy(x);
+      return by === null
         ? []
-        : [
-            {
-              number: p.number,
-              title: p.issue.title,
-              authorId: p.issue.author.accountId,
-              at: p.merged.at,
-            },
-          ],
-    ),
+        : [{ ...by, number: x.number, title: x.title, isPull: x.isPull }];
+    }),
     now,
   );
   const ids = [
     ...said.statuses.map((x) => x.agentId),
-    ...merged.done.map((x) => x.authorId),
+    ...got.done.map((x) => x.authorId),
   ];
   const mentions = [
     ...new Set(
@@ -141,10 +140,17 @@ export async function readAtWork(
       { as: forAnyone(found) ? "anyone" : "viewer" },
     ),
     mentioned,
-    done: merged.done.flatMap(({ authorId, ...p }) => {
+    done: got.done.flatMap(({ authorId, ...p }) => {
       const by = agents.get(authorId)?.login;
       return by === undefined ? [] : [{ ...p, by }];
     }),
-    today: merged.today,
+    today: got.today,
+    orgs: new Set(
+      [...agents.values()].flatMap((a) =>
+        a.ownerType === "Organization"
+          ? [a.login.slice(0, a.login.indexOf("/")).toLowerCase()]
+          : [],
+      ),
+    ),
   };
 }

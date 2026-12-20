@@ -24,7 +24,6 @@ import * as IssuesSql from "../issues/issues-sql.ts";
 import type * as Issues from "../issues/issues.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import type * as Protection from "../protection/protection.ts";
-import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Pulls from "../pulls/pulls.ts";
@@ -112,12 +111,7 @@ function gate(
       revision: pull.revision,
       draft: pull.draft !== 0,
     },
-    code: ProvenanceSql.standsFor(sql, pull.headOid),
     tip,
-    hasTipCode:
-      tip !== null &&
-      check?.base != null &&
-      ProvenanceSql.sameCode(sql, check.base, tip),
     ...verdictsOf(sql, number),
     pusher: PullsSql.selectPusher(sql, number, pull.revision),
     // The rule's required contexts, each read exactly, and the other failing ones (CiSql).
@@ -148,19 +142,21 @@ function verdictsOf(sql: Repo.Context["sql"], number: number): GateVerdicts {
 
 // ---- mergeability ----
 
-/** Queue merge/compute for `number` unless one is queued already. */
+/**
+ * Queue merge/compute for `number` unless one is queued already. `fresh`: something besides its head
+ * and its base's tip changed (the rule, the base itself), so it computes whatever is stored.
+ */
 function requestCompute(
   access: Repo.ContextAccess,
   number: number,
   now: number,
+  fresh = false,
 ): void {
-  const { sql } = access.context;
-  if (MergeSql.markCompute(sql, number, now))
-    QueueSql.enqueue(
-      sql,
-      { type: "merge/compute", number },
-      { priority: Queue.PRIORITY_BACKGROUND },
-    );
+  QueueSql.ensure(
+    access.context.sql,
+    { type: "merge/compute", number, ...(fresh ? { fresh } : {}) },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+  );
 }
 
 /**
@@ -213,6 +209,25 @@ function baseStep(
   });
 }
 
+/**
+ * Whether pull `number`'s stored check is for its head and its base's tip, and the pull shows it: of
+ * several computes queued by several pushes, all but the first find nothing to do. A head that moved
+ * and came back lost its size (PullsSql.update), so it's computed again.
+ */
+function isComputed(access: Repo.ContextAccess, number: number): boolean {
+  const { sql } = access.context;
+  const check = MergeSql.selectCheck(sql, number);
+  const pull = PullsSql.selectRow(sql, number);
+  return (
+    check !== undefined &&
+    pull !== undefined &&
+    check.head === pull.headOid &&
+    check.tip === RefsSql.select(sql, fullRef(pull.baseRef))?.oid &&
+    pull.mergeable !== "unknown" &&
+    pull.changedFiles !== null
+  );
+}
+
 /** What merge/compute asks the engine for pull `number`, or null when it's closed or merged. */
 function computeParams(
   access: Repo.ContextAccess,
@@ -225,7 +240,6 @@ function computeParams(
   readonly carry: boolean;
 } | null {
   const { sql } = access.context;
-  MergeSql.clearCompute(sql, number);
   const pull = PullsSql.selectRow(sql, number);
   const issue = IssuesSql.selectRow(sql, number);
   if (pull === undefined || issue === undefined || issue.state !== "open")
@@ -375,7 +389,7 @@ function opened(
   now: number,
 ): void {
   MergeSql.putOpen(access.context.sql, number, baseRef);
-  requestCompute(access, number, now);
+  requestCompute(access, number, now, true);
 }
 
 /** A pull closed: its auto-merge is turned off (githost's, so actor null) and it leaves the list. */
@@ -850,12 +864,28 @@ function mergeBox(
   const writer = who.acting !== null && IssuesOps.atLeast(who.acting, "write");
   return {
     gate: g,
+    notCounted: notCounted(access.context.sql, number, who.reviewers),
     allowed: allowedMethods(access.context.entity),
     autoMerge: MergeSql.selectAutoMerge(access.context.sql, number),
     canMerge: writer && g.blockers.length === 0,
     canAutoMerge: writer && access.context.entity.settings.allowAutoMerge,
     codeOwners: ownersNow(access, number),
   };
+}
+
+/** Whose approval or change request the gate leaves out for want of write access, then or (as `reviewers` says) now. */
+function notCounted(
+  sql: Repo.Context["sql"],
+  number: number,
+  reviewers: Merge.Who["reviewers"],
+): Repo.AccountId[] {
+  const left = PullsSql.selectVerdicts(sql, number).filter(
+    (v) => v.state !== "DISMISSED" && reviewers?.get(v.authorId) === false,
+  );
+  return [
+    ...PullsSql.selectNotCounted(sql, number),
+    ...left.map((v) => v.authorId),
+  ].sort((a, b) => a - b);
 }
 
 /** The stored owners, when they're for the pull's current head and its base's current tip. */
@@ -908,6 +938,7 @@ export {
   requestCompute,
   baseMoved,
   baseStep,
+  isComputed,
   computeParams,
   recordCheck,
   requestAttempt,

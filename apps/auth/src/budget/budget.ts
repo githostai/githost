@@ -160,6 +160,8 @@ interface BudgetSpendMessage {
   readonly type: "budget/spend";
   readonly budgetId: number | null;
   readonly entries: readonly Ledger.Entry[];
+  /** Spent before its budget was set up, so counted nowhere yet. Absent: from before running totals. */
+  readonly uncounted?: true | undefined;
   /** Failures before this one. */
   readonly tries?: number | undefined;
 }
@@ -233,7 +235,7 @@ interface BudgetFundBody {
   readonly was?: number | null | undefined;
   /**
    * The client's Idempotency-Key: the same funding again, by the same funder, applies once and
-   * answers what the first did (`replayed`). Another amount or agent under it is 422.
+   * then answers with the budget as it stands (`replayed`). Another amount or agent under it is 422.
    */
   readonly key?: string | undefined;
 }
@@ -242,7 +244,7 @@ interface BudgetFundBody {
 interface BudgetFunded {
   readonly state: BudgetState;
   readonly resumed: boolean;
-  /** This is the answer the first funding with this key was given: nothing moved now. */
+  /** This funding was made before: nothing moved now, and `state` is the budget as it stands. */
   readonly replayed?: true | undefined;
 }
 
@@ -339,11 +341,24 @@ interface BudgetBelowBody {
 }
 
 /** POST /budget/below/spend: what an agent spent, for the budget that let it. */
-interface BudgetBelowSpendBody extends BudgetBelowBody {
+type BudgetBelowSpendBody = BudgetBelowBody & {
   /** This budget let these calls through, so it takes them even where the agent has a share since. */
   readonly letGo: boolean;
-  readonly entries: readonly Ledger.Entry[];
+} & (
+    | { readonly runs: readonly Ledger.Run[] }
+    /** An entry a call, from a message queued before running totals. */
+    | { readonly entries: readonly Ledger.Entry[] }
+  );
+
+/** What a budget has of a running total. */
+interface BudgetHad extends BudgetUse {
+  readonly id: string;
 }
+
+/** Who takes them instead, and what this budget has of each already, which is all it will have. */
+type BudgetBelowSpendAnswer =
+  | (BudgetAsk & { readonly had: readonly BudgetHad[] })
+  | BudgetStanding;
 
 /** How a budget stands, to an agent that spends from it. */
 interface BudgetStanding {
@@ -504,6 +519,8 @@ export type {
   BudgetUsedBy as UsedBy,
   BudgetBelowBody as BelowBody,
   BudgetBelowSpendBody as BelowSpendBody,
+  BudgetBelowSpendAnswer as BelowSpendAnswer,
+  BudgetHad as Had,
   BudgetBelowAnswer as BelowAnswer,
   BudgetStanding as Standing,
   BudgetAsked as Asked,

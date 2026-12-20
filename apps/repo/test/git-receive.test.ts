@@ -5,6 +5,7 @@
 // port, so the reservation and the settle can be watched.
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import { actBy, actOf } from "./fixtures/acts.ts";
+import { waitingIn } from "./fixtures/queue.ts";
 import * as Acts from "../src/acts/acts.ts";
 import { JOB_ID } from "@githost/directory/read";
 import { runInDurableObject } from "cloudflare:test";
@@ -45,8 +46,6 @@ import {
   sealExpiry,
 } from "@githost/lib/claims";
 import { updateRefusal } from "../src/git/git-push-checks.ts";
-import { received } from "../src/git/git-service.ts";
-import type { ReceiveStarted } from "../src/git/git.ts";
 import {
   MAX_PUSH_BYTES,
   MAX_REF_UPDATES,
@@ -78,6 +77,8 @@ import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
 import { handleRepoService } from "../src/service.ts";
+import { wikiPort } from "../src/wiki/wiki-port.ts";
+import type * as Wiki from "../src/wiki/wiki.ts";
 import { addRepo } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -124,6 +125,8 @@ interface Tenant {
   readonly settles: { id: string; reservationId?: string; bytes: number }[];
   /** Each reservation's bytes, in order. */
   readonly reserved: number[];
+  /** Whether a push whose bytes are counted is held no room, as under 80% of the plan. */
+  roomy: boolean;
   overLimit: boolean;
   role: Role | null;
   paths: readonly string[];
@@ -136,16 +139,18 @@ interface Tenant {
 
 let next = 950;
 
-/** A repository whose Domain has a fake Tenant, with refs. */
+/** A repository whose Domain has a fake Tenant, with refs; with `wikiOf`, that repository's wiki. */
 async function repository(
   visibility: Repo.Visibility,
   refs: readonly (readonly [string, string])[] = [],
+  wikiOf: number | null = null,
 ): Promise<{ name: string; repoId: number; tenant: Tenant }> {
   const repoId = next++;
-  const name = "push-" + String(repoId);
+  const name = "push-" + String(repoId) + (wikiOf === null ? "" : ".wiki");
   const tenant: Tenant = {
     settles: [],
     reserved: [],
+    roomy: false,
     overLimit: false,
     role: "write",
     paths: [],
@@ -156,6 +161,25 @@ async function repository(
   await runInDurableObject(stub, (instance: RepoDomain) => {
     instance.ports = {
       beacon: NO_BEACON,
+      ...(wikiOf === null
+        ? {}
+        : {
+            wikis: {
+              ...wikiPort(env),
+              // What its repository is, whenever it's asked: nothing changed since it was made.
+              state: async (parentId): Promise<Wiki.Sync> => ({
+                parentId,
+                version: 1,
+                name,
+                ownerId: OWNER_ID,
+                tenantId: OWNER_ID,
+                visibility,
+                state: "live",
+                archived: false,
+                hasWiki: true,
+              }),
+            },
+          }),
       crossRefs: NO_CROSS_REFS,
       projectFacts: NO_PROJECTS,
       webhooks: NO_WEBHOOKS,
@@ -204,7 +228,13 @@ async function repository(
                 reason: "over-limit",
                 message: "acme is over its storage limit",
               }
-            : { ok: true, reservationId: "res-" + String(repoId) };
+            : {
+                ok: true,
+                reservationId:
+                  tenant.roomy && r.counted === true
+                    ? ""
+                    : "res-" + String(repoId),
+              };
         },
         chargeCi: () => Promise.resolve(),
         places: () => Promise.reject(new Error("no places here")),
@@ -222,7 +252,6 @@ async function repository(
           acked: b.events.at(-1)?.seq ?? 0,
           refused: [],
         }),
-        linkStatuses: async () => [],
         removeStatus: () => Promise.resolve(),
         audit: () => Promise.resolve(),
         unlist: async () => {},
@@ -273,6 +302,7 @@ async function repository(
         claimWiki: () => Promise.reject(new Error("unused")),
         settle: () => Promise.reject(new Error("unused")),
         restore: async () => {},
+        liveRepos: async (ids: readonly number[]) => new Set(ids),
         wikiOf: async () => null,
         markDeleted: async () => {},
         release: async () => {},
@@ -316,6 +346,7 @@ async function repository(
       tenantId: OWNER_ID,
       name,
       visibility,
+      wikiOf,
     }),
   });
   expect(made.status).toBe(201);
@@ -468,21 +499,6 @@ function streamOf(text: string): ReadableStream<Uint8Array> {
   });
 }
 
-/** `text` in chunks of `size`, as git's chunked body comes. */
-function chunked(text: string, size: number): ReadableStream<Uint8Array> {
-  const bytes = encoder.encode(text);
-  let at = 0;
-  return new ReadableStream<Uint8Array>({
-    pull(c) {
-      if (at >= bytes.byteLength) c.close();
-      else {
-        c.enqueue(bytes.slice(at, at + size));
-        at += size;
-      }
-    },
-  });
-}
-
 async function push(
   claim: string,
   name: string,
@@ -597,72 +613,6 @@ describe("RepoService POST /git/receive", () => {
     ).toEqual([]);
   });
 
-  // A deploy's changeover: for minutes, a RepoService and its RepoDomain can run different code.
-  const startBody = (staged: boolean): string =>
-    JSON.stringify({
-      commands: [{ ref: "refs/heads/main", old: ZERO_OID, new: A }],
-      atomic: false,
-      declared: null,
-      hooksOption: null,
-      ...(staged ? { staged } : {}),
-    });
-  const started = async (
-    repoId: number,
-    body: string,
-  ): Promise<Extract<ReceiveStarted, { started: unknown }>["started"]> => {
-    const res = await domain(repoId).fetch("https://repo/git/receive/start", {
-      method: "POST",
-      headers: {
-        authorization: "Bearer " + (await pushClaim(OWNER)),
-        "content-type": "application/json",
-      },
-      body,
-    });
-    expect(res.status).toBe(200);
-    const answer = await res.json<ReceiveStarted>();
-    if (!("started" in answer)) throw new Error(JSON.stringify(answer));
-    return answer.started;
-  };
-
-  it("makes a staged push's upload at start for a RepoService from before the stage route", async () => {
-    const r = await repository("private");
-    const s = await started(r.repoId, startBody(true));
-    expect(typeof s.uploadId).toBe("string");
-    expect(
-      await sql(r.repoId, (q) =>
-        q
-          .exec<{ upload_id: string }>("SELECT upload_id FROM receives")
-          .toArray(),
-      ),
-    ).toEqual([{ upload_id: s.uploadId }]);
-    // A newer RepoService's start makes none; its stage does, once.
-    const t = await started(r.repoId, startBody(false));
-    expect(t.uploadId).toBeNull();
-    await env.packs
-      .resumeMultipartUpload(`packs/${s.engine.key}`, s.uploadId ?? "")
-      .abort();
-  });
-
-  it("pipes a large pack to the engine once when its RepoDomain has no stage route", async () => {
-    const r = await repository("private");
-    const s = await started(r.repoId, startBody(false));
-    const { engine, calls } = fakeEngine((h) => stored(h));
-    const answer = await received(
-      env,
-      engine,
-      s.engine,
-      () => Promise.resolve("unknown" as const),
-      chunked(PATTERNED, 64 * 1024),
-    );
-    expect(answer).toMatchObject({ staged: false, stored: true });
-    expect(calls.map((c) => c.head.stored)).toEqual([false]);
-    expect(
-      calls[0]?.pack === PATTERNED,
-      "the engine got the pack, byte for byte",
-    ).toBe(true);
-    expect(await env.packs.head(`packs/${s.engine.key}`)).toBeNull();
-  });
-
   it("garbages a large pack the engine refused, which is in R2 whatever it answered", async () => {
     const r = await repository("private");
     const { engine, calls } = fakeEngine((h) => ({
@@ -762,7 +712,7 @@ describe("RepoService POST /git/receive", () => {
     // Which kinds are being revoked, and that a computer's key isn't: the push names no token's kind.
     expect(words.slice(-2)).toEqual([
       "      If it's a live ghp_, gho_, ghu_, ghr_ or gha_ token, it's being revoked.",
-      "      If it's a computer's key (ghn_), it still works: end it by running `githostd leave` on that computer.",
+      "      If it's a computer's key (ghn_), it still works: end it by running `githost-runner leave` on that computer.",
     ]);
     const placeholders = unblock.map((w) => w.split("/").at(-1) ?? "");
     for (const p of placeholders) expect(p).toMatch(/^[0-9A-Za-z]{27}$/);
@@ -1895,6 +1845,70 @@ describe("RepoService POST /git/receive", () => {
     expect(r.tenant.settles[0]?.id.startsWith("receive:")).toBe(true);
   });
 
+  it("counts what a push stores in its facts when no room was held, and settles it when some was", async () => {
+    const r = await repository("private");
+    const claim = await pushClaim(OWNER);
+    const main = [{ ref: "refs/heads/main", old: ZERO_OID, new: A }];
+    const { engine } = fakeEngine((h) =>
+      stored(h, {
+        commits: h.commands.map((c) => c.new),
+        tips: h.commands.map((c) => ({
+          oid: c.new,
+          kind: "commit",
+          peeled: null,
+          subject: "Add it",
+        })),
+      }),
+    );
+    const heard = async (): Promise<unknown[]> =>
+      (await pending(r.repoId))
+        .filter((p) => p.dest.startsWith("tenant:"))
+        .map((p): unknown => JSON.parse(p.event))
+        .filter((e) => Reflect.get(Object(e), "type") === "repo/facts")
+        .map((e): unknown => Reflect.get(Object(e), "pushedBytes"));
+    r.tenant.roomy = true;
+    await push(claim, r.name, main, engine);
+    expect((await heard()).at(-1)).toBe(512);
+    // The same push again moves nothing, so what it stored is garbage and isn't counted.
+    await push(claim, r.name, main, engine);
+    expect(await sql(r.repoId, (s) => RepoSql.selectPushedBytes(s))).toBe(512);
+    // One that only opens a pull request moves no ref of its own, and is counted all the same.
+    await push(
+      claim,
+      r.name,
+      [{ ref: "refs/for/main", old: ZERO_OID, new: B }],
+      engine,
+    );
+    expect((await heard()).at(-1)).toBe(1024);
+    await drain(r.repoId);
+    expect(r.tenant.settles).toEqual([]);
+    // Near the limit room is held: that push settles, and the count stays.
+    r.tenant.roomy = false;
+    const topic = [{ ref: "refs/heads/topic", old: ZERO_OID, new: A }];
+    await push(claim, r.name, topic, engine);
+    await push(claim, r.name, topic, engine);
+    expect(await sql(r.repoId, (s) => RepoSql.selectPushedBytes(s))).toBe(1024);
+    await drain(r.repoId);
+    expect(r.tenant.settles.map((x) => x.bytes)).toEqual([512, 0]);
+  });
+
+  it("settles what a push to a wiki stores, which no facts bring its payer", async () => {
+    const r = await repository("private", [], 949);
+    r.tenant.roomy = true;
+    const { engine } = fakeEngine((h) => stored(h));
+    expect(
+      await push(
+        await pushClaim(OWNER),
+        r.name,
+        [{ ref: "refs/heads/main", old: ZERO_OID, new: A }],
+        engine,
+      ),
+    ).toMatchObject({ report: { refs: [{ ok: true }] } });
+    expect(await pending(r.repoId)).toEqual([]);
+    await drain(r.repoId);
+    expect(r.tenant.settles.map((x) => x.bytes)).toEqual([512]);
+  });
+
   it("records a push's `-o session=` in the ref log and on refs.pushed, and refuses an invalid one whole", async () => {
     const r = await repository("private");
     const { engine, calls } = fakeEngine((h) => stored(h));
@@ -2134,12 +2148,17 @@ describe("RepoService POST /git/receive", () => {
         engine,
       );
       return sql(r.repoId, (s) => ({
-        queued: s
-          .exec<{ type: string }>(
-            "SELECT type FROM actor_queue WHERE type IN ('ci/dispatch', 'ci/learn', 'merge/base', 'overlaps/sweep') ORDER BY type",
+        queued: waitingIn(s)
+          .map((m) => m.type)
+          .filter((type) =>
+            [
+              "ci/dispatch",
+              "ci/learn",
+              "merge/base",
+              "overlaps/sweep",
+            ].includes(type),
           )
-          .toArray()
-          .map((q) => q.type),
+          .sort(),
         dispatches: s
           .exec<{ n: number }>("SELECT count(*) AS n FROM ci_dispatches")
           .one().n,
@@ -4450,12 +4469,12 @@ describe("a stopped agent's push", () => {
   /** What the write queued that would set something off: a workflow, a `push` hook, a webhook. */
   const started = (repoId: number): Promise<string[]> =>
     sql(repoId, (q) =>
-      q
-        .exec<{ type: string }>(
-          "SELECT type FROM actor_queue WHERE type IN ('ci/dispatch', 'pushhooks/event', 'webhooks/fanout') ORDER BY type",
+      waitingIn(q)
+        .map((m) => m.type)
+        .filter((type) =>
+          ["ci/dispatch", "pushhooks/event", "webhooks/fanout"].includes(type),
         )
-        .toArray()
-        .map((row) => row.type),
+        .sort(),
     );
   const registered = async (): Promise<
     Awaited<ReturnType<typeof repository>>
@@ -4713,6 +4732,7 @@ describe("updateRefusal", () => {
     enforceAdmins: false,
     lock: false,
     deletions: false,
+    blockCreations: false,
     forcePushes: false,
     linearHistory: true,
     queue: false,

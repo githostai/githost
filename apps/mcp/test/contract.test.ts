@@ -50,7 +50,7 @@ const REPLAYS: readonly Replay[] = [
     f: INBOX_FIXTURES.theAgentAcksATakenDelivery,
     as: "agent",
     tool: "ack_delivery",
-    args: { id: "d-1" },
+    args: { id: "0123456789ab" },
     purpose: "inbox",
     result: { acked: true },
   },

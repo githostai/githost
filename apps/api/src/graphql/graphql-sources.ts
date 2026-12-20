@@ -32,6 +32,20 @@ const S = (name: string, cost: number, calls: string): GraphqlSource => ({
 const COMMIT_INFO =
   "message messageHeadline messageBody committedDate authoredDate author committer authors";
 
+/**
+ * The most calls one request makes for its issues' links to other repositories, however many issues
+ * and however deep (graphql-data.ts `elsewhere`).
+ */
+const LINKS_ELSEWHERE = 9;
+
+/** The fields that show an issue's links, so read those in other repositories: `linksElsewhere`, once a request. */
+const LINK_FIELDS: ReadonlySet<string> = new Set([
+  "Issue.parent",
+  "Issue.subIssues",
+  "Issue.blockedBy",
+  "Issue.blocking",
+]);
+
 const SOURCE_LIST: readonly GraphqlSource[] = [
   S("issue", 2, "Repo GET /issues/:n, names"),
   S(
@@ -41,8 +55,8 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   ),
   S(
     "issueList",
-    3,
-    "the directory's accounts a filter names (assignee, author, mentioned), Repo GET /issues, names",
+    2,
+    "Repo GET /issues, names (the accounts a filter names come with the repositories' batch)",
   ),
   S("pullList", 2, "Repo GET /pulls, names and head forks"),
   S("comments", 2, "Repo GET /issues/:n/comments, names"),
@@ -50,6 +64,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "issueFamily",
     1,
     "Repo GET /issues/:n/family: its parent, its sub-issues (at most 100) and its dependencies (at most 50 each way), each's number, title and state",
+  ),
+  S(
+    "linksElsewhere",
+    LINKS_ELSEWHERE,
+    "for the whole request, the issues its links name in at most 4 other repositories: repo's merged readable by id, their names, and each one's Repo GET /issues?numbers= (or GET /issues/:n/sub-issue-of for a parent)",
   ),
   S(
     "changeBlockedBy",
@@ -66,8 +85,8 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   S("checks", 1, "Repo GET /ci/commits/:oid/rollup"),
   S(
     "pullCommits",
-    4,
-    "the engine's compare of the pull's commits, every one in one page (rest listPullCommits: the code read, the authors' accounts 2, the chains' names)",
+    3,
+    "the engine's compare of the pull's commits, every one in one page (rest listPullCommits without its chains' names: the code read, the authors' accounts 2)",
   ),
   S(
     "pullFiles",
@@ -208,6 +227,17 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   S("dequeuePullRequest", 1, "Repo DELETE /pulls/:n/queue"),
   // Projects (graphql-projects.ts): each Project's object `p<id>` on the caller's seal.
   S("account", 1, "the directory's account by login"),
+  S(
+    "userStatus",
+    6,
+    "an agent's home from the directory, its Tenant's GET /statuses/newest, and at most 4 repositories' copies (said/) that leaves to ask",
+  ),
+  S("statusOrganization", 1, "the directory's account by id"),
+  S(
+    "changeUserStatus",
+    7,
+    "the repositories its words name as the viewer reads them, its home's PUT /user-status (or DELETE, to clear), and the copies, at most 5",
+  ),
   S(
     "ownerRepos",
     1,
@@ -522,6 +552,9 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Mutation.enqueuePullRequest", "enqueuePullRequest"],
   ["Mutation.dequeuePullRequest", "dequeuePullRequest"],
   ["Query.user", "account"],
+  ["User.status", "userStatus"],
+  ["UserStatus.organization", "statusOrganization"],
+  ["Mutation.changeUserStatus", "changeUserStatus"],
   ["Query.repositoryOwner", "account"],
   ["User.repositories", "ownerRepos"],
   ["Organization.repositories", "ownerRepos"],
@@ -668,6 +701,8 @@ export {
   LEVEL_IMPLIES,
   NEEDED_UNLESS,
   LEVEL_WITHIN,
+  LINKS_ELSEWHERE,
+  LINK_FIELDS,
   NEEDS,
   PAGE_CALLS,
   PROVIDES,

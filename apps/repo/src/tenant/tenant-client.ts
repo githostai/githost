@@ -12,8 +12,7 @@ import {
   formatAuthorization,
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
-import type { CodeVersion } from "@githost/lib/code-version";
-import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
+import { fromHttpErrorResponse } from "@githost/lib/http-error";
 import type * as Audit from "@githost/lib/audit";
 import type * as Directory from "./directory/directory.ts";
 import type * as Feed from "./feed/feed.ts";
@@ -26,7 +25,6 @@ import * as DirectoryNarrow from "./directory/directory-narrow.ts";
 import * as ReviewsNarrow from "./reviews/reviews-narrow.ts";
 import type * as Reviews from "./reviews/reviews.ts";
 import type * as Status from "./status/status.ts";
-import type * as StatusLinks from "./status/status-links.ts";
 import type * as Tenant from "./tenant.ts";
 import { objectName } from "./tenant.ts";
 import type * as Places from "./places/places.ts";
@@ -87,24 +85,6 @@ async function deleteTenant(
   ref: Tenant.Ref,
 ): Promise<void> {
   await callTenant(access, ref, "DELETE", "/");
-}
-
-/**
- * `GET /version` (anyone): which upload of the repo Worker the object runs. Undefined where it
- * answers 404: its code is older than the route, so not this deploy's.
- */
-async function getTenantVersion(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-): Promise<CodeVersion | undefined> {
-  try {
-    return await (
-      await callTenant(access, ref, "GET", "/version")
-    ).json<CodeVersion>();
-  } catch (error) {
-    if (error instanceof HttpError && error.status === 404) return undefined;
-    throw error;
-  }
 }
 
 // ingest
@@ -1041,10 +1021,41 @@ async function sayTenantStatus(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   body: Status.Saying,
-): Promise<Status.Val> {
+): Promise<Status.UserVal> {
   return (
     await callTenant(access, ref, "POST", "/statuses", body)
-  ).json<Status.Val>();
+  ).json<Status.UserVal>();
+}
+
+/** `PUT /user-status` (the account acting), at its home: GitHub's changeUserStatus. */
+async function changeTenantUserStatus(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Status.UserDef,
+): Promise<Status.UserVal> {
+  return (
+    await callTenant(access, ref, "PUT", "/user-status", body)
+  ).json<Status.UserVal>();
+}
+
+/** `DELETE /user-status` (the account acting), at its home: it isn't on anything. */
+async function clearTenantUserStatus(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<void> {
+  await callTenant(access, ref, "DELETE", "/user-status");
+}
+
+/** `GET /statuses/inside` (an account's home, on its caller's seal): whether the caller is one of this owner's people or agents. */
+async function isInsideForStatus(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<boolean> {
+  return (
+    await (
+      await callTenant(access, ref, "GET", "/statuses/inside")
+    ).json<{ readonly inside: boolean }>()
+  ).inside;
 }
 
 /** `GET /statuses/:id` (as `GET /statuses`): one, by its id at this Tenant. */
@@ -1077,6 +1088,22 @@ async function newestTenantStatus(
   ).json<Status.Newest>();
 }
 
+/** `GET /views/public` (web, for anyone), at the agent's home: the public repositories it last acted in. */
+async function publicWorkOfAgent(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  agentId: number,
+): Promise<Views.PublicWorked> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/views/public" + query({ accountId: agentId }),
+    )
+  ).json<Views.PublicWorked>();
+}
+
 /** `DELETE /statuses/:id` (the agent that said it, or its owner): its words go, here and in every repository given a copy. */
 async function removeTenantStatus(
   access: Tenant.DomainAccess,
@@ -1101,17 +1128,6 @@ async function removeTenantStatusFrom(
       seg(id) +
       query({ repoId: from.repoId, by: from.by, at: from.at }),
   );
-}
-
-/** `POST /statuses/links` (repo `status`): a repository's issue files in these, as their issues. */
-async function linkTenantStatuses(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-  body: StatusLinks.Linking,
-): Promise<readonly StatusLinks.Linked[]> {
-  return (await callTenant(access, ref, "POST", "/statuses/links", body))
-    .json<{ statuses: readonly StatusLinks.Linked[] }>()
-    .then((r) => r.statuses);
 }
 
 /** `GET /statuses` (who answers for the agents asked about), at their home: newest first. */
@@ -1929,7 +1945,6 @@ export {
   deleteTenantTeamMember as deleteTeamMember,
   deliverToTenant as deliver,
   getTenant as get,
-  getTenantVersion as version,
   getTenantUsage as usage,
   hideTenantView as hideView,
   listTenantInvitations as invitations,
@@ -1988,8 +2003,11 @@ export {
   sayTenantStatus as sayStatus,
   getTenantStatus as status,
   newestTenantStatus as newestStatus,
+  publicWorkOfAgent as publicWork,
+  changeTenantUserStatus as changeUserStatus,
+  clearTenantUserStatus as clearUserStatus,
+  isInsideForStatus as insideForStatus,
   listTenantStatuses as statuses,
-  linkTenantStatuses as linkStatuses,
   removeTenantStatus as removeStatus,
   removeTenantStatusFrom as removeStatusFrom,
   latestTenantStatuses as latestStatuses,

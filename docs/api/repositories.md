@@ -46,10 +46,10 @@ Settings › Repositories, yours or an organization's, restores them and deletes
 They go by `id`, from the list, because a deleted repository answers to no name. After it's deleted for
 good, its storage stops counting and its name is free within moments.
 
-### `PUT /api/repos/:repo/teams/:slug` (repository admins; org repositories)
+### A team's role (the organization's owners)
 
-`{"role"}` grants a team of the owning org a role; `DELETE` removes it. `404` if the org has no
-such team.
+`PUT /api/v3/orgs/:org/teams/:team_slug/repos/:owner/:repo` `{"permission"}` gives a team of the owning organization
+a role, and `DELETE` takes it away. `404` if the organization has no such team.
 
 `permission` is the caller's role in the five-role model (`read`, `triage`, `write`,
 `maintain`, `admin`); `role` is the same mapped onto the older three names (read and triage
@@ -202,7 +202,9 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
   `bypass_pull_request_allowances.users|teams`),
   `required_status_checks` (`strict`, `contexts` and/or `checks: [{context, app_id}]`),
   `enforce_admins`, `required_linear_history`, `allow_force_pushes`, `allow_deletions`,
-  `lock_branch`, `required_conversation_resolution`. An absent field means null or false.
+  `lock_branch`, `block_creations`, `required_conversation_resolution`. An absent field means null or false,
+  but an absent `block_creations` leaves the pattern's as it is. GitHub turns it off; here older rules have
+  it on, and a tool that doesn't know it shouldn't open what an owner closed. Send `false` to turn it off.
   `restrictions` must be null, and `dismissal_restrictions` and the bypass list's `apps` empty, or it's
   422: limit who may push with a role's or a token's refs instead. `bypass_pull_request_allowances.teams` names teams of the organization that
   owns the repository, by slug: each is kept by the organization's id for it, so a team deleted
@@ -215,7 +217,7 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
   Each change emits `branch_protection_rule.created|edited|deleted`.
 - `GET …/rules/branches/{branch}` (anyone who can read): the rules that apply to a branch, as
   GitHub's rule objects (`pull_request`, `required_status_checks`, `non_fast_forward`,
-  `deletion`, `required_linear_history`, `update` for a locked branch), each with its
+  `creation` for `block_creations`, `deletion`, `required_linear_history`, `update` for a locked branch), each with its
   `pattern` and `ruleset_id`; `[]` if unprotected. Ask this before pushing.
 - `GET /api/v3/repos/{owner}/{repo}/rulesets` and `…/rulesets/{id}` (anyone who can read):
   each protected pattern's rule as GitHub's repository ruleset, always `active`, targeting
@@ -225,7 +227,7 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
   bypass users aren't ruleset actors on GitHub, so they stay in the `pull_request` rule.
 - `POST …/rulesets`, `PUT …/rulesets/{id}` and `DELETE …/rulesets/{id}` (admins, as on GitHub)
   write the same rule the branch rule page and classic protection do: one mechanism, two views.
-  Rules: `merge_queue`, `pull_request`, `required_status_checks`, `non_fast_forward`, `deletion`,
+  Rules: `merge_queue`, `pull_request`, `required_status_checks`, `non_fast_forward`, `creation`, `deletion`,
   `update` and `required_linear_history`, on one `ref_name` include (`~DEFAULT_BRANCH`, `~ALL`, a
   name or a pattern). A ruleset on a pattern that's already protected adds its rules to that
   pattern's rule, so a workflow that requires a queue on the default branch keeps its checks. PUT
@@ -261,7 +263,15 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
   blocked) and `mergeable_state`: `draft`, `dirty` (conflicts), `blocked`,
   `behind` (strict, head lacks the base tip), `unstable` (non-required checks failing),
   `clean` or `unknown`.
-- **Pushes** to a ref under a rule: refused if it requires pull requests, unless the pusher is
+- **New branches** a rule covers: anyone who may push can create one, as on GitHub, and the rule holds
+  from its first change on. `block_creations` refuses it, except to the bypass list (or an admin with
+  `enforce_admins` off). Without it, the branch can start with commits nobody reviewed, and a workflow
+  that runs on it (`on: push` with `branches: [release/*]`) runs their code, with the secrets
+  [its run gets](../using/ci.md#secrets-and-forks). A new branch isn't held to the rule's required
+  checks either: they hold its pull requests. A rule saved before this setting reads as it behaved then:
+  on where it required pull requests, off where it didn't. A later change to the rule that doesn't name
+  `block_creations` leaves that as it was.
+- **Pushes** to a branch under a rule: refused if it requires pull requests, unless the pusher is
   in its bypass list (or an admin with `enforce_admins` off); deletions need
   `allow_deletions`, for everyone (admins and bypass actors included, as on GitHub); `lock_branch` refuses everything; force pushes need `allow_force_pushes`;
   `required_linear_history` refuses merge commits. Bypass never widens a token's or an
@@ -310,15 +320,15 @@ first only. Follow `Link` for more.
 These are GitHub's routes, under `/api/v3/repos/:owner/:repo`, in GitHub's shapes
 ([the GitHub-shaped code API](code.md#github-shaped-code-api-apiv3)):
 
-| Route                                      | What githost adds, and where it stops                                                                                                |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET …/commits?sha=&path=`                 | Newest first, each with `pushed_by` and `provenance`. A page past 500 commits is 422: follow `Link`                                  |
-| `GET …/commits/:ref`                       | One commit with its files: the first 300, with `total_files` and `files_truncated` when there are more                               |
-| `GET …/compare/:base...:head`              | At most 250 commits a page and 300 files; `counts_capped` past 100,000 commits                                                       |
-| `GET …/branches`, `GET …/tags`             | By name, at most 100 a page                                                                                                          |
-| `GET …/contents/:path?ref=`                | A file up to 1 MiB as Base64, or its bytes up to 100 MB with `Accept: application/vnd.github.raw`; a directory's first 1,000 entries |
-| `GET …/git/trees/:sha?recursive=1`         | A whole tree, up to 100,000 entries                                                                                                  |
-| `GET …/readme`, `GET …/readme/:dir`        | Rendered with `Accept: application/vnd.github.html`                                                                                  |
-| `GET …/tarball/:ref`, `GET …/zipball/:ref` | Up to 100,000 files and 1 GiB; past that, 413                                                                                        |
+| Route                                      | What githost adds, and where it stops                                                                                                                 |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET …/commits?sha=&path=`                 | Newest first, each with `pushed_by` and `provenance`. A page past 500 commits is 422: follow `Link`                                                   |
+| `GET …/commits/:ref`                       | One commit with its files: the first 300, with `total_files` and `files_truncated` when there are more                                                |
+| `GET …/compare/:base...:head`              | At most 250 commits a page and 300 files; `counts_capped` past 100,000 commits. `head` may be a fork's branch: `owner:branch`, or `owner:repo:branch` |
+| `GET …/branches`, `GET …/tags`             | By name, at most 100 a page                                                                                                                           |
+| `GET …/contents/:path?ref=`                | A file up to 1 MiB as Base64, or its bytes up to 100 MB with `Accept: application/vnd.github.raw`; a directory's first 1,000 entries                  |
+| `GET …/git/trees/:sha?recursive=1`         | A whole tree, up to 100,000 entries                                                                                                                   |
+| `GET …/readme`, `GET …/readme/:dir`        | Rendered with `Accept: application/vnd.github.html`                                                                                                   |
+| `GET …/tarball/:ref`, `GET …/zipball/:ref` | Up to 100,000 files and 1 GiB; past that, 413                                                                                                         |
 
 Blame is [`GET …/blame/{path}`](code.md). Highlighted source is on the file's pages, not in the API.

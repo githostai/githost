@@ -91,7 +91,7 @@ export function createMenu(me: Me): MenuLink[] {
     },
   ];
   // The administrator token owns nothing: people and agents create repositories (POST /user/repos),
-  // and only people create organizations (POST /api/orgs makes its creator the owner).
+  // and only people create organizations (POST /api/v3/admin/organizations makes its creator the owner).
   return all.filter(
     (l) =>
       l.enabled &&
@@ -199,7 +199,7 @@ export const REPO_TABS: readonly RepoTab[] = [
     count: (c) => c.openPulls,
     enabled: true,
   },
-  /** The repository's linked Projects (GitHub's Projects v2); its project folders' board is /projects/board. */
+  /** The repository's linked Projects (GitHub's Projects v2) and its project folders. */
   {
     key: "projects",
     label: "Projects",
