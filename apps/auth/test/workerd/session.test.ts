@@ -196,7 +196,6 @@ const startBody = (
   runner: null,
   goal: { repo: "mona/site", number: 7 },
   message: null,
-  role: null,
   fresh: false,
   resume: false,
   ...over,
@@ -2607,6 +2606,12 @@ describe("goal and role", () => {
     await stopped();
     await started();
     expect(await guideText()).toBeUndefined();
+    // Asked for none, it has none, its conversation resumed all the same.
+    await stopped();
+    await started({ role: role("lead"), resume: true });
+    await stopped();
+    await started({ role: null, resume: true });
+    expect(await guideText()).toBeUndefined();
   });
 
   it("a role's program kit rides its start's job, read again by a renew; none, and the job has none", async () => {
@@ -4010,7 +4015,7 @@ describe("a session its machine stopped under, in the middle of its turn", () =>
     await move(moveOf(id, 1, "running"));
     await move(
       moveOf(id, 2, "asleep", {
-        why: "machine-lost: its computer went offline",
+        why: "machine-lost: studio went offline",
       }),
     );
     await move(moveOf(id, 3, "running"));
@@ -4615,6 +4620,30 @@ describe("a session's moments, for its supervisors", () => {
         detail: "the disk is nearly full",
       },
     ]);
+    // Its computer gone past the grace with it running: the line is the computer's, naming it, one
+    // with every other agent it stopped (githost#229).
+    await move(moveOf(third, 5, "running"));
+    await move(
+      moveOf(third, 6, "asleep", {
+        why: "machine-lost: studio went offline",
+        incident: "runner-lost:r1:1000",
+      }),
+    );
+    const told = (
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+    ).filter((s) => s.path === "/deliver");
+    expect(told.at(-1)?.body).toMatchObject({
+      reason: "account",
+      subject: {
+        type: "AccountNotice",
+        id: "runner-lost:r1:1000",
+        title: "studio went offline: mona/scout stopped with it",
+        many: {
+          title: "studio went offline: {n} of your agents stopped with it",
+          uncounted: "studio went offline: some of your agents stopped with it",
+        },
+      },
+    });
   });
 });
 

@@ -1547,7 +1547,7 @@ export async function exportAccounts(c: Client, file: string): Promise<number> {
       if (a.type !== "Bot") {
         const r = await c.req(
           "GET",
-          `/api/v3/admin/accounts/${encodeURIComponent(a.login)}/plan`,
+          `/api/admin/accounts/${encodeURIComponent(a.login)}/plan`,
           { ok: [200, 404] },
         );
         if (r.status === 200)
@@ -1875,7 +1875,7 @@ export async function restoreAccounts(
       await step(a, `plan ${a.plan.plan}`, () =>
         c.json(
           "PUT",
-          `/api/v3/admin/accounts/${encodeURIComponent(a.login)}/plan`,
+          `/api/admin/accounts/${encodeURIComponent(a.login)}/plan`,
           { body: a.plan },
         ),
       );
@@ -1883,7 +1883,7 @@ export async function restoreAccounts(
       await step(a, "rate limit", () =>
         c.json(
           "PATCH",
-          `/api/v3/admin/users/${encodeURIComponent(a.login)}/rate_limit`,
+          `/api/admin/users/${encodeURIComponent(a.login)}/rate_limit`,
           { body: { rate_limit: a.rateLimit } },
         ),
       );

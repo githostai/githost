@@ -117,7 +117,6 @@ const start = async () =>
     {
       goal: null,
       message: null,
-      role: null,
       runner: null,
       fresh: false,
       resume: true,

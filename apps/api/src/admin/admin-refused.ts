@@ -1,8 +1,8 @@
 // The events an account's Tenant refused from its streams (repo's ingest), as a site administrator
 // reads them and applies them again once a deploy has fixed what refused them:
-// - `GET /api/v3/admin/accounts/:login/refused?after=&limit=` → {refused: [{stream, seq, type,
+// - `GET /api/admin/accounts/:login/refused?after=&limit=` → {refused: [{stream, seq, type,
 //   refused_at, event}], next}, oldest first, each event whole.
-// - `POST /api/v3/admin/accounts/:login/refused/replay {stream: {kind, id}, seq}` → {applied, stream,
+// - `POST /api/admin/accounts/:login/refused/replay {stream: {kind, id}, seq}` → {applied, stream,
 //   seq, why?}: applied, it's forgotten; refused again, it's kept and `why` says why.
 // The login is a person or an organization: its Tenant is the one its repositories and agents live
 // in. 404 for anyone not a site administrator.
@@ -42,7 +42,7 @@ async function tenantOf(call: AdminCall, login: string) {
   return { tenantId: await idOf(call, login) };
 }
 
-/** @route GET /api/v3/admin/accounts/:login/refused */
+/** @route GET /api/admin/accounts/:login/refused */
 async function getRefused(call: AdminCall, login: string): Promise<Response> {
   const who = await siteAdminOr404(call);
   const ref = await tenantOf(call, login);
@@ -56,7 +56,7 @@ async function getRefused(call: AdminCall, login: string): Promise<Response> {
   );
 }
 
-/** @route POST /api/v3/admin/accounts/:login/refused/replay */
+/** @route POST /api/admin/accounts/:login/refused/replay */
 async function postReplay(call: AdminCall, login: string): Promise<Response> {
   const who = await siteAdminOr404(call);
   let body: unknown;

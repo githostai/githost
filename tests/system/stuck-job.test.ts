@@ -2,7 +2,7 @@
 // the real runner, behind a proxy that stops its checkout's pack mid-stream (a network that goes
 // quiet), so the runner's own work makes no progress while the job still looks alive. The job ends
 // failed, its step with it, with cause `machine-stuck` and its words on the check run and the job's
-// page, well inside the job's own 6 hours (MECHANISMS.md §7, audit #35). Also measured: the rows a
+// page, well inside the job's own 6 hours (docs/contributing/ci-runner.md#how-a-job-ends-without-finishing; audit #35). Also measured: the rows a
 // running job's reports cost while they change nothing (said again every 30 s): none but, at most once in
 // 5 minutes, that it was heard from (§7).
 //

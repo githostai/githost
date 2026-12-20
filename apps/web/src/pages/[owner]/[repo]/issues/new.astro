@@ -1,24 +1,28 @@
 ---
-// Open an issue: a title and text, for anyone who can read the repository; labels, assignees and a
-// milestone too for those who may triage (the API drops them for others, so they aren't offered). As
+// Open an issue: a title and text, for anyone who can read the repository; labels, assignees, a type,
+// a milestone and Projects too for those who may triage (the API drops them for others, so they aren't offered). As
 // the title is typed, an island lists open issues like it; without JavaScript the form files the same.
+import MarkdownBox from "../../../../components/MarkdownBox.astro";
 import { withLeftOut } from "../../../../lib/mentions";
 import Button from "../../../../components/Button.astro";
 import Flash from "../../../../components/Flash.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import IssueLabel from "../../../../components/collab/IssueLabel.astro";
-import AssigneeChoice from "../../../../components/collab/AssigneeChoice.astro";
-import FoldedChoices from "../../../../components/collab/FoldedChoices.astro";
+import SideChoice from "../../../../components/collab/SideChoice.astro";
+import Who from "../../../../components/Who.astro";
 import SimilarIssues from "../../../../islands/SimilarIssues";
 import Layout from "../../../../layouts/Layout.astro";
 import { viewerCan } from "../../../../lib/can";
 import { abilities } from "../../../../lib/collab";
 import { failure } from "../../../../lib/collab-forms";
-import { issuePath, repoIssuesPath, repoParam, repoPath } from "../../../../lib/format";
+import { agentShown, issuePath, repoIssuesPath, repoParam, repoPath } from "../../../../lib/format";
+import { kindOf, type User } from "../../../../lib/collab";
 import { ASSIGNABLE_LISTED, assignable } from "../../../../lib/repo/assignable";
-import { load } from "../../../../lib/page";
+import { loadFound } from "../../../../lib/page";
 import { labelOf, milestoneOf, onRepo } from "../../../../lib/repo/collab";
 import { openIssue } from "../../../../lib/repo/collab-writes";
+import { typesToSet } from "../../../../lib/account/issue-types";
+import { addOpened, linkedOpen, MAX_ADDED_TO } from "../../../../lib/projects/repo-projects";
 import { repoPage } from "../../../../lib/repo/page";
 import * as IssuesClient from "@githost/repo/issues-client";
 
@@ -33,7 +37,7 @@ const repo = found.detail;
 // An archived repository takes no issues: its list says why (the archived banner).
 if (!viewerCan(repo, "issues:write")) return Astro.redirect(repoIssuesPath(name), 303);
 let error: string | null = null;
-let values = { title: "", body: "", labels: "", assignees: [] as string[] };
+let values = { title: "", body: "", labels: "", assignees: [] as string[], milestone: "", type: "", projects: [] as number[] };
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -44,13 +48,18 @@ if (Astro.request.method === "POST") {
   const all = (k: string) => form.getAll(k).filter((v): v is string => typeof v === "string" && v !== "");
   // Past a menu's first 100 the form takes names typed, separated by commas (`assignees_text`).
   const listed = (k: string) => text(k).split(",").map((v) => v.trim().replace(/^@/, "")).filter((v) => v !== "");
-  values = { title: text("title").trim(), body: text("body"), labels: [...all("label"), text("labels")].filter((l) => l.trim() !== "").join(", "), assignees: [...all("assignee"), ...listed("assignees_text")] };
+  values = { title: text("title").trim(), body: text("body"), labels: [...all("label"), text("labels")].filter((l) => l.trim() !== "").join(", "), assignees: [...all("assignee"), ...listed("assignees_text")], milestone: text("milestone_text").trim() !== "" ? text("milestone_text").trim() : text("milestone"), type: text("type"), projects: [...new Set(all("project").map(Number))].filter((id) => Number.isSafeInteger(id) && id > 0) };
   if (values.title === "") error = "Give the issue a title.";
+  else if (values.projects.length > MAX_ADDED_TO) error = `Choose at most ${MAX_ADDED_TO} projects.`;
   else {
     const labels = values.labels.split(",").map((l) => l.trim()).filter((l) => l !== "");
-    const milestone = Number(text("milestone")) || undefined;
+    const milestone = Number(values.milestone) || undefined;
     try {
-      const number = await openIssue(s, { repoId: found.repoId, full: repo.name }, { title: values.title, body: values.body, labels, assignees: values.assignees, milestone });
+      const number = await openIssue(s, { repoId: found.repoId, full: repo.name }, { title: values.title, body: values.body, labels, assignees: values.assignees, milestone, type: values.type === "" ? undefined : values.type });
+      // It's open now, whatever its Projects answer: a refusal is said on its page.
+      const refused = await addOpened(s, values.projects, { repoId: found.repoId, full: repo.full_name ?? repo.name, number });
+      if (refused.length > 0)
+        return Astro.redirect(`${issuePath(name, number)}?${new URLSearchParams({ failed: `Opened issue #${number}, but it wasn't added to ${refused.length === values.projects.length ? (refused.length === 1 ? "the project" : "the projects") : `${refused.length} of the ${values.projects.length} projects`}: ${[...new Set(refused)].join(" ")}` })}`, 303);
       return Astro.redirect(`${issuePath(name, number)}?${new URLSearchParams({ done: withLeftOut(`Opened issue #${number}.`, repo.name, values.body) })}`, 303);
     } catch (e) {
       error = failure(e);
@@ -58,12 +67,19 @@ if (Astro.request.method === "POST") {
   }
 }
 
-// The first 100 labels, open milestones and people who can be assigned (3, in parallel).
-const data = await load(Astro, () =>
+// Triage rights decide whether labels, assignees, a type, a milestone and Projects are offered (a
+// stand-in issue: the viewer's own new one).
+const can = abilities(me, repo, { user: { login: me?.name ?? "", type: "User" }, state: "open", locked: false } as never);
+const at = { repoId: found.repoId, ownerId: found.view.repo.ownerId };
+// The first 100 labels, open milestones and people who can be assigned (3), and for who may choose
+// them the types (1) and the linked Projects (2), in parallel.
+const data = await loadFound(Astro, "This repository's labels and milestones", () =>
   Promise.all([
     onRepo(s, "repo labels", (a) => IssuesClient.listLabels(a, found.repoId, { limit: 100 })),
     onRepo(s, "repo milestones", (a) => IssuesClient.pickMilestones(a, found.repoId, "", 100, "open")),
     assignable(s, me !== null, repo.full_name ?? name, ""),
+    can.can_label.ok ? typesToSet(s, at.ownerId) : [],
+    can.can_label.ok ? linkedOpen(s, at) : [],
   ]),
 );
 if (data instanceof Response) return data;
@@ -75,75 +91,90 @@ const people = { items: data[2].items, next: data[2].more || data[2].items.lengt
 const moreLabels = labels !== undefined && labels.next !== null;
 const morePeople = people.next !== null;
 const moreMilestones = milestones !== undefined && milestones.next !== null;
-// Triage rights decide whether labels, assignees and milestone are offered (a
-// stand-in issue: the viewer's own new one).
-const can = abilities(me, repo, { user: { login: me?.name ?? "", type: "User" }, state: "open", locked: false } as never);
+const types = data[3];
+const projects = data[4];
 const owner = name.split("/")[0] ?? name;
+// An agent of the repository's owner reads by its own name ("walker", not "githost/walker").
+const shown = (u: User) => (kindOf(u) === "agent" ? agentShown(u.login, owner) : u.login);
 // The labels a refused form had chosen, ticked again (checkboxes and typed names alike).
 const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) => l !== "");
 ---
 <Layout title={`New issue · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
-  <div class="stack-lg narrow-form">
+  <div class="stack-lg">
     <PageHeader title="New issue" description="Describe the problem or the request. Users and agents read the same page." />
     {error && <Flash variant="danger" title="Not opened." focus>{error}</Flash>}
-      <form method="post" class="stack">
-        <div class="field">
-          <label for="title">Title</label>
-          <input id="title" name="title" data-keep="title" type="text" required maxlength="1024" value={values.title} autocomplete="off" />
-          <SimilarIssues client:idle input="title" endpoint={`${repoPath(name)}/similar`} repoBase={repoPath(name)} />
-        </div>
-        <div class="field">
-          <label for="body">Description</label>
-          <textarea id="body" name="body" data-keep="body" rows="10" aria-describedby="body-hint">{values.body}</textarea>
-          <span class="hint" id="body-hint">Markdown. Mention someone with @name to notify them.</span>
-        </div>
-        {can.can_label.ok ? (
-          <div class="triage">
-            {labels !== undefined && moreLabels ? (
-              <div class="field">
-                <label for="labels">Labels</label>
-                <input id="labels" name="labels" data-keep="labels" type="text" value={values.labels} autocomplete="off" list="labels-known" aria-describedby="labels-hint" />
-                <datalist id="labels-known">{labels.items.map((l) => <option value={l.name} />)}</datalist>
-                <span class="hint" id="labels-hint">Names, separated by commas. Start typing to see suggestions.</span>
-              </div>
-            ) : labels !== undefined && labels.items.length > 0 && (
-              <FoldedChoices legend="Labels" chosen={chosenLabels} find="Find a label" fold={labels.items.length > 8}>
-                {labels.items.map((l) => <label class="choice" data-name={l.name.toLowerCase()}><input type="checkbox" name="label" value={l.name} checked={chosenLabels.includes(l.name)} /><IssueLabel label={l} /></label>)}
-              </FoldedChoices>
-            )}
-            {morePeople ? (
-  <div class="field">
-    <label for="assignees_text">Assignees</label>
-    <input id="assignees_text" name="assignees_text" data-keep="assignees" type="text" value={values.assignees.join(", ")} autocomplete="off" list="assignees-known" aria-describedby="assignees-hint" />
-    <datalist id="assignees-known">{people.items.map((u) => <option value={u.login} />)}</datalist>
-    <span class="hint" id="assignees-hint">Logins, separated by commas. Start typing to see suggestions.</span>
-  </div>
-          ) : <AssigneeChoice people={people.items} chosen={values.assignees} owner={owner} />}
-            {milestones !== undefined && moreMilestones ? (
-              <div class="field">
-                <label for="milestone">Milestone</label>
-                <input id="milestone" name="milestone" data-keep="milestone" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" list="milestones-known" aria-describedby="milestone-hint" />
-                <datalist id="milestones-known">{milestones.items.map((m) => <option value={String(m.number)} label={m.title} />)}</datalist>
-                <span class="hint" id="milestone-hint">Its number, or leave it empty. Start typing to see suggestions.</span>
-              </div>
-            ) : milestones !== undefined && milestones.items.length > 0 && (
-              <fieldset class="stack-sm"><legend>Milestone</legend>
-                <label class="choice"><input type="radio" name="milestone" value="" checked />No milestone</label>
-                {milestones.items.map((m) => <label class="choice"><input type="radio" name="milestone" value={String(m.number)} />{m.title}</label>)}
-              </fieldset>
-            )}
+      <form method="post" class:list={[{ cols: can.can_label.ok }, "new-issue"]}>
+        <div class="stack">
+          <div class="field">
+            <label for="title">Title</label>
+            <input id="title" name="title" data-keep="title" type="text" required maxlength="1024" value={values.title} autocomplete="off" />
+            <SimilarIssues client:idle input="title" endpoint={`${repoPath(name)}/similar`} repoBase={repoPath(name)} />
           </div>
-        ) : <p class="hint">{can.can_label.why}</p>}
-        <div class="btn-group">
-          <Button type="submit" variant="primary">Open issue</Button>
-          <Button href={repoIssuesPath(name)} data-keep-cancel="">Cancel</Button>
+          <div class="field">
+            <label for="body">Description</label>
+            <MarkdownBox><textarea id="body" name="body" data-keep="body" rows="14" aria-describedby="body-hint">{values.body}</textarea></MarkdownBox>
+            <span class="hint" id="body-hint">Markdown. Mention someone with @name to notify them.</span>
+          </div>
+          {!can.can_label.ok && <p class="hint">{can.can_label.why}</p>}
+          <div class="btn-group">
+            <Button type="submit" variant="primary">Open issue</Button>
+            <Button href={repoIssuesPath(name)} data-keep-cancel="">Cancel</Button>
+          </div>
         </div>
+        {/* What the issue page's sidebar holds, chosen before it's opened (components/collab/SideChoice). */}
+        {can.can_label.ok && (
+          <aside class="side" aria-label="Details">
+            <SideChoice id="new-assignees" heading="Assignees" chosen={people.items.filter((u) => values.assignees.includes(u.login)).map(shown)} none="No one assigned" edit={people.items.length > 0} find={people.items.length > 8 ? "Find a person or agent" : undefined}>
+              {people.items.map((u) => <label class="choice" data-name={`${u.login} ${shown(u)}`.toLowerCase()}><input type="checkbox" name="assignee" value={u.login} checked={values.assignees.includes(u.login)} /><span class="choice-what"><Who name={u.login} kind={kindOf(u)} link={false} showKind saidFor={owner} /></span></label>)}
+              {morePeople && (
+                <div slot="field" class="field">
+                  <label for="assignees_text" class="small">Others</label>
+                  <input id="assignees_text" name="assignees_text" data-keep="assignees" type="text" value={values.assignees.join(", ")} autocomplete="off" list="assignees-known" aria-describedby="assignees-hint" />
+                  <datalist id="assignees-known">{people.items.map((u) => <option value={u.login} />)}</datalist>
+                  <span class="hint" id="assignees-hint">Anyone not in the list: logins, separated by commas.</span>
+                </div>
+              )}
+            </SideChoice>
+            <SideChoice id="new-labels" heading="Labels" chosen={chosenLabels} none="None yet" edit={labels.items.length > 0} find={labels.items.length > 8 ? "Find a label" : undefined}>
+              {labels.items.map((l) => <label class="choice" data-name={l.name.toLowerCase()}><input type="checkbox" name="label" value={l.name} checked={chosenLabels.includes(l.name)} /><span class="choice-what"><IssueLabel label={l} /></span></label>)}
+              {moreLabels && (
+                <div slot="field" class="field">
+                  <label for="labels" class="small">Others</label>
+                  <input id="labels" name="labels" data-keep="labels" type="text" value={values.labels} autocomplete="off" list="labels-known" aria-describedby="labels-hint" />
+                  <datalist id="labels-known">{labels.items.map((l) => <option value={l.name} />)}</datalist>
+                  <span class="hint" id="labels-hint">A label not in the list: names, separated by commas.</span>
+                </div>
+              )}
+            </SideChoice>
+            {types.length > 0 && (
+              <SideChoice id="new-type" heading="Type" chosen={values.type === "" ? [] : [values.type]} none="No type" edit>
+                <label class="choice"><input type="radio" name="type" value="" checked={values.type === ""} />No type</label>
+                {types.map((t) => <label class="choice" title={t.description ?? undefined}><input type="radio" name="type" value={t.name} checked={values.type === t.name} /><span class="choice-what">{t.name}</span></label>)}
+              </SideChoice>
+            )}
+            <SideChoice id="new-projects" heading="Projects" chosen={projects.filter((p) => values.projects.includes(p.id)).map((p) => p.title)} none="None yet" edit={projects.length > 0} find={projects.length > 8 ? "Find a project" : undefined}>
+              {projects.map((p) => <label class="choice" data-name={p.title.toLowerCase()}><input type="checkbox" name="project" value={String(p.id)} checked={values.projects.includes(p.id)} /><span class="choice-what">{p.title}</span></label>)}
+            </SideChoice>
+            <SideChoice id="new-milestone" heading="Milestone" chosen={milestones.items.filter((m) => String(m.number) === values.milestone).map((m) => m.title)} none="No milestone" edit={milestones.items.length > 0}>
+              <label class="choice"><input type="radio" name="milestone" value="" checked={values.milestone === ""} />No milestone</label>
+              {milestones.items.map((m) => <label class="choice"><input type="radio" name="milestone" value={String(m.number)} checked={values.milestone === String(m.number)} /><span class="choice-what">{m.title}</span></label>)}
+              {moreMilestones && (
+                <div slot="field" class="field">
+                  <label for="milestone" class="small">Another</label>
+                  <input id="milestone" name="milestone_text" data-keep="milestone" type="text" value={milestones.items.some((m) => String(m.number) === values.milestone) ? "" : values.milestone} inputmode="numeric" pattern="[0-9]*" autocomplete="off" list="milestones-known" aria-describedby="milestone-hint" />
+                  <datalist id="milestones-known">{milestones.items.map((m) => <option value={String(m.number)} label={m.title} />)}</datalist>
+                  <span class="hint" id="milestone-hint">One not in the list: its number.</span>
+                </div>
+              )}
+            </SideChoice>
+          </aside>
+        )}
       </form>
   </div>
 </Layout>
 <style>
-  .narrow-form { max-width: 48rem; }
-  .triage { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--gap-rows); }
+  /* Without the sidebar the form keeps a reading width. */
+  .new-issue:not(.cols) { max-width: 48rem; }
   /* The island's hint, under the title; empty (and taking no room) when there's nothing like it. */
   .field :global(.similar-h) { margin: var(--space-pair) 0 0; } /* global: an island's markup, which carries no scope (SimilarIssues) */
   .field :global(.similar-list) { list-style: none; margin: var(--space-pair) 0 0; padding: 0; display: grid; gap: var(--space-pair); } /* global: an island's markup, which carries no scope (SimilarIssues) */

@@ -685,7 +685,7 @@ async function view(call: ProtocolCall, who: Verified): Promise<Response> {
     // waits on a save, a clone or a job, which a report can. Its silence with work open is a dead one.
     asked_at: v.askedAt,
     // A computer's: whether its socket is open and heard now, and when and how it last left
-    // ("shutdown" or "failed"; MECHANISMS.md §8). A container's online is false: it takes over HTTP.
+    // ("shutdown" or "failed"; docs/contributing/runners.md). A container's online is false: it takes over HTTP.
     online: v.online,
     left_at: v.runner.leftAt,
     left_how: v.runner.leftHow,
@@ -777,7 +777,7 @@ async function take(call: ProtocolCall, who: Verified): Promise<Response> {
 }
 
 /**
- * GET /api/runner/channel: a computer's own socket (MECHANISMS.md §8), passed through to its queue's
+ * GET /api/runner/channel: a computer's own socket (docs/contributing/runners.md), passed through to its queue's
  * `GET /socket` as it comes. Its jobs are pushed down it, so it never polls; its open socket is its
  * being online, and its close or silence is how githost sees it gone. A Hibernatable WebSocket at the
  * queue: this invocation ends once the socket is handed over. A container takes over HTTP (409).

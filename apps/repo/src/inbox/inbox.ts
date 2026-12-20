@@ -276,6 +276,13 @@ interface Delivery {
    * It tells nobody anything, and only what's ready follows it (slots/asks.ts: whose move a review is).
    */
   readonly quiet?: boolean | undefined;
+  /**
+   * What a folded account notice (one with a subject `id`) said is over: its line takes this title and
+   * page and is read, so it's no longer something gone wrong, and says what became of it where it's
+   * listed. It changes only a line that's there, and tells nobody anything: a computer back online
+   * settles the line its going offline made, and makes none where its going stopped nobody (githost#229).
+   */
+  readonly settled?: boolean | undefined;
   /** The recipient reads the repository as a site administrator. */
   readonly admin: boolean;
   /** How the comment that mentions the recipient asked to be heard; absent or null: no choice. */

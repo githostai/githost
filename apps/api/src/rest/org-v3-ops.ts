@@ -6,6 +6,7 @@
 //   PUT    /orgs/:org/memberships/:username {role}          → the membership     (owners; a site
 //          administrator, to name an owner where none can act)
 //   DELETE /orgs/:org/members/:username, /memberships/:u    → 204                (owners; self)
+//   PUT    /orgs/:org/outside_collaborators/:username       → 204                (owners)
 //   POST   /orgs/:org/teams {name}                          → 201 the team       (owners)
 //   DELETE /orgs/:org/teams/:team_slug                      → 204                (owners)
 //   DELETE /orgs/:org/teams/:team_slug/memberships/:u       → 204                (owners)
@@ -67,6 +68,7 @@ const BOUNDS = {
   patchOrg: 3 + Orgs.BOUNDS.getOrg,
   putMembership: 4,
   deleteMember: 2,
+  putOutsideCollaborator: 2,
   postTeam: 2,
   deleteTeam: 3,
   patchTeam: 3,
@@ -342,7 +344,46 @@ async function deleteMember(
   const deps = await depsOf(call, WRITE_METER);
   const { org, person } = await orgAndPerson(deps, orgLogin, login);
   if (person === undefined) return notFound();
-  await TenantClient.deleteMember(deps.tenant, { tenantId: org.id }, person.id);
+  await TenantClient.deleteMember(
+    deps.tenant,
+    { tenantId: org.id },
+    person.id,
+    { keep: false },
+  );
+  return new Response(null, { status: 204 });
+}
+
+/**
+ * @route PUT /api/v3/orgs/:org/outside_collaborators/:username
+ *
+ * A member leaves the organization and keeps the repositories they were given by name, and their
+ * invitations to repositories; what a team or the base role gave them goes.
+ */
+async function putOutsideCollaborator(
+  call: RestCall,
+  orgLogin: string,
+  login: string,
+): Promise<Response> {
+  const deps = await depsOf(call, WRITE_METER);
+  const { org, person } = await orgAndPerson(deps, orgLogin, login);
+  if (person === undefined) return notFound();
+  try {
+    await TenantClient.deleteMember(
+      deps.tenant,
+      { tenantId: org.id },
+      person.id,
+      { keep: true },
+    );
+  } catch (error) {
+    // GitHub answers 403 for the last owner, as for a non-member.
+    if (error instanceof HttpError && error.type === "last-owner")
+      throw new HttpError({
+        status: 403,
+        type: "last-owner",
+        message: error.message,
+      });
+    throw error;
+  }
   return new Response(null, { status: 204 });
 }
 
@@ -909,6 +950,7 @@ export {
   getUserMemberships,
   userMembership,
   deleteMember,
+  putOutsideCollaborator,
   deleteTeam,
   patchTeam,
   deleteTeamMembership,

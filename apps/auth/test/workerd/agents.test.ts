@@ -3,8 +3,10 @@
 // finished by a retry, and how the owner's list pages.
 import { AGENT_IDS } from "@githost/directory/read";
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
+import type { SqlStorage } from "@cloudflare/workers-types";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as Account from "../../src/account/account.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
@@ -291,6 +293,46 @@ describe("making an agent", () => {
     ]);
     expect(field(second.body, "next")).toBe(null);
   });
+
+  it("reads one row more for each agent more on a page, by name or as a tree", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    for (const name of ["a", "b", "c", "d", "e"]) await create(name);
+    /** The rows its owner's Account reads to answer a page of `limit`. */
+    const reads = async (query: string, limit: number): Promise<number> => {
+      const cursors: ReturnType<SqlStorage["exec"]>[] = [];
+      let restore = (): void => {};
+      await runInDurableObject(stubOf("person"), (instance, state) => {
+        if (!(instance instanceof AccountDomain))
+          throw new Error("not an Account");
+        const sql = instance.context?.sql ?? state.storage.sql;
+        const exec = sql.exec.bind(sql);
+        const keep = (value: unknown): void => {
+          Object.defineProperty(sql, "exec", { configurable: true, value });
+        };
+        restore = () => {
+          keep(exec);
+        };
+        keep((text: string, ...bindings: unknown[]) => {
+          const cursor = exec(text, ...bindings);
+          cursors.push(cursor);
+          return cursor;
+        });
+      });
+      const page = await asPerson(
+        "GET",
+        "/agents?" + query + "limit=" + String(limit),
+        null,
+      );
+      restore();
+      expect([field(page.body, "agents")].flat()).toHaveLength(limit);
+      return cursors.reduce((sum, c) => sum + c.rowsRead, 0);
+    };
+    for (const query of ["", "tree=1&"]) {
+      // The first is asked of an object that may have just woken.
+      await reads(query, 2);
+      expect((await reads(query, 4)) - (await reads(query, 2))).toBe(2);
+    }
+  }, 15_000);
 
   it("seals the agent with its chain, and shows its tree's grant to a site administrator", async () => {
     await makeWorld(AGENTS_FIXTURES.treeNear);

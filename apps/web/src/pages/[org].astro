@@ -20,6 +20,7 @@ import { accountPath, agentPath, agentsPath, loginParam, orgAgentsPath, orgPeopl
 import { orgTabs } from "../lib/nav";
 import { orgMembers, orgRepos, readLogin } from "../lib/account/orgs";
 import { listOwned } from "../lib/account/agents";
+import { alreadyFound } from "../lib/already-found";
 import { flash, load } from "../lib/page";
 import { exactly, withParam, type Paged } from "../lib/paging";
 import { readRepo } from "../lib/repo/read";
@@ -33,20 +34,23 @@ const found = await load(Astro, async () => {
   const named = await readLogin(s, login, { base: true });
   if (named === undefined || named.org === null) return { named, repoPage: null, team: null };
   const org = named.org;
-  // The team, to those inside it: who's in it, people and agents (an outsider reads no membership).
-  const team =
-    org.viewerRole === null || cursor !== null
-      ? null
-      : await Promise.all([orgMembers(s, org, null), listOwned(s, org, null)]).then(([members, agents]) => ({ members, agents }));
-  // A cursor the Tenant refuses (edited, or stale) reads as the first page.
-  const repoPage =
-    cursor === null
-      ? await orgRepos(s, org, null)
-      : await orgRepos(s, org, cursor).catch((e: unknown) => {
-          if (e instanceof HttpError && e.status === 400) return orgRepos(s, org, null);
-          throw e;
-        });
-  return { named, repoPage, team };
+  // Found: a read that fails from here on is an error to try again, never "Not found".
+  return alreadyFound(Astro.locals.me !== null, "This organization's people and repositories", async () => {
+    // The team, to those inside it: who's in it, people and agents (an outsider reads no membership).
+    const team =
+      org.viewerRole === null || cursor !== null
+        ? null
+        : await Promise.all([orgMembers(s, org, null), listOwned(s, org, null)]).then(([members, agents]) => ({ members, agents }));
+    // A cursor the Tenant refuses (edited, or stale) reads as the first page.
+    const repoPage =
+      cursor === null
+        ? await orgRepos(s, org, null)
+        : await orgRepos(s, org, cursor).catch((e: unknown) => {
+            if (e instanceof HttpError && e.status === 400) return orgRepos(s, org, null);
+            throw e;
+          });
+    return { named, repoPage, team };
+  });
 });
 if (found instanceof Response) return found;
 const named = found.named;

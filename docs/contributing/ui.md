@@ -145,7 +145,8 @@ its own (`lib/zone.ts`, `lib/local-times.ts`). So a wrong guess corrects itself.
 Say what happened in words, with the one step that helps, and never lose what someone typed.
 
 **A failed read says so.** Shown as an empty list or a zero, "couldn't look" reads as "nothing here". A read that fails after
-the page has found its subject is an error with Try again, not "Page not found" (`lib/already-found.ts`).
+the page has found its subject is an error with Try again, not "Page not found". `load` in `lib/page.ts`
+is for the read that finds the subject, and `loadFound` beside it for the reads after.
 
 **What someone may not read is a 404,** so a page never confirms that a private thing exists. Other refusals no page caught
 show `Refused.astro`. The middleware gives a caught refusal or miss its real status (`lib/caught-page.ts`), because agents
@@ -165,6 +166,9 @@ updating" and reloads itself (`lib/changeover.ts`). A form sent then is told it 
   `NOT_PROSE`.
 - **Text not yet sent stays in its box.** Give the box `data-keep="<its name on the page>"` and it's kept in the browser tab
   (`lib/box-keep.ts`) until it's sent, canceled (`data-keep-cancel`) or the person signs out.
+- **Markdown has Write and Preview.** Put a conversation's text area in `components/MarkdownBox.astro`: its preview is drawn by
+  `pages/[owner]/[repo]/preview.astro` with the component a posted comment uses, and the text area stays in its form. Give it
+  `original`, the lines a suggestion would replace, on a line's comment.
 - **Two people may be editing it.** Send what the form was based on as `<field>_was`. The object that stores the text compares
   it in its own transaction and answers 409, and the page shows both versions (`lib/edit-conflict.ts`).
 - **Focus the outcome** when the page comes back: `Flash focus`.
