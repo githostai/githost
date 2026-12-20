@@ -1350,6 +1350,16 @@ describe("restore", () => {
         srcKey + "/1-x.pack",
         srcKey + "/0-old.pack",
       );
+      // A schedule on the clock, read from the default branch (#197): its copy's is off until the
+      // copy's next push to its default branch reads its workflows again.
+      s.exec(
+        "INSERT INTO ci_schedules (path, cron, timezone, actor_id, actor_owner_id, act, next_at) VALUES ('.github/workflows/nightly.yml', '0 3 * * *', 'UTC', ?, NULL, 0, 5000)",
+        OWNER_ID,
+      );
+      s.exec(
+        "UPDATE ci_default_state SET learned = ?, read_to = 1, armed = 5000 WHERE id = 1",
+        A,
+      );
       // Two more homes that aren't here: both become the ghost, and both said a first status.
       for (const home of [OWNER_ID, 900_001, 900_002])
         s.exec(
@@ -1596,6 +1606,13 @@ describe("restore", () => {
           "SELECT name FROM sqlite_master WHERE name LIKE '\\_r\\_%' ESCAPE '\\'",
         )
         .toArray(),
+      schedules: s.exec("SELECT path, next_at FROM ci_schedules").toArray(),
+      learned: s
+        .exec("SELECT learned, read_to, armed FROM ci_default_state")
+        .toArray(),
+      queued: s
+        .exec("SELECT type FROM actor_queue WHERE type LIKE 'ci/%'")
+        .toArray(),
     }));
     expect(after).toEqual({
       refs: [{ name: "refs/heads/main", oid: A }],
@@ -1634,6 +1651,12 @@ describe("restore", () => {
       edited: [{ actor_id: OTHER_ID, restore: 1 }],
       // Its state alone, so the commit asked again answers as it did.
       staging: [{ name: "_r_state" }],
+      // No schedule, nothing read of its workflows and nothing queued to run one (#197): the next
+      // push to its default branch reads them as they stand, and that puts them on the clock
+      // (ci-default.test.ts, "reads a long history it never read only as it stands").
+      schedules: [],
+      learned: [{ learned: null, read_to: 0, armed: null }],
+      queued: [],
     });
     // Each repository a status names is nobody's here until the restore says which it is, so it isn't shown.
     const naming = () =>

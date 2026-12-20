@@ -1,16 +1,16 @@
 // The directory D1 in the test pool: its schema, applied once per test file, and rows a test adds.
 import type { D1Database } from "@cloudflare/workers-types";
-import {
-  DIRECTORY_MIGRATIONS,
-  FACTS_MIGRATIONS,
-} from "@githost/directory/schema";
+import { FACTS_MIGRATIONS } from "@githost/directory/schema";
+import { applyD1Migrations } from "cloudflare:test";
+import { inject } from "vitest";
 import facts from "../../../packages/directory/migrations/facts/0004-entry.sql";
-import directory from "../../../packages/directory/migrations/directory/0020-no-project-folder.sql";
-import projectStatus from "../../../packages/directory/migrations/directory/0021-project-status.sql";
-import formerIds from "../../../packages/directory/migrations/directory/0022-former-ids.sql";
 
-/** The directory's schema (schema.ts DIRECTORY_MIGRATIONS), so tests see the tables D1 has. */
-const schema = [directory, projectStatus, formerIds].join("\n");
+declare module "vitest" {
+  export interface ProvidedContext {
+    /** The directory's migrations, read from its folder in order as D1's migrate reads them (vitest.config.ts). */
+    directoryMigrations: Parameters<typeof applyD1Migrations>[1];
+  }
+}
 
 let applied: Promise<void> | undefined;
 
@@ -43,19 +43,9 @@ function statements(sql: string): string[] {
   return out;
 }
 
-/** Apply the directory's schema to `db`, once, recording each file in d1_migrations as wrangler does (a write's guard looks for the last). */
+/** Apply the directory's migrations to `db`, once, recording each in d1_migrations as wrangler does (a write's guard looks for the last). */
 function applyDirectory(db: D1Database): Promise<void> {
-  applied ??= (async () => {
-    await db.batch([
-      ...statements(schema).map((s) => db.prepare(s)),
-      db.prepare(
-        "CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)",
-      ),
-      ...DIRECTORY_MIGRATIONS.map((name) =>
-        db.prepare("INSERT INTO d1_migrations (name) VALUES (?)").bind(name),
-      ),
-    ]);
-  })();
+  applied ??= applyD1Migrations(db, inject("directoryMigrations"));
   return applied;
 }
 

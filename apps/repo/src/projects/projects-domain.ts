@@ -18,7 +18,7 @@ import {
 import { principal } from "@githost/lib/route-table";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as DirectoryProjects from "@githost/directory/projects";
-import { batch, reads, type Reads } from "@githost/directory/d1";
+import { batch, primaryReads, reads, type Reads } from "@githost/directory/d1";
 import {
   MAX_LOOKUP,
   namedByIds,
@@ -529,7 +529,14 @@ class ProjectDomain extends DurableObject<Env> {
     requireAccepted(matched.route, opened);
     if (matched.route.path.startsWith("/restore")) {
       requireRestoreClaims(opened);
-      const answer = await this.restore(request, opened, matched, directory);
+      // A restore resolves what its earlier requests made, which a replica may not have yet: the
+      // primary (#475).
+      const answer = await this.restore(
+        request,
+        opened,
+        matched,
+        primaryReads(this.env.directory),
+      );
       // A restore's commit builds the Project: its auto-archive, if on, is due again from here.
       if (this.schema.built()) await this.schedule();
       return answer;

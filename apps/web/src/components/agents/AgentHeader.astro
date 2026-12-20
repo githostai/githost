@@ -68,6 +68,8 @@ interface Props {
   tokens: string | null;
   /** The viewer may revoke it (its person or chain, not itself). */
   mayRevoke: boolean;
+  /** Retire… in More (agent-header.ts). */
+  mayRetire?: boolean | undefined;
   /** Revoked: Restore… is offered, for those who may (auth's check). */
   mayRestore?: boolean | undefined;
   /** Where Change goal opens its goal's form: the overview's, where its goal is known; else the Sessions tab's. */
@@ -87,7 +89,7 @@ interface Props {
   /** What it spent since its work last showed, where that has outrun the work (spend-since.ts): said under its spend. */
   outran?: Outran | null | undefined;
 }
-const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, reaches = true, personRevoked = false, level = 1, outran = null } = Astro.props;
+const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, reaches = true, personRevoked = false, level = 1, outran = null } = Astro.props;
 const here = agentPath(login);
 const Title = `h${level}` as const;
 const who = (l: string) => (l === viewer ? "you" : l);
@@ -223,6 +225,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
               {tokens !== null && !gone && <li><a href={tokens}><Icon name="key" />Its tokens…</a></li>}
               {steer && !halted && <li><a href={`${here}?confirm=stop#stop`} class="ah-danger"><Icon name="stop" />Stop…</a></li>}
               {mayRevoke && !gone && <li><a href={`${here}?confirm=revoke#revoke`} class="ah-danger"><Icon name="x-circle" />Revoke…</a></li>}
+              {mayRetire && !gone && <li><a href={`${here}?confirm=retire#retire`} class="ah-danger"><Icon name="archive" />Retire…</a></li>}
             </ul>
             {!gone && (keys !== null || holds || willHold) && (
               <div class="menu-foot ah-uses-menu">

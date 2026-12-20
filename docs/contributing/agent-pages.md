@@ -127,6 +127,11 @@ them all.
     doesn't know, and links to its whole team. So does "Agents it started".
   - Pull requests waiting for a review come from the review index, not the listing, so the section links to Home's
     "Ready for you" for them.
+- **Retiring it** is in More ("Retire…"), for whoever auth lets retire it (`may.retire`: its person, its chain, its
+  organization's owners or deputies, an administrator). It asks first, and says it's for good and that what it did
+  stays. It also says what auth's hand-back does: its open issues and pull requests go to whoever made it (or to the
+  person at the head of its chain, where its maker can't take one), and so do the agents it made, and repositories it
+  owns go to its owner. Then the page says Retired, as it does for one retired through the API.
 - **A session that ended** is told in a person's words, by its cause and place. The runner's own text is behind a
   disclosure.
 - **On a session's page,** a run of messages from agents or githost folds into one line. A person's message never folds.

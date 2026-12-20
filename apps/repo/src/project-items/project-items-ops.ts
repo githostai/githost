@@ -133,7 +133,16 @@ function queueFacts(sql: SqlStorage, number: number, now: number): void {
 }
 
 function queueOffers(sql: SqlStorage, number: number, now: number): void {
-  for (const projectId of ProjectItemsSql.markOffered(sql, number))
+  offer(sql, number, ProjectItemsSql.markOffered(sql, number), now);
+}
+
+function offer(
+  sql: SqlStorage,
+  number: number,
+  projectIds: readonly number[],
+  now: number,
+): void {
+  for (const projectId of projectIds)
     QueueSql.enqueue(
       sql,
       {
@@ -179,6 +188,17 @@ function recorded(
   if (event.type === "issues.edited" && retitled(event))
     for (const child of IssuesSql.selectSubKeys(sql, number))
       if (child.repoId === null) queueFacts(sql, child.number, now);
+  // A new sub-issue is offered to its parent's Projects, for "Auto-add sub-issues to project".
+  if (event.type === "issues.parent_issue_added") {
+    const parent = IssuesSql.selectRow(sql, number)?.parent ?? null;
+    if (parent !== null)
+      offer(
+        sql,
+        number,
+        ProjectItemsSql.markSubOffered(sql, number, parent),
+        now,
+      );
+  }
   if (CHANGES_LINKED.has(event.type))
     for (const issue of ProjectItemsSql.issuesNamedBy(sql, repoId, number))
       queueFacts(sql, issue, now);

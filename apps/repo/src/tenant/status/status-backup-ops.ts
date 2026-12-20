@@ -12,6 +12,7 @@
 // What a name doesn't find here: a person or agent is the ghost, as in a repository's restore; a
 // repository keeps an id past any this instance gives (ELSEWHERE), so the status still says which
 // issue it was about and nobody can be shown it through that repository.
+import { primaryReads } from "@githost/directory/d1";
 import {
   MAX_LOOKUP,
   ownersOfAgents,
@@ -183,13 +184,17 @@ function parsePage(body: Json): readonly StatusBackup.SavedStatus[] {
  * another owner's agent here (an owner renamed since, say) is the ghost, as one that isn't here is.
  */
 async function here(
-  { env, entity, directory }: Tenant.Context,
+  { env, entity }: Tenant.Context,
   statuses: readonly StatusBackup.SavedStatus[],
 ): Promise<{
   readonly account: (login: string | null) => number | undefined;
   readonly speaker: (login: string | null) => number | undefined;
   readonly repository: (repo: StatusBackup.NamedRepo) => number | undefined;
 }> {
+  // A restore resolves what its earlier requests made, which a replica may not have yet: the primary
+  // (#475). Its own Reads rather than the unit's, which may have started on a replica: only a
+  // restore calls this, and it opens none besides.
+  const directory = primaryReads(env.directory);
   const logins = new Set(
     statuses
       .flatMap((s) => [

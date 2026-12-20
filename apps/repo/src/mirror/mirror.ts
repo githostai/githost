@@ -33,8 +33,10 @@ interface View {
   readonly setBy: number;
   readonly setAt: number;
   readonly lastPush: LastPush | null;
-  /** A push is wanted, or running. */
+  /** A push is running, or wanted now (within moments). */
   readonly pending: boolean;
+  /** When it tries again after a push that didn't go; null when no try waits, or one is pending. */
+  readonly retryAt: number | null;
 }
 
 /** PUT /mirror: `remote` as `host/owner/name`, and the saved key's name. */
