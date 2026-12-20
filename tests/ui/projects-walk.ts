@@ -491,22 +491,31 @@ try {
     });
     await page.goto(BASE + road + "?at=" + ago(3));
     await page.waitForLoadState("load");
-    const late = await page
-      .locator(".rm-late")
-      .evaluateAll((x) => x.map((e) => e.textContent.trim()));
-    const named = await page
-      .locator("[data-bar]")
-      .evaluateAll((x) =>
-        x
-          .map((e) => e.getAttribute("aria-label") ?? "")
-          .filter((n) => n.includes("late")),
-      );
+    // Today is three days after the window's day; every bar says whether it ends before that.
+    const rows = await page.locator("[data-rm]").evaluate((rm) => {
+      const today = Number((rm as HTMLElement).dataset["at"]) + 3;
+      return [...rm.querySelectorAll("li.rm-row")].flatMap((li) => {
+        const bar = li.querySelector<HTMLElement>("[data-bar]");
+        if (bar === null) return [];
+        return [
+          {
+            title: bar.dataset["title"] ?? "",
+            ended: Number(bar.dataset["e"]) < today,
+            late: li.querySelector(".rm-late")?.textContent.trim() ?? "",
+            named: bar.getAttribute("aria-label") ?? "",
+          },
+        ];
+      });
+    });
+    const mine = rows.find((r) => r.named.includes("3 days late"));
     check(
-      "only the open issue past its target says it's late, in words and in its bar's name",
-      same(late, ["3 days late"]) &&
-        named.length === 1 &&
-        named[0]!.includes("Open. 3 days late"),
-      [late, named],
+      "an open issue past its target says how late, beside its number and in its bar's name; nothing else does",
+      mine !== undefined &&
+        mine.late === "3 days late" &&
+        mine.named.includes("Open. 3 days late") &&
+        rows.every((r) => r.late === "" || r.ended) &&
+        rows.every((r) => (r.late === "") === !r.named.includes(" late.")),
+      rows,
     );
     await four("roadmap-late", road + "?at=" + ago(3));
   });
@@ -623,6 +632,7 @@ try {
     await p.goto(BASE + (road === "" ? main.path : road));
     await p.waitForLoadState("load");
     await picture(p, "touch-agenda.phone-light");
+    const had = (await bars(p)).length;
     const folded = p.locator(".rm-a-earlier").last();
     if (!(await folded.evaluate((d) => (d as HTMLDetailsElement).open)))
       await folded.locator("summary").tap();
@@ -649,7 +659,7 @@ try {
     check(
       "dates set by touch are saved",
       JSON.stringify(await itemsOf(main)).includes(day(9)) ||
-        (await bars(p)).length === 4,
+        (await bars(p)).length === had + 1,
       [name, await flash(p)],
     );
     await picture(p, "touch-after.phone-light");
