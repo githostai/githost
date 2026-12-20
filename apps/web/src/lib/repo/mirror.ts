@@ -52,6 +52,8 @@ export interface MirrorPage {
   readonly setAt: number;
   readonly lastPush: Mirror.LastPush | null;
   readonly pending: boolean;
+  /** When it tries again after a push that didn't go; null when none waits. */
+  readonly retryAt: number | null;
 }
 
 /**
@@ -109,6 +111,7 @@ export async function readMirror(
     setAt: m.setAt,
     lastPush: m.lastPush,
     pending: m.pending,
+    retryAt: m.retryAt,
   };
 }
 

@@ -636,13 +636,20 @@ interface ItemConvert {
   readonly repo: string;
 }
 
-/** GitHub's built-in workflows on an item's Status (ProjectV2Workflow), by what sets them off; the last, by what it does. */
+/**
+ * GitHub's built-in workflows (ProjectV2Workflow), by what sets them off: most set an item's Status;
+ * `issue_auto_close` closes an issue by its Status, and `sub_issues_added` adds items.
+ */
 type WorkflowKind =
   | "item_added"
   | "item_reopened"
   | "item_closed"
   | "pull_request_merged"
-  | "issue_auto_close";
+  | "issue_auto_close"
+  | "code_review_approved"
+  | "code_changes_requested"
+  | "pull_request_linked"
+  | "sub_issues_added";
 
 /**
  * Each workflow as GitHub has it: its number and name, on or off by default, and the Status option
@@ -653,7 +660,8 @@ const WORKFLOWS: readonly {
   readonly number: number;
   readonly name: string;
   readonly enabled: boolean;
-  readonly status: string;
+  /** The Status option it sets by default, by name; null for one that sets no Status. */
+  readonly status: string | null;
 }[] = [
   {
     kind: "item_added",
@@ -690,6 +698,35 @@ const WORKFLOWS: readonly {
     name: "Auto-close issue",
     enabled: false,
     status: "Done",
+  },
+  {
+    kind: "code_review_approved",
+    number: 6,
+    name: "Code review approved",
+    enabled: false,
+    status: "In Progress",
+  },
+  {
+    kind: "code_changes_requested",
+    number: 7,
+    name: "Code changes requested",
+    enabled: false,
+    status: "In Progress",
+  },
+  {
+    kind: "pull_request_linked",
+    number: 8,
+    name: "Pull request linked to issue",
+    enabled: false,
+    status: "In Progress",
+  },
+  // Adds a new sub-issue of an item, as whoever last changed this workflow; it sets no Status.
+  {
+    kind: "sub_issues_added",
+    number: 9,
+    name: "Auto-add sub-issues to project",
+    enabled: false,
+    status: null,
   },
 ];
 
