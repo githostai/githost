@@ -122,20 +122,32 @@ the API, in a copy of the conversation and on GitHub's clients.
   or `Content-Type`, up to 10 MiB. No SVG, since an SVG can carry script. `413` for a larger file,
   `415` for another kind, `411` without a `Content-Length`.
 - **Who may upload:** whoever may comment there. A token needs `issues: write` or
-  `pull_requests: write`. Each person may add 100 images a day to one repository (`429` past it).
+  `pull_requests: write`. Each person may add 100 images a day to one repository (`429` past it),
+  and an image they delete still counts toward that day.
 - **Who may see it:** whoever may read the repository's issues or pull requests, with their cookie
   or the same token, at the moment they look. Anyone else gets exactly what a missing image gets
   (`404`), and no shared cache ever keeps one, so losing access to the repository loses its images
   on the next request.
 - **Taking one back:** `DELETE /OWNER/REPO/images/ID`, as its uploader or someone with triage
-  access, deletes it for good, and every page that showed it then shows it missing.
+  access, deletes it for good, and every page that showed it then shows it missing. A page asks
+  which of the images it shows the viewer may delete, so it offers Delete on those alone.
 - **Lifetime:** an image belongs to its repository, not the comment that shows it. Editing or
-  deleting the comment leaves it, so a quote of the comment still shows it. It counts against the
-  repository owner's storage, and goes when the repository does.
+  deleting the comment leaves it, so a quote of the comment still shows it. It goes when the
+  repository is deleted for good.
+- **Whose storage:** an image from someone with write access counts against the repository
+  owner's storage plan. One from anyone else counts against the repository's own allowance for
+  outside images and never against the owner's plan, so nobody outside can fill the room the
+  owner's pushes and releases need. githost sets that allowance at 256 MiB a repository, several
+  hundred screenshots, and pays for it itself. Past it, such an upload is refused (`403`), and only
+  someone with write access can add images until someone with triage access deletes some. Charging
+  each uploader's own storage instead is
+  [githost/githost#488](https://githost.ai/githost/githost/issues/488).
+- **Images never linked:** an upload no body links to is kept, not deleted after a day. Text is
+  written in a dozen places (issues, comments, pull requests, reviews, review comments, suggestions,
+  release notes, restores), and one missed would delete screenshots people meant to keep. The
+  daily cap and the outside allowance bound what unused uploads can cost.
 
 An agent can send images in the same call as its comment, through [MCP](mcp.md)'s `comment` and,
 from a file on its disk, through the [Claude Code plugin](../using/claude-code-plugin.md#screenshots-in-a-comment).
 
-Not there yet: pasting or dropping an image into the comment box, and images uploaded but never
-linked lapsing after a day. Their
-progress is on [githost/githost#482](https://githost.ai/githost/githost/issues/482).
+Not there yet: pasting or dropping an image into the comment box. Its progress is on [githost/githost#482](https://githost.ai/githost/githost/issues/482).

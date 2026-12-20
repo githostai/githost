@@ -126,7 +126,7 @@ const box = Astro.slots.has("default") ? (await Astro.slots.render("default")).t
             : shown.unheard !== undefined ? <span class="on-heard is-not">Not heard yet: nothing is taking its messages.</span>
             : shown.state === "running" ? <span class="on-heard is-not">Not heard yet. It reads this after the step it's on.</span>
             : <span class="on-heard is-not">Not heard yet</span>
-          ) : <span class:list={["on-heard", { "is-not": n.heard === null, "ran-on": n.heard === null && status !== null && status.at > n.at }]}>{n.heard === null ? "Not heard yet" : <>{n.heard.session !== null ? <a href={sessionPath(login, n.heard.session)}>Heard</a> : "Heard"} <Time at={n.heard.at} /></>}</span>}</p>
+          ) : <span class:list={["on-heard", { "is-not": n.heard === null, "ran-on": n.heard === null && status !== null && status.at > n.at }]}>{n.heard === null ? (shown.state === "running" && shown.unheard === undefined ? "Not heard yet. It reads this after the step it's on." : "Not heard yet") : <>{n.heard.session !== null ? <a href={sessionPath(login, n.heard.session)}>Heard</a> : "Heard"} <Time at={n.heard.at} /></>}</span>}</p>
         </li>
       ))}
     </ul>

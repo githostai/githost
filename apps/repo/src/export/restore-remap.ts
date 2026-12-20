@@ -151,6 +151,29 @@ function rewriteJson(r: Remap, shape: Shape, text: string): string {
 }
 
 /**
+ * The account ids a JSON column's text holds, as the restore reads its shape: exactly those
+ * rewriteJson would map. An export names them among its people, so someone named only inside the
+ * JSON (an issue's assignee in its event, a mention, a comment's readers) comes back by login and
+ * not as the ghost.
+ */
+function accountsIn(shape: Shape, text: string): number[] {
+  const ids: number[] = [];
+  rewriteJson(
+    {
+      account: (id) => {
+        ids.push(id);
+        return id;
+      },
+      sourceRepo: 0,
+      targetRepo: 0,
+    },
+    shape,
+    text,
+  );
+  return ids;
+}
+
+/**
  * A status's names (said's column) as ids of no repository here. None named is none here too, and one
  * never shown, or kept before its names were, stays so. Anything else isn't a status's names: never shown.
  */
@@ -262,4 +285,4 @@ function remapRow(
 }
 
 export type { Remap, Shape };
-export { ELSEWHERE, GHOST_ID, JSON_SHAPES, remapRow };
+export { ELSEWHERE, GHOST_ID, JSON_SHAPES, accountsIn, remapRow };

@@ -97,7 +97,6 @@ The restored repository has everything the export had, with these differences:
 - **Merge queues don't come back.** Their pull requests stay open and are out of the queue: add them again.
 - **Automatic merges don't come back.** A pull request that was set to merge when ready waits for someone to ask again.
 - **Release assets that were still uploading** at the export don't come back. Upload them again.
-- **A release asset's `updated_at` is the time of the restore.** Its bytes are whole. Keeping the time it had is missing ([#197](https://githost.ai/githost/githost/issues/197)).
 - **A backup taken before a commit was removed still has it**, and restoring it brings the commit back: remove it again afterwards ([Removing a commit](../api/archived-refs.md#removing-a-commit)).
 - **Search and the lists across repositories catch up on their own.** In the restored repository itself, issues and comments are there and searchable at once. Its owner's lists and search across repositories are told of every label, issue and pull request after that, a page at a time, so a large repository's fill in over the minutes after the restore says it's done. Nobody is notified again, and no webhook or workflow runs for them. Code and commits are searchable once the search queue has walked the restored git data.
 
@@ -256,7 +255,7 @@ A restore never mends the instance it runs on: it passes over every account that
 6. **Publish what should be public** ([Make repositories public again](#make-repositories-public-again)), before anyone works at either address.
 7. **Then either give the second instance the first one's address, or move people to the new one.**
    - **Take the address**, so clones, webhooks and links elsewhere keep working: `pnpm selfhost --host <the damaged instance's host> --prefix <the second's> --take-address-from <the damaged one's prefix>`, with the second's `--secrets-dir`, `--config` and `--namespace`. It changes nothing until you add `--confirm <the damaged one's prefix>`; then it quiets the damaged instance, keeping its data, and deploys the second at the address. [Giving an instance another one's address](deploy.md#giving-an-instance-another-ones-address) says what people see, what doesn't come across, and how to undo it.
-   - **Move people to the new address.** [A brand-new instance](#a-brand-new-instance) says what each account needs. Clones need the new URL (`git remote set-url`), webhooks elsewhere that point at the old address need changing, and people turn notifications on again on their devices.
+   - **Move people to the new address.** [A brand-new instance](#a-brand-new-instance) says what each account needs. Clones need the new URL (`git remote set-url`), webhooks elsewhere that point at the old address need changing, and people turn notifications on again on their devices. Commits made with the old address's noreply email won't link to their accounts at the new one. They keep their author's name and email.
 
    Either way, people sign in again and agents get new tokens, as after any restore.
 
