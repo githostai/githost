@@ -4308,11 +4308,13 @@ jobs:
           `${path}: ${current} not current`,
         );
         // General has the About form (admins); Access and Branches change only through their own steps.
-        // Branches has "Add a rule" (it opens a rule's page, branches/[...pattern].astro).
+        // Branches has "Add a rule" (it opens a rule's page, branches/[...pattern].astro). Read past the
+        // side nav: the header above it has Watch's form.
         if (current === "Collaborators")
           expect(
             !/<form[^>]*method="post"/i.test(
-              r.html.split('id="main"')[1] ?? "",
+              r.html.split('aria-label="Repository settings"')[1] ??
+                '<form method="post"',
             ),
             `${path}: settings page has a form`,
           );

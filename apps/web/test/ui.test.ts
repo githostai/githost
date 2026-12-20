@@ -3749,7 +3749,7 @@ void describe("server rendering", () => {
     assert.match(page, /name="action" value="unwatch"/);
     assert.match(
       page,
-      /aria-pressed="true"[\s\S]{0,800}?>Watching<span[^>]*> file</,
+      /aria-pressed="true"(?:(?!<\/button>)[\s\S])*>Watching file</,
     );
     // identify, the unread count, the repository (2), its refs (2), the file, its latest commit,
     // its preview, and the viewer's watches here.

@@ -42,14 +42,20 @@ const error = Astro.url.searchParams.get("hears_error");
         </button>
       ))}
     </form>
-    <p class="menu-note">To hear when files change, use Watch on a file or folder. <a href={settingsPath("watching")}>Everything you watch</a></p>
+    <p class="menu-foot watch-foot">To hear when files change, use Watch on a file or folder. <a href={settingsPath("watching")}>Everything you watch</a></p>
   </Menu>
 )}
 {Astro.locals.me !== null && error !== null && <span class="watch-err small" role="alert">Not changed: {error}</span>}
 <style>
   :global(.watch-panel) { inline-size: min(21rem, calc(100vw - 2 * var(--space-4))); }
+  /* A phone's button isn't at the screen's edge (Fork is beside it): narrower, so the panel keeps its margin. */
+  @media (max-width: 639px) {
+    :global(.watch-panel) { inline-size: 17rem; }
+  }
   .watch-tick { flex: 0 0 1rem; }
   .watch-choice-h { display: block; font-weight: var(--fw-medium); }
   .watch-choice-d { display: block; color: var(--fg-muted); font-size: var(--text-sm); }
+  /* Where else to look, under a line: not a fourth choice. */
+  .watch-foot { margin-block-end: 0; padding: var(--space-2) var(--space-4) var(--space-1); color: var(--fg-muted); font-size: var(--text-sm); }
   .watch-err { color: var(--fg-danger); }
 </style>

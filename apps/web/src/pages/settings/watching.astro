@@ -94,6 +94,8 @@ const words = (glob: string): string => {
 };
 // A deleted repository's watch can't be ended (its Repo answers 404) until the purge drops it from
 // the Inbox; its row says why instead of offering Unwatch.
+/** A repository's name over its watched files: under "Files and folders" when the repositories watched whole come first. */
+const RepoHeading = whole.length > 0 ? "h3" : "h2";
 const endable = (repo: string | null): boolean => repo !== null;
 ---
 <SettingsLayout title="Watching" current="watching">
@@ -106,9 +108,9 @@ const endable = (repo: string | null): boolean => repo !== null;
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
 
-    {whole.length > 0 && (
+    {whole.length > 0 && <>
+      <div class="set-head"><h2 id="w-repos">Repositories</h2></div>
       <section aria-labelledby="w-repos" class="set-sec">
-        <div class="set-head"><h2 id="w-repos">Repositories</h2></div>
         <div class="set-sheet">
           <ul class="set-rows" aria-labelledby="w-repos">
             {whole.map((r) => (
@@ -136,9 +138,8 @@ const endable = (repo: string | null): boolean => repo !== null;
         </div>
         {watchPage.moreRepos && <p class="muted small">These are the first {whole.length}. <code>GET /user/subscriptions</code> lists them all.</p>}
       </section>
-    )}
-    {whole.length > 0 && list.length > 0 && <div class="set-head"><h2>Files and folders</h2></div>}
-    {list.length > 0 && <p class="set-count"><Count n={total} one="watch" many="watches" why={why} /></p>}
+    </>}
+    {list.length > 0 && <div class="set-head">{whole.length > 0 && <h2>Files and folders</h2>}<p class="set-count"><Count n={total} one="watch" many="watches" why={why} /></p></div>}
     {list.length === 0 ? whole.length === 0 && (
       <section class="set-sec" aria-label="Watching">
         <div class="set-sheet">
@@ -148,7 +149,7 @@ const endable = (repo: string | null): boolean => repo !== null;
     ) : repos.map((repo, i) => (
       <section aria-labelledby={`w-${i}`} class="set-sec">
         <div class="set-head">
-          <h2 id={`w-${i}`}>{repo !== null ? <a href={repoPath(repo)}>{repo}</a> : "Deleted repositories"}</h2>
+          <RepoHeading id={`w-${i}`}>{repo !== null ? <a href={repoPath(repo)}>{repo}</a> : "Deleted repositories"}</RepoHeading>
         </div>
         <div class="set-sheet">
           <ul class="set-rows" aria-labelledby={`w-${i}`}>
