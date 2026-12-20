@@ -98,7 +98,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/releases/assets.ts": 5, // a file the release form begins: the repository (2), then Repo's begin (1), plus the shell's 2
   "[owner]/[repo]/releases/assets/[id].ts": 5, // one of its parts, its end or its delete: the repository (2), then RepoService streaming it to storage, or Repo (1), plus the shell's 2
   "[owner]/[repo]/people.astro": 7, // the Tenant's people by role (every group's first rows, or one group's page, one call) and their names (one), plus the shell's and page's fixed calls
-  "[owner]/[repo]/tags.astro": 8, // the tags with their dates and releases, plus the shell's and page's fixed calls
+  "[owner]/[repo]/tags.astro": 10, // the tags with their dates, authors' accounts and releases, plus the shell's and page's fixed calls
   "[owner]/[repo]/blame.astro": 12, // the repository and its refs (the branch picker), the blob, its blame, its highlighting, the header's open pull request count, plus the shell's fixed calls (was 7, with no picker)
   "[owner]/[repo]/blob.astro": 11, // the repository's refs (the branch picker, +1), the blob, its highlighting, and the latest commit that touched it (one history call, limit 1), the viewer's watches here (Watch), plus the shell's fixed calls
   "[owner]/[repo]/commit/[oid].astro": 12, // +1 the slice of check runs Load more opened (checks_after), +1 repo's roll-up (…/ci/states) when one page doesn't hold them; the commit, its check runs (…/ci/commits/:oid/checks?order=state) and combined status (…/status), the people they name, the pull request it landed, plus the shell's fixed calls (was 10 before the checks were read: +1, the people)
