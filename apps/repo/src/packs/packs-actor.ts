@@ -374,6 +374,9 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "must-not-be-lost",
     why: "A push never committed holds its reservation against the payer's limit, and its stored pack is reachable by nothing, until this runs. Queued by the first start or clean-up scan after the receive's expiry (receives-ops.ts).",
     cost: 0,
+    // One receive taken, its pack made garbage and its settle queued: 4 read, 9 written
+    // (storage-rows.test.ts).
+    rows: { read: 10, written: 15 },
   },
   "packs/settle": {
     kind: "must-not-be-lost",
