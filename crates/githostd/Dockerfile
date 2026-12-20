@@ -106,14 +106,16 @@ ENV HOME=/home/agent USER=agent LOGNAME=agent SHELL=/bin/bash LANG=C.UTF-8 GITHO
 WORKDIR /home/agent
 # pnpm's store under ~/.cache, which githostd doesn't save: node_modules isn't saved either, so a wake
 # installs again whatever it does, and a store kept (most of a gigabyte for githost) would be put back
-# from R2 at every wake to save a download about as long (program projects/runner/notebooks/box.md).
+# from R2 at every wake to save a download about as long (the wiki's
+# What-we-learned-about-Cloudflare-Containers).
 RUN pnpm config set --global store-dir /home/agent/.cache/pnpm/store # paths-ok: the image's own user
 # tini: githostd isn't written to be process 1, which must reap every orphan the agent leaves.
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/githost-trust-intercept", "/usr/local/bin/githost-runner", "container"]
 
 # The `web` image: this one and WebKit, Safari's engine, which Playwright's server gives as it gives
 # Chrome. Its libraries are ~770 MB and cost every cold start tens of seconds, so only an agent started
-# with image "web" has them (lib's agent-image.ts; program projects/runner/notebooks/kit.md).
+# with image "web" has them (lib's agent-image.ts; the wiki's
+# What-we-learned-about-Cloudflare-Containers).
 FROM agent AS web
 USER root
 RUN cd /opt/githost/browsers && node node_modules/playwright-core/cli.js install --with-deps webkit \

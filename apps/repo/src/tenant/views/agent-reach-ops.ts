@@ -71,7 +71,7 @@ async function write(context: Tenant.Context, now: number): Promise<void> {
     await setAgentReach(
       {
         reads: reads(context.env.directory),
-        expected: DIRECTORY_MIGRATIONS.length,
+        expected: DIRECTORY_MIGRATIONS,
       },
       owner,
       counts,
