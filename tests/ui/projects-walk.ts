@@ -1714,7 +1714,7 @@ try {
     await toPriority();
     await theirs(0, before[0] === "High" ? "Low" : "High");
     await paste("Medium");
-    await settle(/1 item left as it is/);
+    await settle(/“.+” wasn't changed: someone changed it after you opened/);
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowUp");
     const answer = page.locator("[data-pj-flash] .flash");
