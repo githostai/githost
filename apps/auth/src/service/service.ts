@@ -141,6 +141,8 @@ interface ServiceSignInInfo {
   readonly plans: readonly ServicePublicPlan[] | null;
   /** Whether billing (Stripe) is configured. */
   readonly billing: boolean;
+  /** Whether this githost runs agents on machines of its own, whose time each account's month counts. */
+  readonly machines: boolean;
 }
 
 /** GET /signin/settings and PUT's body: the join policy (administrators only). */

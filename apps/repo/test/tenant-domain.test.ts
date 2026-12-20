@@ -2224,6 +2224,76 @@ describe("usage notices", () => {
     await wrong.text();
   });
 
+  it("tells every agent that waits at the machine limit once it's lifted, however many alarms that takes", async () => {
+    const limit = (limitMicros: number | null) =>
+      ok(
+        t(),
+        "PUT",
+        "/usage/machines",
+        { kind: "service", iss: "api", purpose: "places", for: null },
+        { limitMicros },
+      );
+    const tenant = env.TenantDomain.getByName(t());
+    const state = () =>
+      runInDurableObject(tenant, (_i: unknown, s: DurableObjectState) => ({
+        waits: s.storage.sql
+          .exec<{ id: string }>("SELECT runner_id AS id FROM machine_waits")
+          .toArray()
+          .map((r) => r.id),
+        queued: s.storage.sql
+          .exec<{ scheduled: number }>(
+            "SELECT scheduled FROM actor_queue WHERE type = 'machines/lifted'",
+          )
+          .toArray()
+          .map((r) => r.scheduled),
+      }));
+    const drain = async () => {
+      for (let i = 0; i < 8; i++) await runDurableObjectAlarm(tenant);
+    };
+    await limit(0);
+    const runners = Array.from({ length: 9 }, (_, i) => "wait-" + String(i));
+    for (const runnerId of runners) {
+      const refused = await call(
+        t(),
+        "POST",
+        "/usage/minutes/admit",
+        repoSvc("admit"),
+        { runnerId },
+      );
+      expect(refused.status).toBe(403);
+      await refused.text();
+    }
+    // Still at it: nobody is told, and it looks again when the month turns.
+    await drain();
+    const held = await state();
+    expect(held.waits.toSorted()).toEqual(runners);
+    expect(held.queued).toHaveLength(1);
+    expect(held.queued[0]).toBeGreaterThan(Date.now());
+    // Lifted: all nine, over three runs of at most four.
+    await limit(null);
+    await drain();
+    expect(await state()).toEqual({ waits: [], queued: [] });
+  });
+
+  it("answers what cloud machines cost only to the person, or an organization's owners", async () => {
+    const asked = async (tenant: Account, who: Caller) => {
+      const res = await call(tenantName(tenant), "GET", "/usage/machines", who);
+      await res.text();
+      return res.status;
+    };
+    expect(await asked("person", as("person"))).toBe(200);
+    expect(await asked("person", as("stranger"))).toBe(404);
+    expect(await asked("org", as("person"))).toBe(200);
+    expect(await asked("org", as("member"))).toBe(403);
+    expect(await asked("org", as("stranger"))).toBe(404);
+    // Nobody sets the limit but whoever runs the githost: no one's own seal does.
+    const set = await call(t(), "PUT", "/usage/machines", as("person"), {
+      limitMicros: null,
+    });
+    await set.text();
+    expect(set.status).toBe(401);
+  });
+
   it("tells auth when the bytes a repository's pushes counted cross 80% of the plan", async () => {
     await deliver(t(), { kind: "repo", id: REPOS.personRepo }, [
       {
