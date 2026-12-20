@@ -10,6 +10,18 @@ const repos = [
   { id: 902, owner_id: 1, name: "older.wiki" },
 ];
 
+/** Every archived-refs route, with what each takes. */
+const archive = "refs/archive/heads/topic/19700101T000000Z-41";
+const KEPT = [
+  ["GET", "/archived-refs?ref=refs/heads/topic", undefined],
+  ["GET", "/archived-refs/removed", undefined],
+  ["DELETE", "/archived-refs?archive=" + archive, undefined],
+  ["POST", "/archived-refs/restore", { archive }],
+  ["POST", "/archived-refs/removals", { commit: "c".repeat(40) }],
+  ["GET", "/archived-refs/removals/1", undefined],
+  ["POST", "/archived-refs/removals/1/confirm", undefined],
+] as const;
+
 describe("a wiki over REST", () => {
   it("answers on every route exactly as for a repository that never was, signed in or out", async () => {
     const routes = [
@@ -76,17 +88,7 @@ describe("a wiki over REST", () => {
   });
 
   it("takes a wiki on the kept tips' routes as it takes a repository, in the wiki's own object, asking no more", async () => {
-    const archive = "refs/archive/heads/topic/19700101T000000Z-41";
-    const routes = [
-      ["GET", "/archived-refs?ref=refs/heads/topic", undefined],
-      ["GET", "/archived-refs/removed", undefined],
-      ["DELETE", "/archived-refs?archive=" + archive, undefined],
-      ["POST", "/archived-refs/restore", { archive }],
-      ["POST", "/archived-refs/removals", { commit: "c".repeat(40) }],
-      ["GET", "/archived-refs/removals/1", undefined],
-      ["POST", "/archived-refs/removals/1/confirm", undefined],
-    ] as const;
-    for (const [method, sub, body] of routes) {
+    for (const [method, sub, body] of KEPT) {
       const answer = async (name: string) => {
         const w = fakeWorld({ repos });
         const r = await call(
@@ -124,6 +126,47 @@ describe("a wiki over REST", () => {
       );
       expect(wiki.repo.map(([n]) => n)).toContain("r901");
     }
+  });
+
+  it("says nothing of a private wiki on those routes: what its object refuses reads as no such name", async () => {
+    for (const [method, sub, body] of KEPT)
+      for (const who of ["signed out", "person"] as const) {
+        const answer = async (name: string) => {
+          const w = fakeWorld({
+            repos,
+            // What the wiki's object says to someone with no role there (wiki-follows.test.ts).
+            repo: (s) =>
+              s.name === "r901"
+                ? {
+                    status: 404,
+                    body: { type: "not-found", message: "Not Found" },
+                  }
+                : undefined,
+          });
+          const r = await call(
+            w,
+            method,
+            "/api/v3/repos/acceptance/" + name + sub,
+            {
+              ...(who === "signed out"
+                ? {}
+                : { auth: "Bearer " + w.accounts.person.token }),
+              ...(body === undefined ? {} : { body }),
+            },
+          );
+          return { status: r.status, body: r.body };
+        };
+        const wiki = await answer("pin.wiki");
+        expect({ method, sub, who, ...wiki }).toEqual({
+          method,
+          sub,
+          who,
+          ...(await answer("nothing.wiki")),
+        });
+        expect(wiki.status).toBe(
+          who === "signed out" && method !== "GET" ? 401 : 404,
+        );
+      }
   });
 
   it("leaves an ordinary repository named like one, and every other name, as they were", async () => {
