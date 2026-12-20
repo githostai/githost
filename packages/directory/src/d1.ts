@@ -137,7 +137,7 @@ export class Conflict extends Error {
   }
 }
 
-/** The reasons `refusals`' named CHECKs know (migrations/directory/0001-directory.sql). */
+/** The reasons `refusals`' named CHECKs know (migrations/directory/, the `refusals` table). */
 export type Refusal = "upgrading" | "claimed" | "admission" | "stale";
 
 /**
