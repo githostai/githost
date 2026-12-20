@@ -742,7 +742,28 @@ describe("rows a start's reads cost (#220)", () => {
       ...access,
       context: {
         ...access.context,
-        ports: { ...access.context.ports, engine },
+        ports: {
+          ...access.context.ports,
+          engine,
+          // The owner, as the Tenant answers for a person who administers the repository.
+          tenant: {
+            ...access.context.ports.tenant,
+            role: () =>
+              Promise.resolve({
+                role: "admin" as const,
+                inside: true,
+                epoch: 1,
+                refs: [],
+                paths: [],
+                countsAs: null,
+                cappedBy: null,
+                grantVersion: null,
+                grant: null,
+                stopped: null,
+                teams: [],
+              }),
+          },
+        },
       },
       claims: {
         kind: "service",

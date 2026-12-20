@@ -268,6 +268,8 @@ const REPO_CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The repository's Codespaces public key (secrets:write): Codespaces.PublicKey.",
+    // Rows: 1 R / 0 W beside one secret and beside MAX_SECRETS: can()'s, the keys object's own declared apart (codespaces-repo.test.ts), with room.
+    rows: { read: 5, written: 0 },
   },
   {
     aspect: "codespaces",
@@ -277,6 +279,8 @@ const REPO_CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "A page of the repository's Codespaces secrets (secrets:write; ?limit&offset), never a value.",
+    // Rows: 1 R / 0 W beside one secret and beside MAX_SECRETS: can()'s, the keys object's own declared apart (codespaces-repo.test.ts), with room.
+    rows: { read: 5, written: 0 },
   },
   {
     aspect: "codespaces",
@@ -285,6 +289,8 @@ const REPO_CODESPACES_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary: "One secret (secrets:write), never its value.",
+    // Rows: 1 R / 0 W beside one secret and beside MAX_SECRETS: can()'s, the keys object's own declared apart (codespaces-repo.test.ts), with room.
+    rows: { read: 5, written: 0 },
   },
   {
     aspect: "codespaces",
@@ -294,6 +300,8 @@ const REPO_CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Set one (codespaces-secrets:admin, a person who chose to): {encrypted_value, key_id} or {value}, and githost's `where`. Without the value, `where` may only narrow or hold back: 422 `value-needed`. Codespaces.PutAnswer; 201 when new.",
+    // Rows: 1 R / 0 W beside one secret and beside MAX_SECRETS: can()'s, the keys object's own declared apart (codespaces-repo.test.ts), with room.
+    rows: { read: 5, written: 5 },
   },
   {
     aspect: "codespaces",
@@ -303,6 +311,8 @@ const REPO_CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Forget one (codespaces-secrets:admin, a person who chose to). 204.",
+    // Rows: 1 R / 0 W beside one secret and beside MAX_SECRETS: can()'s, the keys object's own declared apart (codespaces-repo.test.ts), with room.
+    rows: { read: 5, written: 5 },
   },
 ];
 
