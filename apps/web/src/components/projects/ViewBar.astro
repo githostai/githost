@@ -120,7 +120,8 @@ const suggestions = JSON.stringify(suggestFields(fields));
           li.setAttribute("role", "option");
           li.setAttribute("aria-selected", "false");
           const label = document.createElement("span");
-          label.className = "pj-suggest-l";
+          // A qualifier is filter syntax, in code type; a value is the Project's own words.
+          label.className = item.insert.endsWith(":") ? "pj-suggest-l pj-suggest-q" : "pj-suggest-l";
           label.textContent = item.label;
           li.append(label);
           if (item.note !== "") {
@@ -189,7 +190,8 @@ const suggestions = JSON.stringify(suggestFields(fields));
   .pj-suggest { position: absolute; z-index: var(--z-overlay); inset-inline: 0; top: calc(100% + var(--space-pair)); max-height: 18rem; overflow-y: auto; margin: 0; padding: var(--space-pair); list-style: none; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-overlay, var(--bg-canvas)); box-shadow: var(--shadow-card); }
   .pj-suggest :global(li) { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-inline); padding: 6px var(--space-inline); border-radius: var(--radius-control); font-size: var(--text-sm); cursor: pointer; } /* spacing: a target around one line, as Add item's list */
   .pj-suggest :global(li[aria-selected="true"]), .pj-suggest :global(li:hover) { background: var(--bg-selected); }
-  .pj-suggest :global(.pj-suggest-l) { font-family: var(--font-mono); overflow-wrap: anywhere; }
+  .pj-suggest :global(.pj-suggest-l) { overflow-wrap: anywhere; }
+  .pj-suggest :global(.pj-suggest-q) { font-family: var(--font-mono); }
   .pj-suggest :global(.pj-suggest-n) { color: var(--fg-muted); text-align: end; }
   .pj-shown, .pj-unsaved { margin: 0; white-space: nowrap; }
   .pj-unsaved { display: inline-flex; align-items: center; gap: var(--space-inline); }
