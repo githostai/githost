@@ -247,10 +247,6 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     },
   };
 
-const onlyConnectors = (t: Tool): boolean =>
-  CONNECTOR_TOOLS.includes(t) &&
-  !AGENT_TOOLS.includes(t) &&
-  !SUPERVISOR_TOOLS.includes(t);
 const argsFor = (t: Tool) => VALID_ARGS[t.name] ?? {};
 
 const SCOUT = DIRECTORY.agents[0].id;

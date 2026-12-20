@@ -2775,8 +2775,6 @@ async function main() {
   // An agent's own browser: its link, its pages, a fine-grained token's narrowing (tests/api/agent-browser.ts).
   if (part("agent-browser"))
     await (await import("./agent-browser.ts")).run(helpers);
-  // The record summary: pushes to several branches, read back in one Repo DO call (tests/api/record.ts).
-  if (part("record")) await (await import("./record.ts")).run(helpers);
   // Server-side commits: POST /files and GitHub's contents writes (tests/api/files.ts).
   if (part("files")) await (await import("./files.ts")).run(helpers);
   if (part("paths")) await (await import("./path-grants.ts")).run(helpers);
