@@ -155,7 +155,7 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z]+/g, "-");
 const iconNames = Object.keys(ICONS) as IconName[];
 ---
 <Layout title="Component library">
-  <PageHeader title="Component library" description="Every component on main, in every variant and state, light and dark side by side. What each is for and its props: docs/contributing/ui.md." />
+  <PageHeader title="Component library" description="Every component on main, in every variant and state, light and dark side by side. Each component's file opens with what it's for and its props." />
   <nav aria-label="Library sections" class="ui-toc">
     <ul>{sections.map((s) => <li><a href={`#${slug(s)}`}>{s}</a></li>)}</ul>
   </nav>
@@ -295,6 +295,14 @@ const iconNames = Object.keys(ICONS) as IconName[];
         <div class="menus-demo">
           <Menu label="Sort" caret shown>
             <ul class="menu-list"><li><a href="#navigation" aria-current="page"><Icon name="check" />Recently updated</a></li><li><a href="#navigation"><Icon name="clock" />Least recently updated</a></li></ul>
+          </Menu>
+        </div>
+      </Specimen>
+      <Specimen title="Menu, wide" note="for items that are names: room for a long one before it's cut">
+        <div class="menus-demo">
+          <Menu label="Link a project" caret wide shown>
+            <p class="menu-head">Link a project to this repository</p>
+            <ul class="menu-list"><li><a href="#navigation">Move every region to the new tile servers</a></li><li><a href="#navigation">Roadmap</a></li></ul>
           </Menu>
         </div>
       </Specimen>
