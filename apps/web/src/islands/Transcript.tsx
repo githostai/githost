@@ -914,7 +914,7 @@ export default function Transcript(p: Props) {
       )}
       {/* Waiting for a place, the page above says so: no box saying it again. */}
       {rows.length === 0 && state === "queued" ? null : rows.length === 0 ? (
-        <p className="tx-empty">
+        <p className="empty">
           {startingEmpty
             ? STATE_WORDS.starting
             : p.part
