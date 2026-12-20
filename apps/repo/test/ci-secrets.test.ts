@@ -3,6 +3,7 @@
 // who may read and write each.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
@@ -51,7 +52,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });

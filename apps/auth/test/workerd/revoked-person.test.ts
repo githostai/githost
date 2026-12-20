@@ -18,6 +18,7 @@
 //
 // The person's own credentials end, one token or all of them at once: their agents work on, by design,
 // since an agent holds tokens of its own (docs/using/access.md, "If a token leaks").
+import { reads } from "@githost/directory/d1";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import {
   env,
@@ -349,7 +350,10 @@ async function answering(
 ): Promise<void> {
   await runInDurableObject(stubAt(id), (instance) => {
     if (!(instance instanceof AccountDomain)) throw new Error("not an Account");
-    const context = instance.initContext();
+    const context = instance.initContext(
+      reads(env.directory),
+      reads(env.signin),
+    );
     if (context === undefined) throw new Error("not constructed");
     const real = context.env.AccountDomain;
     const namespace = new Proxy(real, {

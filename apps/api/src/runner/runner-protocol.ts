@@ -57,7 +57,7 @@ import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client"
 import * as RunnerClient from "@githost/auth/runner-client";
 import * as SessionClient from "@githost/auth/session-client";
 import * as Credential from "@githost/auth/credential";
-import { namedByIds, reads } from "@githost/directory/read";
+import { namedByIds, type Reads } from "@githost/directory/read";
 import { ranOnOf } from "@githost/lib/agent-model";
 import { BodyChanged } from "@githost/lib/body-changed";
 import { CONTENT_DIGEST, sha256OfDigest } from "@githost/lib/content-digest";
@@ -86,6 +86,8 @@ const CLAIM = /^v\d+\./;
 /** A runner call: the request and api's bindings. */
 interface ProtocolCall {
   readonly env: Bindings;
+  /** The request's one Reads of the directory, made where it starts (@githost/directory/read). */
+  readonly directory: Reads;
   readonly request: Request;
   readonly url: URL;
 }
@@ -351,7 +353,11 @@ async function secrets(call: ProtocolCall): Promise<Response> {
   await call.request.body?.cancel();
   try {
     const response = answer(
-      await SecretsOps.startSecrets({ env: call.env, ...container }),
+      await SecretsOps.startSecrets({
+        env: call.env,
+        directory: call.directory,
+        ...container,
+      }),
     );
     response.headers.set("Cache-Control", "no-store");
     return response;
@@ -374,7 +380,10 @@ async function secretUse(call: ProtocolCall): Promise<Response> {
     throw refuse(400, "secret: the stand-in's id, <scope>:<NAME>");
   try {
     const response = answer(
-      await SecretsOps.useSecret({ env: call.env, ...container }, { secret }),
+      await SecretsOps.useSecret(
+        { env: call.env, directory: call.directory, ...container },
+        { secret },
+      ),
     );
     response.headers.set("Cache-Control", "no-store");
     return response;
@@ -650,7 +659,7 @@ async function view(call: ProtocolCall, who: Verified): Promise<Response> {
   const v = await RunnerQueueClient.view(queueAccess(call, who), {
     runnerId: who.runnerId,
   });
-  const named = await namedByIds(reads(call.env.directory), [
+  const named = await namedByIds(call.directory, [
     v.runner.ownerId,
     ...v.sessions.map((s) => s.agentId),
   ]);

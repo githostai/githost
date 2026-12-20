@@ -35,7 +35,7 @@ import type * as Agents from "@githost/auth/agents";
 import { validAgentName } from "@githost/auth/names";
 import { registerAccount } from "@githost/auth/service-client";
 import { invalidLogin, validLogin } from "@githost/auth/names";
-import { accountsByLoginsQuery, primary, reads } from "@githost/directory/read";
+import { accountsByLoginsQuery, primary } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { adminAccess, siteAdmin, type AdminCall } from "./admin-ops.ts";
 import { ownSeal } from "./instance-export.ts";
@@ -218,7 +218,7 @@ async function restoreAccount(
       400,
       invalidLogin("invalid name: an agent is owner/name", name),
     );
-  const [found] = await primary(reads(call.env.directory), [
+  const [found] = await primary(call.directory, [
     accountsByLoginsQuery([owner]),
   ] as const);
   const o = found[0];

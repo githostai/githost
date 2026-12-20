@@ -45,12 +45,12 @@ const dates = (start: string, days: number) => {
           <>
             <label class="if-name" for={id(f.fieldId)}>{f.name}</label>
             {f.dataType === "SINGLE_SELECT" ? (
-              <select id={id(f.fieldId)} class="input" name={`f_${String(f.fieldId)}`}>
+              <select id={id(f.fieldId)} name={`f_${String(f.fieldId)}`}>
                 <option value="" selected={value === ""}>No {f.name}</option>
                 {f.options.map((o) => <option value={o.id} selected={value === o.id}>{o.name}</option>)}
               </select>
             ) : f.dataType === "ITERATION" ? (
-              <select id={id(f.fieldId)} class="input" name={`f_${String(f.fieldId)}`}>
+              <select id={id(f.fieldId)} name={`f_${String(f.fieldId)}`}>
                 <option value="" selected={value === ""}>No {f.name}</option>
                 {(f.iteration?.iterations ?? []).map((i) => <option value={i.id} selected={value === i.id}>{i.title} · {dates(i.startDate, i.duration)}</option>)}
               </select>

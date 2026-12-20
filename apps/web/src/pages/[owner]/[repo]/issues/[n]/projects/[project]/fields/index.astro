@@ -19,6 +19,8 @@ import { projectHref } from "../../../../../../../../lib/projects/project-lists"
 import { repoPage } from "../../../../../../../../lib/repo/page";
 
 const name = repoParam(Astro.params);
+// Names as a sentence lists them: "Priority", "Priority and Estimate", "Priority, Estimate and Notes".
+const listed = (xs: readonly string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);
 const num = Number(Astro.params.n);
 const projectId = Number(Astro.params.project);
 const { me, services: s } = Astro.locals;
@@ -52,7 +54,7 @@ if (form !== undefined) {
     const done = await saveItemFields(s, at, read("f_"), read("was_"));
     if ("bad" in done) refused = `Nothing was saved: ${done.bad}`;
     else {
-      const said = done.changed.length === 0 ? `Nothing changed in ${at.project.title}.` : `${done.changed.join(", ")} set in ${at.project.title}.`;
+      const said = done.changed.length === 0 ? `Nothing changed in ${at.project.title}.` : `Set ${listed(done.changed)} in ${at.project.title}.`;
       return Astro.redirect(`${after(back, { done: said })}#side-projects`, 303);
     }
   } catch (e) {

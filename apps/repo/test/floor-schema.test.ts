@@ -10,6 +10,7 @@
 // `sqlite_master` (docs/contributing/storage.md, Checked once per wake).
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads, type Reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -92,9 +93,12 @@ const tables = (sql: SqlStorage): number =>
     )
     .one().n;
 
-/** A Domain whose every request starts with initContext. */
+/**
+ * A Domain whose every request starts with initContext: Repo's, Tenant's and Inbox's take the unit's
+ * directory Reads; RunnerQueue's takes none and leaves it unread.
+ */
 interface Initiated {
-  initContext(): unknown;
+  initContext(directory: Reads): unknown;
   readonly schema: { built(): boolean; build(): void; forget(): void };
 }
 
@@ -148,9 +152,15 @@ describe("the schema, once per wake", () => {
           instance.schema.build();
           // A new wake of the same object: what's in memory is gone.
           instance.schema.forget();
-          const wake = metered(sql, () => instance.initContext());
-          const request = metered(sql, () => instance.initContext());
-          const again = metered(sql, () => instance.initContext());
+          const wake = metered(sql, () =>
+            instance.initContext(reads(env.directory)),
+          );
+          const request = metered(sql, () =>
+            instance.initContext(reads(env.directory)),
+          );
+          const again = metered(sql, () =>
+            instance.initContext(reads(env.directory)),
+          );
           console.log(
             `[floor-schema] ${kind}: wake ${JSON.stringify(wake)}, request ${JSON.stringify(request)}`,
           );
@@ -172,9 +182,11 @@ describe("the schema, once per wake", () => {
         stub("stray-" + kind + String(next)),
         (instance: Initiated, state: DurableObjectState) => {
           const sql = state.storage.sql;
-          const stray = metered(sql, () => instance.initContext());
+          const stray = metered(sql, () =>
+            instance.initContext(reads(env.directory)),
+          );
           console.log(`[floor-schema] ${kind} stray: ${JSON.stringify(stray)}`);
-          expect(instance.initContext()).toBeUndefined();
+          expect(instance.initContext(reads(env.directory))).toBeUndefined();
           expect(stray.written).toBe(0);
           expect(tables(sql)).toBe(0);
         },
@@ -201,10 +213,12 @@ describe("the schema, once per wake", () => {
               .toArray().length > 0;
           expect(has(last)).toBe(false);
           instance.schema.forget();
-          instance.initContext();
+          instance.initContext(reads(env.directory));
           expect(has(last)).toBe(true);
           instance.schema.forget();
-          const wake = metered(sql, () => instance.initContext());
+          const wake = metered(sql, () =>
+            instance.initContext(reads(env.directory)),
+          );
           expect(wake.schemaRead).toBe(1);
           expect(wake.schemaWritten).toBe(0);
         },

@@ -12,6 +12,7 @@ import { runInDurableObject } from "cloudflare:test";
 import * as ForksSql from "../../src/forks/forks-sql.ts";
 import { unusedForks } from "./forks-port.ts";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -221,6 +222,7 @@ async function withCollab<T>(
         sql: state.storage.sql,
         entity: repo,
         activeStream: undefined,
+        directory: reads(env.directory),
         ports,
       };
       return fn({ context, claims: undefined, iss: undefined });

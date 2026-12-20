@@ -11,6 +11,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
+import { FOUND_RETRIES } from "@githost/directory/read";
 
 /**
  * An authenticated caller's fixed calls before its route's own: the limiter (two when a cached seal
@@ -18,15 +19,16 @@ import {
  * which charges the account's rate, or auth's POST /rate/charge on a hit; and both, with the one
  * limiter, when an agent's grant changed since its seal was cached. A conditional
  * read (If-None-Match, If-Modified-Since) that doesn't answer 304 makes one more, past its route's
- * number: its late charge, auth's POST /rate/late (rate-http.ts settleRate).
+ * number: its late charge, auth's POST /rate/late (rate-http.ts settleRate). And found()'s one
+ * primary retry for the directory, the one database a request reads through it (d1.ts FOUND_RETRIES).
  */
-const CALLER_CALLS = 2 + 1;
+const CALLER_CALLS = 2 + 1 + FOUND_RETRIES;
 
 /**
  * The instance's scheduled backup (admin/instance-export.ts): the engine's claim, through the backup
  * Container's egress, on the reads a backup makes and nothing else, served as for the site
- * administrator it acts for. Its own calls are CALLER_CALLS' three (the limiter, the directory for
- * the administrator, auth's site-admin), and it skips the route's own site-admin check, so no bound
+ * administrator it acts for. Its own calls are CALLER_CALLS' (the limiter, the directory for
+ * the administrator and its found() retry, auth's site-admin), and it skips the route's own site-admin check, so no bound
  * grows. Documentation: exportReader checks it, before any route.
  */
 const INSTANCE_EXPORT = service(["engine"], "instance-export");

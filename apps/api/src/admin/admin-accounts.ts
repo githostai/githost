@@ -50,7 +50,6 @@ import {
   accountsByLoginsQuery,
   agentsByLoginsQuery,
   primary,
-  reads,
   repoByNameQuery,
 } from "@githost/directory/read";
 import { parsePaths } from "@githost/repo/paths";
@@ -154,7 +153,7 @@ const notFound = (): never => {
 async function liveAccountId(call: AdminCall, name: string): Promise<number> {
   if (name === "" || name.length > MAX_NAME) return notFound();
   const isAgent = name.includes("/");
-  const [accounts, agents] = await primary(reads(call.env.directory), [
+  const [accounts, agents] = await primary(call.directory, [
     accountsByLoginsQuery(isAgent ? [] : [name]),
     agentsByLoginsQuery(isAgent ? [name] : []),
   ] as const);
@@ -385,7 +384,7 @@ async function putAccountGrant(
     isRecord(body) ? body["chosen"] : undefined,
     req.now,
   );
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   const [agents, choosers] = await primary(directory, [
     agentsByLoginsQuery([login]),
     accountsByLoginsQuery(kept === null || kept.by === null ? [] : [kept.by]),

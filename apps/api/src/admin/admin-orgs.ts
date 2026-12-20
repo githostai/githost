@@ -25,7 +25,6 @@ import {
   batch,
   isAgentId,
   primary,
-  reads,
   repoByNameQuery,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -290,7 +289,7 @@ async function peoplePage(
     { readonly login: string; readonly retired: boolean }
   >();
   if (ids.length > 0) {
-    const [accounts, agents] = await batch(reads(call.env.directory), [
+    const [accounts, agents] = await batch(call.directory, [
       accountsByIdsQuery(ids.filter((id) => !isAgentId(id))),
       agentsByIdsQuery(ids.filter(isAgentId)),
     ] as const);
@@ -422,7 +421,7 @@ async function putTeamRepo(
   onlyFields(body, ["role"]);
   const role = roleOf(body["role"]);
   // The primary: a restore reads what it has just written.
-  const [rows] = await primary(reads(call.env.directory), [
+  const [rows] = await primary(call.directory, [
     repoByNameQuery(org, name),
   ] as const);
   const repo = rows[0];

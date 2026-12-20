@@ -3,7 +3,7 @@
 // restore's). auth claims the login and id in the directory (D1, 1), then constructs the Account
 // (1), which constructs its Tenant and Inbox in its own invocation. A person or an ownerless
 // organization costs one more: the caller's Account says whether they administer.
-import { Conflict, reads } from "@githost/directory/d1";
+import { Conflict, type Reads } from "@githost/directory/d1";
 import { createAccount, TooManyMade } from "@githost/directory/accounts";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import { HttpError } from "@githost/lib/http-error";
@@ -157,6 +157,7 @@ function isRestore(caller: Caller): boolean {
 /** POST /service/accounts: the account made, its id and login. */
 async function postAccounts(
   env: Env,
+  directory: Reads,
   caller: Caller,
   request: Request,
   rid: string,
@@ -178,7 +179,7 @@ async function postAccounts(
     // a payer of its own, with its own plan.
     const capped = body.type === "Organization" && body.ownerless !== true;
     const made = await createAccount(
-      { reads: reads(env.directory), expected: DIRECTORY_MIGRATIONS },
+      { reads: directory, expected: DIRECTORY_MIGRATIONS },
       capped
         ? {
             login: body.login,

@@ -72,7 +72,7 @@ function queueWrite(sql: SqlStorage, at: number): void {
  * restarts one, as tenant-facts 0002 does), gets its write now, so its rows fill without waiting
  * for its next change. A fetch or an alarm arms the alarm after.
  */
-function resume(context: Tenant.Context, now: number): void {
+function resume(context: Tenant.Kept, now: number): void {
   const state = FactsSql.selectState(context.sql);
   if (state.store !== null && state.backfillAfter !== null)
     queueWrite(context.sql, now);
