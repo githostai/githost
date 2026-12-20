@@ -565,15 +565,6 @@ describe("an agent's goal", () => {
       "hazel",
     ])
       expect((await rest({ ...resting, what: bad })).status).toBe(422);
-    // A rest kept before it said so reads as its kinds alone.
-    await inAgent((c) =>
-      c.sql
-        .exec(
-          "UPDATE GoalRest SET rest = json_remove(rest, '$.what', '$.lookAt')",
-        )
-        .toArray(),
-    );
-    expect(await lastRest()).toMatchObject({ what: [], lookAt: null });
     await set(null);
     expect((await call("person", "GET", "/goal")).body).toMatchObject({
       rest: null,

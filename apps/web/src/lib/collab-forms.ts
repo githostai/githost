@@ -699,7 +699,7 @@ export function mergeFailure(e: unknown): string {
 
 /** A user-facing sentence for a refused action. */
 export function failure(e: unknown): string {
-  // ApiError is the gateway client's; HttpError is repo's clients' (lib's), read alike.
+  // ApiError is web's own refusal; HttpError is the services' clients' (lib's), read alike.
   if (!(e instanceof ApiError) && !(e instanceof HttpError)) throw e;
   if (e.status >= 500) throw e;
   if (e.status === 403)

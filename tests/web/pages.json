@@ -218,6 +218,7 @@
   ],
   "[owner]/[repo]/issues/index.astro": [
     "Danger zone: an admin archives a repository (read-only, said on its pages) and unarchives it",
+    "Watch a repository from its header: all activity, ignore and back, on every page; Settings › Watching lists it; signed out it leads to sign in (githost/githost#205)",
     "an empty repository's pages show empty states, not errors, and are axe-clean",
     "open an issue through the UI, then comment, label, assign, react, close as not planned and reopen",
     "page /acceptance/atlas/issues renders real data and is axe-clean",
@@ -390,6 +391,9 @@
   ],
   "[owner]/[repo]/similar.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
+  "[owner]/[repo]/subscription.ts": [
+    "Watch a repository from its header: all activity, ignore and back, on every page; Settings › Watching lists it; signed out it leads to sign in (githost/githost#205)"
   ],
   "[owner]/[repo]/sync.ts": [
     "forks: a fork says what it was forked from; its parent's forks page to a reader; a reader syncs nothing"
@@ -729,6 +733,7 @@
     "settings: create a token, see it once, use it, revoke it; profile and tokens axe-clean"
   ],
   "settings/watching.astro": [
+    "Watch a repository from its header: all activity, ignore and back, on every page; Settings › Watching lists it; signed out it leads to sign in (githost/githost#205)",
     "Watch: a toggle on a folder and a file whose glob comes from the page; Settings › Watching lists it with Unwatch"
   ],
   "signin.astro": [

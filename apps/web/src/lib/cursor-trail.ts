@@ -1,7 +1,7 @@
-// A list read forward by an opaque cursor (repo's issues and pull requests), paged as the
-// gateway's numbered lists were: Newer steps back one page and Newest shows from the third page.
+// A list read forward by an opaque cursor (repo's issues and pull requests), paged as a
+// numbered list is: Newer steps back one page and Newest shows from the third page.
 // The cursor can't be read backward, so the URL carries the cursors of the pages before this one
-// (`?cursor=` and `?trail=` repeated, oldest first), as web-account's keyAt does for numeric keys.
+// (`?cursor=` and `?trail=` repeated, oldest first), as lib/paging.ts does for numeric keys.
 
 /**
  * The most pages back a trail keeps (the URL stays short): past it, the trail holds the 50 pages
@@ -31,7 +31,7 @@ export function cursorAt(url: URL): CursorAt {
 
 /**
  * The cursor-mode Pagination links (Newest, Newer, Older) of a page, from `href`, the list's own
- * URL for a cursor and its trail. Newest shows from the third page, as it did with page numbers.
+ * URL for a cursor and its trail. Newest shows from the third page.
  */
 export function cursorLinks(
   at: CursorAt,

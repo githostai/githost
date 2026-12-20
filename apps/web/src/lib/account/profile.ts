@@ -111,7 +111,7 @@ const unlessBadCursor = <T>(p: Promise<T>, fallback: () => Promise<T>) =>
     throw e;
   });
 
-/** How many events a profile's activity reads at a time: main's 50. */
+/** How many events a profile's activity reads at a time. */
 export const PROFILE_EVENTS = 50;
 
 /** A page of someone's activity as a profile shows it, oldest first. */

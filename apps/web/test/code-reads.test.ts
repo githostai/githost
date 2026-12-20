@@ -1,6 +1,6 @@
 // web's code reads over repo's RepoService POST /code/:action (src/lib/code/reads.ts): what each
 // sends, how it shapes the answer into what the pages read, its fixed joins, and its refusals.
-// The client is a fake CodeClient answering plat-pack's fixtures (apps/repo/test/fixtures/packs)
+// The client is a fake CodeClient answering the pack fixtures (apps/repo/test/fixtures/packs)
 // or answers built here in the engine contract's types.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -807,7 +807,7 @@ void describe("joins", () => {
 });
 
 void describe("archive and README links", () => {
-  void test("an archive downloads under the gateway's name, with an ETag per format", async () => {
+  void test("an archive downloads as `<name>-<ref>`, with an ETag per format", async () => {
     const r = reads(() =>
       streamed(bytesStream(new Uint8Array([80, 75])), {
         oid: "c".repeat(40),

@@ -172,7 +172,7 @@ void describe("devices", () => {
     });
   });
 
-  void test("what web refuses before any call, with the gateway's sentences", async () => {
+  void test("what web refuses before any call, with its own sentences", async () => {
     const r = reads(() => ({ status: 200, body: device }));
     await assert.rejects(
       r.push.addPushDevice({ subscription: { endpoint: "x" }, name: "a" }),

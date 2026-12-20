@@ -93,7 +93,15 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     kind: "must-not-be-lost",
     why: "It is the only planner of pending dispatches: lost, the armed mark stays set, nothing arms another, and every run asked for from then on waits forever.",
     cost: CiDispatchOps.DISPATCH_COST,
-    rows: { read: 40, written: 9 },
+    // The step's own, then each job it registers: its check and that one's indexes, its plan, its
+    // place among its commit's checks, and two events. A run counts as three jobs more
+    // (CiDispatchOps.RUN_ITEMS). Runs its own replace in their concurrency group end in it too, and
+    // aren't in this figure.
+    rows: {
+      read: 40,
+      written: 10,
+      each: { read: 58, written: 14, most: CiDispatchOps.DISPATCH_ITEMS },
+    },
   },
   "ci/step": {
     kind: "must-not-be-lost",
@@ -146,6 +154,13 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     why: "It is the only deleter of what a deleted run stored: lost, its artifacts stay listed and billed, and its logs stay in R2. It's queued because a run of many attempts stores more than one step takes. SQL only, so it has nothing to fail on.",
     // The deletes and settles are queued.
     cost: 0,
+    // Its items are the artifacts and the jobs it takes, a page of each: measured at 4 read and 5
+    // written an artifact, and at most 15 and 4 a job.
+    rows: {
+      read: 12,
+      written: 6,
+      each: { read: 15, written: 5, most: 2 * CiDeleteOps.DROP_BATCH },
+    },
   },
   "ci/expire-artifacts": {
     kind: "must-not-be-lost",

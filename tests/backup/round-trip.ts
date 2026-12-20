@@ -57,8 +57,8 @@ interface AccountLine {
 }
 
 /**
- * What legitimately differs in a restored copy, beside its name: its own repository id, its
- * webhooks (switched off by a restore; their secrets stay behind), and when it was last written.
+ * What legitimately differs in a restored copy, beside its name: its own repository id,
+ * and its webhooks (switched off by a restore; their secrets stay behind).
  * Not here on purpose: CI runs in flight. A restore starts no run (the export leaves out
  * ci_dispatches), so one that was queued or in progress comes back completed and `cancelled`,
  * saying so (CiStore.restored; apps/gateway/test/ci-restored.test.ts), and its waiting_for_runner
@@ -74,7 +74,6 @@ const DIFFERS = [
   /^repos\.upa\.(hooks|hook)\b/,
   // A saved key comes back still sealed, and says so (program#364): restoredKeys checks it.
   /^repos\.upa\.keys\.[^.]+\.restored$/,
-  /\.(pushed_at|updated_at)$/,
 ];
 
 /** `manifest` with upa pointing at `name`, and only upa. */
@@ -215,7 +214,8 @@ const BIG = (64 << 20) + 1;
  * What a real backup has that the restore must bring back through its own routes, on hal's
  * (the acceptance interface's are left out of a restore, so its revoked agent and saved key never
  * reach one): an agent of hal's, revoked; hal's rate limit and plan, set by an administrator; a
- * saved key on a repository of hal's; and a release asset too big for one request.
+ * saved key on a repository of hal's; a release asset too big for one request; and what an agent said
+ * there, naming a repository that's public and one that's private.
  */
 async function seedRestoreCases(
   admin: ReturnType<typeof client>,
@@ -281,7 +281,82 @@ async function seedRestoreCases(
     },
   );
   await asset.arrayBuffer();
+  const issue = await hal.json<{ number: number }>(
+    "POST",
+    `/api/v3/repos/hal/${CASES}/issues`,
+    { body: { title: "What an agent said" } },
+  );
+  const says = await hal.json<{ login: string; token: string }>(
+    "POST",
+    "/api/v3/user/agents",
+    {
+      body: {
+        name: "bot-says",
+        grant: {
+          permissions: { issues: "write", metadata: "read" },
+          repositories: [`hal/${CASES}`],
+        },
+      },
+    },
+  );
+  // Its owner's repositories are its own only where it's given a role (reach-ops.ts made): its token's
+  // grant limits what it does there, and gives it nothing.
+  const added = await hal.req(
+    "PUT",
+    `/api/v3/repos/hal/${CASES}/collaborators/${encodeURIComponent(says.login)}`,
+    { body: { permission: "push" }, ok: [201, 204] },
+  );
+  await added.arrayBuffer();
+  // Its owner's Tenant lists the repository for it once it has heard of it, in a moment.
+  const t0 = Date.now();
+  for (;;) {
+    const its = await callTool(admin.base, says.token, "repos", {});
+    if (its.includes(`hal/${CASES}`)) break;
+    if (Date.now() - t0 > 15_000)
+      throw new Error(`bot-says can't read its repository after 15 s: ${its}`);
+    await new Promise((d) => setTimeout(d, 250));
+  }
+  for (const beside of Object.values(SAYS)) {
+    const said = await callTool(admin.base, says.token, "status", {
+      text: `On hal/${CASES}#${String(issue.number)}, beside ${beside}`,
+    });
+    // Kept on the repository: unless its words name the private one, it's shown there too.
+    if (beside !== SAYS.private && !said.includes("People with access to"))
+      problems.push(`the status beside ${beside} was answered ${said}`);
+  }
+  problems.push(...(await saysShown(hal, "before the backup", true)));
   return problems;
+}
+
+/** What bot-says's statuses on restore-cases name besides it: a repository of each kind, and none at all. */
+const SAYS = {
+  public: "hal/wiki-public",
+  private: "hal/wiki-private",
+  none: "a fix/branch",
+} as const;
+
+/**
+ * Which of bot-says's statuses hal, who owns all three, is shown on restore-cases: one naming another
+ * repository only while that one is public (said-names-ops.ts), so never the one naming the private one.
+ */
+async function saysShown(
+  hal: ReturnType<typeof client>,
+  when: string,
+  published: boolean,
+): Promise<string[]> {
+  const statuses = await hal.json<{ text: string }[]>(
+    "GET",
+    `/api/v3/repos/hal/${CASES}/agent-statuses`,
+  );
+  const want = { public: published, private: false, none: true };
+  return (["public", "private", "none"] as const).flatMap((kind) => {
+    const shown = statuses.some((s) => s.text.endsWith(`beside ${SAYS[kind]}`));
+    return shown === want[kind]
+      ? []
+      : [
+          `${when}: the status naming ${SAYS[kind]} is ${shown ? "" : "not "}shown on hal/${CASES}`,
+        ];
+  });
 }
 
 /** The release asset over 64 MiB, back whole on the other instance, as its owner reads it. */
@@ -1157,7 +1232,10 @@ export async function exportRestoreCheck({
       problems.push(
         `sign-in: the export's invites lack the used one (${JSON.stringify(was)})`,
       );
-    if (JSON.stringify(was) !== JSON.stringify(is))
+    // Joining stays by invitation, and the restore says what it was.
+    if (r.joinWas !== "domains")
+      problems.push(`sign-in: joining was ${String(r.joinWas)}, not by domain`);
+    if (JSON.stringify({ ...was, join: "invite" }) !== JSON.stringify(is))
       problems.push(
         `sign-in settings differ:\n    was   ${JSON.stringify(was)}\n    is    ${JSON.stringify(is)}`,
       );
@@ -1241,6 +1319,11 @@ export async function exportRestoreCheck({
             `Project ${project}: ${k} differs:\n    was   ${JSON.stringify(was)}\n    is    ${JSON.stringify(is[k])}`,
           );
     }
+    // What an agent said, judged there by what it names: all private until publish.
+    const halReads = client(other.base, halThere.token);
+    problems.push(
+      ...(await saysShown(halReads, "restored, all private", false)),
+    );
     const adaThere = principals.ada;
     if (adaThere === undefined) throw new Error("no restored principal ada");
     for (const p of await wikisBack(
@@ -1250,6 +1333,7 @@ export async function exportRestoreCheck({
       publish,
     ))
       problems.push(`restored on another instance: ${p}`);
+    problems.push(...(await saysShown(halReads, "restored, published", true)));
     const svc = await client(other.base, halThere.token).json<
       { full_name: string }[]
     >("GET", "/api/v3/orgs/uporg/teams/core/repos");
