@@ -3282,7 +3282,7 @@ try {
     await four("sidefields", asked.pathname + asked.search);
     // Values other than those it has, whatever earlier sections set.
     const estimate = page.getByLabel("Estimate", { exact: true });
-    const was = Number((await estimate.inputValue()) || "0");
+    const was = Number(await estimate.inputValue());
     const want = String(was + 3);
     const priority = page.getByLabel("Priority", { exact: true });
     const had = await priority.locator("option:checked").innerText();
