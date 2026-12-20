@@ -384,9 +384,8 @@ function stillChecking(
     Projects.SPARE_CHECKS;
   if (checks + 1 >= most)
     return invalid(
-      "This Project's items come from " +
-        String(readable.owners ?? 0) +
-        " other owners' repositories, and which of them you can read couldn't all be checked in time." +
+      // Not how many owners: redacted items don't say, so neither does this.
+      "This Project has items from too many other owners to check in time which you can read." +
         inOrder,
     );
   return Projects.checkCursor(checks + 1, after);

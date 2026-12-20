@@ -585,6 +585,8 @@ describe("a Project", () => {
       expect(JSON.stringify(last?.body)).toContain(
         "List its items without a filter",
       );
+      // Nor how many owners, which a redacted item doesn't say.
+      expect(JSON.stringify(last?.body)).not.toContain(String(OWNERS.length));
     });
 
     it("answers the same while checking whether or not a hidden item matches", async () => {
