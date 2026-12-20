@@ -277,6 +277,41 @@ export async function setRetired(
   return rows.length > 0;
 }
 
+/**
+ * Mark an organization deleted, restorable until `until` (githost/githost#362), a copy of its auth
+ * Account's mark: from now its login resolves to nothing and none of its repositories is found
+ * (read.ts). The row stays, holding its login. A repeat leaves the first mark. One subrequest.
+ * Whether it changed.
+ */
+export async function markOrgDeleted(
+  w: Writer,
+  id: number,
+  mark: { readonly at: number; readonly by: number; readonly until: number },
+): Promise<boolean> {
+  const [rows] = await write(w, [
+    statement<{ id: number }[]>({
+      sql:
+        "UPDATE accounts SET deleted_at = ?, deleted_by = ?, restorable_until = ? " +
+        "WHERE id = ? AND type = 'Organization' AND deleted_at IS NULL RETURNING id",
+      params: [mark.at, mark.by, mark.until, id],
+    }),
+  ]);
+  return rows.length > 0;
+}
+
+/** A restored organization: its login and repositories are found again. One subrequest. Whether it changed. */
+export async function clearOrgDeleted(w: Writer, id: number): Promise<boolean> {
+  const [rows] = await write(w, [
+    statement<{ id: number }[]>({
+      sql:
+        "UPDATE accounts SET deleted_at = NULL, deleted_by = NULL, restorable_until = NULL " +
+        "WHERE id = ? AND deleted_at IS NOT NULL RETURNING id",
+      params: [id],
+    }),
+  ]);
+  return rows.length > 0;
+}
+
 /** An owned agents' id block: ids first..last, all the owner's. */
 export interface IdBlock {
   readonly block: number;

@@ -1,15 +1,23 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { createAccount } from "../src/accounts.ts";
+import {
+  clearOrgDeleted,
+  createAccount,
+  markOrgDeleted,
+} from "../src/accounts.ts";
 import { Conflict, Refused, query, reads, type Writer } from "../src/d1.ts";
 import {
+  accountByLogin,
+  accountsByIds,
+  deletedOrgByLogin,
   deletedRepos,
   deletedReposQuery,
   instanceRepos,
   ownerRepos,
   isWikiNamed,
   repoByName,
+  repoByNameQuery,
   reposByIdsQuery,
   restorableRepoByName,
   restorableReposByIdsQuery,
@@ -507,5 +515,58 @@ void describe("wikis (program#395)", () => {
       (await tenantsOf(w.reads, [], [wiki.id])).repos.get(wiki.id),
       hubot,
     );
+  });
+});
+
+void describe("a deleted organization (githost/githost#362)", () => {
+  void it("resolves to nothing by login or repository until it's restored, keeps its name, and still names itself by id", async () => {
+    const { w, octo } = await fresh();
+    const { id: harbor } = await createAccount(w, {
+      login: "harbor",
+      type: "Organization",
+      creatorId: octo,
+    });
+    const dock = await ready(w, harbor, "dock");
+    const mine = await ready(w, octo, "mine");
+    const r = w.reads;
+    const mark = { at: 1_000, by: octo, until: 91_000 };
+    assert.equal(await markOrgDeleted(w, harbor, mark), true);
+    // A repeat keeps the first mark.
+    assert.equal(
+      await markOrgDeleted(w, harbor, { ...mark, at: 2_000, until: 92_000 }),
+      false,
+    );
+    assert.equal(await accountByLogin(r, "Harbor"), undefined);
+    assert.equal(await repoByName(r, "harbor", "dock"), undefined);
+    assert.equal(
+      (await query(r, reposByIdsQuery([dock, mine]))).map((x) => x.id).join(),
+      String(mine),
+    );
+    assert.deepEqual((await ownerRepos(r, harbor, "", 10)).items, []);
+    // A backup still reads it, and its id still names it.
+    assert.equal(
+      (await query(r, repoByNameQuery("harbor", "dock", true)))[0]?.id,
+      dock,
+    );
+    assert.equal((await accountsByIds(r, [harbor])).get(harbor)?.login, "harbor");
+    assert.deepEqual(await deletedOrgByLogin(r, "HARBOR"), {
+      id: harbor,
+      login: "harbor",
+      deletedAt: 1_000,
+      deletedBy: octo,
+      restorableUntil: 91_000,
+    });
+    // Its name is held: nobody else takes it.
+    await assert.rejects(
+      createAccount(w, { login: "harbor", type: "User" }),
+      Conflict,
+    );
+    // A person is never marked.
+    assert.equal(await markOrgDeleted(w, octo, mark), false);
+    assert.equal(await clearOrgDeleted(w, harbor), true);
+    assert.equal(await clearOrgDeleted(w, harbor), false);
+    assert.equal((await accountByLogin(r, "harbor"))?.id, harbor);
+    assert.equal((await repoByName(r, "harbor", "dock"))?.id, dock);
+    assert.equal(await deletedOrgByLogin(r, "harbor"), undefined);
   });
 });

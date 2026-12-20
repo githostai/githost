@@ -162,7 +162,8 @@ export async function accountsByIds(
 
 /**
  * Accounts by login, any case: one query. An old login that redirects resolves to the account
- * that now goes by another, so a lookup never fails over a rename.
+ * that now goes by another, so a lookup never fails over a rename. A deleted organization's login
+ * resolves to nothing (deletedOrgByLogin finds it, for its owners); by id it still names it.
  */
 export function accountsByLoginsQuery(
   logins: readonly string[],
@@ -172,12 +173,13 @@ export function accountsByLoginsQuery(
       "WITH asked (lc) AS (SELECT DISTINCT lower(value) FROM json_each(?)) " +
       "SELECT asked.lc AS asked, " +
       ACCOUNT_COLUMNS +
-      " FROM asked JOIN accounts a ON a.login_lc = asked.lc " +
+      " FROM asked JOIN accounts a ON a.login_lc = asked.lc WHERE a.deleted_at IS NULL " +
       "UNION ALL SELECT asked.lc AS asked, " +
       ACCOUNT_COLUMNS +
       " FROM asked JOIN owner_redirects o ON o.login_lc = asked.lc " +
       "JOIN accounts a ON a.id = o.account_id " +
-      "WHERE NOT EXISTS (SELECT 1 FROM accounts x WHERE x.login_lc = asked.lc)",
+      "WHERE a.deleted_at IS NULL " +
+      "AND NOT EXISTS (SELECT 1 FROM accounts x WHERE x.login_lc = asked.lc)",
     params: [JSON.stringify(capped(logins))],
   };
 }
@@ -214,6 +216,52 @@ export async function accountByLoginNow(
 ): Promise<DirectoryAccount | undefined> {
   const [[row]] = await primary(r, [accountsByLoginsQuery([login])]);
   return row === undefined ? undefined : account(row);
+}
+
+/** An organization an owner deleted, still restorable (migrations/directory/0024). */
+export interface DeletedOrg {
+  readonly id: number;
+  readonly login: string;
+  readonly deletedAt: number;
+  /** The owner who deleted it. */
+  readonly deletedBy: number;
+  readonly restorableUntil: number;
+}
+
+/**
+ * A deleted organization by its login, any case, read on the primary: what its page shows its owners,
+ * and what Restore acts on. Undefined for any other login, a live organization's included. One
+ * subrequest.
+ */
+export async function deletedOrgByLogin(
+  r: Reads,
+  login: string,
+): Promise<DeletedOrg | undefined> {
+  const [[row]] = await primary(r, [
+    statement<
+      {
+        id: number;
+        login: string;
+        deleted_at: number;
+        deleted_by: number;
+        restorable_until: number;
+      }[]
+    >({
+      sql:
+        "SELECT id, login, deleted_at, deleted_by, restorable_until FROM accounts " +
+        "WHERE login_lc = ? AND type = 'Organization' AND deleted_at IS NOT NULL",
+      params: [login.toLowerCase()],
+    }),
+  ]);
+  return row === undefined
+    ? undefined
+    : {
+        id: row.id,
+        login: row.login,
+        deletedAt: row.deleted_at,
+        deletedBy: row.deleted_by,
+        restorableUntil: row.restorable_until,
+      };
 }
 
 /** A live repository as the directory names it. */
@@ -258,15 +306,18 @@ const REPO_COLUMNS =
 /**
  * `owner/name`, any case, to a ready repository: the owner by login or an old login, then the
  * name or an old name. One statement, every step indexed. Pending and deleting rows aren't found, nor
- * a deleted one, which is hidden from everyone but its owner: only a backup asks for those too
- * (`deleted`), since what can still be undeleted has to come back able to be.
+ * a deleted one, which is hidden from everyone but its owner, nor any of a deleted organization's:
+ * only a backup asks for those too (`deleted`), since what can still be undeleted has to come back
+ * able to be.
  */
 export function repoByNameQuery(
   owner: string,
   name: string,
   deleted = false,
 ): Query<RepoRow[]> {
-  const there = deleted ? "IN ('ready', 'deleted')" : "= 'ready'";
+  const there = deleted
+    ? "IN ('ready', 'deleted')"
+    : "= 'ready' AND a.deleted_at IS NULL";
   const o = owner.toLowerCase();
   const n = name.toLowerCase();
   return {
@@ -287,7 +338,7 @@ export function repoByNameQuery(
       there +
       " AND NOT EXISTS (SELECT 1 FROM repos x WHERE x.owner_id = own.id " +
       "AND x.name_lc = ? AND x.state " +
-      there +
+      (deleted ? there : "= 'ready'") +
       ") LIMIT 1",
     params: [o, o, o, n, n, n],
   };
@@ -450,9 +501,9 @@ export async function reposNamesIdsAndLogins(
   };
 }
 
-/** Ready repositories by id, with their owners' names: one query. */
+/** Ready repositories by id, with their owners' names, none of a deleted organization's: one query. */
 export function reposByIdsQuery(ids: readonly number[]): Query<RepoRow[]> {
-  return reposByIdsIn(ids, "= 'ready'");
+  return reposByIdsIn(ids, "= 'ready' AND a.deleted_at IS NULL");
 }
 
 /**
@@ -502,7 +553,7 @@ export function ownerReposQuery(
       "SELECT " +
       REPO_COLUMNS +
       ", 0 AS redirected FROM repos r JOIN accounts a ON a.id = r.owner_id " +
-      "WHERE r.owner_id = ? AND r.state = 'ready' AND r.name_lc > ? " +
+      "WHERE r.owner_id = ? AND r.state = 'ready' AND a.deleted_at IS NULL AND r.name_lc > ? " +
       "ORDER BY r.name_lc LIMIT ?",
     params: [ownerId, after.toLowerCase(), Math.min(limit, MAX_LOOKUP) + 1],
   };
