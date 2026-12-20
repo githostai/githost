@@ -450,6 +450,14 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "must-not-be-lost",
     why: "Garbage packs leave R2 only through it: lost, its mark stays set and nothing arms another, so a pushed-away object reclaim rewrote out stays stored. One page per step, at most 1,000 keys, one EngineService delete (and the ledger's release first in a fork network); a failure retries itself with backoff, never thrown.",
     cost: 2,
+    // Its items are the rows it deletes. What it reads past those grows with all the garbage waiting:
+    // each page is found by a scan of it, and so is when the next is due. Measured at 294 read, one
+    // deleted, in the rows suite; an index in that order would bring it down.
+    rows: {
+      read: 360,
+      written: 8,
+      each: { read: 1, written: 1, most: CollectOps.COLLECT_PAGE },
+    },
   },
   "packs/orphans": {
     kind: "must-not-be-lost",

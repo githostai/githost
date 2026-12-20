@@ -193,14 +193,19 @@ function clauseOf(
 export const restIds = (rest: RestRead | null): number[] =>
   (rest?.what ?? []).flatMap((w) => (w.account === null ? [] : [w.account]));
 
+/** The repositories a rest names, for the page's one read of names. */
+export const restRepos = (rest: RestRead | null): number[] =>
+  (rest?.what ?? []).flatMap((w) => (w.repoId === null ? [] : [w.repoId]));
+
 /**
- * A rest as its page shows it, with `who` the page's names. Repositories
- * aren't named yet: that needs the reader's read of each, so what's in one is left out, as for a reader
- * who can't read it.
+ * A rest as its page shows it, with `who` the page's names, and `repo` the repositories its reader can
+ * read, by id: undefined for one they can't, and what's in it is then left out, so nobody learns from
+ * here that it exists. A page that hasn't asked which they read leaves `repo` out, and names none.
  */
 export function restShown(
   rest: RestRead | null,
   who: (id: number) => string,
+  repo: (id: number) => string | undefined = () => undefined,
 ): RestShown | null {
   if (rest === null) return null;
   return restWords(
@@ -211,6 +216,6 @@ export function restShown(
       if (login === "someone" || /^\d+$/.test(login)) return undefined;
       return { login, href: profilePath(login) };
     },
-    () => undefined,
+    repo,
   );
 }
