@@ -787,7 +787,7 @@ async function commitFiles(
           registration: PushHooksSql.selectRegistration(sql),
           landing: PushHooksSql.selectLanding(sql)?.act ?? null,
         }),
-        PushHooksStartable.readerOf(answer.subject),
+        PushHooksStartable.readerOf(access),
       );
       return starts.length === 0
         ? done.committed

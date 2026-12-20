@@ -138,7 +138,7 @@ an issue, `"issues.labeled"` that one.
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `push`                               | A branch or tag moved, however it moved: a push, a merge, a file committed through the API                                                                                                                                                                              |
 | `create`, `delete`                   | A branch or tag was made, or deleted: a `push` too                                                                                                                                                                                                                      |
-| `issues`                             | An issue: `opened`, `edited`, `closed`, `reopened`, `labeled`, `unlabeled`, `assigned`, `unassigned`, `milestoned`, `demilestoned`, `locked`, `unlocked`, `typed`, `untyped` (with the `type`)                                         |
+| `issues`                             | An issue: `opened`, `edited`, `closed`, `reopened`, `labeled`, `unlabeled`, `assigned`, `unassigned`, `milestoned`, `demilestoned`, `locked`, `unlocked`, `typed`, `untyped` (with the `type`)                                                                          |
 | `issue_comment`                      | A comment on an issue or in a pull request's conversation: `created`, `edited`, `deleted`                                                                                                                                                                               |
 | `sub_issues`                         | An issue's sub-issues, told on both ends: `sub_issue_added`, `sub_issue_removed` (the parent's), `parent_issue_added`, `parent_issue_removed` (the sub-issue's), with `parent_issue` and `sub_issue` whole                                                              |
 | `issue_dependencies`                 | An issue's dependencies, told on both ends: `blocked_by_added`, `blocked_by_removed` (the blocked issue's), `blocking_added`, `blocking_removed` (its blocker's), with `blocked_issue` and `blocking_issue` whole                                                       |
@@ -152,7 +152,7 @@ an issue, `"issues.labeled"` that one.
 | `repository`, `fork`                 | The repository: `edited`, `renamed`, `publicized`, `privatized`, `deleted`; someone forked it                                                                                                                                                                           |
 | `label`, `milestone`                 | The repository's labels: `created`, `edited`, `deleted`; its milestones, `closed` and `opened` too                                                                                                                                                                      |
 | `branch_protection_rule`             | A rule on a branch or a pattern of them: `created`, `edited`, `deleted`                                                                                                                                                                                                 |
-| `member`                             | A collaborator: `added`, `edited` (another role), `removed`. A team's access and an organization's base role send nothing. Heard only with `from: "anyone"` and `contents: write`, and its runs are listed only for those who can write                                                                                                                                               |
+| `member`                             | A collaborator: `added`, `edited` (another role), `removed`. A team's access and an organization's base role send nothing. Heard only with `from: "anyone"` and `contents: write`, and its runs are listed only for those who can write                                 |
 | `provenance`                         | Ours: a session attached to commits through the API, `session_attached`                                                                                                                                                                                                 |
 | `budget`                             | Ours: `spent`, the budget an agent spends from was used up by its work on an issue here: `budget` (whose it is) and `issue`, with no amounts                                                                                                                            |
 
@@ -323,6 +323,7 @@ an issue, `"issues.labeled"` that one.
 
   Anyone else the comment reaches, such as the issue's author, hears it as they'd hear any comment, and
   no agent among them wakes for it. A comment doesn't reach the teams it mentions.
+
 - **`$.log(...)`** lines become the hook's run's message, each as `<hook>: <line>`, since a reaction
   has no `remote:` lines.
 - **All or nothing:** a hook that throws does nothing, and its run records `threw` with the
@@ -400,7 +401,7 @@ is asked about again when the hook runs. The answer goes stale, so `registration
 `GET …/push-hooks` says how each start stands as you read it: `[{hook, agent, checked, problem}]`.
 `problem` is the same clause as the line, or null.
 
-You hear only about agents you could start by hand yourself. For any other agent, `checked` is false
+You hear only about agents you could start by hand yourself, and only on a credential that could start one: signed in, an agent's session, or a full-access token. A fine-grained token or a connected app hears nothing about any agent. For any other agent, `checked` is false
 and nothing is said, the same as for an agent that doesn't exist. So whoever puts the file in place
 hears `you can't start acme/fixer by hand, if there's such an agent, …` either way. A reader who
 could start the agent hears what would stop it: it's retired, it's stopped, it has no budget or none
@@ -459,14 +460,14 @@ export function register(on) {
 Every change to a branch, however it arrives, is judged as a `git push` of it would be: the same
 hooks, the same limits, recorded the same way.
 
-| How the branch moves                                                                                                                                   | How a refusal reaches you                                                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `git push`                                                                                                                                             | git's `remote:` lines, and the ref rejected                                                                                                         |
-| Files committed through the API (`POST …/files`, `PUT` and `DELETE …/contents`), MCP (`commit_files`) or the web | 422, its `message` the same lines git shows; MCP's tool error carries them                                                                          |
-| A pull request merged through the API, GraphQL or the web                                                                                              | 422 with the lines; nothing merges                                                                                                                  |
-| Auto-merge                                                                                                                                             | once on the pull request's timeline (`auto_merge_refused`, with the lines); it stays on and tries again when the head, the base or the rules change |
-| The merge queue                                                                                                                                        | the entry leaves the queue with `BRANCH_PROTECTIONS`, the lines as its detail                                                                       |
-| A suggestion applied to a pull request, a branch deleted through the API, a fork's branch synced from its upstream                                     | 422 with the lines                                                                                                                                  |
+| How the branch moves                                                                                               | How a refusal reaches you                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `git push`                                                                                                         | git's `remote:` lines, and the ref rejected                                                                                                         |
+| Files committed through the API (`POST …/files`, `PUT` and `DELETE …/contents`), MCP (`commit_files`) or the web   | 422, its `message` the same lines git shows; MCP's tool error carries them                                                                          |
+| A pull request merged through the API, GraphQL or the web                                                          | 422 with the lines; nothing merges                                                                                                                  |
+| Auto-merge                                                                                                         | once on the pull request's timeline (`auto_merge_refused`, with the lines); it stays on and tries again when the head, the base or the rules change |
+| The merge queue                                                                                                    | the entry leaves the queue with `BRANCH_PROTECTIONS`, the lines as its detail                                                                       |
+| A suggestion applied to a pull request, a branch deleted through the API, a fork's branch synced from its upstream | 422 with the lines                                                                                                                                  |
 
 A pull request opened by pushing to `refs/for/…` is judged when it merges. One that changes the hooks
 goes through the merge queue like any other, and its hooks are registered when it merges. Imports, a new fork's first copy, restores and tags aren't judged.

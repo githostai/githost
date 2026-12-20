@@ -14,7 +14,6 @@ import * as PushHooksSchedule from "./pushhooks-schedule.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
 import * as PushHooksStart from "./pushhooks-start.ts";
 import * as PushHooksStartable from "./pushhooks-startable.ts";
-import { subjectOf } from "../repo/can.ts";
 import type { Landed, Landing, Listing } from "./pushhooks.ts";
 
 /** A page of runs, when per_page doesn't say (main's). */
@@ -60,7 +59,7 @@ async function landedOf(
           access.context,
           registration,
           landing.act,
-          PushHooksStartable.readerOf(subjectOf(access)),
+          PushHooksStartable.readerOf(access),
         ),
       };
 }

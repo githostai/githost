@@ -2766,6 +2766,66 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
     );
   });
 
+  it("says nothing to a fine-grained token, even of an agent its person could start", async () => {
+    await inWorld(names, async (w) => {
+      await land(w, names);
+      const asked: TenantListing.StartableBody[] = [];
+      const access = answering(w, STATES, asked);
+      const shown = async (token: Repo.ContextAccess["claims"]) =>
+        (
+          await (
+            await routePushHooks(
+              { ...access, iss: "auth", claims: token },
+              {
+                env,
+                url: new URL("https://repo/push-hooks"),
+                path: "/push-hooks",
+                request: new Request("https://repo/push-hooks"),
+              },
+            )
+          ).json<Listing>()
+        ).landed?.starts.find((s) => s.hook === "fix");
+      const ada = {
+        kind: "user" as const,
+        id: ADMIN,
+        login: "ada",
+        owner: null,
+        chain: [],
+        grantVersion: null,
+        session: null,
+      };
+      expect(
+        await shown({
+          ...ada,
+          token: {
+            id: "t1",
+            scopes: { contents: "read" },
+            repos: "all",
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+          },
+          credential: { kind: "token", id: "t1", expiresAt: null },
+        }),
+      ).toEqual({
+        hook: "fix",
+        agent: "octo/fixer",
+        checked: false,
+        problem: null,
+      });
+      expect(asked.map((b) => b.reader)).toEqual([null]);
+      // Signed in, the same person hears it.
+      const signedIn = await shown({
+        ...ada,
+        token: null,
+        credential: { kind: "signed-in" },
+      });
+      expect(signedIn?.checked).toBe(true);
+      expect(signedIn?.problem).toContain("octo/fixer is stopped");
+    });
+  });
+
   it("reads the same past the owners it asks about whether there's such an agent or not", async () => {
     const many: Register = (on) => {
       on("issues.opened", { start: "ann/a" }, function one() {});

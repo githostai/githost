@@ -663,7 +663,7 @@ async function withStarts(
       registration: PushHooksSql.selectRegistration(sql),
       landing: PushHooksSql.selectLanding(sql)?.act ?? null,
     }),
-    PushHooksStartable.readerOf(subjectOf(access)),
+    PushHooksStartable.readerOf(access),
   );
   return lines.length === 0
     ? report

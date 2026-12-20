@@ -15,6 +15,7 @@ import type * as Acts from "../acts/acts.ts";
 import type { Registration } from "@githost/hooks/types";
 import type * as Listing from "../tenant/listing/listing.ts";
 import type * as Repo from "../repo/repo.ts";
+import { decidingClaims } from "../repo/can.ts";
 import * as PushHooksLanding from "./pushhooks-landing.ts";
 import type { HookStart } from "./pushhooks.ts";
 
@@ -180,16 +181,24 @@ async function landingLines(
   }
 }
 
-/** The reader of a request, as a start names people: who it's signed in as, or null. */
-function readerOf(subject: {
-  readonly accountId: number | null;
-  readonly login: string | null;
-}): Reader {
-  return subject.accountId === null ||
-    subject.accountId <= 0 ||
-    subject.login === null
-    ? null
-    : { id: subject.accountId, kind: kindOf(subject.login) };
+/**
+ * The reader of a request: who it's signed in as, on a credential that could start an agent by hand
+ * (signed in, an agent's session, a full-access token). Else null, for whom nothing is said: a
+ * fine-grained token or a connected app reaches what it was given, and an agent's state isn't the
+ * repository's (requireFullCredential draws the same line).
+ */
+function readerOf(access: Pick<Repo.ContextAccess, "claims">): Reader {
+  const c = decidingClaims(access.claims);
+  if (c === undefined || (c.kind !== "user" && c.kind !== "agent")) return null;
+  const full =
+    c.token === null &&
+    (c.credential.kind === "signed-in" ||
+      c.credential.kind === "session" ||
+      c.credential.kind === "browser" ||
+      c.credential.kind === "token");
+  return full && c.id > 0
+    ? { id: c.id, kind: c.kind === "agent" ? "agent" : "user" }
+    : null;
 }
 
 export { landingLines, linesOf, MAX_HOMES, readerOf, startsOf };
