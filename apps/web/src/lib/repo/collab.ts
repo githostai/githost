@@ -1227,7 +1227,8 @@ export function pullViewerOf(v: Pulls.Viewer, p: Pulls.Stored): Viewer {
   out.can_resolve = writer || author;
   if (!out.can_resolve)
     reasons.can_resolve = {
-      reason: "Only the author and people with write access can resolve conversations.",
+      reason:
+        "Only the author and people with write access can resolve conversations.",
     };
   out.reasons = reasons;
   return out;

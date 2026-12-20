@@ -32,7 +32,12 @@ export function withResolved(
     items.flatMap((t) =>
       t.resolved === null
         ? []
-        : [[t.threadId, { at: t.resolved.at, by: who(t.resolved.by.accountId) }] as const],
+        : [
+            [
+              t.threadId,
+              { at: t.resolved.at, by: who(t.resolved.by.accountId) },
+            ] as const,
+          ],
     ),
   );
   return ts.map((t) => {

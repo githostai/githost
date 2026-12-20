@@ -671,7 +671,10 @@ export async function pullAction(
       const id = formText(form, "comment");
       await w.resolve(id, action === "resolve");
       return {
-        done: action === "resolve" ? "Conversation resolved." : "Conversation unresolved.",
+        done:
+          action === "resolve"
+            ? "Conversation resolved."
+            : "Conversation unresolved.",
         anchor: `thread-${id}`,
       };
     }
