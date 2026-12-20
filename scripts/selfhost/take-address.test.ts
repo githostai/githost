@@ -10,6 +10,7 @@ import {
   standIn,
   type StandIn,
 } from "./account-stand-in.ts";
+import { quietWorkers } from "./quiet.ts";
 import {
   moveNotes,
   moveProblems,
@@ -180,6 +181,46 @@ void test("undoing a move that only quieted the old instance leaves the new one 
   await undoTakeAddress(M, ports);
   assert.equal(a.state.serving["new-web"], "new-web-1");
   assert.deepEqual(a.state.domains["new-web"], [OWN, `www.${OWN}`]);
+});
+
+void test("a move in the middle leaves the old instance known to be quiet, and an undone one only the new", async () => {
+  const { a, ports } = two();
+  assert.deepEqual(await quietWorkers("old", ports.run), []);
+  assert.deepEqual(await quietWorkers("nobody", ports.run), []);
+  a.failOn = "deployments create --worker old-auth";
+  await assert.rejects(takeAddress(M, ports));
+  const some = await quietWorkers("old", ports.run);
+  assert.ok(some.length > 0 && some.length < WORKERS.length);
+  a.failOn = undefined;
+  await takeAddress(M, ports);
+  assert.equal((await quietWorkers("old", ports.run)).length, WORKERS.length);
+  assert.deepEqual(await quietWorkers("new", ports.run), []);
+  await undoTakeAddress(M, ports);
+  assert.deepEqual(await quietWorkers("old", ports.run), []);
+  assert.equal((await quietWorkers("new", ports.run)).length, WORKERS.length);
+});
+
+void test("a path that answers otherwise than at the new instance's own address stops the move from passing", async () => {
+  const { ports, file } = two();
+  const lost: MovePorts = {
+    ...ports,
+    fetch: (url, init) =>
+      url === `https://${ADDRESS}/mcp`
+        ? Promise.resolve(new Response(null, { status: 404 }))
+        : ports.fetch(url, init),
+  };
+  const said: string[] = [];
+  await assert.rejects(
+    takeAddress(M, { ...lost, say: (l) => said.push(l) }),
+    /not all of git\.example\.com answers/,
+  );
+  assert.ok(
+    said.some((l) => l.includes("/mcp answers 404, not 200")),
+    said.join("\n"),
+  );
+  assert.equal(file.move?.stage, "moving");
+  await takeAddress(M, ports);
+  assert.equal(file.move.stage, "moved");
 });
 
 void test("what stands in the way is said, all of it, and nothing changes", async () => {

@@ -20,9 +20,11 @@ import { join } from "node:path";
 import { STOP_HEADER } from "../../packages/lib/src/quiet-names.ts";
 import { WORKERS, type Role } from "../../config/workers.ts";
 import { jsonOf, said, type CfResult, type RunOptions } from "./cf.ts";
+import { holders } from "./dns.ts";
 import { root } from "./images.ts";
 import { deployOrder } from "./order.ts";
 import { instanceNames } from "./remove.ts";
+import { readServing } from "./serving.ts";
 
 type Run = (args: string[], opts?: RunOptions) => Promise<CfResult>;
 
@@ -55,6 +57,22 @@ export interface LiveVersion {
 
 /** A quiet version's tag begins with this, so one is never taken for an instance's own code. */
 const TAG = "quiet-";
+
+/** Which of the instance's Workers are quiet now. Whatever it was moved for, a deploy would start it working again. */
+export async function quietWorkers(
+  prefix: string,
+  run: Run,
+): Promise<string[]> {
+  const there = new Set((await holders(run)).map((w) => w.name));
+  const serving = await Promise.all(
+    WORKERS.map((w) => `${prefix}-${w.role}`)
+      .filter((name) => there.has(name))
+      .map((name) => readServing(run, name)),
+  );
+  return serving
+    .filter((s) => s.versions.some((v) => v.tag?.startsWith(TAG) === true))
+    .map((s) => s.worker);
+}
 
 const secretsOf = (v: LiveVersion): string[] =>
   (v.bindings ?? []).filter((b) => b.type === "secret_text").map((b) => b.name);

@@ -91,7 +91,7 @@ import {
 } from "./selfhost/cf.ts";
 import { loadConfig, validHost } from "./selfhost/config.ts";
 import { addressProblemsNow } from "./selfhost/dns.ts";
-import { unpause } from "./selfhost/quiet.ts";
+import { quietWorkers, unpause } from "./selfhost/quiet.ts";
 import {
   forgetMove,
   hostnamesOf,
@@ -610,6 +610,21 @@ say(`  the account holding ${zoneName}; instance ${host}, prefix ${prefix}`);
   if (problems.length > 0)
     fail(
       `prefix ${prefix} can't have ${host}:\n  ${problems.join("\n  ")}\nCheck --host and --prefix. If a DNS record is in the way and nothing needs it, delete it in the Cloudflare dashboard (${zoneName} › DNS › Records) and rerun.`,
+    );
+}
+
+// An instance whose address is being given away is quiet, and the move is written down only in the other's
+// secrets folder. Deploying it would start it working again beside the other. Only one put back by an undo is
+// deployed while quiet, whole: --keep-live would take its settings from the quiet version, which has none.
+{
+  const quiet = await quietWorkers(prefix, run).catch((e: unknown) =>
+    fail((e as Error).message),
+  );
+  if (quiet.length > 0 && (move?.stage !== "undone" || keepLive))
+    fail(
+      move?.stage === "undone"
+        ? `${prefix} has been quiet since its move was undone, so nothing live has its settings: deploy it without --keep-live.`
+        : `${quiet.join(", ")} ${quiet.length === 1 ? "is" : "are"} quiet, because ${prefix}'s address was given to another instance or is about to be. To start ${prefix} again, undo that move (--take-address-from ${prefix} --undo, with the other instance's --prefix and --secrets-dir).`,
     );
 }
 

@@ -54,9 +54,14 @@ export interface Move {
   /** The hostnames each of `from`'s Workers had. */
   readonly domains: Readonly<Partial<Record<Role, readonly string[]>>>;
   readonly quieted: Quieted;
+  /** What each of `asked`'s paths answered at `own` before the move: what it has to answer at the address. */
+  readonly answers: Answers;
   /** What quieting `to` changed, once an undo has. */
   readonly toQuieted?: Quieted | undefined;
 }
+
+/** What an address answers, by the address with `*` for its host. */
+export type Answers = Readonly<Record<string, string>>;
 
 const fileIn = (secretsDir: string): string => join(secretsDir, "move.json");
 
@@ -218,6 +223,7 @@ export function moveNotes(
       : waiting.length === 0
         ? "No restored repository is waiting to be made public."
         : `${String(waiting.length)} repositories that were public are still private, so nobody could clone them without signing in: ${waiting.slice(0, 20).join(", ")}${waiting.length > 20 ? ", …" : ""}. Publish them first: once somebody has worked in one, only its owner can.`,
+    `Both instances back up under the address's name, so ${m.to}'s backups go beside ${m.from}'s from now on. Whoever restores one later should name it (\`dir\`): the newest from before the move may hold the damaged data.`,
     `Undoing it (--undo) puts ${m.from} back as it was. What people do on ${m.to} at the address doesn't go with it.`,
   ];
 }
@@ -270,44 +276,56 @@ async function park(
     );
 }
 
-/** One address for each Worker that answers at the instance's host or beside it. */
-const asked = (host: string): string[] => [
-  `https://${host}/`,
-  `https://api.${host}/`,
-  `https://mcp.${host}/mcp`,
+/** One address for each Worker that answers at the instance's host or beside it, with `*` for the host. */
+const ASKED: readonly string[] = [
+  "https://*/",
+  "https://api.*/",
+  "https://mcp.*/mcp",
   ...ROUTED.flatMap(({ paths }) => {
     const path = paths.find((p) => !p.includes("*"));
-    return path === undefined ? [] : [`https://${host}${path}`];
+    return path === undefined ? [] : [`https://*${path}`];
   }),
 ];
 
-/** Which instance has each hostname of `host` now, and what each address answers. */
+async function answersAt(
+  host: string,
+  { fetch }: Pick<MovePorts, "fetch">,
+): Promise<Answers> {
+  const answers: Record<string, string> = {};
+  for (const url of ASKED)
+    answers[url] = await fetch(url.replace("*", host), {
+      redirect: "manual",
+      signal: AbortSignal.timeout(20_000),
+    })
+      .then((r) => String(r.status))
+      .catch((e: unknown) => `no answer (${message(e)})`);
+  return answers;
+}
+
+/**
+ * Which instance has each hostname of `host` now, and what each address answers. `wrong` when one answers
+ * otherwise than `expected`: a path whose route didn't move gets the web Worker's 404.
+ */
 export async function whoAnswers(
   host: string,
-  { run, fetch }: Pick<MovePorts, "run" | "fetch">,
-): Promise<{ readonly lines: readonly string[]; readonly down: boolean }> {
-  const account: readonly Holder[] = await holders(run);
+  ports: Pick<MovePorts, "run" | "fetch">,
+  expected: Answers = {},
+): Promise<{ readonly lines: readonly string[]; readonly wrong: boolean }> {
+  const account: readonly Holder[] = await holders(ports.run);
   const lines = hostnamesOf(host).map(
     (name) =>
       `${name}: ${account.find((w) => w.hostnames.includes(name))?.name ?? "nobody's"}`,
   );
-  let down = false;
-  for (const url of asked(host)) {
-    const said = await fetch(url, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(20_000),
-    })
-      .then((r) => {
-        if (r.status >= 500) down = true;
-        return String(r.status);
-      })
-      .catch((e: unknown) => {
-        down = true;
-        return `no answer (${message(e)})`;
-      });
-    lines.push(`${url} answers ${said}`);
+  let wrong = false;
+  for (const [url, said] of Object.entries(await answersAt(host, ports))) {
+    const before = expected[url];
+    const differs = before !== undefined && before !== said;
+    if (differs) wrong = true;
+    lines.push(
+      `${url.replace("*", host)} answers ${said}${differs ? `, not ${before}` : ""}`,
+    );
   }
-  return { lines, down };
+  return { lines, wrong };
 }
 
 /** How long the moved address has to answer, everywhere and for every Worker. */
@@ -327,12 +345,16 @@ export async function takeAddress(m: MoveOf, ports: MovePorts): Promise<void> {
           : [[role, held.hostnames]];
       }),
     ) as Move["domains"];
+    const answers = await answersAt(m.own, ports);
     say(`\n▸ Quieting ${m.from}`);
     await quiet(m.from, m.address, {
       ...ports,
       keep: (quieted) => {
         const { address, own, from, to } = m;
-        move = { address, own, from, to, stage: "quieting", domains, quieted };
+        move = {
+          ...{ address, own, from, to, stage: "quieting" as const },
+          ...{ domains, quieted, answers },
+        };
         save(move);
       },
     });
@@ -366,10 +388,10 @@ export async function takeAddress(m: MoveOf, ports: MovePorts): Promise<void> {
   say(`\n▸ Who answers at ${m.address}`);
   const until = ports.now() + ANSWERS_MS;
   for (;;) {
-    const { lines, down } = await whoAnswers(m.address, ports);
-    if (!down || ports.now() >= until) {
+    const { lines, wrong } = await whoAnswers(m.address, ports, move.answers);
+    if (!wrong || ports.now() >= until) {
       for (const line of lines) say(`  ${line}`);
-      if (down)
+      if (wrong)
         throw new Error(`not all of ${m.address} answers as ${m.to} should`);
       break;
     }
