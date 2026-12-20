@@ -4,6 +4,7 @@ import type * as Agents from "../agents/agents.ts";
 import type * as Budget from "../budget/budget.ts";
 import type * as Credential from "../credential/credential.ts";
 import type * as Goal from "../goal/goal.ts";
+import type * as Machine from "../machine/machine.ts";
 import type * as Session from "../session/session.ts";
 
 /**
@@ -25,6 +26,11 @@ interface PageView {
   readonly sessions: PagePart<Session.List>;
   /** GET /budget, the newest of its ledger. */
   readonly budget: PagePart<Budget.View>;
+  /**
+   * GET /machine-choices: the computers its kept sessions ran on that the caller answers for, each with
+   * their choice for this agent alone. Refused, or empty, for anyone whose computer it never ran on.
+   */
+  readonly machines: PagePart<Machine.Choices>;
   /** GET /tokens; null when not asked for. */
   readonly tokens: PagePart<Credential.TokenList> | null;
   /** What the caller may do to the agent. */

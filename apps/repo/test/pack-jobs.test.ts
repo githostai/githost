@@ -3,6 +3,7 @@
 // POST /packs/jobs/:job_id, and swapped in or refused by packs/swap.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectStub,
   Message,
@@ -37,7 +38,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -51,7 +52,7 @@ async function repository(
 ): Promise<string[]> {
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
     instance.ports = {
-      ...instance.portsOf(),
+      ...instance.portsOf(reads(env.directory)),
       engine: {
         ...noEngine,
         startJob(req) {

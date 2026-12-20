@@ -22,7 +22,7 @@
 // repo takes api's `kept-expire` seal on that check's strength.
 //
 // Subrequests: the caller's (≤ 2), auth's site-admin (1), the directory's repository (1), repo (1).
-import { reads, repoByName } from "@githost/directory/read";
+import { repoByName } from "@githost/directory/read";
 import { statusOf } from "@githost/lib/domain-fetch";
 import { HttpError } from "@githost/lib/http-error";
 import { checkState, startCheck } from "@githost/repo/check-client";
@@ -72,9 +72,7 @@ async function repoNamed(
   const owner = slash < 0 ? ACCEPTANCE_OWNER : repo.slice(0, slash);
   const name = slash < 0 ? repo : repo.slice(slash + 1);
   if (owner === "" || name === "" || name.includes("/")) return notFound();
-  return (
-    (await repoByName(reads(call.env.directory), owner, name)) ?? notFound()
-  );
+  return (await repoByName(call.directory, owner, name)) ?? notFound();
 }
 
 /** repo's access for the site administrator `who`, under api's seal for `purpose`. */

@@ -33,6 +33,7 @@ import * as CiClient from "./ci-client.ts";
 import { LOG_MAX_BYTES, LOG_PART_MAX_BYTES } from "./ci-logs-ops.ts";
 import { runLogsFilename } from "./ci-service-client.ts";
 import { routeCacheService } from "./ci-cache-service.ts";
+import type { Reads } from "@githost/directory/d1";
 import { type JobPath, jobPath } from "./ci-path.ts";
 
 /** The engine's log put, as RepoService calls it (a test gives a fake). */
@@ -321,11 +322,12 @@ async function serveRunLogs(
 async function routeCiService(
   routing: Routing<Env>,
   ports: LogPorts,
+  directory: Reads,
 ): Promise<Response> {
   const { env, request } = routing;
   const cache = await routeCacheService(routing);
   if (cache !== undefined) return cache;
-  const artifacts = await routeArtifactsService(routing);
+  const artifacts = await routeArtifactsService(routing, directory);
   if (artifacts !== undefined) return artifacts;
   const runLogs = runLogsPath(routing.path);
   if (runLogs !== undefined) {

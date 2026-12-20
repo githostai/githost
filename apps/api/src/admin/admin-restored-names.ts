@@ -9,7 +9,7 @@
 //
 // Subrequests: the caller's (CALLER_CALLS), auth's site-admin (1), every repository named from the
 // directory's primary, as the restore has just made them (1), and the repository (1).
-import { primary, reads, repoByNameQuery } from "@githost/directory/read";
+import { primary, repoByNameQuery } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { INSTANCE_RESTORE } from "@githost/lib/restore-run";
 import * as SaidClient from "@githost/repo/said-client";
@@ -101,7 +101,7 @@ async function postStatusNames(
   const [found, ...others] =
     target === undefined
       ? []
-      : await primary(reads(call.env.directory), [
+      : await primary(call.directory, [
           repoByNameQuery(target.owner, target.name),
           ...named.map((r) => repoByNameQuery(r.owner, r.name)),
         ]);

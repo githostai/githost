@@ -19,7 +19,7 @@ import {
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
 import { repoByName } from "@githost/directory/read";
-import { reads } from "@githost/directory/d1";
+import type { Reads } from "@githost/directory/d1";
 import type { ReadableStream } from "@cloudflare/workers-types";
 import type * as Acts from "../acts/acts.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
@@ -95,6 +95,7 @@ async function routeGitService(
   routing: Routing<Env>,
   engine: EnginePort,
   hooks: HooksService,
+  directory: Reads,
 ): Promise<Response> {
   const [segment, rest] = nextPathSegment(routing.path);
   if (!isPathEnd(rest)) return notFound();
@@ -106,18 +107,21 @@ async function routeGitService(
     });
   switch (segment) {
     case "refs":
-      return await postRefs(routing);
+      return await postRefs(routing, directory);
     case "fetch":
-      return await postFetch(routing, engine);
+      return await postFetch(routing, engine, directory);
     case "receive":
-      return await postReceive(routing, engine, hooks);
+      return await postReceive(routing, engine, hooks, directory);
     default:
       return notFound();
   }
 }
 
 /** `POST /git/refs`: the advertisement, from the repository's RepoDomain. */
-async function postRefs(routing: Routing<Env>): Promise<Response> {
+async function postRefs(
+  routing: Routing<Env>,
+  directory: Reads,
+): Promise<Response> {
   const { env, request } = routing;
   const authorization = request.headers.get("Authorization") ?? "";
   const body: unknown = await readJson(request);
@@ -127,7 +131,7 @@ async function postRefs(routing: Routing<Env>): Promise<Response> {
     request,
     req.service === "receive-pack",
   );
-  const repoId = await resolve(env, req.repo);
+  const repoId = await resolve(directory, req.repo);
   if (repoId === undefined) return refused(missing(anonymous));
   return await env.RepoDomain.getByName(storageKey(repoId)).fetch(
     "https://repo/git/refs",
@@ -153,12 +157,13 @@ async function postRefs(routing: Routing<Env>): Promise<Response> {
 async function postFetch(
   routing: Routing<Env>,
   engine: EnginePort,
+  directory: Reads,
 ): Promise<Response> {
   const { env, request } = routing;
   const anonymous = await gitClaim(env, request, false);
   const { head: raw, rest } = await readFrame(request.body);
   const head = parseFetchHead(raw);
-  const repoId = await resolve(env, head.repo);
+  const repoId = await resolve(directory, head.repo);
   if (repoId === undefined) return answer([line(missing(anonymous))]);
   const planned = await env.RepoDomain.getByName(storageKey(repoId)).fetch(
     "https://repo/git/fetch",
@@ -784,12 +789,13 @@ async function postReceive(
   routing: Routing<Env>,
   engine: EnginePort,
   hooks: HooksService,
+  directory: Reads,
 ): Promise<Response> {
   const { env, request } = routing;
   const anonymous = await gitClaim(env, request, true);
   const { head: raw, rest } = await readFrame(request.body);
   const head = parseReceiveHead(raw);
-  const repoId = await resolve(env, head.repo);
+  const repoId = await resolve(directory, head.repo);
   if (repoId === undefined) return answer([line(missing(anonymous))]);
   const session = pushSession(head.options.pushOptions);
   // An invalid `-o session=` refuses the whole push before anything is reserved or stored.
@@ -1207,8 +1213,11 @@ async function gitClaim(
 }
 
 /** The repository's id, if `name` names a ready one (redirects followed): 1 subrequest. */
-async function resolve(env: Env, name: RepoName): Promise<number | undefined> {
-  return (await repoByName(reads(env.directory), name.owner, name.name))?.id;
+async function resolve(
+  directory: Reads,
+  name: RepoName,
+): Promise<number | undefined> {
+  return (await repoByName(directory, name.owner, name.name))?.id;
 }
 
 /** A missing repository: a signed-out caller is asked for credentials, as for a private one. */

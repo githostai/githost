@@ -616,7 +616,11 @@ describe("a join that stopped after claiming its login", () => {
       now - 60_000,
     );
 
-    const freed = await sweepJoins(env, now);
+    const freed = await sweepJoins(
+      reads(env.signin),
+      reads(env.directory),
+      now,
+    );
     expect(freed).toHaveLength(1);
     const logins = await env.directory
       .prepare("SELECT login FROM accounts WHERE login IN (?, ?)")

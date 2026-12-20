@@ -13,7 +13,11 @@ import {
   invalidLogin,
   validAcceptanceLogin,
 } from "@githost/auth/names";
-import { agentsByLogins, reads, repoByName } from "@githost/directory/read";
+import {
+  agentsByLogins,
+  repoByName,
+  type Reads,
+} from "@githost/directory/read";
 import { statusOf } from "@githost/lib/domain-fetch";
 import { HttpError } from "@githost/lib/http-error";
 import { acceptanceLog } from "@githost/repo/refs-client";
@@ -26,6 +30,8 @@ import * as Acceptance from "./acceptance.ts";
 /** What an acceptance call needs: the bindings and the request's id and clock. */
 interface AcceptanceCall {
   readonly env: Bindings;
+  /** The request's one Reads of the directory, made where it starts (@githost/directory/read). */
+  readonly directory: Reads;
   readonly url: URL;
   readonly request: Request;
   readonly rid: string;
@@ -146,7 +152,7 @@ async function postRepos(call: AcceptanceCall): Promise<Response> {
   // The names, in one directory query (none when there are none): an acceptance agent's login is
   // `acceptance-agents/<name>`, held by auth's holder (Acceptance.agentLogin).
   const found = await agentsByLogins(
-    reads(env.directory),
+    call.directory,
     grants.map((g) => Acceptance.agentLogin(g.name)),
   );
   const resolved: { id: number; role: NamedGrant["role"] }[] = [];
@@ -238,7 +244,7 @@ async function postRepos(call: AcceptanceCall): Promise<Response> {
 async function getLog(call: AcceptanceCall, name: string): Promise<Response> {
   const { env } = call;
   const repo = await repoByName(
-    reads(env.directory),
+    call.directory,
     Acceptance.ACCEPTANCE_OWNER,
     name,
   );

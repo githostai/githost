@@ -17,7 +17,6 @@ import {
   agentsByLogins,
   namedByIds,
   repoByName,
-  reads,
   reposByIds,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -241,7 +240,7 @@ interface Found {
 }
 
 async function find(call: RestCall, login: string): Promise<Found> {
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   const key = login.toLowerCase();
   if (login.includes("/")) {
     const a = (await agentsByLogins(directory, [login])).get(key);
@@ -287,7 +286,7 @@ async function loginsOf(
   call: RestCall,
   ids: readonly number[],
 ): Promise<(id: number) => string> {
-  const { accounts, agents } = await namedByIds(reads(call.env.directory), [
+  const { accounts, agents } = await namedByIds(call.directory, [
     ...new Set(ids),
   ]);
   return (id) => agents.get(id)?.login ?? accounts.get(id)?.login ?? String(id);
@@ -397,9 +396,7 @@ async function getNewestStatus(
 async function saidNewestIssue(call: RestCall, repoId: number, said: Said.Val) {
   if (said.first !== null || said.issue === null)
     return said.first === null ? null : issueOut(said.first);
-  const repo = (await reposByIds(reads(call.env.directory), [repoId])).get(
-    repoId,
-  );
+  const repo = (await reposByIds(call.directory, [repoId])).get(repoId);
   return repo === undefined
     ? null
     : saidIssueOut(said, { repoId, repo: repo.owner + "/" + repo.name });
@@ -519,7 +516,7 @@ async function getRepoStatuses(
 ): Promise<Response> {
   const caller = await callerOf(call, READ_METER);
   const { limit, from } = pageOf(call.url, "before");
-  const repo = await repoByName(reads(call.env.directory), owner, name);
+  const repo = await repoByName(call.directory, owner, name);
   if (repo === undefined) throw fail(404, "Not Found");
   const page = await SaidClient.list(collab(call, caller), repo.id, {
     of: saidOf(call.url),
@@ -551,7 +548,7 @@ async function deleteRepoStatus(
   id: string,
 ): Promise<Response> {
   const caller = await signedIn(call, true);
-  const repo = await repoByName(reads(call.env.directory), owner, name);
+  const repo = await repoByName(call.directory, owner, name);
   const who = await find(call, login);
   if (repo === undefined || !who.agent) throw fail(404, "Not Found");
   await SaidClient.remove(collab(call, caller), repo.id, {

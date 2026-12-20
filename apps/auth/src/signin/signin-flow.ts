@@ -30,7 +30,7 @@ import * as Credential from "../credential/credential.ts";
 import * as CredentialClient from "../credential/credential-client.ts";
 import type * as Service from "../service/service.ts";
 import { signService } from "../sign.ts";
-import { Conflict, reads } from "@githost/directory/d1";
+import { Conflict, type Reads } from "@githost/directory/d1";
 import { createAccount, takeJoinClaim } from "@githost/directory/accounts";
 import { accountsByIds } from "@githost/directory/read";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
@@ -85,6 +85,10 @@ interface FlowAccess {
   readonly env: Env;
   readonly rid: string;
   readonly now: number;
+  /** The request's one Reads of the directory, made where it starts (public.ts). */
+  readonly directory: Reads;
+  /** The request's one Reads of the sign-in database, made where it starts (public.ts). */
+  readonly signin: Reads;
 }
 
 // ---- where the browser goes
@@ -485,11 +489,11 @@ async function followLink(
   const link =
     hash === ""
       ? undefined
-      : await SignInOps.liveLink(reads(env.signin), hash, now);
+      : await SignInOps.liveLink(access.signin, hash, now);
   const accounts =
     link === undefined
       ? undefined
-      : await accountsByIds(reads(env.directory), [link.account_id]);
+      : await accountsByIds(access.directory, [link.account_id]);
   const person =
     link === undefined ? undefined : accounts?.get(link.account_id);
   if (link === undefined || person === undefined)
@@ -658,7 +662,7 @@ async function callback(
     return redirect(errorPage(intent, failure.code), [done]);
   }
 
-  const signin = reads(env.signin);
+  const { signin } = access;
   if (intent === "link") {
     const person = await sessionPerson(access, request);
     if (person === undefined || person.accountId !== flow.accountId)
@@ -793,9 +797,9 @@ async function join(access: FlowAccess, request: Request): Promise<Response> {
   const login = (fields.get("login") ?? "").trim();
   if (!validLogin(login)) return redirect(joinUrl(external, login, "invalid"));
   const done = clearCookie(JOIN_COOKIE, origin, PAGE_PATH);
-  const signin = reads(env.signin);
+  const { signin } = access;
   const directory = {
-    reads: reads(env.directory),
+    reads: access.directory,
     expected: DIRECTORY_MIGRATIONS,
   };
   const name = external.name.slice(0, 200);
@@ -888,7 +892,7 @@ async function claim(access: FlowAccess, request: Request): Promise<Response> {
       : await sha256b64url(typed);
   if (proven === undefined || !(await claimHash(env, proven)))
     return redirect(claimPage("code"));
-  if (!(await SignInOps.claim(reads(env.signin), person.accountId, now)))
+  if (!(await SignInOps.claim(access.signin, person.accountId, now)))
     return redirect(claimPage("claimed"));
   const token = await signService({
     keys: env.SERVICE_KEYS,

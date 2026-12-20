@@ -5,7 +5,6 @@
 // Subrequests, past the caller's (CALLER_CALLS): the org's id (1), auth's decision (1), the keys object
 // (1), and to answer or check repositories by id, the directory (1).
 import * as CodespacesAuth from "@githost/auth/codespaces-client";
-import { reads } from "@githost/directory/read";
 import { iso } from "@githost/github-shapes/time";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Codespaces from "@githost/repo/codespaces";
@@ -85,7 +84,7 @@ async function orgVariablesRoute(
     { write },
   );
   const keys = { KeysDomain: call.env.KeysDomain, token: claimed.token };
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   const base =
     new URL(call.url).origin +
     "/api/v3/orgs/" +

@@ -594,6 +594,11 @@ const SERVICE_CASES: Readonly<Record<keyof typeof ServiceF, Case>> = {
     call: (sent) =>
       CALLS["POST /service/accounts"](ServiceF.createPersonRefused, sent),
   },
+  idsAboveRefused: {
+    f: ServiceF.idsAboveRefused,
+    call: (sent) =>
+      CALLS["POST /service/accounts/ids-above"](ServiceF.idsAboveRefused, sent),
+  },
   consent: {
     f: ServiceF.consent,
     call: (sent) =>

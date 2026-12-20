@@ -19,7 +19,7 @@
 //
 // The engine has no binding to repo, so it asks here as its Containers do. api opens the claim only to
 // refuse a stranger before any call; the keys object opens it again and decides.
-import { ownersOfAgents, reads } from "@githost/directory/read";
+import { ownersOfAgents, type Reads } from "@githost/directory/read";
 import {
   getAuthClaims,
   importIssuerKeys,
@@ -62,6 +62,8 @@ async function questionOf(request: Request): Promise<Keys.UseBody> {
 
 interface KeyCall {
   readonly env: Bindings;
+  /** The request's one Reads of the directory, made where it starts (@githost/directory/read). */
+  readonly directory: Reads;
   readonly request: Request;
 }
 
@@ -108,12 +110,10 @@ const answered = (answer: Keys.HeldAnswer | Keys.UseAnswer): Response =>
  * for ?repo=: none from one the agent may not use now.
  */
 async function sessionKeys(
-  { env }: KeyCall,
+  { env, directory }: KeyCall,
   { token, agentId }: EngineClaim,
 ): Promise<Keys.HeldAnswer> {
-  const homeId = (await ownersOfAgents(reads(env.directory), [agentId])).get(
-    agentId,
-  );
+  const homeId = (await ownersOfAgents(directory, [agentId])).get(agentId);
   if (homeId === undefined) return { keys: [], more: false };
   const where = await TenantClient.agentKeys(
     {

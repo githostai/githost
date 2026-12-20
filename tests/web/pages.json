@@ -728,6 +728,9 @@
   "settings/runners/[id].astro": [
     "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean"
   ],
+  "settings/runners/computers/[id].astro": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "settings/runners/index.astro": [
     "Runners says agents run on githost on a Codespaces secret, with its form a link away, and takes no key itself; axe-clean",
     "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean"

@@ -95,6 +95,11 @@ them all.
   - A save that hasn't reached the agent's home yet (auth's 503 `grant-undelivered`) pauses it till it does. The page
     says so only for an agent that was running when the form was drawn; for one that wasn't, the pause is nothing to it.
   - While a form on the page is open, its button is the one primary there, and the message box's Send goes quiet.
+- **Its transcripts** shows only to the person whose computer it ran on in their own Claude Code
+  (`ItsTranscripts.astro`), one row for each such computer, from the page read's `machines` part, so it costs no call.
+  Each row says where its transcripts from there go, and whether that's the computer's answer or one for this agent
+  alone. Change… opens three choices in place: follow the computer, keep them on githost, or keep them only on the
+  computer. What's sent and who reads it is said once, on the computer's page, which each row links.
 - **Taking its budget away** asks first, and says what it spends from then: the one budget above it that it would be, with what's left there, or that
   nothing limits it. auth says which (`GET /budget/above`), only to who may set its budget, and only where it's said. The
   form carries the budget it showed, so one that changed since is refused. The Sessions tab goes on saying it was taken
@@ -102,6 +107,16 @@ them all.
 - **Giving it a budget** is beside where one is taken away, for an agent with none. Both are a person's: auth has an agent
   fund from its own budget instead. What has gone already is read from the newest line of the agent's own ledger, because
   the spending shown for an agent with no budget is out of its maker's. One given meanwhile stands.
+- **Spend that has outrun the work** is said under its spend, and only then: "$120 since its last push, 9 hours ago"
+  (`spend-since.ts`). That's at least $25 spent since its work last showed, three or more hours ago. Its work last
+  showed at its newest push, or at its start if it has never pushed. If the activity the page read holds no push,
+  it's as far back as that read goes ("since 7 hours ago, with no push in that time"). Past a day, it's the last
+  day's spend. For one that has never pushed, everything above is since it started, so the line says only "No push
+  yet. It started 20 hours ago."
+  - The figures come from reads the page makes already: its activity, and auth's `slots` on `GET /budget`, the
+    five-minute spend that makes its pace. So it's exact to five minutes.
+  - It's said only from its own budget, and never for an agent with any agent below it, retired ones included: their
+    spend from its budget is in the same slots, and their work is theirs.
 - **What needs you below it** leads a lead's overview, and shows only when something does: each agent at any depth below
   it that has stopped (by itself, or because someone stopped it), spent its budget, stopped getting messages, or says its
   goal is met where the reader may answer. Each is /agents' own row (`AgentStatus`, through `spoke.ts` `spokeOfListed`,

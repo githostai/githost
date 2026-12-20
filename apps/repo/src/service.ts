@@ -25,7 +25,7 @@ import * as HookDeliveries from "./webhooks/webhooks-queue.ts";
 import { routeReadsService } from "./reads/reads-service.ts";
 import { routeRankService } from "./rank/rank-service.ts";
 import { factStoresOf, type FactStores } from "./fact-stores.ts";
-import { portsFromEnv } from "./repo/ports.ts";
+import { forksPort, tenantPort } from "./repo/ports.ts";
 import { routeForksService } from "./forks/forks-service.ts";
 import { routeExportService } from "./export/export-service.ts";
 import { routeRestoreService } from "./export/restore-service.ts";
@@ -34,7 +34,7 @@ import { routeImportsService } from "./imports/imports-service.ts";
 import type * as ForksPort from "./forks/forks-port.ts";
 import { routeReposService } from "./repo/repo-service.ts";
 import { answerBeacon, BEACON_PATH } from "./repo/beacon.ts";
-import { reads } from "@githost/directory/d1";
+import { reads, type Reads } from "@githost/directory/d1";
 import type * as Tenant from "./repo/tenant-port.ts";
 import { hooksService, type HooksService } from "@githost/hooks/client";
 
@@ -63,35 +63,49 @@ interface ServicePorts {
 async function routeService(
   routing: Routing<Env>,
   ports: ServicePorts,
+  directory: Reads,
 ): Promise<Response> {
   const [segment, path] = nextPathSegment(routing.path);
   switch (segment) {
     case "ci":
-      return await routeCiService({ ...routing, path }, ports);
+      return await routeCiService({ ...routing, path }, ports, directory);
     case "code":
-      return await routeCodeService({ ...routing, path }, ports.engine);
+      return await routeCodeService(
+        { ...routing, path },
+        ports.engine,
+        directory,
+      );
     case "git":
       return await routeGitService(
         { ...routing, path },
         ports.engine,
         ports.hooks,
+        directory,
       );
     case "reads":
-      return await routeReadsService({ ...routing, path }, ports);
+      return await routeReadsService({ ...routing, path }, ports, directory);
     case "rank":
       return await routeRankService({ ...routing, path }, ports);
     case "repos":
-      return await routeReposService({ ...routing, path }, ports.tenant);
+      return await routeReposService(
+        { ...routing, path },
+        ports.tenant,
+        directory,
+      );
     case "forks":
-      return await routeForksService({ ...routing, path }, ports);
+      return await routeForksService({ ...routing, path }, ports, directory);
     case "imports":
-      return await routeImportsService({ ...routing, path }, ports.engine);
+      return await routeImportsService(
+        { ...routing, path },
+        ports.engine,
+        directory,
+      );
     case "export":
-      return await routeExportService({ ...routing, path });
+      return await routeExportService({ ...routing, path }, directory);
     case "restore":
-      return await routeRestoreService({ ...routing, path });
+      return await routeRestoreService({ ...routing, path }, directory);
     case "projects":
-      return await routeProjectsService({ ...routing, path });
+      return await routeProjectsService({ ...routing, path }, directory);
     case "-":
       // `/-/vis/:owner/:name`, the beacon: answered by its cached entrypoint, as it came.
       if (
@@ -136,11 +150,13 @@ async function handleRepoService(
   ports: Partial<ServicePorts> = {},
 ): Promise<Response> {
   const url = new URL(request.url);
+  // The request is a unit of work: one directory Reads for all of it (packages/directory d1.ts).
+  const directory = reads(env.directory);
   const resolved: ServicePorts = {
     engine: ports.engine ?? engineFromEnv(),
     hooks: ports.hooks ?? hooksService(env.HooksService),
-    tenant: ports.tenant ?? portsFromEnv(env).tenant,
-    forks: ports.forks ?? portsFromEnv(env).forks,
+    tenant: ports.tenant ?? tenantPort(env),
+    forks: ports.forks ?? forksPort(env),
     logPut:
       ports.logPut ??
       (async (access, req, log) => engineService.logPut(access, req, log)),
@@ -153,7 +169,7 @@ async function handleRepoService(
     beacon: ports.beacon ?? {
       fetch: async (input, init) =>
         answerBeacon(new Request(input, init), {
-          directory: reads(env.directory),
+          directory,
           repo: { RepoDomain: env.RepoDomain, token: undefined },
         }),
     },
@@ -167,6 +183,7 @@ async function handleRepoService(
     return await routeService(
       { env, url, path: url.pathname, request },
       resolved,
+      directory,
     );
   } catch (error) {
     if (!(error instanceof HttpError) || error.status === 500)

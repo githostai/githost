@@ -113,10 +113,18 @@ export async function batch(
 }
 
 /**
+ * The subrequests `found` may add to a unit of work (a request, a queue message) for each database it
+ * reads through it: one primary read, once per Reads, and a unit has one Reads per database. Each
+ * Worker's declared bound adds it once for every database its units reach through `found` (today
+ * the directory alone), so a database that gains a `found` raises the bound in the same change.
+ */
+export const FOUND_RETRIES = 1;
+
+/**
  * A lookup by name or id: `qs` in one batch, and when a replica answered it and `missing` says it
  * found less than it was asked for, the same batch again on the primary, since a replica may not
  * have what another request made a moment ago. One subrequest; two only when a replica answered with
- * less, at most once a Reads. Where nothing says who answered (local development, tests), or the
+ * less, at most once a Reads (FOUND_RETRIES). Where nothing says who answered (local development, tests), or the
  * primary did, its answer stands.
  */
 export async function found<const Q extends readonly Query<unknown[]>[]>(
