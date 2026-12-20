@@ -230,10 +230,12 @@ describe("collect", () => {
       // Each pack's count, and the exact duplicates on its row.
       expect(writes(scan)).toBe(6);
       expect(writes(scan)).toBe(0);
-      const [a, b] = scan;
-      if (a === undefined || b === undefined) throw new Error("no packs");
-      // One changed, and one no longer listed.
-      expect(writes([{ ...a, unreachable: 4 }, b])).toBe(2);
+      const [a, b, gone] = scan;
+      if (a === undefined || b === undefined || gone === undefined)
+        throw new Error("no packs");
+      // One changed, and one no longer listed, whose count left with it.
+      PacksSql.deletePack(c.sql, gone.key);
+      expect(writes([{ ...a, unreachable: 4 }, b])).toBe(1);
       expect(PacksSql.selectLive(c.sql).map((p) => p.unreachable)).toEqual([
         4, 0,
       ]);
