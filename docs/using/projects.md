@@ -50,10 +50,12 @@ The form has the title filled in, this Project already ticked and the column or 
 given the column's or group's value it was made from.
 
 Click a draft to edit its title and text beside the view. When it's ready to be worked on,
-**Convert to issue** opens it as an issue in the repository you choose.
+**Convert to issue** opens it as an issue in the repository you choose. Someone who can only read the Project sees a draft's
+text formatted, its lists, tables and links as written.
 
-Click an issue or pull request to read it beside the view: its description, its last ten comments, and
-the Project's own fields, which you can set there and save together. **Open it to reply** goes to its page.
+Click an issue or pull request to work on it beside the view: read its description and its last ten
+comments, add a comment, edit its title and description, and set the Project's own fields, saved together.
+Its repository decides who may comment and edit, as on its own page. **Open issue** goes to that page.
 
 An issue stays where it was. The Project shows its title, people, labels and state as they are now, and
 closing it sets its Status to Done. To set another status then, or none, choose **Workflows** in the
@@ -69,7 +71,7 @@ The same page has GitHub's other workflows, each off until an admin turns it on.
 **Code changes requested** move a pull request's card when a review approves it or asks for changes.
 **Pull request linked to issue** moves an issue's card when a pull request names it. Each moves the card
 to the status you choose. **Auto-add sub-issues to project** adds an issue's new sub-issues to the Project, as
-the person who turned it on. Sub-issues it already has stay out until they're added to it again.
+the person who turned it on. Sub-issues it had before then aren't added.
 
 To have new work arrive by itself, open **Workflows** and, under **Auto-add to project**, choose **Add
 from a repository**. Pick the repository, write a filter such as `is:issue label:bug`, and turn it on.

@@ -55,5 +55,5 @@ export function roleWrong(here: RolesHere, role: string): string | null {
   if (here.more) return null;
   return here.roles.length === 0
     ? `${here.repo} has no roles: it keeps none in ${here.folder}/ on its default branch.`
-    : `There’s no ${role}.md in ${here.repo}’s ${here.folder} folder now. Choose another, or no role.`;
+    : `There's no ${role}.md in ${here.repo}'s ${here.folder} folder now. Choose another, or no role.`;
 }

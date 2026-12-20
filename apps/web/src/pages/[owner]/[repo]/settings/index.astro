@@ -78,7 +78,7 @@ if (Astro.request.method === "POST" && canDelete) {
         if (!(e instanceof HttpError) || (e.status >= 500 && e.status !== 503)) throw e;
         renameError =
           e.status === 503
-            ? "It couldn’t be renamed just now. Try again in a minute."
+            ? "It couldn't be renamed just now. Try again in a minute."
             : e.status === 422
               ? `${owner} already has a repository named ${newName}, or had one deleted in the last 90 days. Nothing was changed.`
               : `That didn't work: ${e.message}.`;

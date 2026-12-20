@@ -21,7 +21,7 @@ const title = what === "tokens" ? `${owner} manages these tokens` : `Runners bel
 <Layout title={title}>
   <ErrorState status={403} title={title} icon="lock">
     {what === "tokens"
-      ? <p>The way you’re signed in can’t list or change tokens. {owner} makes and revokes {agent}’s tokens.</p>
+      ? <p>The way you're signed in can't list or change tokens. {owner} makes and revokes {agent}'s tokens.</p>
       : <p>Runners are registered by a person or an organization, never by an agent. {owner} registers the ones its agents run on.</p>}
     <Fragment slot="actions"><Button variant="primary" href={profilePath(owner)}>Open {owner}</Button></Fragment>
   </ErrorState>

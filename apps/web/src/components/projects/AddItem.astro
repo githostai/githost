@@ -47,7 +47,7 @@ const id = `pj-add-${crypto.randomUUID().slice(0, 8)}`;
     {field !== undefined && <input type="hidden" name="field" value={field} />}
     {presets.map((p) => <input type="hidden" name="v" value={keySetText(p)} />)}
     <label for={id} class="sr-only">Add item{where !== undefined ? ` to ${where}` : ""}: a draft's title, or # to choose an issue or pull request</label>
-    <input id={id} class="input pj-add-i" type="text" name="title" required maxlength="256" autocomplete="off" placeholder="A draft’s title, or # to choose an issue" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls={`${id}-list`} aria-describedby={`${id}-said`} data-pj-pick />
+    <input id={id} class="input pj-add-i" type="text" name="title" required maxlength="256" autocomplete="off" placeholder="A draft's title, or # to choose an issue" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls={`${id}-list`} aria-describedby={`${id}-said`} data-pj-pick />
     <button type="submit" class="btn btn-sm pj-add-go">Add</button>
     <ul id={`${id}-list`} class="pj-pick" role="listbox" aria-label="Choices" hidden></ul>
     <p id={`${id}-said`} class="pj-pick-said small" aria-live="polite"></p>

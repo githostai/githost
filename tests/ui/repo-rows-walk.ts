@@ -375,12 +375,20 @@ try {
   );
   await look("mirror-failed", M, {
     act: async (p) => {
-      const facts = await p.locator(".mi-facts").innerText();
+      const said = await p.locator(".flash").first().innerText();
       check(
-        "its page says the push didn't go, and why",
-        /didn.t go/.test(facts),
-        facts,
+        "its page warns that the last push failed, why in plain words, and when it tries again",
+        /^Last push failed/.test(said) &&
+          /doesn.t push to other hosts/.test(said) &&
+          /tries again in/.test(said),
+        said,
       );
+      check(
+        "Push now is beside it",
+        (await p.locator(".flash button", { hasText: "Push now" }).count()) ===
+          1,
+      );
+      await p.locator(".mi-details summary").click();
     },
   });
   // The key taken back: the page says no push starts until it's given again.
@@ -396,6 +404,13 @@ try {
         "its page says it can't push now, and what would let it",
         /can.t push now/i.test(said),
         said,
+      );
+      const page = await p.locator("main").innerText();
+      check(
+        "while the key is gone, it offers no push and promises no retry",
+        !/tries again/.test(page) &&
+          (await p.getByRole("button", { name: "Push now" }).count()) === 0,
+        page.slice(0, 600),
       );
     },
   });

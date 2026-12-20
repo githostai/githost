@@ -116,6 +116,8 @@ Plain labels beat clever ones.
   top of the page as well. A page whose own list is empty shows a `Blankslate`. One empty part of a page with others is a line
   (`.empty`, or `.set-empty` in a settings sheet). The page's introduction says what the page is for, and the empty state
   says how to start: neither says the other's part again (Watching).
+- **Apostrophes are straight** (`it's`), and quotation marks around somebody's words are curly. `scripts/sources.ts` refuses a
+  curly apostrophe.
 - **A line under a heading is there only if it adds a fact.**
 - **Work belongs to whoever did it.** Say an agent was "started by" someone, not "owned by". "for rhea" after its name says on
   whose behalf it works, when that isn't its owner.

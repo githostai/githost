@@ -24,7 +24,7 @@ export const GET: APIRoute = async ({ url, locals }) => {
   try {
     const here = await rolesIn(locals.services, repo);
     return here === null
-      ? json(404, { message: `There’s no repository ${repo} you can read.` })
+      ? json(404, { message: `There's no repository ${repo} you can read.` })
       : json(200, here);
   } catch (e) {
     if (e instanceof HttpError && e.status < 500)

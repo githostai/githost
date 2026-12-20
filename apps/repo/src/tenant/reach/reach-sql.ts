@@ -12,6 +12,7 @@ import migration0022 from "../../../migrations/reach/0022-tables.sql";
 import accessSet0001 from "../../../migrations/access-set/0001-access-set.sql";
 import accessSet0002 from "../../../migrations/access-set/0002-mark-clock.sql";
 import migration0023 from "../../../migrations/reach/0023-makers-by-repository.sql";
+import migration0024 from "../../../migrations/reach/0024-invitations-live.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
 import type { Migration } from "@githost/lib/migrate";
@@ -24,6 +25,12 @@ const reachMigrations: readonly Migration[] = [
     version: 23,
     name: "makers-by-repository",
     sql: migration0023,
+  },
+  {
+    aspect: "reach",
+    version: 24,
+    name: "invitations-live",
+    sql: migration0024,
   },
   // After reach's own and the audit log's: it adds to `access` and reads the log.
   {
@@ -1854,7 +1861,7 @@ function putInvitation(
 ): InvitationRow | undefined {
   const live = sql
     .exec<{ readonly n: number }>(
-      "SELECT COUNT(*) AS n FROM invitations WHERE expires_at > ? AND " +
+      "SELECT COUNT(*) AS n FROM invitations INDEXED BY invitations_live WHERE expires_at > ? AND " +
         "NOT (invitee_id = ? AND kind = ? AND COALESCE(repo_id, 0) = ?)",
       now,
       i.inviteeId,
@@ -2012,6 +2019,33 @@ function removeRepoInvitationsBy(
     )
     .toArray()
     .map((r) => r.inviteId);
+}
+
+/**
+ * Every live invitation (on `repoId` alone, of `kind` alone, when given), by id: read through
+ * invitations_live, so none that lapsed is read, and sorted here. A Tenant holds at most
+ * MAX_INVITATIONS live ones (putInvitation, and a restore), so this reads that many at most.
+ */
+function liveInvitations(
+  sql: SqlStorage,
+  repoId: number | null,
+  kind: "org" | "repo" | null,
+  now: number,
+): InvitationRow[] {
+  return sql
+    .exec<InvitationRow>(
+      "SELECT " +
+        INVITATION_COLUMNS +
+        " FROM invitations INDEXED BY invitations_live WHERE expires_at > ? " +
+        "AND (? IS NULL OR repo_id = ?) AND (? IS NULL OR kind = ?)",
+      now,
+      repoId,
+      repoId,
+      kind,
+      kind,
+    )
+    .toArray()
+    .toSorted((a, b) => a.inviteId - b.inviteId);
 }
 
 /** Live invitations after `after` by id, at most `limit` (on `repoId` alone, when given). */
@@ -2435,6 +2469,7 @@ export {
   removeRepoInvitationOf,
   selectRepoInvitations,
   listInvitations,
+  liveInvitations,
   putGrant,
   hasAgentKeysBelow,
   deleteAgentKeys,
