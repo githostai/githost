@@ -34,15 +34,15 @@ left out of everyone else's list, and reading it answers 403 `machine-login-pers
 
 ## Endpoints
 
-| Method and path | What it does |
-| --- | --- |
-| `GET /api/v3/user/codespaces` | Your agents' machines, `{total_count, codespaces}`. Takes `?repository_id=` and `?per_page=` (at most 100), and pages by `Link`. |
-| `GET /api/v3/repos/{owner}/{repo}/codespaces` | The same, for machines last started for that repository. |
-| `GET /api/v3/user/codespaces/{codespace_name}` | One codespace. With `?internal=true`, as gh asks before it connects, it carries `connection` (see "Connecting"). |
-| `POST /api/v3/user/codespaces/{codespace_name}/start` | Wakes its machine without waking the agent. The container boots, its folder is restored and its door is served, but no Claude session starts, so nothing of the agent's budget is spent. Answers the codespace, `Starting` until the container is up. 409 `no-machine` if the agent has no live session: start the agent first. |
-| `POST /api/v3/user/codespaces/{codespace_name}/stop` | Stops a machine that was woken for a visit while its agent sleeps. githost-runner saves the folder and exits. Answers the codespace as `ShuttingDown`. While the agent is working in it, the answer is 409 `agent-working`: a machine call never ends an agent's work, so stop the agent instead (`PUT /api/v3/users/{agent}/suspended`). |
-| `GET /api/v3/user/codespaces/{codespace_name}/machines` | The machine types, `{total_count, machines}`. |
-| `GET /api/v3/repos/{owner}/{repo}/codespaces/machines` | The same, for a repository you read. |
+| Method and path                                         | What it does                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v3/user/codespaces`                           | Your agents' machines, `{total_count, codespaces}`. Takes `?repository_id=` and `?per_page=` (at most 100), and pages by `Link`.                                                                                                                                                                                                          |
+| `GET /api/v3/repos/{owner}/{repo}/codespaces`           | The same, for machines last started for that repository.                                                                                                                                                                                                                                                                                  |
+| `GET /api/v3/user/codespaces/{codespace_name}`          | One codespace. With `?internal=true`, as gh asks before it connects, it carries `connection` (see "Connecting").                                                                                                                                                                                                                          |
+| `POST /api/v3/user/codespaces/{codespace_name}/start`   | Wakes its machine without waking the agent. The container boots, its folder is restored and its door is served, but no Claude session starts, so nothing of the agent's budget is spent. Answers the codespace, `Starting` until the container is up. 409 `no-machine` if the agent has no live session: start the agent first.           |
+| `POST /api/v3/user/codespaces/{codespace_name}/stop`    | Stops a machine that was woken for a visit while its agent sleeps. githost-runner saves the folder and exits. Answers the codespace as `ShuttingDown`. While the agent is working in it, the answer is 409 `agent-working`: a machine call never ends an agent's work, so stop the agent instead (`PUT /api/v3/users/{agent}/suspended`). |
+| `GET /api/v3/user/codespaces/{codespace_name}/machines` | The machine types, `{total_count, machines}`.                                                                                                                                                                                                                                                                                             |
+| `GET /api/v3/repos/{owner}/{repo}/codespaces/machines`  | The same, for a repository you read.                                                                                                                                                                                                                                                                                                      |
 
 ## Connecting: `gh codespace ssh`, `cp` and `ports`
 
@@ -62,16 +62,17 @@ service its `connection` names for the tunnel's relay, and opens an SSH session 
   fresh ones.
 - **The tunnel's management calls** are at the origin's root, `Authorization: Tunnel <token>`:
 
-  | Method and path | What it answers |
-  | --- | --- |
-  | `GET /tunnels/{codespace_name}` | The tunnel: its relay endpoint (`clientRelayUri`), where gh opens its WebSocket. |
-  | `GET /tunnels/{codespace_name}/ports` | `{value: []}` |
-  | `GET /tunnels/{codespace_name}/ports/{port}` | 404 |
-  | `PUT /tunnels/{codespace_name}/ports/{port}`, `POST /tunnels/{codespace_name}/ports` | The port as sent. |
-  | `DELETE /tunnels/{codespace_name}/ports/{port}` | `{}` |
+  | Method and path                                                                      | What it answers                                                                  |
+  | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+  | `GET /tunnels/{codespace_name}`                                                      | The tunnel: its relay endpoint (`clientRelayUri`), where gh opens its WebSocket. |
+  | `GET /tunnels/{codespace_name}/ports`                                                | `{value: []}`                                                                    |
+  | `GET /tunnels/{codespace_name}/ports/{port}`                                         | 404                                                                              |
+  | `PUT /tunnels/{codespace_name}/ports/{port}`, `POST /tunnels/{codespace_name}/ports` | The port as sent.                                                                |
+  | `DELETE /tunnels/{codespace_name}/ports/{port}`                                      | `{}`                                                                             |
 
   githost keeps no ports. gh forwards a port inside its SSH session to the machine, and these calls are
   only gh making sure the port is listed.
+
 - **`gh codespace cp` needs `-e`** (or `-- -O`), because of a bug in gh itself: it runs `scp` in a mode
   the server side doesn't take ([cli/cli#12775](https://github.com/cli/cli/issues/12775)). GitHub's own
   codespaces have it too.
@@ -93,14 +94,15 @@ GitHub's object, with these values:
 - **`state`** is one of GitHub's values, as the machine last said it. A list and one codespace's read say
   the same:
 
-  | `state` | The machine |
-  | --- | --- |
-  | `Queued` | asked up, and waiting for another of its owner's agents to finish: as many are running as may at once |
-  | `Starting` | asked up, its container not answering yet |
-  | `Available` | up, whether its agent is working or asleep |
-  | `ShuttingDown` | saving its folder and going down |
-  | `Shutdown` | down: the next start, or anything that wakes its agent, brings it back |
-  | `Failed` | its container couldn't start, or ended without being asked to |
+  | `state`        | The machine                                                                                           |
+  | -------------- | ----------------------------------------------------------------------------------------------------- |
+  | `Queued`       | asked up, and waiting for another of its owner's agents to finish: as many are running as may at once |
+  | `Starting`     | asked up, its container not answering yet                                                             |
+  | `Available`    | up, whether its agent is working or asleep                                                            |
+  | `ShuttingDown` | saving its folder and going down                                                                      |
+  | `Shutdown`     | down: the next start, or anything that wakes its agent, brings it back                                |
+  | `Failed`       | its container couldn't start, or ended without being asked to                                         |
+
 - **`owner`** is the agent, whose machine it is, and **`billable_owner`** is the person who owns the agent
   and pays for it. GitHub's `owner` is the person who made the codespace; here the agent is the one that
   lives in it, and a codespace is listed by the person who may open it.
@@ -115,14 +117,16 @@ GitHub's object, with these values:
 - **`created_at`** is when the agent was made. **`updated_at`** is its session's or machine's latest change,
   and **`last_used_at`** the same or later.
 
-## What's missing
+## Where githost differs
 
-- **Not in your list yet:** organizations' agents whose chain you head. You can still open each one by its name.
+- **Your list holds your own agents,** not organizations' agents whose chain you head. You can still open
+  each of those by its name.
 - **A list says what the machine last told:** each start, and each change githost-runner reports, reaches your
-  list within moments. A machine started before githost kept its repository shows none until its next start.
-- **Not known yet, and left out rather than made up:** `git_status`'s counts and ref, `location`, the
-  repository's `private`, and `devcontainer_path`.
-- **Not yet:** creating and deleting codespaces, and changing their machine type.
+  list within moments.
+- **Left out rather than made up:** `git_status`'s counts and ref, `location`, the repository's `private`,
+  and `devcontainer_path`, which githost doesn't know.
+- **Codespaces aren't created, deleted or given another machine type** through this API: an agent's machine
+  comes with the agent.
 - **Ports aren't listed:** `gh codespace ports` shows none, as githost keeps no record of what's forwarded.
 - **The tunnel's calls aren't rate limited** as the API's are: each makes at most two calls, and a call
   without a token makes none.

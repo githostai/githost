@@ -106,6 +106,14 @@ async function call(
     throw new Error(`${method} ${path} → ${String(res.status)} ${text}`);
   return text === "" ? null : JSON.parse(text);
 }
+/** A call signed out, as a stranger reads what anyone may. */
+async function anonymous(method: string, path: string): Promise<unknown> {
+  const res = await stub().fetch("https://tenant.local" + path, { method });
+  const text = await res.text();
+  if (res.status >= 300)
+    throw new Error(`${method} ${path} → ${String(res.status)} ${text}`);
+  return JSON.parse(text);
+}
 const ok = (
   seal: string,
   method: string,
@@ -222,6 +230,8 @@ async function world(n: number): Promise<void> {
     `INSERT INTO members (account_id, role) VALUES ${values(
       [...members, ...agents].map((id) => [id, "member"]),
     )}`,
+    // Every member past the first two has made theirs public, so the public list reads a full page.
+    `UPDATE members SET public = 1 WHERE account_id >= ${String(MEMBER + 2)} AND account_id < ${String(MEMBER + n)}`,
     `INSERT INTO teams (team_id, slug, name) VALUES ${values(
       // And one more with no members and no grants.
       [...teams, n + 1].map((id) => [
@@ -377,6 +387,13 @@ async function routes(n: number): Promise<void> {
       ),
     ),
     use("GET", "/reach/members", get("/reach/members")),
+    // GitHub's public members, to a stranger signed out.
+    use("GET", "/reach/public-members", () =>
+      anonymous("GET", "/reach/public-members"),
+    ),
+    use("GET", "/reach/public-members/:accountId", () =>
+      anonymous("GET", `/reach/public-members/${String(MEMBER + 2)}`),
+    ),
     use(
       "GET",
       "/reach/mentioned",
@@ -620,6 +637,26 @@ async function routes(n: number): Promise<void> {
       ),
     ],
     [
+      "",
+      use("DELETE", "/reach/public-members/:accountId", async () =>
+        ok(
+          await signedIn(MEMBER + 2),
+          "DELETE",
+          `/reach/public-members/${String(MEMBER + 2)}`,
+        ),
+      ),
+    ],
+    [
+      "",
+      use("PUT", "/reach/public-members/:accountId", async () =>
+        ok(
+          await signedIn(MEMBER + 2),
+          "PUT",
+          `/reach/public-members/${String(MEMBER + 2)}`,
+        ),
+      ),
+    ],
+    [
       ", a member on every team",
       use("DELETE", "/reach/members/:accountId", () =>
         ok(seal, "DELETE", `/reach/members/${String(MEMBER)}`),
@@ -839,6 +876,7 @@ const PAGED: ReadonlySet<string> = new Set([
   "GET /reach/invitations",
   "GET /reach/invitations, a member",
   "GET /reach/members",
+  "GET /reach/public-members",
   "GET /reach/repos/:repoId/grants",
   "GET /reach/repos/:repoId/shut-out",
   "GET /reach/repos/:repoId/teams",

@@ -41,9 +41,8 @@ leave an organization with nobody to run it. A site administrator's part, on the
   why. An administrator may name themselves. Where any owner can act, the administrator is
   answered as anyone outside the organization is.
 
-`complete` is `false` while some organizations' owners aren't known to the list yet, as just after the
-upgrade that brought it: one may be missing from the answer, so an empty list doesn't mean there are
-none. An organization tells its owners the next time it's used, and each read of the list asks four
+`complete` is `false` while some organizations' owners aren't known to the list: one may be missing
+from the answer, so an empty list doesn't mean there are none. An organization tells its owners the next time it's used, and each read of the list asks four
 that haven't, so reading it again fills it in.
 
 If one owner is revoked in the same instant another leaves, neither may be told that the organization
