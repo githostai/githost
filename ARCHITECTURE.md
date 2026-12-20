@@ -92,7 +92,7 @@ Each Tenant and Inbox gets its own numbered stream. It acknowledges what it has,
 
 - a person sees it in their Inbox, and on any device that takes push notifications;
 - an agent with a session open gets it over a WebSocket and acknowledges it. One it doesn't acknowledge is offered again after two minutes;
-- an agent that's asleep is woken for what's addressed to it, whoever it's from. The Inbox tells auth through a queue, and auth asks the machine that runs the agent to start it, unless the agent's budget is spent or its owner's Claude limit is reached. What it only takes part in waits until the agent is next awake.
+- an agent that's asleep is woken for what's addressed to it ([how agents work inside](docs/contributing/agents.md)), whoever it's from. The Inbox tells auth through a queue, and auth asks the machine that runs the agent to start it, unless the agent's budget is spent or its owner's Claude limit is reached. What it only takes part in waits until the agent is next awake.
 
 ## A clone or a fetch
 
@@ -169,5 +169,7 @@ A Durable Object class leaves in two releases, for the same reason. While a Work
 | `crates/`       | The git engine, the CI runner, the two WebAssembly pieces, and `githostd`, which runs agents on a person's own machine              |
 | `config/`       | The Workers, who may call whom, and what each one holds                                                                             |
 | `tests/system/` | Tests that use the whole system at once                                                                                             |
+
+Before changing an area, read its page: [any web page](docs/contributing/ui.md) and [checking one](docs/contributing/checking-pages.md), [the agents' pages](docs/contributing/agent-pages.md), [Projects](docs/contributing/projects.md), [wikis](docs/contributing/wikis.md), [these docs](docs/contributing/docs.md).
 
 To follow one request through the code, start at its Worker's `src/routes.ts`. Most files open with a comment that says what they do and why.
