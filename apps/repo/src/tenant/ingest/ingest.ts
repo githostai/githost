@@ -502,6 +502,22 @@ interface ReviewUpsertEvent extends StreamEventBase {
 /** The characters of an issue's or pull request's body and comments the Tenant's search indexes. */
 const SEARCH_TEXT = 16_000;
 
+/**
+ * People an entry has had all along, which its own event doesn't say: a restored repository's
+ * (replication-ops.ts retell). Added to those held, as a review/upsert's are, at most MAX_PEOPLE of
+ * each an event.
+ */
+interface ReviewPeopleEvent extends StreamEventBase {
+  readonly type: "review/people";
+  readonly repoId: number;
+  readonly number: number;
+  readonly mentioned: readonly number[];
+  readonly commenters: readonly number[];
+}
+
+/** The most mentioned, and the most commenters, one review/people says. */
+const MAX_PEOPLE = 50;
+
 interface ReviewRemovedEvent extends StreamEventBase {
   readonly type: "review/removed";
   readonly repoId: number;
@@ -522,6 +538,7 @@ type RepoEvent =
   | FeedEvent
   | FeedRewordedEvent
   | ReviewUpsertEvent
+  | ReviewPeopleEvent
   | ReviewRemovedEvent
   | WikiPageEvent
   | WikiPageRemovedEvent;
@@ -595,6 +612,7 @@ export type {
   FeedRewordedEvent,
   FeedSubject as Subject,
   ReviewUpsertEvent,
+  ReviewPeopleEvent,
   ReviewRemovedEvent,
   WikiPageEvent,
   WikiPageRemovedEvent,
@@ -603,6 +621,7 @@ export type {
 };
 export {
   MAX_DELIVER_EVENTS,
+  MAX_PEOPLE,
   MAX_SESSION_DETAIL,
   SEARCH_TEXT,
   SESSION_MOMENTS,

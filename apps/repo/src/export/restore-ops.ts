@@ -51,6 +51,7 @@ import { GHOST_ID, remapRow, type Remap } from "./restore-remap.ts";
 import * as RestoreSegment from "./restore-segment.ts";
 import * as RestoreSql from "./restore-sql.ts";
 import { overLimit } from "../repo/over-limit.ts";
+import * as WikiIndexNote from "../wiki/wiki-index-note.ts";
 import * as PushHooksSchedule from "../pushhooks/pushhooks-schedule.ts";
 import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
 
@@ -548,6 +549,10 @@ async function commit(
         now,
         { act: Acts.NOBODY },
       );
+      // The log it brought was never its to send, and its owner's Tenant has nothing of its issues and
+      // pulls, so those are told from the queue; a wiki's pages by its index, which shares them.
+      ReplicationOps.retell(context);
+      if (after.wikiOf !== null) WikiIndexNote.noteTip(sql, now);
       // The packs it brought may supersede none, but collection's mark wasn't exported: arm it.
       CollectOps.rearm(sql, now);
       // Nor was the last scan's reachable set (export-tables.ts pack_reach): until one is taken here,

@@ -7,5 +7,5 @@ docs:
   href: "/docs/using/notifications"
 ---
 
-Choose **Watch** on a folder or a file, and you hear when someone else changes it. Settings lists
+Choose **Watch folder** or **Watch file**, and you hear when someone else changes it. Settings lists
 everything you watch.
