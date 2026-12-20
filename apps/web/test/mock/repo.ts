@@ -824,7 +824,6 @@ function legacyRepo(request: Request): Response {
       protectedRefs: [],
       openPulls: 0,
       inside: true,
-      record: false,
       usage: null,
     });
   if (url.pathname === "/refs") {
@@ -1761,7 +1760,6 @@ async function notesRepo(request: Request): Promise<Response> {
       protectedRefs: [],
       openPulls: 0,
       inside: true,
-      record: false,
       usage: null,
     });
   if (url.pathname === "/" && request.method === "PATCH") {
@@ -1821,7 +1819,6 @@ function emptyRepo(request: Request): Response {
       protectedRefs: [],
       openPulls: 0,
       inside: true,
-      record: false,
       usage: null,
     });
   if (url.pathname === "/issues" || url.pathname === "/pulls")
@@ -2565,8 +2562,6 @@ export class RepoDomain {
         protectedRefs: ["refs/heads/main"],
         openPulls: 2,
         inside: true,
-        // atlas keeps a record (its Record tab).
-        record: true,
         usage: null,
       });
     // #4's merge box: it conflicts in two of 102 paths kept and counted.
