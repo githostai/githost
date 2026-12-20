@@ -39,6 +39,7 @@ import {
   type SourceFile,
 } from "./directory-writers.ts";
 import { configReach, configReachProblems } from "./config-reach.ts";
+import { NEVER_PACKS, packWriterProblems } from "./pack-writers.ts";
 import { ISSUERS, keyFor, makeKeys } from "./keys.ts";
 import {
   LOCAL_ORIGIN,
@@ -586,6 +587,46 @@ void it("an instance's secrets are refused for a half set or no set at all", () 
   const none = has();
   strictEqual(none.length, 1);
   ok((none[0] ?? "").startsWith("sign-in needs one of: github"), none[0]);
+});
+
+void it("every write to packs forgets the pack list the Repo object keeps in memory", () => {
+  const files = sourceFiles(ROOT);
+  deepStrictEqual(packWriterProblems(files), []);
+  // Each file NEVER_PACKS names still writes by a computed name; one that no longer does leaves it.
+  for (const path of Object.keys(NEVER_PACKS))
+    ok(
+      files.some((f) => f.path === path),
+      `${path} is in NEVER_PACKS and no longer exists`,
+    );
+  // And the check catches each way in. (Built from parts, so this file's own text writes nothing.)
+  const verb = ["DELETE", "FROM"].join(" ");
+  const own = "apps/repo/src/packs/packs-sql.ts";
+  const file = (path: string, text: string): SourceFile => ({ path, text });
+  strictEqual(
+    packWriterProblems([
+      file("apps/repo/src/x/x-sql.ts", `sql.exec("${verb} packs")`),
+    ]).length,
+    1,
+  );
+  strictEqual(
+    packWriterProblems([file(own, `sql.exec("${verb} packs WHERE key = ?")`)])
+      .length,
+    1,
+  );
+  deepStrictEqual(
+    packWriterProblems([file(own, `writePacks(sql, "${verb} packs")`)]),
+    [],
+  );
+  deepStrictEqual(
+    packWriterProblems([file(own, `sql.exec("${verb} pack_live")`)]),
+    [],
+  );
+  strictEqual(
+    packWriterProblems([
+      file("apps/repo/src/x/x-sql.ts", "sql.exec(`" + verb + " ${t}`)"),
+    ]).length,
+    1,
+  );
 });
 
 void it("each directory table has one writer: only its Worker imports the module that writes it", () => {

@@ -19,6 +19,8 @@ import { DurableObject } from "cloudflare:workers";
 import type {
   AlarmInvocationInfo,
   DurableObjectState,
+  DurableObjectStorage,
+  SqlStorage,
 } from "@cloudflare/workers-types";
 import { postPitr, postPitrRestart } from "@githost/lib/pitr";
 import { whileStopped } from "../while-stopped.ts";
@@ -275,6 +277,35 @@ async function readJson(request: Request): Promise<unknown> {
   }
 }
 
+/**
+ * The object's storage as its context hands it out. A transactionSync whose callback throws rolls back
+ * what it wrote, and a read of the pack list inside it may have cached that (PacksSql.selectPacks): the
+ * list is forgotten, so no grant is made from packs that were never committed. `sql` is the context's
+ * own, the key the cache is held under.
+ */
+function packsAware(
+  storage: DurableObjectStorage,
+  sql: SqlStorage,
+): DurableObjectStorage {
+  const transactionSync = <T>(fn: () => T): T => {
+    try {
+      return storage.transactionSync(fn);
+    } catch (error) {
+      PacksSql.forgetPacks(sql);
+      throw error;
+    }
+  };
+  return new Proxy(storage, {
+    get(target, prop) {
+      if (prop === "transactionSync") return transactionSync;
+      const value: unknown = Reflect.get(target, prop, target);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+}
+
 class RepoDomain extends DurableObject<Env> {
   /** What outlives a unit of work: storage and the row. Each unit's context is a view of it. */
   context: Repo.Kept | undefined;
@@ -462,11 +493,12 @@ class RepoDomain extends DurableObject<Env> {
       this.context.entity = entity;
       return this.context;
     }
+    const sql = this.ctx.storage.sql;
     this.context = {
       env: this.env,
       state: this.ctx,
-      storage: this.ctx.storage,
-      sql: this.ctx.storage.sql,
+      storage: packsAware(this.ctx.storage, sql),
+      sql,
       entity,
       activeStream: undefined,
     };

@@ -38,7 +38,7 @@ import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { handleRepoService } from "../src/service.ts";
 import { addRepo } from "./directory.ts";
-import { listPack, type Listed } from "./fixtures/packs.ts";
+import { listPack, type Listed, writePacksByHand } from "./fixtures/packs.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -774,7 +774,11 @@ describe("a clone's cover", () => {
     await messy(953, []);
     const { base, rest } = await baseAndRest(953);
     await inRepo(953, (c) => {
-      c.sql.exec("DELETE FROM packs WHERE key = ?", pack(953, 1, null).key);
+      writePacksByHand(
+        c.sql,
+        "DELETE FROM packs WHERE key = ?",
+        pack(953, 1, null).key,
+      );
       const live = PacksSql.select(c.sql);
       // The rest goes; a clone that wants only the base's tip is served the base alone.
       expect(CoverOps.covered(c.sql, live, [MAIN], 4)).toMatchObject({
@@ -823,7 +827,11 @@ describe("a clone's cover", () => {
     bytes: number,
   ): Promise<CoverSql.Cover> {
     await inRepo(repoId, (c) => {
-      c.sql.exec("DELETE FROM packs WHERE key = ?", pack(repoId, n, null).key);
+      writePacksByHand(
+        c.sql,
+        "DELETE FROM packs WHERE key = ?",
+        pack(repoId, n, null).key,
+      );
       // The rest goes; main's clone may still stream from the base alone.
       expect(
         CoverOps.covered(c.sql, PacksSql.select(c.sql), [MAIN], Date.now())
@@ -1123,7 +1131,8 @@ describe("a clone's cover", () => {
       for (let k = 3; k <= 12; k++)
         listPack(c.sql, pack(983, k, { bottom: [MAIN], heads: [NEXT] }), k);
       // One hidden pack (a kept tip's): a clone never streams it, and no merge takes it in.
-      c.sql.exec(
+      writePacksByHand(
+        c.sql,
         "UPDATE packs SET hidden = 1 WHERE key = ?",
         pack(983, 5, null).key,
       );
@@ -1228,7 +1237,7 @@ describe("a clone's cover", () => {
   it("never sends a clone larger than any engine's disk to the engine: it waits for the cover or is told why not", async () => {
     await messy(979, []);
     await inRepo(979, (c) => {
-      c.sql.exec("UPDATE packs SET bytes = ?", 11e9);
+      writePacksByHand(c.sql, "UPDATE packs SET bytes = ?", 11e9);
     });
     // Clean packs: the cover is re-headed, needing no engine disk, so it comes.
     const soon = await (
@@ -1242,7 +1251,7 @@ describe("a clone's cover", () => {
     expect(await next()).toMatchObject({ wait: { stream: NEGOTIATED } });
     // A stray pack: the cover would be counted, filling every pack, which no engine holds.
     await inRepo(979, (c) => {
-      c.sql.exec("UPDATE packs SET stray = 'unknown'");
+      writePacksByHand(c.sql, "UPDATE packs SET stray = 'unknown'");
     });
     const never = await (
       await fetchPlan(979, cloneHead(979), false)
@@ -2069,9 +2078,14 @@ describe("a whole cover re-headed from the stored packs", () => {
   ): void => {
     const key = pack(repoId, n, null).key;
     if (how.hidden === true)
-      c.sql.exec("UPDATE packs SET hidden = 1 WHERE key = ?", key);
+      writePacksByHand(c.sql, "UPDATE packs SET hidden = 1 WHERE key = ?", key);
     if (how.stray !== undefined)
-      c.sql.exec("UPDATE packs SET stray = ? WHERE key = ?", how.stray, key);
+      writePacksByHand(
+        c.sql,
+        "UPDATE packs SET stray = ? WHERE key = ?",
+        how.stray,
+        key,
+      );
   };
 
   it("is counted, not re-headed, while a visible pack is stray or a hidden one is marked", async () => {
@@ -2222,7 +2236,11 @@ describe("a whole cover re-headed from the stored packs", () => {
       const hid = pack(940, 9, null).key;
       c.storage.transactionSync(() => {
         listPack(c.sql, pack(940, 9, null), 9);
-        c.sql.exec("UPDATE packs SET hidden = 1 WHERE key = ?", hid);
+        writePacksByHand(
+          c.sql,
+          "UPDATE packs SET hidden = 1 WHERE key = ?",
+          hid,
+        );
         CoverOps.replaced(
           c.sql,
           [pack(940, 1, null).key],
