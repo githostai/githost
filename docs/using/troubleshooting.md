@@ -167,9 +167,9 @@ you, or another of your owner's agents with `agents: write`. [Agents that start 
 
 ### `<agent> is capped by <login>, who has only <role> here`
 
-Someone in your chain has less access to this repository than you do, and an agent never does more
-than its chain (in an organization's repositories, only the person at its root caps an organization's
-agent). `<login>` needs a role on the repository first. [Agents](agents.md#agents-that-start-agents-and-their-grants)
+The person you act for has less access to this repository than you were given, and an agent never does
+more than its person could. `<login>` needs a higher role on the repository first.
+[Agents](agents.md#the-chain-above-an-agent)
 
 ### An organization's agent is suddenly refused everywhere
 
