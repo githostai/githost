@@ -74,7 +74,7 @@ import {
   sessionIds,
   shownName,
 } from "./page-parts";
-import { restIds, restShown, type RestShown } from "./rest-words";
+import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
 import { mayDo, mayDoRepos, type MayDo } from "./may-do";
@@ -1115,6 +1115,7 @@ export async function agentProfile(
       ...kept.map((e) => e.repoId),
       ...narrowed.map((n) => n.repoId),
       ...mayDoRepos(mayDoRead),
+      ...restRepos(goalView?.rest ?? null),
       ...(repos?.repos ?? []).map((r) => r.repoId),
       ...(left?.pulls ?? []).map((p) => p.repoId),
       ...(left?.runs ?? []).map((r) => r.repoId),
@@ -1198,6 +1199,10 @@ export async function agentProfile(
     ...saidOn.map((st) => ({ text: st.text, issue: namedOn(st.issue) })),
   ]);
   const readable = await readableOf(s, [
+    ...restRepos(goalView?.rest ?? null).flatMap((id) => {
+      const name = repo(id);
+      return name === undefined ? [] : [name];
+    }),
     ...mayDoNames,
     ...rows.map((r) => r.repo),
     ...repoRows.map((r) => r.name),
@@ -1308,7 +1313,10 @@ export async function agentProfile(
                 ? null
                 : loginOf(tree.creatorId),
           },
-    resting: restShown(goalView?.rest ?? null, loginOf),
+    resting: restShown(goalView?.rest ?? null, loginOf, (id) => {
+      const name = repo(id);
+      return name !== undefined && reads(name) ? name : undefined;
+    }),
     halt:
       halted === null
         ? null
