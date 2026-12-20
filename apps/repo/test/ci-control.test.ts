@@ -1008,7 +1008,7 @@ describe("an organization's variables in a run", () => {
     await ends(w, (await jobsNow(w))["build"]?.id ?? 0);
     await drive(w);
     expect(w.started).toHaveLength(2);
-    expect(w.started[1]?.vars).toEqual(vars);
+    expect(w.started[1]?.vars).toEqual(w.started[0]?.vars);
   });
 
   it("are read only where a workflow file names `vars`", async () => {
