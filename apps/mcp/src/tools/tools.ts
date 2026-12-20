@@ -32,7 +32,7 @@ import {
 import { programStatus, project, record, recordReads } from "./record-tool.ts";
 import { createRepository, repos } from "./repos-tool.ts";
 import { timeline } from "./timeline-tool.ts";
-import { answerGoal, goalDone, setGoal } from "./goal-tools.ts";
+import { answerGoal, goalDone, setBio, setGoal } from "./goal-tools.ts";
 import { reportUsage, session, whoami } from "./session-tools.ts";
 import { appendTranscript, beginSession, endSession } from "./machine-tools.ts";
 import {
@@ -135,6 +135,7 @@ const AGENT_TOOLS: readonly Tool[] = [
   receipts,
   session,
   whoami,
+  setBio,
   reportUsage,
   statusSince,
   beginSession,

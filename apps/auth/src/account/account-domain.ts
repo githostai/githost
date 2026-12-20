@@ -898,15 +898,30 @@ class AccountDomain extends DurableObject<Env> {
     );
   }
 
-  /** The account itself changes its profile. */
+  /**
+   * The account itself changes its profile. An agent's is its bio alone, what it's for: the agent
+   * itself, in a session too, since a bio gives nothing to anyone; or whoever may set its goal. Its
+   * name isn't changed here: one can pass for somebody else's.
+   */
   async patchAccount(
     access: Account.ContextAccess,
     request: Request,
   ): Promise<Response> {
-    await AccountOps.requireProfileEditor(access);
+    if (access.context.entity.type !== "Bot")
+      await AccountOps.requireProfileEditor(access);
+    else if (AccountOps.isSelf(access))
+      AccountOps.requireFullCredential(access);
+    else
+      await SessionOps.requireMayRun(access, "change the bio of", Date.now());
     const change = AccountOps.parseProfileChange(
       await AccountOps.readJson(request),
     );
+    if (access.context.entity.type === "Bot" && change.name !== undefined)
+      throw new HttpError({
+        status: 422,
+        type: "invalid",
+        message: "name: an agent's name is its owner's; its bio can be changed",
+      });
     const context = this.initContext();
     if (context === undefined) throw notFound();
     const entity = AccountOps.setProfile(context, change);

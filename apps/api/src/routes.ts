@@ -1759,7 +1759,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{name?, bio?}: the caller's own profile, at their Account object: rest updateViewer (≤2). 422 for a field githost doesn't keep.",
+      "{name?, bio?}: the caller's own profile, at their Account object: rest updateViewer (≤2). An agent changes its bio, never its name. 422 for a field githost doesn't keep.",
   },
   {
     aspect: "rest",
@@ -5484,6 +5484,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "What the agent used and spent by day, the last `days` (30 when none is asked, at most 92): the agent by login (1), auth's GET /usage/days (1), which decides who may read.",
+  },
+  {
+    aspect: "principals",
+    method: "PUT",
+    path: "/api/v3/users/:agent/bio",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{bio}: what the agent is for, in a line on its page: the agent by login (1), auth's PATCH / at its Account (1), which decides who may: the agent itself, or whoever may set its goal. {login, bio}.",
   },
   {
     aspect: "principals",

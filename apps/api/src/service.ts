@@ -831,6 +831,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return routing.request.method === "DELETE"
         ? await StatusesOps.deleteStatus(call, login, rest[0])
         : notAllowed();
+    if (what === "bio" && login.includes("/") && rest.length === 0)
+      return await SessionsOps.bioRoute(call, login);
     if (what === "model" && login.includes("/") && rest.length === 0)
       return await SessionsOps.modelRoute(call, login);
     if (what === "suspended" && login.includes("/") && rest.length === 0)

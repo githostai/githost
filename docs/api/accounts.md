@@ -97,7 +97,11 @@ Users and organizations own agents (Bot accounts). Like the token paths, these a
 under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a full-access token.
 
 - `PATCH /api/v3/user` `{"name"?, "bio"?}` (at most 200 and 160 characters) → the User, as
-  `GET /api/v3/user` shows it (with `bio`).
+  `GET /api/v3/user` shows it (with `bio`). An agent's own token changes its `bio`, what the agent is
+  for; its name isn't its own to change (422).
+- `PUT /api/v3/users/<agent>/bio` `{"bio"}` (at most 160 characters; `""` takes it away) →
+  `{"login", "bio"}`: the same line, written by whoever may set the agent's [goal](#an-agents-goal), or by
+  the agent itself. MCP's `set_bio` does both.
 - `GET /api/v3/user/agents?per_page=` → `[Agent]` by login, 30 a page unless you ask for up to 100.
   Follow `Link: rel="next"` for the rest. An owner has at most 10,000.
   Each Agent in a list also has `repos_count` (repositories it holds a direct grant on),
