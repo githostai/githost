@@ -21,7 +21,7 @@ import ProfileLayout from "../../../../layouts/ProfileLayout.astro";
 import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-view";
 import { HttpError } from "@githost/lib/http-error";
 import { deleteTranscript, sessionPage, type SessionPage } from "../../../../lib/account/sessions";
-import { restingSince } from "../../../../lib/account/agent-state";
+import { restingSince, WAITS_FOR_PLACE } from "../../../../lib/account/agent-state";
 import { overflowWords } from "../../../../lib/where";
 import { agentPath, blobPath, commitPath, loginParam, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
@@ -138,11 +138,11 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       <p class="ss-up"><a href={sessionsPath(name)}>Sessions</a></p>
       <h1 class="ss-title">{inWords !== null ? <q>{inWords}</q> : goalLink !== null ? <a href={goalLink}>{title}</a> : title}{goalRef !== null && <span class="ss-ref"> {goalRef}</span>}</h1>
       {goalText !== null && goalText !== "" && <p class="ss-goal">{goalText}</p>}
-      <p class="ss-facts ink-links">
+      <p class="facts-line ss-facts ink-links">
         {/* The agent's header says how it stands now; how this session ended is still this page's to say. */}
         {(!inHeader || !isLive) && (
           <>
-            {!inHeader && <StateLabel id="ss-state" kind="session" state={woken === "waking" ? "starting" : state} label={woken === "waking" ? "Waking" : undefined} size="sm" />}
+            {!inHeader && <StateLabel id="ss-state" kind="session" state={woken === "waking" || (s.queued && state !== "exhausted") ? "starting" : state} label={woken === "waking" ? "Waking" : s.queued && state !== "exhausted" ? "Waiting" : undefined} size="sm" />}
             <span class="ss-fact">
               {isLive
                 ? <>since <Time at={woken === "waking" && s.wokenAt !== null ? s.wokenAt : s.since} /></>
@@ -156,9 +156,10 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         )}
         {s.usage !== null && <span class="ss-fact">{usageWords(s.usage.models)}</span>}
       </p>
-      {(asleep || latest !== undefined) && (
+      {(asleep || s.queued || latest !== undefined) && (
         <p class="ss-latest ink-links">
-          {asleep && (s.asleepWhy === null && closedThere(s)
+          {s.queued && <span>{WAITS_FOR_PLACE}.</span>}
+          {asleep && !s.queued && (s.asleepWhy === null && closedThere(s)
             ? <span>Claude Code isn't open on its machine, and githost can't start it there. What's sent to it waits until someone opens it.</span>
             : s.asleepWhy === null
             // Beside what the header says it waits for, never "nothing to do".
@@ -255,11 +256,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-title a { color: var(--fg-default); }
   .ss-ref { font-weight: var(--fw-normal); color: var(--fg-muted); }
   .ss-goal { margin: 0; max-inline-size: var(--measure); font-size: var(--text-body); line-height: var(--lh-body); color: var(--fg-muted); overflow-wrap: anywhere; }
-  .ss-facts { margin: var(--space-pair) 0 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); }
+  .ss-facts { margin: var(--space-pair) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .ss-facts a { color: var(--fg-default); }
-  /* A dot after each fact that another follows, so a wrapped line ends with one and never starts
-     with one. Drawn, not said: screen readers hear the facts. */
-  .ss-fact:has(~ .ss-fact)::after { content: "·" / ""; margin-inline-start: var(--space-inline); color: var(--fg-subtle); }
   .ss-out { color: var(--fg-attention); }
   .ss-latest { margin: var(--space-inline) 0 0; display: flex; flex-direction: column; gap: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .ss-latest q { color: var(--fg-default); }

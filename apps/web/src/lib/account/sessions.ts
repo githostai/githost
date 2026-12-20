@@ -224,6 +224,7 @@ export function sessionFrom(
     endedWhy: d.endedWhy,
     endedBy: d.endedBy === null ? null : who(d.endedBy),
     unheardSince: d.unheardAt,
+    queued: d.queued === true,
     asleepWhy:
       d.state !== "asleep"
         ? null
