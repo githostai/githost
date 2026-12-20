@@ -11,7 +11,7 @@
 //    the one door), the pack, the settle, and the pull merged (PullsOps.recordMerged).
 // A base with no branch is the gate's blocker ("no base branch"), so the engine always merges.
 //
-// 6. Push hooks (A-473, main's judgeWrite): the merged tip is judged as a push of it by the merger,
+// 6. Push hooks: the merged tip is judged as a push of it by the merger,
 //    from the change lists the engine's merge answered with; a refusal is 422 `hooks` and its pack
 //    goes with the receive. The transaction records the runs (pushhooks-write.ts commitWrite).
 //

@@ -23,7 +23,7 @@ import {
   repoPath,
   runPath,
 } from "../format";
-import { FEED_MARK } from "../page";
+import { localOf } from "./subject.ts";
 import { people } from "../repo/collab";
 import { readyFor, readyTier, isYours } from "../ready-list";
 import { readReviews, repoNames } from "../reviews/read";
@@ -66,12 +66,6 @@ function hookPage(repo: string, url: string): string | null {
       return releasePath(repo, id.split("/").map(decodeURIComponent).join("/"));
   }
 }
-
-/** A page on this host from a full URL: its path and fragment, so it opens here whatever the origin. */
-export const localOf = (url: string): string =>
-  url.startsWith("http")
-    ? new URL(url).pathname + new URL(url).search + new URL(url).hash
-    : url;
 
 /** The page a thread with a repository opens: its pull, its issue, or else its repository's. */
 export function pageOf(
@@ -475,42 +469,22 @@ export async function repliesTo(
 }
 
 /**
- * Move the viewer's feed marker (FEED_MARK) to `at`, the newest event they were shown; it never
- * moves back. 401 for a stranger, before any call.
+ * A look at Home: where "since" counts from, the start of the visit before this one (the Inbox's
+ * POST /visit, githost#157), so it holds still while they look around, on every device, with nothing
+ * to press. Undefined on a first visit, and for a stranger, with no call.
  */
-export async function markFeedSeen(s: Services, at: number): Promise<void> {
-  const accountId = s.viewerId;
-  if (accountId === null)
-    throw new HttpError({
-      status: 401,
-      type: "unauthenticated",
-      message: "Requires authentication",
-    });
-  await onInbox(s, "inbox feed mark", (a) =>
-    InboxClient.mark(a, { accountId }, FEED_MARK, { at }),
-  );
-}
-
-/**
- * Where the viewer's feed marker stands (ms), or undefined when it was never set: a mark at 0,
- * which never moves it back. One call; none for a stranger.
- */
-export async function feedSeen(s: Services): Promise<number | undefined> {
+export async function visitSince(s: Services): Promise<number | undefined> {
   const accountId = s.viewerId;
   if (accountId === null) return undefined;
   const e = await s.env();
   const answer = await s.withSeal((on) => {
-    s.budget.spend("inbox feed mark");
-    return InboxClient.mark(
+    s.budget.spend("inbox visit");
+    return InboxClient.visit(
       { InboxDomain: e.InboxDomain, token: on ?? undefined },
       { accountId },
-      FEED_MARK,
-      { at: 0 },
     );
   });
-  return answer.previous !== null && answer.previous > 0
-    ? answer.previous
-    : undefined;
+  return answer.since ?? undefined;
 }
 
 /**

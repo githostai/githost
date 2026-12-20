@@ -367,8 +367,6 @@ export async function run(t: Helpers): Promise<void> {
         "mention",
         "as a mention",
       );
-      // The old check that the issue's HTML links the agents' pages read /api/repos/R/issues/N/page,
-      // which the system doesn't serve (G-464's shapes); agents' pages aren't API.
     },
   );
 }
