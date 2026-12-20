@@ -39,9 +39,8 @@ on:
       - "packages/lib/src/restore-run.ts"
       - "packages/lib/src/content-digest.ts"
       - "scripts/env.ts"
-  # The devcontainer images follow their bases: a base that moved since its image was built is built
-  # again, under a tag naming the new base (the Tag step). Nothing else is rebuilt by a schedule: its
-  # tag is already in the registry.
+  # The devcontainer images, daily: one whose base or githost layer moved since it was built is built
+  # again, under a tag naming both (the Tag step). Nothing else is built by the schedule.
   schedule:
     - cron: "41 5 * * *"
   workflow_dispatch:
@@ -130,6 +129,16 @@ jobs:
           fi
           if [ -n "${{ inputs.only }}" ] && [ "${{ inputs.only }}" != "${{ matrix.key }}" ]; then
             echo "Not asked for: only ${{ inputs.only }}."
+            echo "yes=false" >> "$GITHUB_OUTPUT"
+          fi
+          # An image on a moving base is built on the schedule (or by hand), never at a push: its layer
+          # moves with nearly every push to main, and five builds each time cost more than a runner a
+          # day old does (a deploy takes the newest, selfhost-system.ts). Every other image is built
+          # at a push, and not on the schedule.
+          if [ "${{ github.event_name }}" = schedule ] && [ -z "${{ matrix.base }}" ]; then
+            echo "yes=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "${{ github.event_name }}" = push ] && [ -n "${{ matrix.base }}" ]; then
             echo "yes=false" >> "$GITHUB_OUTPUT"
           fi
 

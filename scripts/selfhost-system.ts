@@ -935,14 +935,16 @@ if (newImages.size > 0 && !keepImages)
       const dockerfile = relative(root, resolve(roleDir(w.role), c.dockerfile));
       const tag = imageTag(dockerfile, root, c.target);
       const repo = `${accountId}/githost-${c.key}`;
-      // A stage on a moving base (a devcontainer image): CI's newest build of this commit's layer,
-      // never built here, since its base is CI's to follow. One CI hasn't pushed yet is left out of
-      // this deploy, and an agent asking for it starts on the standard image (engine agent-start.ts).
+      // A stage on a moving base (a devcontainer image): CI's newest build, never built here. CI
+      // builds these once a day as their base and githost's layer move, not at each push, so its
+      // githost-runner may be a day older than this deploy's, as a person's may be. One CI hasn't
+      // pushed yet is left out, and an agent asking for it starts on the standard image (engine
+      // agent-start.ts).
       if (c.base !== undefined) {
-        const built = await newestBuilt(reg, repo, tag);
+        const built = await newestBuilt(reg, repo);
         if (built === undefined) {
           say(
-            `  ${c.key} ${tag}-…: not in the registry yet (CI's images.yml builds it on ${c.base} on main); left out, so its agents start on the standard image`,
+            `  ${c.key}: not in the registry yet (CI's images.yml builds it on ${c.base} daily); left out, so its agents start on the standard image`,
           );
           continue;
         }

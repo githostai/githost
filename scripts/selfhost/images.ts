@@ -182,20 +182,18 @@ export interface RegistryClient {
 }
 
 /**
- * The image CI built last of those tagged `<tag>-<base digest>` (a stage on a moving base, built by
- * images.yml as the base moves): its tag and digest, or undefined when CI has built none for `tag`.
- * Newest by when it was made, since the base digests in the tags say nothing of order.
+ * The image CI built last in `repo` (a stage on a moving base, which images.yml builds on a schedule as
+ * the base and githost's layer move): its tag and digest, or undefined when CI has built none. Newest by
+ * when it was made, since the base digests in the tags say nothing of order. Its githost-runner may be
+ * up to a day older than the deploy's, as one a person runs may be.
  */
 export async function newestBuilt(
   reg: RegistryClient,
   repo: string,
-  tag: string,
 ): Promise<{ tag: string; digest: string } | undefined> {
   let best: { tag: string; digest: string; at: number } | undefined;
   const undated: string[] = [];
-  for (const t of (await reg.tags(repo)).filter((x) =>
-    x.startsWith(`${tag}-`),
-  )) {
+  for (const t of await reg.tags(repo)) {
     const m = await reg.manifest(repo, t);
     if (m === null) continue;
     const created = await reg.created(repo, t);
@@ -207,7 +205,7 @@ export async function newestBuilt(
   // Newest is chosen by `created`: without it among several, the pick would be the registry's order.
   if (best !== undefined && best.at === 0 && undated.length > 1)
     throw new Error(
-      `${repo}: ${undated.length} tags of ${tag} have no creation time to choose the newest by: ${undated.join(", ")}`,
+      `${repo}: ${undated.length} tags have no creation time to choose the newest by: ${undated.join(", ")}`,
     );
   return best === undefined
     ? undefined

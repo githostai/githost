@@ -1,5 +1,5 @@
 // The images a deploy takes from the registry (images.ts): of the tags CI pushed for a stage on a
-// moving base, `<tag>-<base digest>`, the one made last; none when CI has built none for this tag.
+// moving base, `<layer>-<base digest>`, the one made last, whatever its layer; none when CI has built none.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { newestBuilt, type RegistryClient } from "./images.ts";
@@ -18,20 +18,16 @@ function fake(
 }
 
 void describe("newestBuilt", () => {
-  void it("takes the tag made last among this layer's, whatever its base digest", async () => {
+  void it("takes the tag made last, whatever its layer or base digest", async () => {
     const reg = fake({
       "src-aaa-111111111111": { digest: "sha256:old", created: 1_000 },
-      "src-aaa-222222222222": { digest: "sha256:new", created: 2_000 },
-      "src-bbb-333333333333": { digest: "sha256:other layer", created: 3_000 },
-      "src-aaa": { digest: "sha256:no base", created: 4_000 },
+      "src-bbb-333333333333": { digest: "sha256:new", created: 3_000 },
+      "src-aaa-222222222222": { digest: "sha256:between", created: 2_000 },
     });
-    assert.deepEqual(
-      await newestBuilt(reg, "acct/githost-dc-rust", "src-aaa"),
-      {
-        tag: "src-aaa-222222222222",
-        digest: "sha256:new",
-      },
-    );
+    assert.deepEqual(await newestBuilt(reg, "acct/githost-dc-rust"), {
+      tag: "src-bbb-333333333333",
+      digest: "sha256:new",
+    });
   });
 
   void it("refuses to guess among several tags none of which says when it was made", async () => {
@@ -40,17 +36,14 @@ void describe("newestBuilt", () => {
       "src-aaa-222222222222": { digest: "sha256:b" },
     });
     await assert.rejects(
-      newestBuilt(reg, "acct/githost-dc-rust", "src-aaa"),
-      /2 tags of src-aaa have no creation time/,
+      newestBuilt(reg, "acct/githost-dc-rust"),
+      /2 tags have no creation time/,
     );
   });
 
-  void it("is undefined when CI has pushed none for this layer", async () => {
-    const reg = fake({
-      "src-bbb-333333333333": { digest: "sha256:x", created: 1 },
-    });
+  void it("is undefined when CI has pushed none", async () => {
     assert.equal(
-      await newestBuilt(reg, "acct/githost-dc-rust", "src-aaa"),
+      await newestBuilt(fake({}), "acct/githost-dc-rust"),
       undefined,
     );
   });
