@@ -494,7 +494,7 @@ export async function run(t: Helpers) {
       );
       const n = notices.find((x) => x.subject.title.includes(workerLogin));
       expect(
-        /3 open items were handed to you; 1 item in a repository you can't reach was left unassigned; 1 agent it made reports to you now$/.test(
+        /3 open items were handed to you; 1 item couldn't be handed to anyone and was left unassigned; 1 agent it made reports to you now$/.test(
           n!.subject.title,
         ),
         `notice: ${n!.subject.title}`,

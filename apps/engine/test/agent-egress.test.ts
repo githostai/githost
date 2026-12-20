@@ -263,13 +263,18 @@ void describe("ContainerEgress", () => {
       ["POST", "/api/runner/sessions/s-1/token"],
       ["PUT", "/api/runner/sessions/s-1/transcript"],
     ] as const) {
-      const r = await call(method, path, SENT);
+      const r = await call(method, path, {
+        ...SENT,
+        headers: { ...SENT.headers, "content-digest": "sha-256=:stated:" },
+      });
       assert.deepEqual(r, { status: 200, body: "answer" }, path);
       const last = asked.at(-1);
       assert.ok(last !== undefined);
       assert.deepEqual([last.method, last.path], [method, path]);
       assert.deepEqual(await claimOn(last), CLAIM);
       assert.equal(last.headers["x-githost-owner"], String(MINE.ownerId));
+      // What its sender hashed goes on, for api to check the body by.
+      assert.equal(last.headers["content-digest"], "sha-256=:stated:");
       assert.equal(last.headers.cookie, undefined);
       assert.equal(last.headers["x-api-key"], undefined);
     }

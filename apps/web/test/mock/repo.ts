@@ -3131,6 +3131,10 @@ export class RepoDomain {
     // The viewer's watches in atlas (the repository keeps them): src/ on main, and README.md on the
     // default branch (a file page's Watch shows it); a put answers with one made (the page doesn't
     // read it), a delete as done.
+    if (request.method === "PUT" && url.pathname === "/subscription")
+      return json({ subscribed: true, at: now });
+    if (request.method === "DELETE" && url.pathname === "/subscription")
+      return new Response(null, { status: 204 });
     if (request.method === "GET" && url.pathname === "/watches")
       return json({
         watches: [
@@ -5437,6 +5441,19 @@ export class InboxDomain {
       /^\/mutes\/(repo|thread|subject)\/[^/]+$/.test(path)
     )
       return new Response(null, { status: 204 });
+    if (request.method === "PUT" && path === "/mutes/repo/7")
+      return json({
+        kind: "repo",
+        key: "7",
+        target: "7",
+        label: "acceptance/atlas",
+        repoId: 7,
+        until: null,
+        createdAt: now,
+      });
+    // ada watches all of atlas.
+    if (request.method === "GET" && path === "/subscriptions")
+      return json({ subscriptions: [{ repoId: 7, at: now - H }], next: null });
     if (path === "/messages") return json({ messageId: "m2" });
     if (
       request.method === "POST" &&

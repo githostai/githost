@@ -44,7 +44,7 @@ export interface NotificationSettings {
 }
 
 /** The viewer's Inbox: 401 for a stranger, before any call. */
-function viewerInbox(s: Services): { accountId: number } {
+export function viewerInbox(s: Services): { accountId: number } {
   if (s.viewerId === null)
     throw new HttpError({
       status: 401,
@@ -54,7 +54,7 @@ function viewerInbox(s: Services): { accountId: number } {
   return { accountId: s.viewerId };
 }
 
-const inboxAccess = async (s: Services, on: string | null) => ({
+export const inboxAccess = async (s: Services, on: string | null) => ({
   InboxDomain: (await s.env()).InboxDomain,
   token: on ?? undefined,
 });

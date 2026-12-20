@@ -164,8 +164,8 @@ On a fresh instance the deploy does the reverse. engine goes up first without th
 engine again with it.
 
 Another instance in the same account keeps everything, even one whose prefix begins with this one's
-(`gh-test` beside `gh`). What an older release of this instance made under its prefix, such as a
-queue that was since folded into another, goes too.
+(`gh-test` beside `gh`). Removal deletes only the names a deploy or a [trial](#a-trial-instance) makes. Any
+other name under the prefix, it lists and leaves in place.
 
 The instance's secrets folder files (`githost-system.<env>.env` holds its keys) are yours to delete
 once you no longer need what they open.
