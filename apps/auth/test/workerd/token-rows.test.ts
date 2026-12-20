@@ -332,3 +332,45 @@ it("carries on a page of agents within what credential/carry declares, however m
   expectWithin("credential/carry", await step(0));
   expectWithin("credential/carry", await step(1_073_950_000 + 7));
 });
+
+it("wakes to warn that an agent's tokens end within what credential/ending declares", async () => {
+  await makeWorld(RATELIMIT_FIXTURES.anAgentLeasesFromItsOwnerSSharedBucket);
+  await makeToken();
+  await keepEnded(60);
+  const step = async () =>
+    await runInDurableObject(stubOf("agent"), async (instance) => {
+      if (!(instance instanceof AccountDomain))
+        throw new Error("not an Account");
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
+      if (context === undefined) throw new Error("not constructed");
+      const { sql } = context;
+      const accountId = context.entity.accountId;
+      // Its last token ends in three days, inside the week's warning.
+      sql.exec(
+        "INSERT INTO audit_act (id, head, homes) VALUES (1, '{}', '[]')",
+      );
+      sql.exec(
+        "UPDATE Token SET expiresAt = ? WHERE kind = 'p' AND revokedAt IS NULL",
+        Date.now() + 3 * 86_400_000,
+      );
+      sql.exec("DELETE FROM audit_act");
+      const generation =
+        (EndingSql.selectWake(sql, accountId)?.generation ?? 0) + 1;
+      EndingSql.upsertWake(sql, {
+        accountId,
+        dueAt: Date.now(),
+        generation,
+        toldEnd: null,
+      });
+      return await spentBy(context, (c) =>
+        CredentialActor.receive(
+          { context: c },
+          { type: "credential/ending", generation },
+        ),
+      );
+    });
+  expectWithin("credential/ending", await step());
+});

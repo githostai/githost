@@ -65,6 +65,10 @@ const credentialPolicies: Queue.Policies<CredentialMessage> = {
     kind: "must-not-be-lost",
     why: "Nothing else tells a person that an agent's tokens are about to run out. TokenEndingWake keeps its time and generation; the receiver never throws, and queues its own successor until the tokens end.",
     cost: EndingOps.WAKE_COST,
+    // Measured at 13 read and 4 written with one live token beside 60 ended (token-rows.test.ts). When
+    // its tokens were last used reads one row more for each live token past the first, so an agent
+    // near the tokens cap (500, or as raised, 5,000) would go over: a few is what agents hold.
+    rows: { read: 40, written: 8 },
   },
   "credential/ending-notice": {
     kind: "must-not-be-lost",
