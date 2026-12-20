@@ -462,11 +462,11 @@ async function openReceive(
   if (!held.ok) return { overLimit: held, refs: refused };
 
   const now = Date.now();
-  const id = crypto.randomUUID();
   const prefix = storageKey(repo.repoId);
   const key = `${prefix}/${String(now)}-${crypto.randomUUID()}.pack`;
   const windowMs = pushWindowMs(req.declared);
   const exp = now + windowMs;
+  const id = PacksSql.receiveId(exp);
   const packs = context.storage.transactionSync((): PacksSql.Val[] => {
     // Not the hidden packs: what a push builds on is then always in a
     // pack a clone is given, so no push makes a ref reach into a hidden one.
