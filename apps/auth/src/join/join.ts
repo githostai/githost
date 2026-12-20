@@ -42,6 +42,8 @@ type JoinRow = {
   runnerId: string | null;
   refusedAt: number | null;
   others: string | null;
+  /** The token the yes came on; null for a person signed in themselves. */
+  addedThrough: string | null;
 };
 
 /**
@@ -58,7 +60,11 @@ interface JoinComputer {
   readonly ip: string;
   /** Roughly where, as Cloudflare says; "" where it doesn't. */
   readonly place: string;
-  readonly words: readonly string[];
+  /**
+   * The three words its terminal shows. Null to a token: a yes on a token must bring them from the computer
+   * itself, so a code given away can't add a computer nobody looked at.
+   */
+  readonly words: readonly string[] | null;
   readonly answeredAt: number;
 }
 
@@ -153,7 +159,11 @@ function stateOf(row: JoinRow, collected: boolean): JoinState {
 const othersOf = (row: JoinRow): readonly number[] =>
   row.others === null ? [] : (JSON.parse(row.others) as number[]);
 
-function viewOf(row: JoinRow, collected: boolean): JoinView {
+function viewOf(
+  row: JoinRow,
+  collected: boolean,
+  showWords: boolean,
+): JoinView {
   return {
     id: row.id,
     state: stateOf(row, collected),
@@ -166,7 +176,7 @@ function viewOf(row: JoinRow, collected: boolean): JoinView {
             system: row.system ?? "",
             ip: row.ip ?? "",
             place: row.place ?? "",
-            words: (row.words ?? "").split(" "),
+            words: showWords ? (row.words ?? "").split(" ") : null,
             answeredAt: row.answeredAt,
           },
     runnerId: row.runnerId,

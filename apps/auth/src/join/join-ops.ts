@@ -1,8 +1,14 @@
 // Adding a computer with a code, at the account it will belong to
 // (docs/contributing/runners.md, "Joining a computer"). Whoever may add a computer makes the code and
-// says yes to the computer that answered it, each time signed in to githost themselves: never on a token,
-// nor in a browser a token opened. The person at the computer says yes there. Only then does the computer
-// collect a credential, with the secret it answered with.
+// says yes to the computer that answered it: signed in to githost themselves, or on their own full-access
+// token (docs/api/runners.md), never a fine-grained one, a connector's or an agent's, and never in a browser
+// a token opened. The person at the computer says yes there. Only then does the computer collect a
+// credential, with the secret it answered with.
+//
+// What the three words protect holds on a token too: the page shows them beside the computer's terminal, so
+// a person says yes to the computer they're looking at. A token is shown none (JoinView), so its yes has to
+// bring them from the computer itself, and a wrong one ends the code: a code given away, or guessed at, adds
+// nobody's computer unseen.
 //
 // Who may is asked three times: as the code is made, at the page's yes, and as the computer collects, because
 // that's when the credential is made. A code that doesn't work is one answer, whatever the reason.
@@ -58,8 +64,14 @@ function collected(context: Account.Context, row: Join.Row): boolean {
   return runner !== undefined;
 }
 
-const view = (context: Account.Context, row: Join.Row): Join.View =>
-  Join.viewOf(row, collected(context, row));
+/** The token the caller came on, or null for a person signed in themselves. */
+function tokenOf(access: Account.ContextAccess): string | null {
+  const credential = AccountOps.principalOf(access)?.credential;
+  return credential?.kind === "token" ? credential.id : null;
+}
+
+const view = (access: Account.ContextAccess, row: Join.Row): Join.View =>
+  Join.viewOf(row, collected(access.context, row), tokenOf(access) === null);
 
 /** POST /joins: a code for one computer, shown this once. Its hash is kept here, and whose it is in D1. */
 async function make(
@@ -117,7 +129,7 @@ async function look(
   await RunnerOps.requireRole(access, "owner");
   const row = find(access.context, id, now);
   if (row === undefined) throw noJoin();
-  return view(access.context, row);
+  return view(access, row);
 }
 
 /** POST /joins/:id/add's body: the words the page showed, and who else may start agents there. */
@@ -134,7 +146,12 @@ function parseAdd(body: Readonly<Record<string, unknown>>): {
     throw invalid(
       "others: at most " + String(Join.MAX_OTHERS) + " account ids",
     );
-  return { words: typeof words === "string" ? words : "", others };
+  // As the terminal shows them or the page did: any case, any spacing.
+  const said =
+    typeof words === "string"
+      ? words.trim().toLowerCase().split(/\s+/).join(" ")
+      : "";
+  return { words: said, others };
 }
 
 /**
@@ -152,7 +169,15 @@ async function add(
   const { context } = access;
   const { accountId } = RunnerOps.requireLiveOwner(context);
   RunnerOps.requireRoom(context);
-  if (find(context, id, now)?.words !== yes.words) throw noJoin();
+  const through = tokenOf(access);
+  const asked = find(context, id, now);
+  if (asked === undefined) throw noJoin();
+  if (asked.words === null || !sameText(asked.words, yes.words)) {
+    // On a token, nothing showed the words: a wrong one is a guess, and it ends the code.
+    if (through !== null && asked.words !== null && asked.addedAt === null)
+      JoinSql.refuse(context.sql, { accountId, id }, now);
+    throw noJoin();
+  }
   const row = JoinSql.add(
     context.sql,
     { accountId, id },
@@ -161,13 +186,14 @@ async function add(
       now,
       runnerId: RunnerOps.newRunnerId(),
       others: [...new Set(yes.others)].filter((other) => other !== by),
+      through,
     },
   );
-  if (row !== undefined) return view(context, row);
+  if (row !== undefined) return view(access, row);
   // Pressed twice: it's as it was said the first time.
   const before = find(context, id, now);
   if (before === undefined || before.addedAt === null) throw noJoin();
-  return view(context, before);
+  return view(access, before);
 }
 
 /** POST /joins/:id/refuse: "Not this computer", or a code no longer wanted. The code is done. */
@@ -360,9 +386,9 @@ async function collect(
             allowedId,
             change: "added",
             changedBy: addedBy,
-            // Said by a person signed in themselves: a code's routes refuse a token, and a browser one
-            // opened, before they come here (AccountDomain, requireSignedInPerson).
-            through: "session",
+            // Said by a person signed in themselves, or on their own full-access token: a code's routes
+            // refuse any other, and a browser a token opened, before they come here (AccountDomain).
+            through: before.addedThrough ?? "session",
             at: now,
           },
         );

@@ -72,7 +72,7 @@ const c = view?.computer ?? null;
       </dl>
       <div class="jc-words-box">
         <p class="jc-words-h">Its terminal shows these words:</p>
-        <p class="jc-words" lang="en">{c?.words.join(" ")}</p>
+        <p class="jc-words" lang="en">{c?.words?.join(" ")}</p>
       </div>
       {view.state === "asking" ? (
         <p>Waiting for the person at that computer to say yes there. <a href={here}>Look again</a></p>
