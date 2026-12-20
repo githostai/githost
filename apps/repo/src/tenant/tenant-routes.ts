@@ -1091,8 +1091,9 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, service(["mcp"], "projects")],
     subrequests: 0,
     summary:
-      "{repos: number[] (≤ 1000)} → Projects.StandingAnswer: the caller's standing, as GET /projects/standing's; an agent's cap on what a collaborator's role gives it, by its grant's and token's organization_projects; and which of those repositories (a Project's items') the caller reads here, as GET /reach/role judges it, an agent's chain, grant and token narrowing it; signed out, the public ones. A repository not this Tenant's isn't read here. A Project redacts an item whose repository isn't in it.",
-    rows: { read: 10, written: 0 },
+      "{repos: number[] (≤ 1000)} → Projects.StandingAnswer: the caller's standing, as GET /projects/standing's; an agent's cap on what a collaborator's role gives it, by its grant's and token's organization_projects; and which of those repositories (a Project's items') the caller reads here, as GET /reach/role judges it, an agent's chain, grant and token narrowing it; signed out, the public ones. A repository not this Tenant's isn't read here. A Project redacts an item whose repository isn't in it. With {teams: number[] (≤ MAX_TEAM_COLLABORATORS)}, the Project's own: which of them the caller is in, a person inside an organization only.",
+    // The Project's teams add at most a team_members row and a teams row each (≤ 100 of each).
+    rows: { read: 210, written: 0 },
   },
   {
     aspect: "projects",

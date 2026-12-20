@@ -21,6 +21,7 @@ import {
   serviceSeal,
   stubOf,
 } from "./replay.ts";
+import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 
 /** POST /verify with `credential` as the bearer, for `aud`. */
 async function verify(
@@ -976,7 +977,9 @@ describe("an instance_export token (program#375)", () => {
     const forAdmin = await serviceSeal("api", "instance-export", {
       for: ACCOUNTS.admin,
     });
+    const rows = await countRowsAt("admin");
     expect(await record(view.tokenId, forAdmin, 501)).toBe(204);
+    expectWithinRoute("POST /tokens/:tokenId/exported", rows());
     expect(await record(view.tokenId, forAdmin, null)).toBe(204);
     expect(await record(view.tokenId, forAdmin, 0, { project: 7 })).toBe(204);
     // One kind at a time, and an id for a Project.

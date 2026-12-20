@@ -1817,6 +1817,16 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a binary file's blame is a page that says it has no lines to blame, not an error", async () => {
+    const res = await fetch(
+      `${base}/acceptance/atlas/blame?ref=refs%2Fheads%2Fmain&path=assets%2Flogo.png`,
+      { headers: { cookie: `githost_session=${SESSION}` } },
+    );
+    const page = await res.text();
+    assert.equal(res.status, 200, page.slice(0, 300));
+    assert.ok(page.includes("Binary file: no lines to blame."));
+  });
+
   void test("a history pushed in one go reads old: legacy's pages date each commit by its own committer date", async () => {
     const get = async (path: string) =>
       (
@@ -6127,10 +6137,21 @@ void describe("server rendering", () => {
       ),
       /done=Saved\./,
     );
+    // A form without topics saves the rest and leaves the topics as they are.
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings", {
+          action: "about",
+          description: "CSV, by agents.",
+          default_branch: "main",
+        }),
+      ),
+      /done=Saved\./,
+    );
     // A form without a field it sets changes nothing: read as empty, it would clear it.
     assert.match(
       where(await post("/acceptance/atlas/settings", { action: "about" })),
-      /failed=That form had no description, topics or default branch, so nothing changed\./,
+      /failed=That form had no description or default branch, so nothing changed\./,
     );
     // Pull requests: how they merge, as atlas's settings say; at least one way stays allowed.
     assert.match(atlas, /<h2 id="pulls-h"[^>]*>Pull requests<\/h2>/);

@@ -19,8 +19,9 @@ import OrgFacts from "../../../../components/OrgFacts.astro";
 import ProfileLayout from "../../../../layouts/ProfileLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { PERMISSIONS, type Permission } from "../../../../lib/access";
-import { accountPath, repoPath, repoSettingsPath, teamPath } from "../../../../lib/format";
+import { accountPath, ownerProjectsPath, repoPath, repoSettingsPath, teamPath } from "../../../../lib/format";
 import { orgTabs } from "../../../../lib/nav";
+import { teamProjectPage } from "../../../../lib/projects/team-projects";
 import { unsent } from "../../../../lib/form-fields";
 import { flash } from "../../../../lib/page";
 import { readOrg } from "../../../../lib/account/orgs";
@@ -88,7 +89,7 @@ if (Astro.request.method === "POST") {
   }
 }
 
-const [list, repos] = await Promise.all([teamPeople(services, o, team.id, at.after === null ? 0 : Number(at.after)), teamRepoPage(services, o, team.slug)]);
+const [list, repos, projects] = await Promise.all([teamPeople(services, o, team.id, at.after === null ? 0 : Number(at.after)), teamRepoPage(services, o, team.slug), teamProjectPage(services, o.id, team.id)]);
 const members = list.items;
 const links = keyLinks(Astro.url, at, list.next === null ? null : String(list.next));
 // A team's members aren't counted by the Tenant: exact on the last page, a lower bound before it.
@@ -165,6 +166,26 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
       </ul>
     )}
     {repos.more && <p class="small">The first {repos.items.length} are listed; each repository's Settings › Collaborators and teams says the rest.</p>}
+  </section>
+
+  <section class="set-sec" aria-labelledby="team-projects-h">
+    <div class="sec-head"><h2 id="team-projects-h">Projects {projects.items.length > 0 && <Count n={projects.more ? atLeast(projects.items.length + 1) : exactly(projects.items.length)} quiet one="Project" many="Projects" />}</h2></div>
+    {projects.items.length === 0 ? (
+      <p class="set-sheet set-empty">No Project gives {team.name} a role yet. A Project's admin adds the team under its Settings › Manage access.</p>
+    ) : (
+      <ul class="sheet ot-sheet" aria-labelledby="team-projects-h">
+        {projects.items.map(({ project: p, role }) => (
+          <li>
+            <div class="ot-row ot-repo">
+              <span class="ot-who"><a href={`${ownerProjectsPath("orgs", o.login)}/${String(p.number)}`}>{p.title}</a>{!p.public && <Label size="sm">Private</Label>}{p.closed && <Label size="sm">Closed</Label>}</span>
+              <span class="small">{role.charAt(0).toUpperCase() + role.slice(1)}</span>
+              <a class="small" href={`${ownerProjectsPath("orgs", o.login)}/${String(p.number)}/settings/access`} aria-label={`Change ${team.name}'s access to ${p.title}`}>Change</a>
+            </div>
+          </li>
+        ))}
+      </ul>
+    )}
+    {projects.more && <p class="small">The first {projects.items.length} are listed; each Project's Settings › Manage access says the rest.</p>}
   </section>
 
   {manages && (
