@@ -729,7 +729,8 @@ describe("the artifacts list", () => {
       );
       expect(last.body.artifacts).toHaveLength(20);
       const next = last.body.next;
-      expect(next).toEqual({ before: expect.any(Number), total: 5000 });
+      expect(next?.total).toBe(5000);
+      expect(next?.before).toBeGreaterThan(0);
       const rows = await rowsOf(stub, async () => {
         const got = await get<Listed>(
           stub,
