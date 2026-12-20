@@ -11,7 +11,7 @@ order: 21
 On an instance that runs paid plans with Stripe ([Billing with Stripe](../selfhost/deploy.md#billing-with-stripe-optional)), an
 account's owner manages its plan on its pages: **Settings → Billing** for a user, the organization's
 **Settings** for an organization (its owners). Everywhere else those pages show no billing. Paying is
-a user's act, signed in on the web: there is no API for it, so no token or agent can start it.
+a user's act, signed in on the web, so no token or agent can start it.
 
 - **Upgrade** goes to a Stripe Checkout Session for the plan. Stripe returns the user to the page
   they came from, with `?checkout=done` or `?checkout=canceled`. A plan that isn't sold is refused,

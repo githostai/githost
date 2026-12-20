@@ -55,7 +55,7 @@ A repack joins small packs and removes duplicates. It never drops an object, eve
 - **It copies entries and doesn't search for new deltas,** and reads at most 4 GiB. A pack over half of that is **frozen** and isn't merged again, so any two others always fit in one merge.
 - **Packs that only kept history needs are hidden from clones,** and are merged only with each other. So a merge never widens what a clone may be sent.
 
-The Container's size follows the repository's (`apps/engine/src/engine-size.ts`). Disk runs out before memory: past about 15 GB of packs, the largest size can run out of room ([#411](https://githost.ai/githost/githost/issues/411)).
+The Container's size follows the repository's (`apps/engine/src/engine-size.ts`): each start picks the smallest instance with the memory to index its objects and the disk to hold its packs, with room beside them for a merge's output.
 
 ## Reclaiming what nothing reaches
 

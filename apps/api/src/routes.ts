@@ -4037,6 +4037,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "GET",
+    path: "/api/v3/search/wikis",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 1,
+    summary:
+      "Ours: the pages that say `q` in every wiki the caller reads, best first by exact words, to the first 100: {incomplete_results, items: [{name, path, title, title_ranges, html_url, repository, lines}]}, with no count, and `withheld` naming a permission the token lacks. in:title, in:body, user: and org: narrow it; 422 for any other qualifier, or with no word to look for. The Link's next is there only when a page the caller reads follows. Repo's merged read (1) (rest searchWikis).",
+  },
+  {
+    aspect: "rest",
     method: "POST",
     path: "/api/v3/repos/:owner/:repo/provenance/sessions",
     accepts: [raw],

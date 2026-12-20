@@ -1290,6 +1290,18 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "feed",
     method: "GET",
+    path: "/feed/wikis",
+    accepts: [principal, service(["repo"], "reads")],
+    subrequests: 1,
+    summary:
+      "The reader's best matches (?q=&limit=&in=&owner=) among this Tenant's wiki pages that aren't public, as it reads them now, with the reader's (sig, epoch): a /feed/pull answer.",
+    // A row for each match ranked, of the newest WIKI_WALK, and about 700 besides, whoever reads:
+    // 5,698 at 5,000 matches and at 6,000 (reads-wikis.test.ts). Wikis that don't match cost nothing.
+    rows: { read: 6_000, written: 0 },
+  },
+  {
+    aspect: "feed",
+    method: "GET",
     path: "/feed/head",
     accepts: [principal, service(["repo"], "head")],
     subrequests: 1,

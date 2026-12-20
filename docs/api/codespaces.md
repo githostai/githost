@@ -71,7 +71,8 @@ service its `connection` names for the tunnel's relay, and opens an SSH session 
   | `DELETE /tunnels/{codespace_name}/ports/{port}`                                      | `{}`                                                                             |
 
   githost keeps no ports. gh forwards a port inside its SSH session to the machine, and these calls are
-  only gh making sure the port is listed.
+  only gh making sure the port is listed. They don't count against the API's rate
+  limits: each makes at most two calls, and a call without a token makes none.
 
 - **`gh codespace cp` needs `-e`** (or `-- -O`), because of a bug in gh itself: it runs `scp` in a mode
   the server side doesn't take ([cli/cli#12775](https://github.com/cli/cli/issues/12775)). GitHub's own
@@ -92,7 +93,7 @@ GitHub's object, with these values:
   `cpus` in whole cores, so `standard-1`'s half a vCPU shows as `cpus: 1`, and its `display_name` says
   "½-core".
 - **`state`** is one of GitHub's values, as the machine last said it. A list and one codespace's read say
-  the same:
+  the same, and each start, and each change githost-runner reports, reaches them within moments:
 
   | `state`        | The machine                                                                                           |
   | -------------- | ----------------------------------------------------------------------------------------------------- |
@@ -116,17 +117,3 @@ GitHub's object, with these values:
   It's `null` for one that idleness never shuts down, and until the machine has said.
 - **`created_at`** is when the agent was made. **`updated_at`** is its session's or machine's latest change,
   and **`last_used_at`** the same or later.
-
-## Where githost differs
-
-- **Your list holds your own agents,** not organizations' agents whose chain you head. You can still open
-  each of those by its name.
-- **A list says what the machine last told:** each start, and each change githost-runner reports, reaches your
-  list within moments.
-- **Left out rather than made up:** `git_status`'s counts and ref, `location`, the repository's `private`,
-  and `devcontainer_path`, which githost doesn't know.
-- **Codespaces aren't created, deleted or given another machine type** through this API: an agent's machine
-  comes with the agent.
-- **Ports aren't listed:** `gh codespace ports` shows none, as githost keeps no record of what's forwarded.
-- **The tunnel's calls aren't rate limited** as the API's are: each makes at most two calls, and a call
-  without a token makes none.

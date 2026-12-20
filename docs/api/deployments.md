@@ -23,7 +23,7 @@ A workflow's `GITHUB_TOKEN` gets `deployments` from its `permissions:`.
 
 - `GET /api/v3/repos/{owner}/{repo}/deployments?sha=&ref=&task=&environment=` → newest first, a bare
   array, paged with `per_page` (at most 100) and `Link: rel="next"`. `environment` matches without case.
-- `POST …/deployments` `{ref, task?, auto_merge?, required_contexts?, payload?, environment?, description?,
+- `POST …/deployments` `{ref, task?, required_contexts?, payload?, environment?, description?,
   transient_environment?, production_environment?}` → 201 with the deployment, `Location`.
   - `ref` is a branch, a tag (by name or full ref name) or a commit's 40-character id;
     the deployment's `sha` is the commit it names. 422 `No ref found for: …` otherwise.
@@ -67,19 +67,10 @@ performed_via_github_app`.
 - `GET …/environments` → `{total_count, environments}`, by name, paged with `page` and `per_page`.
 - `GET …/environments/{environment_name}` → the environment, or 404. A name with a slash is
   one segment, `%2F` encoded, as on GitHub. Names compare without case.
-- `PUT …/environments/{environment_name}` → 200 with the environment, made or updated.
+- `PUT …/environments/{environment_name}` → 200 with the environment, made or updated. A body
+  that sets `wait_timer`, `prevent_self_review`, `reviewers` or `deployment_branch_policy` is a 422.
 - `DELETE …/environments/{environment_name}` → 204. Its deployments stay; a new deployment to it
   makes it again.
 
 An environment's fields are GitHub's: `id, node_id, name, url, html_url, created_at, updated_at,
 protection_rules` (always `[]`) and `deployment_branch_policy` (always null).
-
-## Where githost differs
-
-- **Protection rules.** `PUT` with `wait_timer`, `prevent_self_review`, `reviewers` or
-  `deployment_branch_policy` asking for a rule answers 422: githost enforces none.
-- **`auto_merge`** is taken and never merges: the deployment is of the ref as it stands.
-- **Webhooks.** The `deployment` and `deployment_status` events aren't sent, and workflows
-  can't be triggered by them.
-- **Actions' `environment:`.** A job naming an environment makes no deployment.
-- **Retention.** GitHub drops statuses after 90 days; githost keeps them (at most 1,000 a deployment).
