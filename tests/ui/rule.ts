@@ -879,6 +879,9 @@ export function insetRule({ tolerance = 0.5 } = {}): Inset[] {
     const table = h.matches("caption") ? h.parentElement : null;
     if (!shows(h)) continue;
     if (table === null && (!isHead(h) || inSheet(h))) continue;
+    // An empty state (a Blankslate, framed or bare) holds its own title: it is never a head over
+    // what follows it.
+    if (table === null && h.matches(".blankslate")) continue;
     const s = table !== null && isSheet(table) ? table : opens(h);
     if (s === undefined) continue;
     const at = start(h);

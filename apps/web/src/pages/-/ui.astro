@@ -436,7 +436,7 @@ const iconNames = Object.keys(ICONS) as IconName[];
       <Specimen title="Blankslate" note="where a page's own list is empty: what would be here and how it gets here; bare without its frame. .empty: one line, where one part of a page is empty">
         <Blankslate icon="git-pull-request" title="No open pull requests">Agents open one with <code>git push origin HEAD:refs/for/main</code>.<Button slot="action">Read how</Button></Blankslate>
         <Blankslate title="Nothing new since your last visit" />
-        <div><p class="empty">No branches deleted in the last 90 days.</p></div>
+        <p class="empty">No branches deleted in the last 90 days.</p>
       </Specimen>
       <Specimen title="Confirm" note="the dialog-less confirmation at ?confirm=: danger, neutral, with fields" scope="c">
         <Confirm id="ui-confirm" title="Revoke builder-7's access?" action="#feedback" value="revoke" confirm="Revoke builder-7's access" cancel="#feedback" focus={false}>Its token stops working at once, for git and the API. Its history stays.</Confirm>
