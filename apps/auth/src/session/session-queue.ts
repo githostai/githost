@@ -93,6 +93,8 @@ async function wakeOne(
   const check = await SessionClient.wakeCheck(access, ref, {
     authors: message.authors,
     from: message.from,
+    also: message.also,
+    count: message.count,
     asked: message.asked,
     at: message.at,
   });

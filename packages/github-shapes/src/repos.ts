@@ -12,6 +12,7 @@ export interface RepoFacts {
   readonly visibility: "public" | "private" | "internal";
   readonly description: string | null;
   readonly homepage: string | null;
+  readonly topics: readonly string[];
   /** A branch name (a `refs/heads/` prefix is taken off); null for an empty repository, as GitHub. */
   readonly defaultBranch: string | null;
   readonly parentId: number | null;
@@ -157,7 +158,7 @@ export function repoUnscopedShape(
     archived: r.settings.archived,
     disabled: false,
     visibility: r.visibility,
-    topics: [],
+    topics: r.topics,
     default_branch:
       r.defaultBranch === null
         ? null
@@ -302,6 +303,7 @@ export function repoMinimalShape(
  */
 export interface RepoListedFacts {
   readonly description: string | null;
+  readonly topics: readonly string[];
   /** A bare branch name or a full ref; null before the first push. */
   readonly defaultBranch: string | null;
   /** The repository this is a fork of; null when it isn't one. */
@@ -329,6 +331,7 @@ export function repoListShape(
     ...("defaultBranch" in r
       ? {
           description: r.description,
+          topics: r.topics,
           fork: r.parentId !== null,
           default_branch:
             r.defaultBranch === null

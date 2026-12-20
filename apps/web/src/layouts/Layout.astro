@@ -124,6 +124,7 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
       </div>
     </footer>
     <script>
+      import { landOnTab } from "../lib/tab-strip.ts";
       // Progressive enhancement only: every menu (a popover) and the drawer (a <dialog>) work
       // without this.
       // 1. After a form post redirects back, move focus to its outcome (data-focus-on-load), so
@@ -242,13 +243,11 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
           else nav.dataset.more = atStart ? "end" : atEnd ? "start" : "both";
         };
         const cur = nav.querySelector<HTMLElement>("[aria-current=page]");
-        // Bring the current tab into the middle, clear of both fades (the browser clamps at the ends,
-        // so a first or last tab sits at its end of the strip, where nothing fades).
-        const center = () => {
-          if (cur && nav.scrollWidth > nav.clientWidth)
-            nav.scrollLeft = cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2;
-          return nav.scrollLeft;
-        };
+        // Bring the current tab toward the middle, clear of both fades, with a tab's start where the
+        // start side's fade ends (2.5rem hidden, seen in full from 5.5rem: underline-nav.css).
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+        const center = () =>
+          cur === null ? nav.scrollLeft : landOnTab(nav, cur, { edge: 2.5 * rem, clear: 5.5 * rem });
         // Center again once the face has loaded (tab widths change with it), unless the reader has scrolled.
         const first = center();
         document.fonts?.ready.then(() => { if (nav.scrollLeft === first) { center(); mark(); } });

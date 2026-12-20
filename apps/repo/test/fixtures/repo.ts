@@ -45,6 +45,7 @@ const REPO_FIXTURES = {
     answer: {
       ...created,
       description: null,
+      topics: [],
       homepage: null,
       defaultBranch: "main",
       state: "live",

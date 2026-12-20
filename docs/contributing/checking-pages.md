@@ -67,6 +67,7 @@ On your branch, `pnpm ui:rule` takes `--paths` or `--only`, `--rule` for one rul
 | `overlapRule` | words are drawn over other words. Ones layered on purpose say so with `data-ui-layered` and a comment with the reason |
 | `h1Rule` | a page doesn't have exactly one h1 |
 | `touchRule` | at 390, a control holds its place but is drawn only on hover, so a finger never finds it |
+| `loudRule` | a page shows more than one loud button (primary, Merge's green, a confirmation's red), so nothing says what the page is for |
 
 `--plant` with `baseline`, `overflow` or `overlap` puts a fault in
 every page, to see the gate fail.

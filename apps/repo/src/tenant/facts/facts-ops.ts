@@ -179,6 +179,7 @@ async function write(context: Tenant.Context): Promise<void> {
       visSeq: change.version,
       public: isPublic,
       description: isPublic ? (repo.description ?? undefined) : undefined,
+      topics: isPublic ? DirectorySql.topicsOf(repo.topics) : undefined,
       defaultBranch: isPublic ? (repo.defaultBranch ?? undefined) : undefined,
       pushedAt: isPublic && repo.pushedAt > 0 ? repo.pushedAt : undefined,
       // What a search result shows beyond the text, as the Tenant's own entry has it (directory-ops).

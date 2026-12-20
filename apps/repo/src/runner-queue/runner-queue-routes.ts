@@ -53,6 +53,16 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
   {
     aspect: "jobs",
     method: "POST",
+    path: "/sessions/stop",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "The owner stops every session the runner runs, as removing its computer asks first (githost#245): a stop job for each live session not already stopping, its work pushed as an agent's own stop would, and each agent's Account told it's stopping, and who asked. Answers how many.",
+    rows: { read: 60, written: 40 },
+  },
+  {
+    aspect: "jobs",
+    method: "POST",
     path: "/jobs",
     accepts: [
       principal,

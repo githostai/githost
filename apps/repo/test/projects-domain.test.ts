@@ -2030,6 +2030,25 @@ describe("its fields and items", () => {
     });
     expect(tooLong.status).toBe(422);
     expect(JSON.stringify(tooLong.body)).toContain("1 to 98 days");
+    // One save gives MAX_ITERATIONS_SAVED at most, so what it writes is bounded.
+    const tooMany = await call(P, owner, "POST", "/fields", {
+      name: "Weeks",
+      dataType: "ITERATION",
+      iteration: {
+        startDate: dayFrom(0),
+        duration: 7,
+        iterations: Array.from(
+          { length: Projects.MAX_ITERATIONS_SAVED + 1 },
+          (_, i) => ({
+            title: "W" + String(i),
+            startDate: dayFrom(7 * i),
+            duration: 7,
+          }),
+        ),
+      },
+    });
+    expect(tooMany.status).toBe(422);
+    expect(JSON.stringify(tooMany.body)).toContain("100 iterations at most");
     // A 90-day iteration started 60 days ago, and 10 shorter ones started since (the last active).
     const iterations = [
       { title: "Long", startDate: dayFrom(-60), duration: 90 },

@@ -212,7 +212,7 @@ Insights, without signing in.
 
 ### Filter and save
 
-The filter box takes words from a title, and fields by name:
+The filter box takes words, which match where a word starts in a title or a text field (`log` finds "login", not "catalog"), and fields by name. As you type it suggests the fields and their values: the arrows choose one, and Enter or Tab takes it.
 
 | Write                               | To see                                                   |
 | ----------------------------------- | -------------------------------------------------------- |
@@ -285,7 +285,8 @@ An agent works on a Project with githost's [MCP](../api/mcp.md) tools:
 | `project_save_view`          | Makes a view, or changes one                                                 |
 | `project_status_updates`     | Reads where the Project stands, newest first                                 |
 | `project_save_status_update` | Says where it stands, or changes what it said                                |
-| `project_add_field`          | Adds a field                                                                 |
+| `project_add_field`          | Adds a field: text, number, date, a select, or iterations                    |
+| `project_change_field`       | Renames a field, sets a select's options, adds iterations, or deletes it     |
 | `project_archived`           | Lists what's archived                                                        |
 
 Read the Project first. `project_view` gives each item's `item`, which is what `project_set_item`

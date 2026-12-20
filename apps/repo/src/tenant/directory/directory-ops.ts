@@ -99,6 +99,7 @@ function entry(
     visibility: r.visibility,
     createdAt: r.createdAt,
     description: r.description,
+    topics: DirectorySql.topicsOf(r.topics),
     defaultBranch: r.defaultBranch,
     parentId: r.parentId,
     updatedAt: r.updatedAt,
@@ -525,6 +526,10 @@ function search(
   if (narrow.owner !== undefined) {
     where.push("lower(o.login) = ?");
     args.push(narrow.owner.toLowerCase());
+  }
+  if (narrow.topic !== undefined) {
+    where.push("EXISTS (SELECT 1 FROM json_each(r.topics) WHERE value = ?)");
+    args.push(narrow.topic);
   }
   if (narrow.pushed?.min !== undefined && narrow.pushed.min !== null) {
     where.push("r.pushed_at >= ?");

@@ -1230,6 +1230,16 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     if (method === "DELETE") return await ReposOps.deleteRepo(call, b, c);
     return await get(() => RestOps.getRepo(call, b, c));
   }
+  if (
+    s.length === 4 &&
+    a === "repos" &&
+    b !== undefined &&
+    c !== undefined &&
+    s[3] === "topics"
+  )
+    return routing.request.method === "PUT"
+      ? await ReposOps.putTopics(call, b, c)
+      : await get(() => ReposOps.getTopics(call, b, c));
   if (a === "repos" && b !== undefined && c !== undefined) {
     const tail = s.slice(3);
     if (tail[0] === "codespaces") {

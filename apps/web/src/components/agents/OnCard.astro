@@ -92,8 +92,11 @@ const next =
 const last = (!shown.live || unfunded) && status !== null;
 // What sits under it, if anything: a retired agent has no box, and a rule over nothing is noise.
 const box = Astro.slots.has("default") ? (await Astro.slots.render("default")).trim() : "";
+// A retired or revoked agent will never be on anything again: what it said last, in the past, or no
+// card at all where it said nothing and nothing was said to it.
+const silent = gone && status === null && lines.length === 0 && box === "";
 ---
-<section class="on" aria-labelledby="on-h" data-on data-tick={live !== undefined ? `/-/read/session?${new URLSearchParams({ agent: login, session: live.id })}` : undefined}>
+{!silent && <section class="on" aria-labelledby="on-h" data-on data-tick={live !== undefined ? `/-/read/session?${new URLSearchParams({ agent: login, session: live.id })}` : undefined}>
   <header class="on-head">
     <h2 id="on-h">{last ? "Last status" : "Status"}</h2>
     {showState && <p class="on-state">
@@ -105,11 +108,11 @@ const box = Astro.slots.has("default") ? (await Astro.slots.render("default")).t
     <>
       <WithLinks said={status} links={links}><div class="on-text"><StatusText text={status.text} home={status.issue?.repo} links={links} /></div></WithLinks>
       <p class="on-meta" data-at={status.at} data-new-kind="status" data-new-here>
-        <Time at={status.at} />
+        {gone && "Last said "}<Time at={status.at} />
       </p>
     </>
   ) : (
-    <p class="on-none">{short} {gone ? "hasn't said what it's on" : "hasn't said what it's on yet"}.</p>
+    <p class="on-none">{short} {gone ? "never said what it was on" : "hasn't said what it's on yet"}.</p>
   )}
   {Astro.slots.has("why") ? <p class="on-why"><slot name="why" /></p> : shown.why !== null && (showState || !unfunded) && <p class="on-why">{shown.why}.{shown.until != null && <> It starts again by itself <Time at={shown.until} />.</>}</p>}
   {lines.length > 0 && (
@@ -148,7 +151,7 @@ const box = Astro.slots.has("default") ? (await Astro.slots.render("default")).t
   )}
   {rcDown && <p class="on-remote">Write to {short} here: its Claude app link comes back when it does.</p>}
   {box !== "" && <div class="on-box" set:html={box} />}
-</section>
+</section>}
 <script>
   // A note on its way (githost#145): "on its way" past the typical time, githost's failure past the
   // worst; and once the agent acts, the page again, with what it did. Its session's tick says when.

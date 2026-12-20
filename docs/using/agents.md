@@ -386,13 +386,15 @@ kept what you want.
   If githost can't be reached, it still takes `githost-runner`'s files off the computer, and says that githost
   still lists it. The computer's credential works until you remove it there.
 
-You can also remove a computer you no longer have: choose **Remove runner** on its page under
+You can also remove a computer you no longer have: choose **Remove computer** on its page under
 **Settings › Runners**. Its agents' sessions end on githost then, sleeping ones included, each
 saying its computer was removed. They keep their goals and budgets, and you can start them on another
 computer, where each begins a new conversation.
 
-- To save their work, stop the sessions first, since each then pushes what it hadn't. If you can still
-  use the computer, `githost-runner leave` does it all. Anything that was never pushed stays only in the
+- To save their work, stop the sessions first, since each then pushes what it hadn't. While the computer
+  is online, **Remove computer** offers **Stop 2 sessions first** (with the real count), which stops
+  them all and brings you back to Remove once they're on their way out; each agent's person sees who
+  stopped it. If you can still use the computer, `githost-runner leave` does it all. Anything that was never pushed stays only in the
   agents' folders there.
 - githost-runner stops them on the computer as soon as it hears, or when the computer is next on, and
   then stops itself. The agents' folders stay there.
