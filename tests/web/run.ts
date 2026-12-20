@@ -15679,10 +15679,21 @@ jobs:
         "Recently updated doesn't put the commented one first",
       );
       expect(
-        plain.html.includes(
-          'href="/acceptance/in-order/issues?sort=updated-desc"',
+        /href="\/acceptance\/in-order\/issues\?[^"]*sort=updated-desc"/.test(
+          plain.html,
         ),
-        "the Sort menu doesn't link Recently updated",
+        `the Sort menu doesn't link Recently updated: ${(plain.html.match(/href="[^"]*sort=[^"]*"/g) ?? []).join(" ")}`,
+      );
+      // Pull requests: the same menu, newest first unless another order is picked.
+      const pulls = (await b.get("/acceptance/atlas/pulls")).html;
+      const pullsUpdated = (
+        await b.get("/acceptance/atlas/pulls?sort=updated-desc")
+      ).html;
+      expect(
+        pulls.includes("Sort: Newest") &&
+          pulls.includes("newest first") &&
+          pullsUpdated.includes("Sort: Recently updated"),
+        "the pull requests list doesn't say its order, or Sort doesn't change it",
       );
       const v = await audit("/acceptance/in-order/issues", plain.html);
       expect(v.length === 0, v.join("\n    "));
