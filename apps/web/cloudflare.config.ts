@@ -6,7 +6,7 @@
 // Astro hands this config `production` for every build and for `astro sync`, whatever was asked
 // (Vite also refuses `local` as a mode name). A deploy is the build that names its instance
 // (GITHOST_INSTANCE, as `--mode production` does for every other Worker); without one, web is
-// built for local use, as the gateway-era config did.
+// built for local use.
 import { defineConfig } from "cf/config";
 import { workerConfig } from "../../config/worker-config.ts";
 import { readInstance } from "../../scripts/selfhost/instance.ts";

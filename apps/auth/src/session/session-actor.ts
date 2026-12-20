@@ -1,6 +1,6 @@
-// The session aspect's queued work: telling the agent's owner its compact state, and the runner its
-// live session is on (session/listed), so the owner's agents list shows it and pick counts it. One
-// message at a time per agent, under SessionState's listed mark (session-ops.ts recompact), which
+// The session aspect's queued work: telling the agent's owner the computer its live session is on
+// (session/listed), as that changes, so pick counts it. One message at a time per agent, under
+// SessionState's listed mark (session-ops.ts recompact), which
 // stays set until the owner has the generation told (session-ops.ts tellListed). And telling the
 // agent's own Inbox that its goal or role was set anew (session/line), after the request that set
 // it, so the request's calls stay its own. And the stop of a revoked or retired agent's session, to its
@@ -11,7 +11,7 @@ import type * as Account from "../account/account.ts";
 import type * as Session from "./session.ts";
 import * as SessionOps from "./session-ops.ts";
 
-/** Tell the owner the agent's compact state as it stands when this runs; `attempt`: failures before it. */
+/** Tell the owner the computer the agent's live session is on as it stands when this runs; `attempt`: failures before it. */
 interface SessionListedMessage {
   readonly type: "session/listed";
   readonly attempt?: number | undefined;
@@ -120,7 +120,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/listed": {
     kind: "must-not-be-lost",
-    why: "The owner's list and pick count the agent as it was last told, and nothing else tells it if this is lost: an agent whose last change was its end would count as running for good. So the mark stays set until the owner has the generation told. Queued because a failed push is tried again with backoff. The receiver never throws: a failed or overtaken push queues its own successor.",
+    why: "Pick counts the agent on the computer it was last told, and nothing else tells it if this is lost: an agent whose last change was its end would count there for good. So the mark stays set until the owner has the generation told. Queued because a failed push is tried again with backoff. The receiver never throws: a failed or overtaken push queues its own successor.",
     cost: 1,
     rows: { read: 40, written: 10 },
   },

@@ -1,4 +1,4 @@
-// The documentation's folders, in the order the nav shows them (githost-product's order: a reader
+// The documentation's folders, in the order the nav shows them (a reader
 // starts, then runs a program, then uses githost day to day; the reference and operators follow).
 // Shared by the pages (prerendered) and search (on demand); no astro:content here, so importing it
 // from a server route doesn't bundle the docs into the Worker.

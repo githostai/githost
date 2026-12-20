@@ -5,7 +5,7 @@
 // header's "administrator"; it decides only whether a link shows, and every admin route asks auth
 // itself). Verify also charges the page view to the account's own `web` bucket.
 //
-// The shed (platform-lead, 2026-12-15): a credential earns a bucket of its own only once it verifies.
+// The shed: a credential earns a bucket of its own only once it verifies.
 // The router sheds presented Authorization headers, not cookies, so web sheds cookies itself: a
 // cookie that names no account, or that auth refuses, is charged to the caller's address on the
 // AnonLimiter, the bucket anonymous API calls use (strangers' page views have PageLimiter, apart). An address that has gone over is remembered by
@@ -95,7 +95,7 @@ export type AddressLimiter = "AnonLimiter" | "PageLimiter" | "RawLimiter";
 
 /**
  * Charge `key` one request on `limiter`: whether it's still under. Every web binds all three
- * (resources.ts). A limiter that fails refuses (fails closed, as main's did, client.ts): a stranger
+ * (resources.ts). A limiter that fails refuses (fails closed): a stranger
  * is never served unlimited. The address isn't held for it, so the next request asks again.
  */
 export async function chargeAddress(
@@ -133,7 +133,7 @@ export function limitedLine(o: {
 /**
  * The meter a page's verify charges: a page view on the `web` bucket for a GET or HEAD; any other
  * method is a form's write, charged as an API client's write is (one unit of `core`, and the
- * secondary write limit), as main charged the web UI's writes (H4 3). Past either, verify answers
+ * secondary write limit). Past either, verify answers
  * no seal and the page is 429.
  */
 /** A download read on a token, charged as an API client's read is: one unit of `core`. */
@@ -223,7 +223,7 @@ export async function identify(
     rid: string;
     /**
      * Whether `cookie` is a token from Authorization rather than the session cookie: a download's
-     * (raw, archives, release assets), which takes any credential the API takes, as main's did.
+     * (raw, archives, release assets), which takes any credential the API takes.
      * Charged to `core`, as the API charges it, and refused with a 401 rather than dropped.
      */
     token: boolean;

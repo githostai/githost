@@ -414,7 +414,7 @@ const CALL: RestoreSql.Budget = { rows: 2_000, bytes: 4 << 20 };
  * iteration the export doesn't have is left out, as it was going when the export was taken, and a
  * multi-select's keeps the options the export has. The last
  * counts the items, drops the staging, brings the object up to this githost's migrations and writes
- * the directory's row (2). Until then the object's schema is held (lib's Schema `held`), so nothing else
+ * the directory's row (3). Until then the object's schema is held (lib's Schema `held`), so nothing else
  * reads or migrates it. Answers the repositories still to be told (repository()), by id here, once done. Safe
  * to repeat: the rows go in once.
  */
@@ -559,7 +559,7 @@ function valueHere(
 const committing = (sql: SqlStorage): boolean =>
   ProjectsRestoreSql.phaseOf(sql) === "rows";
 
-/** The directory's row as the Project now is: what lists show of it, and its counts (2). */
+/** The directory's row as the Project now is: what lists show of it, its counts and its status (3). */
 async function tellDirectory(env: Env, sql: SqlStorage): Promise<void> {
   const p = ProjectsSql.selectProject(sql) ?? noSuchRestore();
   const w = directoryWriter(env);
@@ -580,6 +580,12 @@ async function tellDirectory(env: Env, sql: SqlStorage): Promise<void> {
     items: ProjectsSql.countOpenItems(sql),
     fields: ProjectsSql.countFields(sql),
   });
+  await DirectoryProjects.setStatus(
+    w,
+    p.id,
+    ProjectsSql.newestStatus(sql),
+    p.updatedAt,
+  );
 }
 
 /**

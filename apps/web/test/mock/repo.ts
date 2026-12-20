@@ -59,7 +59,7 @@ const commits = [
     oid: oid(0xa0),
     parents: [oid(0x9f)],
     // Written days before it was committed here (a rebase), and pushed an hour after: its pages
-    // date it by the commit (design-head, 2026-12-15), and the push only on its own page.
+    // date it by the commit, and the push only on its own page.
     author: sig("Ada Lovelace", now - 74 * H),
     committer: sig("Ada Lovelace", now - 26 * H),
     message: "Add parse()",
@@ -506,7 +506,7 @@ function code(action: string, p: Record<string, unknown>): Response {
 }
 
 // acceptance/legacy (13): an almanac whose whole history, written over seven weeks, arrived in one
-// push on Dec 8 (design-head's dates, 2026-12-15): its pages date each commit by its committer
+// push on Dec 8: its pages date each commit by its committer
 // date, so old work reads old; the push is provenance, on a commit's own page. "Moon phases" was
 // written Oct 20 and committed (rebased) Oct 27, so its page says both.
 const LEGACY_PUSH = Date.UTC(2026, 11, 8, 10, 0, 0);
@@ -823,6 +823,7 @@ function legacyRepo(request: Request): Response {
   }
   if (url.pathname === "/issues" || url.pathname === "/pulls")
     return json({ items: [], next: null, counts: { open: 0, closed: 0 } });
+  if (url.pathname === "/issues/finished") return json({ items: [] });
   if (url.pathname === "/watches") return json({ watches: [] });
   return json({ items: [], next: null });
 }
@@ -1740,6 +1741,7 @@ async function notesRepo(request: Request): Promise<Response> {
   }
   if (url.pathname === "/issues" || url.pathname === "/pulls")
     return json({ items: [], next: null, counts: { open: 0, closed: 0 } });
+  if (url.pathname === "/issues/finished") return json({ items: [] });
   return json({ type: "not-found", message: "Not Found" }, 404);
 }
 
@@ -1776,10 +1778,11 @@ function emptyRepo(request: Request): Response {
     });
   if (url.pathname === "/issues" || url.pathname === "/pulls")
     return json({ items: [], next: null, counts: { open: 0, closed: 0 } });
+  if (url.pathname === "/issues/finished") return json({ items: [] });
   return json({ items: [], next: null });
 }
 
-// atlas's CI, in repo's shapes (plat-actors' ci-runs): one workflow, two runs (builder-1's #4,
+// atlas's CI, in repo's shapes: one workflow, two runs (builder-1's #4,
 // failed in test; ada's #5, waiting for a runner), #4's two jobs, and a check run (30) that isn't
 // a job's.
 const CI_HEAD = "c".repeat(40);
@@ -2815,7 +2818,7 @@ export class RepoDomain {
           )
         : json({ commentId: 72 }, 201);
     }
-    // A suggestion applied onto a pull's head: one commit, the comments it took (pull-suggestions).
+    // A suggestion applied onto a pull's head: one commit, the comments it took.
     if (
       request.method === "POST" &&
       /^\/pulls\/\d+\/suggestions$/.test(url.pathname)
@@ -3191,6 +3194,7 @@ export class RepoDomain {
         },
         201,
       );
+    if (url.pathname === "/issues/finished") return json({ items: [] });
     if (url.pathname === "/issues") {
       // Filtered by label and assignee as repo filters them; the rest of the query is ignored here.
       const lbl = url.searchParams.get("labels");
@@ -3402,7 +3406,7 @@ export class RepoDomain {
         ? json({ type: "not-found", message: "Release not found" }, 404)
         : json(r);
     }
-    // A kept tip put back: #64's is builder-1's replaced tip of agents/builder-1/csv. A new ref
+    // A kept tip put back: builder-1's replaced tip of agents/builder-1/csv. A new ref
     // that exists is refused, as repo refuses it.
     const restore = /^\/refs\/kept\/(\d+)\/restore$/.exec(url.pathname);
     if (request.method === "POST" && restore !== null) {
@@ -3438,7 +3442,7 @@ export class RepoDomain {
         ? json({ removed: 1 }, 202)
         : json({ type: "not-found", message: "not kept" }, 404);
     }
-    // Its removals of a commit (removal-client): asking for oid(0xa1) starts removal 3, which is
+    // Its removals of a commit: asking for oid(0xa1) starts removal 3, which is
     // ready (old-idea's kept tip and pull #1 let go, a copy of one file elsewhere); 4 has main in
     // the way; 5 is gone. Any other commit is refused as another under way.
     if (url.pathname.startsWith("/refs/kept/removals")) {
@@ -3617,8 +3621,8 @@ const atlasRelease02 = {
 /** An agent of the acceptance org (directory id, past AGENT_IDS): acceptance/scout. */
 const SCOUT = 2 ** 40 + 2;
 /**
- * What atlas answers anyone of scout's, for its page signed out: its newest words there, and what's closed,
- * one its own and one someone else's.
+ * What atlas answers anyone of scout's, for its page signed out: its newest words there, and what
+ * it finished: a pull request merged, and an issue closed with its words.
  */
 const scoutToStrangers = (url: URL): Response | undefined =>
   url.pathname === "/statuses/1/71"
@@ -3632,29 +3636,32 @@ const scoutToStrangers = (url: URL): Response | undefined =>
         at: now - 2 * H,
         removed: null,
       })
-    : url.pathname === "/issues" &&
-        url.searchParams.get("state") === "closed" &&
-        url.searchParams.get("pulls") === "true"
-      ? listed(
-          [
-            issue(8, "Time the header row", SCOUT, {
+    : url.pathname === "/issues/finished" &&
+        url.searchParams.get("by") === String(SCOUT)
+      ? json({
+          items: [
+            {
               isPull: true,
-              state: "closed",
+              number: 8,
+              title: "Time the header row",
+              by: SCOUT,
               at: now - 5 * H,
-              closedAt: now - 5 * H,
-              mergedAt: now - 5 * H,
-            }),
-            issue(1, "Initial parser", ADA, {
-              isPull: true,
-              state: "closed",
-              at: now - 48 * H,
-              closedAt: now - 48 * H,
-              mergedAt: now - 48 * H,
-            }),
+              words: null,
+              commitOid: null,
+              pull: null,
+            },
+            {
+              isPull: false,
+              number: 6,
+              title: "The header row is read twice",
+              by: SCOUT,
+              at: now - 6 * H,
+              words: "It's read **once** now.",
+              commitOid: null,
+              pull: 8,
+            },
           ],
-          (i) => i.state,
-          "closed",
-        )
+        })
       : undefined;
 /** Made by scout: lookout acts with its role on atlas, and courier is shut out of it. */
 const LOOKOUT = 2 ** 40 + 14;
@@ -4632,7 +4639,7 @@ const TENANTS: Record<
       };
       return json(page);
     }
-    // builder-1's stream, at its home, read whole by ada, who answers for it (program#379, #384):
+    // builder-1's stream, at its home, read whole by ada, who answers for it (program#379, program#384):
     // newest first, a note it hasn't heard, its answer to an earlier one it heard; a status on
     // atlas#3; back at work after waiting on its limit; an
     // older status; and, on Dec 9, s1 renewed into s2, the session its card shows running.

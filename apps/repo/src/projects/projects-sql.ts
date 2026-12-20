@@ -2,11 +2,13 @@
 // statement reads or writes one Project's rows by key, or a page of them by an index; nothing here
 // reaches beyond the object.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import type { StatusFacts } from "@githost/directory/projects";
 import type { Migration } from "@githost/lib/migrate";
 import migration0019 from "../../migrations/projects/0019-tables.sql";
 import migration0020 from "../../migrations/projects/0020-no-folder.sql";
 import migration0021 from "../../migrations/projects/0021-status-updates.sql";
-import migration0022 from "../../migrations/projects/0022-multi-select.sql";
+import migration0022 from "../../migrations/projects/0022-moved-at.sql";
+import migration0023 from "../../migrations/projects/0023-multi-select.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -19,7 +21,8 @@ const projectsMigrations: readonly Migration[] = [
     name: "status-updates",
     sql: migration0021,
   },
-  { aspect: "projects", version: 22, name: "multi-select", sql: migration0022 },
+  { aspect: "projects", version: 22, name: "moved-at", sql: migration0022 },
+  { aspect: "projects", version: 23, name: "multi-select", sql: migration0023 },
 ];
 
 // ---- the Project ----
@@ -705,7 +708,7 @@ function valuesStale(
   if (had.size === 0) return;
   const has = choicesOf(sql, fieldId);
   if ([...had].every((id) => has.has(id))) return;
-  // A multi-select's (migration 0022): no open_fields row, so the update below finds none.
+  // A multi-select's (migration 0023): no open_fields row, so the update below finds none.
   sql.exec(
     "INSERT INTO stale_options (field_id, after) " +
       "SELECT field_id, 0 FROM fields WHERE field_id = ? AND data_type = 'MULTI_SELECT' " +
@@ -916,6 +919,7 @@ type ItemRow = {
   creator: string;
   created_at: number;
   updated_at: number;
+  moved_at: number | null;
 };
 
 type ValueRow = {
@@ -996,11 +1000,12 @@ function itemOfRow(r: ItemRow): Omit<Projects.ItemVal, "values"> {
     archivedAt: r.archived_at,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+    movedAt: r.moved_at,
   };
 }
 
 const ITEM_COLUMNS =
-  "item_id, content_type, facts, position, archived_at, creator, created_at, updated_at";
+  "item_id, content_type, facts, position, archived_at, creator, created_at, updated_at, moved_at";
 
 const archivedWhere = (a: Projects.Archived): string =>
   a === "all"
@@ -1049,7 +1054,7 @@ function readLiveItems(sql: SqlStorage): Projects.ItemVal[] {
       number: number | null;
     }
   >(
-    "SELECT i.item_id, i.content_type, i.facts, i.position, i.archived_at, i.creator, i.created_at, i.updated_at, " +
+    "SELECT i.item_id, i.content_type, i.facts, i.position, i.archived_at, i.creator, i.created_at, i.updated_at, i.moved_at, " +
       "v.field_id, v.kind, v.text, v.number " +
       "FROM items i LEFT JOIN item_values v ON v.item_id = i.item_id " +
       "WHERE i.archived_at IS NULL ORDER BY i.position, i.item_id",
@@ -1595,6 +1600,7 @@ function insertItem(
     creator: JSON.stringify(creator),
     created_at: at,
     updated_at: at,
+    moved_at: null,
   };
   liveChanged(sql, row.item_id, () => ({ ...itemOfRow(stored), values: [] }));
   return row.item_id;
@@ -1602,7 +1608,8 @@ function insertItem(
 
 /**
  * The item's state now, kept as a change when it differs from the last one kept: the item's newest
- * row, read down its key. Two changes in one millisecond keep the later.
+ * row, read down its key. Two changes in one millisecond keep the later. One that closes or reopens
+ * it moves the card; one closed state for another doesn't.
  */
 function recordState(
   sql: SqlStorage,
@@ -1610,17 +1617,59 @@ function recordState(
   state: Projects.ItemState,
   at: number,
 ): void {
+  const was = sql
+    .exec<{ state: Projects.ItemState }>(
+      "SELECT state FROM item_states WHERE item_id = ? ORDER BY at DESC LIMIT 1",
+      itemId,
+    )
+    .toArray()[0]?.state;
+  if (was === state) return;
   sql.exec(
-    "INSERT INTO item_states (item_id, at, state, was) " +
-      "SELECT ?, ?, ?, s.was FROM (SELECT (SELECT state FROM item_states WHERE item_id = ? ORDER BY at DESC LIMIT 1) AS was) s " +
-      "WHERE s.was IS NOT ? " +
+    "INSERT INTO item_states (item_id, at, state, was) VALUES (?, ?, ?, ?) " +
       "ON CONFLICT (item_id, at) DO UPDATE SET state = excluded.state",
     itemId,
     at,
     state,
-    itemId,
-    state,
+    was ?? null,
   );
+  if (was !== undefined && (was === "open") !== (state === "open"))
+    itemMoved(sql, itemId, at);
+}
+
+/**
+ * The card moved (ItemVal.movedAt). Not in the write that added it: the Status it's given there is
+ * where it starts.
+ */
+function itemMoved(sql: SqlStorage, itemId: number, at: number): void {
+  const moved = sql
+    .exec(
+      "UPDATE items SET moved_at = ? WHERE item_id = ? AND created_at <> ? RETURNING item_id",
+      at,
+      itemId,
+      at,
+    )
+    .toArray();
+  if (moved.length === 0) return;
+  liveChanged(sql, itemId, (was) =>
+    was === undefined ? was : { ...was, movedAt: at },
+  );
+}
+
+/** The option an item's Status holds; null for none, or one that's been deleted. */
+function statusHeld(
+  sql: SqlStorage,
+  itemId: number,
+  fieldId: number,
+): string | null {
+  const [v] = sql
+    .exec<ValueRow>(
+      "SELECT item_id, field_id, kind, text, number FROM item_values WHERE item_id = ? AND field_id = ?",
+      itemId,
+      fieldId,
+    )
+    .toArray();
+  const held = v === undefined ? undefined : valueReader(sql)(v);
+  return held?.kind === "option" ? held.optionId : null;
 }
 
 /** The most items fillItemStates takes at a time. */
@@ -1749,6 +1798,7 @@ function restated(
       creator: JSON.stringify(was.creator),
       created_at: was.createdAt,
       updated_at: at,
+      moved_at: was.movedAt,
     }),
     values: was.values,
   };
@@ -2213,6 +2263,11 @@ function setValue(
     | undefined,
   at: number,
 ): void {
+  if (fieldId === fieldNamed(sql, "Status")) {
+    const to =
+      value === undefined || value.kind === "number" ? null : value.text;
+    if (statusHeld(sql, itemId, fieldId) !== to) itemMoved(sql, itemId, at);
+  }
   if (value === undefined) {
     sql.exec(
       "DELETE FROM item_values WHERE item_id = ? AND field_id = ?",
@@ -2587,6 +2642,15 @@ function selectStatusUpdate(
     )
     .toArray();
   return row === undefined ? undefined : statusUpdateOf(row);
+}
+
+/** What the lists of Projects show of the newest status update: its status and target date. */
+function newestStatus(sql: SqlStorage): StatusFacts {
+  const newest = selectStatusUpdates(sql, 1, null).updates[0];
+  return {
+    status: newest?.status ?? undefined,
+    targetDate: newest?.targetDate ?? undefined,
+  };
 }
 
 function countStatusUpdates(sql: SqlStorage): number {
@@ -2998,6 +3062,7 @@ export {
   selectStatusUpdates,
   selectStatusUpdate,
   countStatusUpdates,
+  newestStatus,
   insertStatusUpdate,
   updateStatusUpdate,
   deleteStatusUpdate,

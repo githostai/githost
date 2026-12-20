@@ -7665,6 +7665,7 @@ const P_ITEM: Projects.ItemVal = {
   archivedAt: null,
   createdAt: 1,
   updatedAt: 1,
+  movedAt: null,
   values: [{ fieldId: 2, kind: "option", optionId: "o2" }],
 };
 
