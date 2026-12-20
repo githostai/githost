@@ -819,6 +819,14 @@ class ProjectDomain extends DurableObject<Env> {
             ProjectsParse.parseGridQuery(url),
           ),
         );
+      case "GET /views/:viewNumber(\\d+)/export":
+        return json(
+          await ProjectsOps.exportView(
+            ctx,
+            viewNumber,
+            ProjectsParse.parseGridQuery(url),
+          ),
+        );
       case "GET /access":
         return json(await ProjectsOps.access(ctx));
       case "PUT /base-role":
