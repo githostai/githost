@@ -8,7 +8,8 @@
 //!
 //! The file is the person's, so githostd changes only that one key, says what it changed and
 //! where, and keeps a copy of the file as it was while the computer is joined, against a merge gone
-//! wrong. `leave` deletes the copy once it has taken the trust back.
+//! wrong. `leave` takes back what the agents' folders brought into the file (the trust, and what
+//! Claude Code kept there about each agent's sessions), then deletes the copy.
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -82,29 +83,31 @@ fn trust_with(file: &Path, root: &Path, before_rename: impl FnMut()) -> Result<O
     )
 }
 
-/// Take back `trust` for `root` and every folder inside it (a launch trusts an agent's folder that is
-/// itself a repository): remove `hasTrustDialogAccepted` from those entries in `file`, and nothing else.
-/// Claude Code keeps more of its own in them, and folders outside `root` are the person's.
-/// `Already` when there's nothing to take back, the file included.
-pub fn untrust(file: &Path, root: &Path) -> Result<Outcome, String> {
+/// For `leave`: remove the entries for `root` and every folder inside it from `projects` in `file`,
+/// whole. They're there because githostd made those folders, trusted them (a launch also trusts an
+/// agent's folder that is itself a repository) and ran agents' sessions in them, which Claude Code
+/// recorded beside the trust. Nothing else in the file changes, and folders outside `root` are the
+/// person's. An entry matches by whole path components, so a folder beside `root` whose name starts
+/// the same is never touched, and by `root` as given or with its links resolved, either of which
+/// Claude Code may have recorded. `Already` when there's nothing to take back, the file included.
+pub fn forget(file: &Path, root: &Path) -> Result<Outcome, String> {
     if !file.exists() {
         return Ok(Outcome::Already);
     }
-    let within = |key: &str| Path::new(key).starts_with(root);
+    let resolved = root.canonicalize().ok();
+    let within = |key: &str| {
+        let key = Path::new(key);
+        key.starts_with(root) || resolved.as_deref().is_some_and(|r| key.starts_with(r))
+    };
     merge_with(
         file,
         |v| {
-            let mut changed = false;
-            if let Some(projects) = v["projects"].as_object_mut() {
-                for (key, p) in projects.iter_mut() {
-                    if within(key)
-                        && let Some(p) = p.as_object_mut()
-                    {
-                        changed |= p.remove("hasTrustDialogAccepted").is_some();
-                    }
-                }
-            }
-            Ok(changed)
+            let Some(projects) = v["projects"].as_object_mut() else {
+                return Ok(false);
+            };
+            let before = projects.len();
+            projects.retain(|key, _| !within(key));
+            Ok(projects.len() != before)
         },
         || {},
     )
@@ -284,46 +287,60 @@ mod tests {
     }
 
     #[test]
-    fn untrust_takes_back_only_its_own_key_inside_the_root() {
-        let d = std::env::temp_dir().join(format!("githostd-untrust-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
+    fn forget_takes_the_agents_folders_out_and_nothing_else() {
+        let d = std::env::temp_dir().join(format!("githostd-forget-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("real/agents")).unwrap();
         let f = d.join(".claude.json");
-        let root = d.join("agents");
+        // The runner's root reached through a link, as when a home folder is one: Claude Code may
+        // record either form.
+        std::os::unix::fs::symlink(d.join("real"), d.join("home")).unwrap();
+        let root = d.join("home/agents");
+        let resolved = root.canonicalize().unwrap();
         assert!(
-            matches!(untrust(&f, &root).unwrap(), Outcome::Already),
+            matches!(forget(&f, &root).unwrap(), Outcome::Already),
             "no file: nothing to take back, nothing written"
         );
         assert!(!f.exists());
         std::fs::write(&f, r#"{"numStartups": 3, "projects": {}}"#).unwrap();
         trust(&f, &root).unwrap();
-        let mut v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
-        v["projects"][root.display().to_string()]["allowedTools"] = json!(["x"]);
-        std::fs::write(&f, serde_json::to_vec(&v).unwrap()).unwrap();
-        let agent = root.join("someone");
-        let beside = d.join("agents-of-mine");
-        trust(&f, &agent).unwrap();
+        let agent = resolved.join("quarry/scribe");
+        let beside = d.join("home/agents-of-mine");
+        let theirs = d.join("project");
         trust(&f, &beside).unwrap();
+        let mut v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
+        v["projects"][agent.display().to_string()] =
+            json!({"allowedTools": [], "lastSessionId": "e00a819e"});
+        v["projects"][theirs.display().to_string()] =
+            json!({"hasTrustDialogAccepted": true, "allowedTools": ["Bash"]});
+        std::fs::write(&f, serde_json::to_vec(&v).unwrap()).unwrap();
         assert!(matches!(
-            untrust(&f, &root).unwrap(),
+            forget(&f, &root).unwrap(),
             Outcome::Trusted { .. }
         ));
-        assert!(!trusted(&f, &root));
-        assert!(
-            !trusted(&f, &agent),
-            "an agent's own folder, inside: taken back"
+        let v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
+        let keys: Vec<&str> = v["projects"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        let mut want = vec![beside.display().to_string(), theirs.display().to_string()];
+        want.sort();
+        assert_eq!(
+            keys, want,
+            "the root and the agent inside it, by either path, are gone"
         );
         assert!(
             trusted(&f, &beside),
-            "a folder beside it, outside: the person's"
+            "a folder beside it, named alike: the person's"
         );
-        let v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
-        assert_eq!(v["numStartups"], 3);
         assert_eq!(
-            v["projects"][root.display().to_string()],
-            json!({"allowedTools": ["x"]}),
-            "Claude Code's own keys stay"
+            v["projects"][theirs.display().to_string()]["allowedTools"],
+            json!(["Bash"])
         );
-        assert!(matches!(untrust(&f, &root).unwrap(), Outcome::Already));
+        assert_eq!(v["numStartups"], 3);
+        assert!(matches!(forget(&f, &root).unwrap(), Outcome::Already));
         let _ = std::fs::remove_dir_all(&d);
     }
 

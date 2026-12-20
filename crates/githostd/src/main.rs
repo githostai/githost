@@ -265,15 +265,15 @@ fn leave(home: &std::path::Path, without_saving: bool) {
         }
     }
     let state = githostd::trust::state_file();
-    match githostd::trust::untrust(&state, &root.canonicalize().unwrap_or(root.clone())) {
+    match githostd::trust::forget(&state, &root) {
         Ok(githostd::trust::Outcome::Trusted { .. }) => println!(
-            "Claude Code no longer trusts {} or the folders in it (in {})",
+            "Claude Code no longer trusts {} or keeps anything about the folders in it (in {})",
             root.display(),
             state.display()
         ),
         Ok(githostd::trust::Outcome::Already) => {}
         Err(e) => eprintln!(
-            "githost-runner: couldn't take back Claude Code's trust of {}: {e}",
+            "githost-runner: couldn't take {} out of Claude Code's settings: {e}",
             root.display()
         ),
     }

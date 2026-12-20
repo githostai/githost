@@ -352,7 +352,7 @@ else to do.
 stop that first. It ends each
 agent's session there and saves anything not yet pushed to an `ended/<agent>/<time>` branch in its
 repository. Then it removes the computer from githost and takes off what `githost-runner` added: its
-credential, its settings, Claude Code's trust of the agents' folder, and starting when you sign in. Your computer list shows it
+credential, its settings, what `~/.claude.json` holds about the agents' folders, and starting when you sign in. Your computer list shows it
 as removed by itself. The agents' folders stay, and it says where, so you can delete them once you've
 kept what you want.
 
