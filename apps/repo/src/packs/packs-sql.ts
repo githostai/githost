@@ -260,6 +260,11 @@ function frozen(p: PackVal): PackVal {
   return Object.freeze(p);
 }
 
+/** Whether any pack is listed: one row, however many are. */
+function hasPacks(sql: SqlStorage): boolean {
+  return sql.exec("SELECT 1 FROM packs LIMIT 1").toArray().length > 0;
+}
+
 /**
  * The live packs, oldest first: the object's cached list (lists), read again after a write. So the
  * read after a write (every push lists a pack) costs a row a listed pack, and what bounds that is
@@ -2563,6 +2568,7 @@ export type {
 };
 export {
   forgetPacks,
+  hasPacks,
   isRoot,
   rootsAmongSql,
   selectRootsAmong,
