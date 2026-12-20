@@ -64,5 +64,5 @@ jobs:
           echo "ended $code"
           # It got as far as asking githost.ai, which said no.
           ! echo "$said" | grep -q "can't join yet\|in a terminal yourself"
-          echo "$said" | grep -qi "githost"
+          echo "$said" | grep -q "that code doesn't work"
           [ ! -e "$HOME/.githost-runner/runner-token" ]
