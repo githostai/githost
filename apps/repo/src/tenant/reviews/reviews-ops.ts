@@ -281,7 +281,13 @@ function list(
   let after = q.cursor === null ? null : keysetOf(q.cursor, order);
   const narrow = q.narrow ?? {};
   const match =
-    q.q === null ? null : ReviewsSql.matchOf(q.q, narrow.prefix === true);
+    q.q === null
+      ? null
+      : ReviewsSql.matchOf(
+          q.q,
+          narrow.prefix === true,
+          narrow.inTitle === true,
+        );
   // Waiting is a pull request's, and only while it's open.
   const filters: ReviewsSql.ReviewFilters = {
     state: waiting ? "open" : q.state,

@@ -52,7 +52,7 @@ export const CEILINGS: Record<string, number> = {
   // its Tenant's repositories, plus the edge cache.
   "-/diff-view.ts": 2, // the shell's 2; a diff's whitespace switch remembers the choice in a cookie and redirects
   "-/machine/[op].ts": 5, // the agent by its login, then its Account, which carries the call to its machine (2)
-  "-/profile/[...name].astro": 6,
+  "-/profile/[...name].astro": 16, // an agent: who it is (2), then what strangers may read of its work (lib/account/agent-to-strangers.ts, 12), plus the shell's 2; a person, 6
   // What an open page polls: the shell's 2, then its reads; a tail that's refused reads the head (+1).
   "-/read/activity/[...name].ts": 7, // the login, then the tail (3)
   "-/read/events.ts": 6, // the tail (3)
@@ -251,7 +251,7 @@ export const CEILINGS: Record<string, number> = {
   // the nav's Billing entry (1), the shell's 2, then each page's own.
   "orgs/[org]/settings.astro": 7, // General: saving its description is one write, then a redirect
   "orgs/[org]/settings/member-privileges.astro": 8, // the org with its base permissions (4); saving them is one write
-  "orgs/[org]/settings/billing.astro": 9, // its plan, and with billing its subscription; a billing action is Stripe's redirect instead
+  "orgs/[org]/settings/billing.astro": 10, // its plan, its cloud machines' month (1), and with billing its subscription; a billing action is Stripe's redirect instead
   "orgs/[org]/teams/[slug].astro": 11, // the org (3), the team by its slug (1), a page of its members and their names (2), its first page of repositories (1), the shell's 2; an owner's change finds the team and the account again (2) and writes (1)
   "orgs/[org]/teams/index.astro": 7, // the org (directory, account, who you are in it), its teams, plus the shell's fixed calls
   "orgs/index.astro": 6, // the shell's 2, the viewer's organizations and their names (2), the invitations waiting for them and theirs (2)
@@ -293,7 +293,7 @@ export const CEILINGS: Record<string, number> = {
   // The service worker's renewal: the session's calls, then one Inbox write.
   "settings/notifications/renew.ts": 3,
   "settings/plan.astro": 3, // where Billing was: a 301, past the shell's fixed calls
-  "settings/billing.astro": 3, // GET /api/v3/user/plan (plans), plus the shell's fixed calls; without plans a 404 at 2
+  "settings/billing.astro": 4, // the plan (with plans) and the cloud machines' month, plus the shell's fixed calls
   "settings/profile.astro": 4,
   // Agents whose tokens end: the list, and your organizations when one is another owner's (their
   // seal and sources), plus the shell's; carrying them on is one call, then a redirect.

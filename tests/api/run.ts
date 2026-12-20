@@ -3823,13 +3823,14 @@ async function main() {
           [pr.number],
           "no:label",
         );
-        // The old in:title (a comment's word isn't a title's) is refused here by name: issue search
-        // applies no in: qualifier, and says so rather than answer more than was asked
-        // (packages/rest/src/search.ts applied).
+        // in:title matches titles alone: a comment's word isn't a title's. in:body isn't served,
+        // and is refused by name rather than answer more than was asked (packages/rest/src/search.ts).
         const inTitle = await isearch(`zc${R} in:title repo:${IF}`, alice);
+        eq([inTitle.status, inTitle.json.total_count], [200, 0], "in:title");
+        const inBody = await isearch(`zc${R} in:body repo:${IF}`, alice);
         expect(
-          inTitle.status === 422 && /in:title/.test(inTitle.text),
-          `in:title: ${inTitle.status} ${inTitle.text.slice(0, 200)}`,
+          inBody.status === 422 && /in:body/.test(inBody.text),
+          `in:body: ${inBody.status} ${inBody.text.slice(0, 200)}`,
         );
         eq(
           (await isearch(`${iw} is:sometimes repo:${IF}`, alice)).status,

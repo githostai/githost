@@ -25,7 +25,6 @@ const project: Projects.ProjectVal = {
   closedAt: null,
   creator: { id: 9, login: "mona", type: "User" },
   baseRole: "write",
-  folder: null,
   template: false,
   createdAt: T0,
   updatedAt: T0,
