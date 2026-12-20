@@ -44,7 +44,6 @@ import * as Reviews from "../reviews/reviews.ts";
 import type * as Usage from "../usage/usage.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
 import type * as Listing from "../listing/listing.ts";
-import * as ListingFillOps from "../listing/listing-fill-ops.ts";
 import * as ListingGoal from "../listing/listing-goal.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
 import * as RecoveredOps from "./recovered-ops.ts";
@@ -872,7 +871,6 @@ function applyEvent(
       break;
   }
   const owner = context.entity.tenantId;
-  if (stream.kind === "account") ListingFillOps.before(context, stream.id);
   switch (e.type) {
     case "account/created":
       DirectorySql.putAccount(sql, {
@@ -997,7 +995,7 @@ function applyEvent(
       RetiredSql.place(sql, e.accountId);
       if (
         AuditActs.following(context, e.at, "retired", () =>
-          ReachSql.removeMember(sql, e.accountId),
+          ReachSql.removeMember(sql, e.accountId, "now"),
         ) !== undefined
       )
         ReachAskersOps.changed(context);

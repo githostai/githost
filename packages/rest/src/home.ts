@@ -218,8 +218,6 @@ function stopsShape(origin: string, r: OwnersRead<Tenant.Listing.Incidents>) {
     as_of: whenOf(Date.now()),
     incidents_count: read.reduce((n, { a }) => n + a.total.incidents, 0),
     agents_count: read.reduce((n, { a }) => n + a.total.agents, 0),
-    // An owner whose agents from before its listing are still being filled in: its counts are short.
-    filling: read.filter(({ a }) => a.filling).map(({ owner }) => login(owner)),
     incidents: incidents.map(({ owner, i }) => ({
       owner: login(owner),
       cause: i.cause,
@@ -423,7 +421,6 @@ function spendShape(
         ? null
         : iso(now + (left / lastHour) * 3_600_000),
     unlimited_agents_count: read.reduce((n, { a }) => n + a.unlimited, 0),
-    filling: read.filter(({ a }) => a.filling).map(({ owner }) => login(owner)),
     leads: leads.map(({ owner, l }) => ({
       agent: {
         login: login(owner) + "/" + l.login,

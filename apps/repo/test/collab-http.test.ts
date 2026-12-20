@@ -3889,8 +3889,7 @@ describe("what watches and watching cost, at two sizes", () => {
 describe("labels and milestones in rows, beside few issues and many", () => {
   /**
    * A repository whose `size` issues all carry the label "bug" and milestone 1: an edit or a delete
-   * of either bumps each one's version (issues-sql.ts touchIssuesWith), so those four grow with it,
-   * which tests/system/rows.json's `grows` says.
+   * of either touches none of them, so each costs the same however many carry it.
    */
   async function measured(size: number) {
     const { stub } = await repo("public", fakes());
@@ -3910,6 +3909,14 @@ describe("labels and milestones in rows, beside few issues and many", () => {
         ).status,
       ).toBe(201);
     await drained(stub);
+    // Its counts kept as issues come and close, and move with one moved to another milestone.
+    expect(
+      (await call(stub, OWNER, "PATCH", "/issues/1", { state: "closed" }))
+        .status,
+    ).toBe(200);
+    const counted = (await call(stub, null, "GET", "/milestones/1"))
+      .body as Issues.MilestoneVal;
+    expect([counted.openIssues, counted.closedIssues]).toEqual([size - 1, 1]);
     const out = new Map<
       string,
       { read: number; written: number; status: number }
@@ -3943,16 +3950,7 @@ describe("labels and milestones in rows, beside few issues and many", () => {
     return out;
   }
 
-  /** Those that bump every issue carrying what they change, listed in tests/system/rows.json's `grows`. */
-  const GROWS = new Set([
-    "PUT /labels/:name",
-    "DELETE /labels/:name",
-    "PATCH /milestones/:number(\\d+)",
-    "DELETE /milestones/:number(\\d+)",
-  ]);
-  const ZERO = { read: 0, written: 0 };
-
-  it("holds each to its rows at 3 issues and at 60, and grows only where rows.json says", async () => {
+  it("holds each to its rows, the same at 3 issues and at 60", async () => {
     const small = await measured(3);
     const large = await measured(60);
     const routes = OBJECT_ROUTES.RepoDomain ?? [];
@@ -3963,8 +3961,6 @@ describe("labels and milestones in rows, beside few issues and many", () => {
       const route = key.replace(/ made$/, "");
       const [method = "", path = ""] = route.split(" ");
       const rows = declared(routes, method, path);
-      // Past what it declares, each issue carrying the label or milestone it edits or deletes.
-      const each = GROWS.has(key) ? { read: 12, written: 3 } : ZERO;
       figures.push(
         `${key}: ${String(s.read)}/${String(s.written)} → ${String(l?.read)}/${String(l?.written)}`,
       );
@@ -3974,10 +3970,7 @@ describe("labels and milestones in rows, beside few issues and many", () => {
       ] as const) {
         if (u === undefined || u.status >= 300)
           problems.push(`${key} at ${String(n)}: ${String(u?.status)}`);
-        else if (
-          u.read > rows.read + each.read * n ||
-          u.written > rows.written + each.written * n
-        )
+        else if (u.read > rows.read || u.written > rows.written)
           problems.push(
             `${key} at ${String(n)}: ${String(u.read)}/${String(u.written)} past ${String(rows.read)}/${String(rows.written)}`,
           );

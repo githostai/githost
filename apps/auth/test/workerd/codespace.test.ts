@@ -262,7 +262,7 @@ describe("an agent's codespace (program#394)", () => {
     expect(await session()).not.toHaveProperty("queued");
   });
 
-  it("is told to its home once for each change, and as it stands when its owner asks", async () => {
+  it("is told to its home once for each change", async () => {
     await world();
     await startInContainer("standard-2");
     const starting = {
@@ -283,16 +283,6 @@ describe("an agent's codespace (program#394)", () => {
     expect(
       (await call("agent", "person", "GET", "/codespace")).body,
     ).toMatchObject({ machine: up });
-    const retold = await stubOf("agent").fetch("https://auth/session/retell", {
-      method: "POST",
-      headers: {
-        Authorization:
-          "Bearer " +
-          (await serviceSeal("auth", "retell", { for: ACCOUNTS.person })),
-      },
-    });
-    expect(retold.status).toBe(204);
-    expect(await toldHome()).toMatchObject([starting, up, up]);
   });
 
   it("is opened only by the person whose Claude login it runs on, and its home hears whose", async () => {

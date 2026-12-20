@@ -96,6 +96,10 @@ const TENANT_TABLES: OwnerTables = {
       "the actor queue: work in flight; a restore must not run the source's messages",
     mark_clock:
       "the newest withdrawal mark's time, kept only so a mark is never stamped before a row given just ahead of it: a restore starts it again from now, past every time the backup holds",
+    teams_gone:
+      "work in flight: deleted teams whose members and grants the queue is still deleting. A backup reads teams through the API, which lists neither a deleted team nor what it left",
+    agent_keys_above:
+      "derived from agent_keys and each agent's chain by triggers, so it's made again as those are restored",
     tenant:
       "which account this object is: the target's is made with the account",
 
@@ -137,7 +141,6 @@ const TENANT_TABLES: OwnerTables = {
       "whether the directory has this organization's owners: the target's starts untold and tells it",
     facts_state: "how far those are sent",
     agent_listing: "derived: what each agent's account and its statuses say",
-    agent_listing_fill: "work in flight: the listing's backfill",
     agent_retired:
       "derived: the retired agents by when each last spoke, from their statuses",
     agent_incident: "derived: the agents stopped now, by cause",

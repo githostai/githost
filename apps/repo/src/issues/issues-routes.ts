@@ -660,10 +660,9 @@ const ISSUES_ROUTES: readonly Route[] = [
     path: "/labels/:name",
     accepts: write,
     subrequests: 1,
-    // A label made: 28 read and 7 written. One renamed on 3 issues: 48 and 15.
-    // Past this, each issue carrying it: its version bumped (issues-sql.ts touchIssuesWith), about 6 to
-    // 10 read and 2 written an issue, which tests/system/rows.json's `grows` says (collab-http.test.ts).
-    rows: { read: 70, written: 20 },
+    // A label made: 28 read and 7 written; one renamed, 30 and 9, beside 3 issues carrying it or 60:
+    // none of them is touched (collab-http.test.ts).
+    rows: { read: 50, written: 14 },
     summary:
       "Create a label, or edit one (rename with `newName`, color, description) (triage). An edit keeps the prior label.",
   },
@@ -673,10 +672,9 @@ const ISSUES_ROUTES: readonly Route[] = [
     path: "/labels/:name",
     accepts: write,
     subrequests: 1,
-    // 49 read and 15 written beside 3 issues carrying it.
-    // Past this, each issue carrying it: its version bumped (issues-sql.ts touchIssuesWith), about 6 to
-    // 10 read and 2 written an issue, which tests/system/rows.json's `grows` says (collab-http.test.ts).
-    rows: { read: 70, written: 20 },
+    // 31 read and 9 written beside 3 issues carrying it or 60: none of them is touched
+    // (collab-http.test.ts).
+    rows: { read: 50, written: 14 },
     summary:
       "Delete a label (triage): hidden on every issue at once, restorable on all of them for the window. 204.",
   },
@@ -706,8 +704,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     path: "/milestones",
     accepts: write,
     subrequests: 1,
-    // 27 read and 7 written, however many issues (collab-http.test.ts).
-    rows: { read: 40, written: 12 },
+    // 31 read and 7 written, however many issues (collab-http.test.ts).
+    rows: { read: 50, written: 12 },
     summary: "Create a milestone (triage). 201.",
   },
   {
@@ -716,10 +714,9 @@ const ISSUES_ROUTES: readonly Route[] = [
     path: "/milestones/:number(\\d+)",
     accepts: write,
     subrequests: 1,
-    // 61 read and 15 written beside 3 issues in it.
-    // Past this, each issue carrying it: its version bumped (issues-sql.ts touchIssuesWith), about 6 to
-    // 10 read and 2 written an issue, which tests/system/rows.json's `grows` says (collab-http.test.ts).
-    rows: { read: 90, written: 20 },
+    // 37 read and 9 written beside 3 issues in it or 60: none of them is touched, and its counts are
+    // its own row (migrations/issues/0028) (collab-http.test.ts).
+    rows: { read: 60, written: 14 },
     summary:
       "Edit, close or reopen a milestone (triage). The prior one is kept.",
   },
@@ -729,10 +726,9 @@ const ISSUES_ROUTES: readonly Route[] = [
     path: "/milestones/:number(\\d+)",
     accepts: write,
     subrequests: 1,
-    // 55 read and 15 written beside 3 issues in it.
-    // Past this, each issue carrying it: its version bumped (issues-sql.ts touchIssuesWith), about 6 to
-    // 10 read and 2 written an issue, which tests/system/rows.json's `grows` says (collab-http.test.ts).
-    rows: { read: 80, written: 20 },
+    // 35 read and 9 written beside 3 issues in it or 60: none of them is touched
+    // (collab-http.test.ts).
+    rows: { read: 60, written: 14 },
     summary:
       "Delete a milestone (triage): hidden at once, restorable for the window. 204.",
   },
