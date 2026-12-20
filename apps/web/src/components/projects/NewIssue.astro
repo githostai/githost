@@ -1,0 +1,66 @@
+---
+/**
+ * GitHub's "Create new issue" from a Project (lib/projects/new-issue.ts): a repository, a title and a
+ * body. It posts to the view as Add item's form does, with `in=owner/name`: the issue opens there and
+ * joins the Project with the column's or group's values, and the view says so. Add item's title comes
+ * along. The repository starts as the first one linked to the Project, else the viewer's latest.
+ *
+ * @example <NewIssue page={page} />
+ */
+import Layout from "../../layouts/Layout.astro";
+import Button from "../Button.astro";
+import PageHeader from "../PageHeader.astro";
+import { orgPath, profilePath } from "../../lib/format";
+import { MAX_BODY } from "../../lib/projects/moves";
+import type { NewIssuePage } from "../../lib/projects/new-issue";
+
+interface Props {
+  page: NewIssuePage;
+}
+const { page: p } = Astro.props;
+const { project } = p;
+const owner = project.ownerLogin;
+const ownerHref = project.ownerType === "Organization" ? orgPath(owner) : profilePath(owner);
+const projectPath = p.viewPath.replace(/\/views\/[^/]+$/, "");
+const start = p.repos[0] ?? "";
+---
+<Layout title={`New issue · ${project.title}`} crumbs={[{ label: owner, href: ownerHref }, { label: "Projects", href: projectPath.slice(0, projectPath.lastIndexOf("/")) }, { label: project.title, href: p.viewPath }, { label: "New issue" }]}>
+  <div class="pjn stack">
+    <PageHeader title="Create new issue" description={`Open an issue in a repository and add it to ${project.title}.`} />
+    <form method="post" action={p.viewPath} class="pjn-f">
+      <input type="hidden" name="op" value="add" />
+      {p.field !== undefined && <input type="hidden" name="field" value={p.field} />}
+      {p.presets.map((v) => <input type="hidden" name="v" value={v} />)}
+      <label class="pjn-l">Repository
+        <input class="input" type="text" name="in" value={start} placeholder="owner/name" autocomplete="off" required list="pjn-repos" spellcheck="false" autocapitalize="off" aria-describedby="pjn-repo-note" data-pjr-repo />
+      </label>
+      <datalist id="pjn-repos">{p.repos.map((r) => <option value={r} />)}</datalist>
+      <p id="pjn-repo-note" class="small muted pjn-note">{p.linked === 1 ? "The repository linked to this project comes first." : p.linked > 1 ? "The repositories linked to this project come first." : "Any repository you can open issues in."}</p>
+      <label class="pjn-l">Title
+        <input class="input" type="text" name="title" value={p.title} required maxlength="256" autocomplete="off" autofocus={p.title === "" && start !== ""} />
+      </label>
+      <label class="pjn-l"><span>Body <span class="pjn-opt">(optional)</span></span>
+        <textarea class="input pjn-body" name="body" rows="8" maxlength={MAX_BODY} placeholder="What needs doing, and why. Markdown works."></textarea>
+      </label>
+      <div class="pjn-go">
+        <Button type="submit" variant="primary">Create</Button>
+        <a class="btn" href={p.viewPath}>Cancel</a>
+      </div>
+    </form>
+  </div>
+</Layout>
+<style>
+  .pjn { max-width: 48rem; }
+  .pjn-f { display: grid; gap: var(--gap-rows); }
+  .pjn-l { display: grid; gap: var(--space-pair); font-size: var(--text-sm); font-weight: var(--fw-semibold); }
+  .pjn-l .input { font-weight: var(--fw-normal); }
+  .pjn-opt { color: var(--fg-muted); font-weight: var(--fw-normal); }
+  /* The note belongs to the field above it, closer to it than to the next. */
+  .pjn-note { margin-top: calc(-1 * var(--space-parts)); }
+  .pjn-body { min-height: 10rem; resize: vertical; font-family: inherit; }
+  .pjn-go { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
+</style>
+<script>
+  import { suggestRepos } from "../../lib/projects/repo-suggest";
+  suggestRepos(document.querySelector<HTMLInputElement>("[data-pjr-repo]"), document.getElementById("pjn-repos"));
+</script>
