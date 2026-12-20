@@ -45,7 +45,8 @@ To arrange issues in columns, put them in order or plan them by date, add them t
 [Project](projects.md). It can hold issues from many repositories. **Projects** in an issue's sidebar,
 and in a pull request's, lists the Projects it's in with its Status in each, or *No Status* until it's
 placed. Anyone who can triage can press the Status to change it there, from that Project's options, and
-can add it to more Projects at once under **Edit**.
+can add it to more Projects at once under **Edit**. **Fields**, beside each Project, opens all of that
+Project's fields for it, such as its dates, priority or estimate, to see and change together.
 
 ## Reports from outside
 
