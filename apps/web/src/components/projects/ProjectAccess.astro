@@ -146,7 +146,7 @@ const crumbs = [
                           <IdentityMark name={t.slug} kind="Organization" size={32} />
                           <div class="set-row-main">
                             <p class="set-row-h"><a href={`${orgPath(project.ownerLogin)}/teams/${encodeURIComponent(t.slug)}`} class="set-name">{t.name}</a> <span class="set-kind">team</span></p>
-                            <p class="set-row-d">Its members: {ROLES.find((r) => r.key === t.role)?.hint.toLowerCase()}</p>
+                            <p class="set-row-d">Its members {(ROLES.find((r) => r.key === t.role)?.hint ?? "").replace(/^Can (also )?/, "can ")}</p>
                           </div>
                         </div>
                         {unteaming !== t && (
