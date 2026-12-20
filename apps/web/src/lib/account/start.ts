@@ -138,7 +138,7 @@ export function startedWords(
       ? `Started. ${agent} starts on githost in a minute or so.`
       : `Started on githost, ${overflowWords(r.overflowed)}. ${agent} starts in a minute or so.`;
   if (r.overflowed !== null)
-    return `Started on another of your computers, ${overflowWords(r.overflowed, true)}. ${agent} begins a new conversation there, with its goal and role, in a few seconds.`;
+    return `Started on another of your computers, ${overflowWords(r.overflowed, true)}. ${agent} keeps its goal and role but not what it was saying, and starts in a few seconds.`;
   if (r.waits === "offline")
     return `Its computer is offline. ${agent} starts if it connects within 15 minutes.`;
   if (r.waits === "full")

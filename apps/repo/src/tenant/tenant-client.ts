@@ -1650,6 +1650,17 @@ async function tenantHome(
   ).json<Listing.Home>();
 }
 
+/** `POST /agents/startable` (repo `startable`): whether a mod could start each of ≤64 agents now, for one reader. */
+async function tenantStartable(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Listing.StartableBody,
+): Promise<Listing.StartableAnswer> {
+  return (
+    await callTenant(access, ref, "POST", "/agents/startable", body)
+  ).json<Listing.StartableAnswer>();
+}
+
 /** `GET /agents/listing/rows`: the listing rows of `ids` (≤100), in their order; one it lacks left out. */
 async function tenantListingRows(
   access: Tenant.DomainAccess,
@@ -2224,6 +2235,7 @@ export {
   tenantKeyStanding as keyStanding,
   tenantMembersWhich as membersWhich,
   tenantTeamsWhich as teamsWhich,
+  tenantStartable as startable,
   tenantApprovers as approvers,
   tenantAssignable as assignable,
   expandTenantTeams as expandTeams,
