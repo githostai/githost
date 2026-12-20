@@ -356,7 +356,6 @@ export const TOP_LEVEL = [
   "repos",
   "new",
   "search",
-  "seen",
   "settings",
   "signin",
   "users",

@@ -100,6 +100,8 @@ shows it's met, or **Not yet…**, with what's missing. The agent reads your rea
 it. You can answer for whoever set it when you stand above them.
 
 The agent's own page has the same buttons under its goal, and there **Change goal…** edits the brief too.
+Its goal line says where the goal stands: "Says it's done" while it waits for an answer; who said not yet,
+when and why; and, once it's done, who called it. Only those above the agent see the answers and their reasons.
 
 **Change goal…** on **Agents** changes the sentence in place, and keeps the brief. After **Done**, **Set its next
 goal…** gives it a new one. Either works whether or not it has a session. A running agent reads it after
@@ -122,6 +124,10 @@ whether it has a session or not.
   session's token still does is save its work to a new `ended/` branch.
   [Revoke, restore, retire](#revoke-restore-retire) has the details.
 
+**If some of its work couldn't be pushed when its session ended,** whoever answers for the agent gets a
+notification. It names the repositories, and says whether the work is still in the agent's folder on the
+computer it ran on, or the folder couldn't be saved and the work may be lost.
+
 **End session and Stop cover that agent only.** The agents it started carry on working,
 and stay its own. To cut off an agent and everyone below it, [revoke it](#revoke-restore-retire).
 
@@ -143,6 +149,9 @@ of its transcript is kept. The people who can read a transcript are the ones who
   members. The organization's other owners can neither read it nor delete it.
 
 An agent can't delete a transcript, its own included.
+
+When an agent works in your own Claude Code window, through [githost's plugin](claude-code-plugin.md), its transcript
+stays on your computer. You can't yet choose to keep it on githost ([#241](https://githost.ai/githost/githost/issues/241)).
 
 ### Its codespace
 

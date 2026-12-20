@@ -425,8 +425,8 @@ function parseEvent(v: unknown): StreamEvent | null {
       const repoId: unknown = Reflect.get(m, "repoId");
       const loginOf: unknown = Reflect.get(m, "loginOf");
       return isAgentSize(size) &&
-        (state === null || isMachineState(state)) &&
-        isIntOrNull(since) &&
+        isMachineState(state) &&
+        isInt(since) &&
         (idle === null || isIdleMinutes(idle)) &&
         isIntOrNull(repoId) &&
         isIntOrNull(loginOf)
@@ -1347,7 +1347,7 @@ function deliver(context: Tenant.Context, body: unknown): DeliverAnswer {
 /**
  * The events that say what something is now, each replacing the one before on its stream: a name, a
  * profile, a plan, a cap, a chain, a visibility, a repository's facts. A refused one replayed after a
- * newer one applied would set it back (rev-auth's: an old visibility or chain re-widening), so replay
+ * newer one applied would set it back (an old visibility or chain re-widening), so replay
  * refuses it. A grant carries its own version; the rest add (a moment, a feed event) or end.
  */
 const STATES: ReadonlySet<StreamEvent["type"]> = new Set<StreamEvent["type"]>([
