@@ -4223,10 +4223,13 @@ jobs:
       const { url } = await api<{ url: string }>("POST", "/acceptance/repos", {
         body: {
           name: "no-readme",
-          description: "Tables of tides.",
           writers: ["builder"],
           readers: ["critic"],
         },
+      });
+      await api("PATCH", `/api/v3/repos${R}`, {
+        auth: `Bearer ${keeper.token}`,
+        body: { description: "Tables of tides." },
       });
       // Empty: there's no branch to name, protect or count, so About is the description alone.
       const about = (html: string) =>
@@ -4299,7 +4302,8 @@ jobs:
         name: "README.md",
       });
       expect(
-        made.status === 303 && made.location.includes("done=Committed"),
+        made.status === 303 &&
+          made.location?.includes("done=Committed") === true,
         `create: ${made.status} ${made.location}`,
       );
       const after = (await b.get(R)).html;
