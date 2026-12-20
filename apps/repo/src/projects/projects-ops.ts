@@ -271,17 +271,20 @@ async function roleOf(
     ctx.caller === undefined
       ? undefined
       : ProjectsSql.selectCollaboratorRole(ctx.sql, ctx.caller.id);
+  // A named role, cut to what the caller's token gives (the cap), whether it's the caller's own
+  // or a team's: a fine-grained token without the Projects permission gets neither.
   const cap = answer.cap;
-  const own =
-    named === undefined || cap === null
-      ? named
+  const capped = (r: Projects.ProjectRole | undefined): Projects.ProjectRole | undefined =>
+    r === undefined || cap === null
+      ? r
       : cap === "none"
         ? undefined
-        : cap === "read" && Projects.ROLE_RANK[named] > Projects.ROLE_RANK.read
+        : cap === "read" && Projects.ROLE_RANK[r] > Projects.ROLE_RANK.read
           ? cap
-          : named;
+          : r;
+  const own = capped(named);
   // A team's role, for a person in it (the Tenant names no team for an agent).
-  const team = ProjectsSql.selectTeamRole(ctx.sql, answer.teams);
+  const team = capped(ProjectsSql.selectTeamRole(ctx.sql, answer.teams));
   const best = [own, team].reduce<Projects.ProjectRole | "none">(
     (a, b) =>
       b !== undefined && Projects.ROLE_RANK[b] > Projects.ROLE_RANK[a] ? b : a,

@@ -767,6 +767,32 @@ describe("a Project", () => {
         })
       ).status,
     ).toBe(422);
+    // A member's fine-grained token holds the team's role to its Projects permission, as it holds
+    // their own: none gives nothing through the team, read reads and writes nothing.
+    const memberToken = (scopes: Record<string, "read" | "write">) =>
+      testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...person(MEMBER),
+          token: {
+            id: "t" + String(MEMBER),
+            scopes,
+            repos: "all",
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+          },
+        },
+      });
+    const noProjects = await memberToken({ contents: "write" });
+    const readsProjects = await memberToken({ organization_projects: "read" });
+    expect((await call(P, noProjects, "GET", "/")).status).toBe(404);
+    expect((await call(P, readsProjects, "GET", "/")).status).toBe(200);
+    expect(
+      (await call(P, readsProjects, "POST", "/drafts", { title: "No" })).status,
+    ).toBe(403);
     // Deleted, the team gives nothing, though the Project's row is still there.
     await ok(
       call(tenantOf(ORG), owner, "DELETE", "/reach/teams/" + String(teamId)),
