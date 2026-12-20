@@ -302,6 +302,8 @@ function seen(readable: Readable, item: Projects.ItemVal): Projects.ItemVal {
       readable.unasked?.has(c.facts.repoId) === true
         ? { type: "Redacted", unasked: true }
         : { type: "Redacted" },
+    // When its Status changed or its issue closed is the issue's news too.
+    movedAt: null,
     values: [],
   };
 }
@@ -2145,6 +2147,7 @@ async function offered(
         archivedAt: null,
         createdAt: ctx.now,
         updatedAt: ctx.now,
+        movedAt: null,
         values: [],
       })
     );
@@ -4007,7 +4010,11 @@ async function statusUpdates(
     project,
     role,
     updates: got.updates,
-    total: ProjectsSql.countStatusUpdates(ctx.sql),
+    // The count reads every update, so a first page that holds them all is its own count.
+    total:
+      q.after === null && !got.more
+        ? got.updates.length
+        : ProjectsSql.countStatusUpdates(ctx.sql),
     after: got.more && last !== undefined ? String(last.id) : null,
   };
 }
