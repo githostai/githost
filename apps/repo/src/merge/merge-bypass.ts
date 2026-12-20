@@ -38,7 +38,10 @@ function bypassParts(b: Issues.Bypass): string[] {
 function bypassWords(b: Issues.Bypass): string {
   return (
     "bypassing the rule" +
-    (b.pattern === null ? "" : " on `" + b.pattern + "`") +
+    // As the page says it (Bypassed.astro): a branch by its short name.
+    (b.pattern === null
+      ? ""
+      : " on `" + b.pattern.replace(/^refs\/heads\//, "") + "`") +
     ": " +
     bypassParts(b).join(", ")
   );

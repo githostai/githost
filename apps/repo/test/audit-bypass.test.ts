@@ -188,7 +188,7 @@ describe("bypassWords", () => {
   it("says the checks that hadn't passed, then the rest of the rule by its reason", () => {
     expect(
       bypassWords({
-        pattern: "main",
+        pattern: "refs/heads/main",
         skipped: [
           { rule: "required_status_checks", reason: "checks failing" },
           { rule: "merge_queue", reason: "merge queue required" },
