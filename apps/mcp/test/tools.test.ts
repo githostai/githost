@@ -8086,6 +8086,9 @@ describe("the Projects tools", () => {
         state: "open",
       },
       parent: null,
+      parentTitle: null,
+      draft: false,
+      linkedPulls: [],
       reviewers: [
         { person: P_PERSON, word: "commented" },
         { person: { ...P_PERSON, login: "ines" }, word: "requested" },
@@ -8100,7 +8103,7 @@ describe("the Projects tools", () => {
       number: 20,
       isPull: false,
       milestone: null,
-      reviewers: undefined,
+      reviewers: [],
       linkedPulls: [
         {
           number: 21,

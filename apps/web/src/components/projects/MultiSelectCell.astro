@@ -65,7 +65,7 @@ const label = `${f.name} of “${r.title}”`;
 <style>
   .pjm { margin: 0; }
   /* What it holds starts where its heading does, as a select's does (TableLayout). */
-  /* spacing: 2px keeps a cell of wrapped options as tall as a select; the negative margin takes back the button's own inset */
+  /* spacing: 2px keeps wrapped options as tight as a select, and the negative margin takes back the button's inset */
   .pjm-b { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-inline); width: 100%; margin-inline-start: calc(-1 * var(--space-inline) - 1px); min-width: 9rem; max-width: 16rem; min-height: 28px; padding: 2px var(--space-inline); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--fg-default); font: inherit; text-align: start; cursor: pointer; }
   .pjm-one { display: inline-flex; align-items: center; gap: var(--space-pair); }
   /* Empty, it says nothing until it's reached, as the table's other empty cells do. */

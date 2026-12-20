@@ -264,7 +264,7 @@ describe("the migration that makes room for it", () => {
         const { sql } = o;
         applyAspectMigrations(
           state.storage,
-          ProjectsSql.migrations.filter((m) => m.version < 23),
+          ProjectsSql.migrations.filter((m) => m.version < 24),
         );
         sql.exec(
           "INSERT INTO items (item_id, content_type, facts, title, position, creator, created_at, updated_at) " +

@@ -456,8 +456,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     // The answer is the item with all its values: 20, and 1 for each (≤ 50 fields). Writes are 2, and
     // 2 for each value set, up to all 50 in one call (MECHANISMS §4). A Status that changes reads what
     // it was (1) and writes the item's row once more (movedAt). Closing or reopening its issue
-    // adds its row read and written again, and its change of state for the burn-up (2, and 4 more for
-    // a Project whose past is still being seeded).
+    // adds its row read and written again, and its change of state for the burn-up (2).
     rows: { read: 80, written: 110 },
   },
   {

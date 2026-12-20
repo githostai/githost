@@ -13,7 +13,7 @@
 //! Nothing is written before both have said yes.
 
 use crate::api::{Client, Collected};
-use crate::{config, util};
+use crate::{config, trust, util};
 use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -42,8 +42,8 @@ pub fn yes(question: &str) -> bool {
 }
 
 /// Join with `code`, and the configuration it leaves in `home`. An error is for the person: it says
-/// what to do next.
-pub fn join(home: &Path, host: &str, code: &str) -> Result<config::Config, String> {
+/// what to do next. `trusts`: the caller marks the agents' folder as trusted after it, as the question says.
+pub fn join(home: &Path, host: &str, code: &str, trusts: bool) -> Result<config::Config, String> {
     let site = site(host)?;
     if home.join("runner-token").exists() {
         let on = config::Config::load(home)
@@ -75,8 +75,8 @@ pub fn join(home: &Path, host: &str, code: &str) -> Result<config::Config, Strin
         .map_err(|e| format!("couldn't ask {site}: {e}"))?
         .ok_or_else(|| {
             format!(
-                "that code doesn't work. It may have run out or been used. Get a new one at \
-                 {}/settings/runners",
+                "that code doesn't work. It may have run out or been used. Get a new one on the page that \
+                 gave you this one: {}/settings/runners, or the organization's settings",
                 host.trim_end_matches('/')
             )
         })?;
@@ -88,8 +88,10 @@ pub fn join(home: &Path, host: &str, code: &str) -> Result<config::Config, Strin
         "\nThis code is {account}'s, on {site}.\n\n\
          If you say yes, agents that {account} starts can run commands on this computer as you. They can \
          read what you can, such as your files and keys. What they do and read here is kept on \
-         {site}, in their conversations, for the people who run those agents to read. Say yes \
-         only if you got the code from {site} yourself.\n"
+         {site}, in their conversations, for the people who run those agents to read.\n\n\
+         {}\n\n\
+         Say yes only if you got the code from {site} yourself.\n",
+        changes(home, trusts)
     );
     let said = yes(&format!(
         "Let {account} start agents on this computer ({name})?"
@@ -129,6 +131,7 @@ pub fn join(home: &Path, host: &str, code: &str) -> Result<config::Config, Strin
         let mut cfg = config::Config::load(home).unwrap_or_default();
         cfg.host = host.to_string();
         cfg.account = Some(account.clone());
+        cfg.organization = offer.account_type == "Organization";
         cfg.capacity = capacity;
         let text = serde_json::to_vec_pretty(&cfg).map_err(|e| e.to_string())?;
         util::write_private(&home.join("config.json"), &text).map_err(|e| e.to_string())?;
@@ -149,6 +152,23 @@ pub fn join(home: &Path, host: &str, code: &str) -> Result<config::Config, Strin
         home.display()
     );
     Ok(cfg)
+}
+
+/// What joining changes on this computer, said before it's asked. Claude Code's file is the person's own.
+fn changes(home: &Path, trusts: bool) -> String {
+    let folder = trust::shown(home);
+    if !trusts {
+        return format!(
+            "It makes {folder}, for its settings and the agents' folders. `githost-runner leave` takes it \
+             back, and leaves the agents' folders for you to delete."
+        );
+    }
+    format!(
+        "It changes two things here. It makes {folder}, for its settings and the agents' folders. And in \
+         {} it marks the agents' folders as trusted, or Claude Code wouldn't start there. `githost-runner \
+         leave` takes both back, and leaves the agents' folders for you to delete.",
+        trust::shown(&trust::state_file())
+    )
 }
 
 /// A code as githost made it, from how a person types one: in either case, with or without dashes.

@@ -133,12 +133,13 @@ function heardByParticipants(type: Events.Type): boolean {
 
 /**
  * What a repository's watchers hear, as GitHub's do: each issue and pull request opened, what's said on
- * them, and their changes of state. Not a reference from another issue, which GitHub tells no one.
+ * them, their changes of state, and each release published. Not a reference from another issue, which GitHub tells no one.
  */
 function heardByWatchers(type: Events.Type): boolean {
   return (
     type === "issues.opened" ||
     type === "pulls.opened" ||
+    type === "releases.published" ||
     (heardByParticipants(type) && type !== "issues.cross_referenced")
   );
 }
