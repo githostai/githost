@@ -5330,10 +5330,9 @@ export function register(on: On): void {
     if (refused === undefined) return done;
     const deny = cdGitRefusal(command, refused);
     if (deny === refused) return done;
-    $.ui.log(
-      `a refused cd and git, answered with how to write it`,
-      { to: "debug" },
-    );
+    $.ui.log(`a refused cd and git, answered with how to write it`, {
+      to: "debug",
+    });
     return { deny };
   });
 }
