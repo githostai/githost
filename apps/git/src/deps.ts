@@ -94,7 +94,7 @@ export function gitDeps(env: GitEnv, packs: PacksClient): GitDeps {
         const v = await ServiceClient.verifyCredential(
           { AuthService: env.AuthService, token },
           // Addressed to auth as well as repo: a request on the cached seal is charged through
-          // auth's POST /service/rate/charge, which opens it (A-615), as api's VERIFY_AUD does.
+          // auth's POST /service/rate/charge, which opens it, as api's VERIFY_AUD does.
           { credential, aud: ["repo", "auth"], rid, meter: METER },
         );
         if (v.seal === null)

@@ -1405,7 +1405,7 @@ jobs:
       ["Branch protection", "refs/heads/main"],
     ],
     ["/acceptance/atlas/settings/actions", ["Secrets", "Variables"]],
-    // ada is neither builder nor an owner of its home, so its repositories aren't listed to her (A-721).
+    // ada is neither builder nor an owner of its home, so its repositories aren't listed to her.
     [
       "/agents/acceptance-agents/builder?tab=repositories",
       ["No repositories you can see"],
@@ -15364,7 +15364,7 @@ jobs:
       // This serve has no plans, so it's Usage: the cloud machines' month. Its ceiling counts the plan
       // and subscription too.
       await asked("/orgs/guild/settings/billing", 200, [guild]);
-      // Secrets and variables (parity row #5): each level's list and new-secret form, and one secret's
+      // Secrets and variables: each level's list and new-secret form, and one secret's
       // form with what it's selected for (the most a page reads), then a refused save.
       await asked("/settings/codespaces", 200);
       await asked("/settings/codespaces/secrets/new", 200);

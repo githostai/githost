@@ -1,5 +1,5 @@
 // An administrator's reads and writes of one account, at main's paths, as scripts/backup.ts exports
-// and restores accounts (B-17..B-20):
+// and restores accounts:
 // - `GET /api/admin/accounts/:name` → the account as a backup carries it: its profile, a person's
 //   rate caps and sign-in identities, an agent's owner, creator, grant, the ceiling a person
 //   chose for it and the stop that stands on it (repositories by owner/name, so a restore resolves them on another instance);
@@ -116,7 +116,7 @@ async function accountReads(
   };
 }
 
-/** A site administrator's call: 404 for anyone else, as the plan routes answer (B-18, B-19). */
+/** A site administrator's call: 404 for anyone else, as the plan routes answer. */
 async function siteAdminOr404(call: AdminCall): Promise<AdminWho> {
   try {
     return await siteAdmin(call);

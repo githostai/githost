@@ -980,7 +980,7 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
   });
 });
 
-describe("the sign-in settings (B-14..B-16)", () => {
+describe("the sign-in settings", () => {
   it("answers the settings with each invite's people by login; one nobody has here is null", async () => {
     const w = fakeWorld();
     const r = await call(w, "GET", "/api/admin/signin", {
@@ -1040,7 +1040,7 @@ describe("the sign-in settings (B-14..B-16)", () => {
     );
   });
 
-  it("leaves verifiedEmail as it is when the body leaves it out, as main did (B-14)", async () => {
+  it("leaves verifiedEmail as it is when the body leaves it out", async () => {
     const w = fakeWorld();
     const set = await call(w, "PUT", "/api/admin/signin", {
       auth: "Bearer " + w.accounts.admin.token,
@@ -1051,7 +1051,7 @@ describe("the sign-in settings (B-14..B-16)", () => {
     expect(sent?.body).toEqual({ join: "open", domains: [] });
   });
 
-  it("restores an invite with its people resolved here, a login nobody has as 0 (B-15)", async () => {
+  it("restores an invite with its people resolved here, a login nobody has as 0", async () => {
     const w = fakeWorld();
     const r = await call(w, "POST", "/api/admin/signin/invites", {
       auth: "Bearer " + w.accounts.admin.token,
@@ -1587,7 +1587,7 @@ describe("an administrator's restored agent grant (PUT /api/admin/accounts/:logi
   });
 });
 
-describe("an account as a backup carries it (B-17..B-20)", () => {
+describe("an account as a backup carries it", () => {
   it("reads a person whole: profile, rate caps and sign-in identities", async () => {
     const w = fakeWorld();
     const r = await call(w, "GET", "/api/admin/accounts/mona", {

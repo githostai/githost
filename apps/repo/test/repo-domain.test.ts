@@ -602,7 +602,7 @@ describe("Repo shell", () => {
     });
     expect(described.status).toBe(200);
     await described.text();
-    // Nor can they be deleted, by any admin (main's rule; rev-authority's A-338).
+    // Nor can they be deleted, by any admin.
     const deleted = await stub.fetch("https://repo/", {
       method: "DELETE",
       headers: await as(OWNER),
@@ -613,7 +613,7 @@ describe("Repo shell", () => {
     });
   });
 
-  it("sets the default branch only to a branch that exists (rev-authority's A-337)", async () => {
+  it("sets the default branch only to a branch that exists", async () => {
     const f = fakes(new Map([[OWNER, "admin"]]));
     const { stub } = await repo("private", f);
     await runInDurableObject(

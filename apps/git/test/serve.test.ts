@@ -512,7 +512,7 @@ describe("shedding (platform-lead: only a credential that verifies earns its own
     expect(asked.verifyIp).toBe(1);
     // Once verified, it's charged to its own bucket instead, each time.
     expect(asked.credential).toEqual(["ghp_x", "ghp_x"]);
-    // And to its account, on the seal it was cached under (A-615).
+    // And to its account, on the seal it was cached under.
     expect(asked.charged).toEqual(["seal-1", "seal-1"]);
   });
 
