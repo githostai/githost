@@ -101,7 +101,7 @@ const endable = (repo: string | null): boolean => repo !== null;
 <SettingsLayout title="Watching" current="watching">
   <PageHeader title="Watching">
     <Fragment slot="description">
-      What you hear about beyond what you take part in: everything said in a repository, or changes to a file or folder. Choose Watch at the top of a repository, or on a file or folder in it. Agents watch through githost's MCP server, and can also wait for one thing, such as a build finishing.
+      What you hear about beyond what you take part in: everything said and released in a repository, or changes to a file or folder. Choose Watch at the top of a repository, or on a file or folder in it. Agents watch through githost's MCP server, and can also wait for one thing, such as a build finishing.
     </Fragment>
   </PageHeader>
 
@@ -109,7 +109,7 @@ const endable = (repo: string | null): boolean => repo !== null;
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
 
     {whole.length > 0 && <>
-      <div class="set-head"><h2 id="w-repos">Repositories</h2></div>
+      <div class="set-head watch-head"><h2 id="w-repos">Repositories</h2></div>
       <section aria-labelledby="w-repos" class="set-sec">
         <div class="set-sheet">
           <ul class="set-rows" aria-labelledby="w-repos">
@@ -120,7 +120,7 @@ const endable = (repo: string | null): boolean => repo !== null;
                     <span class="set-icon" aria-hidden="true"><Icon name="eye" /></span>
                     <div class="set-row-main">
                       <p class="set-row-h watch-paths"><a href={repoPath(r.name)}>{r.name}</a></p>
-                      <p class="set-row-d">Every issue and pull request, and what's said on them. Watching since <Time at={r.since} />.</p>
+                      <p class="set-row-d">Every release, issue and pull request, and what's said on them. Watching since <Time at={r.since} />.</p>
                     </div>
                   </div>
                   <div class="set-row-side">
@@ -139,7 +139,7 @@ const endable = (repo: string | null): boolean => repo !== null;
         {watchPage.moreRepos && <p class="muted small">These are the first {whole.length}. <code>GET /user/subscriptions</code> lists them all.</p>}
       </section>
     </>}
-    {list.length > 0 && <div class="set-head">{whole.length > 0 && <h2>Files and folders</h2>}<p class="set-count"><Count n={total} one="watch" many="watches" why={why} /></p></div>}
+    {list.length > 0 && <div class="set-head watch-head">{whole.length > 0 && <h2>Files and folders</h2>}<p class="set-count"><Count n={total} one="watch" many="watches" why={why} /></p></div>}
     {list.length === 0 ? whole.length === 0 && (
       <section class="set-sec" aria-label="Watching">
         <div class="set-sheet">
@@ -205,6 +205,8 @@ const endable = (repo: string | null): boolean => repo !== null;
   </div>
 </SettingsLayout>
 <style>
+  /* A head over several sheets, in line with the words in them as each sheet's own head is. */
+  .watch-head { padding-inline: var(--head-inset); }
   .watch-paths { overflow-wrap: anywhere; }
   /* Why there's no Unwatch: a fact about this one, in ink. */
   .watch-gone { margin: 0; font-size: var(--text-sm); }

@@ -105,7 +105,7 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "retire")],
     subrequests: 1,
     summary:
-      "auth's retire saga, for a retired agent ({agentId, ownerId, to: {accountId, ownerId, chain}}): its assignments, review requests and its open pull requests go to `to`, its creator, at most 25 of each, each event naming the agent (handedFrom), done with the role the Tenant gives `to` here (1). Where `to` may not be assigned here, the agent is only taken off. {handed, unreached, more}: visit again while more.",
+      "auth's retire saga, for a retired agent ({agentId, ownerId, to: {accountId, ownerId, chain}, above?}): its assignments, review requests and its open pull requests go to `to`, its creator, at most 25 of each, each event naming the agent (handedFrom), done with the role the Tenant gives `to` here (1). Where `to` may not be assigned here, `above`, the person at the head of its chain, takes them; where neither may, the agent is only taken off. {handed, above, unreached, more}: visit again while more.",
     rows: { read: 10, written: 0 },
   },
   {
@@ -115,8 +115,8 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, job, COLLAB],
     subrequests: 2,
     summary:
-      "The repository and the caller's permission, whether they're inside, whether they watch it, whether it keeps a record, how many forks the caller's list shows (forks_count: the public ones, one row, and the caller's own private ones, ≤ 100 by index), and for an administrator the payer's usage. Not-found for a caller who can't read it.",
-    rows: { read: 112, written: 0 },
+      "The repository and the caller's permission, whether they're inside, whether they watch it, whether it keeps a record, how many forks the caller's list shows (forks_count: the public ones, one row, and the caller's own private ones, ≤ 100 by index), how many watch it (one row), and for an administrator the payer's usage. Not-found for a caller who can't read it.",
+    rows: { read: 113, written: 0 },
   },
   {
     aspect: "repo",

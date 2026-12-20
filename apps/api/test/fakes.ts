@@ -713,6 +713,7 @@ async function fakeServiceJoin(s: Sent): Promise<Answer> {
     body: {
       join: JOIN_ID,
       account: "mona",
+      accountType: "User",
       words: ["apple", "river", "stone"],
       expiresIn: 899,
     },

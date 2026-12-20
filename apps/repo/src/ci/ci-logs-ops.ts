@@ -20,6 +20,7 @@ import type { Granted } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import { storageKey } from "../git/git-fetch.ts";
 import { mintPacksGrant, REQUEST_GRANT_MS } from "../repo/mint.ts";
 import * as ReleasesActor from "../releases/releases-actor.ts";
@@ -532,6 +533,7 @@ async function claimRunLogs(
   const { context } = access;
   const { sql } = context;
   const done = completeAttempt(context, runId, attempt);
+  countItems(done.jobs.length);
   const at = done.attempt;
   const key = logsZipKey(context.entity.repoId, runId, at);
   const mark = CiLogsSql.selectMark(sql, runId, at);

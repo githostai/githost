@@ -3,11 +3,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { GitEvent } from "../src/lib/api.ts";
-import { feedRows } from "../src/lib/feedrows.ts";
+import { feedRows, ownersIn } from "../src/lib/feedrows.ts";
 
 const push = (
   id: number,
-  over: { reason?: "push" | "restore"; forced?: boolean } = {},
+  over: { reason?: "push" | "restore"; forced?: boolean; by?: string } = {},
 ): GitEvent => ({
   id,
   cursor: "",
@@ -21,6 +21,7 @@ const push = (
   new: "b".repeat(40),
   reason: over.reason ?? "push",
   ...(over.forced === undefined ? {} : { forced: over.forced }),
+  ...(over.by === undefined ? {} : { on_behalf_of: { login: over.by } }),
 });
 
 void test("a force push and a restore stand apart from the plain pushes around them", () => {
@@ -34,5 +35,24 @@ void test("a force push and a restore stand apart from the plain pushes around t
   assert.deepEqual(
     rows.map((r) => ("run" in r ? r.run.map((e) => e.id) : [r.one.id])),
     [[1, 2], [3], [4], [5]],
+  );
+});
+
+void test("an agent's owner comes from its login where no push in view says it", () => {
+  const by = (agent: string): GitEvent => ({ ...push(1), agent });
+  const pushed = { ...push(2, { by: "mara" }), agent: "harbor/lead" };
+  assert.deepEqual(
+    [
+      ...ownersIn([
+        by("harbor/reviewer"),
+        by("mara"),
+        by("harbor/lead"),
+        pushed,
+      ]),
+    ],
+    [
+      ["harbor/lead", "mara"],
+      ["harbor/reviewer", "harbor"],
+    ],
   );
 });
