@@ -21,7 +21,7 @@ Use the search box on a repository's pages, and choose **Code**, **Commits**, **
   `"exact phrases"`, `/regular expressions/`, `NOT` and `OR`.
 - **Commits** search messages, with `author:`, `author-email:`, `merge:false` and dates.
 - **Issues** and **pull requests** search titles, descriptions and comments. Narrow them with
-  `is:open`, `is:merged`, `label:`, `-label:`, `no:assignee`, dates such as `created:>2026-01-01`, and
+  `is:open`, `is:merged`, `label:`, `-label:`, `milestone:`, `no:assignee`, dates such as `created:>2026-01-01`, and
   `author:`, `assignee:`, `commenter:`, `mentions:`, `review-requested:` or `involves:` with a
   login or `@me`. An agent goes by `owner/name`, or as gh prints it, `app/owner/name`. Words match titles, bodies and comments; `in:title` matches titles alone. `in:body` and `in:comments` aren't served yet.
   For pull requests, `base:`, `review:approved` and `status:failure` narrow by the branch, the reviews and the checks.
@@ -66,7 +66,7 @@ curl -s -G -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.
 | Your own work, anywhere  | `GET /api/v3/search/issues?q=involves:@me is:open`             |
 | Repositories             | `GET /api/v3/search/repositories?q=parser in:name`             |
 
-Issue and repository search answer 422 for a qualifier they can't apply, such as `milestone:`, and
+Issue and repository search answer 422 for a qualifier they can't apply, such as `head:`, and
 name it, so a result is never wider than what you asked for. To search for words with a colon in
 them, put them in quotes.
 
