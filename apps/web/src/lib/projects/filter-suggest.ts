@@ -78,13 +78,16 @@ const FIXED_VALUES: Readonly<Record<string, readonly string[]>> = {
   created: ["@today", "@today-7d", "@today-30d"],
 };
 
+/** How the filter names a field: GitHub's word for a built-in one, else its name in lowercase, spaces as hyphens. */
+const qualifierOf = (f: FieldVal): string =>
+  BUILT_IN[f.dataType] ?? f.name.toLowerCase().replace(/\s+/g, "-");
+
 /** The Project's fields as the box suggests them: Title aside, each by its qualifier. */
 function suggestFields(fields: readonly FieldVal[]): SuggestField[] {
   return fields
     .filter((f) => f.dataType !== "TITLE")
     .map((f) => ({
-      qualifier:
-        BUILT_IN[f.dataType] ?? f.name.toLowerCase().replace(/\s+/g, "-"),
+      qualifier: qualifierOf(f),
       name: f.name,
       values:
         f.dataType === "ITERATION"
@@ -191,6 +194,24 @@ function suggest(
     : { from, to, items: items.slice(0, MAX_SUGGESTIONS) };
 }
 
+/**
+ * One qualifier and value as a filter term (`label:bug`, `status:"In Progress"`), for a value
+ * clicked on a card.
+ */
+const termOf = (qualifier: string, value: string): string =>
+  qualifier + ":" + quoted(value);
+
+/**
+ * A filter with one more term: the term after what's there, or the filter as it is when it holds
+ * the term already, so a second click changes nothing.
+ */
+function filterWith(current: string | null, term: string): string {
+  const now = (current ?? "").trim();
+  const said = now.split(/\s+(?=(?:[^"]*"[^"]*")*[^"]*$)/);
+  if (said.some((t) => t.toLowerCase() === term.toLowerCase())) return now;
+  return now === "" ? term : now + " " + term;
+}
+
 /** The text with a suggestion in place of the word, a space after it, and where the caret goes. */
 function applied(
   text: string,
@@ -209,6 +230,9 @@ function applied(
 export {
   MAX_SUGGESTIONS,
   applied,
+  filterWith,
+  qualifierOf,
+  termOf,
   suggest,
   suggestFields,
   type SuggestField,

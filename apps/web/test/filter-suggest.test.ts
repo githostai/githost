@@ -4,9 +4,11 @@ import { test } from "node:test";
 import type { FieldVal } from "@githost/repo/projects";
 import {
   applied,
+  filterWith,
   MAX_SUGGESTIONS,
   suggest,
   suggestFields,
+  termOf,
 } from "../src/lib/projects/filter-suggest.ts";
 
 const field = (
@@ -126,4 +128,15 @@ void test("shows a few at once", () => {
     ),
   );
   assert.equal(suggest("s", 1, many)?.items.length, MAX_SUGGESTIONS);
+});
+
+void test("a value clicked on a card adds its term once", () => {
+  assert.equal(termOf("label", "bug"), "label:bug");
+  assert.equal(termOf("status", "In Progress"), 'status:"In Progress"');
+  assert.equal(filterWith(null, "label:bug"), "label:bug");
+  assert.equal(filterWith(" is:open ", "label:bug"), "is:open label:bug");
+  assert.equal(
+    filterWith('status:"In Progress" is:open', 'status:"in progress"'),
+    'status:"In Progress" is:open',
+  );
 });
