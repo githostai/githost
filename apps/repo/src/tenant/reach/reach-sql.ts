@@ -19,6 +19,7 @@ import accessSet0003 from "../../../migrations/access-set/0003-places-stand.sql"
 import migration0027 from "../../../migrations/reach/0027-team-places-paged.sql";
 import migration0028 from "../../../migrations/reach/0028-agent-keys-above.sql";
 import migration0029 from "../../../migrations/reach/0029-members-public.sql";
+import migration0030 from "../../../migrations/reach/0030-invitations-by-repo.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
@@ -63,6 +64,12 @@ const reachMigrations: readonly Migration[] = [
     version: 29,
     name: "members-public",
     sql: migration0029,
+  },
+  {
+    aspect: "reach",
+    version: 30,
+    name: "invitations-by-repo",
+    sql: migration0030,
   },
   // After reach's own and the audit log's: it adds to `access` and reads the log.
   {
