@@ -527,7 +527,7 @@ owner's Claude limit, or refused a wake), `ending` says why as a person reads it
 - `detail` is the runner's own text, for whoever asks.
 - `cause` is a fixed key, the same for every agent that one thing stopped: `stopped`,
   `stop-unconfirmed`, `retired`, `revoked`, `closed` (its person closed it on their own machine), `renewed`, `budget`, `limit` (the model provider's usage
-  or rate limit), `machine-lost`, `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes`,
+  or rate limit), `machine-lost`, `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes`, `machine-limit`,
   `never-taken`, `credential` (its machine has no working sign-in for the provider), `key-refused` (the
   provider refused its key: save a new one before starting it again), `disk-full`,
   `memory-failed`, `turn-refused`, `no-model` (there's no model by the name it was started with, or none

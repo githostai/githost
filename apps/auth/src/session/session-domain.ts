@@ -226,6 +226,27 @@ async function getEnds(access: Account.ContextAccess): Promise<Response> {
   return AccountOps.json(await SessionOps.endsOf(access));
 }
 
+/** POST /session/limited, {endsAt}. */
+async function postLimited(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  const endsAt: unknown = Reflect.get(Object(body), "endsAt");
+  if (
+    typeof endsAt !== "number" ||
+    !Number.isSafeInteger(endsAt) ||
+    endsAt <= 0
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "endsAt: when the container stops, in ms",
+    });
+  await SessionOps.machineLimited(access, endsAt, Date.now());
+  return new Response(null, { status: 204 });
+}
+
 /** GET /session/start-of. */
 function getStartOf(access: Account.ContextAccess): Response {
   return AccountOps.json(SessionOps.startOf(access));
@@ -392,6 +413,7 @@ export {
   getReach,
   getSession,
   getEnds,
+  postLimited,
   getModel,
   getRunsOn,
   getStartOf,

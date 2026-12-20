@@ -105,6 +105,12 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "restart",
   ],
   [
+    "failed: its account's cloud machines reached their limit for the month",
+    "machine-limit",
+    "its account's cloud machines reached their limit for the month",
+    "restart",
+  ],
+  [
     "failed: never started: no runner took it, and studio has never been in touch with githost",
     "never-taken",
     "couldn't start: its computer was off",
