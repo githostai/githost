@@ -16,6 +16,7 @@ import { API_ROUTES } from "../../apps/api/src/routes.ts";
 import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import { countSubrequests, describeCount } from "./subrequests.ts";
+import { holdSuiteRows } from "./rows.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const CODE = randomBytes(32).toString("base64url");
@@ -376,6 +377,13 @@ void describe("a credential on a public repository it leaves out", () => {
     }
   });
 
+  void it("kept every Durable Object use within its rows ceiling", async () => {
+    const over = await holdSuiteRows(base);
+    ok(
+      over.length === 0,
+      `rows over their ceilings (routes.ts OBJECT_ROWS, a route's or a message policy's rows):\n${over.join("\n")}`,
+    );
+  });
   void it("kept every invocation within its route's subrequest bound", async () => {
     const count = await countSubrequests(base);
     const mine = <T>(of: readonly T[], at: (v: T) => number): T[] =>

@@ -42,7 +42,7 @@ execFileSync(
     "/src",
     image,
     "-c",
-    "cargo build --locked -p githostd && cp /target/debug/githostd /out/githostd && chmod 0755 /out/githostd",
+    "cargo build --locked -p githostd && cp /target/debug/githost-runner /out/githostd && chmod 0755 /out/githostd",
   ],
   { stdio: ["ignore", "inherit", "inherit"] },
 );

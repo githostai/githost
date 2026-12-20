@@ -6,6 +6,8 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../migrations/releases/0001-releases.sql";
 import migration0002 from "../../migrations/releases/0002-latest.sql";
 import migration0003 from "../../migrations/releases/0003-parts.sql";
+import migration0004 from "../../migrations/releases/0004-roots-log.sql";
+import migration0005 from "../../migrations/releases/0005-roots-by-index.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Repo from "../repo/repo.ts";
 import type * as Releases from "./releases.ts";
@@ -15,6 +17,13 @@ const releasesMigrations: readonly Migration[] = [
   { aspect: "releases", version: 1, name: "releases", sql: migration0001 },
   { aspect: "releases", version: 2, name: "latest", sql: migration0002 },
   { aspect: "releases", version: 3, name: "parts", sql: migration0003 },
+  { aspect: "releases", version: 4, name: "roots-log", sql: migration0004 },
+  {
+    aspect: "releases",
+    version: 5,
+    name: "roots-by-index",
+    sql: migration0005,
+  },
 ];
 
 type ReleaseRow = {

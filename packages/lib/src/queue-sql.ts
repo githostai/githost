@@ -1215,6 +1215,38 @@ function selectQueuePending(sql: SqlStorage, type: string): boolean {
   );
 }
 
+/**
+ * Whether `message` is still to run: one waits, or the one running runs again after. One running
+ * for the last time isn't: what's due after it has to be queued.
+ */
+function selectQueueWaits<M extends Queue.Message>(
+  sql: SqlStorage,
+  message: M,
+): boolean {
+  const memory = queueMemory(sql);
+  const key = JSON.stringify(message);
+  if (isRunning(memory, message.type, key)) {
+    if (memory.running?.rerun !== undefined) return true;
+    // Its own row stays until it ends; a group's step has none, so a row there is another run.
+    if (memory.running?.of === undefined) return false;
+  } else if (
+    (memory.together ?? []).some((s) => s.key === key) ||
+    [...memory.groups, ...selectGroups(sql)].some((g) =>
+      g.left.some((s) => s.key === key),
+    )
+  )
+    return true;
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM actor_queue WHERE type = ? AND payload = ?",
+        message.type,
+        key,
+      )
+      .toArray().length > 0
+  );
+}
+
 export type {
   QueueRow as Row,
   QueueMemory as Memory,
@@ -1272,4 +1304,5 @@ export {
   selectNextQueueDue as nextDue,
   selectHeldLanes as heldLanes,
   selectQueuePending as pending,
+  selectQueueWaits as waits,
 };

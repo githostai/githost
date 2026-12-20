@@ -844,6 +844,43 @@ describe("usage", () => {
     expect(await stateOf(ACCOUNTS.agent)).toMatchObject({ spent: 40 });
   });
 
+  it("writes the same activity once a minute, and a late report still doesn't win", async () => {
+    await world();
+    const says = async (
+      name: string,
+      at: number,
+      state: "working" | "idle",
+    ): Promise<unknown> => {
+      await report([{ ...turn(name, at, 1), state }]);
+      return await inAgent(
+        ACCOUNTS.agent,
+        (context) =>
+          SessionSql.select(context.sql, {
+            accountId: ACCOUNTS.agent,
+            id: "s1",
+          })?.doing,
+      );
+    };
+    const first = await says("t1", 1_000, "working");
+    expect(first).toMatchObject({ activity: "working", activityAt: 1_000 });
+    // The same again within the minute isn't written.
+    expect(await says("t2", 41_000, "working")).toEqual(first);
+    // From before the one that wasn't written: late, so it says nothing of now.
+    expect(await says("t3", 31_000, "idle")).toEqual(first);
+    // A minute after what's stored, it's written; since when it has been working stays.
+    expect(await says("t4", 61_000, "working")).toEqual({
+      ...(first as object),
+      activityAt: 61_000,
+    });
+    // A change is written at once.
+    expect(await says("t5", 62_000, "idle")).toMatchObject({
+      activity: "idle",
+      activityAt: 62_000,
+    });
+    // Every turn was counted.
+    expect(await stateOf(ACCOUNTS.agent)).toMatchObject({ spent: 100 });
+  });
+
   it("takes a report from the agent itself only, within its bounds", async () => {
     await world();
     const asOwner = await call(
@@ -2850,7 +2887,7 @@ describe("a funding named by its Idempotency-Key", () => {
   const budgetOf = async (id: number): Promise<number | null> =>
     (await stateOf(id)).budget;
 
-  it("a person's, asked again, applies once and answers as the first did; another amount under it is 422", async () => {
+  it("a person's, asked again, applies once and answers with the budget as it stands; another amount under it is 422", async () => {
     await world();
     await funded(1_000_000);
     const fund = async (amount: number, key: string) =>
@@ -2860,14 +2897,17 @@ describe("a funding named by its Idempotency-Key", () => {
       });
     const first = await fund(500_000, "retry-1");
     expect(first.status).toBe(200);
-    const again = await fund(500_000, "retry-1");
-    expect(again.status).toBe(200);
-    expect(again.body).toEqual({ ...(first.body as object), replayed: true });
-    expect(await budgetOf(ACCOUNTS.agent)).toBe(1_500_000);
     expect((await fund(700_000, "retry-1")).status).toBe(422);
     expect(await budgetOf(ACCOUNTS.agent)).toBe(1_500_000);
     // Another key is another funding.
     expect((await fund(500_000, "retry-2")).status).toBe(200);
+    const again = await fund(500_000, "retry-1");
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual({
+      state: await stateOf(ACCOUNTS.agent),
+      resumed: false,
+      replayed: true,
+    });
     expect(await budgetOf(ACCOUNTS.agent)).toBe(2_000_000);
     expect(
       (

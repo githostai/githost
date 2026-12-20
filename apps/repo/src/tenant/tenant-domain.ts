@@ -29,7 +29,6 @@ import {
   importIssuerKeys,
   type OpenedClaims,
 } from "@githost/lib/claims";
-import { codeVersionOf } from "@githost/lib/code-version";
 import { HttpError } from "@githost/lib/http-error";
 import { MAX_MERGED_SKIP, skipParam } from "@githost/lib/page-skip";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
@@ -705,9 +704,6 @@ class TenantDomain extends DurableObject<Env> {
     );
     requireAccepted(route, opened);
     const key = route.method + " " + route.path;
-    // Which code answers (serving.ts), before anything is read or migrated.
-    if (key === "GET /version")
-      return json(codeVersionOf(this.env.VERSION, this.env.GITHOST_COMMIT));
     if (key === "POST /") return this.construct(request);
     if (key === "DELETE /") {
       await this.ctx.storage.deleteAlarm();
@@ -1871,12 +1867,6 @@ class TenantDomain extends DurableObject<Env> {
       case "POST /statuses": {
         const def = StatusOps.parseBody(await readObject(request));
         return json(StatusOps.say(access, def, Date.now()), 201);
-      }
-      case "POST /statuses/links": {
-        const linking = StatusOps.parseLinking(await readObject(request));
-        return json({
-          statuses: StatusOps.link(access.context, linking, Date.now()),
-        });
       }
       case "GET /statuses": {
         const agentId = idParam("accountId");

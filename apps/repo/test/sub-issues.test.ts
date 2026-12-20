@@ -74,7 +74,7 @@ describe("sub-issues", () => {
         );
       const one = promote("one");
       const under = order(access, p);
-      const parentOf = IssuesOps.mustIssue(access, one.number ?? 0).parent;
+      const parentOf = IssuesOps.mustIssue(access, one.number).parent;
       // Up to the most an issue has, then one more.
       for (let i = under.length; i < Issues.MAX_SUB_ISSUES; i += 1)
         add(access, p, open(access, "filler " + String(i)));
@@ -87,13 +87,11 @@ describe("sub-issues", () => {
         two,
         full: order(access, p).length,
         body: IssuesOps.mustIssue(access, p).body,
-        opened: IssuesOps.mustIssue(access, two.number ?? 0),
+        opened: IssuesOps.mustIssue(access, two.number),
       };
     });
     expect(out.one).toEqual({
       number: 3,
-      path: null,
-      commit: null,
       parentRefused: null,
     });
     expect(out.under).toEqual([2, 3]);
@@ -156,7 +154,9 @@ describe("sub-issues", () => {
         state: "open",
         stateReason: null,
       },
+      parentElsewhere: null,
       subIssues: [],
+      subIssueOrder: [],
       blockedBy: [],
       blocking: [],
       away: { blockedBy: [], blocking: [] },
@@ -359,7 +359,7 @@ describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)",
         T0 + 1,
       );
       const keys1 = IssuesSql.selectSubKeys(access.context.sql, p);
-      // GraphQL's subIssues and subIssuesSummary count the family read: this repository's own only.
+      // GraphQL's subIssuesSummary counts the family's own; its subIssues reads the rest by their keys.
       const family = IssuesSql.selectFamily(access.context.sql, me, p);
       IssuesSubs.moveSubIssue(
         access,
@@ -475,6 +475,7 @@ describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)",
     // a count that did would tell a public parent's readers a private issue exists, and whether it's closed.
     expect(out.again.subIssues).toEqual({ total: 1, completed: 0 });
     expect(out.family.subIssues.map((h) => h.number)).toEqual([out.a]);
+    expect(out.family.subIssueOrder).toEqual(out.keys1);
     expect(out.tooDeep).toMatch(/at most 8 levels/);
     expect(out.byReader).toBe(403);
     expect(out.took).toEqual({ below: 1 });

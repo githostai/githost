@@ -205,7 +205,7 @@ pnpm exec cf containers images delete githost-<key>:<tag> --force
 ## Before a deploy: a recent backup
 
 A deploy that damages or drops stored data has one way back: deploy the version a backup was taken on, and
-[restore it](backup.md#restore-a-whole-instance). The deploy doesn't look for a backup, so see that there's a
+[restore it](backup.md#restoring). The deploy doesn't look for a backup, so see that there's a
 recent one. An instance backs itself up [on a schedule](backup.md#scheduled-backups), or take one by hand with an
 administrator's token:
 

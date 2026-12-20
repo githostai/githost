@@ -76,7 +76,6 @@ const tenant: Tenant.Port = {
   admitCi: () => Promise.resolve({ ok: true as const }),
   settle: async () => {},
   deliver: async (_t, b) => ({ acked: b.events.at(-1)?.seq ?? 0, refused: [] }),
-  linkStatuses: async () => [],
   removeStatus: () => Promise.resolve(),
   audit: () => Promise.resolve(),
   unlist: async () => {},
@@ -2401,7 +2400,7 @@ describe("forks", () => {
                     cursors.push(cursor);
                     return cursor;
                   }
-                : Reflect.get(target, name, target),
+                : (Reflect.get(target, name, target) as unknown),
           });
           await ForksOps.recountStep(
             { ...context, sql: metered },

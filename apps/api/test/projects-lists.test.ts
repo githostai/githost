@@ -97,11 +97,11 @@ describe("GET /users/{user}/projectsV2 and /orgs/{org}/projectsV2", () => {
     expect(two.next).toBeUndefined();
   });
 
-  it("refuses an older list's cursor, a Project's number, rather than answer another page", async () => {
+  it("refuses a Project's number as a cursor, rather than answer another page", async () => {
     const w = fakeWorld({ tenant: standing("owner") });
     const got = await listed(w, "/api/v3/users/mona/projectsV2?after=3");
     expect(got.status).toBe(422);
-    expect(JSON.stringify(got.body)).toContain("older list of projects");
+    expect(JSON.stringify(got.body)).toContain("isn't a valid cursor");
     expect(
       (await listed(w, "/api/v3/users/mona/projectsV2?after=@@")).status,
     ).toBe(422);

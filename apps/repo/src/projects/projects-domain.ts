@@ -38,6 +38,7 @@ import { readObject } from "../tenant/tenant-parse.ts";
 import * as Projects from "./projects.ts";
 import * as ProjectsAudit from "./projects-audit.ts";
 import * as ProjectsExport from "./projects-export.ts";
+import { requireRestoreClaims } from "../export/export.ts";
 import { requireAdministrator } from "./projects-export.ts";
 import * as ProjectsRestore from "./projects-restore.ts";
 import * as ProjectsOps from "./projects-ops.ts";
@@ -147,32 +148,12 @@ function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
         number,
         m,
       ),
-    folder: async (repoId, projectId, path) =>
-      ProjectItemsClient.folder(
-        await membershipAccess(env, seal),
-        repoId,
-        projectId,
-        path,
-      ),
     autoAdd: async (repoId, projectId, on) =>
       ProjectItemsClient.autoAdd(
         await membershipAccess(env, seal),
         repoId,
         projectId,
         on,
-      ),
-    folderWrites: async (repoId, projectId) =>
-      ProjectItemsClient.writes(
-        await membershipAccess(env, seal),
-        repoId,
-        projectId,
-      ),
-    unfolder: async (repoId, projectId) =>
-      ProjectItemsClient.folder(
-        await membershipAccess(env, seal),
-        repoId,
-        projectId,
-        null,
       ),
     status: async (repoId, number, m) =>
       ProjectItemsClient.status(
@@ -226,7 +207,6 @@ function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
         title: p.title,
         public: p.public,
         closed: p.closedAt !== null,
-        folder: p.folder ?? undefined,
         shortDescription: p.shortDescription ?? undefined,
         readme: p.readme ?? undefined,
         template: p.template,
@@ -337,7 +317,7 @@ class ProjectDomain extends DurableObject<Env> {
     const matched = matchRoute(PROJECTS_ROUTES, request.method, url.pathname);
     requireAccepted(matched.route, opened);
     if (matched.route.path.startsWith("/restore")) {
-      requireAdministrator(opened);
+      requireRestoreClaims(opened);
       const answer = await this.restore(request, opened, matched);
       // A restore's commit builds the Project: its auto-archive, if on, is due again from here.
       if (this.schema.built()) await this.schedule();
@@ -497,7 +477,6 @@ class ProjectDomain extends DurableObject<Env> {
             title: project.title,
             public: project.public,
             closed: false,
-            folder: undefined,
             shortDescription: project.shortDescription ?? undefined,
             readme: project.readme ?? undefined,
             template: false,
@@ -728,15 +707,6 @@ class ProjectDomain extends DurableObject<Env> {
       }
       case "DELETE /items/:itemId(\\d+)":
         return json(await ProjectsOps.deleteItem(ctx, itemId));
-      case "PUT /folder":
-        return json(
-          await ProjectsOps.setFolder(
-            ctx,
-            ProjectsParse.parseFolder(await readObject(request)),
-          ),
-        );
-      case "DELETE /folder":
-        return json(await ProjectsOps.setFolder(ctx, null));
       case "GET /views":
         return json(await ProjectsOps.views(ctx));
       case "POST /views":

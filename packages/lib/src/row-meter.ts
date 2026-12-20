@@ -23,6 +23,10 @@
 // - the first time a class runs a statement, its plan is read (`EXPLAIN QUERY PLAN`, with the same
 //   bindings, through the unpatched exec: it reads no rows), and one that sorts, groups or scans a
 //   table without an index (query-plan.ts) is named on each invocation that runs it, `rows.plans`.
+// Each object's first invocation since it was constructed is marked `rows.first`: it wakes the object
+// and fills what it keeps in memory, so it's held to a wake's allowance besides (ObjectRows' `wake`).
+// One that records a migration, whichever it is, is marked `rows.migrated`: that's paid once per object.
+// `countItems(n)` says how many items a batch brought (`rows.items`), for a ceiling's `each`.
 // `meterPart(label, fn)` gives a stretch of an invocation a subtotal of its own: the actor queue's
 // drain labels each message by type, so an alarm's rows split by message kind.
 //
@@ -68,6 +72,8 @@ const HANDLERS = [
  * them), reported as the object's next `outside` invocation.
  */
 const outside = new WeakMap<object, Tally>();
+/** The objects (instances) an invocation has been metered in: the first since construction is marked. */
+const met = new WeakSet<object>();
 /** Whether this isolate's storage prototypes are patched yet. */
 let patched = false;
 /** `sql.exec` as the runtime has it, for the meter's own statements, which count nowhere. */
@@ -220,14 +226,15 @@ function settle(meter: Meter): void {
     t.written += hidden;
     t.fts += hidden;
   }
-  let q = meter.hidden.get(pending.query);
-  if (q === undefined) {
-    q = tally();
-    meter.hidden.set(pending.query, q);
-  }
-  q.written += hidden;
-  q.fts += hidden;
+  meter.hidden.push({
+    part: pending.part,
+    query: pending.query,
+    rows: hidden,
+  });
 }
+
+/** A migration recorded as applied (lib migrate.ts's own table). */
+const MIGRATION = /\bINTO\s+"?_migrations\b/i;
 
 /** Whether `query` writes (and so may feed a full-text index). */
 const WRITES = /^\s*(?:WITH\b[\s\S]*?\b)?(?:INSERT|UPDATE|DELETE|REPLACE)\b/i;
@@ -289,6 +296,8 @@ function patch(storage: DurableObjectStorage): void {
           }
           if (slot !== undefined) {
             settle(slot.meter);
+            if (typeof args[0] === "string" && MIGRATION.test(args[0]))
+              slot.meter.migrated = true;
             const query = typeof args[0] === "string" ? args[0] : "";
             if (WRITES.test(query)) {
               slot.meter.fed ??= fedTables(this);
@@ -403,15 +412,28 @@ function emit(
   settle(meter);
   const total = { ...meter.direct };
   // Cursor statements are counted by `add` only for those outside a meter; here, each cursor's.
-  const byQuery = new Map<string, Tally>(
-    [...meter.hidden].map(([q, t]) => [q, { ...t, statements: 0 }]),
+  const labels = new Map<Tally, string>(
+    [...meter.parts].map(([label, part]) => [part, label]),
   );
-  for (const { cursor, part, query } of meter.cursors) {
-    let q = byQuery.get(query);
-    if (q === undefined) {
-      q = tally();
-      byQuery.set(query, q);
+  // Each statement's rows, by the part it ran in and its text.
+  const named = new Map<string, Named>();
+  const of = (part: Tally | undefined, query: string): Tally => {
+    const label = part === undefined ? undefined : labels.get(part);
+    const key = `${label ?? ""}\n${query}`;
+    let n = named.get(key);
+    if (n === undefined) {
+      n = { part: label, sql: query, rows: tally() };
+      named.set(key, n);
     }
+    return n.rows;
+  };
+  for (const { part, query, rows } of meter.hidden) {
+    const q = of(part, query);
+    q.written += rows;
+    q.fts += rows;
+  }
+  for (const { cursor, part, query } of meter.cursors) {
+    const q = of(part, query);
     q.read += cursor.rowsRead;
     q.written += cursor.rowsWritten;
     q.statements += 1;
@@ -434,18 +456,33 @@ function emit(
     total,
     meter.parts,
     meter.plans,
+    meter,
     [
-      ...[...byQuery]
-        .sort(([, a], [, b]) => b.read + b.written - (a.read + a.written))
+      ...[...named.values()]
+        .sort(
+          ({ rows: a }, { rows: b }) =>
+            b.read + b.written - (a.read + a.written),
+        )
         .slice(0, TOP),
       // Calls (setAlarm, the key-value API) are few, and a write among them is the one to see.
-      ...meter.calls,
+      ...[...meter.calls].map(([sql, rows]) => ({
+        part: undefined,
+        sql,
+        rows,
+      })),
     ],
   );
 }
 
+/** One statement (or call) of an invocation, with its rows, and the part it ran in: an alarm's queued message. */
+interface Named {
+  readonly part: string | undefined;
+  readonly sql: string;
+  readonly rows: Tally;
+}
+
 /** How many of an invocation's costliest statements its span names, and how much of each's text. */
-const TOP = 5;
+const TOP = 80;
 const TOP_TEXT = 160;
 /** How much of a flagged statement's text its span names: enough to tell statements apart in a list. */
 const PLAN_TEXT = 400;
@@ -464,7 +501,8 @@ function span(
   total: Tally,
   parts: ReadonlyMap<string, Tally>,
   plans: ReadonlyMap<string, readonly PlanKind[]>,
-  top: readonly [string, Tally][] = [],
+  marks: Pick<Meter, "first" | "migrated" | "items">,
+  top: readonly Named[] = [],
 ): void {
   tracing.enterSpan("rows", (s) => {
     s.setAttribute("rows.class", className);
@@ -475,6 +513,9 @@ function span(
     s.setAttribute("rows.read", total.read);
     s.setAttribute("rows.written", total.written);
     s.setAttribute("rows.statements", total.statements);
+    if (marks.first) s.setAttribute("rows.first", true);
+    if (marks.migrated) s.setAttribute("rows.migrated", true);
+    if (marks.items > 0) s.setAttribute("rows.items", marks.items);
     if (total.fts > 0) s.setAttribute("rows.fts", total.fts);
     if (parts.size > 0)
       s.setAttribute("rows.parts", JSON.stringify(Object.fromEntries(parts)));
@@ -489,9 +530,10 @@ function span(
       s.setAttribute(
         "rows.top",
         JSON.stringify(
-          top.map(([q, t]) => ({
-            sql: q.replace(/\s+/g, " ").trim().slice(0, TOP_TEXT),
-            ...t,
+          top.map(({ part, sql, rows }) => ({
+            sql: sql.replace(/\s+/g, " ").trim().slice(0, TOP_TEXT),
+            ...(part === undefined ? {} : { part }),
+            ...rows,
           })),
         ),
       );
@@ -571,6 +613,7 @@ function meterRows(
             before,
             new Map(),
             new Map(),
+            { first: false, migrated: false, items: 0 },
           );
         const meter: Meter = {
           cursors: [],
@@ -581,8 +624,12 @@ function meterRows(
           plans: new Map(),
           fed: undefined,
           pending: undefined,
-          hidden: new Map(),
+          hidden: [],
+          first: !met.has(this),
+          migrated: false,
+          items: 0,
         };
+        met.add(this);
         const request =
           name === "fetch" && args[0] instanceof Request ? args[0] : undefined;
         const done = (): void => {

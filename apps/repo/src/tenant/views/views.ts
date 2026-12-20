@@ -7,6 +7,7 @@ import type { Excerpt } from "../../events/excerpt.ts";
 import type * as Feed from "../feed/feed.ts";
 import type * as Ingest from "../ingest/ingest.ts";
 import type * as Reach from "../reach/reach.ts";
+import { MAX_RECEIVE_ITEMS } from "../tenant-routes.ts";
 
 /**
  * An item from a Tenant's outbox to a reader's home, applied in order. A home's sources are the
@@ -79,9 +80,6 @@ interface Reworded {
   readonly subject: Ingest.Subject;
   readonly excerpt: Excerpt;
 }
-
-/** Most items one receive carries. */
-const MAX_RECEIVE_ITEMS = 100;
 
 interface ReceiveBody {
   /** The sending Tenant. */

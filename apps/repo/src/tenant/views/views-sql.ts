@@ -219,6 +219,23 @@ function ackThrough(sql: SqlStorage, home: number, seq: number): boolean {
   return selectPending(sql, home, 1).length > 0;
 }
 
+/** Whether a delivery to `home` waits that's a later try than `attempt`: by the queue's key, so it reads the home's own. */
+function retryWaits(sql: SqlStorage, home: number, attempt: number): boolean {
+  const start =
+    '{"type":"views/deliver","home":' + String(home) + ',"attempt":';
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM actor_queue WHERE type = 'views/deliver' AND payload > ? AND payload < ? " +
+          "AND json_extract(payload, '$.attempt') > ? LIMIT 1",
+        start,
+        start + "~",
+        attempt,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** A home that's gone: its outbox and cursor go. */
 function dropHome(sql: SqlStorage, home: number): void {
   sql
@@ -770,6 +787,7 @@ export {
   ackThrough,
   append,
   dropHome,
+  retryWaits,
   putReceived,
   putSource,
   removeReceived,
