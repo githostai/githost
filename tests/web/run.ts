@@ -12751,7 +12751,8 @@ jobs:
       // The runner's answer ends the session from the runner's queue, after its ack answers.
       r = await until(
         () => b.get(tab),
-        (page) => page.html.includes("Ended by ada"),
+        // ada reads her own stop as hers: "Ended by you", as "started by you" is.
+        (page) => page.html.includes("Ended by you"),
         `${tab}: who stopped the session`,
       );
       // Its session ended, and it can be stopped: Stop… asks why first.
