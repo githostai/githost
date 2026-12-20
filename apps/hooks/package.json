@@ -2,19 +2,9 @@
   "name": "@githost/hooks",
   "private": true,
   "type": "module",
-  "exports": {
-    "./contract": "./src/contract.ts",
-    "./client": "./src/client.ts",
-    "./sandbox": "./src/sandbox.ts",
-    "./types": "./src/types.ts"
-  },
   "scripts": {
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p test",
     "test": "node --test 'test/*.test.ts'"
-  },
-  "dependencies": {
-    "@githost/github-shapes": "workspace:*",
-    "@githost/lib": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/build-output-utils": "catalog:",
@@ -24,5 +14,15 @@
     "miniflare": "catalog:",
     "typescript": "catalog:",
     "wrangler": "catalog:"
+  },
+  "exports": {
+    "./contract": "./src/contract.ts",
+    "./client": "./src/client.ts",
+    "./sandbox": "./src/sandbox.ts",
+    "./types": "./src/types.ts"
+  },
+  "dependencies": {
+    "@githost/github-shapes": "workspace:*",
+    "@githost/lib": "workspace:*"
   }
 }
