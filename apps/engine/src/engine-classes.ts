@@ -28,7 +28,7 @@ export type EngineClass = {
  * so on basic (1 GiB) ten small clones at once hold about 160 MiB of parts. So 2P + reserve while P is under R_max, else P + R_max + reserve, with margin for the
  * code caches: basic 1.6 GB, standard-1 3.5 GB, standard-2 6.5 GB, standard-3 10 GB.
  * standard-4 (20 GB) holds any; past about 15 GB of packs its disk can run out
- * (githost's wiki, Where-git-work-runs-as-repositories-grow).
+ * (docs/contributing/git.md, What runs where).
  */
 export const ENGINE_CLASSES: readonly EngineClass[] = [
   {

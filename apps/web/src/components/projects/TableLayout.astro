@@ -12,7 +12,8 @@
  * one another, column by column, each with its own Load more.
  *
  * For someone who may write (lib/projects/steer.ts): a first column with each row's checkbox and
- * Move menu; with any checked, a bar that archives them together (PickBar);
+ * Move menu; with any checked, a bar that archives them together (PickBar); the keys, copy and
+ * paste of a spreadsheet (TableKeys);
  * a single select's cell as a native `<select>` in a form posting `op=set` (on change, with
  * JavaScript; by its Set button without), its option's dot beside it (ProjectDrag keeps it with the
  * selection); an Add item row ending each group. In a table view (one
@@ -47,6 +48,7 @@ import ReviewerList from "./ReviewerList.astro";
 import OptionDot from "./OptionDot.astro";
 import PickBar from "./PickBar.astro";
 import GroupFold from "./GroupFold.astro";
+import TableKeys from "./TableKeys.astro";
 
 type Props = LayoutProps<Grid>;
 const { view, read: grid, href, gap, can, marked } = Astro.props;
@@ -124,7 +126,7 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
     <thead>
       <tr>
         {moves !== undefined && <th scope="col" class="pj-t-move"><span class="sr-only">Select and move</span><input type="checkbox" class="pick-all" data-pick-all form="pj-picks" aria-label="Select every item shown" /></th>}
-        {columns.map((f) => <th scope="col" class:list={{ "pj-t-title": f.dataType === "TITLE", "pj-t-num": f.dataType === "NUMBER" || f.dataType === "SUB_ISSUES_PROGRESS" }} aria-sort={sortedBy(f.fieldId) === undefined ? undefined : sortedBy(f.fieldId) === "asc" ? "ascending" : "descending"}>
+        {columns.map((f) => <th scope="col" data-field={f.dataType === "TITLE" ? undefined : f.fieldId} class:list={{ "pj-t-title": f.dataType === "TITLE", "pj-t-num": f.dataType === "NUMBER" || f.dataType === "SUB_ISSUES_PROGRESS" }} aria-sort={sortedBy(f.fieldId) === undefined ? undefined : sortedBy(f.fieldId) === "asc" ? "ascending" : "descending"}>
           <HeadingMenu name={f.name} sorted={sortedBy(f.fieldId)} sortHref={sortHref(f.fieldId)} left={moved(f.fieldId, -1)} right={moved(f.fieldId, 1)} hide={f.dataType === "TITLE" ? undefined : toggled(f.fieldId)} settings={can.write && isCustom(f) ? fieldPath(projectPath, f.fieldId) : undefined} deletable={f.name !== "Status"} />
         </th>)}
         {columns.length === 0 && <th scope="col">Title</th>}
@@ -274,8 +276,76 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
   </table>
   {moves !== undefined && <PickBar id="pj-picks" action={moves.action} op="archive" />}
 </div>
+{moves !== undefined && <TableKeys />}
 <GroupPages read={grid} href={href} />
 <script>
+  // A heading dragged along the row reorders the columns, as Move left and Move right do: an unsaved
+  // change to the view, its address naming the fields (`fields=`) in their new order. The menu's
+  // Move left and Move right stay, for keys. The title keeps its place, first.
+  type HeadDrag = { th: HTMLTableCellElement; x: number; moved: boolean; to: number };
+  let head: HeadDrag | null = null;
+  const heads = (th: Element): HTMLTableCellElement[] => [...(th.parentElement?.querySelectorAll<HTMLTableCellElement>("th[data-field]") ?? [])];
+  /** The view with its fields in `order`, from a Move link's address (which carries every other change). */
+  const orderHref = (th: Element, order: readonly string[]): string | undefined => {
+    const link = th.closest("tr")?.querySelector<HTMLAnchorElement>(".hm a[data-move]");
+    if (link == null) return undefined;
+    const url = new URL(link.href);
+    const title = (url.searchParams.get("fields") ?? "").split(",")[0] ?? "";
+    const named = heads(th).map((h) => h.dataset.field ?? "");
+    // The Move link's first field is the title when the view has one, else a field of its own.
+    url.searchParams.set("fields", [...(named.includes(title) ? [] : [title]), ...order].filter((x) => x !== "").join(","));
+    return url.pathname + url.search;
+  };
+  function slotOf(x: number, all: readonly HTMLTableCellElement[]): number {
+    const i = all.findIndex((h) => x < h.getBoundingClientRect().left + h.getBoundingClientRect().width / 2);
+    return i === -1 ? all.length : i;
+  }
+  function mark(all: readonly HTMLTableCellElement[], to: number | null) {
+    for (const [i, h] of all.entries()) {
+      h.toggleAttribute("data-drop-before", to === i);
+      h.toggleAttribute("data-drop-after", to === all.length && i === all.length - 1);
+    }
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !(e.target instanceof Element)) return;
+    const th = e.target.closest<HTMLTableCellElement>(".pj-table thead th[data-field]");
+    if (th === null || e.target.closest(".hm-b") === null || heads(th).length < 2) return;
+    head = { th, x: e.clientX, moved: false, to: -1 };
+  });
+  document.addEventListener("pointermove", (e) => {
+    if (head === null) return;
+    if (!head.moved && Math.abs(e.clientX - head.x) < 8) return;
+    if (!head.moved) {
+      head.moved = true;
+      head.th.setAttribute("data-dragging", "");
+      document.documentElement.classList.add("pj-heading-drag");
+    }
+    const all = heads(head.th);
+    head.to = slotOf(e.clientX, all);
+    mark(all, head.to);
+  });
+  const endHead = (drop: boolean) => {
+    const d = head;
+    head = null;
+    if (d === null || !d.moved) return;
+    const all = heads(d.th);
+    mark(all, null);
+    d.th.removeAttribute("data-dragging");
+    document.documentElement.classList.remove("pj-heading-drag");
+    // The click that ends a drag doesn't open the heading's menu.
+    document.addEventListener("click", (c) => { c.preventDefault(); c.stopPropagation(); }, { capture: true, once: true });
+    const from = all.indexOf(d.th);
+    if (!drop || d.to < 0 || d.to === from || d.to === from + 1) return;
+    const order = all.map((h) => h.dataset.field ?? "");
+    const [moving] = order.splice(from, 1);
+    order.splice(d.to > from ? d.to - 1 : d.to, 0, moving ?? "");
+    const to = orderHref(d.th, order);
+    if (to !== undefined) location.assign(to);
+  };
+  document.addEventListener("pointerup", () => endHead(true));
+  document.addEventListener("pointercancel", () => endHead(false));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && head !== null) endHead(false); });
+
   // A date typed into an empty cell shows as it's typed, and after, whatever comes of saving it.
   document.addEventListener("input", (e) => {
     const t = e.target;
@@ -283,6 +353,11 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
   });
 </script>
 <style>
+  /* A heading being dragged, and where it would land: a line in the accent at that edge. */
+  :global(html.pj-heading-drag), :global(html.pj-heading-drag *) { cursor: grabbing !important; user-select: none; }
+  .pj-table thead th[data-dragging] { opacity: 0.5; }
+  .pj-table thead th[data-drop-before] { box-shadow: inset 2px 0 0 var(--fg-accent); }
+  .pj-table thead th[data-drop-after] { box-shadow: inset -2px 0 0 var(--fg-accent); }
   .pj-g[data-folded] > tr:not(.pj-ghead) { display: none; }
   .pj-t-plus { width: 1%; padding-inline: var(--space-1) !important; text-align: end; }
   .pj-fields { min-width: 14rem; max-height: min(28rem, 70vh); overflow-y: auto; }
