@@ -4,6 +4,7 @@ import migration0011 from "../../../migrations/reviews/0011-tables.sql";
 import migration0012 from "../../../migrations/reviews/0012-people-waiting.sql";
 import migration0013 from "../../../migrations/reviews/0013-repo-updated.sql";
 import migration0014 from "../../../migrations/reviews/0014-milestones.sql";
+import migration0015 from "../../../migrations/reviews/0015-author.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as ReachSql from "../reach/reach-sql.ts";
 import type * as Reviews from "./reviews.ts";
@@ -18,6 +19,7 @@ const reviewsMigrations: readonly Migration[] = [
   },
   { aspect: "reviews", version: 13, name: "repo-updated", sql: migration0013 },
   { aspect: "reviews", version: 14, name: "milestones", sql: migration0014 },
+  { aspect: "reviews", version: 15, name: "author", sql: migration0015 },
 ];
 
 /** An entry's waiting key as its people's rows hold it: its own while an open pull, else null. */
@@ -819,8 +821,9 @@ const FEW = 1000;
 
 /**
  * The entries a search's own index names, where it has one its order's walk can't use: its words
- * (reviews_fts), a parent's or a repository's sub-issues, an author's open pull requests, or a type
- * across repositories (reviews_type). Undefined where it has none.
+ * (reviews_fts), a parent's or a repository's sub-issues, an author's open pull requests, a person's
+ * own entries for author: or involves: (#580), or a type across repositories (reviews_type).
+ * Undefined where it has none.
  */
 function namedBy(
   q: ReviewFilters,
@@ -853,6 +856,35 @@ function namedBy(
       select:
         "SELECT rowid AS id FROM reviews WHERE author_id = ? AND kind = 'pull' AND state = 'open'",
       args: [author],
+    };
+  // A person's own entries (reviews_author), and for involves: those they're assigned, asked to
+  // review, mentioned in or commented on (review_people_account), in one repository or all.
+  const inRepo = (column: string): string =>
+    q.repoId === null ? "" : ` AND ${column} = ?`;
+  const repo = q.repoId === null ? [] : [q.repoId];
+  if (n.involvesId !== undefined)
+    return {
+      select:
+        "SELECT rowid AS id FROM reviews WHERE author_id = ?" +
+        inRepo("repo_id") +
+        " UNION SELECT v.rowid AS id FROM review_people AS p CROSS JOIN reviews AS v " +
+        "ON v.repo_id = p.repo_id AND v.number = p.number WHERE p.account_id = ?" +
+        inRepo("p.repo_id") +
+        " AND p.roles & ? != 0",
+      args: [
+        n.involvesId,
+        ...repo,
+        n.involvesId,
+        ...repo,
+        ASSIGNED | REQUESTED | MENTIONED | COMMENTED,
+      ],
+    };
+  if (author !== undefined)
+    return {
+      select:
+        "SELECT rowid AS id FROM reviews WHERE author_id = ?" +
+        inRepo("repo_id"),
+      args: [author, ...repo],
     };
   if (q.repoId === null && n.type !== undefined)
     return {
