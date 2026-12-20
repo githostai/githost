@@ -121,6 +121,7 @@ describe("POST /api/principals", () => {
       creator: "mona",
       grant: "pending",
       token: false,
+      stopped: null,
     });
     expect(await claimAt(made, "auth")).toEqual({
       iss: "api",
