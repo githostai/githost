@@ -286,7 +286,8 @@ export type ViewForm =
     }
   | ColumnForm
   | OptionForm
-  | NewColumnForm;
+  | NewColumnForm
+  | ColumnWholeForm;
 
 /** A board column's limit (null for none), or whether the view hides it: the column `key` of the field `fieldId`. */
 export interface ColumnForm {
@@ -317,6 +318,21 @@ export interface NewColumnForm {
   readonly name: string;
   readonly color: OptionColor;
   readonly description: string;
+}
+
+/**
+ * A column's menu acting on the whole column: `view-column-delete` deletes its option from the field,
+ * in every view; `view-column-archive` archives the items the view shows in it (GitHub's "Archive all").
+ */
+export type ColumnWholeForm =
+  | ColumnWhole<"view-column-delete">
+  | ColumnWhole<"view-column-archive">;
+interface ColumnWhole<Op extends string> {
+  readonly op: Op;
+  readonly fieldId: number;
+  readonly key: string;
+  /** What the board calls it, for the outcome to say. */
+  readonly name: string;
 }
 
 /** An option's colors, in the order a form offers them (projects.ts COLORS; this file imports types only). */
@@ -444,9 +460,22 @@ function keySetsOf(
   return [...new Map(out.map((k) => [k.fieldId, k])).values()];
 }
 
+type ColumnOp =
+  | "view-column"
+  | "view-option"
+  | "view-column-new"
+  | ColumnWholeForm["op"];
+const COLUMN_OPS: readonly ColumnOp[] = [
+  "view-column",
+  "view-option",
+  "view-column-new",
+  "view-column-delete",
+  "view-column-archive",
+];
+
 /** A board column's write, as its menu posts it. */
 function columnFormOf(
-  op: "view-column" | "view-option" | "view-column-new",
+  op: ColumnOp,
   get: (k: string) => string,
 ): ViewForm | { readonly bad: string } {
   const fieldId = id(get("field"));
@@ -473,6 +502,8 @@ function columnFormOf(
   }
   const called = get("name").trim().slice(0, MAX_OPTION_NAME);
   const name = called === "" ? "That column" : called;
+  if (op === "view-column-delete" || op === "view-column-archive")
+    return { op, fieldId, key, name };
   const hidden = get("hidden");
   if (hidden !== "")
     return { op, fieldId, key, name, set: { hidden: hidden === "1" } };
@@ -509,8 +540,8 @@ function viewFormOf(
       after: after === "0" ? null : Number(after),
     };
   }
-  if (op === "view-column" || op === "view-option" || op === "view-column-new")
-    return columnFormOf(op, get);
+  const column = COLUMN_OPS.find((o) => o === op);
+  if (column !== undefined) return columnFormOf(column, get);
   if (op === "view-new") {
     const layout = get("layout");
     return layout === "table" || layout === "board" || layout === "roadmap"
