@@ -1683,6 +1683,25 @@ try {
       await chip.innerText(),
     );
     await four("status-header", view);
+    // Every list it's on says the same, so nobody opens it to find out.
+    for (const [name, list] of [
+      ["user", "/users/rhea/projects"],
+      ["repository", "/rhea/harbor/projects"],
+    ] as const) {
+      await page.goto(BASE + list);
+      await page.waitForLoadState("load");
+      const row = await page
+        .locator("li")
+        .filter({ has: page.locator(`a[href^='${main.path}']`) })
+        .first()
+        .innerText();
+      check(
+        `the ${name}'s list of Projects says its status and target`,
+        /At risk/.test(row) && /Target/.test(row),
+        row,
+      );
+      await four(`status-list-${name}`, list);
+    }
     await page.goto(BASE + updates);
     await page.waitForLoadState("load");
     await rows.first().getByRole("link", { name: /Edit/ }).click();
@@ -1698,6 +1717,23 @@ try {
       /On track/.test(await rows.first().innerText()) &&
         /late/.test(await rows.first().innerText()),
       await rows.first().innerText(),
+    );
+    const listed = async () => {
+      await page.goto(BASE + "/users/rhea/projects");
+      const said = await page
+        .locator("li")
+        .filter({ has: page.locator(`a[href^='${main.path}']`) })
+        .first()
+        .innerText();
+      await page.goto(BASE + updates);
+      await page.waitForLoadState("load");
+      return said;
+    };
+    const edited = await listed();
+    check(
+      "and the list follows the edit",
+      /On track/.test(edited) && !/At risk/.test(edited),
+      edited,
     );
     // Signed out, a private Project's updates answer as its view does.
     const [out, seen] = await Promise.all([
@@ -1720,6 +1756,12 @@ try {
       (await rows.count()) === 0 &&
         (await flash(page)).some((t) => /Deleted the status update/.test(t)),
       await flash(page),
+    );
+    const bare = await listed();
+    check(
+      "and the list says no status once there's none",
+      !/On track|At risk|Target/.test(bare),
+      bare,
     );
   });
 
