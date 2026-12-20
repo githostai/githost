@@ -229,6 +229,27 @@ report a turn, whatever the turn did; a report githost didn't get goes with the 
 counts each turn once. The numbers are the harness's own, except in githost's containers, where githost counts Claude's
 answers itself; they show on the session and the agent as `reported_usage` ([usage](../api/runners.md#usage)).
 
+Nothing used is lost on the way, whether the session crashes, is killed, or ends before githost can
+be reached:
+
+- **Each turn is on disk from when it closes until githost has counted it,** in the plugin's store,
+  under `uncounted/<writer>`: the writer is made once by each Claude Code process, and a turn's id is
+  `<writer>.<n>`, counting up. It's written before the turn is reported, and rewritten once githost
+  has counted it, or deleted when nothing is left. A long turn closes what it has used so far about once a
+  minute, at its next request to the model, so a kill mid-turn loses no more than that.
+- **The next session on that computer sends what's there,** each session's turns oldest first, once it
+  has begun. What githost refuses (another agent's, or a session still going in another window) is left
+  for later. What it never takes in a week is dropped.
+- **A session that ended before githost said which run it is** keeps its turns under the
+  conversation. They're sent once that conversation's run is known on that computer, for that agent:
+  when the conversation is resumed and its run begins.
+- **In a session a runner started,** the plugin also notes what githost hasn't counted in the file the
+  runner names (`GITHOST_UNCOUNTED`), and the runner sends that once the session is gone.
+- **githost counts each turn once,** however late or from wherever it comes, so the same turn sent
+  from the store and the runner's note, or sent again after an answer was lost, adds nothing.
+- **Past 200 turns waiting** (githost away for a long time), what's used goes on being summed in the
+  turn that's open, and goes to disk as a turn once githost has taken some.
+
 ## Holding a session to its budget
 
 When the agent has a [budget](agents.md#budgets), the plugin checks it before every request to the

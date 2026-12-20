@@ -47,8 +47,14 @@ export const HIDDEN = [
   TURN_END,
   TURN_REST,
 ].map((t) => `mcp__${SERVER}__${t}`);
-/** Turns one usage report carries (githost's limit); what's used while more wait is summed in one. */
+/** Turns one usage report carries (githost's limit). */
 export const MAX_TURNS = 20;
+/**
+ * Turns that wait for githost at most, kept in memory and on disk. Past it, what's used goes on
+ * being summed in the open turn, which closes once githost has taken some: a turn that closed can't
+ * change, as another session here may already have sent it from disk.
+ */
+export const MAX_WAITING = 200;
 /** Models one report names (githost's limit); past it in a turn, the rest are summed under the last. */
 const MAX_MODELS = 8;
 /**
@@ -825,7 +831,13 @@ export interface Usage {
   ephemeral_1h_input_tokens: number;
 }
 
-/** A turn as githost's `report_usage` takes it. */
+/**
+ * A turn as githost's `report_usage` takes it. Its id is `<writer>.<n>`: the writer made once by each
+ * plugin process (Meter), n counting up from 1 as its turns open. githost keeps, for each session and
+ * writer, the highest n it has counted, and counts only what's above it, so a report sent again,
+ * however late and by whoever, counts once. That holds because every report is a run of one writer's
+ * turns for one session, oldest first, starting at the oldest githost hasn't counted (githost#541).
+ */
 export interface Turn {
   turn: string;
   state: "working" | "idle";
@@ -854,11 +866,23 @@ export type Report = (
   turns: Turn[],
 ) => Promise<Budget | null | undefined>;
 
+/** A turn kept on disk until githost counts it: where it was used, as far as that was known. */
+export interface KeptTurn extends Turn {
+  /** The githost session it was used in; null where that wasn't known yet. */
+  session: string | null;
+  /** Claude Code's id for the conversation it was used in, so its run can be found later; null if not known. */
+  conversation: string | null;
+}
+
 /**
- * Keeps a session's turns that githost hasn't counted where the next session finds them: none (`[]`)
- * once they're counted. A session that dies while githost is away would otherwise lose them.
+ * Keeps every turn this process closed that githost hasn't counted, the whole set each time, where
+ * a later session on this computer finds it: none (`[]`) once all are counted. Written as each turn
+ * closes, before it's reported, so a crash, a kill or an end that can't reach githost loses none.
  */
-export type Keep = (session: string, turns: readonly Turn[]) => Promise<void>;
+export type Keep = (
+  writer: string,
+  turns: readonly KeptTurn[],
+) => Promise<void>;
 
 /**
  * Notes, after every model request and every report, everything githost hasn't counted yet:
@@ -931,22 +955,10 @@ function addTo(sums: Map<string, Usage>, u: Usage): void {
   });
 }
 
-/** Two turns as one, under the first's id: what both used, and the state as the second left it. */
-function merged(a: Turn, b: Turn): Turn {
-  const sums = new Map<string, Usage>();
-  for (const u of [...a.usage, ...b.usage]) addTo(sums, u);
-  return {
-    turn: a.turn,
-    state: b.state,
-    at: b.at,
-    usage: [...sums.values()],
-  };
-}
-
 /** The oldest turns waiting that fit in one report: githost refuses one with more, whole. */
-function batchOf(pending: readonly Turn[]): Turn[] {
+function batchOf<T extends Turn>(pending: readonly T[]): T[] {
   const models = new Set<string>();
-  const batch: Turn[] = [];
+  const batch: T[] = [];
   for (const t of pending.slice(0, MAX_TURNS)) {
     for (const u of t.usage) models.add(u.model);
     if (models.size > MAX_MODELS) break;
@@ -961,8 +973,9 @@ function batchOf(pending: readonly Turn[]): Turn[] {
  * between whenever the budget needs watching (Purse).
  * Claude Code reports a session's usage to no one else, so the harness's own numbers are the
  * meter. A report that fails waits for the next; a turn's id is made here and kept, so a retried
- * report counts once. However long githost is away, nothing used is dropped: past MAX_TURNS
- * waiting, the rest is summed into one more.
+ * report counts once. Each turn is on disk (Keep) from when it closes until githost has counted it.
+ * However long githost is away, nothing used is dropped: past MAX_WAITING waiting, the rest is
+ * summed in the open turn.
  */
 export class Meter {
   private sums = new Map<string, Usage>();
@@ -978,16 +991,28 @@ export class Meter {
   private readonly sessionId: () => string | null | undefined;
   private readonly now: () => Date;
   private readonly keep: Keep;
-  /** The sessions whose turns are kept on disk now, until they're counted. */
-  private readonly kept = new Set<string>();
+  /** What was last kept on disk, so a close that changes nothing there writes nothing. */
+  private onDisk = "";
+  /** Turns githost refused for an earlier session: no longer sent from here, but kept on disk. */
+  private left: KeptTurn[] = [];
   /**
    * The session each waiting turn was used in, where it was known as the turn closed. githost counts
    * a turn once for each session, so one sent again under another would be spent twice.
    */
   private readonly usedIn = new WeakMap<Turn, string>();
+  /** The conversation each waiting turn was used in, where known. */
+  private readonly usedBy = new WeakMap<Turn, string>();
   private readonly journal: Journal;
+  private readonly conversation: () => string | undefined;
+  /** This process's mark in its turns' ids, made once. */
+  readonly writer: string = newWriter();
+  private opened = 1;
+  /** When the open turn opened, in ms. */
+  private openedAt: number;
+  /** The last write to disk, which the next waits for. */
+  private storing: Promise<void> = Promise.resolve();
   /** The id the sums will be sent under when they close: the journal names them by it meanwhile. */
-  private open: string = crypto.randomUUID();
+  private open: string = this.writer + ".1";
 
   constructor(
     report: Report,
@@ -997,13 +1022,16 @@ export class Meter {
       undefined,
     keep: Keep = async () => undefined,
     journal: Journal = async () => undefined,
+    conversation: () => string | undefined = () => undefined,
   ) {
     this.keep = keep;
     this.journal = journal;
+    this.conversation = conversation;
     this.report = report;
     this.heard = heard;
     this.sessionId = sessionId;
     this.now = now;
+    this.openedAt = now().getTime();
   }
 
   /** One model request's usage, as a turn step's result carries it. */
@@ -1061,11 +1089,16 @@ export class Meter {
   /**
    * Report what the turn has used so far, without waiting for its end, and hear the budget as it
    * stands: an earlier report still unsent first, then this one's sums with it. While githost
-   * still hasn't taken the earlier one, the sums stay here: nothing used is dropped.
+   * still hasn't taken the earlier one, the sums stay open, but go to disk as a turn of their own
+   * once they've been open REPORT_EVERY_MS: a kill mid-turn loses no more than that.
    */
   async flush(): Promise<void> {
     if (this.pending.some(used)) await this.send();
-    if (this.pending.some(used)) return;
+    if (
+      this.pending.some(used) &&
+      this.now().getTime() - this.openedAt < REPORT_EVERY_MS
+    )
+      return;
     const usage = [...this.sums.values()];
     this.sums = new Map();
     await this.close("working", usage);
@@ -1093,6 +1126,13 @@ export class Meter {
       this.pending = [];
       return;
     }
+    // A state with nothing used is news only until the next one: keep the newest of those.
+    const kept = this.pending.filter(used);
+    // Too many waiting: what this turn used goes on in the open one, and only its state is news.
+    if (kept.length >= MAX_WAITING) {
+      for (const u of usage) addTo(this.sums, u);
+      usage = [];
+    }
     const turn: Turn = {
       turn: this.open,
       state,
@@ -1100,24 +1140,43 @@ export class Meter {
       usage,
     };
     if (session !== undefined) this.usedIn.set(turn, session);
-    this.open = crypto.randomUUID();
-    // A state with nothing used is news only until the next one: keep the newest of those.
-    const kept = this.pending.filter(used);
-    // One past a report's worth has never been sent, so more can be added to it under its id. One
-    // that was sent can't change: githost may have it, and counts an id once.
-    const last = kept.length > MAX_TURNS ? kept.at(-1) : undefined;
-    if (last === undefined || this.usedIn.get(last) !== session)
-      this.pending = [...kept, turn];
-    else {
-      const both = merged(last, turn);
-      if (session !== undefined) this.usedIn.set(both, session);
-      this.pending = [...kept.slice(0, -1), both];
-    }
-    // On disk before it can be sent: a turn merged into one the note named under another id would
-    // otherwise be in a report githost counted and in the note under its old id, and the runner
-    // would send it again.
+    const conversation = this.conversation();
+    if (conversation !== undefined) this.usedBy.set(turn, conversation);
+    this.opened++;
+    this.open = this.writer + "." + String(this.opened);
+    this.openedAt = this.now().getTime();
+    this.pending = [...kept, turn];
+    // On disk before it's sent, and the journal too: either may be all that's left of it.
     await this.note().catch(() => undefined);
+    await this.store();
     await this.send();
+  }
+
+  /**
+   * Every turn githost hasn't counted, to disk, when that's changed since the last time. One write
+   * at a time, each taking the set as it is when it starts, so an older one never lands last.
+   */
+  private store(): Promise<void> {
+    const write = this.storing.then(() => this.write());
+    this.storing = write;
+    return write;
+  }
+
+  private async write(): Promise<void> {
+    const turns: KeptTurn[] = [
+      ...this.left,
+      ...this.pending.filter(used).map((t) => ({
+        ...t,
+        session: this.usedIn.get(t) ?? null,
+        conversation: this.usedBy.get(t) ?? null,
+      })),
+    ];
+    const said = turns.map((t) => t.turn + " " + (t.session ?? "")).join("\n");
+    if (said === this.onDisk) return;
+    this.onDisk = said;
+    await this.keep(this.writer, turns).catch(() => {
+      this.onDisk = "";
+    });
   }
 
   private async send(): Promise<void> {
@@ -1146,26 +1205,25 @@ export class Meter {
       void this.note();
       this.heard(budget, unitsOf(turns.flatMap((t) => t.usage)));
     } catch (error) {
-      // Kept for the next report, and on disk for the next session; githost counts each turn once.
-      for (const s of new Set(
-        this.pending.map((t) => this.usedIn.get(t) ?? current),
-      )) {
-        this.kept.add(s);
-        await this.keep(s, this.waitingFor(s).filter(used)).catch(
-          () => undefined,
-        );
-      }
+      // Kept for the next report, and already on disk for the next session; githost counts each
+      // turn once. Its session now known, it's kept under it.
+      await this.store();
       // Refused for an earlier session: that's left on disk, and doesn't hold up this one's.
       if (!(error instanceof Refused) || session === current) return;
-      this.pending = this.pending.filter((t) => this.usedIn.get(t) !== session);
-      this.kept.delete(session);
+      const refused = this.waitingFor(session);
+      this.left = [
+        ...this.left,
+        ...refused.filter(used).map((t) => ({
+          ...t,
+          session,
+          conversation: this.usedBy.get(t) ?? null,
+        })),
+      ];
+      this.pending = this.pending.filter((t) => !refused.includes(t));
       await this.sendAll();
       return;
     }
-    if (this.kept.has(session) && !this.waitingFor(session).some(used)) {
-      this.kept.delete(session);
-      await this.keep(session, []).catch(() => undefined);
-    }
+    await this.store();
     // A turn that closed while this report was out goes now, not a turn later.
     if (this.pending.length > 0) await this.sendAll();
   }
@@ -1188,6 +1246,14 @@ const SAVE_STEPS = 6;
 const SAVE_SHARE = 0.2;
 /** … but never later than this many: it's told at one request, hears at the next, then acts. */
 const SAVE_LEAST = 3;
+
+/** A plugin process's mark in its turns' ids: 12 characters of base64url, from 72 random bits. */
+function newWriter(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(9));
+  return btoa(String.fromCharCode(...bytes))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_");
+}
 
 /** Dollars to the millionth, as githost counts them. */
 const micros = (n: number): number => Math.round(n * 1e6) / 1e6;
@@ -1298,6 +1364,7 @@ export class Purse {
     now: () => number = () => Date.now(),
     keep: Keep = async () => undefined,
     journal: Journal = async () => undefined,
+    conversation: () => string | undefined = () => undefined,
   ) {
     this.meter = new Meter(
       report,
@@ -1306,6 +1373,7 @@ export class Purse {
       (budget, units) => this.hear(budget, units),
       keep,
       journal,
+      conversation,
     );
     this.say = say;
     this.now = now;
@@ -2879,14 +2947,27 @@ export const reporter =
   async (session: string, turns: Turn[]): Promise<Budget | null | undefined> =>
     parseBudget(await callWithin($, ANSWER_MS, USAGE, { session, turns }));
 
-/** Where a session's uncounted turns wait on disk: shared by the sessions on this computer. */
+/**
+ * Where each plugin process's uncounted turns wait on disk, by its writer (Meter): shared by the
+ * sessions on this computer.
+ */
+const UNCOUNTED = "uncounted/";
+/**
+ * Where plugins before githost#541 kept a session's turns, by session, and only after a report
+ * failed. Read until what they kept has aged out (UNSENT_DAYS after this lands), then this goes.
+ */
 const UNSENT = "unsent/";
-/** Kept this long at most: what githost never takes in a week, it won't. */
-const UNSENT_DAYS = 7;
+/**
+ * Kept this long after its process last wrote it at most: what githost never takes in a week, it
+ * won't. githost keeps what it counted of each session at least this long past the session's end,
+ * so a turn sent within it counts once.
+ */
+export const UNSENT_DAYS = 7;
 
-interface Unsent {
+/** A process's turns on disk (Keep). */
+interface KeptSet {
   at: string;
-  turns: Turn[];
+  turns: KeptTurn[];
 }
 
 /**
@@ -2949,61 +3030,137 @@ export const journaler = (
   };
 };
 
-/** How the meter keeps turns on disk: in the plugin's store, by session. */
+/** How the meter keeps turns on disk: in the plugin's store, by writer. */
 export const keeper =
   ($: Pick<Host, "store">, now: () => Date = () => new Date()): Keep =>
-  async (session, turns) => {
-    if (turns.length === 0) await $.store.delete(UNSENT + session);
+  async (writer, turns) => {
+    if (turns.length === 0) await $.store.delete(UNCOUNTED + writer);
     else
-      await $.store.set(UNSENT + session, {
+      await $.store.set(UNCOUNTED + writer, {
         at: now().toISOString(),
         turns: [...turns],
-      } satisfies Unsent);
+      } satisfies KeptSet);
   };
 
+/** A kept set as it's read back: nothing where it isn't one. */
+function keptSetOf(key: string, value: unknown): KeptSet | undefined {
+  if (
+    !isObj(value) ||
+    typeof value.at !== "string" ||
+    !Array.isArray(value.turns)
+  )
+    return undefined;
+  // Before githost#541 a key named the session, and its turns didn't.
+  const session = key.startsWith(UNSENT) ? key.slice(UNSENT.length) : null;
+  const turns: KeptTurn[] = [];
+  for (const t of value.turns as unknown[]) {
+    if (!isObj(t) || typeof t.turn !== "string" || !Array.isArray(t.usage))
+      continue;
+    turns.push({
+      turn: t.turn,
+      state: t.state === "idle" ? "idle" : "working",
+      at: typeof t.at === "string" ? t.at : value.at,
+      usage: t.usage as Usage[],
+      session: typeof t.session === "string" ? t.session : session,
+      conversation: typeof t.conversation === "string" ? t.conversation : null,
+    });
+  }
+  return { at: value.at, turns };
+}
+
+/** What a later session tells resend about itself. */
+export interface Resender {
+  /** Its own writer: its own turns are its meter's to send. */
+  writer: string;
+  /**
+   * The githost session a conversation's run is, for this agent, where it's known here: the turns
+   * of a session that ended before learning its run go to it.
+   */
+  runOf: (conversation: string) => Promise<string | undefined>;
+}
+
 /**
- * At a session's start: send what earlier sessions on this computer kept and githost never counted.
- * Another agent's are refused and left for its own next session; each set is deleted once sent, or
- * after a week. Stops at the first that can't reach githost.
+ * At a session's start: send what other sessions on this computer kept and githost never counted,
+ * each session's turns in the order they were used. A turn whose session was never learned goes to
+ * its conversation's run, once one is known here. Another agent's are refused and left for its own
+ * next session; what's left is written back, and a set is deleted once nothing in it is, or after a
+ * week. Stops at the first report that can't reach githost. A set its process wrote again
+ * meanwhile is its process's: left as that wrote it.
  */
 export async function resend(
-  store: Pick<Store, "get" | "keys" | "delete">,
+  store: Store,
   report: Report,
-  current: string | null | undefined,
+  me: Resender,
   now: () => Date = () => new Date(),
 ): Promise<number> {
   let sent = 0;
   for (const key of await store.keys()) {
-    if (!key.startsWith(UNSENT)) continue;
-    const session = key.slice(UNSENT.length);
-    if (session === current) continue;
-    const value: unknown = await store.get(key);
-    const at =
-      isObj(value) && typeof value.at === "string" ? Date.parse(value.at) : NaN;
-    const turns: Turn[] =
-      isObj(value) && Array.isArray(value.turns) ? (value.turns as Turn[]) : [];
+    if (!key.startsWith(UNCOUNTED) && !key.startsWith(UNSENT)) continue;
+    if (key === UNCOUNTED + me.writer) continue;
+    const kept = keptSetOf(key, await store.get(key));
     if (
-      !(now().getTime() - at < UNSENT_DAYS * 86_400_000) ||
-      turns.length === 0
+      kept === undefined ||
+      !(now().getTime() - Date.parse(kept.at) < UNSENT_DAYS * 86_400_000) ||
+      kept.turns.length === 0
     ) {
       await store.delete(key);
       continue;
     }
-    try {
-      for (let rest = turns; rest.length > 0;) {
-        const batch = batchOf(rest);
-        await report(session, batch);
-        rest = rest.slice(batch.length);
+    // Each session's turns, oldest first, in reports githost takes whole.
+    const runs = new Map<string, string | undefined>();
+    const bySession = new Map<string, KeptTurn[]>();
+    const left: KeptTurn[] = [];
+    for (const t of kept.turns) {
+      let session = t.session;
+      if (session === null && t.conversation !== null) {
+        if (!runs.has(t.conversation))
+          runs.set(t.conversation, await me.runOf(t.conversation));
+        session = runs.get(t.conversation) ?? null;
       }
-    } catch (error) {
-      if (error instanceof Refused) continue;
-      return sent;
+      if (session === null) left.push(t);
+      else
+        bySession.set(session, [
+          ...(bySession.get(session) ?? []),
+          { ...t, session },
+        ]);
     }
-    await store.delete(key);
-    sent++;
+    let unreached = false;
+    for (const [session, turns] of bySession) {
+      if (unreached) {
+        left.push(...turns);
+        continue;
+      }
+      let rest = turns;
+      try {
+        while (rest.length > 0) {
+          const batch = batchOf(rest);
+          await report(session, batch.map(asTurn));
+          rest = rest.slice(batch.length);
+          sent++;
+        }
+      } catch (error) {
+        left.push(...rest);
+        if (!(error instanceof Refused)) unreached = true;
+      }
+    }
+    // Written again by its own process meanwhile: that's newer than anything here.
+    const again = keptSetOf(key, await store.get(key));
+    if (again === undefined || again.at === kept.at)
+      if (left.length === 0) await store.delete(key);
+      else if (left.length < kept.turns.length)
+        await store.set(key, { at: kept.at, turns: left } satisfies KeptSet);
+    if (unreached) return sent;
   }
   return sent;
 }
+
+/** A kept turn as githost takes it. */
+const asTurn = (t: KeptTurn): Turn => ({
+  turn: t.turn,
+  state: t.state,
+  at: t.at,
+  usage: t.usage,
+});
 
 // ---- the transcript: an agent's session on a person's own machine (requirements §7) ----
 //
@@ -4581,7 +4738,7 @@ export function register(on: On): void {
       const uncounted = (await $.env.get("GITHOST_UNCOUNTED")) ?? "";
       const journal =
         uncounted === "" ? undefined : journaler($, uncounted).journal;
-      purse = new Purse(
+      const p = new Purse(
         reporter($),
         () => spentIn(ran, c),
         (text) =>
@@ -4589,7 +4746,9 @@ export function register(on: On): void {
         () => Date.now(),
         keeper($),
         journal,
+        () => open?.nativeId,
       );
+      purse = p;
       // githost's server first: until it's connected the session can't be read, and the system
       // prompt is composed without the goal. A Claude Code without `connect` goes on as before.
       const connected = (async () => await $.mcp.connect(SERVER))().catch(
@@ -4612,11 +4771,24 @@ export function register(on: On): void {
           resend(
             {
               get: (key) => $.store.get(key),
+              set: (key, value) => $.store.set(key, value),
               keys: () => $.store.keys(),
               delete: (key) => $.store.delete(key),
             },
             reporter($),
-            spentIn(ran, c),
+            {
+              writer: p.meter.writer,
+              runOf: async (conversation) => {
+                const who = shipping?.who;
+                if (who === undefined) return undefined;
+                const own: unknown = await $.store.get(
+                  SHIP + shipId(conversation, who),
+                );
+                return isObj(own) && typeof own.session === "string"
+                  ? own.session
+                  : undefined;
+              },
+            },
           ),
         )
         .catch(() => 0);
