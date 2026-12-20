@@ -18,7 +18,8 @@ import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import { keepModelSecret } from "./model-secret.ts";
 
 const PERSON = "rhea";
-const LONG = "RUN sleep 300";
+/** A command that runs for minutes: Claude Code refuses a standalone `sleep`. */
+const LONG = `RUN node -e "setTimeout(() => {}, 300000)"`;
 const SHOP = `${PERSON}/shop`;
 /** The longest a container may take to start and its agent to be in its first turn. */
 const UP_SECS = 240;
@@ -196,7 +197,7 @@ function crash(): string[] {
   const pids = ps
     .split("\n")
     .map((l) => l.trim())
-    .filter((l) => /claude/.test(l) && !/githostd|ps -eo|sleep /.test(l))
+    .filter((l) => /claude/.test(l) && !/githostd|ps -eo|setTimeout/.test(l))
     .map((l) => l.split(/\s+/)[0] ?? "")
     .filter((p) => p !== "");
   if (pids.length === 0)
