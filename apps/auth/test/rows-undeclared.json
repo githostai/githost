@@ -1,13 +1,1 @@
-[
-  "AccountDomain GET /budget/readers",
-  "AccountDomain GET /usage/days",
-  "AccountDomain GET /usage/goals",
-  "AccountDomain POST /budget/above",
-  "AccountDomain POST /budget/ask",
-  "AccountDomain POST /budget/give",
-  "AccountDomain message budget/raised",
-  "AccountDomain message budget/spend",
-  "AccountDomain message budget/spent",
-  "AccountDomain message usage/cause",
-  "AccountDomain message usage/goal"
-]
+[]

@@ -23,6 +23,7 @@ import * as TreeSql from "../../src/tree/tree-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { expectWithin, spentBy } from "./rows-spent.ts";
+import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 import {
   construct,
   makeWorld,
@@ -1406,6 +1407,55 @@ describe("handing an agent on", () => {
       lead: ids,
       second: [second.id],
     });
+  });
+
+  it("reads a page of readers at the owner within its rows: one agent, and a hundred eight deep", async () => {
+    await world();
+    const person = await principalSeal("person", "session");
+    // A hundred agents, each with a chain as long as a claim carries (MAX_CLAIMS_CHAIN, 8): below
+    // seven agents they share, and below seven of their own each, the most a reader's walk reads.
+    const first = 1_073_900_000;
+    const made = (id: number, creatorId: number) =>
+      within(ACCOUNTS.person, (context) => {
+        context.sql.exec(
+          "INSERT INTO OwnedAgent (accountId, name, nameLc, displayName, creatorId, createdAt, made, path) " +
+            "VALUES (?, ?, ?, ?, ?, 0, 1, ?)",
+          id,
+          "deep" + String(id - first),
+          "deep" + String(id - first),
+          "deep" + String(id - first),
+          creatorId,
+          id.toString(16).padStart(16, "0"),
+        );
+      });
+    const shared = Array.from({ length: 100 }, (_, i) => first + 7 + i);
+    for (let i = 0; i < 7; i++)
+      await made(first + i, i === 0 ? ACCOUNTS.person : first + i - 1);
+    for (const id of shared) await made(id, first + 6);
+    const apart = Array.from(
+      { length: 100 },
+      (_, i) => first + 1_000 + i * 8 + 7,
+    );
+    for (const leaf of apart)
+      for (let i = 7; i >= 0; i--)
+        await made(leaf - i, i === 7 ? ACCOUNTS.person : leaf - i - 1);
+    const read: number[] = [];
+    for (const ids of [shared.slice(0, 1), shared, apart]) {
+      const count = await countRowsAt("person");
+      const answer = await send(
+        ACCOUNTS.person,
+        person,
+        "GET",
+        "/budget/readers?ids=" + ids.join(","),
+      );
+      expect(answer.status).toBe(200);
+      expect(field(answer.body, "readers")).toEqual(ids);
+      const rows = count();
+      expectWithinRoute("GET /budget/readers", rows, ids.length);
+      read.push(rows.read);
+    }
+    // Agents above many are read once.
+    expect(read[1]).toBeLessThan(read[2] ?? 0);
   });
 
   it("hands one with a budget to one with none: each goes on from its own (#105)", async () => {

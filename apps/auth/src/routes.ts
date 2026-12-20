@@ -1687,6 +1687,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "The agent's spend by what its sessions were set on (goalKey): the top `limit` (10 when none is asked), the rest summed, and what it spent with no goal (not said). From each budget it has spent from (GET /budget/used, at most 6). Who may read its budget may read this (2).",
+    // The goals carried, by what they cost, at most a hundred (budget-spend-ops.ts GOALS_PAGE), and past
+    // them a row for each model, to sum the rest: 12 R for one, 17 R for six over 30 closed days (spend.test.ts).
+    rows: { read: 130, written: 0 },
   },
   {
     aspect: "usage",
@@ -1696,6 +1699,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "What the agent used and spent on each of the last `days` (UTC; 30 when none is asked, at most 92) it used anything, newest first: its tokens by model, and what they cost. From each budget it has spent from (GET /budget/used, at most 6). Who may read its budget may read this (2).",
+    // A carried row for each day and model it shows, at most 400 (budget-spend-ops.ts DAYS_PAGE): 11 R
+    // for one day, 40 R for 30 closed days (spend.test.ts).
+    rows: { read: 20, written: 0, each: { read: 1, written: 0, most: 400 } },
   },
   {
     aspect: "transcript",
@@ -1782,6 +1788,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "At an owner, person or organization: which of its agents (ids, at most 100) the caller may read the budget of, each answered as GET /budget/reader would at that agent (requireBudgetReader), from the owner's own record of whose agents they are and their chains; an id it doesn't hold answers false. Its Tenant once for the caller's standing and a deputy's person's (1), and a deputy's grant at its Account (1). One call per owner a page shows spend for (program #389).",
+    // The owner's record of each agent's chain, its agents above read once however many they're
+    // above: 21 R for one, 516 R for a hundred below seven they share, 1,902 R for a hundred with
+    // seven above each of their own (agents-making-agents.test.ts).
+    rows: { read: 20, written: 0, each: { read: 20, written: 0, most: 100 } },
   },
   {
     aspect: "budget",
@@ -1838,6 +1848,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "May a call to Claude go (auth's own for the agent's owner, POST /claude/spend)? `ended` once it was stopped or retired; `beyond` when the {model, effort} it names lies past the limit its live session's starter set (that session's row, 1 R); `spent` when nothing is left of the budget it spends from, its own or one above it (POST /budget/below/ask there, 1, and 1 for each it's passed on to); else `go` and which budget that is. Nothing is held for the call: what it costs is written when it's known.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "budget",
@@ -1877,6 +1888,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At the budget an agent spends from (auth `budget`, for that agent): some of what's left, at most all of it, is written out for another agent, once by its entry's id, and sent on to it from the queue (budget/land). Or who to ask instead, as POST /budget/below/ask answers.",
+    rows: { read: 40, written: 10 },
   },
   {
     aspect: "budget",
@@ -1928,6 +1940,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "At an agent below: the budget it spends from was raised (auth `budget`, for that budget's agent, from its queue's budget/raised). When it's the one this agent spends from, it's told so on its own Inbox (1), which wakes it.",
+    rows: { read: 30, written: 5 },
   },
   {
     aspect: "plan",
