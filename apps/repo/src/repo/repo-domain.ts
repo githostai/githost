@@ -572,7 +572,7 @@ class RepoDomain extends DurableObject<Env> {
     });
     const { method } = routing.request;
     if (opened !== undefined && (method === "GET" || method === "HEAD"))
-      await this.refuseStoppedRead(opened);
+      await this.refuseStoppedRead(opened, directory);
     const [segment, rest] = nextPathSegment(routing.path);
     if (segment === undefined)
       return this.routeRoot(routing, opened, directory);
@@ -796,10 +796,13 @@ class RepoDomain extends DurableObject<Env> {
    * route, so none has to reach can() to refuse it. can() is asked first (≤2), so a repository it
    * can't see is still 404. Saving its work makes no GET here.
    */
-  private async refuseStoppedRead(opened: OpenedClaims): Promise<void> {
+  private async refuseStoppedRead(
+    opened: OpenedClaims,
+    directory: Reads,
+  ): Promise<void> {
     const agent = stoppedPrincipal(opened.claims);
     if (agent?.stopped === undefined) return;
-    const context = this.initContext();
+    const context = this.initContext(directory);
     if (context === undefined) return notFound();
     await WikiOps.follow(context);
     await can(
