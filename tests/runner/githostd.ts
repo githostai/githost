@@ -1110,6 +1110,46 @@ async function main(): Promise<void> {
       timeout: 180_000,
     });
   let secondSession = "";
+  let neverRun = "";
+
+  await check(
+    "a start stopped while the computer is off: it ends at once, and waits for nothing",
+    async () => {
+      await stopGroup(current);
+      await until("offline", 30, async () =>
+        (await runnerView()).online ? undefined : true,
+      );
+      const s = await ok<Session & { waits: string | null }>(
+        "POST",
+        secondPath,
+        person.token,
+        {
+          runner: runner.id,
+          repos: [repo.full_name],
+          message: "Never to be run.",
+        },
+      );
+      neverRun = s.id;
+      must(s.waits !== null, "a start on a computer that's off doesn't wait");
+      const r = await call(
+        "POST",
+        `${secondPath}/${neverRun}/cancel`,
+        person.token,
+      );
+      must(r.status === 202, `stop → ${r.status} ${r.text}`);
+      await until("ended with the computer off", 30, async () =>
+        (await ok<Sessions>("GET", secondPath, person.token)).sessions.find(
+          (x) => x.id === neverRun,
+        )?.state === "ended"
+          ? true
+          : undefined,
+      );
+      current = startGithostd();
+      await until("back online", 60, async () =>
+        (await runnerView()).online ? true : undefined,
+      );
+    },
+  );
 
   await check(
     "where it runs: an agent nobody chose for has its person's computer, says what it lacks for githost, and changes back",
@@ -1190,6 +1230,16 @@ async function main(): Promise<void> {
           return undefined;
         }
       });
+      // Jobs go in order, so the start stopped before this one would have run by now.
+      const stopped = (
+        await ok<Sessions>("GET", secondPath, person.token)
+      ).sessions.find((x) => x.id === neverRun);
+      must(
+        stopped?.state === "ended" &&
+          stopped.native_id === null &&
+          !readFileSync(join(home, "records.jsonl"), "utf8").includes(neverRun),
+        `the start stopped while the computer was off ran: ${JSON.stringify(stopped)}`,
+      );
       const r = leave();
       must(
         r.status === 2 && r.stderr.includes("githost-runner is running with"),
