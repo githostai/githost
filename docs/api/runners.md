@@ -160,6 +160,10 @@ found on `PATH` (the default, `claude`) or an absolute path. A relative path doe
 because githost-runner starts the program from inside each agent's own folder. githost-runner carries githost's
 plugin, which holds a session to its [budget](#budgets). To use another copy, such as one you're
 changing, set `plugin_dir` to its full path.
+Sessions load only githost's MCP server, through `--strict-mcp-config`. Setting `strict_mcp` to `false`
+hands each agent every other MCP server Claude Code would load for you, and every claude.ai connector on the
+Claude account its sessions use. A githost connector there acts as you, past the agent's own grant. It's your
+computer and your choice, but leave it `true` unless you'd give every agent there what those servers reach.
 [Set up a computer](../using/agents.md#set-up-a-computer-to-run-agents) has every step.
 
 | Request                               | What it does                                                                                                                                                                                                                                                                                                 |
