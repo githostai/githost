@@ -383,6 +383,12 @@ interface ItemPatch {
    * caller, if it's still as that close left it. The value is the close's own time, its `closedAt`.
    */
   readonly reopen?: number | undefined;
+  /**
+   * githost's web alone (Undo): the values the item must still hold, the ones the write it takes back
+   * set, in place of `expect`; another is a 409. A change to its issue, or to another field, doesn't
+   * stop it.
+   */
+  readonly holds?: readonly ValueSet[] | undefined;
 }
 
 /** People put on an issue and taken off it, by account id. */

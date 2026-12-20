@@ -2270,6 +2270,25 @@ function itemExpected(
   return had;
 }
 
+/** A 409 with the item as it is, unless it still holds each of `holds` (null: no value). */
+function itemHolds(
+  ctx: ProjectContext,
+  had: Projects.ItemVal,
+  holds: readonly Projects.ValueSet[],
+  readable: Readable,
+): void {
+  const held = (h: Projects.ValueSet): boolean => {
+    const v = had.values.find((x) => x.fieldId === h.fieldId);
+    return (
+      JSON.stringify(v === undefined ? null : valueSetOf(v)) ===
+      JSON.stringify(h.value)
+    );
+  };
+  if (holds.every(held)) return;
+  const item = seen(readable, had);
+  throw new ItemConflict({ ...framed(ctx, [item]), item });
+}
+
 /**
  * The item after a write that changed its row and set `sets`, built from what was read before it
  * (`had`) and its row read again: one row, where reading the item whole reads every value it holds
@@ -2413,6 +2432,7 @@ async function patchItem(
     found === undefined ? [] : reposOf([found]),
   );
   let had = itemExpected(ctx, found, p.expect, readable);
+  if (p.holds !== undefined) itemHolds(ctx, had, p.holds, readable);
   const fields = ProjectsSql.selectFields(ctx.sql);
   const values = [...p.values, ...p.named.map((n) => namedSetOf(fields, n))];
   const before = beforeOf(
