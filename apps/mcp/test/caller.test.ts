@@ -1,4 +1,4 @@
-// Authentication, once per request (design/mcp.md): the 401 and the resource metadata it names,
+// Authentication, once per request: the 401 and the resource metadata it names,
 // the seal cache, the shed with a fresh random credential each time, and a Domain's grant-stale
 // re-verified once and never more.
 import { describe, expect, it, vi } from "vitest";

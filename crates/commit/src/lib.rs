@@ -137,7 +137,7 @@ pub fn encode_tree<'a>(entries: impl Iterator<Item = (&'a str, u32, ObjectId)>) 
 
 /// One pack v2 of whole objects, written by gix-pack's entry writer (no deltas: a commit's
 /// objects are few and small, and a pack served from R2 must stand alone), and its version 2
-/// index: stored beside the pack, so no reader has to index it (engine-reads.md I1). → (pack, index).
+/// index: stored beside the pack, so no reader has to index it. → (pack, index).
 pub fn pack(objects: &[Obj]) -> Result<(Vec<u8>, Vec<u8>), String> {
     use gix_pack::data::output;
     let mut entries = Vec::with_capacity(objects.len());

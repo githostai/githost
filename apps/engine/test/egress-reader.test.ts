@@ -1,5 +1,5 @@
-// A reader's egress (src/reader-egress.ts, which egress.ts applies to a reader's Container;
-// design/engine-reads.md §8): reads of packs and their indexes only, whatever its token says.
+// A reader's egress (src/reader-egress.ts, which egress.ts applies to a reader's Container):
+// reads of packs and their indexes only, whatever its token says.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readerMay } from "../src/reader-egress.ts";

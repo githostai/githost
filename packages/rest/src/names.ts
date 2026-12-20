@@ -30,7 +30,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { invalid } from "./body.ts";
 import type { Deps, Viewer } from "./deps.ts";
 
-/** rest's own 404, with the error contract's type (design/api.md), as a Domain would answer it. */
+/** rest's own 404, with the error contract's type, as a Domain would answer it. */
 export const notFound = (): HttpError =>
   new HttpError({ status: 404, type: "not-found", message: "Not Found" });
 

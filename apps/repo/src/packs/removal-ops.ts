@@ -1,4 +1,4 @@
-// Removing a commit for good (program design/remove-commit.md). An administrator names a commit;
+// Removing a commit for good. An administrator names a commit;
 // githost lets go of it everywhere it can and names what it can't. Each step is the repository's
 // one pack job, of kind `reaches`, started by packs/removal and read at its swap (swapped):
 //

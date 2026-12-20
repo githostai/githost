@@ -108,12 +108,21 @@ function subjectOf(v: unknown): Inbox.Subject | undefined {
 /** A folding notice's title for many (with `{n}`) and its page; undefined when absent, null when malformed. */
 function manyOf(v: unknown): Inbox.Subject["many"] | null {
   if (v === undefined) return undefined;
-  return isObject(v) &&
+  if (!isObject(v)) return null;
+  const uncounted = optional(v.uncounted, isStr);
+  return uncounted.ok &&
+    (uncounted.value?.length ?? 0) <= MANY_TITLE_MAX &&
     isStr(v.title) &&
     v.title.includes("{n}") &&
     v.title.length <= MANY_TITLE_MAX &&
     isStr(v.url)
-    ? { title: v.title, url: v.url }
+    ? {
+        title: v.title,
+        url: v.url,
+        ...(uncounted.value === undefined
+          ? {}
+          : { uncounted: uncounted.value }),
+      }
     : null;
 }
 

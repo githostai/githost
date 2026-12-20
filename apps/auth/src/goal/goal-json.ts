@@ -111,7 +111,7 @@ function rest(text: string): Session.Rest {
   return {
     as,
     on: on.map((k: unknown) => str(k, "rest")),
-    // A rest kept before it said so has its kinds alone, until agent-programs fills it in (code-for-old-data.md).
+    // A rest kept before it said so has its kinds alone, until agent-programs fills it in.
     what: (Array.isArray(what) ? what : []).map(restOn),
     personOnly,
     at: int(v.at, "rest"),

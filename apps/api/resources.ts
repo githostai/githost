@@ -1,4 +1,4 @@
-// The api Worker's resources (config/resources.ts; program design/secrets.md, "Each Worker's list").
+// The api Worker's resources (config/resources.ts).
 import {
   anonLimiter,
   credentialLimiter,
@@ -13,6 +13,15 @@ import { apiMaxSubrequests } from "./src/routes.ts";
 
 export const resources: ResourcesOf = (mode) => ({
   ...NONE,
+  // Where an issue search's next page resumes, behind the number its Link gives as page= (rest's
+  // search.ts, "Pages past the first 100").
+  kv: [
+    {
+      binding: "searchPages",
+      name: "githost-search-pages",
+      id: mode === "production" ? undefined : "local-search-pages",
+    },
+  ],
   uses: [
     { owner: "repo", kind: "d1", binding: "directory" },
     { owner: "repo", kind: "d1", binding: "facts" },
@@ -23,8 +32,7 @@ export const resources: ResourcesOf = (mode) => ({
     verifyLimiter(mode),
     nowLimiter(mode),
   ],
-  // IMAGE_PROXY_KEYS: api signs image-proxy URLs in what it renders; web alone verifies
-  // (design/secrets.md).
+  // IMAGE_PROXY_KEYS: api signs image-proxy URLs in what it renders; web alone verifies.
   secrets: ["SERVICE_KEYS", "ACCEPTANCE_TOKEN", "IMAGE_PROXY_KEYS"],
   required: ["SERVICE_KEYS", "IMAGE_PROXY_KEYS"],
   // Its route table's largest bound (src/routes.ts).

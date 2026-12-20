@@ -1,4 +1,4 @@
-// Undo within the restore window (program design/lib.md, "Versions"): one window, one table
+// Undo within the restore window: one window, one table
 // convention and this helper, shared by every aspect that keeps prior versions (collab, ci, the git
 // side). Each such aspect owns one `<aspect>_versions` table in its own migrations, with exactly the
 // columns of sql/versions-example.sql, and calls these functions over its Domain's SqlStorage.

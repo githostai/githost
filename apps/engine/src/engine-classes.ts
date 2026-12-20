@@ -24,7 +24,7 @@ export type EngineClass = {
  * (`reserveFor`). Clones and archives the engine serves add nothing, however many run at once:
  * each streams to R2 in parts as it is written (the engine's `Upload`). Their cost is memory: one
  * 16 MiB part each (UPLOAD_PART), beside the objects the clone counts, which dominates on a large
- * repository (every fetch and clone measured stayed under 400 MiB at 982k objects, engine-ceiling.md);
+ * repository (every fetch and clone measured stayed under 400 MiB at 982k objects);
  * so on basic (1 GiB) ten small clones at once hold about 160 MiB of parts. So 2P + reserve while P is under R_max, else P + R_max + reserve, with margin for the
  * code caches: basic 1.6 GB, standard-1 3.5 GB, standard-2 6.5 GB, standard-3 10 GB.
  * standard-4 (20 GB) holds any; past about 15 GB of packs its disk can run out

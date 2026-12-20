@@ -7,6 +7,7 @@ import {
   CANNOT,
   chargeOf,
   MAX_REPO_QUALIFIERS,
+  NEXT,
   searchCode,
   searchCommits,
   searchIssues,
@@ -21,6 +22,7 @@ import {
   KIOSK,
   ORIGIN,
   READS_ASKED,
+  REVIEWS,
   WEB,
   mona,
   total,
@@ -505,7 +507,7 @@ void describe("search issues and repositories", () => {
     assert.equal(p.get("state"), "open");
     const before = counts.reads;
     const none = await searchIssues(deps, meta("author:nobody-here header"));
-    assert.deepEqual(none, {
+    assert.deepEqual(JSON.parse(JSON.stringify(none)), {
       total_count: 0,
       incomplete_results: false,
       items: [],
@@ -575,8 +577,60 @@ void describe("search issues and repositories", () => {
       refused(422, "sort must be"),
     );
     await assert.rejects(
-      searchIssues(deps, meta("header", { page: "2", perPage: "100" })),
+      searchIssues(
+        deps,
+        meta("header", { page: "2", perPage: "100", sort: "comments" }),
+      ),
       refused(422, "first 100 results"),
+    );
+  });
+
+  void it("pages past the first 100 by the number its Link gives, each page reading only its own rows", async () => {
+    const { deps: plain } = world(mona);
+    const kept = new Map<string, string>();
+    const deps = {
+      ...plain,
+      searchPages: {
+        get: (key: string) => Promise.resolve(kept.get(key) ?? null),
+        put: (key: string, value: string) => {
+          kept.set(key, value);
+          return Promise.resolve();
+        },
+      },
+    };
+    const first = await searchIssues(deps, meta("header", { perPage: "1" }));
+    assert.equal(lastAsked().get("limit"), "1");
+    assert.equal(lastAsked().get("cursor"), null);
+    const token = first[NEXT];
+    assert.match(token ?? "", /^[1-9]\d{14}$/);
+    const second = await searchIssues(
+      deps,
+      meta("header", { page: token ?? "", perPage: "1" }),
+    );
+    // Resumed where the first page stopped, reading one row, not two.
+    assert.equal(lastAsked().get("cursor"), "i1");
+    assert.equal(lastAsked().get("limit"), "1");
+    assert.equal(second.total_count, REVIEWS.length);
+    assert.deepEqual(
+      (second.items as { number: number }[]).map((i) => i.number),
+      [REVIEWS[1]?.number],
+    );
+    assert.equal(second[NEXT], null);
+    // A page is this search's and this caller's only, and one nobody kept is refused.
+    await assert.rejects(
+      searchIssues(deps, meta("overflows", { page: token ?? "" })),
+      refused(422, "isn't one this search gave"),
+    );
+    await assert.rejects(
+      searchIssues(
+        { ...deps, viewer: undefined },
+        meta("header", { page: token ?? "" }),
+      ),
+      refused(422, "isn't one this search gave"),
+    );
+    await assert.rejects(
+      searchIssues(deps, meta("header", { page: "123456789012345" })),
+      refused(422, "start again from page 1"),
     );
   });
 
@@ -686,5 +740,29 @@ void describe("search issues and repositories", () => {
       searchRepositories(deps, meta("web", { sort: "size" })),
       refused(422, "sort must be"),
     );
+  });
+
+  void it("pages to 1,000 in its ranked order, each page asking for its own, and other orders to 100", async () => {
+    const { deps } = world(mona);
+    await searchRepositories(deps, meta("web", { page: "9", perPage: "100" }));
+    assert.equal(lastAsked().get("cursor"), "r800");
+    assert.equal(lastAsked().get("limit"), "100");
+    await searchRepositories(
+      deps,
+      meta("web", { page: "10", perPage: "100", sort: "updated" }),
+    );
+    assert.equal(lastAsked().get("cursor"), "r900");
+    await assert.rejects(
+      searchRepositories(deps, meta("web", { page: "11", perPage: "100" })),
+      refused(422, "first 1000 search results"),
+    );
+    for (const more of [{ sort: "stars" }, { order: "asc" }])
+      await assert.rejects(
+        searchRepositories(
+          deps,
+          meta("web", { page: "2", perPage: "100", ...more }),
+        ),
+        refused(422, "first 100 results"),
+      );
   });
 });

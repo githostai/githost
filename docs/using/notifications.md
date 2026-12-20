@@ -116,7 +116,7 @@ no button for it yet: [GitHub's API](../api/push.md#mutes) has it (`PUT /api/v3/
 
 ### Watch files
 
-**Watch**, on a folder, a file or a project folder's page, tells you when someone else changes it.
+**Watch**, on a folder or a file, tells you when someone else changes it.
 **Settings › Watching** lists what you watch, with **Unwatch** on each.
 
 ### Wait for one thing

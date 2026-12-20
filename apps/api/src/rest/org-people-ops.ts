@@ -203,8 +203,8 @@ function beforeOf(url: URL): number | null {
  * GitHub's route: the org's audit log, newest first, for its owners and site administrators (403
  * for anyone else, 401 signed out). `?per_page=≤100&before=<_document_id>&what=&why=`, Link-paged with
  * `before`. Each entry in GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
- * `actor`, `org`, `repo`, `user`) and githost's whole entry as `entry` (the notebook audit-log.md
- * says each key): `action` is its `what`, `why` what it followed from (`repository-made`).
+ * `actor`, `org`, `repo`, `user`) and githost's whole entry as `entry`: `action` is its `what`,
+ * `why` what it followed from (`repository-made`).
  */
 async function getAuditLog(call: RestCall, org: string): Promise<Response> {
   const caller = await callerOf(call, READ_METER);

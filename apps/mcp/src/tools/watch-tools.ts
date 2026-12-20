@@ -1,4 +1,4 @@
-// The watch tools (program design/mcp.md; the gateway's watch and unwatch, descriptions and input
+// The watch tools (the gateway's watch and unwatch, descriptions and input
 // schemas as they were): a watch lives in its repository's Repo object, which judges the globs and
 // keeps a replaced or removed watch as a version; the caller's Inbox keeps the copy `watches`
 // lists. Each is one directory batch, then one call to the Repo (2).

@@ -1,4 +1,4 @@
-// Which reader builds a fetch (program design/engine-reads.md §2): RepoService's choice, since
+// Which reader builds a fetch: RepoService's choice, since
 // RepoDomain's plan says what a fetch gets and needn't know where it runs.
 //
 // - The pool is `reader-0` … `reader-<N-1>`, N from ENGINE_READERS; 0 is none, and every build goes

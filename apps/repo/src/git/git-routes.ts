@@ -238,7 +238,7 @@ function waitLines(
   const isGone = (): boolean => gone.signal.aborted;
   const run = async (): Promise<void> => {
     // With its follow, when the cover is built as a flight: RepoService then follows it and reads
-    // no more of these lines (cover-flight.md).
+    // no more of these lines.
     await put({
       wait: {
         stream: first.wait.stream,

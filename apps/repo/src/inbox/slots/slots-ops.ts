@@ -17,7 +17,7 @@
 // principal's open WebSockets as one "ready" frame; the agent acks each
 // over HTTP. One that goes unacked is offered again at the next take or channel, with whatever folded in since.
 //
-// Who's asking (design/inbox.md): on an agent's Inbox (one with a chain), each line carries its
+// Who's asking: on an agent's Inbox (one with a chain), each line carries its
 // actor's relation to the agent and role on the repository. Settle reads them, with readability, in
 // one Tenant call a turn (`POST /reach/roles`): the Tenant of the earliest due slot that needs one.
 // Slots that need another Tenant, or don't fit the call's bounds, wait for the successor (due at

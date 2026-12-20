@@ -1,4 +1,4 @@
-// The Inbox Domain's contract (program design/inbox.md, ../inbox-domain.md): one per principal,
+// The Inbox Domain's contract: one per principal,
 // named `i<accountId>`, holding its notification threads, the slots that settle them, the wake,
 // watches, involvement search, mutes and push devices. The shapes are the
 // gateway's (apps/gateway/src/events/inbox.ts, slots.ts, emit.ts), keyed by account and
@@ -83,8 +83,16 @@ interface Subject {
   /**
    * An account notice that folds (it has an `id`): its title once it counts more than one actor,
    * with `{n}` for how many ("{n} of your agents stopped at once"), and the page for them all.
+   * `uncounted`: the same without the number, for a push, which is sent once and can't count on as
+   * the line does.
    */
-  readonly many?: { readonly title: string; readonly url: string } | undefined;
+  readonly many?:
+    | {
+        readonly title: string;
+        readonly url: string;
+        readonly uncounted?: string | undefined;
+      }
+    | undefined;
   /** A folded notice's actors so far, as the thread keeps them (never on a delivery). */
   readonly folded?: readonly number[] | undefined;
 }
@@ -279,7 +287,7 @@ interface Delivery {
 type ReachChoice = "now" | "send" | "list";
 
 /**
- * Who's asking (design/inbox.md): the line's actor as the agent whose Inbox this is sees them. The
+ * Who's asking: the line's actor as the agent whose Inbox this is sees them. The
  * agent's own person; an agent above it in its chain; someone who, like the agent, can write the
  * repository; or anyone else who reads it.
  */

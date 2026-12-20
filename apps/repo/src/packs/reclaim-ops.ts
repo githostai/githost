@@ -1,4 +1,4 @@
-// Reclaim (design/repo-packs.md, "Reclaim"; the gateway's repo.ts frozen-pack rewrite): how a
+// Reclaim (the gateway's repo.ts frozen-pack rewrite): how a
 // pushed-away object leaves storage. A must-not-be-lost saga of Container jobs, each one message
 // that starts it and one swap that ends it (jobs-ops.ts):
 //
@@ -18,7 +18,7 @@
 // rewrite aren't thrown away, and what moved roots reach that only the old pack held goes into an
 // extra pack. As the gateway's reclaim did.
 //
-// In a fork network (plat-actors' rule, forks.md): each member reclaims over its own roots, and a
+// In a fork network (plat-actors' rule): each member reclaims over its own roots, and a
 // rewrite picks only packs under its own prefix. A fork's borrowed packs are their owner's to
 // rewrite: rewriting one would copy the owner's objects into the fork's prefix and drop the borrowed
 // key without releasing it. A fork that reaches an object only through the owner's old pack still
@@ -1116,6 +1116,8 @@ function swapScan(
   now: number,
 ): void {
   const packs = PacksSql.select(sql);
+  // Each pack the report names is an item: its counts read, and written where they changed (replaceLive).
+  countItems(value.packs.length);
   const listed = new Set(packs.map((p) => p.key));
   const hidden = new Set(packs.filter((p) => p.hidden).map((p) => p.key));
   // An engine from before the split says nothing of what's hidden: a hidden pack is then taken to
@@ -1265,7 +1267,7 @@ function swapRewrite(
     PacksSql.insertGarbage(sql, value.key, "the rewrite kept nothing", now);
   }
   for (const x of [
-    // What only kept roots newly reach is listed hidden, as the kept pack is (clone-carries.md).
+    // What only kept roots newly reach is listed hidden, as the kept pack is.
     ...value.extras.map((p) => ({ ...p, hidden: p.hidden === true })),
     ...(kept === null ? [] : [{ ...kept, hidden: true }]),
   ])
