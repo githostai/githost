@@ -10028,6 +10028,69 @@ jobs:
     },
   );
 
+  await check(
+    "a repository moves to an organization its person owns, from Settings' Danger zone; its old address leads there",
+    async () => {
+      await guild();
+      const made = await b.post("/new", {
+        owner: "ada",
+        name: "moving",
+        visibility: "private",
+      });
+      expect(
+        made.status === 303 && made.location === "/ada/moving",
+        `create ada/moving: ${made.status} ${made.location}`,
+      );
+      const S = "/ada/moving/settings";
+      const pick = await b.get(`${S}?confirm=transfer`);
+      expect(
+        pick.html.includes('<option value="guild">guild</option>') &&
+          !pick.html.includes('<option value="ada">'),
+        "the new owners offered aren't guild alone",
+      );
+      let v = await audit(`${S}?confirm=transfer`, pick.html);
+      expect(v.length === 0, v.join("\n    "));
+      const ask = await b.get(`${S}?confirm=transfer&to=guild`);
+      expect(
+        ask.html.includes("Transfer ada/moving to guild?") &&
+          ask.html.includes("Transfer ada/moving</button>") &&
+          ask.html.includes("saved keys are deleted"),
+        "the confirmation doesn't name the act and what stays behind",
+      );
+      v = await audit(`${S}?confirm=transfer&to=guild`, ask.html);
+      expect(v.length === 0, v.join("\n    "));
+      const wrong = await b.post(S, {
+        action: "transfer",
+        to: "guild",
+        verify: "moving",
+      });
+      expect(
+        wrong.status === 303 &&
+          wrong.location?.includes("Nothing+was+moved") === true,
+        `a wrong name: ${wrong.status} ${wrong.location}`,
+      );
+      const moved = await b.post(S, {
+        action: "transfer",
+        to: "guild",
+        verify: "ada/moving",
+      });
+      expect(
+        moved.status === 303 &&
+          moved.location?.startsWith("/guild/moving/settings?done=") === true,
+        `the move: ${moved.status} ${moved.location}`,
+      );
+      const there = await b.get("/guild/moving");
+      expect(there.status === 200, `guild/moving: ${there.status}`);
+      const old = await b.get("/ada/moving");
+      expect(
+        old.status === 301 || old.status === 302 || old.status === 308
+          ? old.location?.startsWith("/guild/moving") === true
+          : false,
+        `the old address: ${old.status} ${old.location}`,
+      );
+    },
+  );
+
   // ada/e2e-new, made on the New repository form, which the access and key checks use too: made by
   // the first of them that runs.
   const newRepo: { made?: Awaited<ReturnType<typeof b.post>> } = {};
