@@ -78,7 +78,6 @@ const tenant: Tenant.Port = {
   approvers: () => Promise.resolve([]),
   owns: async () => false,
   issueTypes: async () => [],
-  isPublic: async () => true,
 };
 
 const oid = (n: number): string => n.toString(16).padStart(40, "0");
