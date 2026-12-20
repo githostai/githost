@@ -241,7 +241,9 @@ function newestCompared(list: readonly Migration[]): {
   const newest = new Map<string, Migration>();
   for (const m of list) newest.set(m.aspect, m);
   const last = [...newest.values()]
-    .filter((m) => list.some((o) => o.aspect === m.aspect && o.version < m.version))
+    .filter((m) =>
+      list.some((o) => o.aspect === m.aspect && o.version < m.version),
+    )
     .at(-1);
   if (last === undefined) throw new Error("no aspect with two migrations");
   return { last, before: list.filter((m) => m !== last) };
