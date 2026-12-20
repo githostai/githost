@@ -3223,6 +3223,13 @@ try {
         ),
       [items, await flash(page)],
     );
+    const named = page.locator(".flash a", { hasText: "Harbor triage" });
+    check(
+      "and its name there is a link to the project",
+      (await named.count()) === 1 &&
+        (await named.getAttribute("href")) === p0.path,
+      await named.getAttribute("href").catch(() => null),
+    );
     await picture(page, "pick-added.desk-light");
     // Without script: the form still sends what was ticked.
     const ctx = await chrome.newContext({
