@@ -721,6 +721,10 @@ async function transferRepo(
       now,
       { act: Acts.NOBODY },
     );
+    // The new owner's lists and search hear its labels, milestones, issues and pull requests, a page at
+    // a time from the queue; the old one's dropped them on repo/removed. A transfer before the last
+    // one's telling is done starts it again, for whoever owns it then.
+    ReplicationOps.retell(context);
     enqueueTransfer(
       context,
       {

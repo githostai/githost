@@ -338,6 +338,8 @@ interface AuditListed {
   readonly names: readonly AuditNamedAccount[];
   /** The teams it names (as `who` or `on`), by slug: as they were then where that's known, else as now. */
   readonly teams: readonly AuditNamedAccount[];
+  /** The Project it's `on`, by its title as now: the Tenant reads it from the directory (none when it's gone). */
+  readonly projects: readonly AuditNamedAccount[];
   readonly repository: string | null;
 }
 

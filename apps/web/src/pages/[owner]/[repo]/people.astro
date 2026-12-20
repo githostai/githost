@@ -13,7 +13,7 @@ import PageHeader from "../../../components/PageHeader.astro";
 import PeopleSheet from "../../../components/collab/PeopleSheet.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { peoplePath, plural, repoParam } from "../../../lib/format";
-import { load } from "../../../lib/page";
+import { loadFound } from "../../../lib/page";
 import { repoPage } from "../../../lib/repo/page";
 import { GROUP_TITLE, type GroupKey } from "../../../lib/people";
 import { peopleKey, repoPeople } from "../../../lib/repo/people";
@@ -27,7 +27,7 @@ const roleAsked = Astro.url.searchParams.get("role");
 const role = roleAsked !== null && Object.hasOwn(GROUP_TITLE, roleAsked) ? (roleAsked as GroupKey) : undefined;
 const asked = Astro.url.searchParams.get("after");
 const after = asked !== null && peopleKey(asked) ? asked : undefined;
-const page = await load(Astro, () => repoPeople(Astro.locals.services, found, role, after ?? null));
+const page = await loadFound(Astro, "Who has access here", () => repoPeople(Astro.locals.services, found, role, after ?? null));
 if (page instanceof Response) return page;
 // Everyone, where every group's total is known (PeopleGroup.total).
 const totals = role === undefined && page.groups.length > 0 ? page.groups.map((g) => g.total) : [undefined];

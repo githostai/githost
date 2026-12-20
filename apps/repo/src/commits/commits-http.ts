@@ -10,6 +10,7 @@ import { can } from "../repo/can.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
+import * as PacksSql from "../packs/packs-sql.ts";
 import * as RecordOps from "../record/record-ops.ts";
 import * as CommitsOps from "./commits-ops.ts";
 import * as CommitsSave from "./commits-save.ts";
@@ -68,7 +69,7 @@ function parseEdit(v: unknown, i: number): Commits.Edit {
   const staged = o["staged"];
   if (
     staged !== undefined &&
-    (typeof staged !== "string" || !/^[0-9a-f-]{36}$/.test(staged))
+    (typeof staged !== "string" || !PacksSql.RECEIVE_ID.test(staged))
   )
     invalid(at + ".staged must be an uploaded file's id");
   const text = o["content"];
@@ -235,7 +236,8 @@ function ownsCommitsPath(method: string, path: string): boolean {
     (path === "/commits" ||
       path === "/commits/file" ||
       path === "/commits/staged" ||
-      /^\/commits\/staged\/[0-9a-f-]{36}$/.test(path))
+      (path.startsWith("/commits/staged/") &&
+        PacksSql.RECEIVE_ID.test(path.slice("/commits/staged/".length))))
   );
 }
 

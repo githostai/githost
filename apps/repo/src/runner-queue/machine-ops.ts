@@ -1,7 +1,7 @@
 // A container's machine, which is its agent's codespace (docs/contributing/runners.md): its state told to the
 // agent's Account on a transition, and never again while nothing changes.
 //
-// What says what it is: the boot's ask (`Starting`), a githostd's report (`Available`, or what it says
+// What says what it is: the boot's ask (`Starting`, or `Queued` while it has no place to run in), a githostd's report (`Available`, or what it says
 // itself), and the engine's word that the container is gone (`Shutdown`, or `Failed` when nobody asked
 // it to end). The runner row keeps what was last told, held in memory as `context.entity`, so a report
 // that changes nothing reads and writes nothing for it.
@@ -90,8 +90,22 @@ async function noteAsked(context: Ctx.Context, now: number): Promise<void> {
 }
 
 /**
+ * It's asked for, and waits for a place among its owner's agents running at once. One that's up, or going
+ * down, says so itself: it can be up without a place, its lease having lapsed.
+ */
+async function noteQueued(context: Ctx.Context, now: number): Promise<void> {
+  const { machineState } = context.entity;
+  if (machineState === "Available" || machineState === "ShuttingDown") return;
+  await noteMachine(context, "Queued", context.entity.machineIdleMinutes, now);
+}
+
+/** Whether no container is up: gone, or not started yet. Until it's asked up, no report counts. */
+const isDown = (state: MachineState | null): boolean =>
+  state === "Shutdown" || state === "Failed" || state === "Queued";
+
+/**
  * Its githostd reported: what it says of its machine, or that it's up. Once its container is gone
- * (Shutdown or Failed), no report counts until it's asked up again (noteAsked, the only way a
+ * (Shutdown or Failed), or while the next waits for a place (Queued), no report counts until it's asked up again (noteAsked, the only way a
  * container starts): a gone githostd's last report can reach here after the engine's word that it's
  * gone, and a retried one later still, and neither may bring it back (githostd-edge on #471).
  */
@@ -100,8 +114,7 @@ async function noteReport(
   report: RunnerQueue.Report,
   now: number,
 ): Promise<void> {
-  const { machineState } = context.entity;
-  if (machineState === "Shutdown" || machineState === "Failed") return;
+  if (isDown(context.entity.machineState)) return;
   await noteMachine(
     context,
     report.machine?.state ?? "Available",
@@ -160,9 +173,11 @@ const machinePolicies: Queue.Policies<MachineMessage> = {
 
 export type { MachineMessage as Message };
 export {
+  isDown,
   machinePolicies as policies,
   noteAsked,
   noteGone,
+  noteQueued,
   noteReport,
   receiveMachineMessage as receive,
 };

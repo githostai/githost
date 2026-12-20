@@ -14,7 +14,7 @@ import {
 /** Agents' homes one queue's page asks (a call each), however many agents its entries are by. */
 const MAX_PAGE_ASKS = 8;
 
-const read = [anonymous, principal, job];
+const read = [anonymous, principal, job, service(FRONTS, "collab")];
 /** Entering and leaving the queue: the fronts' too (mcp's merge_pull_request and cancel_merge). */
 const write = [principal, job, service(FRONTS, "collab")];
 

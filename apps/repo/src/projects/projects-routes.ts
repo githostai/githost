@@ -31,8 +31,7 @@ const MCP = service(["mcp"], "projects");
 
 /**
  * The principal mcp's Projects tools act on and its seal, when the claims are mcp's for `projects`.
- * A route open to a signed-out caller lets any claims through, so this names the issuer and purpose
- * itself: another service's claim on a person's seal stays a stranger's.
+ * It names the issuer and purpose itself, since a route may take other services' claims beside them.
  */
 function underMcp(opened: OpenedClaims | undefined) {
   if (opened?.iss !== "mcp" || opened.claims.kind !== "service")
@@ -339,7 +338,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: READ,
     subrequests: 4,
     summary:
-      "Projects.Insights: GitHub's Insights (current charts), one chart drawn from the items (`chart`, a saved chart's number, else the first or the default by Status), with unsaved `layout`, `xField`, `groupField`, `sumField` (empty: none) and `filter`; and every saved chart. Redacted before filtering. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items.",
+      "Projects.Insights: GitHub's Insights (current charts), one chart drawn from the items (`chart`, a saved chart's number, else the first of a field or the default by Status), with unsaved `layout`, `xField`, `groupField`, `sumField` (empty: none) and `filter`; and every saved chart. A saved chart over time answers a Projects.Burnup. Redacted before filtering. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items.",
   },
   {
     aspect: "projects",
@@ -348,7 +347,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: READ,
     subrequests: 4,
     summary:
-      "Projects.Burnup: GitHub's burn-up, the items open, completed, not planned and closed at the end of each day (a week past BURNUP_DAILY_DAYS) over `range` (2w, 1m, 3m, max, or custom with `from` and `to`), through `filter`; with where the kept history starts and how many items the caller can't read. Redacted before filtering. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items.",
+      "Projects.Burnup: GitHub's burn-up, the items open, completed, not planned and closed at the end of each day (a week past BURNUP_DAILY_DAYS) over `range` (2w, 1m, 3m, max, or custom with `from` and `to`), through `filter`, counted or `sumField` summed; or a saved `chart` over time with those changes; with where the kept history starts and how many items the caller can't read. Redacted before filtering. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items.",
     // The changes in range, MAX_STATE_ROWS at most, one entry each of the covering item_states_at;
     // the Project, its fields and the caller's role. The open items' copy is kept warm, as the
     // Project page's is (its first read after a wake reads them whole). Estimated from the query.
@@ -407,7 +406,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: WRITE,
     subrequests: 4,
     summary:
-      "Projects.ChartSave {name, layout, xField, groupField, sumField, filter} (a writer's) → 201 {number}. 422 for a field that can't go there, or past MAX_CHARTS. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "Projects.ChartSave {name, kind: 'field', layout, xField, groupField, sumField, filter} or {name, kind: 'time', range, from, to, sumField, filter} (a writer's) → 201 {number}. 422 for a field that can't go there, or past MAX_CHARTS. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
   {
     aspect: "projects",
@@ -416,7 +415,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: WRITE,
     subrequests: 4,
     summary:
-      "Part of a Projects.ChartSave (a writer's; present and null clears groupField, sumField or filter) → {number}. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "A chart renamed (`name`), or with `kind` all of what it draws, as a Projects.ChartSave has it (a writer's) → {number}. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
   {
     aspect: "projects",
