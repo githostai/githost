@@ -9,7 +9,6 @@
 //
 // A front (mcp, api, web, git) calls a principal's route with its service claim for `inbox` on the
 // principal's seal, so each principal route says so: check:workers matches the fronts' calls to it.
-import * as MentionsSql from "./mentions/mentions-sql.ts";
 import {
   FRONTS,
   principal,
@@ -31,6 +30,13 @@ const STATS_PURPOSE = "notification-stats";
 
 /** Threads one delivery carries at most; the rest come in the next. */
 const DELIVERY_LINES = 20;
+
+/**
+ * How many of one line's mentions wait for its acknowledgment, the newest (mentions-sql.ts pend): an
+ * acknowledgment tells repositories at most this many for each of its lines. A thread that mentions
+ * the agent more often between two of its acknowledgments shows the older ones unseen.
+ */
+const PENDING_MOST = 20;
 
 /** The most events one batch carries (the sender's cap; more is refused 413). */
 const MAX_EVENTS = 100;
@@ -293,7 +299,7 @@ const INBOX_ROUTES: readonly Route[] = [
       each: {
         read: 4,
         written: 5,
-        most: DELIVERY_LINES * MentionsSql.PENDING_MOST,
+        most: DELIVERY_LINES * PENDING_MOST,
       },
     },
   },
@@ -481,6 +487,7 @@ export {
   MAX_EVENTS,
   DELIVERY_LINES,
   INBOX_ROUTES,
+  PENDING_MOST,
   MAX_ROLE_CALLS,
   READABLE_CALLS,
   STATS_PURPOSE,

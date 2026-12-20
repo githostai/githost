@@ -1,6 +1,7 @@
 // The Inbox's mentions aspect's tables (migrations/mentions-out): the comments that mentioned this
 // agent, by slot, until its session takes the delivery in; then the word that it heard them, waiting
 // to be told to each comment's repository; and mentions/send's mark.
+import { PENDING_MOST } from "../inbox-routes.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/mentions-out/0001-mentions-out.sql";
@@ -26,13 +27,6 @@ interface Heard {
   readonly at: number;
   readonly session: string | null;
 }
-
-/**
- * How many of one line's mentions wait for its acknowledgment, the newest: what an acknowledgment of
- * a delivery's lines tells repositories is at most this many for each. A thread that mentions the
- * agent more often between two of its acknowledgments shows the older ones unseen.
- */
-const PENDING_MOST = 20;
 
 /** A comment's event that mentioned the agent, waiting on slot `key`'s next acknowledgment. */
 function pend(sql: SqlStorage, key: string, repoId: number, seq: number): void {
@@ -132,7 +126,6 @@ const anyOut = (sql: SqlStorage): boolean =>
 
 export type { Heard };
 export {
-  PENDING_MOST,
   SEND_MARK,
   anyOut,
   deleteOut,
