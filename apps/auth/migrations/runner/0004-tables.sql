@@ -54,7 +54,7 @@ CREATE UNIQUE INDEX RunnerAgent ON Runner (accountId, agentId) WHERE agentId IS 
 -- What GET /runners lists of the removed: the owner's, removed in the last 30 days.
 CREATE INDEX RunnerRemoved ON Runner (accountId, revokedAt) WHERE revokedAt IS NOT NULL;
 
--- Who may start agents on a computer (the wiki's Where-an-agent-runs): whoever registered it always,
+-- Who may start agents on a computer (docs/contributing/runners.md): whoever registered it always,
 -- and the accounts on its list, which only they add to. Kept with the machine, not in a grant, because
 -- a start costs the computer's person their machine, and an agent with no grant may do all its owner's
 -- roles allow.

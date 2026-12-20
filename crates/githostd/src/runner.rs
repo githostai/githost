@@ -534,6 +534,11 @@ const UNCOUNTED: &str = "uncounted.json";
 /// long after it has no work (apps/engine container-life.ts).
 const LAST_SAVE: Duration = Duration::from_secs(8 * 60);
 
+/// How long an ended session's pushes to `ended/` are tried again while githost says to wait. What
+/// still isn't pushed is then kept in the agent's folder, and it's inside [`LAST_SAVE`], so a
+/// container has time left to save that folder.
+const ENDED_PUSHES: Duration = Duration::from_secs(5 * 60);
+
 /// The most jobs in flight at once, each on its own thread.
 const MAX_JOBS: usize = 16;
 
@@ -4152,11 +4157,17 @@ impl Runner {
                 )
             }
             Err(e) => {
-                // claude couldn't continue it: start fresh in the same folder, and say why.
                 self.with_state(|st| {
                     st.sessions.remove(&session);
                 });
                 self.tokens.lock().unwrap().remove(&session);
+                // Its conversation is still here: the start fails and says why, and the next one goes
+                // on with it. Started fresh, the agent would lose it for good.
+                if !e.contains("No conversation found") {
+                    return Err(format!(
+                        "it couldn't go on with its conversation, which is kept for its next start: {e}"
+                    ));
+                }
                 if let Some(f) = &s.files_of {
                     let _ = std::fs::remove_dir_all(self.home.join("sessions").join(f));
                     self.remove_tmp(f);
@@ -4582,6 +4593,7 @@ impl Runner {
                     why: &format!("Session {} {why}.", s.session),
                     now: now(),
                     limits: ended::Limits::default(),
+                    until: Instant::now() + ENDED_PUSHES,
                 };
                 // A clone still without its objects (the container came up for this stop, with no
                 // session to wake them) has nothing to push until they're back.
