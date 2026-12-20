@@ -227,6 +227,40 @@ describe("the schema, once per wake", () => {
   }
 });
 
+describe("a migration's name, once recorded", () => {
+  it("throws where the code has another name at a recorded version, rather than skip it", async () => {
+    next += 1;
+    await inObject(
+      env.TenantDomain.getByName("named-" + String(next)),
+      (_instance: Initiated, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        // An object an older githost made, every migration but the last.
+        applyAspectMigrations(state.storage, TENANT.slice(0, -1));
+        const last = TENANT.at(-1);
+        if (last === undefined) throw new Error("no migrations");
+        // As two branches' same number would have it: the last one, recorded under another name.
+        sql.exec(
+          "INSERT INTO _migrations (aspect, version, name, at) VALUES (?, ?, ?, 0)",
+          last.aspect,
+          last.version,
+          "another",
+        );
+        expect(() => applyAspectMigrations(state.storage, TENANT)).toThrow(
+          `migrations: ${last.aspect} version ${String(last.version)} is recorded here as another, and this code has ${last.name}`,
+        );
+        // The same names apply as before: nothing new, nothing thrown.
+        sql.exec(
+          "UPDATE _migrations SET name = ? WHERE aspect = ? AND version = ?",
+          last.name,
+          last.aspect,
+          last.version,
+        );
+        expect(applyAspectMigrations(state.storage, TENANT)).toEqual([]);
+      },
+    );
+  });
+});
+
 describe("objects with no initContext", () => {
   it("Project: nobody made it, so a request finds no schema and builds none", async () => {
     next += 1;
