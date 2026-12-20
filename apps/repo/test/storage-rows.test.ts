@@ -192,7 +192,7 @@ describe("storage upkeep's rows", () => {
       const start = await ownRowsOf(stub(repoId), async () => {
         const r = await api(repoId, "POST", "/packs/check", "check");
         expect(r.status).toBe(202);
-        id = ((await r.json()) as { id: string }).id;
+        id = (await r.json<{ id: string }>()).id;
       });
       const state = await ownRowsOf(stub(repoId), async () => {
         const r = await api(repoId, "GET", "/packs/check/" + id, "check");
