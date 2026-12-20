@@ -190,7 +190,7 @@ const visibility = project.public ? "public" : "private";
                     </div>
                     <form method="post" action={`${here}#danger`} class="set-row-side">
                       <input type="hidden" name="public" value={project.public ? "false" : "true"} />
-                      <Button type="submit" variant="outline-danger" name="action" value="visibility">{project.public ? "Make private" : "Make public"}</Button>
+                      <Button type="submit" variant={project.public ? "default" : "outline-danger"} name="action" value="visibility">{project.public ? "Make private" : "Make public"}</Button>
                     </form>
                   </div>
                 </li>
