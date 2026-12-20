@@ -1620,8 +1620,10 @@ impl Runner {
                         &self.home,
                         json!({ "session": session, "asleep": e.cause.name(), "harness_said": e.text }),
                     );
+                    let sentence = e.cause.sentence_on(s.agent.model.as_deref());
                     report = Report::waiting(Some(e.cause), None);
-                    Some(format!("its last turn failed: {}", e.cause.sentence()))
+                    report.message = Some(sentence.clone());
+                    Some(format!("its last turn failed: {sentence}"))
                 }
                 // Not a failure: whatever cut it short (it was stopped before its first turn, say),
                 // what it's sent next wakes it. Said here only, so githost's Inbox hears it's asleep;

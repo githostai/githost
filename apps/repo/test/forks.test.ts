@@ -76,7 +76,6 @@ const tenant: Tenant.Port = {
   admitCi: () => Promise.resolve({ ok: true as const }),
   settle: async () => {},
   deliver: async (_t, b) => ({ acked: b.events.at(-1)?.seq ?? 0, refused: [] }),
-  linkStatuses: async () => [],
   removeStatus: () => Promise.resolve(),
   audit: () => Promise.resolve(),
   unlist: async () => {},
@@ -2393,15 +2392,18 @@ describe("forks", () => {
         // The runtime's own counts, each statement's cursor read once it's done.
         const step = async (after: number) => {
           const cursors: { rowsRead: number; rowsWritten: number }[] = [];
-          const metered = {
-            exec: (query: string, ...bindings: unknown[]) => {
-              const cursor = sql.exec(query, ...bindings);
-              cursors.push(cursor);
-              return cursor;
-            },
-          };
+          const metered = new Proxy(sql, {
+            get: (target, name) =>
+              name === "exec"
+                ? (query: string, ...bindings: unknown[]) => {
+                    const cursor = target.exec(query, ...bindings);
+                    cursors.push(cursor);
+                    return cursor;
+                  }
+                : (Reflect.get(target, name, target) as unknown),
+          });
           await ForksOps.recountStep(
-            { ...context, sql: metered as unknown as SqlStorage },
+            { ...context, sql: metered },
             { type: "forks/recount", after },
             Date.now(),
           );

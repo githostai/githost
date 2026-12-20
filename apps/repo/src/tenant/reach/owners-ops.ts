@@ -9,6 +9,7 @@ import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import type * as Tenant from "../tenant.ts";
 import * as OwnersSql from "./owners-sql.ts";
 
@@ -69,13 +70,15 @@ async function tell(context: Tenant.Context, now: number): Promise<void> {
   const { sql, env, entity } = context;
   if (entity.kind !== "Organization") return;
   const { changed, at } = OwnersSql.startTelling(sql, now);
+  const owners = OwnersSql.selectOwnerIds(sql);
+  countItems(owners.length);
   await setOrgOwners(
     {
       reads: reads(env.directory),
       expected: DIRECTORY_MIGRATIONS.length,
     },
     entity.tenantId,
-    OwnersSql.selectOwnerIds(sql),
+    owners,
     at,
   );
   OwnersSql.setTold(sql, changed);

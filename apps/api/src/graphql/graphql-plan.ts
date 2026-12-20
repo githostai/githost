@@ -36,7 +36,7 @@ import {
 import { parseNodeId, parseProjectNodeId } from "@githost/github-shapes/ids";
 import { MAX_STATUS } from "@githost/repo/pulls";
 import { loginsIn, reposNamed } from "@githost/rest/search";
-import { issueQuery } from "@githost/rest/search-query";
+import { accountLogin, issueQuery } from "@githost/rest/search-query";
 import { CALLER_CALLS, GRAPHQL_SUBREQUESTS } from "../routes.ts";
 import {
   searchKey,
@@ -52,6 +52,7 @@ import {
   FREE_WITH,
   LEVEL_IMPLIES,
   LEVEL_WITHIN,
+  LINK_FIELDS,
   NEEDED_UNLESS,
   NEEDS,
   PAGE_CALLS,
@@ -120,7 +121,9 @@ const filterLoginsOf = (filter: unknown): readonly string[] => {
   if (typeof filter !== "object" || filter === null) return [];
   const f: Readonly<Record<string, unknown>> = { ...filter };
   return [f["assignee"], f["createdBy"], f["mentioned"]].flatMap((l) =>
-    typeof l === "string" && l !== "" && l !== "*" && l !== "none" ? [l] : [],
+    typeof l === "string" && l !== "" && l !== "*" && l !== "none"
+      ? [accountLogin(l)]
+      : [],
   );
 };
 
@@ -533,6 +536,12 @@ function planOf(
       // (`first: 0` asks a count alone: there's no page to read.)
       if (paging !== undefined && w.have.has(paging.on) && w.mult > 0)
         chargeOnce(sourceOf(paging.source), "");
+      // An issue's links to other repositories: gathered for the whole request, so charged once.
+      if (LINK_FIELDS.has(key) && !sources.includes("linksElsewhere")) {
+        const links = sourceOf("linksElsewhere");
+        routeCost += links.cost;
+        sources.push(links.name);
+      }
       const after = CALLS_AFTER.get(key);
       if (after !== undefined && (call === undefined || free) && cursor)
         charge(sourceOf(after), argsKey);

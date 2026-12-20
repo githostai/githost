@@ -17,6 +17,7 @@ import migration0002 from "../../migrations/project-items/0002-status.sql";
 import migration0003 from "../../migrations/project-items/0003-folders.sql";
 import migration0004 from "../../migrations/project-items/0004-auto-add.sql";
 import migration0005 from "../../migrations/project-items/0005-linked-pulls.sql";
+import migration0006 from "../../migrations/project-items/0006-no-folders.sql";
 
 const projectItemsMigrations: readonly Migration[] = [
   {
@@ -33,6 +34,12 @@ const projectItemsMigrations: readonly Migration[] = [
     version: 5,
     name: "linked-pulls",
     sql: migration0005,
+  },
+  {
+    aspect: "project-items",
+    version: 6,
+    name: "no-folders",
+    sql: migration0006,
   },
 ];
 
@@ -73,7 +80,7 @@ function rejoin(
 }
 
 /**
- * A restored Project's items here: each membership with its Status, and the folder it's the board of.
+ * A restored Project's items here: each membership with its Status.
  * A number the repository has no issue or pull request for is passed over. The caller's transaction.
  */
 function restore(
@@ -83,7 +90,6 @@ function restore(
     readonly number: number;
     readonly status: ItemStatus;
   })[],
-  folder: string | null,
   now: number,
 ): void {
   for (const i of items)
@@ -98,7 +104,6 @@ function restore(
       now,
       i.number,
     );
-  if (folder !== null) setFolder(sql, projectId, folder);
 }
 
 /** The issue is no longer an item of `projectId`. */
@@ -266,43 +271,6 @@ function issuesNamedBy(
     .map((r) => r.number);
 }
 
-/** Project `projectId` is the board of folder `path` here, or (null) of none here. */
-function setFolder(
-  sql: SqlStorage,
-  projectId: number,
-  path: string | null,
-): void {
-  if (path === null)
-    sql.exec("DELETE FROM folder_projects WHERE project_id = ?", projectId);
-  else
-    sql.exec(
-      "INSERT INTO folder_projects (project_id, path) VALUES (?, ?) ON CONFLICT (project_id) DO UPDATE SET path = excluded.path",
-      projectId,
-      path,
-    );
-}
-
-/** The folder Project `projectId` is the board of here, if any. */
-function folderOf(sql: SqlStorage, projectId: number): string | undefined {
-  return sql
-    .exec<{ path: string }>(
-      "SELECT path FROM folder_projects WHERE project_id = ?",
-      projectId,
-    )
-    .toArray()[0]?.path;
-}
-
-/** The folders of every folder-Project the issue is an item of. */
-function foldersOf(sql: SqlStorage, number: number): string[] {
-  return sql
-    .exec<{ path: string }>(
-      "SELECT DISTINCT f.path FROM project_items m JOIN folder_projects f ON f.project_id = m.project_id WHERE m.number = ? ORDER BY f.path",
-      number,
-    )
-    .toArray()
-    .map((r) => r.path);
-}
-
 /** Project `projectId` adds from here by itself, or no longer does. */
 function setAutoAdd(sql: SqlStorage, projectId: number, on: boolean): void {
   if (on)
@@ -375,15 +343,12 @@ export {
   issuesNamedBy,
   linkedPulls,
   projectItemsMigrations as migrations,
-  folderOf,
-  foldersOf,
   join,
   leave,
   markChanged,
   memberships,
   rejoin,
   restore,
-  setFolder,
   setAutoAdd,
   countAutoAddsBut,
   markOffered,

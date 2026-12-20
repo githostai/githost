@@ -12,15 +12,15 @@ export const shortRef = (ref: string) =>
 export function refName(ref: string): string {
   if (ref.startsWith("refs/heads/")) return ref.slice(11);
   if (ref.startsWith("refs/tags/")) return `tag ${ref.slice(10)}`;
-  // A pull request's head: refs/pull/<n>/head as clients see it, refs/reviews/<n> in older rows.
-  const pr = /^refs\/(?:pull\/(\d+)\/head|reviews\/(\d+))$/.exec(ref);
-  if (pr !== null) return `pull request #${pr[1] ?? pr[2]}`;
+  // A pull request's head.
+  const pr = /^refs\/pull\/(\d+)\/head$/.exec(ref);
+  if (pr !== null) return `pull request #${pr[1]}`;
   return ref;
 }
 
-/** A ref log reason as a label says it ("by pull request"): `review` is the old name for `pull_request`. */
+/** A ref log reason as a label says it ("by pull request"). */
 export const reasonLabel = (reason: string) =>
-  reason === "review" || reason === "pull_request" ? "pull request" : reason;
+  reason === "pull_request" ? "pull request" : reason;
 
 export const subject = (message: string) => message.split("\n", 1)[0] ?? "";
 export const bodyOf = (message: string) =>
@@ -200,7 +200,8 @@ export function bytes(n: number | null | undefined): string {
   if (n === null || n === undefined) return "";
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
+  return `${(n / 1024 ** 3).toFixed(1)} GB`;
 }
 
 export function hue(name: string): number {
@@ -253,7 +254,7 @@ export function cloneUrl(url: string, origin: string): string {
 // ---- URLs. Every link in the UI is built here, so moving to GitHub's scheme is one change.
 // Routes, GitHub's scheme (docs/contributing/ui.md, "URLs"). `repo` is the repository's handle as the API
 // gives it: `name` for acceptance's repositories, `owner/name` for everyone else's. Its pages
-// live at `/<owner>/<repo>` (pages/[owner]/[repo]); `/r/<name>` redirects there.
+// live at `/<owner>/<repo>` (pages/[owner]/[repo]).
 
 const seg = (s: string) => encodeURIComponent(s);
 /** Encode each path segment of an `owner/name`, keeping the slash between them. */
@@ -472,8 +473,6 @@ export const pullCommitsPath = (repo: string, id: string | number) =>
 /** Target: `/<owner>/<repo>/pull/<n>/files`. */
 export const pullFilesPath = (repo: string, id: string | number) =>
   `${pullPath(repo, id)}/files`;
-/** Today's name for a pull request page. */
-export const reviewPath = pullPath;
 /** Target: `/<owner>/<repo>/issues`, with filters. */
 export const repoIssuesPath = (repo: string, f: ListFilter = {}) =>
   `${repoPath(repo)}/issues${query({ ...f })}`;

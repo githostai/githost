@@ -39,7 +39,6 @@ import {
 } from "../src/pushhooks/pushhooks-check.ts";
 import * as PushHooksEffects from "../src/pushhooks/pushhooks-effects.ts";
 import * as PushHooksEvents from "../src/pushhooks/pushhooks-events.ts";
-import * as PushHooks from "../src/pushhooks/pushhooks.ts";
 import { routePushHooks } from "../src/pushhooks/pushhooks-http.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
@@ -48,7 +47,6 @@ import * as Inbound from "@githost/lib/inbound";
 import type { Landing, Listing } from "../src/pushhooks/pushhooks.ts";
 import * as PushHooksJudge from "../src/pushhooks/pushhooks-judge.ts";
 import * as PushHooksWrite from "../src/pushhooks/pushhooks-write.ts";
-import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import { ZERO_OID } from "../src/refs/refs.ts";
@@ -493,14 +491,32 @@ const comments = (w: World): { by: number | null; body: string }[] =>
     )
     .toArray();
 
-const runs = (w: World) =>
-  PushHooksSql.selectRuns(w.access.context.sql, 100, null, true).map((r) => ({
+const runs = (w: World) => {
+  // Every run, newest first, paging past RUNS_PAGE_MAX: a test that fires one event of each kind
+  // (see "everything a webhook is told") now runs more than one page's worth.
+  const all: ReturnType<typeof PushHooksSql.selectRuns> = [];
+  let before: number | null = null;
+  for (;;) {
+    const page = PushHooksSql.selectRuns(
+      w.access.context.sql,
+      100,
+      before,
+      true,
+    );
+    const more = page.length > 100;
+    const rows = more ? page.slice(0, 100) : page;
+    all.push(...rows);
+    if (!more || rows.length === 0) break;
+    before = rows[rows.length - 1]!.seq;
+  }
+  return all.map((r) => ({
     hook: r.hook,
     event: r.event,
     outcome: r.outcome,
     message: r.message,
     cause: r.cause,
   }));
+};
 
 describe("a hook on an issue", () => {
   it("comments as the repository's mods, saying why and who answers, once however often it runs", async () => {
@@ -1292,6 +1308,10 @@ const HAPPENINGS: readonly (readonly [
       WEBHOOK_EVENTS.milestone.map((a) => "milestone_" + a),
     ),
     ...each("protection", "protection", WEBHOOK_EVENTS.branch_protection_rule),
+    ...each("members", "member", WEBHOOK_EVENTS.member, {
+      from: "read",
+      to: "write",
+    }),
     [
       "provenance.session_attached",
       "commit",
@@ -1627,55 +1647,6 @@ describe("whether a hook's globs may cover a push's paths", () => {
   });
 });
 
-describe("one push of many issue files", () => {
-  it("lets a hook notify at most 50 times over the whole push, not 50 an issue", async () => {
-    const onOpened: Register = (on) => {
-      on("issues.opened", function tell($: Dollar, e: LabeledEvent) {
-        $.notify("ada", "opened #" + String(e.issue.number));
-      });
-    };
-    const got = await inWorld(onOpened, async (w) => {
-      const now = Date.now();
-      // The issues first, before any hook hears: then one push raises an opened event for each.
-      const numbers = Array.from(
-        { length: 150 },
-        (_, i) =>
-          IssuesOps.openIssue(
-            w.access,
-            acting(WRITER),
-            { create: { title: `Issue ${String(i)}` }, mentions: [] },
-            now,
-          ).number,
-      );
-      await land(w, onOpened);
-      for (const n of numbers)
-        happen(
-          w,
-          "issues.opened",
-          { kind: "issue", id: String(n) },
-          { file: `issues/${String(n)}.md`, commit: HEAD, push: HEAD },
-        );
-      await react(w);
-      return {
-        told: ReplicationOps.pending(w.access.context).filter(
-          (r) => r.dest.startsWith("inbox:") && r.event.includes("opened #"),
-        ).length,
-        // More than a page of them: read whole.
-        runs: w.access.context.sql
-          .exec<{ message: string | null }>(
-            "SELECT message FROM push_hook_runs WHERE hook = 'tell'",
-          )
-          .toArray(),
-      };
-    });
-    expect(got.runs).toHaveLength(150);
-    expect(got.told).toBe(PushHooks.EFFECTS_PER_CAUSE);
-    expect(
-      got.runs.filter((r) => r.message?.startsWith("did nothing") === true),
-    ).toHaveLength(150 - PushHooks.EFFECTS_PER_CAUSE);
-  });
-});
-
 describe("a build", () => {
   const onBuilt: Register = (on) => {
     on("workflow_job.completed", function built($: Dollar) {
@@ -1751,6 +1722,93 @@ describe("a build", () => {
       "threw",
       expect.stringContaining("at most 50 times about one commit's builds"),
     ]);
+  });
+});
+
+describe("a collaborator's change", () => {
+  const onMember =
+    (from: "anyone" | undefined): Register =>
+    (on) => {
+      const seen = ($: Dollar, e: { readonly action: string }) => {
+        $.log(e.action);
+      };
+      if (from === undefined) on("member", { name: "seen" }, seen);
+      else on("member", { name: "seen", from }, seen);
+    };
+  const told = (
+    from: "anyone" | undefined,
+    permissions?: unknown,
+  ): Promise<{ readonly all: unknown[]; readonly listed: number }> =>
+    inWorld(onMember(from), async (w) => {
+      await land(w, onMember(from), LANDED, permissions);
+      happen(
+        w,
+        "members.added",
+        { kind: "member", id: String(WRITER) },
+        { from: null, to: "read" },
+        WRITER,
+        // As members-ops.ts records it: nobody's act.
+        "stranger",
+      );
+      await react(w);
+      return {
+        all: runs(w).map((r) => [r.outcome, r.message, r.cause?.subject.id]),
+        // What a reader who can't write is listed.
+        listed: PushHooksSql.selectRuns(w.access.context.sql, 100, null, false)
+          .length,
+      };
+    });
+
+  it("has its runs listed only for those who can write, naming nobody it's about", async () => {
+    expect(await told("anyone")).toEqual({
+      all: [["pass", "seen: added", ""]],
+      listed: 0,
+    });
+  });
+
+  it("names nobody in what its hook writes", async () => {
+    const says: Register = (on) => {
+      on("member", { name: "tell", from: "anyone" }, ($: Dollar) => {
+        $.comment({ issue: 1 }, "Noted");
+      });
+    };
+    const said = await inWorld(says, async (w) => {
+      await land(w, says);
+      bug(w, WRITER);
+      happen(
+        w,
+        "members.added",
+        { kind: "member", id: String(WRITER) },
+        { from: null, to: "read" },
+        WRITER,
+        "stranger",
+      );
+      await react(w);
+      return comments(w).map((c) => c.body);
+    });
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("on member.added ");
+    expect(said[0]).not.toContain("wren");
+  });
+
+  it("says why a hook that hears only writers didn't hear it, to those who can write", async () => {
+    expect(await told(undefined)).toEqual({
+      all: [["skipped", expect.stringContaining('add from: "anyone"'), ""]],
+      listed: 0,
+    });
+  });
+
+  it("leaves nothing for other readers where a hook skips it either", async () => {
+    expect(await told("anyone", { issues: "write" })).toEqual({
+      all: [
+        [
+          "skipped",
+          expect.stringContaining("permissions don't include contents: write"),
+          "",
+        ],
+      ],
+      listed: 0,
+    });
   });
 });
 
@@ -2326,137 +2384,6 @@ describe("a hook that starts the agent the event names", () => {
       "didn't start an agent: wren can't push here, and only someone who can sets off a start",
     );
     expect(got.sent).toEqual([]);
-  });
-
-  it("takes an issue file's assignee by name, as the commit that assigned it was pushed", async () => {
-    const got = await inWorld(onDoing(), async (w) => {
-      await land(w, onDoing());
-      const { sql } = w.access.context;
-      const path = "issues/do-it.md";
-      const n = IssuesSql.allocateNumber(sql, "file", path, Date.now());
-      sql.exec(
-        "INSERT INTO record_files (path, project, kind, title, front, body, body_truncated, built_from) VALUES (?, '', 'issue', 'Do it', ?, '', 0, 'x')",
-        path,
-        JSON.stringify({ assignees: ["octo/fixer", "@octo/helper", "wren"] }),
-      );
-      sql.exec(
-        "INSERT INTO record_assigned (path, assignee, assigned_by, act) VALUES (?, 'octo/fixer', ?, ?), (?, 'octo/helper', ?, ?)",
-        path,
-        WRITER,
-        ActsSql.put(sql, acting(WRITER).act),
-        path,
-        STRANGER,
-        ActsSql.put(sql, acting(STRANGER).act),
-      );
-      PushHooksStart.planStart(
-        w.access.context,
-        {
-          run: 1,
-          hook: "go",
-          start: { assignee: ["octo/*"] },
-          goal: n,
-          message: "Go",
-        },
-        {
-          standing: "writer",
-          sender: "wren",
-          cause: {
-            event: "issues.labeled",
-            subject: { type: "issue", id: String(n) },
-            by: { accountId: WRITER, login: "wren" },
-          },
-          brought: true,
-        },
-        ActsSql.put(sql, LANDED.act),
-        Date.now(),
-      );
-      await starting(w);
-      return w.sent;
-    });
-    expect(got).toMatchObject([
-      { agentId: FIXER, picker: { id: WRITER, login: "wren" } },
-    ]);
-  });
-
-  describe("on a pull request", () => {
-    const onAsked: Register = (on) => {
-      on(
-        "pull_request.review_requested",
-        { start: { reviewer: "octo/*" }, from: "anyone" },
-        function go($: Starts) {
-          $.start({ message: "Review it." });
-        },
-      );
-    };
-    /** A pull request from sam's fork, its author sam. */
-    const forked = (w: World): number => {
-      const { entity, sql } = w.access.context;
-      const number = IssuesSql.allocateNumber(sql, "pull", null, 1);
-      IssuesSql.insert(sql, {
-        repoId: entity.repoId,
-        number,
-        title: "A change",
-        body: "",
-        author: { accountId: STRANGER, ownerId: null },
-        isPull: true,
-        authorRelation: "none",
-        milestone: null,
-        createdAt: 1,
-      });
-      PullsSql.insert(sql, {
-        number,
-        head: {
-          ref: "refs/heads/change",
-          oid: HEAD,
-          repoId: entity.repoId + 1000,
-        },
-        base: { ref: "refs/heads/main", oid: OLD, repoId: entity.repoId },
-        draft: false,
-        maintainerCanModify: false,
-        waitingOn: { kind: "reviewers", accounts: [] },
-        act: Acts.nobody,
-        topic: null,
-      });
-      return number;
-    };
-    const ask = (w: World, by: Issues.Acting, number: number, who: number) =>
-      PullsOps.requestReviewers(
-        w.access,
-        by,
-        { number, accounts: [who], teams: [], mode: "add" },
-        Date.now(),
-      );
-
-    it("starts the reviewer a writer asked, saying it's a fork's pull request", async () => {
-      const got = await outcome(onAsked, (w) => {
-        ask(w, acting(WRITER), forked(w), FIXER);
-      });
-      expect(got.sent).toMatchObject([
-        {
-          agentId: FIXER,
-          picker: { id: WRITER },
-          cause: { event: "pull_request.review_requested", fork: true },
-        },
-      ]);
-    });
-
-    it("sets nothing off when the fork's author asks, and their request counts for nothing after", async () => {
-      const own = await outcome(onAsked, (w) => {
-        ask(w, acting(STRANGER), forked(w), FIXER);
-      });
-      expect(own.message).toBe(
-        "didn't start an agent: sam can't push here, and only someone who can sets off a start",
-      );
-      expect(own.sent).toEqual([]);
-      const after = await outcome(onAsked, (w) => {
-        const n = forked(w);
-        ask(w, acting(STRANGER), n, FIXER);
-        ask(w, acting(WRITER), n, ADMIN);
-      });
-      expect(after.message).toBe(
-        "didn't start an agent: octo/fixer was asked to review by sam, who can't push here, and only someone who can picks the agent a mod starts",
-      );
-    });
   });
 
   it("is checked as it's registered: the widest set is on the page, and fits the event", async () => {

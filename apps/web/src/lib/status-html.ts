@@ -107,11 +107,11 @@ function blocks(tokens: readonly Token[], words: Words): string {
           list.ordered && list.start !== "" && list.start !== 1
             ? ` start="${String(list.start)}"`
             : "";
-        return `<${tag}${start}>${list.items.map((i) => `<li>${blocks(i.tokens, words)}</li>`).join("\n")}</${tag}>`;
+        return `<${tag}${start}>${list.items.map((i) => `<li>${blocks(i.tokens, words).replace(/\n<(ul|ol)/g, "<$1")}</li>`).join("\n")}</${tag}>`;
       }
       if (isToken(t, "table")) {
         const table = t;
-        return `<table tabindex="0"><thead>${row(table.header, "th", words)}</thead><tbody>${table.rows.map((r) => row(r, "td", words)).join("\n")}</tbody></table>`;
+        return `<table tabindex="0"><thead>${row(table.header, "th", words)}</thead>\n<tbody>${table.rows.map((r) => row(r, "td", words)).join("\n")}</tbody></table>`;
       }
       if (isToken(t, "html"))
         return `<p>${words(t.text.trim()).replaceAll("\n", "<br>")}</p>`;
@@ -210,6 +210,8 @@ export interface StatusInTwo {
   /** One run of inline HTML; empty for none. */
   readonly lead: string;
   readonly rest: string;
+  /** The point as plain words. */
+  readonly leadWords: string;
   /** The rest as plain words, for how long it is. */
   readonly restWords: string;
 }
@@ -219,7 +221,12 @@ export function statusInTwo(text: string, o: StatusOptions = {}): StatusInTwo {
   return orElse(
     text,
     () => inTwo(text, words),
-    () => ({ lead: "", rest: typed(text, words), restWords: text.trim() }),
+    () => ({
+      lead: "",
+      rest: typed(text, words),
+      leadWords: "",
+      restWords: text.trim(),
+    }),
   );
 }
 
@@ -231,7 +238,12 @@ function inTwo(text: string, words: Words): StatusInTwo {
     (isToken(first, "paragraph") || isToken(first, "heading"));
   const end = opens ? leadEnd(seen(inner(first), true)) : 0;
   if (!opens || end === 0)
-    return { lead: "", rest: blocks(all, words), restWords: plain(all) };
+    return {
+      lead: "",
+      rest: blocks(all, words),
+      leadWords: "",
+      restWords: plain(all),
+    };
   const [lead, after] = cut(inner(first), end);
   // The rest begins at its first word, not at the space or the line break before it.
   while (after[0] !== undefined && seen([after[0]]).trim() === "")
@@ -245,32 +257,61 @@ function inTwo(text: string, words: Words): StatusInTwo {
   return {
     lead: inline(lead, words),
     rest: blocks(rest, words),
+    leadWords: seen(lead),
     restWords: plain(rest),
   };
 }
 
-function plain(tokens: readonly Token[]): string {
-  return tokens
-    .flatMap((t): string[] => {
-      if (isToken(t, "space") || isToken(t, "def") || isToken(t, "hr"))
-        return [];
-      if (isToken(t, "list")) return t.items.map((i) => plain(i.tokens));
-      if (isToken(t, "blockquote")) return [plain(inner(t))];
-      if (isToken(t, "table")) {
-        const { header, rows } = t;
-        return [header, ...rows].map((r) =>
-          r.map((c) => seen(c.tokens)).join(" "),
-        );
-      }
-      return [seen([t])];
-    })
-    .filter((w) => w !== "")
-    .join("\n");
+/**
+ * About what a folded status shows of its rest: three lines beside its name, four on a phone. It's the
+ * least of the two, so nothing counts as shown that isn't.
+ */
+const FOLDED = 200;
+
+/** The words a folded status shows, to the last whole one. */
+export const foldedWords = ({ leadWords, restWords }: StatusInTwo): string =>
+  `${leadWords}\n${restWords.length <= FOLDED ? restWords : restWords.slice(0, FOLDED + 1).replace(/\S*$/, "")}`;
+
+/** Between the items of a list in one line: held to the word before it, so no line begins with it. */
+const DOT = "\u00a0·\n";
+
+const isItems = (t: Token): boolean =>
+  t.type === "list" || t.type === "table" || t.type === "code";
+
+/** The words of `tokens`, each block on its own line; `inItem`, they're a list item's. */
+function plain(tokens: readonly Token[], inItem = false): string {
+  let said = "";
+  let last: Token | undefined;
+  for (const t of tokens) {
+    const words = plainBlock(t);
+    if (words === "") continue;
+    const apart =
+      last !== undefined && (isItems(last) || (inItem && isItems(t)));
+    said += (last === undefined ? "" : apart ? DOT : "\n") + words;
+    last = t;
+  }
+  return said;
+}
+
+function plainBlock(t: Token): string {
+  if (isToken(t, "space") || isToken(t, "def") || isToken(t, "hr")) return "";
+  if (isToken(t, "list"))
+    return t.items
+      .map((i) => plain(i.tokens, true))
+      .filter((w) => w !== "")
+      .join(DOT);
+  if (isToken(t, "blockquote")) return plain(inner(t));
+  if (isToken(t, "table"))
+    return [t.header, ...t.rows]
+      .map((cells) => cells.map((c) => seen(c.tokens)).join(" "))
+      .join(DOT);
+  return seen([t]);
 }
 
 /**
- * A status's words alone, for a row that's one line or a quote: no marks, each block and list item
- * on a line of its own, which a row that doesn't keep line breaks runs together.
+ * A status's words alone, for a row that's one line or a quote: no marks, each block on a line of its
+ * own, which a row that doesn't keep line breaks runs together, and a dot between a list's items and a
+ * table's rows, so they still read apart there. content.css (status-run) puts the dots in the same places.
  */
 export const statusWords = (text: string): string =>
   orElse(

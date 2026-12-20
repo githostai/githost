@@ -13,10 +13,13 @@ const replicationPolicies: Queue.Policies<ReplicationMessage> = {
     kind: "must-not-be-lost",
     why: "The log waits past the fan-out's cursor until it runs, and nothing else sends it: lost, the Tenant and every Inbox miss what happened until the next write, and the delete saga waits on it. It never throws: a destination that fails is held behind and retried on its own.",
     cost: 24,
-    // At most FANOUT_ROWS + 1 log rows, the cursor, the repository and up to FANOUT_DESTS destinations
-    // behind; written, what each row sent and the cursor. Holding items for a destination behind
-    // writes more, and the round doesn't reach it.
-    rows: { read: 60, written: 40 },
+    // Its items are the log rows on its page, each read as what it sends: a pull request's row reads the
+    // pull request. Holding items for a destination behind writes more, and no suite reaches it.
+    rows: {
+      read: 40,
+      written: 12,
+      each: { read: 20, written: 4, most: ReplicationOps.FANOUT_ROWS },
+    },
   },
   "replication/retry": {
     kind: "must-not-be-lost",

@@ -20,6 +20,7 @@ import {
   signInByLink,
 } from "../signin/claim.ts";
 import { countSubrequests } from "./subrequests.ts";
+import { holdSuiteRows } from "./rows.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const CODE = randomBytes(32).toString("base64url");
@@ -633,6 +634,13 @@ void describe("a kept tip removed for good", () => {
     }
   });
 
+  void it("kept every Durable Object use within its rows ceiling", async () => {
+    const over = await holdSuiteRows(base);
+    ok(
+      over.length === 0,
+      `rows over their ceilings (routes.ts OBJECT_ROWS, a route's or a message policy's rows):\n${over.join("\n")}`,
+    );
+  });
   void it("kept every invocation within its bound", async () => {
     const count = await countSubrequests(base);
     ok(count.invocations.some((i) => i.start >= ready));

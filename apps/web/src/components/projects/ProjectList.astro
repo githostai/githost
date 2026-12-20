@@ -14,7 +14,7 @@
  *   <Blankslate slot="none" …>…</Blankslate>
  * </ProjectList>
  */
-import type { DirectoryProject, ListPage } from "@githost/directory/project-reads";
+import type { ListPage } from "@githost/directory/project-reads";
 import Blankslate from "../Blankslate.astro";
 import Button from "../Button.astro";
 import Icon from "../Icon.astro";
@@ -39,10 +39,8 @@ interface Props {
   whose: string;
   /** Show each row's owner (a repository's tab, whose Projects may be another owner's). */
   owners?: boolean;
-  /** A row's extra line in its meta (a repository's folder board), or undefined. */
-  extra?: ((p: DirectoryProject) => { label: string; text: string; href: string } | undefined) | undefined;
 }
-const { path, search: q, page, at, whose, owners = false, extra } = Astro.props;
+const { path, search: q, page, at, whose, owners = false } = Astro.props;
 const here = listHref(path, q.text);
 const paging = cursorLinks(at, page.next === undefined ? null : String(page.next), (c, t) => withCursor(here, c, t));
 const searching = q.words !== "" || q.visibility !== undefined || q.template;
@@ -82,7 +80,6 @@ const sortId = `${path.replace(/[^a-z0-9]+/gi, "-")}-sort`;
           {searching ? <>Try other words, or <a href={listHref(path, q.closed ? "is:closed" : "is:open")}>clear the search</a>.</> : q.closed ? `None of ${whose} projects is closed.` : `Every one of ${whose} projects is closed.`}
         </Blankslate>
         {page.projects.map((p) => {
-          const more = extra?.(p);
           return (
             <ListRow kind="run" look={{ v: p.closed ? "done" : "success", icon: "table", word: p.closed ? "Closed" : "Open" }} state={p.closed ? "closed" : "open"} href={projectHref(p)} title={p.title} class="pl-row">
               {(!p.public || p.template) && <Fragment slot="labels">{!p.public && <Label size="sm">Private</Label>}{p.template && <Label size="sm">Template</Label>}</Fragment>}
@@ -92,7 +89,6 @@ const sortId = `${path.replace(/[^a-z0-9]+/gi, "-")}-sort`;
                 <span>#{p.number}</span>
                 <span class="sep" aria-hidden="true">·</span>
                 {q.sort.startsWith("created") ? <span>created <Time at={p.createdAt} /></span> : <span>updated <Time at={p.updatedAt} /></span>}
-                {more !== undefined && <><span class="sep" aria-hidden="true">·</span><span class="pl-extra"><Icon name="file-directory-fill" />{more.label} <a href={more.href}>{more.text}</a></span></>}
               </Fragment>
             </ListRow>
           );
@@ -111,8 +107,6 @@ const sortId = `${path.replace(/[^a-z0-9]+/gi, "-")}-sort`;
   .pl-field { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
   .pl-field > :global(svg) { position: absolute; left: var(--space-2); color: var(--fg-muted); pointer-events: none; }
   .pl-field > .input { width: 100%; padding-left: calc(var(--space-2) * 2 + 16px); }
-  .pl-extra { display: inline-flex; align-items: baseline; gap: var(--space-1); }
-  .pl-extra > :global(svg) { align-self: center; flex-shrink: 0; color: var(--fg-muted); }
   /* The chosen order carries the check; the others keep its room, so the words line up. */
   :global(.pl-sort .menu-list a:not([aria-current]) .pl-check) { visibility: hidden; }
 </style>

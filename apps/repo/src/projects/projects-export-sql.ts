@@ -18,8 +18,7 @@ function copyRepositories(sql: SqlStorage, linked: readonly number[]): number {
   );
   sql.exec(
     `INSERT OR IGNORE INTO ${t} (repo_id, linked)
-     SELECT repo_id, 0 FROM items WHERE repo_id IS NOT NULL
-     UNION SELECT CAST(substr(folder, 1, instr(folder, ':') - 1) AS INTEGER), 0 FROM project WHERE folder IS NOT NULL`,
+     SELECT repo_id, 0 FROM items WHERE repo_id IS NOT NULL`,
   );
   return sql.exec<{ n: number }>(`SELECT count(*) AS n FROM ${t}`).one().n;
 }

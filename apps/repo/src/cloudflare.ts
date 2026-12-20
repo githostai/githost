@@ -61,7 +61,7 @@ interface RepoEnv {
 
   /**
    * Which upload this code is (config/workers.ts `version`): its tag is the commit deployed. The
-   * Vitest pool binds none; `GET /version` answers null then.
+   * Vitest pool binds none.
    */
   readonly VERSION?: WorkerVersionMetadata | undefined;
   /** The commit a deploy uploaded from, as a plain variable a secret's change keeps when the version loses its tag (lib's code-version.ts). */
@@ -93,6 +93,13 @@ interface RepoEnv {
    * set on a deploy: serve passes GITHOST_NOTIFY_SETTLE, for suites that wait on what settles.
    */
   readonly NOTIFY_SETTLE?: string | undefined;
+  /**
+   * The operator's hourly rate for each size of cloud machine, JSON in dollars:
+   * `{"standard-1": 0.1, …}`. What agents' and codespaces' machines cost is counted at these, against
+   * the month's limit an administrator sets for an account (tenant/machine-time). "" is
+   * the default rates.
+   */
+  readonly MACHINE_RATES?: string | undefined;
   /**
    * How many readers build fetches (git/readers.ts): `reader-0` … `reader-<N-1>`. "" or "0": none,
    * and every fetch that needs a build goes to the repository's own EngineDomain, as before.

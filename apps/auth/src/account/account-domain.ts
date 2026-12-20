@@ -510,6 +510,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.putModel(access, request);
       case "GET /session/runs-on":
         return SessionDomain.getRunsOn(access);
+      case "GET /session/ran":
+        return SessionDomain.getRan(access);
       case "PUT /session/role":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.role);
         return await SessionDomain.putRole(access, request);
@@ -549,6 +551,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postAssign(access, request);
       case "GET /session/ends":
         return SessionDomain.getEnds(access);
+      case "POST /session/limited":
+        return await SessionDomain.postLimited(access, request);
       case "GET /session/start-of":
         return SessionDomain.getStartOf(access);
       case "POST /session/moved":

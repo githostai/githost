@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  foldedWords,
   statusHtml,
   statusInTwo,
   statusWords,
@@ -71,6 +72,7 @@ void test("its point and the rest, cut without losing a word or a mark", () => {
   assert.deepEqual(statusInTwo("**Done: the page. It's** live.\n\n- next"), {
     lead: "<strong>Done: the page.</strong>",
     rest: "<p><strong> It&#39;s</strong> live.</p>\n<ul><li>next</li></ul>",
+    leadWords: "Done: the page.",
     restWords: " It's live.\nnext",
   });
   // A stop inside code doesn't end the sentence.
@@ -81,6 +83,7 @@ void test("its point and the rest, cut without losing a word or a mark", () => {
   assert.deepEqual(statusInTwo("First line\nsecond"), {
     lead: "First line",
     rest: "<p>second</p>",
+    leadWords: "First line",
     restWords: "second",
   });
   assert.equal(statusInTwo("- a\n- b").lead, "");
@@ -88,7 +91,24 @@ void test("its point and the rest, cut without losing a word or a mark", () => {
     statusInTwo("## Where it stands\nAll merged.").lead,
     "Where it stands",
   );
-  assert.deepEqual(statusInTwo(""), { lead: "", rest: "", restWords: "" });
+  assert.deepEqual(statusInTwo(""), {
+    lead: "",
+    rest: "",
+    leadWords: "",
+    restWords: "",
+  });
+});
+
+void test("what a folded status shows names only what a reader sees named", () => {
+  const at = (before: number) =>
+    foldedWords(
+      statusInTwo(`On #7.\n\n${"a".repeat(before)} #1234 ${"b ".repeat(200)}`),
+    );
+  assert.match(at(20), /^On #7\.\n.*#1234 b/s);
+  // Cut inside the number, it would name another issue.
+  assert.doesNotMatch(at(196), /#1/);
+  assert.doesNotMatch(at(300), /#1/);
+  assert.equal(foldedWords(statusInTwo("On #7. And #8.")), "On #7.\n And #8.");
 });
 
 void test("a one-line row has the words alone", () => {
@@ -96,7 +116,11 @@ void test("a one-line row has the words alone", () => {
     statusWords(
       "**Done:** `a.ts`\n\n1. one [x](https://x.test)\n2. two\n\n```\ncode\n```",
     ),
-    "Done: a.ts\none x\ntwo\ncode",
+    "Done: a.ts\none x\u00a0·\ntwo\u00a0·\ncode",
+  );
+  assert.equal(
+    statusWords("- a\n  - b\n\n| S | N |\n| - | - |\n| x | 1 |"),
+    "a\u00a0·\nb\u00a0·\nS N\u00a0·\nx 1",
   );
 });
 

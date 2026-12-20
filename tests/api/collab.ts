@@ -3030,9 +3030,12 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
       await git(work, "add", ".");
       await git(work, "commit", "-qm", "etag one");
       await git(work, "push", "-q", "-f", remote(R, alice), "etag");
+      // Into a branch with no rule: main's asks for a review, so the pull request would read
+      // "blocked" whatever its checks say, and a failing one would change nothing in it.
+      await git(work, "push", "-q", "-f", remote(R, alice), "FETCH_HEAD:refs/heads/etag-base");
       const pr = await ok<Pull>("POST", `${V}/pulls`, {
         auth: bearer(alice),
-        body: { title: "ETags", head: "etag", base: "main" },
+        body: { title: "ETags", head: "etag", base: "etag-base" },
       });
       // Poll as a client does: send the last ETag; writes that land after a read (the queue's code
       // owners, the index flush) can change it a few times, so wait for an answer to settle.
@@ -3065,6 +3068,19 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
         `/issues/${pr.number}/comments`,
       ];
       const tags: Record<string, string> = {};
+      // Whether it merges comes from the queue a moment after it opens or is pushed to. Unchanged answers
+      // until then look settled, and no check shows in them.
+      const computedAt = async (sha: string) =>
+        until(
+          () =>
+            ok<Pull>("GET", `${V}/pulls/${pr.number}`, { auth: bearer(walt) }),
+          (x) =>
+            x.head.sha === sha &&
+            x.mergeable !== null &&
+            x.changed_files !== null,
+          `the pull request's mergeability at ${sha}`,
+        );
+      await computedAt(await git(work, "rev-parse", "HEAD"));
       for (const path of routes) {
         const first = await call("GET", V + path, { auth: bearer(walt) });
         const settled = await poll(V + path, first.headers.get("etag"));
@@ -3074,21 +3090,19 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
         tags[path] = settled.tag!;
       }
       // The tag is the body's hash, and this pull reads alike to everyone who may merge it.
-      eq(
-        (
-          await call("GET", `${V}/pulls/${pr.number}`, {
-            auth: bearer(alice),
-            headers: {
-              "if-none-match": must(
-                tags[`/pulls/${pr.number}`],
-                "the pull's tag",
-              ),
-            },
-          })
-        ).status,
-        304,
-        "the same body, another caller",
-      );
+      const here = `${V}/pulls/${pr.number}`;
+      const other = await call("GET", here, {
+        auth: bearer(alice),
+        headers: {
+          "if-none-match": must(tags[`/pulls/${pr.number}`], "the pull's tag"),
+        },
+      });
+      if (other.status !== 304) {
+        const again = await call("GET", here, { auth: bearer(walt) });
+        throw new Error(
+          `the same body, another caller: ${other.status}\nalice: ${other.text}\nwalt, now: ${again.text}`,
+        );
+      }
       // What each change moves: a comment changes the pull, its issue and the comments; a push or
       // a check only the pull (the issue and its comments are the same text). The tag is the body's
       // hash (docs/api/v3.md), so the check is a failing one: it turns the pull's mergeable_state
@@ -3113,7 +3127,10 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
               headers: { "if-none-match": must(tags[path], `${path}'s tag`) },
             });
           }
-          eq(r.status, 200, `${path} after ${what}`);
+          if (r.status !== 200) {
+            const now = await call("GET", V + path, { auth: bearer(walt) });
+            throw new Error(`${path} after ${what}: ${r.status}\n${now.text}`);
+          }
           expect(
             r.headers.get("etag") !== tags[path],
             `${path}: a new ETag after ${what}`,
@@ -3129,19 +3146,9 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
       writeFileSync(join(work, "etag.txt"), "two\n");
       await git(work, "commit", "-qam", "etag two");
       await git(work, "push", "-q", remote(R, alice), "etag");
-      for (
-        let i = 0;
-        i < 40 &&
-        (
-          await ok<Pull>("GET", `${V}/pulls/${pr.number}`, {
-            auth: bearer(walt),
-          })
-        ).head.sha !== (await git(work, "rev-parse", "HEAD"));
-        i++
-      )
-        await new Promise((res) => setTimeout(res, 150));
-      await changed("a push", [`/pulls/${pr.number}`]);
       const head = await git(work, "rev-parse", "HEAD");
+      await computedAt(head);
+      await changed("a push", [`/pulls/${pr.number}`]);
       eq(
         (
           await call("POST", `${V}/statuses/${head}`, {

@@ -14,7 +14,7 @@ import Button from "../Button.astro";
 import type * as Place from "@githost/auth/place";
 import RunsOnFields from "../agents/RunsOnFields.astro";
 import WhereFields from "../agents/WhereFields.astro";
-import { heldIn, ON_GITHOST, whereChoices, type ClaudeHere } from "../../lib/where";
+import { markedIn, ON_GITHOST, noComputerWords, whereChoices, type ClaudeHere } from "../../lib/where";
 import type { NextRunsOn } from "../../lib/runs-on";
 import type { Runner } from "../../lib/sessions";
 import { amountWords, centsUp, claudeKeyPath, dollars, secretPath, type StartRefusal, type StartValues } from "../../lib/account/start";
@@ -32,10 +32,8 @@ interface Props {
   maySet: boolean;
   /** What's left of a budget of its own, in dollars; null with none. */
   left: number | null;
-  /** Where it runs, as chosen; null: nobody chose, or the viewer can't read it. */
-  place: Place.Choice | null;
-  /** Where the viewer last started an agent: "githost" or a computer's id. */
-  remembered: string | null;
+  /** Where it runs, and where its next start goes; null where the viewer can't read it. */
+  place: Place.View | null;
   /** The model and effort it starts on unless the form says otherwise. */
   runsOn: NextRunsOn;
   values: StartValues | null;
@@ -43,7 +41,7 @@ interface Props {
   action: string;
   cancel: string;
 }
-const { short, owner, runners, claude, maySet, left, place, remembered, runsOn, values, refused, action, cancel } = Astro.props;
+const { short, owner, runners, claude, maySet, left, place, runsOn, values, refused, action, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -52,12 +50,10 @@ const unset = containers && state === "none";
 const notFor = containers && claude?.credential?.state === "not-chosen" ? claude.credential.secret : null;
 const githost = containers && (state === "kept" || state === "unsure" || ((unset || notFor !== null) && maySet));
 const whose = owner.mine ? "your" : `${owner.login}’s`;
-const choices = whereChoices({ runners, claude, maySet, whose });
+const choices = whereChoices({ runners, claude, maySet, whose, starting: true });
 const valid = (v: string | null | undefined) => v !== null && v !== undefined && choices.some((c) => c.value === v);
-// What was sent; else what's chosen for it, and nothing in its stead where that can't be had; else, nobody having
-// chosen, the viewer's last choice, else a computer, one that's on first.
-const unchosen = () => (valid(remembered) ? remembered : ((choices.find((c) => c.on) ?? choices[0])?.value ?? null));
-const chosen = valid(values?.where) ? values!.where : place !== null ? heldIn(choices, place) : unchosen();
+// What was sent; else where its next start goes, as its page says it, and nothing in its stead where that can't be had.
+const chosen = valid(values?.where) ? values!.where : markedIn(choices, place);
 // One place, and it's the one: nothing to choose, so nothing is kept.
 const asks = choices.length > 1 || (choices.length === 1 && chosen === null);
 const canStart = choices.length > 0;
@@ -91,6 +87,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
 
     {asks ? (
       <div>
+        {place?.next === "no-computer" && <p class="sf-kept">{noComputerWords(place)} Choose where it runs.</p>}
         <WhereFields choices={choices} chosen={chosen} />
         <input type="hidden" name="choose" value="1" />
         <p class="hint sf-kept">{short} keeps this for its later starts, and the agents it starts run there too.</p>
@@ -162,7 +159,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
 
 <style>
   .sf-said { margin: 0; padding: var(--space-3); border-radius: var(--radius-container); background: var(--bg-attention-subtle); color: var(--fg-default); }
-  .sf-said:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .sf-said:focus { outline: 2px solid var(--focus-color); outline-offset: 2px; }
   .sf-why { color: var(--fg-danger); font-size: var(--text-sm); }
   .sf-plain, .sf-kept { margin: 0; }
   .sf-kept { margin-top: var(--space-2); }

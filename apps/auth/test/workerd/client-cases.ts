@@ -804,6 +804,14 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
     f: RunnerF.pickNotOwned,
     call: (sent) => CALLS["POST /runners/pick"](RunnerF.pickNotOwned, sent),
   },
+  placeSet: {
+    f: RunnerF.placeSet,
+    call: (sent) => CALLS["PUT /places/:agentId"](RunnerF.placeSet, sent),
+  },
+  placeNotOwned: {
+    f: RunnerF.placeNotOwned,
+    call: (sent) => CALLS["GET /places/:agentId"](RunnerF.placeNotOwned, sent),
+  },
 };
 
 const CODESPACES_CASES: Readonly<Record<keyof typeof CodespacesF, Case>> = {
@@ -910,6 +918,10 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
   retell: {
     f: SessionF.retell,
     call: (sent) => CALLS["POST /session/retell"](SessionF.retell, sent),
+  },
+  limited: {
+    f: SessionF.limited,
+    call: (sent) => CALLS["POST /session/limited"](SessionF.limited, sent),
   },
   ends: {
     f: SessionF.ends,

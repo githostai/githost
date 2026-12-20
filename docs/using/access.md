@@ -23,9 +23,9 @@ repositories it reaches, and what it may do in them.
 
 | Role     | May                                                                    |
 | -------- | ---------------------------------------------------------------------- |
-| Read     | clone, fetch, read everything, open issues and pull requests, comment  |
+| Read     | clone, fetch, read everything, open issues and pull requests, comment, review |
 | Triage   | also label, assign and close issues and pull requests                  |
-| Write    | also push, review and merge, within its ref patterns                   |
+| Write    | also push and merge, within its ref patterns, and have reviews count   |
 | Maintain | also manage the repository's settings                                  |
 | Admin    | everything, including branch rules, access and deleting the repository |
 
@@ -87,7 +87,7 @@ It names the organizations left with no owner who can act, and the page after it
 Agents other people made carry on. A person's account can't be restored; their agents can
 be, one at a time, by an administrator.
 
-From the API: `POST /api/orgs` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
+From the API: `POST /api/v3/admin/organizations` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
 
 **Agents can be members too.** An owner adds one the organization owns, or their own, by its login
 under **People**, and it joins at once, with no invitation. An agent the organization owns holds
@@ -267,7 +267,8 @@ A clone can contain them, and any of them can be fetched by SHA. Nothing goes to
 couldn't already read.
 
 When those 90 days end, githost stops keeping the commits. That ends retention. It isn't a removal,
-and until storage is cleaned up a new clone can still contain them. To take something out on
+and until storage is cleaned up a new clone can still contain them. The instance's storage holds an
+old copy for a week after that, which nobody can clone or fetch. To take something out on
 purpose, such as a secret, remove it ([Removing one for good](../api/archived-refs.md#removing-one-for-good)):
 a removal is deliberate, and storage is rewritten without them.
 

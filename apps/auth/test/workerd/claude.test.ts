@@ -64,6 +64,18 @@ async function call(
 const field = (value: unknown, name: string): unknown =>
   Reflect.get(Object(value), name);
 
+/** Its owner chooses githost for the agent, on its page. */
+async function chooseGithost(): Promise<void> {
+  const chosen = await call(
+    "person",
+    await seal("person"),
+    "PUT",
+    "/places/" + String(ACCOUNTS.agent),
+    { place: "githost", runner: null },
+  );
+  expect(chosen.status).toBe(200);
+}
+
 const spend = async (bearer: string, account: Named = "person") =>
   await call(account, bearer, "POST", "/claude/spend");
 
@@ -100,11 +112,15 @@ describe("an instance whose operator hasn't turned containers on", () => {
 
   it("picks no container, and lets none call Claude, whatever the account keeps", async () => {
     await world();
+    // Its container picked while its owner has no computer (the rule: githost only then), then a
+    // computer added, which the pick takes once containers are off.
     await keeps(ACCOUNTS.person);
-    await storeRunner("person", false);
     const bearer = await container();
-    await pick();
+    expect(await pick()).toMatchObject({
+      container: { name: "githost container" },
+    });
     expect(field((await spend(bearer)).body, "may")).toBe(true);
+    await storeRunner("person", false);
     for (const off of ["", "off", "true"])
       await with_(off, async () => {
         expect(await pick()).toMatchObject({ id: "r1", container: null });
@@ -156,11 +172,10 @@ describe("what the start form asks", () => {
 });
 
 describe("a start's pick", () => {
-  it("is the agent's own container once there's a credential, and a computer again without one", async () => {
+  // Where nobody chose and it never ran, a computer of its owner's comes first, credential or not
+  // (product-head's rule): githost's container only while they have none.
+  it("is the agent's own container once there's a credential and no computer, and the computer once there is one", async () => {
     await world();
-    await storeRunner("person", false);
-    expect(await pick()).toMatchObject({ id: "r1", container: null });
-
     await keeps(ACCOUNTS.person);
     const first = await pick();
     expect(first).toMatchObject({
@@ -172,8 +187,12 @@ describe("a start's pick", () => {
     expect(field(field(first, "container"), "runnerId")).toBe(
       field(first, "id"),
     );
-    // The same one each time, and no computer of the person's.
+    // The same one each time.
     expect(field(await pick(), "id")).toBe(field(first, "id"));
+
+    await storeRunner("person", false);
+    expect(await pick()).toMatchObject({ id: "r1", container: null });
+    // The container is no computer of the person's: it isn't listed, and can't be removed or sized.
     const listed = await call(
       "person",
       await seal("person"),
@@ -277,7 +296,9 @@ describe("a start's pick", () => {
     expect(bad.status).toBe(422);
     expect(bad.text).toContain("standard-4");
 
+    // With a computer, it starts there unless someone chooses githost (product-head's rule).
     await keeps(ACCOUNTS.person);
+    await chooseGithost();
     const started = await call(
       "agent",
       await seal("person"),
@@ -381,7 +402,9 @@ describe("a start's pick", () => {
     expect(bad.status).toBe(422);
     expect(bad.text).toContain("web");
 
+    // With a computer, it starts there unless someone chooses githost (product-head's rule).
     await keeps(ACCOUNTS.person);
+    await chooseGithost();
     const started = await call(
       "agent",
       await seal("person"),
@@ -478,6 +501,14 @@ describe("a start's pick", () => {
       remoteControl: true,
       remoteControlBy: ACCOUNTS.person,
     });
+    // Its person is told the next start is given their login; nobody else is told it's anyone's, the agent included.
+    const yours = async (who: "person" | "agent") =>
+      field(
+        (await call("agent", await seal(who), "GET", "/session/list")).body,
+        "yourLogin",
+      );
+    expect(await yours("person")).toBe(true);
+    expect(await yours("agent")).toBe(false);
     // A renew that says nothing keeps it, whoever asks.
     const kept = await call("agent", await seal("admin"), "POST", "/session", {
       ...body,
@@ -519,7 +550,9 @@ describe("a start's pick", () => {
       (await call("agent", await seal("person"), "DELETE", path)).status;
     expect(await end("/session")).toBe(204);
     expect(await ends()).toMatchObject({ remoteControlBy: ACCOUNTS.person });
+    expect(await yours("person")).toBe(true);
     expect(await end("/session?remoteControl=off")).toBe(204);
+    expect(await yours("person")).toBe(false);
     expect(await ends()).toMatchObject({
       remoteControl: false,
       remoteControlBy: null,

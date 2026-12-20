@@ -15,7 +15,6 @@ import Who from "../../../../components/Who.astro";
 import Comment from "../../../../components/collab/Comment.astro";
 import Blocked from "../../../../components/collab/Blocked.astro";
 import Composer from "../../../../components/collab/Composer.astro";
-import ImportedRow from "../../../../components/collab/ImportedRow.astro";
 import EventRow from "../../../../components/collab/EventRow.astro";
 import IssueState from "../../../../components/collab/IssueState.astro";
 import NextBand from "../../../../components/collab/NextBand.astro";
@@ -38,12 +37,11 @@ import { repoPage } from "../../../../lib/repo/page";
 import * as IssuesClient from "@githost/repo/issues-client";
 import OnIt from "../../../../components/collab/OnIt.astro";
 import { onIt } from "../../../../lib/repo/on-it";
-import { commitPath, issuePath, newIssuePath, plural, pullPath, repoParam, repoPath } from "../../../../lib/format";
+import { commitPath, issuePath, newIssuePath, plural, pullPath, repoParam } from "../../../../lib/format";
 import { editConflict } from "../../../../lib/edit-conflict";
 import { uncheckedItems, withConvert } from "../../../../lib/checklist";
 import { storedTexts } from "../../../../lib/repo/stored-texts";
 import { flash, load } from "../../../../lib/page";
-import { issueFilePath } from "../../../../lib/record";
 import { linkedPulls } from "../../../../lib/linked";
 import TitleText from "../../../../components/TitleText.astro";
 
@@ -53,10 +51,7 @@ const s = Astro.locals.services;
 const { me } = Astro.locals;
 const here = issuePath(name, n);
 const num = /^\d{1,9}$/.test(n) ? Number(n) : 0;
-// A root issue file's address is one segment too (/issues/quoting.md, @githost/lib/record-page): the
-// file page takes it, by the address that names its folder, a post's body and all.
-if (num === 0)
-  return n.endsWith(".md") ? Astro.rewrite(`${repoPath(name)}/issues/issues/${encodeURIComponent(n)}`) : Astro.rewrite("/404");
+if (num === 0) return Astro.rewrite("/404");
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
@@ -102,11 +97,9 @@ assigning?.catch(() => undefined);
 const data = await load(Astro, async () => {
   const [page, said] = await Promise.all([
     onRepo(s, "repo issue page", (a) => IssuesClient.page(a, found.repoId, num, timelineAfter === undefined ? {} : { timelineAfter })),
-    onIt(s, found.repoId, { number: num }),
+    onIt(s, found.repoId, num),
   ]);
   if (page.issue.isPull) return pullPath(name, num);
-  // An issue file's number: the file's page, drawn here at its number, as a numbered issue's is.
-  if (page.issue.file !== undefined) return { file: page.issue.file.path };
   const narrowed = (q: string) => (q === "" ? null : onRepo(s, "repo triage lists", (a) => IssuesClient.readLists(a, found.repoId, num, q, 100)));
   // One read answers both menus for one query: a second only when they're narrowed differently.
   const [byLabel, byOther] = await Promise.all([narrowed(menuQ.labels), menuQ.milestones === menuQ.labels ? null : narrowed(menuQ.milestones)]);
@@ -131,13 +124,6 @@ const data = await load(Astro, async () => {
 if (data instanceof Response) return data;
 // A pull request keeps its number for good.
 if (typeof data === "string") return Astro.redirect(data, 301);
-// An issue file keeps its number too: the file's page answers here, so the reader never meets two kinds.
-if ("file" in data) {
-  // The file's page shows it here, at its number: a root file's one-segment address comes back
-  // through this page, so the flag rides in locals rather than in the address (rewrites chain).
-  Astro.locals.issueByNumber = true;
-  return Astro.rewrite(issueFilePath(name, data.file) + Astro.url.search);
-}
 const issue = issueOf(data.page.issue, data.who, data.page.viewer, data.issueHtml);
 const dependencies = dependenciesOf(data.page.issue, data.page.dependencies, data.readable);
 const win = windowOf(data.page.timeline, data.who, { origin: Astro.url.origin, here: place, readable: data.readable }, data.html, data.page.viewer);
@@ -175,12 +161,12 @@ const bodyHtml =
 const mayChange = (login: string) => me !== null && (me.name === login || can.can_label.ok);
 const editComment = Astro.url.searchParams.get("edit-comment");
 const deleteComment = Astro.url.searchParams.get("delete-comment");
-// Whom each agent here acts for, from its account (agent_owner on what it wrote).
-const owners = ownersOf(undefined, [issue.user, ...comments.map((c) => c.user)]);
 // The pull requests that named this issue, newest first (lib/linked.ts).
 const pulls = linkedPulls(name, events);
+// Whom each agent here acts for, from its account (agent_owner on what it wrote).
+const owners = ownersOf(undefined, [issue.user, ...comments.map((c) => c.user)]);
 // The one to name first: by whoever the issue is assigned to (that's who's on it), else the newest.
-const byAssignee = (p: { by: string }) => Number(issue.assignees.some((u) => u.login === p.by));
+const byAssignee = (p: { by: { login: string } | null }) => Number(issue.assignees.some((u) => u.login === p.by?.login));
 pulls.sort((a, b) => byAssignee(b) - byAssignee(a));
 const moving = pulls.filter((p) => p.src.state !== "closed");
 // With exactly two linked, the band names the second too.
@@ -206,9 +192,9 @@ const open = issue.state === "open";
             <input type="hidden" name="action" value="edit" />
             <input type="hidden" name="title_was" value={issue.title} />
             <input type="hidden" name="body_was" value={issue.body ?? ""} />
-            <div class="field"><label for="edit-title">Title</label><input id="edit-title" name="title" type="text" required value={issue.title} maxlength="1024" /></div>
-            <div class="field"><label for="edit-body">Description</label><textarea id="edit-body" name="body" rows="8">{issue.body ?? ""}</textarea></div>
-            <div class="btn-group"><Button type="submit" variant="primary">Save</Button><Button href={here}>Cancel</Button></div>
+            <div class="field"><label for="edit-title">Title</label><input id="edit-title" name="title" data-keep="edit-title" type="text" required value={issue.title} maxlength="1024" /></div>
+            <div class="field"><label for="edit-body">Description</label><textarea id="edit-body" name="body" data-keep="edit-body" rows="8">{issue.body ?? ""}</textarea></div>
+            <div class="btn-group"><Button type="submit" variant="primary">Save</Button><Button href={here} data-keep-cancel="">Cancel</Button></div>
           </form>
         </Box>
       ) : (
@@ -216,19 +202,19 @@ const open = issue.state === "open";
           <h1 class="item-head-title title-with-number"><TitleText text={issue.title} /> <span class="muted num">#{issue.number}</span></h1>
           <p class="item-head-meta">
             <IssueState state={issue.state} reason={issue.state_reason} />
-            <span><Who name={issue.user.login} kind={kindOf(issue.user)} showKind forWhom={owners.get(issue.user.login)} /> opened this{issue.created_at !== null && <> <Time at={ms(issue.created_at)} /></>} · {plural(issue.comments, "comment")}</span>
+            <span><Who name={issue.user.login} kind={kindOf(issue.user)} showKind forWhom={owners.get(issue.user.login)} /> opened this{issue.created_at !== null && <> <Time at={ms(issue.created_at)} /></>}{issue.comments > 0 && ` · ${plural(issue.comments, "comment")}`}</span>
           </p>
           {/* On a phone or a tablet the sidebar comes after the whole conversation: whose it is in one
               line here, with the rest (labels, what it cost, who's here) a tap away. */}
           <p class="issue-facts small"><span>{issue.assignees.length > 0 ? <>Assigned to {names(issue.assignees.map(said))}</> : "No one assigned"}</span>{open && issue.blocked && <><span aria-hidden="true">·</span><a href="#side-parent"><Blocked /></a></>}<span aria-hidden="true">·</span><a href="#side-assignees">Details</a></p>
           {open && (isMine ? (
             <NextBand tone="author" icon="person" mine>
-              <strong>Assigned to you.</strong>{moving[0] ? <> Linked pull request: <a href={pullPath(name, moving[0].src.number)}>#{moving[0].src.number}</a> by {moving[0].by}.</> : assigned.length > 1 ? <> With {names(issue.assignees.filter((u) => u.login !== meName).map(said))}.</> : null}
+              <strong>Assigned to you.</strong>{moving[0] ? <> Linked pull request: <a href={pullPath(name, moving[0].src.number)}>#{moving[0].src.number}</a>{moving[0].by !== null && ` by ${moving[0].by.login}`}.</> : assigned.length > 1 ? <> With {names(issue.assignees.filter((u) => u.login !== meName).map(said))}.</> : null}
               <a slot="action" class="btn btn-sm" href="#new-comment">Comment</a>
             </NextBand>
           ) : moving[0] ? (
             <NextBand tone="progress" icon="git-pull-request">
-              <span>Linked pull request: <a href={pullPath(name, moving[0].src.number)}>{moving[0].src.title} <span class="muted">#{moving[0].src.number}</span></a> by {moving[0].by}.{alsoMoving !== undefined ? <> Also mentioned in #{alsoMoving.src.number} by {alsoMoving.by}.</> : moving.length > 2 ? <> {moving.length - 1} more pull requests mention it.</> : null}</span>
+              <span>Linked pull request: <a href={pullPath(name, moving[0].src.number)}>{moving[0].src.title} <span class="muted">#{moving[0].src.number}</span></a>{moving[0].by !== null && ` by ${moving[0].by.login}`}.{alsoMoving !== undefined ? <> Also mentioned in #{alsoMoving.src.number} by {alsoMoving.by}.</> : moving.length > 2 ? <> {moving.length - 1} more pull requests mention it.</> : null}</span>
             </NextBand>
           ) : null)}
           <div class="btn-group item-head-acts">
@@ -247,7 +233,6 @@ const open = issue.state === "open";
           <h2 id="conv-h" class="sr-only">Conversation</h2>
           <Comment id="issue-body" user={issue.user} forWhom={owners.get(issue.user.login)} via={issue.via ?? undefined} at={issue.created_at} verb="opened this" body={issue.body} html={bodyHtml} reactions={issue.reactions} target={`issue:${issue.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1` } : undefined} imported={issue.imported_from === undefined ? undefined : { from: issue.imported_from, commits: commitPath(name, "") }} />
           <ol class="conv-list" data-more-list="timeline">
-            {issue.imported_from?.path && <ImportedRow repo={name} path={issue.imported_from.path} sha={issue.imported_from.sha} />}
             {timeline.map((x) => "more" in x ? (
               <MoreRow list="timeline" n={x.more.n} noun={["item", "items"]} href={x.more.href} kind={x.more.kind} tone="rail" />
             ) : ((it, chunk) => it.k === "comment" ? (
@@ -274,7 +259,7 @@ const open = issue.state === "open";
       <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
         {/* GitHub's order: the facts first (Assignees … Milestone, the Sidebar's own), then
             Development, what it cost, Notifications, and who's here last. */}
-        <SideLinked slot="end" repo={name} pulls={pulls} owners={owners} />
+        <SideLinked slot="end" repo={name} pulls={pulls} />
         {s.viewerId !== null && <IssueSpent slot="end" server:defer repoId={found.repoId} issue={{ number: issue.number }} />}
         <SideSubscribe slot="end" subscription={data.page.viewer.subscription} noun="issue" action={here} />
         <SideParticipants slot="end" people={[issue.user, ...comments.map((c) => c.user)]} author={issue.user.login} owners={owners} />

@@ -38,7 +38,8 @@ export interface GrantScope {
   keys: string[];
   /**
    * Packs a rewrite replaced whose engine copies aren't confirmed gone: the engine retires each
-   * and tombstones its key before serving the call, and echoes them in `forgotten`.
+   * and tombstones its key before serving the call, and echoes them in `forgotten`. One `keys`
+   * lists too was put back (the update's guard): the engine lifts its tombstone instead.
    */
   forget: string[];
 }
@@ -766,86 +767,6 @@ export interface CodeRecordProject {
   status: CodeRecordDoc | null;
 }
 
-/** Front matter as the index reads it: top-level strings and lists. */
-export type CodeRecordFront = Record<string, string | string[]>;
-
-/** One index file (record/issues.rs `file`): gone, or an issue, comment, readme or schema. */
-export type CodeRecordFile =
-  | {
-      path: string;
-      project: string;
-      kind: "issue" | "comment" | "issue_readme" | "issue_schema";
-      deleted: true;
-    }
-  | {
-      path: string;
-      project: string;
-      kind: "issue" | "comment";
-      /** A comment's issue file. */
-      issue?: string;
-      title: string;
-      front: CodeRecordFront;
-      changed_keys?: string[];
-      branch?: string;
-      /** Its blob id (record/issues.rs `file`): what a write's `base` names. */
-      oid: string;
-      body: string;
-      body_truncated: boolean;
-      added_by?: CodeRecordCommit | null;
-      changed_by?: CodeRecordCommit | null;
-      diverged?: boolean;
-    }
-  | {
-      /** A folder's README or schema file: the engine sends no blob id for these. */
-      path: string;
-      project: string;
-      kind: "issue_readme" | "issue_schema";
-      title: string;
-      front: CodeRecordFront;
-      changed_keys?: string[];
-      branch?: string;
-      body: string;
-      body_truncated: boolean;
-      added_by?: CodeRecordCommit | null;
-      changed_by?: CodeRecordCommit | null;
-      diverged?: boolean;
-    };
-
-/** One commit in an issue file's history (record/issues.rs `history`). */
-export interface CodeRecordHistoryEntry {
-  subject: string;
-  sha: string;
-  at: number;
-  author: { name: string; email: string };
-  changed: Record<
-    string,
-    { old: string | string[] | null; new: string | string[] | null }
-  >;
-  body: boolean;
-  comments: string[];
-  created: boolean;
-}
-
-/** The index's part: a diff from the index's tip, or a page of a rebuild. */
-export type CodeRecordIssues = {
-  sig: string;
-  built_from: string;
-  sources: Record<string, string>;
-  at: number;
-  files: CodeRecordFile[];
-  /** The ask's `seek`, found in all of history: each file's adding commit and its version's, or null. */
-  found?: Record<
-    string,
-    { added_by: CodeRecordCommit | null; changed_by: CodeRecordCommit | null }
-  >;
-} & (
-  | {
-      mode: "diff";
-      history?: { entries: CodeRecordHistoryEntry[]; cut: string[] };
-    }
-  | { mode: "page"; next: string | null; truncated: boolean }
-);
-
 /** Where the pass found the projects, sent back with the next pass (opaque to the Repo). */
 export interface CodeRecordPlaces {
   from: string;
@@ -854,7 +775,7 @@ export interface CodeRecordPlaces {
   truncated: boolean;
 }
 
-/** The record pass's answer: nothing to read (no branches), or the summary and the index's part. */
+/** The record pass's answer: nothing to read (no branches), or the summary. */
 export type CodeRecordAnswer =
   | { githost?: undefined; built_from: null; ref: string | null }
   | {
@@ -890,28 +811,6 @@ export type CodeRecordAnswer =
       }[];
       branches_total: number;
       activity: (CodeRecordCommit & { branch: string; project: string })[];
-      issues: CodeRecordIssues | null;
-    }
-  | {
-      githost: true;
-      places: CodeRecordPlaces;
-      built_from: string;
-      issues: CodeRecordIssues | null;
-    };
-
-/** The index's ask: a rebuild, its next page, or a diff from the index's tip. */
-export type CodeRecordIssuesAsk =
-  | Record<string, never>
-  | { cursor: string }
-  | {
-      from: string;
-      sig: string;
-      sources: Record<string, string>;
-      /**
-       * Files the record has no adding commit for (a rebuild's bounded walk missed them), at most
-       * 50: sought in all of history, with the blob when its version's commit is missing too.
-       */
-      seek?: { path: string; oid?: string }[];
     };
 
 /** Each JSON action's parameters (as a surface sends them: refs by name) and its answer. */
@@ -936,18 +835,15 @@ export interface CodeActions {
     };
   };
   /**
-   * The record pass (record.rs): projects, status, activity and the issue index's part, for these
-   * tips (at most 10,000 branches) with `head` the default branch. `summary: false` asks for the
-   * index alone (a rebuild's later pages).
+   * The record pass (record.rs): projects, status and activity, for these tips (at most 10,000
+   * branches) with `head` the default branch.
    */
   record: {
     params: {
       head: string | null;
       tips: [string, string][];
-      issues: CodeRecordIssuesAsk;
       places: CodeRecordPlaces | null;
       links: { blob: string; tree: string; raw: string } | null;
-      summary?: boolean;
     };
     answer: CodeRecordAnswer;
   };
@@ -1665,6 +1561,72 @@ export interface CodeStreams {
  * What a clone may be given, of a reclaim job's roots and packs (program design/clone-carries.md,
  * step 2). Absent: every root is visible and no pack hidden, as before it.
  */
+/**
+ * A job's roots as a change from the roots object at its `rootsKey` (repo's reclaim-ops.ts
+ * syncRoots): the object lists `base` visible roots first, then the rest; the job's roots are the
+ * object's less `removed`, with `visible` added after the visible part and `kept` after the rest.
+ * EngineDomain applies it as it streams the object into the engine's body, so the engine sees one
+ * list, visible first, as without it. Repo stores a new object once the change outgrows
+ * MAX_ROOTS_DELTA, so a job never carries more ids than that.
+ */
+export interface RootsDelta {
+  base: number;
+  visible: string[];
+  kept: string[];
+  removed: string[];
+}
+
+/** The most ids a job's RootsDelta carries, its three lists together. */
+export const MAX_ROOTS_DELTA = 8192;
+
+/**
+ * A reclaim job's roots: the roots object at `key`, with `delta` applied when there is one, `count`
+ * roots in all. Sent as `roots`, never `rootsKey`: an EngineDomain from before it requires
+ * `rootsKey`, so it refuses the job rather than walk the object alone and miss the delta (a deploy
+ * or a rollback that leaves the two Workers at different versions). An older Repo sends `rootsKey`,
+ * the whole list, which EngineDomain still takes, as `{key}` with no count.
+ */
+export interface JobRoots {
+  key: string;
+  count?: number;
+  delta?: RootsDelta;
+}
+
+/**
+ * What EngineDomain gave the engine for a job's roots (PackJobReport's `roots`): the object it read,
+ * how many roots it sent (checked as they streamed: a list of another length fails the job), and
+ * rootsDigest of the roots it was asked for. Repo replaces nothing unless all three are what it
+ * sent: the decision sits in the code that deletes, not in how another version behaves.
+ */
+export interface RootsRead {
+  key: string;
+  count: number | null;
+  digest: string;
+}
+
+/**
+ * The SHA-256 of a job's roots as asked for: the object's key, the count, and the delta's lists in
+ * the order sent. A count alone can match by accident (one root added and one left out).
+ */
+export async function rootsDigest(roots: JobRoots): Promise<string> {
+  const d = roots.delta;
+  const text = JSON.stringify([
+    roots.key,
+    roots.count ?? null,
+    d?.base ?? null,
+    d?.visible ?? [],
+    d?.kept ?? [],
+    d?.removed ?? [],
+  ]);
+  const sum = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(text),
+  );
+  return [...new Uint8Array(sum)]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 export interface Split {
   /**
    * How many of the roots, from the first, a clone or fetch may reach (refs, pull request heads);
@@ -1680,7 +1642,7 @@ export type Job =
   /** Merge `merge` (of the live `keys`) into one pack stored under `key`. */
   | { kind: "repack"; merge: string[]; key: string }
   /**
-   * Reachability from the roots stored at `rootsKey`: each live pack's live, unreachable and
+   * Reachability from the job's `roots` (JobRoots): each live pack's live, unreachable and
    * duplicated bytes. A job's roots are an object of their own, `<repo>/<id>.roots` (packstore.ts
    * validRootsKey), each a 40-hex object id and a newline, which repo stores through EngineService
    * /packs/put under the job's grant before it starts the job (at most MAX_PUT bytes: 2.5 million
@@ -1689,7 +1651,7 @@ export type Job =
    */
   | ({
       kind: "scan";
-      rootsKey: string;
+      roots: JobRoots;
       /**
        * Key for the reachable set the engine stores (`<repo>/<id>.reach`, packstore.ts
        * validReachKey): what a read by id may be given (readable.rs). Absent: not stored.
@@ -1705,7 +1667,7 @@ export type Job =
   | ({
       kind: "rewrite";
       pack: string;
-      rootsKey: string;
+      roots: JobRoots;
       key: string;
       extra: string;
       /**
@@ -1726,7 +1688,7 @@ export type Job =
    * every object a visible root reaches that only a hidden pack holds (set apart), each named with
    * its root. Writes nothing; an administrator's, to say of a repository which objects it lost.
    */
-  | ({ kind: "check"; rootsKey: string } & Split)
+  | ({ kind: "check"; roots: JobRoots } & Split)
   /**
    * What still holds `commit`, of the roots stored at `rootsKey` (reaches.rs): read-only, for
    * removing a commit for good. With `files`, also exact copies of the files it brought in, held by
@@ -1764,7 +1726,8 @@ export type Job =
    * Build the code search index of `target` (search.rs index): from `base` and its `segments`
    * when given, adding what changed since, else whole. New segments go to R2 under `prefix`
    * (`search/<repo>/<id>`), at most SEARCH_MAX_SEGMENTS in all, merged geometrically, so a query
-   * reads a bounded number. One build per repository at a time: another answers "indexing".
+   * reads a bounded number. One build per repository at a time: another answers "indexing". A segment
+   * it merges that's gone or damaged fails it with an error that starts "index broken".
    */
   | {
       kind: "index";
@@ -1831,7 +1794,10 @@ export interface SearchCodeRequest extends Granted {
   page: number;
   per_page: number;
 }
-/** The engine's answer (the gateway's search/api.ts EngineQueryResult); a query it can't read is a 422. */
+/**
+ * The engine's answer (the gateway's search/api.ts EngineQueryResult). A query it can't read is a 422;
+ * a segment gone from storage or damaged is a 410: the index has to be built again from nothing.
+ */
 export interface SearchCodeResult {
   total_count: number;
   incomplete_results: boolean;
@@ -2351,6 +2317,8 @@ export interface PackJobReport {
   repo: string;
   job_id: string;
   kind: Job["kind"];
+  /** A scan's, rewrite's or check's roots as EngineDomain gave them (RootsRead); absent before it. */
+  roots?: RootsRead;
   /** The job's answer, or why it failed. */
   result:
     | { ok: true; kind: "repack"; value: RepackResult }
@@ -2486,7 +2454,7 @@ export interface EngineDomainClient {
   ): Promise<ReadableStream<Uint8Array> | "unknown">;
   /** POST /code/:action. */
   code(access: DomainAccess, req: CodeRequest): Promise<CodeResult>;
-  /** A code search; an HttpError 422 when the engine can't read the query. */
+  /** A code search; an HttpError 422 when the engine can't read the query, 410 when the index is broken. */
   searchCode(
     access: DomainAccess,
     req: SearchCodeRequest,
