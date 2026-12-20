@@ -1524,8 +1524,18 @@ try {
           }),
         );
       }, text);
+    const top = () =>
+      page
+        .locator(".pj-table-wrap")
+        .evaluate((t) => Math.round(t.getBoundingClientRect().top));
+    const stood = await top();
     await paste("low");
     await settle(/Set Priority to Low on 3 items/);
+    check(
+      "the answer shows without moving the table",
+      (await top()) === stood,
+      [stood, await top()],
+    );
     const pasted = await priorities();
     check(
       "a pasted name sets the three chosen cells, in one write",
@@ -1539,8 +1549,25 @@ try {
       await active(),
     );
     await picture(page, "keys-pasted.desk-light");
-    await page.locator("[data-pj-flash] button", { hasText: "Undo" }).click();
+    // Undo by keys alone, and back on the cell they were on.
+    const left = (await active()).label;
+    const onUndo = () =>
+      page.evaluate(
+        () =>
+          document.activeElement?.closest("[data-pj-flash]") != null &&
+          document.activeElement.textContent.trim() === "Undo",
+      );
+    let tabs = 0;
+    for (; tabs < 40 && !(await onUndo()); tabs++)
+      await page.keyboard.press("Shift+Tab");
+    check("Undo is reached by keyboard", await onUndo(), tabs);
+    await page.keyboard.press("Enter");
     await settle(/Put Priority back on 3 items/);
+    check(
+      "and after it the keys are back on the cell they left",
+      (await active()).label === left,
+      [left, await active()],
+    );
     check(
       "Undo puts back what each cell held",
       same(await priorities(), before),
@@ -1617,6 +1644,28 @@ try {
       await p.keyboard.press("Shift+ArrowDown");
     };
     await four("keys-cells", table, session, choose);
+    // Scrolled sideways on a phone, each row still says which item it is.
+    const phone = await context(session, { width: 390, touch: true });
+    await phone.page.goto(BASE + table);
+    await phone.page.waitForLoadState("load");
+    const kept = await phone.page.locator(".pj-table-wrap").evaluate((t) => {
+      t.scrollLeft = t.scrollWidth;
+      const title = t.querySelector(".pj-row .pj-t-title");
+      return [
+        t.scrollLeft,
+        Math.round(
+          (title?.getBoundingClientRect().left ?? -1) -
+            t.getBoundingClientRect().left,
+        ),
+      ];
+    });
+    check(
+      "on a phone the title stays as the table scrolls sideways",
+      kept[0]! > 0 && kept[1]! >= 0 && kept[1]! <= 2,
+      kept,
+    );
+    await picture(phone.page, "keys-sideways.phone-light");
+    await phone.ctx.close();
     let turn = 0;
     await four("keys-said", table, session, async (p) => {
       await choose(p);
@@ -1639,8 +1688,50 @@ try {
         .filter({ hasText: /Set Priority/ })
         .waitFor({ timeout: 15000 });
       await p.waitForTimeout(400);
+      const clear = await p.evaluate(() => {
+        const was = scrollY;
+        scrollTo(0, document.documentElement.scrollHeight);
+        const bottom = (sel: string) =>
+          [...document.querySelectorAll(sel)].at(-1)?.getBoundingClientRect()
+            .bottom ?? Infinity;
+        const said =
+          document.querySelector("[data-pj-flash]")?.getBoundingClientRect()
+            .top ?? -1;
+        const at = [bottom(".pj-row"), bottom(".pj-add-tr"), said];
+        scrollTo(0, was);
+        return at;
+      });
+      check(
+        "scrolled to the end, the answer covers neither the last row nor Add item",
+        clear[0]! <= clear[2]! && clear[1]! <= clear[2]!,
+        clear,
+      );
     });
     for (const row of [0, 1]) await theirs(row, before[row] ?? "");
+    await page.goto(BASE + table);
+
+    // What wasn't done stays said until it's dismissed.
+    await toPriority();
+    await theirs(0, before[0] === "High" ? "Low" : "High");
+    await paste("Medium");
+    await settle(/1 item left as it is/);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowUp");
+    const answer = page.locator("[data-pj-flash] .flash");
+    check(
+      "a paste refused says so, and goes on saying it as the keys move",
+      await answer.isVisible(),
+      await flash(page),
+    );
+    await picture(page, "keys-refused.desk-light");
+    await page.getByRole("button", { name: "Dismiss" }).click();
+    check(
+      "until it's dismissed, with the keys back on their cell",
+      (await answer.count()) === 0 &&
+        (await active()).label.startsWith("Priority"),
+      await active(),
+    );
+    await theirs(0, before[0] ?? "");
     await page.goto(BASE + table);
 
     // A name that isn't an option pastes nothing.
@@ -1985,7 +2076,7 @@ try {
     });
   });
 
-  // Status updates: posted from the header's Add status, shown beside the title, edited and deleted.
+  // Status updates: posted from the header's Add status update, shown beside the title, edited and deleted.
   await section("status", async () => {
     const view = main.path + "/views/1";
     const updates = main.path + "/updates";
@@ -1993,9 +2084,9 @@ try {
     await page.waitForLoadState("load");
     const add = page
       .locator(".pj-head")
-      .getByRole("link", { name: "Add status" });
+      .getByRole("link", { name: "Add status update" });
     check(
-      "a Project with no update offers its writer Add status",
+      "a Project with no update offers its writer Add status update",
       await add.isVisible(),
     );
     await add.click();
@@ -2039,6 +2130,25 @@ try {
       await chip.innerText(),
     );
     await four("status-header", view);
+    // Every list it's on says the same, so nobody opens it to find out.
+    for (const [name, list] of [
+      ["user", "/users/rhea/projects"],
+      ["repository", "/rhea/harbor/projects"],
+    ] as const) {
+      await page.goto(BASE + list);
+      await page.waitForLoadState("load");
+      const row = await page
+        .locator("li")
+        .filter({ has: page.locator(`a[href^='${main.path}']`) })
+        .first()
+        .innerText();
+      check(
+        `the ${name}'s list of Projects says its status and target`,
+        /At risk/.test(row) && /Target/.test(row),
+        row,
+      );
+      await four(`status-list-${name}`, list);
+    }
     await page.goto(BASE + updates);
     await page.waitForLoadState("load");
     await rows.first().getByRole("link", { name: /Edit/ }).click();
@@ -2054,6 +2164,23 @@ try {
       /On track/.test(await rows.first().innerText()) &&
         /late/.test(await rows.first().innerText()),
       await rows.first().innerText(),
+    );
+    const listed = async () => {
+      await page.goto(BASE + "/users/rhea/projects");
+      const said = await page
+        .locator("li")
+        .filter({ has: page.locator(`a[href^='${main.path}']`) })
+        .first()
+        .innerText();
+      await page.goto(BASE + updates);
+      await page.waitForLoadState("load");
+      return said;
+    };
+    const edited = await listed();
+    check(
+      "and the list follows the edit",
+      /On track/.test(edited) && !/At risk/.test(edited),
+      edited,
     );
     // Signed out, a private Project's updates answer as its view does.
     const [out, seen] = await Promise.all([
@@ -2076,6 +2203,12 @@ try {
       (await rows.count()) === 0 &&
         (await flash(page)).some((t) => /Deleted the status update/.test(t)),
       await flash(page),
+    );
+    const bare = await listed();
+    check(
+      "and the list says no status once there's none",
+      !/On track|At risk|Target/.test(bare),
+      bare,
     );
   });
 

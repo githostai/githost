@@ -97,7 +97,7 @@ const ACCESS_SHOWN = 8;
 {/* A first page of people with none added directly, and more past it, would be a heading and a
     colon over nothing: the card stays out, and People (the tab) has everyone. */}
 {added !== null && (added.grants.length > 0 || !added.more) && <section class="panel panel-pad stack" aria-labelledby="access-h">
-  {/* The repository's own grants only; owners, org members and teams are on People (githost-product: say what this lists). */}
+  {/* The repository's own grants only; owners, org members and teams are on People, so the link says what that lists. */}
   <div class="section-head"><h2 id="access-h">Access</h2><a class="see-all" href={peoplePath(name)}>Everyone with access</a></div>
   {added.grants.length === 0 ? <p class="muted">No one is added directly.</p> : (<>
     <p class="muted small">Added directly to {(repo.full_name ?? repo.name).split("/").pop()}:</p>

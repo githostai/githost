@@ -1,14 +1,14 @@
 // Runners as the settings pages read and write them, a person's or an organization's, on the
-// target clients with the viewer's seal: the owner's list, each runner's row and its credential on
+// auth's and repo's clients with the viewer's seal: the owner's list, each runner's row and its credential on
 // the owner's Account (auth's runner client), and a runner's own view (when it last reported, its
 // free disk, its sessions, folders and newest jobs) on its RunnerQueue (repo). The shapes are
-// lib/sessions.ts's Runner, so the pages render as they did on the gateway.
+// lib/sessions.ts's Runner.
 //
 // Bounds, in subrequests: listRunners 1 (the Account's list);
 // loadRunner 4 (the Account's runner, who may start agents on it and its RunnerQueue's view together,
 // then the directory's names); runnersPost 2 (allow: the directory's id for a login, then the
 // Account's list; disallow: the list alone; a code: the Account's make, 1; the others: the Account's capacity or remove, then the same on the runner's
-// RunnerQueue: constructed, sized or revoked, as main's routes did, so the queue takes no more than
+// RunnerQueue: constructed, sized or revoked, so the queue takes no more than
 // the owner allows and a removed runner takes nothing).
 
 import * as RunnerClient from "@githost/auth/runner-client";
@@ -156,7 +156,7 @@ export async function runnersAndRemoved(
     });
   });
   return {
-    // In auth's order, by name then id, as the gateway listed them.
+    // In auth's order, by name then id.
     runners: list.runners
       .filter((r) => r.revokedAt === null)
       .map((r) => runnerOf(r, owner.login, null)),
