@@ -25,9 +25,10 @@
 // alarms beside it together to the sum of their bounds. Neither can then hide a call over its
 // bound, since whichever of them really made it, the pair's total exceeds theirs (#74).
 //
-// It does the same between two requests one object serves at once: both calls can be parented under
-// one of them. The call that reached an object names it, so a request over its bound is held with the
-// requests the same object served meanwhile, together to the sum of their bounds.
+// It does the same between two requests one object serves at once: every span of both, storage reads
+// included, can be parented under one of them, and the other has none. So a request over its bound is
+// held with the requests of its trace and Worker that ran beside it and have no span at all, together
+// to the sum of their bounds.
 
 import * as Api from "../../apps/api/src/routes.ts";
 import * as Auth from "../../apps/auth/src/routes.ts";
@@ -102,8 +103,10 @@ export interface Invocation {
   readonly name: string;
   /** Its request's URL, for a fetch. */
   readonly url: string | null;
-  /** The start of the id of the Durable Object it ran in, from the call that reached it; null for any other. */
-  readonly object: string | null;
+  /** The trace it's in: one request's from outside, and every call made for it. */
+  readonly trace: string;
+  /** Its child spans of every kind, storage's and the row meter's included. */
+  readonly spans: number;
   readonly subrequests: number;
   /**
    * The subrequests' span names, in order, for a report; a Durable Object call's with `@` and the
@@ -137,7 +140,7 @@ export interface Shared {
   readonly counted: number;
   readonly together: number;
   readonly alarms: number;
-  /** The requests its object served meanwhile, counted only when it's over its own bound. */
+  /** The requests beside it with no span of their own, counted only when it's over its own bound. */
   readonly requests: number;
 }
 
@@ -157,8 +160,8 @@ const SQL = `
 SELECT i.span_id AS id, i.service AS worker, i.name AS name,
        json_extract(i.attributes, '$."url.full"') AS url,
        i.start_ms AS start, i.duration_ms AS duration,
-       (SELECT substr(json_extract(p.attributes, '$.objectId'), 1, 12) FROM spans p
-         WHERE p.trace_id = i.trace_id AND p.span_id = i.parent_id) AS object,
+       i.trace_id AS trace,
+       (SELECT count(*) FROM spans s WHERE s.trace_id = i.trace_id AND s.parent_id = i.span_id) AS spans,
        (SELECT group_concat(c.name || coalesce('@' ||
                  substr(json_extract(c.attributes, '$.objectId'), 1, 12), '') || '~' || c.start_ms, ' ') FROM spans c
          WHERE c.trace_id = i.trace_id AND c.parent_id = i.span_id
@@ -224,7 +227,8 @@ export async function countSubrequests(base: string): Promise<Count> {
       worker: r.worker,
       name: r.name,
       url: r.url,
-      object: r.object,
+      trace: r.trace,
+      spans: r.spans,
       subrequests: calls.length,
       calls,
       callsAt,
@@ -285,14 +289,16 @@ export function holdCount(invocations: readonly Invocation[]): Count {
     const during = (t: number): boolean =>
       beside.some((a) => a.start <= t && t <= (a.end ?? Infinity));
     const own = inv.callsAt.filter((t) => !during(t)).length;
-    // Over its own bound, some of its calls may be those of a request its object served meanwhile.
+    // Over its own bound, some of its calls may be those of a request beside it left with no span.
     const requests =
-      own > bound && inv.name !== "alarm" && inv.object !== null
+      own > bound && inv.name !== "alarm"
         ? [...held.keys()].filter(
             (o) =>
               o !== inv &&
               o.worker === inv.worker &&
-              o.object === inv.object &&
+              o.trace === inv.trace &&
+              o.name !== "alarm" &&
+              o.spans === 0 &&
               o.start <= (inv.end ?? Infinity) &&
               inv.start <= (o.end ?? Infinity),
           )
@@ -366,7 +372,8 @@ function rowsOf(body: unknown):
       worker: string;
       name: string;
       url: string | null;
-      object: string | null;
+      trace: string;
+      spans: number;
       start: number;
       duration: number | null;
       calls: string | null;
@@ -398,7 +405,8 @@ function rowsOf(body: unknown):
         worker,
         name,
         url: str(row[at("url")]),
-        object: str(row[at("object")]),
+        trace: str(row[at("trace")]) ?? "",
+        spans: num(row[at("spans")]) ?? 0,
         start: num(row[at("start")]) ?? 0,
         duration: num(row[at("duration")]),
         calls: str(row[at("calls")]),

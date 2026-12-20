@@ -40,14 +40,15 @@ function invocation(
   end: number,
   n: number,
   at: readonly number[] = Array.from({ length: n }, (_, i) => start + i),
-  object: string | null = null,
+  trace = "t1",
 ): Invocation {
   const calls = at.map(() => "durable_object_subrequest");
   return {
     worker,
     name,
     url,
-    object,
+    trace,
+    spans: calls.length,
     subrequests: calls.length,
     calls,
     callsAt: at,
@@ -125,7 +126,7 @@ function read(
   start: number,
   end: number,
   calls: number,
-  object: string | null = "a1",
+  trace = "t1",
 ): Invocation {
   return invocation(
     "githost-auth",
@@ -135,7 +136,7 @@ function read(
     end,
     calls,
     undefined,
-    object,
+    trace,
   );
 }
 
@@ -155,13 +156,10 @@ void describe("two requests one object serves at once", () => {
     deepStrictEqual(overOf([r, read("/claude", 11, 49, 0)]), [r]);
   });
 
-  void it("share nothing with another object's, one that ran before, or one whose object isn't known", () => {
+  void it("share nothing with another trace's, one that ran before, or one with spans of its own", () => {
     const r = read("/runners", 10, 50, 2);
-    deepStrictEqual(overOf([r, read("/claude", 11, 49, 0, "b2")]), [r]);
+    deepStrictEqual(overOf([r, read("/claude", 11, 49, 0, "t2")]), [r]);
     deepStrictEqual(overOf([r, read("/claude", 1, 9, 0)]), [r]);
-    const unknown = read("/runners", 10, 50, 2, null);
-    deepStrictEqual(overOf([unknown, read("/claude", 11, 49, 0, null)]), [
-      unknown,
-    ]);
+    deepStrictEqual(overOf([r, read("/claude", 11, 49, 1)]), [r]);
   });
 });
