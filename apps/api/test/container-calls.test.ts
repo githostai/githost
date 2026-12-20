@@ -185,6 +185,36 @@ describe("the engine's call for a container", () => {
     expect(JSON.stringify(w.sent.at(-1)?.body)).not.toContain("it stopped");
   });
 
+  it("tells a container's agent when the month's limit stops it, on the engine's claim alone", async () => {
+    const w = fakeWorld({
+      account: (s) =>
+        s.path === "/session/limited"
+          ? { status: 204, body: null }
+          : account(s),
+      runnerQueue: (s) =>
+        s.method === "GET"
+          ? { status: 200, body: { runner: { agentId: 77 } } }
+          : undefined,
+    });
+    const path = "/api/runner/limited";
+    const headers = { "x-githost-owner": String(OWNER) };
+    const body = { ends_at: 600_000 };
+    const r = await call(w, "POST", path, { auth: CLAIM, headers, body });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(w.sent.at(-1)).toMatchObject({
+      name: "a77",
+      path: "/session/limited",
+      authorization: "Bearer seal",
+      body: { endsAt: 600_000 },
+    });
+    const n = w.sent.length;
+    const computer = "Bearer " + Credential.mint("n", OWNER);
+    expect(
+      (await call(w, "POST", path, { auth: computer, headers, body })).status,
+    ).toBe(404);
+    expect(w.sent.slice(n)).toEqual([]);
+  });
+
   it("is refused and charged like any bad credential", async () => {
     const w = world();
     for (const path of ["/api/runner/claude", "/api/runner/report"]) {

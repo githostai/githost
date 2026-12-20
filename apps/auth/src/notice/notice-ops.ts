@@ -12,6 +12,8 @@ import * as InboxClient from "@githost/repo/inbox";
 import * as TenantClient from "@githost/repo/tenant";
 import * as AccountOps from "../account/account-ops.ts";
 import type * as Account from "../account/account.ts";
+import * as AgentsSql from "../agents/agents-sql.ts";
+import * as Budget from "../budget/budget.ts";
 import * as PlanConfig from "../plan/plan-config.ts";
 import type * as Plan from "../plan/plan.ts";
 import { signService } from "../sign.ts";
@@ -32,7 +34,7 @@ const MAX_PAGE = 50;
 /** The payer's plan page, where a notice links when it names none: a person's or an org's. */
 function planPage(entity: Account.Val): string {
   return entity.type === "Organization"
-    ? "/orgs/" + encodeURIComponent(entity.login) + "/settings#plan"
+    ? "/orgs/" + encodeURIComponent(entity.login) + "/settings/billing"
     : "/settings/billing";
 }
 
@@ -81,10 +83,40 @@ const MONTHS = [
   "December",
 ];
 
+/** " Using the most: ada/scout ($20.10) and ada/planner ($11.00)."; "" when none is known here. */
+function usingMost(
+  context: Account.Context,
+  agents: readonly Inbound.UsageAgent[],
+): string {
+  const named = agents.flatMap((a) => {
+    const name = AgentsSql.selectOwned(context.sql, a.id)?.name;
+    return name === undefined
+      ? []
+      : [
+          context.entity.login +
+            "/" +
+            name +
+            " (" +
+            Budget.usdDown(a.micros) +
+            ")",
+        ];
+  });
+  const last = named.pop();
+  if (last === undefined) return "";
+  return (
+    " Using the most: " +
+    (named.length === 0 ? "" : named.join(", ") + " and ") +
+    last +
+    "."
+  );
+}
+
 /**
- * The payer crossed 80% or 100% of its plan's storage or CI minutes (its Tenant's
- * githost-usage-notice): its people are told, in main's words. CI's once a level a month; storage's
- * once a crossing, since its bytes can go back under and over. A repeat is the same notice.
+ * The payer crossed 80% or 100% of its plan's storage or CI minutes, or of the operator's monthly
+ * limit on machine time (its Tenant's githost-usage-notice): its people are told, in main's words.
+ * CI's once a level a month, and machine time's once a level for each limit it had that month, so a
+ * raised one is heard of before it's reached too; storage's once a crossing, since its bytes can go back
+ * under and over. A repeat is the same notice.
  */
 function usage(
   context: Account.Context,
@@ -93,6 +125,38 @@ function usage(
 ): void {
   const month = MONTHS[Number(n.period.slice(5, 7)) - 1] ?? n.period;
   const pct = Math.floor((n.used * 100) / n.included);
+  if (n.metric === "machine") {
+    record(
+      context,
+      "usage:machine:" +
+        String(n.level) +
+        ":" +
+        n.period +
+        ":" +
+        String(n.included),
+      n.level === 100
+        ? context.entity.login +
+            ": " +
+            month +
+            "'s machine time is used up (" +
+            Budget.usd(n.included) +
+            "). What runs on githost's machines saves its work and sleeps until the month turns or the limit is raised. Agents can go on now on a computer of your own."
+        : context.entity.login +
+            ": " +
+            Budget.usdDown(n.used) +
+            " of the " +
+            Budget.usd(n.included) +
+            " limit on machine time for " +
+            month +
+            " (" +
+            String(pct) +
+            "%)." +
+            usingMost(context, n.agents ?? []),
+      null,
+      now,
+    );
+    return;
+  }
   const storage = n.metric === "storage";
   const [used, included] = storage
     ? [PlanConfig.formatBytes(n.used), PlanConfig.formatBytes(n.included)]

@@ -82,6 +82,7 @@ import type * as PullsClient from "@githost/repo/pulls-client";
 import type {
   Feed,
   Listing,
+  MachineTime,
   Places,
   Reach,
   Status,
@@ -950,6 +951,7 @@ const SIGN_IN_INFO = {
   join: "invite",
   providers: [{ id: "github", name: "GitHub" }],
   claimOpen: false,
+  machines: false,
   plans: null,
   billing: false,
 } satisfies Service.SignInInfo;
@@ -3088,6 +3090,20 @@ const CHECKED: Omit<Extract<CheckState, { objects: number }>, "id"> = {
 const PLACES_STATE: Places.State = {
   job: { places: 20, taken: 3, waiting: 1 },
   session: { places: 20, taken: 0, waiting: 0 },
+};
+/** What a payer's cloud machines cost, as its Tenant answers it. */
+const MACHINES_STATE: MachineTime.State = {
+  period: "2026-12",
+  endsAt: Date.UTC(2027, 0, 1),
+  limitMicros: 50_000_000,
+  usedMicros: 12_340_000,
+  running: 2,
+  rates: {
+    "standard-1": 100_000,
+    "standard-2": 200_000,
+    "standard-3": 300_000,
+    "standard-4": 400_000,
+  },
 };
 const RECLAIM_STATE: ReclaimState = {
   packs: [
@@ -5582,17 +5598,19 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
               options.tenant?.(s) ??
               (s.path === "/places"
                 ? { status: 200, body: PLACES_STATE }
-                : s.path === "/reach/roles"
-                  ? await fakeTenantRoles(s, options.reach ?? REACH_DEFAULT)
-                  : s.path.startsWith("/reach/mentioned?")
-                    ? await fakeTenantMentioned(
-                        s,
-                        options.reach ?? REACH_DEFAULT,
-                      )
-                    : ((options.orgReads === true
-                        ? await fakeOrgReach(s)
-                        : undefined) ??
-                      (await fakeTenant(s, grantFailures, options.granted)))),
+                : s.path === "/usage/machines"
+                  ? { status: 200, body: MACHINES_STATE }
+                  : s.path === "/reach/roles"
+                    ? await fakeTenantRoles(s, options.reach ?? REACH_DEFAULT)
+                    : s.path.startsWith("/reach/mentioned?")
+                      ? await fakeTenantMentioned(
+                          s,
+                          options.reach ?? REACH_DEFAULT,
+                        )
+                      : ((options.orgReads === true
+                          ? await fakeOrgReach(s)
+                          : undefined) ??
+                        (await fakeTenant(s, grantFailures, options.granted)))),
           ),
       },
       RepoDomain: {

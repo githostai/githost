@@ -98,4 +98,4 @@ async function putAdminPlaces(
     : answer(login, state);
 }
 
-export { getAdminPlaces, putAdminPlaces };
+export { getAdminPlaces, putAdminPlaces, tenantOf };

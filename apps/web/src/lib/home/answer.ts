@@ -120,6 +120,14 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
         detail: `The computer ${n === 1 ? "it’s" : "they’re"} on has no room left.`,
         act: many,
       };
+    case "machine-limit":
+      return {
+        ...base,
+        title: `${who} stopped: this month’s cloud machine time is used up`,
+        detail: `${cap(it)} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when the month turns or the limit is raised.`,
+        // Only whoever runs this githost raises it.
+        act: null,
+      };
     case "machine-minutes":
       return {
         ...base,

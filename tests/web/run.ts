@@ -9538,10 +9538,10 @@ jobs:
           nav.includes(">Profile<") && nav.includes(">Tokens<"),
           `${path}: settings nav lacks Profile or Tokens`,
         );
-        // Plans are off here (no PLANS): no Billing entry, and its page is a 404.
+        // Plans are off here (no PLANS), so nobody pays for anything: the page is called Usage.
         expect(
-          !nav.includes(">Billing<"),
-          `${path}: a Billing entry without plans configured`,
+          !nav.includes(">Billing<") && nav.includes(">Usage<"),
+          `${path}: Billing without plans configured, or no Usage`,
         );
         const v = await audit(path, r.html);
         expect(v.length === 0, `${path}: ${v.join("\n    ")}`);
@@ -9550,9 +9550,21 @@ jobs:
         (await b.get("/settings")).location === "/settings/profile",
         "/settings doesn't go to Profile",
       );
+      const usage = await b.get("/settings/billing");
+      expect(usage.status === 200, `/settings/billing: ${usage.status}`);
+      // No limit until an administrator sets one; the rates are there either way.
       expect(
-        (await b.get("/settings/billing")).status === 404,
-        "/settings/billing exists without plans configured",
+        shows(usage.html, "Cloud machines") &&
+          shows(usage.html, "$0.00, no limit") &&
+          shows(usage.html, "An hour of standard-1") &&
+          shows(usage.html, "Nobody is charged by this.") &&
+          !shows(usage.html, "CI minutes"),
+        "/settings/billing without plans: the month's cloud machines, and no plan",
+      );
+      const unclear = await audit("/settings/billing", usage.html);
+      expect(
+        unclear.length === 0,
+        `/settings/billing: ${unclear.join("\n    ")}`,
       );
       const wasPlan = await b.get("/settings/plan?x=1");
       expect(
@@ -15472,9 +15484,9 @@ jobs:
         guild,
       ]);
       await asked("/orgs/guild/settings/issue-types", 200, [guild]);
-      // Billing and plans is a host with plans' (this serve has none): a 404 after the org and the
-      // sign-in switches, as /settings/billing is. Its ceiling counts the plan and subscription too.
-      await asked("/orgs/guild/settings/billing", 404, [guild]);
+      // This serve has no plans, so it's Usage: the cloud machines' month. Its ceiling counts the plan
+      // and subscription too.
+      await asked("/orgs/guild/settings/billing", 200, [guild]);
       // Secrets and variables (parity row #5): each level's list and new-secret form, and one secret's
       // form with what it's selected for (the most a page reads), then a refused save.
       await asked("/settings/codespaces", 200);
