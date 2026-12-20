@@ -208,7 +208,7 @@ export async function savedProjects(
     return { done: "Nothing changed." };
   if (adding.length + removing.length > MAX_ADDED_TO)
     return {
-      failed: `Change at most ${String(MAX_ADDED_TO)} projects at once.`,
+      failed: `You can change up to ${String(MAX_ADDED_TO)} projects at a time. Undo some, or save in two goes.`,
     };
   const items =
     removing.length > 0

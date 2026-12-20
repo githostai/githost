@@ -222,12 +222,12 @@ export const CEILINGS: Record<string, number> = {
   // in one read from its object (1), whatever the number of items.
   "orgs/[org]/projects/[n]/views/[v]/export.ts": 4,
   "users/[user]/projects/[n]/views/[v]/export.ts": 4,
-  "orgs/[org]/projects/[n]/views/[v].astro": 11, // +2 with an issue open in the panel: its last comments and their authors (below)
+  "orgs/[org]/projects/[n]/views/[v].astro": 12, // +3 with an issue open in the panel: its last comments, their authors and, past ten, how many in all (below)
   "[owner]/[repo]/projects/add.astro": 7, // the repository (2), the viewer's standing with its owner (1) and the Projects to choose from (1); a post adds every number ticked in one batch (1) and redirects; plus the shell's 2
   "orgs/[org]/projects/[n]/views/[v]/add.astro": 7, // the Project, then the repository and whether the viewer may read it, its issues and which are already items (or recent repositories), plus the shell's 2
   "orgs/[org]/projects/[n]/views/[v]/new.astro": 5, // the Project, then the viewer's recent repositories and the Project's links (none once a repository is named: it hands on), plus the shell's 2
   "users/[user]/projects/[n]/index.astro": 4,
-  "users/[user]/projects/[n]/views/[v].astro": 11, // +2 with an issue open in the panel: its last comments and their authors (below)
+  "users/[user]/projects/[n]/views/[v].astro": 12, // +3 with an issue open in the panel: its last comments, their authors and, past ten, how many in all (below)
   "users/[user]/projects/[n]/views/[v]/add.astro": 7, // the Project, then the repository and whether the viewer may read it, its issues and which are already items (or recent repositories), plus the shell's 2
   "users/[user]/projects/[n]/views/[v]/new.astro": 5, // the Project, then the viewer's recent repositories and the Project's links (none once a repository is named: it hands on), plus the shell's 2
   // A Project's settings (lib/projects/project-settings.ts): the shell's 2, the directory's number
@@ -242,9 +242,9 @@ export const CEILINGS: Record<string, number> = {
   // draft meanwhile, its issue's text (1) as HTML (3). A view with the panel open reads the item (1)
   // and, for an issue or pull request, its text the same way, in place of a Load more's cell, with
   // its last comments (1, read beside the text) and who wrote them (1), rendered in the same call as
-  // the text. Its fields, saved from the panel, are the item (1) and one PATCH (1), then a redirect.
-  "orgs/[org]/projects/[n]/items/[item].astro": 15,
-  "users/[user]/projects/[n]/items/[item].astro": 15,
+  // the text; past ten, the issue for how many in all (1, beside the render). Its fields, saved from the panel, are the item (1) and one PATCH (1), then a redirect.
+  "orgs/[org]/projects/[n]/items/[item].astro": 16,
+  "users/[user]/projects/[n]/items/[item].astro": 16,
   // A Project's workflows (lib/projects/project-workflows.ts): the shell's 2, the directory's number
   // (1), the workflows (1). A form makes one write in its place, then redirects; a new auto-add also
   // looks up the repository it names (1).

@@ -23,6 +23,7 @@
 // - await testDevice's send: the device is re-read after it, by id, before its outcome is written.
 // - The alarm's receivers: see each (slots-ops.ts, wake-ops.ts, push-ops.ts).
 // - Every write is one transactionSync, so nothing interleaves inside a write.
+import { countItems } from "@githost/lib/row-meter-part";
 import { DurableObject } from "cloudflare:workers";
 import type {
   AlarmInvocationInfo,
@@ -870,6 +871,7 @@ class InboxDomain extends DurableObject<Env> {
     switch (key) {
       case "POST /forwarded/deliveries": {
         const deliveries = HeirOps.deliveriesOf(body);
+        countItems(deliveries.length);
         if (context.entity.retiredAt !== null)
           await HeirOps.forward(context, deliveries);
         else HeirOps.take(context, deliveries);
@@ -972,6 +974,8 @@ class InboxDomain extends DurableObject<Env> {
           limit: threadsLimit(url),
           skip: skipParam(url),
         };
+        // Its items are the page it asked for: the threads it may walk are so many for each.
+        countItems(q.limit);
         const answer = await ThreadsNamed.namedPage(
           context,
           ThreadsSql.list(sql, q, threadsCursor(url), access.scope),
@@ -996,16 +1000,7 @@ class InboxDomain extends DurableObject<Env> {
         );
       case "POST /threads/read": {
         const body = ThreadsOps.readBodyOf(await readObject(request));
-        context.storage.transactionSync(() => {
-          const keys = ThreadsSql.readUpTo(
-            sql,
-            body.lastReadAt,
-            body.repoId,
-            now,
-            access.scope,
-          );
-          SlotsOps.readSubjects(context, keys, now);
-        });
+        ThreadsOps.readUpTo(context, body, now, access.scope);
         return noContent();
       }
       case "POST /threads/:threadId/read": {

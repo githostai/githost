@@ -38,6 +38,9 @@ const folders = r.folders.toSorted((a, b) => b.bytes - a.bytes);
 const working = [...new Set(live.map((s) => s.agent).filter((a) => a !== ""))];
 const affected = onIt(live.length, working);
 const one = live.length === 1;
+/** What "Stop … first" would stop: those not stopping already (githost#245). Only while it's online. */
+const stoppable = on ? live.filter((s) => s.state !== "stopping").length : 0;
+const allStopping = on && live.length > 0 && stoppable === 0;
 const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
 ---
 <div class="stack-lg">
@@ -193,11 +196,19 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
           {confirm === "remove" && (
             <Confirm id="remove" title={`Remove ${r.name}?`} action={here} value="remove" confirm={`Remove ${r.name}`} cancel={`${here}#danger`}>
               <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="name" value={r.name} /></Fragment>
+              {stoppable > 0 && (
+                <form slot="first" method="post" action={here}>
+                  <input type="hidden" name="id" value={r.id} /><input type="hidden" name="name" value={r.name} />
+                  <button class="btn btn-primary" type="submit" name="action" value="stop-sessions">{stoppable === 1 ? "Stop its session first" : `Stop ${stoppable} sessions first`}</button>
+                </form>
+              )}
               {affected !== null && (
                 <>
                   <strong>{affected}</strong>{" "}
-                  {on ? (
-                    <>Removing it ends {one ? "it" : "them"} now, and work {one ? "it hasn't" : "they haven't"} pushed stays only on its disk. To save it first, <a href="#rv-sess-h">stop the {one ? "session" : "sessions"}</a> here. Or, on the computer, run <code>githost-runner leave</code>: it saves their work, ends their sessions and removes the computer.</>
+                  {allStopping ? (
+                    <>{one ? "It's" : "They're"} stopping now, pushing {one ? "its" : "their"} work. Removing the computer before {one ? "it has" : "they have"} ended leaves what {one ? "it hasn't" : "they haven't"} pushed only on its disk.</>
+                  ) : on ? (
+                    <>Removing it ends {one ? "it" : "them"} now, and work {one ? "it hasn't" : "they haven't"} pushed stays only on its disk. Stopping {stoppable === live.length ? (one ? "it" : "them") : "the rest"} first pushes {one ? "its" : "their"} work, and Remove stays here for after. Or, on the computer, run <code>githost-runner leave</code>: it saves their work, ends their sessions and removes the computer.</>
                   ) : (
                     <>Removing it ends {one ? "it" : "them"} now. This computer is offline, so githost can't save {one ? "its" : "their"} work from here: what {one ? "it hasn't" : "they haven't"} pushed stays on its disk. If you can turn it on, run <code>githost-runner leave</code> there instead.</>
                   )}

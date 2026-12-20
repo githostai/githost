@@ -62,6 +62,7 @@ const repo: HookRepoFacts = {
   name: "web",
   visibility: "public",
   description: "The site",
+  topics: [],
   homepage: null,
   defaultBranch: "main",
   parentId: null,

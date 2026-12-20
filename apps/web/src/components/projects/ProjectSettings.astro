@@ -60,7 +60,7 @@ const visibility = project.public ? "public" : "private";
                 <span class="hint" id="pjs-desc-hint">Shown under the Project's name, and in lists of Projects.</span>
               </div>
             </div>
-            <div class="set-foot"><Button type="submit" variant="primary" name="action" value="about">Save</Button></div>
+            <div class="set-foot"><Button type="submit" name="action" value="about">Save</Button></div>
           </form>
         </section>
       ) : (
@@ -96,7 +96,7 @@ const visibility = project.public ? "public" : "private";
                 </details>
               )}
             </div>
-            <div class="set-foot"><Button type="submit" variant="primary" name="action" value="readme">Save</Button></div>
+            <div class="set-foot"><Button type="submit" name="action" value="readme">Save</Button></div>
           </form>
         </section>
       ) : project.readme !== null && project.readme.trim() !== "" ? (

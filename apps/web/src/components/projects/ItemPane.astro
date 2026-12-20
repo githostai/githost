@@ -11,7 +11,7 @@
  */
 import type { Pane } from "../../lib/projects/item-pane";
 import type { ProjectCan } from "../../lib/projects/project-page";
-import { draftMark, PANE_COMMENTS, type PaneRefused } from "../../lib/projects/item-pane";
+import { draftMark, type PaneRefused } from "../../lib/projects/item-pane";
 import Body from "../collab/Body.astro";
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
@@ -137,7 +137,8 @@ const unsaved = draft !== undefined && typed !== undefined && (typed.title !== d
       )}
       {framed.comments !== undefined && framed.comments.length > 0 && (
         <section class="pj-pane-sec" aria-labelledby="pj-pane-comments-h">
-          <h3 id="pj-pane-comments-h" class="pj-pane-sub">{framed.comments.length === PANE_COMMENTS ? `The last ${PANE_COMMENTS} comments` : framed.comments.length === 1 ? "1 comment" : `${framed.comments.length} comments`}</h3>
+          <h3 id="pj-pane-comments-h" class="pj-pane-sub">{framed.commentCount > framed.comments.length ? `The last ${String(framed.comments.length)} of ${String(framed.commentCount)} comments` : framed.comments.length === 1 ? "1 comment" : `${String(framed.comments.length)} comments`}</h3>
+          {framed.commentCount > framed.comments.length && link !== undefined && <p class="small"><a href={link}>See all {framed.commentCount} on the {c.type === "PullRequest" ? "pull request" : "issue"}</a></p>}
           <ol class="pj-pane-comments">
             {framed.comments.map((m) => (
               <li class="pj-pane-comment">

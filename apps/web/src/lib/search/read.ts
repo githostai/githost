@@ -55,6 +55,7 @@ export async function searchRepos(
       narrow: {
         ...(q.in === undefined ? {} : { in: q.in }),
         ...(q.owner === null ? {} : { owner: q.owner }),
+        ...(q.topic === null ? {} : { topic: q.topic }),
         ...(q.pushed === undefined ? {} : { pushed: q.pushed }),
         ...(cursor === null ? { count: true } : {}),
       },
@@ -78,6 +79,7 @@ export async function searchRepos(
           owner: { login: r.ownerLogin },
           html_url: e.PUBLIC_ORIGIN + repoPath(full),
           description: r.description,
+          topics: r.topics,
           default_branch: r.defaultBranch,
           pushed_at: iso(r.pushedAt),
           created_at: iso(r.createdAt),

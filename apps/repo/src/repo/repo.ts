@@ -103,6 +103,8 @@ interface RepoDef extends RepoRef {
 interface RepoVal extends RepoDef, RepoVersioned {
   readonly description: string | null;
   readonly homepage: string | null;
+  /** Its topics, lowercase, in the order they were given; at most MAX_TOPICS (repo-messages.ts). */
+  readonly topics: readonly string[];
   readonly defaultBranch: string;
   readonly state: RepoState;
   /** Bumped by each transfer: a stale transfer (an older generation) is a no-op. */
@@ -209,6 +211,8 @@ interface RepoEdit {
   readonly name?: string | undefined;
   readonly description?: string | null | undefined;
   readonly homepage?: string | null | undefined;
+  /** The whole list, replacing what was there, as GitHub's PUT /topics does. */
+  readonly topics?: readonly string[] | undefined;
   readonly defaultBranch?: string | undefined;
   readonly visibility?: RepoVisibility | undefined;
   readonly settings?: Partial<RepoSettings> | undefined;

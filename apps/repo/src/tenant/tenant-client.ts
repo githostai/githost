@@ -1230,10 +1230,10 @@ async function restoreTenantStatuses(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   body: unknown,
-): Promise<{ readonly restored: number }> {
+): Promise<StatusBackup.Restored> {
   return (
     await callTenant(access, ref, "POST", "/statuses/backup", body)
-  ).json<{ restored: number }>();
+  ).json<StatusBackup.Restored>();
 }
 
 /** `GET /audit/backup` (api `admin`): a page of the audit log, oldest first, for the instance's backup. */

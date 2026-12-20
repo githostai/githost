@@ -1193,7 +1193,7 @@ function issueShape(
 /**
  * GET /search/repositories: every public repository and the caller's own, as web's search reads
  * them (repo's merged reads, rank=bm25: BM25 over the public corpus, the exact name first), with
- * in:, user: and org:, and pushed:; sort=updated is the latest push first. GitHub's other sorts
+ * in:, user: and org:, topic:, and pushed:; sort=updated is the latest push first. GitHub's other sorts
  * (stars, forks, help-wanted-issues) have nothing here to order by: best match, said so as
  * incomplete. Calls: the search (1), the owners (1).
  */
@@ -1220,6 +1220,7 @@ export async function searchRepositories(
     narrow: {
       ...(q.in === undefined ? {} : { in: q.in }),
       ...(q.owner === null ? {} : { owner: q.owner }),
+      ...(q.topic === null ? {} : { topic: q.topic }),
       ...(q.pushed === undefined ? {} : { pushed: q.pushed }),
       count: true,
     },
@@ -1269,6 +1270,7 @@ export async function searchRepositories(
           cloneUrl: cloneUrl(deps.origin, r.ownerLogin, r.name),
         }),
         description: r.description,
+        topics: r.topics,
         fork: r.parentId !== null,
         created_at: iso(r.createdAt),
         updated_at: iso(r.updatedAt),

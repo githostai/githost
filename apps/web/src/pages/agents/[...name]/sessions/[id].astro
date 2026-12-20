@@ -7,15 +7,14 @@
 // live session is the agent's note box (program#379): what's written there reaches this session.
 // Above it all is the agent's own header and tabs (AgentHeader), as on the rest of its pages: how it
 // stands now, its spend and its acts are there, and not said again for its current session.
-// Calls: sessionPage's 15 at most, then its goal's repository 1 and its title 1, plus the shell's
-// two: 19. Words to it are 3 calls, then a redirect.
+// Calls: sessionPage's 16 at most, then its goal's repository 1 and its title 1, plus the shell's
+// two: 20. Words to it are 3 calls, then a redirect.
 import { wokenWhen } from "../../../../lib/account/woken-from";
 import { modelLabel } from "@githost/lib/agent-model";
 import Confirm from "../../../../components/Confirm.astro";
 import Flash from "../../../../components/Flash.astro";
 import StateLabel from "../../../../components/StateLabel.astro";
 import Time from "../../../../components/Time.astro";
-import TitleText from "../../../../components/TitleText.astro";
 import Transcript from "../../../../islands/Transcript.tsx";
 import ProfileLayout from "../../../../layouts/ProfileLayout.astro";
 import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-view";
@@ -24,6 +23,7 @@ import { deleteTranscript, sessionPage, type SessionPage } from "../../../../lib
 import { restingSince } from "../../../../lib/account/agent-state";
 import { placesOf } from "../../../../lib/account/profile";
 import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
+import WokenFrom from "../../../../components/agents/WokenFrom.astro";
 import { overflowWords } from "../../../../lib/where";
 import { agentNamed, agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, pageWhere, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
@@ -180,7 +180,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         )}
         <span class="ss-fact">Started <Time at={s.startedAt} /> by <a href={s.startedBy.includes("/") ? agentPath(s.startedBy) : profilePath(s.startedBy)}>{you(s.startedBy)}</a>{s.goalSetBy !== null && s.goalSetAt !== null && s.goalSetAt > s.startedAt + 1000 && <>, goal set by {you(s.goalSetBy)} <Time at={s.goalSetAt} /></>}</span>
         {s.wokenBy !== null && s.wokenAt !== null && (
-          <><span class="ss-fact">{woken === "waking" ? "Being woken by" : woken === "last" ? "Last woken by" : "Woken by"} <a href={s.wokenBy.includes("/") ? agentPath(s.wokenBy) : profilePath(s.wokenBy)}>{you(s.wokenBy)}</a>{woken !== "waking" && <> <Time at={s.wokenAt} /></>}{s.wokenFrom !== null && <>, from a {s.wokenFrom.what} on <a href={s.wokenFrom.href}><TitleText text={s.wokenFrom.title} /></a></>}</span></>
+          <><span class="ss-fact">{woken === "waking" ? "Being woken by" : woken === "last" ? "Last woken by" : "Woken by"} <a href={s.wokenBy.includes("/") ? agentPath(s.wokenBy) : profilePath(s.wokenBy)}>{you(s.wokenBy)}</a>{woken !== "waking" && <> <Time at={s.wokenAt} /></>}{s.wokenFrom !== null && <>, from <WokenFrom {...s.wokenFrom} /></>}</span></>
         )}
         {s.usage !== null && <span class="ss-fact">{usageWords(s.usage.models)}</span>}
       </p>

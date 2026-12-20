@@ -41,6 +41,7 @@ function facts(sql: SqlStorage, repo: Repo.Val): Outgoing {
     type: "repo/facts",
     repoId: repo.repoId,
     description: repo.description,
+    topics: repo.topics,
     defaultBranch: repo.defaultBranch,
     parentId: repo.parentId,
     updatedAt: repo.updatedAt,

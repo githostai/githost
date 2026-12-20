@@ -1047,6 +1047,10 @@ function iterationOf(
     given.duration > 98
   )
     invalid("duration must be 1 to 98 days");
+  if (given.iterations.length > Projects.MAX_ITERATIONS_SAVED)
+    invalid(
+      `a save gives ${String(Projects.MAX_ITERATIONS_SAVED)} iterations at most`,
+    );
   const startDay = ((new Date(start + "T00:00:00Z").getUTCDay() + 6) % 7) + 1;
   const iterations =
     given.iterations.length > 0
