@@ -183,7 +183,6 @@
   "RepoDomain POST /forks/head-gone",
   "RepoDomain POST /forks/lend",
   "RepoDomain POST /forks/readers",
-  "RepoDomain POST /forks/snapshot",
   "RepoDomain POST /forks/synchronized",
   "RepoDomain POST /imports/:id/commit",
   "RepoDomain POST /imports/:id/finish",

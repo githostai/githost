@@ -8,7 +8,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
-import { MAX_LENT_PACKS } from "./forks.ts";
+import { MAX_LENT_PACKS, MAX_REFS_PAGE } from "./forks.ts";
 
 /** A front creating for its caller, on the caller's seal (RepoService passes it on to the parent). */
 const CREATE = service(["api", "mcp", "web"], "create");
@@ -23,6 +23,13 @@ const FORKS_ROUTES: readonly Route[] = [
     path: "/forks/snapshot",
     accepts: [CREATE],
     subrequests: 1,
+    // One row read for each ref and pack it lists: 45 read at 10 refs and 10 packs, 2,024 at 1,005
+    // refs and 1,000 packs; 11 written at both (forks.test.ts, "snapshots a parent").
+    rows: {
+      read: 50,
+      written: 15,
+      each: { read: 1, written: 0, most: MAX_REFS_PAGE + MAX_LENT_PACKS },
+    },
     summary:
       "In the parent, for RepoService's create: the caller may read it (can()); joins the network, records the fork and repo.forked, answers {networkId, parentId, defaultBranch, description, visibility, refs, after, packs}: the first 1000 heads and tags (or the default branch alone), the live packs, and the visibility the fork takes. 409 over 1000 live packs.",
   },
