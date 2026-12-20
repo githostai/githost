@@ -15,6 +15,7 @@ import {
   requireService,
   type OpenedClaims,
 } from "@githost/lib/claims";
+import { principal } from "@githost/lib/route-table";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as DirectoryProjects from "@githost/directory/projects";
 import { batch, reads, type Reads } from "@githost/directory/d1";
@@ -351,6 +352,13 @@ function portsOf(
         number,
         m,
       ),
+    statuses: async (repoId, projectId, items) =>
+      ProjectItemsClient.statuses(
+        await membershipAccess(env, seal),
+        repoId,
+        projectId,
+        items,
+      ),
     leave: async (repoId, number, projectId) =>
       ProjectItemsClient.leave(
         await membershipAccess(env, seal),
@@ -613,7 +621,6 @@ class ProjectDomain extends DurableObject<Env> {
     opened: OpenedClaims | undefined,
     { route, params }: Matched,
   ): Promise<Response> {
-    const url = new URL(request.url);
     const sql = this.sql;
     const now = Date.now();
     const key = route.method + " " + route.path;
@@ -691,6 +698,26 @@ class ProjectDomain extends DurableObject<Env> {
       caller: callerOf(opened),
       now,
     };
+    try {
+      return await this.served(ctx, request, opened, { route, params });
+    } catch (e) {
+      // A service's own routes have no reader to judge.
+      throw route.accepts.includes(principal)
+        ? await ProjectsOps.refusal(ctx, e)
+        : e;
+    }
+  }
+
+  /** The route's own answer. */
+  private async served(
+    ctx: ProjectsOps.ProjectContext,
+    request: Request,
+    opened: OpenedClaims | undefined,
+    { route, params }: Matched,
+  ): Promise<Response> {
+    const { sql } = this;
+    const url = new URL(request.url);
+    const key = route.method + " " + route.path;
     const itemId = Number(params["itemId"]);
     const fieldId = Number(params["fieldId"]);
     const viewNumber = Number(params["viewNumber"]);
@@ -814,6 +841,13 @@ class ProjectDomain extends DurableObject<Env> {
             ProjectsParse.parseItemAdd(await readObject(request)),
           ),
           201,
+        );
+      case "POST /items/values":
+        return json(
+          await ProjectsOps.setValues(
+            ctx,
+            ProjectsParse.parseValuesSet(await readObject(request)),
+          ),
         );
       case "POST /items/batch":
         return json(

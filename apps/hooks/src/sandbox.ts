@@ -1,5 +1,5 @@
-// The code that runs inside the Dynamic Worker beside register.ts (the wiki's Mods
-// page, "How a hook runs"). It is shipped as source: `sandboxRuntime.toString()`, so the
+// The code that runs inside the Dynamic Worker beside register.ts
+// (docs/contributing/mods.md, "How a hook runs"). It is shipped as source: `sandboxRuntime.toString()`, so the
 // function must be self-contained: no imports, nothing from outside its body (types are erased).
 // It never throws across the call: every hook's throw is caught here and returned as a run.
 import {

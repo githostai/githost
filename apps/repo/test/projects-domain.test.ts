@@ -19,6 +19,7 @@ import { handleRepoService } from "../src/service.ts";
 import { PROJECT_ITEMS_ROUTES } from "../src/project-items/project-items-routes.ts";
 import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
 import type { ProjectDomain } from "../src/projects/projects-domain.ts";
+import { anonymous, principal } from "@githost/lib/route-table";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -1383,6 +1384,110 @@ describe("a Project", () => {
   });
 });
 
+describe("a private Project", () => {
+  it("is a 404 to whoever can't read it, whatever they ask", async () => {
+    const owner = await sealOf(OWNER);
+    const stranger = await sealOf(STRANGER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Quiet");
+    const P = projectOf(p.id);
+    await ok(call(P, owner, "POST", "/drafts", { title: "One" }));
+    const answer = (at: typeof P, token: string | undefined, path: string) =>
+      call<{ message: string }>(at, token, "GET", path);
+    const none = projectOf(p.id + 1_000_000);
+    const asked = async (path: string, why: string) => {
+      const read = await answer(P, owner, path);
+      expect([path, read.status]).toEqual([path, 422]);
+      expect(read.body.message).toContain(why);
+      for (const token of [stranger, undefined]) {
+        const missing = await answer(none, token, path);
+        expect(missing.status).toBe(404);
+        expect([path, await answer(P, token, path)]).toEqual([path, missing]);
+      }
+    };
+    const cell = "group=all&column=all&after=nope";
+    for (const path of [
+      "/items?after=nope",
+      "/views/1/items?after=nope",
+      "/archive?after=nope",
+      "/archive?query=one&after=nope",
+      "/views/1/grid?" + cell,
+    ])
+      await asked(path, "isn't a cursor");
+    // Past the most items its copy holds, as its row counts them.
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "UPDATE project SET items_open = ?",
+        Projects.MAX_COPIED_ITEMS + 1,
+      );
+    });
+    for (const path of [
+      "/views/1/grid?filter=one",
+      "/views/1/grid?layout=board",
+      "/views/1/export",
+      "/views/1/roadmap",
+      "/insights",
+      "/insights/burnup",
+    ])
+      await asked(path, "open items");
+    const title = (
+      await ok(call<Projects.Framed>(P, owner, "GET", "/fields"))
+    ).fields.find((x) => x.name === "Title");
+    await ok(
+      call(P, owner, "PATCH", "/views/1", {
+        sortBy: [{ fieldId: title?.fieldId, direction: "asc" }],
+      }),
+    );
+    await asked("/views/1/items", "open items");
+  });
+
+  it("is a 404 to whoever can't read it, however the request is made", async () => {
+    const owner = await sealOf(OWNER);
+    const stranger = await sealOf(STRANGER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Quiet");
+    const P = projectOf(p.id);
+    const none = projectOf(p.id + 1_000_000);
+    const query =
+      "?" +
+      "first after archived items repoId numbers query sortBy perCell group column layout sliceBy fieldSums slice groupBy groups from to markers chart xField filter range texts drafts"
+        .split(" ")
+        .map((k) => k + "=%00")
+        .join("&");
+    // Every route a person calls, its ids real, its query and body nothing it takes.
+    const open = PROJECTS_ROUTES.filter(
+      (r) => r.accepts.includes(principal) && r.path !== "/",
+    );
+    expect(open.length).toBeGreaterThan(50);
+    const refused: string[] = [];
+    for (const r of open) {
+      const path = r.path.replace(/:\w+\(\\d\+\)/g, "1") + query;
+      const body = r.method === "GET" ? undefined : { nothing: ["like it"] };
+      const ask = (at: typeof P, token: string | undefined) =>
+        call(at, token, r.method, path, body);
+      const key = r.method + " " + r.path;
+      for (const token of r.accepts.includes(anonymous)
+        ? [stranger, undefined]
+        : [stranger])
+        expect([key, await ask(P, token)]).toEqual([
+          key,
+          await ask(none, token),
+        ]);
+      const { status } = await ask(P, owner);
+      if (status === 400 || status === 422) refused.push(key);
+    }
+    // Its owner hears what was wrong with those that parse anything.
+    expect(refused.length).toBeGreaterThan(30);
+    // So too its own path, and a delete.
+    for (const [method, body] of [
+      ["PATCH", { title: 5 }],
+      ["DELETE", undefined],
+    ] as const)
+      expect(await call(P, stranger, method, "/", body)).toEqual(
+        await call(none, stranger, method, "/", body),
+      );
+    expect((await call(P, owner, "PATCH", "/", { title: 5 })).status).toBe(400);
+  });
+});
+
 describe("its fields and items", () => {
   it("assigns an item's issue in its repository, in the same write as a move, or changes nothing", async () => {
     const p = await makeProject(OWNER, "p4801", OWNER, "Lanes");
@@ -2306,6 +2411,294 @@ describe("its fields and items", () => {
     expect((await option({ ...shipped, name: todo.name })).status).toBe(422);
     expect((await option({ ...shipped, id: "gone" })).status).toBe(404);
   });
+
+  /** A Project with `repos` repositories' issues as items, `each` from every one, and its Status. */
+  async function pasting(repos: number, each: number) {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Paste");
+    const P = projectOf(p.id);
+    const items: { itemId: number; repoId: number; number: number }[] = [];
+    for (let r = 0; r < repos; r++) {
+      const repo = await makeRepo(OWNER);
+      for (let i = 0; i < each; i++) {
+        const { number } = await ok(
+          call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
+            title: "Ship",
+          }),
+        );
+        const { item } = await ok(
+          call<Projects.FramedItem>(P, owner, "POST", "/items", {
+            repoId: repo.id,
+            owner: "p4801",
+            repo: repo.name,
+            number,
+          }),
+        );
+        items.push({ itemId: item.itemId, repoId: repo.id, number });
+      }
+    }
+    const { fields, workflows } = await ok(
+      call<Projects.FramedWorkflows>(P, owner, "GET", "/workflows"),
+    );
+    const auto = workflows.find((w) => w.kind === "issue_auto_close");
+    await ok(
+      call(P, owner, "PATCH", "/workflows/" + String(auto?.number), {
+        enabled: true,
+      }),
+    );
+    const status = fields.find((f) => f.name === "Status");
+    const option = (name: string) => ({
+      raw: status?.options.find((o) => o.name === name)?.id ?? "",
+    });
+    return {
+      owner,
+      P,
+      items,
+      fields,
+      status: status?.fieldId ?? 0,
+      done: option("Done"),
+      todo: option("Todo"),
+      paste: (
+        fieldId: number,
+        sets: readonly object[],
+        token: string = owner,
+      ) =>
+        call<Projects.FramedValuesSet>(P, token, "POST", "/items/values", {
+          fieldId,
+          sets,
+        }),
+      held: async (fieldId: number) =>
+        (
+          await ok(call<Projects.FramedItems>(P, owner, "GET", "/items"))
+        ).page.rows.map((r) => {
+          const v = r.values.find((x) => x.fieldId === fieldId);
+          return v?.kind === "number"
+            ? v.number
+            : v?.kind === "option"
+              ? v.optionId
+              : null;
+        }),
+      state: async (i: { repoId: number; number: number }) =>
+        (
+          await ok(
+            call<{ state: string }>(
+              repoOf(i.repoId),
+              owner,
+              "GET",
+              "/issues/" + String(i.number),
+            ),
+          )
+        ).state,
+    };
+  }
+
+  /** The calls `act` has the Project's object make to other objects, by class. */
+  async function callsOf(
+    P: never,
+    act: () => Promise<unknown>,
+  ): Promise<Record<string, number>> {
+    const calls: Record<string, number> = {};
+    const swap = (make: (had: object) => object) =>
+      runInDurableObject(P, (o: object) => {
+        const had = Reflect.get(o, "env") as object;
+        Reflect.set(o, "env", make(had));
+        return had;
+      });
+    const had = await swap((was) => {
+      const counted = Object.create(was) as object;
+      for (const cls of ["RepoDomain", "TenantDomain"]) {
+        const ns = Reflect.get(was, cls) as {
+          getByName(name: string): {
+            fetch(...a: unknown[]): Promise<Response>;
+          };
+        };
+        Object.defineProperty(counted, cls, {
+          value: {
+            getByName: (name: string) => ({
+              fetch: (...a: unknown[]) => {
+                calls[cls] = (calls[cls] ?? 0) + 1;
+                return ns.getByName(name).fetch(...a);
+              },
+            }),
+          },
+        });
+      }
+      return counted;
+    });
+    try {
+      await act();
+    } finally {
+      await swap(() => had);
+    }
+    return calls;
+  }
+
+  it("sets one field on many items in one write, each its own, and refuses the lot for a value that doesn't fit", async () => {
+    const { owner, P, items, fields, paste, held } = await pasting(1, 3);
+    const all = items.map((i) => i.itemId);
+    const [a = 0, b = 0] = all;
+    const { field: hours } = await ok(
+      call<Projects.FramedField>(P, owner, "POST", "/fields", {
+        name: "Hours",
+        dataType: "NUMBER",
+      }),
+    );
+    const first = await ok(
+      paste(hours.fieldId, [
+        ...all.map((itemId, i) => ({
+          itemId,
+          value: { number: i + 1 },
+          was: null,
+        })),
+        { itemId: 9999, value: { number: 9 }, was: null },
+      ]),
+    );
+    expect(first.items.map((i) => i.itemId)).toEqual(all);
+    expect(first.before.map((x) => [x.itemId, x.value])).toEqual(
+      all.map((itemId) => [itemId, null]),
+    );
+    expect([first.changed, first.waiting]).toEqual([[], []]);
+    expect(await held(hours.fieldId)).toEqual([1, 2, 3]);
+
+    const refused = async (
+      fieldId: number,
+      sets: readonly object[],
+      token?: string,
+    ) => (await paste(fieldId, sets, token)).status;
+    expect(
+      await refused(hours.fieldId, [
+        { itemId: a, value: { number: 7 }, was: { number: 1 } },
+        { itemId: b, value: { optionId: "x" }, was: { number: 2 } },
+      ]),
+    ).toBe(422);
+    // A field from the issue itself isn't the Project's to set.
+    const title = fields.find((f) => f.dataType === "TITLE")?.fieldId ?? 0;
+    expect(
+      await refused(title, [{ itemId: a, value: { text: "x" }, was: null }]),
+    ).toBe(422);
+    const one = [{ itemId: a, value: null, was: { number: 1 } }];
+    expect(await refused(hours.fieldId, one, await sealOf(STRANGER))).toBe(404);
+    // What it was has to be said, and at most MAX_PASTE are set at once.
+    expect(await refused(hours.fieldId, [{ itemId: a, value: null }])).toBe(
+      400,
+    );
+    expect(
+      await refused(
+        hours.fieldId,
+        Array.from({ length: Projects.MAX_PASTE + 1 }, (_, i) => ({
+          itemId: i + 1,
+          value: null,
+          was: null,
+        })),
+      ),
+    ).toBe(400);
+    expect(await held(hours.fieldId)).toEqual([1, 2, 3]);
+  });
+
+  it("leaves an item that changed since the caller saw it, in a paste and between it and its Undo, and says which", async () => {
+    const { owner, P, items, status, done, todo, paste, held, state } =
+      await pasting(1, 3);
+    const [a, b, c] = items;
+    if (a === undefined || b === undefined || c === undefined)
+      throw new Error("three items");
+    const set = (itemId: number, value: object) =>
+      ok(
+        call(P, owner, "PATCH", "/items/" + String(itemId), {
+          values: [{ fieldId: status, value }],
+        }),
+      );
+    // Someone set the first to Todo after the page was drawn with none.
+    await set(a.itemId, todo);
+    const pasted = await ok(
+      paste(
+        status,
+        items.map((i) => ({ itemId: i.itemId, value: done, was: null })),
+      ),
+    );
+    expect(pasted.changed).toEqual([a.itemId]);
+    expect(pasted.items.map((i) => i.itemId)).toEqual([b.itemId, c.itemId]);
+    expect(await held(status)).toEqual([todo.raw, done.raw, done.raw]);
+    // Auto-close closed the two it set, and not the one it left.
+    expect(pasted.before.map((x) => x.autoClose)).toEqual(["closed", "closed"]);
+    expect([await state(a), await state(b), await state(c)]).toEqual([
+      "open",
+      "closed",
+      "closed",
+    ]);
+
+    // Between the paste and its Undo, someone moves the second on: Undo leaves it, its issue too.
+    await set(b.itemId, todo);
+    const undone = await ok(
+      paste(
+        status,
+        pasted.before.map((x) => ({
+          itemId: x.itemId,
+          value: x.value,
+          was: done,
+          reopen: x.closedAt,
+        })),
+      ),
+    );
+    expect(undone.changed).toEqual([b.itemId]);
+    expect(undone.before.map((x) => [x.itemId, x.reopened])).toEqual([
+      [c.itemId, "reopened"],
+    ]);
+    expect(await held(status)).toEqual([todo.raw, todo.raw, null]);
+    expect([await state(b), await state(c)]).toEqual(["closed", "open"]);
+  });
+
+  it("tells a Status in one call a repository, at most MAX_PASTE_REPOS, however many items, and the same paste again does the rest", async () => {
+    const repos = Projects.MAX_PASTE_REPOS + 2;
+    const { P, items, status, done, paste, held, state } = await pasting(
+      repos,
+      3,
+    );
+    const sets = items.map((i) => ({
+      itemId: i.itemId,
+      value: done,
+      was: null,
+    }));
+    let first: Projects.FramedValuesSet | undefined;
+    let calls: Record<string, number> = {};
+    const used = await rowsOf(P, async () => {
+      calls = await callsOf(P, async () => {
+        first = await ok(paste(status, sets));
+      });
+    });
+    expect(calls).toEqual({
+      TenantDomain: 1,
+      RepoDomain: Projects.MAX_PASTE_REPOS,
+    });
+    // With the directory (1) and two more owners' Tenants (2), what the route declares.
+    const route = PROJECTS_ROUTES.find((r) => r.path === "/items/values");
+    expect(route?.subrequests).toBe(1 + 3 + Projects.MAX_PASTE_REPOS);
+    const set = Projects.MAX_PASTE_REPOS * 3;
+    expect(first?.items).toHaveLength(set);
+    expect(first?.before.every((x) => x.autoClose === "closed")).toBe(true);
+    expect(first?.waiting).toEqual(items.slice(set).map((i) => i.itemId));
+    // Every object's rows together, under what this route and the Repos' declare for as many.
+    const told = declared(
+      PROJECT_ITEMS_ROUTES,
+      "PUT",
+      "/project-items/statuses/:projectId(\\d+)",
+    );
+    const own = declared(PROJECTS_ROUTES, "POST", "/items/values");
+    expect(used.written).toBeLessThanOrEqual(
+      ((told.written + own.written) * set) / Projects.MAX_PASTE + 40,
+    );
+    console.log("a paste of", set, "Statuses, closing each:", used);
+
+    // The same paste again: those that hold it aren't told again, so it reaches the two left.
+    const again = await callsOf(P, async () => {
+      const rest = await ok(paste(status, sets));
+      expect([rest.changed, rest.waiting]).toEqual([[], []]);
+      expect(rest.items).toHaveLength(items.length);
+    });
+    expect(again).toEqual({ TenantDomain: 1, RepoDomain: 2 });
+    expect(new Set(await held(status))).toEqual(new Set([done.raw]));
+    const last = items.at(-1);
+    expect(last === undefined ? "" : await state(last)).toBe("closed");
+  }, 60_000);
 
   it("archives several items in one write, lists the latest archived first, and brings them back in place", async () => {
     const owner = await sealOf(OWNER);

@@ -983,6 +983,7 @@ const CI_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     undefined,
   ],
   ["GET", R_ + "/actions/runs/:run_id", PIN_ + "/actions/runs/8", undefined],
+  ["DELETE", R_ + "/actions/runs/:run_id", PIN_ + "/actions/runs/8", undefined],
   [
     "GET",
     R_ + "/actions/runs/:run_id/jobs",
@@ -5203,6 +5204,7 @@ describe("each route's subrequest bound", () => {
       "GET /actions/workflows/:workflow_id/runs": 3 + Actions.BOUNDS.listRuns,
       "GET /actions/runs": 3 + Actions.BOUNDS.listRuns,
       "GET /actions/runs/:run_id": 3 + Actions.BOUNDS.getRun,
+      "DELETE /actions/runs/:run_id": 3 + Actions.BOUNDS.deleteRun,
       "GET /actions/runs/:run_id/jobs": 3 + Actions.BOUNDS.listRunJobs,
       "GET /actions/runs/:run_id/attempts/:attempt_number/jobs":
         3 + Actions.BOUNDS.listRunJobs,

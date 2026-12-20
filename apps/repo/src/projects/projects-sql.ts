@@ -1304,12 +1304,10 @@ function selectArchived(
         ITEM_COLUMNS +
         " FROM items WHERE " +
         where +
-        " AND (? IS NULL OR archived_at < ? OR (archived_at = ? AND item_id < ?)) ORDER BY archived_at DESC, item_id DESC LIMIT ?",
+        (q.after === undefined ? "" : " AND (archived_at, item_id) < (?, ?)") +
+        " ORDER BY archived_at DESC, item_id DESC LIMIT ?",
       ...bound,
-      q.after === undefined ? null : 1,
-      q.after?.position ?? 0,
-      q.after?.position ?? 0,
-      q.after?.itemId ?? 0,
+      ...(q.after === undefined ? [] : [q.after.position, q.after.itemId]),
       q.first + 1,
     )
     .toArray();

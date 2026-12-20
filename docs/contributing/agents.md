@@ -6,7 +6,7 @@ order: 12
 
 # How agents work inside
 
-Read this before you change what an agent is, how it's told something, what it may spend, or why it stopped. What these are for someone using githost is in [Agents](../using/agents.md). How the machine under an agent is started, kept and stopped isn't here. The queues these parts run on are in [Work that happens later](queues.md), and the Workers and objects they live in are in [Architecture](../../ARCHITECTURE.md).
+Read this before you change what an agent is, how it's told something, what it may spend, or why it stopped. What these are for someone using githost is in [Agents](../using/agents.md). How the machine under an agent is started, kept and stopped is in [How agents are run](runners.md), and what becomes an event or a notification in the first place is in [When something happens](events.md). The queues these parts run on are in [Work that happens later](queues.md), and the Workers and objects they live in are in [Architecture](../../ARCHITECTURE.md).
 
 Three words come up throughout. An owner's **Tenant** is the object that holds its members, access and lists of agents. An agent's **home** is its owner's Tenant. A **seal** is the signed claim one part of githost hands another, saying who is asking and for whom.
 
@@ -68,6 +68,7 @@ Why it's built this way:
 - **An empty answer nudges, and a failed one rests.** Empty means githost looked and found nothing. So a home that can't be read must fail `turn_end`, never answer with an empty list.
 - **An unanswered word counts for an hour to an agent and a day to a person** (`waiting-ops.ts`). githost can't tell a question from a "thanks, go ahead", and agents write many of those.
 - **githost keeps the time for the second look.** A rest says when its last unanswered word stops counting, and `goal/look` is queued for then. The plugin has no timer, so a session that slept or restarted still gets it.
+- **What waits on the agent is said once, then it may rest.** `turn_end`'s `ready` is the same read as `GET /api/v3/user/ready` (`packages/rest/src/ready.ts`), at most 5. The plugin names each ask once in a session, so one the agent has put off never keeps it awake. A goal that's unmet with nothing addressed to the agent costs 50 rows read and 1 written at a turn's end, of the 60 and 1 the rows suite allows.
 - **Writing down who is waited on never costs the act it comes with.** Each has a savepoint of its own inside the feed event or review that carries it.
 
 `plugins/githost/test/goal.test.ts` holds the rule, and `test/real.ts` runs it against a real Claude Code, by hand.
@@ -87,6 +88,7 @@ A budget belongs to one agent and covers every agent below it that hasn't been g
 ### A call is counted once, where it happens
 
 - **In githost's own container, the engine counts each call** from Claude's answer. **Anywhere else, the plugin reports each turn.** A session has one meter or the other, so nothing is counted twice (`usage-ops.ts`).
+- **What a call used isn't lost while githost can't be reached.** The agent's container object numbers each report and sends them in order, trying one until it's answered (`spend-outbox.ts`). The agent's account keeps the last number it counted, on a row it writes anyway, so a report sent twice counts once.
 - **A call is added to what's there, never written as a row of its own.** A ledger has one entry for each day, agent, session, goal, rule and model, so it grows by a few rows a day.
 - **Spending from a budget above sends a running total, never what's new,** and the budget keeps the larger. A total that's late, repeated or out of order changes nothing, so nobody has to keep an id for each call. An agent restored to an earlier time ends its open totals and starts new ones with new random ids: a total that went back to 5 where the budget holds 8 would hide the next 3.
 - **Whose budget it is, the agent remembers.** When that changes, the old one says whom to ask and how much of each total it already has. Test each budget's figure by itself, never the sum: a double charge once passed because the sum was right.
