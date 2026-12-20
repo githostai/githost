@@ -1230,6 +1230,8 @@ interface LastMove {
   readonly seq: number;
   readonly by: Repo.Actor | undefined;
   readonly act: Acts.Id;
+  /** Where it was before. */
+  readonly old: Repo.Oid;
 }
 
 /** `ref`'s last logged move, if it moved to `oid`; undefined when the log ends elsewhere or is empty. */
@@ -1241,13 +1243,14 @@ function selectLastMove(
   const row = sql
     .exec<{
       seq: number;
+      old: string;
       new: string;
       at: number;
       agentId: number | null;
       agentOwnerId: number | null;
       act: number;
     }>(
-      "SELECT seq, new, at, agent_id AS agentId, agent_owner_id AS agentOwnerId, act FROM ref_log " +
+      "SELECT seq, old, new, at, agent_id AS agentId, agent_owner_id AS agentOwnerId, act FROM ref_log " +
         "WHERE ref = ? ORDER BY seq DESC LIMIT 1",
       ref,
     )
@@ -1257,6 +1260,7 @@ function selectLastMove(
     at: row.at,
     seq: row.seq,
     act: row.act,
+    old: row.old,
     by:
       row.agentId === null
         ? undefined

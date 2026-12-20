@@ -750,6 +750,24 @@ function selectOpenPullsWithHead(
     .map((r) => r.number);
 }
 
+/** The newest merged pull whose head was this repository's branch `ref` at `oid`, and the base it merged into. */
+function selectMergedFrom(
+  sql: SqlStorage,
+  repoId: number,
+  ref: string,
+  oid: Repo.Oid,
+): { readonly number: number; readonly baseRef: string } | undefined {
+  return sql
+    .exec<{ number: number; baseRef: string }>(
+      "SELECT number, base_ref AS baseRef FROM pulls " +
+        "WHERE head_repo_id = ? AND head_ref = ? AND head_oid = ? AND merged_at IS NOT NULL ORDER BY number DESC LIMIT 1",
+      repoId,
+      ref,
+      oid,
+    )
+    .toArray()[0];
+}
+
 /** Pulls headed in repository `headRepoId` marked head-gone (`gone`), or not, by number, at most `limit`. */
 function selectPullsHeadedIn(
   sql: SqlStorage,
@@ -2856,6 +2874,7 @@ export {
   selectPull as select,
   selectPulls as list,
   selectOpenPullsWithHead,
+  selectMergedFrom,
   selectPullsHeadedIn,
   selectGoneHeadedIn,
   markHeadKept,
