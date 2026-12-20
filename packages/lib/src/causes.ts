@@ -87,6 +87,8 @@ const CAUSE_TABLE = {
   "memory-failed": failed,
   /** Its provider refused its last turn for good. */
   "turn-refused": waits,
+  /** There's no model by the name it was started with, or none it can use: it's started again on another. */
+  "no-model": waits,
   /** Its provider failed, its own retries included: nobody's doing here, and its next message wakes it. */
   "provider-away": waits,
   /** The program that runs it stopped without being asked to; its session is kept, asleep. */
