@@ -1,5 +1,5 @@
 // The session aspect's Workers Queue consumers (backend-queue): what repo tells Account by queue
-// (lib's Inbound; repo never calls auth). Ported from the gateway's src/runners/wake-consumer.ts.
+// (lib's Inbound; repo never calls auth).
 //
 // githost-wake: the agent's Inbox has a delivery waiting and nothing takes it (`wake`), something
 // took again after one (`took`), nothing has listened for a while (`gone`), or lines only others

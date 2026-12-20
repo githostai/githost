@@ -1,6 +1,6 @@
 // The billing aspect's types: a payer (a person or an organization) buys a plan through Stripe
-// Checkout, manages it in Stripe's customer portal, and Stripe's events move its plan. Ported from
-// gateway's billing with behavior kept. Off unless the operator configured Stripe
+// Checkout, manages it in Stripe's customer portal, and Stripe's events move its plan.
+// Off unless the operator configured Stripe
 // (billing-stripe.ts stripeConfig). The plan itself is the plan aspect's; billing decides which
 // plan the subscriptions entitle. Its wire types are plan.ts's (Plan.BillingView and the rest).
 

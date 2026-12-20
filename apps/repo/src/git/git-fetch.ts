@@ -1,7 +1,6 @@
 // A fetch's plan, in the repository's RepoDomain: authorize the
 // read, then choose how it's served, and grant the engine exactly that. RepoService carries it out;
-// no byte of the fetch passes through here. Ported from the gateway's git.ts upload-pack and
-// Repo.fetchState:
+// no byte of the fetch passes through here.
 // - a full clone of a few stored packs with no duplicates streams them back to back (planClone);
 // - an incremental fetch from a complete client streams the newest packs when its haves cover
 //   their bottoms (planStream);
@@ -380,7 +379,7 @@ async function grantFor(
 /**
  * The prefixes a grant reads (the engine's egress takes one path segment each): every prefix the
  * live keys sit under (a fork's borrowed packs live under their ancestor's), then the repository's
- * own, in that order and once each, so the digest is stable (the gateway's readsNamed).
+ * own, in that order and once each, so the digest is stable.
  */
 /** Why a clone isn't complete, each reason that applies, so its log line says which. */
 function incomplete(head: FetchHead, byId: boolean, forked: boolean): string {

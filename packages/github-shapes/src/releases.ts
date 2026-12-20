@@ -1,6 +1,5 @@
 // GitHub's release and release asset JSON (docs/api/v3.md), for REST responses and the `release`
-// webhook payload, from Repo's own values (apps/repo's Releases types). Ported from the gateway's
-// releases/shape.ts.
+// webhook payload, from Repo's own values (apps/repo's Releases types).
 import { repoHtmlUrl } from "./repos.ts";
 import { iso } from "./time.ts";
 import { simpleUser } from "./users.ts";

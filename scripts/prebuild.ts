@@ -1,12 +1,12 @@
-// The split system built once into a directory of its own, for serves that build nothing:
+// githost built once into a directory of its own, for serves that build nothing:
 //
 //   node scripts/prebuild.ts <dir>
 //   GITHOST_PREBUILT=<dir> pnpm serve:system
 //
 // <dir> gets githost-engine and githost-job-runner, and apps/<worker>/.cloudflare/output for every
-// Worker the system runs. They are copies, so serves started from them don't queue on the
-// checkout's build lock, and a later build in the checkout (unit's `astro build`, tests/serve's
-// cold engine) changes nothing under them. scripts/gate.ts builds here once for all its suites.
+// Worker githost runs. They are copies, so serves started from them don't queue on the checkout's
+// build lock, and a later build in the checkout (unit's `astro build`, tests/serve's cold engine)
+// changes nothing under them. scripts/gate.ts builds here once for all its suites.
 import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

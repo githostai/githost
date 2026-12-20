@@ -10,13 +10,12 @@
 //   names who made it as their seal did (ref_log.login).
 // - `?after=&limit=`, oldest first: acceptance's complete record (api's `acceptance` seal), or a reader
 //   catching up.
-// - `?before=&limit=`, newest first: the API's and web's history (`contents:read`, as the gateway's
-//   `GET /log`), with `?ref=` for one ref's. Each update says whether the tip it replaced is kept,
+// - `?before=&limit=`, newest first: the API's and web's history (`contents:read`), with `?ref=` for one ref's. Each update says whether the tip it replaced is kept,
 //   and the pull request that proposed the commit it moved to, if one did.
 //
 // `GET /refs/kept` and `POST /refs/kept/:seq/restore`: kept tips (refs-sql.ts), the undo for a
 // deletion or a force push, for RESTORE_WINDOW_DAYS. `POST /refs/kept/expire` (api's `kept-expire`
-// seal): an administrator's expiry of them now (RefsSql.askExpireKept), the gateway's
+// seal): an administrator's expiry of them now (RefsSql.askExpireKept), at
 // /api/admin/repos/:r/kept/expire. An expiry isn't a removal of commits: what the last scan found
 // reachable through the tips may still be read by its SHA until the next scan, which it brings
 // forward (ReclaimOps.noteExpired). Taking a commit out at once is the removals flow (removal-ops.ts).

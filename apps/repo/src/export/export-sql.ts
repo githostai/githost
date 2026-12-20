@@ -1,5 +1,5 @@
-// The export aspect's tables (migrations/export) and its snapshot, ported from main's
-// apps/gateway/src/repo/export.ts. One snapshot is open at a time; a new one replaces it.
+// The export aspect's tables (migrations/export) and its snapshot.
+// One snapshot is open at a time; a new one replaces it.
 //
 // The moment: in one transaction, each exported table's highest rowid is recorded and triggers are
 // installed, so from then on the first change to a row that existed (an update, a delete, or an

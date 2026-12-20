@@ -1,8 +1,6 @@
 // The code aspect's ops, in the Repo DO: each action's params as a surface sends them (refs by
 // name) turned into the engine's (commits by oid, Repo state filled in), the engine's call under a
-// code grant, and its answer as the /code path gives it. Copied from the gateway's code/routes.ts
-// and code/engine.ts (resolveRef, intParam, TREE_MAX, the branches and tags pages), with JSON
-// params where those read a query string. Who pushed each commit is joined from records the
+// code grant, and its answer as the /code path gives it. Who pushed each commit is joined from records the
 // target doesn't keep yet, so `pushedBy` is null and provenance is the commit's own trailers.
 import * as Acts from "../acts/acts.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
@@ -75,7 +73,7 @@ const MAX_TIPS = 5000;
  * and +62 MB of workerd; the UI asks for 1,000, and a whole big tree is v3 git/trees' job.
  */
 const TREE_MAX = 10_000;
-/** Blame's commits joined with provenance at most (the gateway's MAX_JOIN). */
+/** Blame's commits joined with provenance at most. */
 const MAX_JOIN = 2000;
 
 /**
@@ -308,7 +306,7 @@ function whitespace(p: Params): { ignoreWhitespace?: true } {
   return optBool(p, "ignoreWhitespace") ? { ignoreWhitespace: true } : {};
 }
 
-/** An integer parameter in 0..max; absent and 0 both mean `def` (the gateway's intParam). */
+/** An integer parameter in 0..max; absent and 0 both mean `def`. */
 function intParam(p: Params, k: string, def: number, max: number): number {
   const v = p[k];
   const n = v === undefined || v === null ? def : v;
@@ -1162,7 +1160,7 @@ async function compare(call: CodeCall, p: Params): Answer<"compare"> {
 }
 
 /**
- * A commit's or a pull request's changed files, a page of at most 100 (the gateway's Files changed
+ * A commit's or a pull request's changed files, a page of at most 100 (the Files changed
  * and commit pages): from merge-base(base, head) with `base`, else from head's first parent.
  */
 async function diff(call: CodeCall, p: Params): Answer<"diff"> {
@@ -1297,7 +1295,7 @@ async function gitTree(call: CodeCall, p: Params): Answer<"gitTree"> {
 }
 
 /**
- * An annotated tag object by its id (the gateway's git/tags/:sha): 404 for anything but 40 hex, and
+ * An annotated tag object by its id (git/tags/:sha): 404 for anything but 40 hex, and
  * for an object that isn't a tag. One engine call for one oid (tags.rs), cached by it like any read.
  */
 async function gitTag(call: CodeCall, p: Params): Answer<"gitTag"> {
@@ -1320,7 +1318,7 @@ async function readme(call: CodeCall, p: Params): Answer<"readme"> {
   >(call, "readme", {
     commit: oid,
     path: optString(p, "path") ?? "",
-    // The gateway always asked for the file's own README (file: true); a caller may say false.
+    // The file's own README unless a caller says false.
     file: file === undefined || file === null ? true : optBool(p, "file"),
     ...(links !== undefined ? { links } : {}),
   });
@@ -1457,7 +1455,7 @@ async function tags(call: CodeCall, p: Params): Answer<"tags"> {
   };
 }
 
-/** A short name for archive prefixes and file names: branch or tag name, else 7 hex (the gateway's). */
+/** A short name for archive prefixes and file names: branch or tag name, else 7 hex. */
 function shortRef(ref: string, oid: string): string {
   const n = ref.replace(/^refs\/(heads|tags)\//, "");
   return (n === oid ? oid.slice(0, 7) : n).replace(/[^A-Za-z0-9._-]+/g, "-");
@@ -1466,7 +1464,7 @@ function shortRef(ref: string, oid: string): string {
 /**
  * An archive of `ref` (HEAD's branch when absent) as tar.gz or zip, its entries under
  * `<owner>-<name>-<ref>/` (`<name>-<ref>/` for an acceptance repository, whose pages name it bare),
- * the gateway's name, which web gives the file too. `head`: its size only.
+ * the name web gives the file too. `head`: its size only.
  */
 async function planArchive(call: CodeCall, p: Params): Promise<StreamPlanned> {
   const format = p.format;

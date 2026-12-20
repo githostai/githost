@@ -1,5 +1,5 @@
 // githost-commit (crates/commit), compiled to wasm and run in the Repo DO: a commit githost makes on
-// a caller's behalf (POST /commits, commits-ops.ts), ported from the gateway's commitwasm.ts. File
+// a caller's behalf (POST /commits, commits-ops.ts). File
 // edits on a parent commit, over the rows of the directories on their paths, become one undeltified
 // pack of the new blobs, trees and commit: no delta search, so it fits the Worker. No imports, no
 // I/O: one instance per object.

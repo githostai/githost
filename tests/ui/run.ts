@@ -537,8 +537,8 @@ try {
     baselines: string[] = [],
     unseen: string[] = [],
     loud: string[] = [],
-    // Content-Security-Policy violations (apps/web/astro.config.ts, the gateway's PAGE_POLICY): a
-    // page whose own scripts, islands or images the policy refuses is broken, whatever it looks like.
+    // Content-Security-Policy violations (apps/web/astro.config.ts): a page whose own scripts,
+    // islands or images the policy refuses is broken, whatever it looks like.
     refused: string[] = [];
   // Warm the server's Mermaid chunks before any page is measured. A diagram is drawn on the client
   // from about 20 chunks fetched in a chain; a server's first serving of them took 22 s on an idle

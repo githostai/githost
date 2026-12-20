@@ -3,7 +3,7 @@
 // Signing is local crypto: it makes no subrequest.
 //
 // R2's S3 credentials come from an account API token: the access key id is the token's id, the
-// secret its SHA-256 (docs/selfhost/deploy.md). The region is "auto". Shared by the gateway, repo's
+// secret its SHA-256 (docs/selfhost/deploy.md). The region is "auto". Shared by repo's
 // imports (a part's PUT) and repo's CI logs downloads (a run's logs ZIP's GET).
 
 export type S3Credentials = { accessKeyId: string; secretAccessKey: string };

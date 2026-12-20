@@ -2,8 +2,8 @@
 // hands a body to JS in pieces of about 4 KiB at every hop, a service binding's or a Durable
 // Object's included, so slices one Worker made don't reach the next: each hop that reads in JS
 // slices for itself. Stepping once a piece held a push through repo to about 7 MB/s under
-// miniflare (63 MB in 15,365 pieces took 9 s; plat-actors, 2026-12-15), where the native indexer
-// behind it keeps up with hundreds. apps/git's sliced.ts and the gateway's packstore.ts, the same.
+// miniflare (63 MB in 15,365 pieces took 9 s, measured 2026-12-15), where the native indexer
+// behind it keeps up with hundreds. apps/git's sliced.ts does the same.
 //
 // readAtLeast is workerd's own (the standard has no minimum read): a stream without a BYOB reader
 // passes as it is.

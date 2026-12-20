@@ -6,7 +6,7 @@
 // test/tools.test.ts counts them with fakes.
 //
 // Tools return data, not HTML: the Domain's values as JSON text for the model and the same as
-// structured content, as the gateway's did.
+// structured content.
 import type { AccountAccess } from "@githost/auth/client";
 import type { Reads } from "@githost/directory/read";
 import type { IssuerName, Principal } from "@githost/lib/claims";

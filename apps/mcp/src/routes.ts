@@ -19,7 +19,7 @@ import { FOUND_RETRIES } from "@githost/directory/read";
  * whoami for an agent on a fine-grained token: its Account, what those around it said, what its words
  * name and which of it the agent reads, the names, the token's repositories, and a goal issue's
  * repository and issue.
- * (send: the gateway's five recipients and the directory batch that resolves them, 6.)
+ * (send: five recipients and the directory batch that resolves them, 6.)
  */
 const MAX_TOOL_BOUND = 8;
 

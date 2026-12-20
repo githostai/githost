@@ -1854,7 +1854,7 @@ fn gh_enterprise_token(env: &[(String, String)], host: &str) -> Option<(String, 
 }
 
 /// `GIT_AUTHOR_*` and `GIT_COMMITTER_*` for `actor`: its login, and `<login>@noreply.<host>`
-/// (apps/gateway/src/accounts/git-identity.ts, without the id the runner isn't told) under the
+/// (packages/lib/src/git-identity.ts, without the id the runner isn't told) under the
 /// server's hostname. None without an actor.
 fn git_identity_env(actor: &str, server_url: &str) -> Vec<(String, String)> {
     if actor.is_empty() {
@@ -1958,7 +1958,7 @@ mod tests {
     fn timeouts_are_clamped() {
         assert_eq!(minutes(&json!(5)), Some(Duration::from_secs(300)));
         assert_eq!(minutes(&json!(100000)), Some(Duration::from_secs(360 * 60)));
-        // Huge values used to panic in from_secs_f64; now they're the cap too.
+        // from_secs_f64 would panic on a value this large: it's the cap too.
         assert_eq!(minutes(&json!(1e300)), Some(Duration::from_secs(360 * 60)));
         assert_eq!(minutes(&json!(0)), None);
         assert!(clamp_note("timeout-minutes", &json!(100000)).is_some_and(|n| n.contains("over the limit of 360")));

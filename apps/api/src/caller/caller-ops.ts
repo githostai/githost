@@ -244,8 +244,8 @@ async function authenticate(
       return { kind: "limited", retryAfter: CREDENTIAL_PERIOD_S };
     const principal = await principalOf(env, cached, req.now);
     if (principal !== undefined) {
-      // auth refuses a credential that no longer stands (revoked, expired): it stops on its
-      // next request, as main's did, however long its seal is cached.
+      // auth refuses a credential that no longer stands (revoked, expired): it stops on its next request, however
+      // long its seal is cached.
       let rate: RateState | null;
       try {
         rate = await charge(env, cached, principal.id, credential, req);

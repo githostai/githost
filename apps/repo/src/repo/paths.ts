@@ -1,4 +1,3 @@
-// From the gateway (apps/gateway/src/auth/paths.ts), its byte bound and DEL and surrogate refusals included.
 // Path grants: the folders and files a write grant
 // may change. An entry is a folder (`projects/geocoding/`, with its trailing slash: it and everything
 // under it) or a file (`AGENTS.md`). No wildcards, and never the root: a grant with no `paths`

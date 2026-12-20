@@ -16,7 +16,7 @@ import * as PushHooksStart from "./pushhooks-start.ts";
 import * as PushHooksStartable from "./pushhooks-startable.ts";
 import type { Landed, Landing, Listing } from "./pushhooks.ts";
 
-/** A page of runs, when per_page doesn't say (main's). */
+/** A page of runs, when per_page doesn't say. */
 const PER_PAGE = 30;
 
 /** `per_page` clamped to 1..100 (default 30), and `before` a safe integer or absent, else 422. */

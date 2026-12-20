@@ -686,10 +686,6 @@ export async function pushHooks(t: Helpers) {
     },
   );
 
-  // Retired: "a push nothing matches makes exactly a push's without hooks (no Loader call)". It read
-  // the old gateway's x-githost-subrequests header off a raw receive-pack, and the system sends none;
-  // subrequest budgets are counted by tests/system/subrequests.ts.
-
   // The merge queue (pulls/consumer.ts build): a group whose move of the base a hook refuses leaves
   // the queue with GitHub's BRANCH_PROTECTIONS and the hook's lines. On a repository of its own,
   // since a queue's base takes no direct merges.
@@ -969,8 +965,6 @@ export async function pushHooks(t: Helpers) {
         ],
         "the notice links the push's commit",
       );
-      // Retired: the pushed job's subrequest ceiling, read from the old gateway's queue audit lines in
-      // serve's log; the system logs none, and tests/system/subrequests.ts counts them.
     },
   );
 }

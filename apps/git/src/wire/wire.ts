@@ -1,5 +1,5 @@
 // The git protocol's encoding and parsing: thin bindings to crates/wire (Rust compiled to
-// wasm32-unknown-unknown, C ABI, no imports), copied from the gateway's src/wire.ts. git owns the
+// wasm32-unknown-unknown, C ABI, no imports). git owns the
 // protocol; repo sees structured data and pack
 // bytes. What crates/wire answers as JSON is checked here, field by field, rather than cast.
 import wasmModule from "../../build/wire.wasm";

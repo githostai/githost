@@ -101,7 +101,7 @@ interface NamedGrant {
 
 /**
  * Admins, writers and readers as grants, each name once at its highest role: a name in two lists
- * takes the first (the gateway's rule for writers and readers, extended to admins).
+ * takes the first.
  */
 function grantsOf(
   admins: readonly string[],

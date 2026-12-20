@@ -1,7 +1,5 @@
-// What the merge queue needs of MergePath and refs ops, as one interface (settled with plat-actors,
-// 2026-12-14), so the queue's steps are tested with fakes. `domainPath` is the real one
-// (merge-path.ts's queue functions); `unwiredPath` answers every build as failed and refuses every
-// landing, for tests that want nothing to merge.
+// What the merge queue needs of MergePath and refs ops, as one interface, so the queue's
+// steps are tested with fakes. `domainPath` is the real one (merge-path.ts's queue functions).
 import type * as Acts from "../acts/acts.ts";
 import type * as Issues from "../issues/issues.ts";
 import type * as Pulls from "../pulls/pulls.ts";
@@ -117,22 +115,6 @@ interface QueuePath {
   ): void;
 }
 
-const NOT_WIRED = "MergePath isn't connected yet";
-
-/** The Domain's path until plat-actors' MergePath lands: builds fail, landings are refused. */
-const unwiredPath: QueuePath = {
-  group: () => Promise.resolve({ ok: false, failed: NOT_WIRED }),
-  prepareLand: () =>
-    Promise.resolve({ ok: false, refused: "merge", reason: NOT_WIRED }),
-  applyLand: () => {
-    throw new Error(NOT_WIRED);
-  },
-  forgetLand: () => undefined,
-  writeRefs: (_access, writes) => {
-    if (writes.length > 0) throw new Error(NOT_WIRED);
-  },
-};
-
 /** The Domain's MergePath for the queue (merge-path.ts): the engine's merge, then RefsOps.apply. */
 const domainPath: QueuePath = {
   group: (access, ask) => MergePath.queueGroup(access, ask),
@@ -154,4 +136,4 @@ export type {
   RefWrite,
   QueuePath as Path,
 };
-export { unwiredPath, domainPath };
+export { domainPath };

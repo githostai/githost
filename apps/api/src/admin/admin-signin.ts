@@ -1,4 +1,4 @@
-// An administrator's sign-in settings, at main's paths (the gateway's signin/api.ts), as
+// An administrator's sign-in settings, as
 // scripts/backup.ts exports and restores them:
 // - `GET /api/admin/signin` → {name, join, domains, verifiedEmail, invites, providers}: invites name
 //   who invited and who used each by login, so a backup moves between instances;

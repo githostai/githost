@@ -1,5 +1,5 @@
 // The demo served for a script that reads its pages (scripts/ui-shots.ts, scripts/ui-same.ts,
-// tests/ui/run.ts): starts scripts/demo-system.ts, which serves the split system and seeds the story.
+// tests/ui/run.ts): starts scripts/demo-system.ts, which serves githost and seeds the story.
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";

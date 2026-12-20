@@ -1,6 +1,6 @@
 // The Inbox tools: notifications, read_notification, ack_delivery
 // and watches, each one call to the caller's own Inbox (`i<accountId>`) with S(mcp, inbox) on the
-// seal. Descriptions and input schemas are the gateway's (apps/gateway/src/mcp/tools.ts).
+// seal.
 //
 // take_delivery answers rest's delivery, the shape githost's plugin reads (docs/api/mcp.md,
 // "Deliveries"); the others answer the Inbox's values (ids, not v3 shapes). Paging: the Inbox
@@ -44,7 +44,7 @@ import {
   resolve,
 } from "./collab-kit.ts";
 
-/** `notifications`' page and `watches`', as the gateway's were. */
+/** `notifications`' page and `watches`'. */
 const THREADS_PAGE = 50;
 const WATCHES_PAGE = 100;
 
@@ -364,7 +364,7 @@ const waitingDelivery: Tool = {
   },
 };
 
-/** The most recipients of one `send`, as the gateway took: a directory batch, then one Inbox call each. */
+/** The most recipients of one `send`: a directory batch, then one Inbox call each. */
 const MAX_TO = 5;
 /** A message's most bytes: what belongs on the record goes in an issue or a file. */
 const MAX_MESSAGE = 16 * 1024;

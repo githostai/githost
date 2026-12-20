@@ -374,7 +374,7 @@ function insertPull(sql: SqlStorage, pull: PullInsert): void {
 
 /**
  * The newest open proposal `authorId` made to `baseRef` with `topic`: the one a push to refs/for
- * updates (main's propose). One indexed read.
+ * updates. One indexed read.
  */
 function selectOpenProposal(
   sql: SqlStorage,
@@ -566,7 +566,7 @@ function fromPullRow(
     repoId,
     number: row.number,
     head: {
-      // A proposal has no branch: its head is named as fetch serves it (main's shape).
+      // A proposal has no branch: its head is named as fetch serves it.
       ref: row.topic === null ? row.headRef : Pulls.proposalRef(row.number),
       oid: row.headOid,
       repoId: row.headRepoId,

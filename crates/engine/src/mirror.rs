@@ -1,4 +1,4 @@
-//! The Repo DO's tree mirror (apps/gateway/src/mirror.ts): reads that fill and repair it.
+//! The Repo DO's tree mirror (apps/repo/src/mirror/): reads that fill and repair it.
 //!
 //! - `dirs`: `{commit, dirs: [dir]}` → `{dirs: {dir: [[name, mode, oid]] | null}}`, the entries of
 //!   each named directory at `commit` (null where it isn't a directory there). At most

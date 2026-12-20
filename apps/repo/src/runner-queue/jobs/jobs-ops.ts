@@ -1,5 +1,4 @@
-// The jobs aspect's ops (the gateway's runner-queue-sql.ts, rekeyed to
-// account ids): enqueue, take, and the answer to a job, with what each does to its sessions. Each
+// The jobs aspect's ops (keyed by account ids): enqueue, take, and the answer to a job, with what each does to its sessions. Each
 // runs inside the caller's transaction and makes no subrequest.
 import type { AgentSize } from "@githost/lib/agent-size";
 import { HttpError } from "@githost/lib/http-error";

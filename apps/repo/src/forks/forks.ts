@@ -154,7 +154,7 @@ interface ForkReadersBody {
 
 /**
  * Its answer: those of them who read it here now, and `branch`'s tip now (null when it's gone), so a
- * base never follows a push the branch has since moved past (main's syncForkPulls).
+ * base never follows a push the branch has since moved past.
  */
 interface ForkReadersAnswer {
   readonly readers: readonly Repo.AccountId[];

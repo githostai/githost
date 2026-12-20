@@ -1,5 +1,4 @@
-// Commit search's index (main's search/consumer.ts commit walk and search/repo.ts addCommitPage, on
-// the Repo's own queue): HEAD's branch's history in commit_index, read from git a page at a time.
+// Commit search's index, on the Repo's own queue: HEAD's branch's history in commit_index, read from git a page at a time.
 //
 // - A walk is wanted (pack_work's `commits` mark) when a push moves HEAD's branch (noteTip, in the
 //   push's transaction, WALK_DELAY_MS on, so a burst of pushes walks once), and when a query finds
@@ -10,12 +9,12 @@
 //   page however deep the history, and indexing N commits takes N/PAGE steps.
 // - The indexed commits are closed under ancestry once a walk ends, so hiding the indexed tip hides
 //   them all, and a push walks only its new commits. A force push walks the new tip down to what it
-//   shares with the index; commits that left the branch stay searchable, as main's did.
+//   shares with the index; commits that left the branch stay searchable.
 // - A step that fails (the engine's log can't page it, a timeout, an engine away) keeps its place
 //   and isn't tried again for RETRY_MS by failures in a row, 1 h, 6 h, then each 24 h, whatever pushes
 //   or queries come meanwhile: each try fills the repository's packs whole, 2 GiB and 40 s on llvm,
 //   whose log can't page at any tip, and a busy repository's pushes would start one each. A transient
-//   failure heals within the hour; a hard one costs a fill a day (plat-git, 2026-12-17). Nothing here
+//   failure heals within the hour; a hard one costs a fill a day. Nothing here
 //   holds a call inside a transaction.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { CodeActions, CodeEngineCommit } from "@githost/engine/contract";

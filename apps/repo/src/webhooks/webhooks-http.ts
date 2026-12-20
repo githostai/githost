@@ -1,6 +1,6 @@
 // The webhooks aspect's handlers: every route of WEBHOOKS_ROUTES, matched within its own table.
 // A hook route is hooks:admin, and anyone it refuses (a reader, a writer, a signed-out caller) gets
-// Not Found, as GitHub and main's hooks/api.ts:193 answer, so a hook's existence never shows. A
+// Not Found, as GitHub answers, so a hook's existence never shows. A
 // body this deploy can't read is a 400 contract error; a value out of range is 422 validation.
 import { requireService } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";

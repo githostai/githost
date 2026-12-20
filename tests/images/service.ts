@@ -1,11 +1,8 @@
 // An image host standing in for the web's (shields.io, a CDN, someone's server), for the image
-// proxy (apps/gateway/src/imageproxy.ts). It serves a few images and the ways a host can go wrong,
+// proxy (apps/web/src/lib/image-proxy/). It serves a few images and the ways a host can go wrong,
 // and records what each request carried, so a test can see that nothing of the viewer's went out.
 //
-// Used in two ways: the gateway's unit tests route `https://images.test` to `handle` through
-// miniflare's outboundService (apps/gateway/vitest.config.ts), and `node tests/images/service.ts
-// --port N` serves it natively for a local serve (with GITHOST's IMAGE_PROXY_PRIVATE_TARGETS=allow,
-// since it's on loopback), for screenshots of READMEs with external images.
+// `node tests/images/service.ts --port N` serves it on loopback, for screenshots of READMEs with external images.
 //
 // Routes:
 // - GET /dot.png, /light.png, /dark.png → small PNGs (a dot; a light and a dark swatch, for

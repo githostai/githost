@@ -1471,7 +1471,7 @@ export interface CodeStreams {
 }
 
 /**
- * A job's roots as a change from the roots object at its `rootsKey` (repo's reclaim-ops.ts
+ * A job's roots as a change from the roots object at its `key` (repo's reclaim-ops.ts
  * syncRoots): the object lists `base` visible roots first, then the rest; the job's roots are the
  * object's less `removed`, with `visible` added after the visible part and `kept` after the rest.
  * EngineDomain applies it as it streams the object into the engine's body, so the engine sees one
@@ -1493,14 +1493,12 @@ export const MAX_ROOTS_DELTA = 8192;
 
 /**
  * A reclaim job's roots: the roots object at `key`, with `delta` applied when there is one, `count`
- * roots in all. Sent as `roots`, never `rootsKey`: an EngineDomain from before it requires
- * `rootsKey`, so it refuses the job rather than walk the object alone and miss the delta (a deploy
- * or a rollback that leaves the two Workers at different versions). An older Repo sends `rootsKey`,
- * the whole list, which EngineDomain still takes, as `{key}` with no count.
+ * roots in all. Named `roots` where a job whose object is its whole list says `rootsKey`, so neither
+ * is read as the other and a delta is never missed.
  */
 export interface JobRoots {
   key: string;
-  count?: number;
+  count: number;
   delta?: RootsDelta;
 }
 
@@ -1508,11 +1506,11 @@ export interface JobRoots {
  * What EngineDomain gave the engine for a job's roots (PackJobReport's `roots`): the object it read,
  * how many roots it sent (checked as they streamed: a list of another length fails the job), and
  * rootsDigest of the roots it was asked for. Repo replaces nothing unless all three are what it
- * sent: the decision sits in the code that deletes, not in how another version behaves.
+ * sent: the decision sits in the code that deletes.
  */
 export interface RootsRead {
   key: string;
-  count: number | null;
+  count: number;
   digest: string;
 }
 
@@ -1524,7 +1522,7 @@ export async function rootsDigest(roots: JobRoots): Promise<string> {
   const d = roots.delta;
   const text = JSON.stringify([
     roots.key,
-    roots.count ?? null,
+    roots.count,
     d?.base ?? null,
     d?.visible ?? [],
     d?.kept ?? [],
@@ -2229,7 +2227,7 @@ export interface PackJobReport {
   repo: string;
   job_id: string;
   kind: Job["kind"];
-  /** A scan's, rewrite's or check's roots as EngineDomain gave them (RootsRead); absent before it. */
+  /** A scan's, rewrite's or check's roots as EngineDomain gave them (RootsRead); other jobs have none. */
   roots?: RootsRead;
   /** The job's answer, or why it failed. */
   result:

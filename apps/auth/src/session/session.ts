@@ -53,9 +53,9 @@ const MAX_DAYS = 92;
 type SessionState = Inbound.SessionState;
 
 /**
- * A goal: an issue (a number in a repository) or words alone, and an issue's can carry words too. A person handing work on often has a sentence, not an issue,
- * and filing one first is a step GitHub wouldn't ask; when there is an issue it's the better goal,
- * since its comments and subscribers carry corrections (product-head, 2026-12-16).
+ * A goal: an issue (a number in a repository) or words alone, and an issue's can carry words too. A person handing
+ * work on often has a sentence, not an issue, and filing one first is a step GitHub wouldn't ask; when there is an
+ * issue it's the better goal, since its comments and subscribers carry corrections.
  */
 type SessionGoal =
   | {
@@ -275,7 +275,7 @@ interface SessionView {
   readonly overflowed: SessionShort | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
   readonly guide: SessionGuide | null;
-  /** Where it runs: githost's own container or a person's computer; null for one from before it was kept. */
+  /** Where it runs: githost's own container or a person's computer; null where it isn't known. */
   readonly place: Place | null;
 }
 
@@ -492,7 +492,7 @@ interface SessionReach {
 }
 
 /**
- * A line the agent hears in its Inbox (the gateway's events/goal.ts and sessions-routes.ts setRole):
+ * A line the agent hears in its Inbox:
  * its live session's goal or role set anew by someone else. One delivery, reason `goal`, subject the
  * session; its event id makes a retried send land once.
  */

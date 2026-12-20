@@ -1,6 +1,4 @@
-// can(): the one authorization of every Repo route, ported from
-// the gateway's auth/can.ts. The decision's order and words are the gateway's. What moved is where the
-// facts come from:
+// can(): the one authorization of every Repo route. Where its facts come from:
 // - the role, capped by an agent's chain, and the collaborator grants' ref and path limits come from
 //   the payer's Tenant (`GET /reach/role`, one subrequest), never from a policy loaded here;
 // - an agent's grant comes from the Tenant too (its home's rows, never the seal), a token's limits from the seal;
@@ -437,7 +435,7 @@ async function factsOf(
     read ? base.grantVersion : undefined,
     floor !== null,
   );
-  // An owner's agent holds no role from ownership, as on main: the Tenant's answer, what it was
+  // An owner's agent holds no role from ownership: the Tenant's answer, what it was
   // granted, or the visibility's floor.
   const role: Role | null = rank(reach.role) > rank(floor) ? reach.role : floor;
   return {
@@ -1187,7 +1185,7 @@ function checkRef(
       "ref_limit",
     );
   if (rule.ref !== "write" && rule.ref !== "merge") return null;
-  // Kept tips (main's ARCHIVE_PREFIX): the server's alone, whoever writes, so a pushed ref never
+  // Kept tips: the server's alone, whoever writes, so a pushed ref never
   // passes for one. The server's own writes don't come through can().
   if (ref.startsWith("refs/archive/"))
     refuse(

@@ -2341,7 +2341,7 @@ describe("membership", () => {
     ).toMatchObject({ role: null });
   });
 
-  it("lets only the org's owners create (or fork) repositories in it, as main does", async () => {
+  it("lets only the org's owners create (or fork) repositories in it", async () => {
     const reserve = (creator: number): Promise<Response> =>
       call(t(), "POST", "/usage/reserve", repoSvc("admit"), {
         repoId: 999_901,
@@ -13985,7 +13985,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await users([REPOS.personRepo])).not.toContain(A.stranger);
   });
 
-  it("reads and answers reach only within the caller's token and grant, as main did", async () => {
+  it("reads and answers reach only within the caller's token and grant", async () => {
     const t = tenantName("org");
     const send = async (
       p: Principal,
