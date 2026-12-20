@@ -539,6 +539,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Projects.FactsTold, from a repository this Project adds from (S(repo, project-facts)) → Projects.OfferAnswer: the item it's added as, or already is, or null where no auto-add's filter takes it. The directory's logins (1), its counts (1).",
+    // 39 read and 18 written measured for an issue added with its Status, 11 and none for one it has.
+    // Then for each field with options: its row, its value's, and its column's place and count.
+    rows: { read: 60 + 4 * MAX_FIELDS, written: 24 + 2 * MAX_FIELDS },
   },
   {
     aspect: "projects",

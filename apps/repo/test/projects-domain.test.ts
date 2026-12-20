@@ -2837,6 +2837,69 @@ describe("its items follow their issues", () => {
     expect(fields.written).toBe(0);
   });
 
+  it("costs what its route declares to be offered an issue: added with its Status, had already, or not one its filter takes", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Offered");
+    const repo = await makeRepo(OWNER);
+    const [P, R] = [projectOf(p.id), repoOf(repo.id)];
+    await ok(
+      call(P, owner, "POST", "/workflows/auto-add", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        filter: "is:issue launch",
+        enabled: true,
+      }),
+    );
+    await ok(call(P, owner, "PATCH", "/workflows/1", { enabled: true }));
+    const opened = async (title: string): Promise<object> => {
+      const { number } = await ok(
+        call<{ number: number }>(R, owner, "POST", "/issues", {
+          title,
+          body: "",
+        }),
+      );
+      return ok(call<object>(R, owner, "GET", "/issues/" + String(number)));
+    };
+    const [launch, other] = [await opened("Launch"), await opened("Other")];
+    const repoSeal = await testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "project-facts", anonymous: true },
+    });
+    const offer = (issue: object) =>
+      ok(
+        call<Projects.OfferAnswer>(P, repoSeal, "PUT", "/items/offer", {
+          repoId: repo.id,
+          repo: repo.name,
+          extras: {
+            parentTitle: null,
+            draft: false,
+            linkedPulls: [],
+            reviewers: [],
+          },
+          issue,
+        }),
+      );
+    let answers: Projects.OfferAnswer[] = [];
+    const told = async (issue: object) => {
+      answers = [...answers, await offer(issue)];
+    };
+    const added = await rowsOf(P, () => told(launch));
+    const had = await rowsOf(P, () => told(launch));
+    const left = await rowsOf(P, () => told(other));
+    expect(answers[0]?.status?.name).toBe("Todo");
+    expect(answers[1]).toEqual(answers[0]);
+    expect(answers[2]?.itemId).toBeNull();
+    const most = declared(PROJECTS_ROUTES, "PUT", "/items/offer");
+    for (const used of [added, had, left]) {
+      expect(used.read).toBeLessThanOrEqual(most.read);
+      expect(used.written).toBeLessThanOrEqual(most.written);
+    }
+    expect(added.written).toBeGreaterThan(0);
+    expect([had.written, left.written]).toEqual([0, 0]);
+  });
+
   it("adds a repository's issues in one batch, each with the column's Status, and says which were here or unread", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Batch");
