@@ -459,7 +459,7 @@
     "a burst of pushes to one branch is one feed row, each push behind a disclosure, and stays axe-clean",
     "a profile with no activity shows a blank slate, never \"latest 0 events\"",
     "accounts: a bot's profile shows its owner; /<login> serves orgs and users, and sends agents to their page",
-    "agent page: words to an agent are a message, shown as said to it; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; axe-clean",
+    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; axe-clean",
     "feeds say \"created\" for a new ref, never a zero oid",
     "page /agents/acceptance-agents/builder renders real data and is axe-clean",
     "page /agents/acceptance-agents/builder?tab=activity renders real data and is axe-clean",
@@ -472,6 +472,7 @@
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "agents/[...name]/messages.astro": [
+    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; axe-clean",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "agents/[...name]/sessions/[id].astro": [
