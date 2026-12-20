@@ -91,7 +91,7 @@ const note = flash(Astro.url);
         <>
           {tree !== null && tree.entries.length > 0 && <FileList repo={name} ref={ref} entries={tree.entries} latest={newestOf(entryCommits)} commits={entryCommits} />}
           <div class="no-readme">
-            <p class="muted">No README yet. A README.md at the top says what {repo.name} is, and shows here.</p>
+            <p class="muted">{canWrite ? `No README yet. A README.md at the top says what ${repo.name} is, and shows here.` : `${repo.name} has no README yet.`}</p>
             {canWrite && <Button size="sm" href={addFilePath(name, refName(ref), "", "README.md")}>Add a README</Button>}
           </div>
         </>

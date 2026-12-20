@@ -4236,9 +4236,7 @@ jobs:
         html.split('aria-labelledby="about-h"')[1]?.split("</section>")[0];
       const empty = about((await b.get(R)).html);
       expect(
-        empty?.includes("Tables of tides.") === true &&
-          !empty.includes("<dl") &&
-          !empty.includes("Protected"),
+        empty?.includes("Tables of tides.") === true && !empty.includes("<dl"),
         `an empty repository's About: ${empty}`,
       );
       const dir = join(tmp, "no-readme");
@@ -4262,9 +4260,10 @@ jobs:
         "Add a README",
       ])
         expect(home.html.includes(said), `the Overview: missing "${said}"`);
+      const facts = about(home.html) ?? "";
       expect(
-        about(home.html)?.includes("Protected") === true,
-        "once pushed, About has no facts",
+        facts.includes("Branches</dt>") && !facts.includes("Protected"),
+        `once pushed, About has its facts, and no row for what isn't there: ${facts}`,
       );
       const v = await audit(R, home.html);
       expect(v.length === 0, v.join("\n    "));
@@ -4289,6 +4288,7 @@ jobs:
       const read = await rb.get(R);
       expect(
         read.html.includes(">tides.ts</a>") &&
+          read.html.includes("has no README yet.") &&
           !read.html.includes("Add a README"),
         "a reader's Overview",
       );
