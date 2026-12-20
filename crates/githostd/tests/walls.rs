@@ -128,7 +128,7 @@ struct Model {
     /// Every request's body.
     seen: Vec<String>,
     /// Every request as it came in, before its body was read: when, its path, and whether it was
-    /// answered. They're taken one at a time, so one never sent whole would hold up every session.
+    /// answered. Each has a thread of its own, so one never sent whole holds up no other session.
     came: Vec<(i64, String, bool)>,
     done: bool,
     /// What its subagent was answered.
@@ -144,38 +144,41 @@ fn model(model: Arc<Mutex<Model>>) -> String {
     let url = format!("http://{}", server.server_addr().to_ip().unwrap());
     std::thread::spawn(move || {
         for mut rq in server.incoming_requests() {
-            let path = rq.url().split('?').next().unwrap_or("").to_string();
-            let nth = {
-                let mut m = model.lock().unwrap();
-                m.came.push((support::now(), path.clone(), false));
-                m.came.len() - 1
-            };
-            let mut body = String::new();
-            let _ = rq.as_reader().read_to_string(&mut body);
-            let asked: Value = serde_json::from_str(&body).unwrap_or_default();
-            let (kind, out) = if path.ends_with("/count_tokens") {
-                ("application/json", json!({ "input_tokens": 1 }).to_string())
-            } else if path.ends_with("/messages") {
-                let block = model.lock().unwrap().next(&asked, body);
-                let stop = if block["type"] == "tool_use" {
-                    "tool_use"
-                } else {
-                    "end_turn"
+            let model = model.clone();
+            std::thread::spawn(move || {
+                let path = rq.url().split('?').next().unwrap_or("").to_string();
+                let nth = {
+                    let mut m = model.lock().unwrap();
+                    m.came.push((support::now(), path.clone(), false));
+                    m.came.len() - 1
                 };
-                if asked["stream"] == true {
-                    ("text/event-stream", stream(&block, stop))
+                let mut body = String::new();
+                let _ = rq.as_reader().read_to_string(&mut body);
+                let asked: Value = serde_json::from_str(&body).unwrap_or_default();
+                let (kind, out) = if path.ends_with("/count_tokens") {
+                    ("application/json", json!({ "input_tokens": 1 }).to_string())
+                } else if path.ends_with("/messages") {
+                    let block = model.lock().unwrap().next(&asked, body);
+                    let stop = if block["type"] == "tool_use" {
+                        "tool_use"
+                    } else {
+                        "end_turn"
+                    };
+                    if asked["stream"] == true {
+                        ("text/event-stream", stream(&block, stop))
+                    } else {
+                        (
+                            "application/json",
+                            message(json!([block]), json!(stop)).to_string(),
+                        )
+                    }
                 } else {
-                    (
-                        "application/json",
-                        message(json!([block]), json!(stop)).to_string(),
-                    )
-                }
-            } else {
-                ("application/json", "{}".into())
-            };
-            let h = tiny_http::Header::from_bytes("Content-Type", kind).unwrap();
-            let sent = rq.respond(tiny_http::Response::from_string(out).with_header(h));
-            model.lock().unwrap().came[nth].2 = sent.is_ok();
+                    ("application/json", "{}".into())
+                };
+                let h = tiny_http::Header::from_bytes("Content-Type", kind).unwrap();
+                let sent = rq.respond(tiny_http::Response::from_string(out).with_header(h));
+                model.lock().unwrap().came[nth].2 = sent.is_ok();
+            });
         }
     });
     url
