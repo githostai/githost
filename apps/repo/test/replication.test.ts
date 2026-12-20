@@ -988,6 +988,72 @@ describe("replication: delivery", () => {
     expect(out.left).toEqual(["repo/created", "repo/facts"]);
   });
 
+  it("sends the Tenant what it can't read here, and holds from where the Tenant stopped until it's taken", async () => {
+    const out = await withRepo(async (access, sent, script) => {
+      const { sql } = access.context;
+      RecordEvent.event(access.context, created, T0, byOf(sql));
+      script.answer = () => {
+        throw new Error("unreachable");
+      };
+      await ReplicationOps.fanout(access.context);
+      // The second as an earlier version wrote it: a visibility this one can't read.
+      const second = ReplicationSql.selectHeld(sql, DEST)[1]?.seq ?? 0;
+      sql.exec(
+        "UPDATE stream_held SET item = ? WHERE dest = ? AND seq = ?",
+        JSON.stringify({
+          type: "repo/visibility",
+          repoId: repo.repoId,
+          at: T0,
+        }),
+        DEST,
+        second,
+      );
+      // The Tenant stops before it, as it does at a visibility it can't read.
+      script.answer = () => ({ acked: second - 1, refused: [] });
+      await ReplicationOps.retryQueued(access.context, DEST);
+      const first = {
+        sent: sent.at(-1)?.body.events.map((e) => e.type),
+        left: pending(access),
+      };
+      const t = Date.now();
+      await ReplicationOps.retryQueued(access.context, DEST);
+      const stuck = {
+        t,
+        left: pending(access),
+        retry: retryOf(access, DEST),
+        drained: ReplicationOps.drained(access.context),
+      };
+      script.answer = ackAll;
+      await ReplicationOps.retryQueued(access.context, DEST);
+      return { first, stuck, drained: ReplicationOps.drained(access.context) };
+    });
+    expect(out.first).toEqual({
+      sent: ["repo/created", "repo/visibility"],
+      left: ["repo/visibility"],
+    });
+    // Taking nothing is a failure: tried again later, not at once.
+    expect(out.stuck.left).toEqual(["repo/visibility"]);
+    expect(out.stuck.retry?.scheduled).toBeGreaterThan(out.stuck.t);
+    expect(out.stuck.drained).toBe(false);
+    expect(out.drained).toBe(true);
+  });
+
+  it("holds what the Tenant stopped short of on the first send", async () => {
+    const out = await withRepo(async (access, sent, script) => {
+      RecordEvent.event(access.context, created, T0, byOf(access.context.sql));
+      script.answer = (b) => ({ acked: b.events[0]?.seq ?? 0, refused: [] });
+      await ReplicationOps.fanout(access.context);
+      return {
+        sent: sent.map((s) => s.body.events.map((e) => e.type)),
+        left: pending(access),
+        retry: retryOf(access, DEST),
+      };
+    });
+    expect(out.sent).toEqual([["repo/created", "repo/facts"]]);
+    expect(out.left).toEqual(["repo/facts"]);
+    expect(out.retry).toBeDefined();
+  });
+
   it("drops what a destination answers 410 to, and the stream is drained", async () => {
     const out = await withRepo(async (access, _sent, script) => {
       RecordEvent.event(access.context, created, T0, byOf(access.context.sql));

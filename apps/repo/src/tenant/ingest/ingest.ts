@@ -559,6 +559,11 @@ interface WikiPageRemovedEvent extends StreamEventBase {
   readonly path: string;
 }
 
+/**
+ * Every event a Tenant takes. To drop a type, first carry across the items of it that senders still hold
+ * (a Repo's stream_held, an Account's StreamEvent): a Tenant stops a stream at a type it doesn't know,
+ * since it might take access away, so one left behind holds up everything after it.
+ */
 type StreamEvent = AccountEvent | RepoEvent;
 
 interface DeliverBody {
