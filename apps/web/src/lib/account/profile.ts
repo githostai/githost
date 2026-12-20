@@ -378,7 +378,7 @@ export interface ShownCredential {
   readonly expiresAt: number | null;
 }
 
-/** One part of an agent's budget: whose, and what of it is left, in dollars. */
+/** One part of an agent's budget: whose, and what they gave less what went back, in dollars. What it spent isn't taken off. */
 export interface FundedRow {
   /** A login; null for the people who gave it money directly. */
   readonly by: string | null;

@@ -4,7 +4,7 @@
 // nobody else's, so what its maker has left is never said.
 import { usd } from "../money.ts";
 
-/** What of its budget is left of what each gave (profile.ts FundedRow): `by` null for people. */
+/** What each gave it, less what went back to them, oldest first; not less what it spent. `by` null for people. */
 export interface Gave {
   readonly by: string | null;
   readonly part: number;
@@ -30,17 +30,32 @@ const listed = (of: readonly string[]): string =>
     ? of.join("")
     : `${of.slice(0, -1).join(", ")} and ${of.at(-1) ?? ""}`;
 
-/** What goes back, and whose: what agents gave and it hasn't used. What people gave goes nowhere. */
+/**
+ * How much of what's left goes back of each agent's money, as auth shares it out (ledger.ts take): what
+ * people gave is used first and goes nowhere, then the agents', the newest first.
+ */
+function goingBack(b: BudgetToTake): Gave[] {
+  if (b.funded.length === 0)
+    return b.maker === null || b.left <= 0
+      ? []
+      : [{ by: b.maker, part: b.left }];
+  let rest = Math.max(0, b.left);
+  const newestFirst = [
+    ...b.funded.filter((f) => f.by === null),
+    ...b.funded.filter((f) => f.by !== null).reverse(),
+  ];
+  return newestFirst.flatMap((f) => {
+    const part = Math.min(Math.max(0, f.part), rest);
+    rest -= part;
+    return f.by !== null && part > 0 ? [{ by: f.by, part }] : [];
+  });
+}
+
+/** What goes back, and to whom, in a sentence; null for nothing. */
 function goesBack(b: BudgetToTake): string | null {
-  const gave =
-    b.funded.length === 0 && b.maker !== null
-      ? [{ by: b.maker, part: b.left }]
-      : b.funded.flatMap((f) =>
-          f.by === null ? [] : [{ by: f.by, part: f.part }],
-        );
-  const back = gave.filter((g) => g.part > 0);
+  const back = goingBack(b);
   if (back.length === 0) return null;
-  return `The ${listed(back.map((g) => `${usd(g.part)} left of what ${g.by} gave it`))} ${back.length === 1 ? "goes" : "go"} back.`;
+  return `The ${listed(back.map((g) => `${usd(g.part)} left of what ${g.by ?? "people"} gave it`))} ${back.length === 1 ? "goes" : "go"} back.`;
 }
 
 /** What happens to this agent once its budget is gone: the question's words, what matters most first. */

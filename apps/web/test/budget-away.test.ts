@@ -52,19 +52,30 @@ void test("one a person made: that nothing limits it comes first", () => {
   );
 });
 
-void test("several paid: each agent's part left, and never people's", () => {
+void test("several paid: what's left is shared as auth shares it, people's first, then the newest", () => {
+  const several: BudgetToTake = {
+    ...own,
+    left: 8,
+    funded: [
+      { by: null, part: 2 },
+      { by: "lead", part: 5 },
+      { by: "scout", part: 1 },
+      { by: "old", part: 0 },
+    ],
+  };
+  // Nothing spent: all of each agent's, and never people's.
   assert.equal(
-    takingItAway({
-      ...own,
-      funded: [
-        { by: null, part: 2 },
-        { by: "lead", part: 5 },
-        { by: "scout", part: 1 },
-        { by: "old", part: 0 },
-      ],
-    }),
-    `${NO_LIMIT} The $5.00 left of what lead gave it and $1.00 left of what scout gave it go back.`,
+    takingItAway(several),
+    `${NO_LIMIT} The $1.00 left of what scout gave it and $5.00 left of what lead gave it go back.`,
   );
+  // Spent down to $5: $2 of that is people's, then scout's $1, so $2 of lead's $5.
+  assert.equal(
+    takingItAway({ ...several, left: 5 }),
+    `${NO_LIMIT} The $1.00 left of what scout gave it and $2.00 left of what lead gave it go back.`,
+  );
+  // Down to what people gave, or nothing: no agent gets any back.
+  assert.equal(takingItAway({ ...several, left: 2 }), NO_LIMIT);
+  assert.equal(takingItAway({ ...several, left: 0 }), NO_LIMIT);
 });
 
 void test("taken away: what went back, and whether it goes on", () => {
