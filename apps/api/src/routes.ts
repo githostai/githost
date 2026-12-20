@@ -340,6 +340,24 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "GET",
+    path: "/api/admin/accounts/:login/agents-all",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "A page of an owner's agents given \"all of\" its repositories, as each holds it now, for a backup (?after=, the last page's next): {agents: [{login, role, giverRoot}], unnamed: [id], next}; giverRoot the first agent of the agent's own tree that gave it, or null. After the caller and auth's site-admin (1): the owner from the directory's primary (1), its Tenant (1), the names (1), whose givers are of the agent's own tree (1). 400 a bad after; 404 for no such owner.",
+  },
+  {
+    aspect: "admin",
+    method: "PUT",
+    path: "/api/admin/accounts/:login/agents/:agent/all",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{role, giverRoot?}: \"all of <owner>'s repositories\" restored to one of the owner's agents from a backup (the agent as `owner%2Fname`); giverRoot (owner/name) the first agent of its own tree that gave it, 422 when it isn't the agent or one above it, or the agent isn't the owner's own. After the caller and auth's site-admin (1): the owner, agent and giver from the directory's primary (1), whether the giver is of its tree (1), the Tenant's PUT /reach/restore/agents/:accountId/all (1). 200 {name, role, restore: true}; 400 for a malformed body; 404 for no such owner or agent.",
+  },
+  {
+    aspect: "admin",
     method: "PUT",
     path: "/api/admin/repos/:repo/grants/:login",
     accepts: [raw],
@@ -3840,7 +3858,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 9,
     summary:
-      "GitHub's issue search over what the caller reads, as web's search reads it (repo's merged reviews, narrowed by GitHub's qualifiers: is:, author:, assignee:, user: and org:, label:, dates and more), newest update first or by created, updated or comments; at most two repositories (five repo: names), GitHub's 422 (404 to a stranger) for one the caller can't read, and 422 naming any qualifier it can't apply. Newest update first in one read, the Link's next page is a number naming where the read stopped, kept ten minutes, so each page reads its own rows to GitHub's 1,000; other sorts, and two repositories, keep to the first 100. The names (1), each named repository's access (1) and reviews (1), their authors and repositories (2), the kept page read and the next one kept (2) (rest searchIssues).",
+      "GitHub's issue search over what the caller reads, as web's search reads it (repo's merged reviews, narrowed by GitHub's qualifiers: is:, author:, assignee:, user: and org:, label:, dates and more), newest update first or by created, updated or comments; at most two repositories (five repo: names), GitHub's 422 (404 to a stranger) for one the caller can't read, and 422 naming any qualifier it can't apply. In one read, newest or oldest update first, or by created with one repository named (`sort` or the query's sort:), the Link's next page is a number naming where the read stopped, kept ten minutes, so each page reads its own rows to GitHub's 1,000; other sorts, and two repositories, keep to the first 100. The names (1), each named repository's access (1) and reviews (1), their authors and repositories (2), the kept page read and the next one kept (2) (rest searchIssues).",
   },
   {
     aspect: "rest",

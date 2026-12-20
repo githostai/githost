@@ -7154,8 +7154,23 @@ describe("a Project's admins (githost#133)", () => {
           },
           stopped: null,
         },
+        { type: "account/chain", seq: 3, at: 0, accountId: id, chain: [maker] },
       ],
     });
+    // What its grant names is given it as a row of its own, from the Tenant's queue, whose alarm may
+    // already be running: then this call finds none to run, and the row comes a moment later.
+    await expect
+      .poll(async () => {
+        await runDurableObjectAlarm(tenantOf(ORG));
+        return runInDurableObject(
+          tenantOf(ORG),
+          (_o, state: DurableObjectState) =>
+            state.storage.sql
+              .exec("SELECT 1 FROM agent_all WHERE account_id = ?", id)
+              .toArray().length,
+        );
+      })
+      .toBe(1);
     return (stopped) =>
       testSeal({
         iss: "auth",
