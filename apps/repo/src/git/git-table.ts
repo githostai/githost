@@ -72,7 +72,7 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     accepts: [service(["git"], "push")],
     subrequests: 2,
     summary:
-      "A push's start (ReceiveStart → ReceiveStarted): write and each ref authorized (the Tenant's role once), the bytes reserved, the receive opened with its expiry, and the push granted.",
+      "A push's start (ReceiveStart → ReceiveStarted): write and each ref authorized (the Tenant's role once), the bytes reserved, the receive opened (and a page of expired ones swept), and the push granted.",
     rows: { read: 10, written: 9 },
   },
   {
