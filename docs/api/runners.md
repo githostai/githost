@@ -884,9 +884,10 @@ more than 8 MiB that isn't streamed. An answer cut off on its way was still writ
 all the same: a stream at what its text comes to (a token for every three characters), a whole one that
 can't be read at all at the most it could have written (its `max_tokens`).
 
-A session reports for itself, and late for one of its agent's sessions that has ended, while githost
-still keeps that session and for up to 7 days after it ended: what an earlier session used and couldn't
-report before it ended. Later than that, the answer is `410` with `too-late`, and what it used won't be
+A session reports for itself, and late for one of its agent's sessions that has ended: what an earlier
+session used and couldn't report before it ended. Late reports are taken until the session is pruned
+(githost keeps an agent's 200 newest ended sessions) or 7 days after it ended, whichever comes first.
+After that the answer is `404` with `no-session`, or `410` with `too-late`, and what it used won't be
 counted. A session's token never reports for another session that's still going. Each turn counts
 once, under the session it was used in.
 

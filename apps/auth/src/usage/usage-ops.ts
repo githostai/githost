@@ -270,12 +270,47 @@ const recordedOf = (standing: Budget.Standing): Session.UsageRecorded => ({
  * says how that stands: exhaustedAt set while nothing is left, so the plugin tells the session to stop
  * and wait. 503 when it can't be reached: the plugin keeps the report and sends it again.
  */
+/**
+ * Each object's (session, writer) with a report being counted: between reading a writer's mark and
+ * raising it, spend may wait on the budget above, and a second report of the same turns then would
+ * read the same mark. In memory: an object evicted ends its requests with it.
+ */
+const reporting = new WeakMap<Account.Context["storage"], Set<string>>();
+
 async function reportUsage(
   access: Account.ContextAccess,
   body: Session.UsageBody,
   now: number,
 ): Promise<Session.UsageRecorded> {
   const session = requireReporter(access, body, now);
+  const { context } = access;
+  const writers = [
+    ...new Set(body.turns.flatMap((t) => writerTurn(t.turn)?.writer ?? [])),
+  ].map((w) => session.id + "\n" + w);
+  const held = reporting.get(context.storage) ?? new Set<string>();
+  reporting.set(context.storage, held);
+  if (writers.some((w) => held.has(w)))
+    throw new HttpError({
+      status: 503,
+      type: "reporting",
+      message:
+        "A report of this process's turns is being counted; send this one again once it's answered",
+    });
+  for (const w of writers) held.add(w);
+  try {
+    return await reportHeld(access, session, body, now);
+  } finally {
+    for (const w of writers) held.delete(w);
+  }
+}
+
+/** reportUsage, with no other report of its writers in flight. */
+async function reportHeld(
+  access: Account.ContextAccess,
+  session: Session.Val,
+  body: Session.UsageBody,
+  now: number,
+): Promise<Session.UsageRecorded> {
   const { context, rid } = access;
   // Each turn once, however late it's told again: a writer's turns come in order, so those at or below
   // its mark are counted already, and the mark moves in the same transaction that counts the rest.

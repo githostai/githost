@@ -35,6 +35,7 @@ import type * as Session from "../../src/session/session.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import * as UsageCauseOps from "../../src/usage/usage-cause-ops.ts";
 import * as UsageGoalOps from "../../src/usage/usage-goal-ops.ts";
+import { HttpError } from "@githost/lib/http-error";
 import * as UsageOps from "../../src/usage/usage-ops.ts";
 import { expectWithin, spentBy } from "./rows-spent.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -752,6 +753,42 @@ describe("usage", () => {
     // Another process on the same session counts from its own start.
     expect((await report([turn("other_writer.1", 4, 1)])).status).toBe(200);
     expect(await spent()).toBe(123 * once);
+  });
+
+  it("counts one report of a writer's at a time: one sent again while the first waits is told to wait (#541)", async () => {
+    await world();
+    const turns = Array.from({ length: 20 }, (_, i) =>
+      turn("concurrent_w." + String(1 + i), 1, 1),
+    );
+    const outcomes: unknown[] = [];
+    await counted(
+      ACCOUNTS.agent,
+      await callerOf(await seal("agent")),
+      async (access) => {
+        const send = () =>
+          UsageOps.reportUsage(access, { session: "s1", turns }, Date.now());
+        // The second comes while the first waits, as on the budget above: it reads the same mark.
+        outcomes.push(
+          ...(await Promise.allSettled([send(), send()])).map((r) =>
+            r.status === "fulfilled"
+              ? 200
+              : r.reason instanceof HttpError
+                ? r.reason.status
+                : String(r.reason),
+          ),
+        );
+        // Once the first is answered, the same report counts nothing more, and is answered.
+        await send();
+      },
+    );
+    expect(outcomes).toEqual([200, 503]);
+    expect(
+      await inAgent(ACCOUNTS.agent, (context) =>
+        context.sql
+          .exec<{ upTo: number }>("SELECT upTo FROM SessionTurnMark")
+          .toArray(),
+      ),
+    ).toEqual([{ upTo: 20 }]);
   });
 
   it("refuses a session's turns for good a week after it ended, and not before (#541)", async () => {
