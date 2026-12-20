@@ -1,7 +1,4 @@
 [
-  "InboxDomain message mentions/send",
-  "InboxDomain message push/drain",
-  "InboxDomain message retention/prune",
   "KeysDomain DELETE /",
   "KeysDomain DELETE /asks/:id(\\d+)",
   "KeysDomain DELETE /codespaces/secrets/:name",
