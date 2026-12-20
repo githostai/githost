@@ -4039,6 +4039,7 @@ describe("rows at two sizes", () => {
     await sendKeys(repoId);
     await ok(asPerson(repoId, "DELETE", "/"));
     await at("KEYS DELETE /", async () => {
+      await ok(asPerson(repoId, "POST", "/purge", {}));
       await settleRepo(repoId);
       return { status: 204 };
     });
