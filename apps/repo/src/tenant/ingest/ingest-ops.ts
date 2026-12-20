@@ -512,6 +512,20 @@ function parseEvent(v: unknown): StreamEvent | null {
         ? { ...base, type: v.type, accountId: v.accountId, limits }
         : null;
     }
+    case "account/deletion": {
+      const d = v.deletion;
+      if (!isInt(v.accountId)) return null;
+      if (d === null)
+        return { ...base, type: v.type, accountId: v.accountId, deletion: null };
+      return isObject(d) && isInt(d.at) && isInt(d.by) && isInt(d.until)
+        ? {
+            ...base,
+            type: v.type,
+            accountId: v.accountId,
+            deletion: { at: d.at, by: d.by, until: d.until },
+          }
+        : null;
+    }
     case "account/caps":
       return isInt(v.accountId) && isInt(v.repositories) && v.repositories > 0
         ? {
@@ -835,6 +849,7 @@ function applyEvent(
     case "account/renamed":
     case "account/profile":
     case "account/deleted":
+    case "account/deletion":
     case "account/plan":
     case "account/caps":
     case "account/revoked":
@@ -978,6 +993,18 @@ function applyEvent(
       // The payer's limits: only this Tenant's own account pays here.
       if (e.accountId !== context.entity.tenantId) return false;
       UsageOps.setLimits(sql, e.limits);
+      return true;
+    case "account/deletion":
+      // Only an organization's own Tenant holds its mark. A change bumps the epoch, so no page or
+      // reach answer signed before it is served after it.
+      if (e.accountId !== context.entity.tenantId) return false;
+      if (
+        TenantSql.setDeletion(sql, e.deletion) &&
+        context.entity.kind === "Organization"
+      ) {
+        TenantSql.bumpEpoch(sql);
+        context.entity = TenantSql.select(sql) ?? context.entity;
+      }
       return true;
     case "account/caps":
       // Only this Tenant's own account owns its repositories here.
@@ -1286,6 +1313,7 @@ const AUTHORITY: Readonly<
   "account/revoked": "deny",
   "account/retired": "deny",
   "account/deleted": "deny",
+  "account/deletion": "stall",
   "account/caps": "stall",
   "account/chain": "stall",
   "repo/visibility": "stall",
@@ -1311,6 +1339,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "account/revoked",
   "account/retired",
   "account/deleted",
+  "account/deletion",
   "account/session",
   "account/run",
   "account/spend",

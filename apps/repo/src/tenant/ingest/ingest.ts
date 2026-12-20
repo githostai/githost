@@ -90,6 +90,21 @@ interface AccountCapsEvent extends StreamEventBase {
   readonly repositories: number;
 }
 
+/**
+ * An organization an owner deleted (githost/githost#362), or restored (`deletion` null), at its own
+ * Tenant: while it holds, the Tenant answers nobody but githost's own objects, admits no CI, and
+ * search forgets its repositories. Another Tenant ignores it.
+ */
+interface AccountDeletionEvent extends StreamEventBase {
+  readonly type: "account/deletion";
+  readonly accountId: number;
+  readonly deletion: {
+    readonly at: number;
+    readonly by: number;
+    readonly until: number;
+  } | null;
+}
+
 /** An agent's credentials revoked. Applied as a no-op (a restore gives back what it held), never refused. */
 interface AccountRevokedEvent extends StreamEventBase {
   readonly type: "account/revoked";
@@ -324,6 +339,7 @@ type AccountEvent =
   | AccountRenamedEvent
   | AccountProfileEvent
   | AccountDeletedEvent
+  | AccountDeletionEvent
   | AccountPlanEvent
   | AccountCapsEvent
   | AccountRevokedEvent
@@ -622,6 +638,7 @@ export type {
   AccountRenamedEvent,
   AccountProfileEvent,
   AccountDeletedEvent,
+  AccountDeletionEvent,
   AccountPlanEvent,
   AccountRevokedEvent,
   AccountRetiredEvent,

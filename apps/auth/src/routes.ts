@@ -446,6 +446,36 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 10, written: 0 },
   },
   {
+    aspect: "deletion",
+    method: "GET",
+    path: "/deletion",
+    accepts: [principal, service(FRONTS, "profile")],
+    subrequests: 1,
+    summary:
+      "At an organization: `{deletion}`, the mark an owner's delete left (when, who, restorable until), or null while it stands. A deleted one's mark is its members' to read (its Tenant says, 1), and 404 to anyone else, as for an organization that isn't there (githost/githost#362).",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "deletion",
+    method: "PUT",
+    path: "/deletion",
+    accepts: [principal],
+    subrequests: 3,
+    summary:
+      "An owner of the organization, signed in themselves, deletes it (its Tenant says who owns it, 1): restorable for 90 days, and from now its login, repositories and pages are found by nobody but its owners' Restore. One act with its audit entry; the directory's copy (1) and the Tenant's `account/deletion` (1) on the request, and again from the queue until each holds. A repeat answers the mark that stands. 403 sign-in-required for a token, a token-opened session, an agent or a connector; 403 for a member; 404 for anyone else.",
+    rows: { read: 20, written: 12 },
+  },
+  {
+    aspect: "deletion",
+    method: "DELETE",
+    path: "/deletion",
+    accepts: [principal],
+    subrequests: 3,
+    summary:
+      "An owner restores a deleted organization within its window, as it was: the mark cleared in one act, as PUT's, with its copies. 404 for one that isn't deleted, or whose window has ended.",
+    rows: { read: 20, written: 12 },
+  },
+  {
     aspect: "caps",
     method: "PUT",
     path: "/caps",

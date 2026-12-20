@@ -49,6 +49,9 @@ import * as PlanOps from "../plan/plan-ops.ts";
 import * as PlanSql from "../plan/plan-sql.ts";
 import * as CapsDomain from "../caps/caps-domain.ts";
 import * as CapsSql from "../caps/caps-sql.ts";
+import * as DeletionDomain from "../deletion/deletion-domain.ts";
+import * as DeletionOps from "../deletion/deletion-ops.ts";
+import * as DeletionSql from "../deletion/deletion-sql.ts";
 import * as RateLimitDomain from "../ratelimit/ratelimit-domain.ts";
 import * as RateLimitMemory from "../ratelimit/ratelimit-memory.ts";
 import * as RateLimitSql from "../ratelimit/ratelimit-sql.ts";
@@ -112,6 +115,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...BillingSql.migrations,
   ...NoticeSql.migrations,
   ...CapsSql.migrations,
+  ...DeletionSql.migrations,
   ...PlaceSql.migrations,
   ...JoinSql.migrations,
 ];
@@ -330,6 +334,7 @@ class AccountDomain extends DurableObject<Env> {
     if (context === undefined) throw notFound();
     const access: Account.ContextAccess = { context, caller, rid };
     AgentsOps.requireFreshSeal(access);
+    DeletionOps.refuseWhileDeleted(access, key);
     switch (key) {
       case "POST /pitr/ended":
         BudgetSpendOps.endRuns(context);
@@ -447,6 +452,12 @@ class AccountDomain extends DurableObject<Env> {
         return await CapsDomain.getCaps(access);
       case "PUT /caps":
         return await CapsDomain.putCaps(access, request);
+      case "GET /deletion":
+        return await DeletionDomain.getDeletion(access);
+      case "PUT /deletion":
+        return await DeletionDomain.putDeletion(access);
+      case "DELETE /deletion":
+        return await DeletionDomain.deleteDeletion(access);
       case "POST /agents":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.make);
         return await AgentsDomain.postAgents(access, request);

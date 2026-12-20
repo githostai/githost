@@ -61,6 +61,7 @@ import * as TreeOps from "../tree/tree-ops.ts";
 import * as TreeSql from "../tree/tree-sql.ts";
 import * as AgentsClient from "./agents-client.ts";
 import * as DeputyOps from "./deputy-ops.ts";
+import * as DeletionOps from "../deletion/deletion-ops.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as AgentsLeftOps from "./agents-left-ops.ts";
 import * as AgentsSql from "./agents-sql.ts";
@@ -1633,6 +1634,9 @@ async function makeOwned(
   const { context, rid } = access;
   // Its first token goes to whoever asked: never to a browser a token opened.
   if (firstToken) AccountOps.refuseOpenedMaking(access);
+  // A deleted organization's agents all stop, and none is added, whoever asks: one its own agent
+  // makes before the stopping reaches it too (githost/githost#362).
+  DeletionOps.refuseMaking(context);
   const owner = context.entity;
   const login = owner.login + "/" + body.name;
   let held = AgentsSql.selectLiveByName(context.sql, body.name);
