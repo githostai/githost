@@ -9,6 +9,7 @@ import migration0029 from "../../migrations/ci/0029-tables.sql";
 import migration0030 from "../../migrations/ci/0030-delete-runs.sql";
 import migration0031 from "../../migrations/ci/0031-org-variables.sql";
 import migration0032 from "../../migrations/ci/0032-statuses-by-commit.sql";
+import migration0033 from "../../migrations/ci/0033-dispatches-index.sql";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
@@ -19,6 +20,12 @@ const ciMigrations: readonly Migration[] = [
   { aspect: "ci", version: 30, name: "delete-runs", sql: migration0030 },
   { aspect: "ci", version: 31, name: "org-variables", sql: migration0031 },
   { aspect: "ci", version: 32, name: "statuses-by-commit", sql: migration0032 },
+  {
+    aspect: "ci",
+    version: 33,
+    name: "dispatches-index",
+    sql: migration0033,
+  },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */

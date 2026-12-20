@@ -125,6 +125,8 @@ function putAsks(
   const rows = sql
     .exec<{ path: string; asks: string }>("SELECT path, asks FROM ci_workflows")
     .toArray();
+  // Every workflow ever registered here: nothing removes a file's row once it's gone from the branch.
+  countItems(rows.length);
   for (const r of rows) {
     const now = CiAsks.stored(asks.get(r.path) ?? []);
     if (now !== r.asks)
