@@ -6983,6 +6983,43 @@ jobs:
   );
 
   await check(
+    "Images in comments: pasted into a comment, shown to whoever may read the repository, to nobody else, and deleted by their uploader",
+    async () => {
+      const R = "/acceptance/atlas/images";
+      // The smallest PNG: its signature and an IHDR's start, which is all the type is read from.
+      const png = new Uint8Array([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48,
+        0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0,
+      ]);
+      const up = await b.send(`${R}?alt=The+build+going+green`, png);
+      expect(up.status === 201, `upload: ${up.status} ${up.html}`);
+      const image = JSON.parse(up.html) as { url: string; markdown: string };
+      expect(
+        image.markdown === `![The build going green](${image.url})`,
+        `markdown: ${image.markdown}`,
+      );
+      const path = new URL(image.url).pathname;
+      const shown = await b.get(path);
+      expect(shown.status === 200, `the image: ${shown.status}`);
+      // atlas is private: someone signed out gets what a missing image gets.
+      const stranger = await browser().get(path);
+      const missing = await browser().get(`${R}/${crypto.randomUUID()}`);
+      expect(
+        stranger.status === 404 &&
+          missing.status === 404 &&
+          stranger.html === missing.html,
+        `signed out: ${stranger.status}, missing: ${missing.status}`,
+      );
+      const svg = await b.send(R, new TextEncoder().encode("<svg/>"));
+      expect(svg.status === 415, `an SVG: ${svg.status} ${svg.html}`);
+      const off = await b.send(path, undefined, "DELETE");
+      expect(off.status === 204, `delete: ${off.status} ${off.html}`);
+      const gone = await b.get(path);
+      expect(gone.status === 404, `deleted: ${gone.status}`);
+    },
+  );
+
+  await check(
     "retiring an agent: the issue's timeline reads its work as handed back from it, not as the retirer assigning themselves",
     async () => {
       const A = "/api/v3/repos/acceptance/handback";
@@ -7248,8 +7285,9 @@ jobs:
         body: "See #1 and ask @acceptance-agents/builder.",
       });
       expect(
+        // The new issue is the answer: a line above it only when its text named someone it didn't tell.
         r.status === 303 &&
-          /\/acceptance\/atlas\/issues\/\d+\?done=/.test(r.location ?? ""),
+          /\/acceptance\/atlas\/issues\/\d+(\?done=|$)/.test(r.location ?? ""),
         `create: ${r.status} ${r.location}`,
       );
       issueN = Number(/issues\/(\d+)/.exec(r.location!)![1]);
@@ -12956,6 +12994,31 @@ jobs:
       inBudget(`${base}/views/1/add`, adding);
       v = await audit(`${base}/views/1/add`, adding.html);
       expect(v.length === 0, v.join("\n    "));
+      // Create new issue: which repository (the Project, the viewer's recent ones and its links), then
+      // the repository's own New issue, carrying the title and the Project (one read of it).
+      const asking = await b.get(`${base}/views/1/new?choose=1&title=Fence`);
+      expect(
+        asking.status === 200 && shows(asking.html, "Create new issue"),
+        `${base}/views/1/new: ${asking.status}`,
+      );
+      inBudget(`${base}/views/1/new`, asking);
+      v = await audit(`${base}/views/1/new`, asking.html);
+      expect(v.length === 0, v.join("\n    "));
+      const handed = await b.get(
+        `${base}/views/1/new?in=pj-org%2Fsite&title=Fence`,
+      );
+      expect(
+        handed.status === 303 &&
+          (handed.location ?? "").startsWith("/pj-org/site/issues/new?"),
+        `${base}/views/1/new?in=…: ${handed.status} ${handed.location ?? ""}`,
+      );
+      inBudget(`${base}/views/1/new`, handed);
+      const opening = await b.get(handed.location ?? "");
+      expect(
+        opening.status === 200 && shows(opening.html, "for the project"),
+        `${handed.location ?? ""}: ${opening.status}`,
+      );
+      inBudget("/pj-org/site/issues/new", opening);
       // A heading's menu: sort by it, move it, hide it, each a link to the view with that change.
       const headings = (html: string): string[] =>
         [...html.matchAll(/class="hm-name"[^>]*>([^<]*)</g)].map(
@@ -13924,6 +13987,12 @@ jobs:
       const choose = await b.get(`${home}/views/1/add`);
       expect(choose.status === 200, `${home}/views/1/add: ${choose.status}`);
       inBudget(`${home}/views/1/add`, choose);
+      const askingMine = await b.get(`${home}/views/1/new?choose=1`);
+      expect(
+        askingMine.status === 200,
+        `${home}/views/1/new: ${askingMine.status}`,
+      );
+      inBudget(`${home}/views/1/new`, askingMine);
       // Its archive, with an item in it: the directory's number and one page of items, as an org's.
       const projectId = JSON.stringify(mine.createProjectV2.projectV2.id);
       const draft = await gql<{

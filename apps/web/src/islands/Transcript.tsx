@@ -105,6 +105,8 @@ function Mark({ name, person }: { name: string; person: boolean }) {
 
 const STATE_WORDS: Record<string, string> = {
   starting: "Starting: its words appear once its computer has started it.",
+  // Waiting for a place: the page above says why, and there's nothing of its own yet to say.
+  queued: "",
   running: "Live: new words appear as it works.",
   unheard: "Live, but unreachable: nothing has taken its messages lately.",
   // Out of budget: said once, in the page's pill, with Fund beside it; nothing here.
@@ -910,7 +912,8 @@ export default function Transcript(p: Props) {
           <a href={p.page}>From the start of the conversation</a>
         </p>
       )}
-      {rows.length === 0 ? (
+      {/* Waiting for a place, the page above says so: no box saying it again. */}
+      {rows.length === 0 && state === "queued" ? null : rows.length === 0 ? (
         <p className="tx-empty">
           {startingEmpty
             ? STATE_WORDS.starting

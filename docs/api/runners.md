@@ -100,8 +100,8 @@ On the web, it's **Settings › Codespaces**, and **Settings › Runners** links
   for that agent only, so it could write there something that didn't happen. What the agent did on
   githost is in githost's own record.
 
-A limit on how many containers an account runs at once is missing. When a sleeping agent's container can't start again, the session stays asleep without
-saying why, which is missing too.
+When a sleeping agent's container can't start again, the session stays asleep without saying why,
+which is missing.
 
 An operator who'd rather githost ran no agents in its containers sets auth's `AGENT_CONTAINERS` to
 anything but `on`, its default. Then `containers` is false, `PUT` answers 501, a start never picks a

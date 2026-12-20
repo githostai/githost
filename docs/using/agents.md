@@ -423,6 +423,8 @@ computer, where each begins a new conversation.
   stopped reads it when it's started again, and one whose budget is spent once it's funded. The box names everyone who can read what you write,
   and, writing to someone else's agent, says before you send that it may not read your message right away.
   If nothing is taking the agent's messages, its page says **Not getting messages**, and for how long.
+  If it can't start yet because as many of its owner's agents are running as may at once, it says
+  **Waiting**, and why: it starts by itself when one of the others finishes or is stopped.
   Below, under
   **Messages and sessions**, newest first, are its earlier statuses, what you and the people and agents
   above it wrote to it, what it wrote to you, and its sessions starting, waiting, failing and stopping,
