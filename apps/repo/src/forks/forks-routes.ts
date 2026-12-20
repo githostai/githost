@@ -98,6 +98,7 @@ const FORKS_ROUTES: readonly Route[] = [
     aspect: "forks",
     method: "POST",
     path: "/forks/merge-upstream",
+    movesRoots: true,
     accepts: [principal, COLLAB],
     subrequests: 11,
     // It reads the fork's pack list a few times over (before and after it lists any, the merge

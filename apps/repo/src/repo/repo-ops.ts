@@ -21,6 +21,7 @@ import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
+import * as SwapHold from "../packs/swap-hold.ts";
 import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
@@ -342,6 +343,8 @@ async function editRepo(
       now,
       { act: ActsSql.put(context.sql, act) },
     );
+    if (current.visibility !== after.visibility)
+      SwapHold.giveWay(context.sql, now);
     // Public no longer: the beacon's kept "public" purged once this commits (repo-actor.ts), its
     // wiki's too. A public one's wiki turned off: the wiki's alone.
     if (current.visibility === "public") {
@@ -388,6 +391,7 @@ async function removeRepo(
       now,
       { act: ActsSql.put(context.sql, act) },
     );
+    SwapHold.giveWay(context.sql, now);
     if (current.visibility === "public") enqueueBeaconPurge(context, now);
     // Its pulls into other repositories show their head as deleted (forks/head-gone).
     ForksOps.tellBases(context, actorOf(subject), lastSeq, false);
@@ -797,6 +801,7 @@ async function transferRepo(
         RepoSql.update(context.sql, current, { name: renamed }, now);
       if (person) leaveBehind(context.sql, now);
       const after = RepoSql.updateOwner(context.sql, t, generation, now);
+      SwapHold.giveWay(context.sql, now);
       RecordEvent.event(
         context,
         {

@@ -1385,6 +1385,7 @@ describe("reclaim", () => {
           extras: [`r9202/extra-${String(i)}.pack`],
           older: keys.slice(0, keys.indexOf(pick)),
           kept: first.kept,
+          moved: i + 1,
         });
         expect(queued(c.sql, "packs/reclaim")).toBeGreaterThan(0);
         await collectDue(c, started);
@@ -2698,7 +2699,7 @@ describe("reclaim", () => {
       await finish(c, started, scanned({ [p0]: 100, [p1]: 50 }));
       expect(rewriteOf(started[1]).pack).toBe(p0);
       // As swapRepack says of a merge that took p1 in.
-      ReclaimOps.noteMerged(c.sql);
+      ReclaimOps.noteMerged(c.sql, [p1]);
       PacksSql.deletePack(c.sql, p1);
       await finish(c, started, rewritten(started));
       expect(started.map((r) => r.job.kind)).toEqual([

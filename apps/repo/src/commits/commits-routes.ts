@@ -16,6 +16,7 @@ const COMMITS_ROUTES: readonly Route[] = [
     aspect: "commits",
     method: "POST",
     path: "/commits",
+    movesRoots: true,
     // The fronts' writes (mcp's commit_files and the web's edits) on the caller's seal.
     accepts: [principal, job, service(FRONTS, "collab")],
     subrequests: 18,
@@ -29,6 +30,7 @@ const COMMITS_ROUTES: readonly Route[] = [
     aspect: "commits",
     method: "POST",
     path: "/commits/file",
+    movesRoots: true,
     accepts: [principal, service(FRONTS, "collab")],
     subrequests: 31,
     summary:

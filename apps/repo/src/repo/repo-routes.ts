@@ -257,6 +257,7 @@ const REPO_ROUTES: readonly Route[] = [
     aspect: "refs",
     method: "DELETE",
     path: "/refs",
+    movesRoots: true,
     accepts: [principal, COLLAB],
     subrequests: 5,
     summary:
@@ -349,6 +350,7 @@ const REPO_ROUTES: readonly Route[] = [
     aspect: "refs",
     method: "DELETE",
     path: "/refs/kept/:seq(\\d+)",
+    movesRoots: true,
     accepts: [principal, COLLAB],
     subrequests: 1,
     summary:
@@ -370,6 +372,7 @@ const REPO_ROUTES: readonly Route[] = [
     aspect: "refs",
     method: "POST",
     path: "/refs/kept/:seq(\\d+)/restore",
+    movesRoots: true,
     accepts: [principal, COLLAB],
     subrequests: 13,
     summary:

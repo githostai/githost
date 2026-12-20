@@ -173,6 +173,20 @@ type ReceiveStarted =
     };
 
 /**
+ * Commit's answer: the push's report, or `again`: a pack the engine checked it against was rewritten
+ * meanwhile, so nothing is applied, the receive stays open, and the engine is to check the same pack
+ * once more, with this in place of start's grant and sizing.
+ */
+type ReceiveCommitted =
+  | { readonly report: Report }
+  | { readonly again: ReceiveAgain };
+
+type ReceiveAgain = Pick<
+  EngineReceiveHead,
+  "grant" | "scope" | "objects" | "bytes"
+>;
+
+/**
  * What commit reads of the engine's answer (engine.ts ReceiveAnswer, narrowed by RepoService): a push
  * the engine's class can't hold, or what it checked and stored.
  */
@@ -256,9 +270,16 @@ interface ReceiveCommit {
   readonly repoPath: string | null;
   /**
    * The pack was written to R2 at the receive's key before the engine saw it: it's
-   * there whatever the engine answered, so it's garbage unless this commit lists it.
+   * there whatever the engine answered, so it's garbage unless this commit lists it. So may one
+   * checked again be, by the check before.
    */
   readonly staged: boolean;
+  /**
+   * Which of the push's checks this is, from 1 (RECEIVE_CHECKS at most). Absent: the caller can't
+   * have it checked again, so this one decides. An import, a ref moved by the API, or a RepoService
+   * from before the field, which a deploy leaves calling for a few minutes.
+   */
+  readonly check?: number | undefined;
 }
 
 /**
@@ -306,7 +327,9 @@ export type {
   EngineCall,
   FetchPlan,
   FetchWait,
+  ReceiveAgain,
   ReceiveCommit,
+  ReceiveCommitted,
   ReceiveOutcome,
   PushChanged,
   ProposeOptions,

@@ -12,6 +12,9 @@
 //   branches at commits, protection's force and merge rules, path grants), the refs applied per
 //   ref (or all, atomic) with their compare-and-swap, the pack recorded, `refs.pushed` events, and
 //   the usage settle enqueued. A push that applied nothing leaves its pack to collection.
+//   A pack the engine relied on was rewritten meanwhile: it may have held an object only there, so
+//   nothing is applied, and RepoService has the engine check the push again, against the packs
+//   listed now (checkAgain), RECEIVE_CHECKS times in all.
 //
 // refs/for/<branch>: each opens or updates a pull request in commit's transaction (git-propose.ts),
 // at most Pulls.MAX_PROPOSALS a push; the ref itself is never stored.
@@ -83,7 +86,9 @@ import {
   anonymous,
   GIT_PUSH,
   opened,
+  type ReceiveAgain,
   type ReceiveCommit,
+  type ReceiveCommitted,
   type ReceiveStage,
   type ReceiveStart,
   type ReceiveStarted,
@@ -97,6 +102,9 @@ import type * as TenantPort from "../repo/tenant-port.ts";
 /** An import's refs/for refs: an import brings history, and opens no pull request. */
 const REVIEWS_NOT_YET =
   "refs/for/* reviews aren't served by this host yet; push a branch and open a pull request";
+
+const REWRITTEN =
+  "githost: the repository's storage was rewritten during this push; push again";
 
 const FOR = "refs/for/";
 /** Main's words for a refs/for ref that names no branch, and for deleting one. */
@@ -492,24 +500,7 @@ async function openReceive(
     ReceivesOps.sweepReceives(context.sql, now);
     return listed;
   });
-  const keys = packs.map((p) => p.key);
-  const live = new Set(keys);
-  const scope: GrantScope = {
-    read: readPrefixes(keys, prefix),
-    keys,
-    forget: PacksSql.selectForgetNow(context.sql, live, Date.now()),
-  };
-  const grant = await mintPacksGrant(context.env.SERVICE_KEYS, {
-    purpose: "push",
-    for: subjectOf(access).accountId,
-    repo: prefix,
-    write: prefix,
-    scope,
-    // A call's grant: the engine checks it once, when the call opens (its own egress token, six
-    // hours, carries the upload after), and refuses one past 10 minutes. Only the receive's exp
-    // follows the push's window.
-    rid: crypto.randomUUID(),
-  });
+  const given = await grantPush(access, packs);
   const headRef = "refs/heads/" + context.entity.defaultBranch;
   const headOid = RefsSql.select(context.sql, headRef)?.oid;
   const subject = subjectOf(access);
@@ -531,12 +522,9 @@ async function openReceive(
       id,
       notice: held.notice,
       engine: {
-        grant,
-        scope,
+        ...given,
         key,
         commands: allowed,
-        objects: packs.reduce((n, p) => n + p.objects, 0),
-        bytes: packs.reduce((n, p) => n + p.bytes, 0),
         head: headOid === undefined ? null : { ref: headRef, oid: headOid },
         hooks: PushHooksJudge.specOf(hooks.registration),
         pathGrant: engineScopes(paths.scopes),
@@ -562,6 +550,38 @@ async function openReceive(
       choosesDefault,
       hooks,
     },
+  };
+}
+
+/** What the engine checks a push against: `packs`, granted and sized. */
+async function grantPush(
+  access: Repo.ContextAccess,
+  packs: readonly PacksSql.Val[],
+): Promise<ReceiveAgain> {
+  const { context } = access;
+  const prefix = storageKey(context.entity.repoId);
+  const keys = packs.map((p) => p.key);
+  const scope: GrantScope = {
+    read: readPrefixes(keys, prefix),
+    keys,
+    forget: PacksSql.selectForgetNow(context.sql, new Set(keys), Date.now()),
+  };
+  const grant = await mintPacksGrant(context.env.SERVICE_KEYS, {
+    purpose: "push",
+    for: subjectOf(access).accountId,
+    repo: prefix,
+    write: prefix,
+    scope,
+    // A call's grant: the engine checks it once, when the call opens (its own egress token, six
+    // hours, carries the upload after), and refuses one past 10 minutes. Only the receive's exp
+    // follows the push's window.
+    rid: crypto.randomUUID(),
+  });
+  return {
+    grant,
+    scope,
+    objects: packs.reduce((n, p) => n + p.objects, 0),
+    bytes: packs.reduce((n, p) => n + p.bytes, 0),
   };
 }
 
@@ -597,8 +617,60 @@ async function stageReceive(
   return { uploadId: upload.uploadId };
 }
 
+/** Times the engine checks one push: the first, and again for a pack rewritten meanwhile. */
+const RECEIVE_CHECKS = 3;
+
+/** Whether the engine relied on a pack a rewrite has replaced since: it may have dropped what was found there. */
+function reliedOnRewritten(sql: SqlStorage, used: readonly string[]): boolean {
+  const rewritten = PacksSql.selectRewritten(sql);
+  return used.some((k) => rewritten.has(k));
+}
+
 /**
- * A push's commit. A pack stored bigger than what its start reserved (an undeclared length's
+ * What the engine is to check a push against once more, when it passed a check that relied on a pack
+ * rewritten since: the packs listed now, as start lists them. Undefined: its commit decides. Nothing
+ * is applied and the receive stays open, with its own expiry. Only for the claim that opened it,
+ * since it answers a grant. No call.
+ *
+ * A githost token this check found isn't sent for revoking unless the last check finds it too. That's
+ * a choice: refused for a missing object, the push lands nothing anybody can read, and sending it
+ * again finds the token again.
+ */
+async function checkAgain(
+  access: Repo.ContextAccess,
+  req: ReceiveCommit,
+): Promise<ReceiveAgain | undefined> {
+  const { context } = access;
+  const { sql } = context;
+  const o = req.outcome;
+  if (
+    req.check === undefined ||
+    req.check >= RECEIVE_CHECKS ||
+    o.kind !== "received" ||
+    o.error !== null ||
+    !reliedOnRewritten(sql, o.used)
+  )
+    return undefined;
+  const packs = context.storage.transactionSync(
+    (): PacksSql.Val[] | undefined => {
+      PacksSql.dropForgotten(sql, o.forgotten);
+      const listed = PacksSql.select(sql).filter((p) => !p.hidden);
+      return PacksSql.relistReceive(
+        sql,
+        req.id,
+        access.sealHash,
+        listed.map((p) => p.key),
+        Date.now(),
+      )
+        ? listed
+        : undefined;
+    },
+  );
+  return packs === undefined ? undefined : grantPush(access, packs);
+}
+
+/**
+ * A push's commit, or what to check it against again (checkAgain). A pack stored bigger than what its start reserved (an undeclared length's
  * guess) reserves the rest first, as main refuses a pack bigger than the storage left: refused
  * there, nothing applies. One more Tenant call, only then; its hold is released once the settle
  * charges the whole pack.
@@ -606,8 +678,18 @@ async function stageReceive(
 async function commitReceive(
   access: Repo.ContextAccess,
   req: ReceiveCommit,
-): Promise<Report> {
+): Promise<ReceiveCommitted> {
   requireService(opened(access), GIT_PUSH);
+  const again = await checkAgain(access, req);
+  return again === undefined
+    ? { report: await commitChecked(access, req) }
+    : { again };
+}
+
+async function commitChecked(
+  access: Repo.ContextAccess,
+  req: ReceiveCommit,
+): Promise<Report> {
   const { context } = access;
   const o = req.outcome;
   const sent = await leakedSent(access, o);
@@ -813,6 +895,9 @@ function applyReceive(
         [],
         [TOKENS_UNSENT],
       );
+    // Checked again, it fails for want of what only the rewritten pack held: not the pack's fault.
+    if (o.error !== null && req.check !== undefined && req.check > 1)
+      return end("packs rewritten during the push", REWRITTEN, "ok");
     if (o.error !== null)
       return end("unpack failed", "unpacker error", o.error);
     // Bigger than the storage left (commitReceive): refused whole, its pack collected.
@@ -820,13 +905,10 @@ function applyReceive(
       return end("storage limit", STORAGE_LIMIT, overLimit);
     // A pack a rewrite replaced: the rewrite dropped what was unreachable at its roots, and the
     // engine may have found this push's tip or a reference only there. Refused as stale, as the
-    // gateway does (reclaim_gone): its copy lists it `merged`, which mustn't count.
-    const rewritten = PacksSql.selectRewritten(sql);
-    if (o.used.some((k) => rewritten.has(k)))
-      return end(
-        "packs rewritten during the push",
-        "githost: the repository's storage was rewritten during this push; push again",
-      );
+    // gateway does (reclaim_gone): its copy lists it `merged`, which mustn't count. A push git sent
+    // was checked again before this (checkAgain), and is refused only past its last check.
+    if (reliedOnRewritten(sql, o.used))
+      return end("packs rewritten during the push", REWRITTEN);
     // A pack a repack merged since is gone, but every object it held is in a listed pack still
     // (the repack's output, or a kept pack), so what the engine checked against it stands:
     // background maintenance never refuses a push, however many repacks ran during it. Only a pack

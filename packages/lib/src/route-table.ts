@@ -91,6 +91,11 @@ interface Route {
    * (can() holds that to its own new ended/ branch), or records what the agent already spent.
    */
   readonly whileStopped?: true;
+  /**
+   * A repository's route that moves a root (a ref, a pull request's head, an object made by the API):
+   * it waits out the hold a removal's last step takes (repo's packs/swap-hold.ts), 30 s at most.
+   */
+  readonly movesRoots?: true;
 }
 
 const PATTERN_CHARS = /[.*+?^${}()|[\]\\]/g;
