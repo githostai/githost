@@ -3927,6 +3927,18 @@ describe("rows at two sizes", () => {
     await settleRepo(repoId);
     await sendKeys(repoId);
 
+    // Each key's count of agents, kept by triggers (migrations/keys 0015), is what its givings say.
+    const miscounted = await runInDurableObject(
+      keysOf(repoId),
+      (_held: unknown, state: DurableObjectState) =>
+        state.storage.sql
+          .exec(
+            "SELECT number FROM keys_saved k WHERE users <> " +
+              "(SELECT COUNT(*) FROM keys_users u WHERE u.number = k.number)",
+          )
+          .toArray().length,
+    );
+    expect(miscounted).toBe(0);
     return { repoId, agents, first, key, asks };
   }
 
