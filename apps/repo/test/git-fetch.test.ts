@@ -1065,15 +1065,19 @@ describe("readPrefixes", () => {
 });
 
 describe("whether a followed clone's reader may still read", () => {
-  /** RepoDomain's plan of the owner's clone of `widgets`, and whom its follow reads for. */
-  async function plannedReader(): Promise<Acts.Def> {
-    const res = await stub(921).fetch("https://repo/git/fetch", {
+  /** Whom the follow of `claim`'s clone reads for, as RepoDomain plans it; the owner's of `widgets`. */
+  async function plannedReader(
+    repoId = 921,
+    name = "widgets",
+    claim?: string,
+  ): Promise<Acts.Def> {
+    const res = await stub(repoId).fetch("https://repo/git/fetch", {
       method: "POST",
       headers: {
-        authorization: "Bearer " + (await gitClaim(true)),
+        authorization: "Bearer " + (claim ?? (await gitClaim(true))),
         "content-type": "application/json",
       },
-      body: JSON.stringify(fetchHead("widgets", { deepen: 1 })),
+      body: JSON.stringify(fetchHead(name, { deepen: 1 })),
     });
     const plan: unknown = await res.json();
     const reader = Acts.parse(
@@ -1083,8 +1087,8 @@ describe("whether a followed clone's reader may still read", () => {
     return reader;
   }
 
-  const ask = async (claim: string, reader: Acts.Def) => {
-    const res = await stub(921).fetch("https://repo/git/still-reads", {
+  const ask = async (claim: string, reader: Acts.Def, repoId = 921) => {
+    const res = await stub(repoId).fetch("https://repo/git/still-reads", {
       method: "POST",
       headers: {
         authorization: "Bearer " + claim,
@@ -1095,19 +1099,87 @@ describe("whether a followed clone's reader may still read", () => {
     return { status: res.status, body: await res.json<unknown>() };
   };
 
-  it("is asked by RepoService alone, of the account as it stands now", async () => {
-    const owner = await plannedReader();
-    expect(owner.accountId).toBe(OWNER.id);
-    const own = await testSeal({
+  const ownClaim = (): Promise<string> =>
+    testSeal({
       iss: "repo",
       key: TEST_KEYS.repoPrivate,
       sub: { kind: "service", purpose: "git-follow", anonymous: true },
     });
+
+  it("lets a visitor's clone of a public repository go on, until it's made private", async () => {
+    await repository(
+      926,
+      "shown",
+      "public",
+      [["refs/heads/main", MAIN, null]],
+      [pack(926, 1, { bottom: [], heads: [MAIN] })],
+    );
+    // The owner's token that names another repository reads this one as a visitor does.
+    const narrow = await testSeal({
+      iss: "git",
+      key: TEST_KEYS.gitPrivate,
+      sub: {
+        kind: "service",
+        purpose: "fetch",
+        on: await testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: {
+            ...OWNER,
+            credential: { kind: "token", id: "tok1", expiresAt: null },
+            token: {
+              id: "tok1",
+              scopes: { contents: "read" },
+              repos: [921],
+              refs: null,
+              paths: null,
+              expiresAt: null,
+              agentsOrg: null,
+            },
+          },
+        }),
+      },
+    });
+    const visitors = [
+      await plannedReader(926, "shown", await gitClaim(false)),
+      await plannedReader(926, "shown", narrow),
+    ];
+    const asked = async (): Promise<unknown[]> => {
+      const own = await ownClaim();
+      const said: unknown[] = [];
+      for (const v of visitors) said.push((await ask(own, v, 926)).body);
+      return said;
+    };
+    expect(await asked()).toEqual([{ reads: true }, { reads: true }]);
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: OWNER,
+    });
+    const edited = await stub(926).fetch("https://repo/", {
+      method: "PATCH",
+      headers: {
+        authorization: "Bearer " + seal,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ visibility: "private" }),
+    });
+    expect(edited.status).toBe(200);
+    expect(await asked()).toEqual([{ reads: false }, { reads: false }]);
+  });
+
+  it("is asked by RepoService alone, of the account as it stands now", async () => {
+    const owner = await plannedReader();
+    expect(owner.accountId).toBe(OWNER.id);
+    const own = await ownClaim();
     expect(await ask(own, owner)).toEqual({
       status: 200,
       body: { reads: true },
     });
-    for (const gone of [{ ...owner, accountId: 12, login: "gone" }, Acts.nobody])
+    for (const gone of [
+      { ...owner, accountId: 12, login: "gone" },
+      Acts.nobody,
+    ])
       expect(await ask(own, gone)).toEqual({
         status: 200,
         body: { reads: false },
