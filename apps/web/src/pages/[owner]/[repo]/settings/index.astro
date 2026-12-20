@@ -277,7 +277,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
             <div class="field">
               <label for="about-topics">Topics</label>
               <input id="about-topics" name="topics" type="text" autocomplete="off" spellcheck="false" value={about.topics.join(" ")} aria-describedby="about-topics-hint" />
-              <span class="hint" id="about-topics-hint">What it's about, so people find it: <code>topic:</code> in search finds every public repository with one. Lowercase words, numbers and hyphens, separated by spaces, {MAX_TOPICS} at most.</span>
+              <span class="hint" id="about-topics-hint">Words people can search for with <code>topic:</code>. Lowercase words, numbers and hyphens, separated by spaces, {MAX_TOPICS} at most.</span>
             </div>
             <div class="field">
               <label for="about-branch">Default branch</label>
