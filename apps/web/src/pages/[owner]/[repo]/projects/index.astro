@@ -43,7 +43,7 @@ const actions = linkable !== undefined || tab.canCreate;
   <ProjectList path={projectsPath(name)} search={q} page={page} at={tab.at} whose="the linked" owners>
     {actions && <Fragment slot="actions">
       {linkable !== undefined && (
-        <Menu label="Link a project" caret align="end" class="rp-link" open={linkable.q !== ""}>
+        <Menu label="Link a project" caret align="end" class="rp-link" wide open={linkable.q !== ""}>
           <p class="menu-head" id="link-project">{linkable.projects.some((p) => p.linked) ? "Projects linked to this repository" : "Link a project to this repository"}</p>
           {(linkable.q !== "" || linkable.more) && <MenuFilter name="link_q" value={linkable.q} label="Find a project" shown={linkable.projects.length} total={linkable.more ? atLeast(linkable.projects.length) : exactly(linkable.projects.length)} noun={["project", "projects"]} hash="link-project" focus={linkable.q !== ""} />}
           {linkable.projects.length === 0 ? <p class="menu-note">{linkable.q !== "" ? "No project matches." : `${owner} has no open projects to link.`}</p> : (
@@ -79,5 +79,4 @@ const actions = linkable !== undefined || tab.canCreate;
   .rp-link-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   /* A linked one carries the check; the others keep its room, so the names line up. */
   :global(.rp-link [aria-pressed="false"] .rp-check) { visibility: hidden; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Menu and its items) */
-  :global(.rp-link .menu-panel) { max-width: min(24rem, calc(100vw - 2rem)); } /* global: reaches into Menu's panel, for a width its prop doesn't offer; waits for a variant (#392) */
 </style>
