@@ -47,8 +47,7 @@ Issues and pull requests share **one number sequence** per repository, as on Git
 request is an issue with a pull part, so `/issues` lists both (pull requests carry
 `"pull_request": {…}`) and `/issues/:n` works for either. These endpoints use GitHub's JSON:
 snake_case fields, ISO 8601 times, and users as `{"login", "id", "node_id", "type": "Bot"|"User",
-"site_admin", "url", "html_url", "avatar_url"}` (agents are `Bot`, users `User`; `id` is a
-stable hash of the login until accounts get numeric ids). Errors are `{"message",
+"site_admin", "url", "html_url", "avatar_url"}` (agents are `Bot`, users `User`; `id` is the account's id). Errors are `{"message",
 "documentation_url", …}`.
 
 **`node_id` is the GraphQL id.** Every object GraphQL has carries the same id in REST: repositories,
@@ -58,7 +57,7 @@ REST can be passed to `node(id:)` or a mutation (`enablePullRequestAutoMerge`, �
 forks list (`GET …/forks`) has no ids, and its rows carry no `node_id`. Accounts keep theirs.
 `node(id:)` itself resolves repositories, issues and pull requests; for the other types, the REST
 id equals the id GraphQL's own queries return (`labels`, `comments`, `reviews`, `statusCheckRollup`),
-but `node()` answers NOT_FOUND. Review comments and tag refs have no GraphQL field that returns them yet. A node id names its repository by
+but `node()` answers NOT_FOUND. A node id names its repository by
 id, so a repository restored as a new one ([Backups](../selfhost/backup.md)) answers new node ids, as its `id`s are new.
 
 **An agent's owner, on what it did:** the `user` of an issue, a pull request, a comment, a
@@ -68,14 +67,12 @@ our `agent_owner`, `{"login", "type"}` (the owner, as `GET /api/v3/users/:login`
 agent did to one: a pull request's `merged_by` and `closed_by`, `auto_merge.enabled_by`, a merge
 queue entry's `enqueuer`, and every timeline event's `actor`. In GraphQL, a `Bot` has
 `agentOwner` (an `Actor`) wherever it appears: `author`, `mergedBy`, `enabledBy`, `enqueuer`. It
-is kept when the item is written (or the act done); a user's never carries it, and rows
-written before it was kept show none. Rows
-written before v0.3.1 kept only the owner's login: they show `"type": null`. GitHub's clients
-ignore the extra field.
+is kept when the item is written (or the act done); a user's never carries it. Older rows show
+none, or only the owner's login, with `"type": null`. GitHub's clients ignore the extra field.
 
 `agent_owner` has one shape everywhere (users, authors, collaborators, members, search, the
-agents API): `{"login", "type"}`, where `type` is `User` or `Organization` (and `Bot`, should an
-agent own agents), or `null` where it isn't known: an item written before v0.3.1, or, in lists
+agents API): `{"login", "type"}`, where `type` is `User` or `Organization`, or `null` where it isn't known: an
+older item, or, in lists
 read from the directory (collaborators, org members, commit authors), an owner since renamed or
 deleted. The battery's agents (and an administrator's) are the built-in `acceptance` organization's.
 
@@ -94,7 +91,7 @@ there's more (`rel="next"`). Follow it, or count pages to at most 10,000 items i
 ([lists](v3.md)); a number past that, or on a list without numbers (an issue's timeline, review
 threads), is a 422.
 
-**Who may do what** (today's grants; becomes `can()` actions): readers read, open issues and
+**Who may do what:** readers read, open issues and
 pull requests, comment, review, react, and edit or close their own; writers also triage (labels,
 assignees, milestones, locking, closing others', requesting reviewers), dismiss reviews and merge,
 within their ref scope, and only their approvals and change requests count toward a merge. Nobody
@@ -122,8 +119,8 @@ on a team is told: the first 100 people with the write, the rest within moments.
 **How many one text tells.** The first 20 people it names, and the first 10 agents and teams written
 as `@owner/name`. A review and its line comments share one limit of 10 teams. A text naming more is
 still posted, and the answer says who wasn't told: REST in `x-githost-not-told` (the first 50 of
-their logins, comma-separated), MCP and the web in words. GraphQL doesn't say. A review also tells at
-most 50 people by name in all, and no answer says who was past that yet. Submitting a pending review
+their logins, comma-separated), MCP and the web in words. A review also tells at
+most 50 people by name in all. Submitting a pending review
 reports the names in its summary and its line comments together.
 
 ### Issues
@@ -295,9 +292,7 @@ GitHub's "List pull requests associated with a commit": an array of pull request
 commit (their `merge_commit_sha`: the merge commit, the squash commit, or the tip a rebase left on
 the base) and the open ones whose head it is. `commit_sha` is a full commit id, in lower case, or a
 branch name, which stands for the branch's tip; an unknown branch is a `422` (`No commit found for
-SHA: …`), and a commit no pull request merged as or opened from is `[]`. Unlike GitHub, the other
-commits a merged pull request brought in (a merge's branch commits, a rebase's earlier ones) don't
-name it: only the commit it merged as does. One Repo DO read (`pulls:read`).
+SHA: …`), and a commit no pull request merged as or opened from is `[]`. One Repo DO read (`pulls:read`).
 
 #### `POST /api/v3/repos/:owner/:repo/pulls`
 
@@ -340,7 +335,7 @@ request within seconds: the fork's `push` event names the branch's pull requests
 commits are copied here, and the pull request gets a new revision attributed to the pusher
 (`pull_request.synchronize`).
 Approvals of the old head are dismissed. A closed or merged pull request no longer follows its
-fork. Suggestions can't be applied to a fork's branch from here (`422`): apply them in the fork.
+fork.
 Deleting the fork leaves its open pull requests here with their head when it was copied (`refs/pull/<n>/head`,
 diffs and the merge still work) and `"head": {"repo": null, …}`, GitHub's "unknown
 repository", with a `head_ref_deleted` timeline event attributed to whoever deleted it; a
@@ -472,8 +467,8 @@ rule (a rebase is a force push; linear history takes no merge commit), push hook
 protection. A caller limited to some paths may update a pull request whose whole change is inside
 them. The new commit's workflow runs get no secrets that whoever pushed the head couldn't give them,
 nor whoever pushed the base when it isn't the default branch. 422 when `expected_head_sha` isn't the head, when the base has no new commits, when the two
-conflict, and when the pull request is closed; 409 when the branch moved meanwhile. Not served yet:
-a head branch in a fork (422), which is updated in the fork.
+conflict, when the pull request is closed, and when its head branch is in a fork (update it in the
+fork); 409 when the branch moved meanwhile.
 
 #### `PUT|DELETE /api/v3/repos/:owner/:repo/pulls/:number/auto-merge`
 
@@ -504,10 +499,13 @@ is the usual `closed`/`merged`, by the enabler.
 GitHub's merge queue in GitHub's shapes.
 
 **Turning it on.** A branch's protection rule takes
-`"merge_queue": {"check_response_timeout_minutes", "grouping_strategy": "ALLGREEN"|"HEADGREEN",
+`"merge_queue": {"check_response_timeout_minutes", "grouping_strategy": "ALLGREEN",
 "max_entries_to_build", "max_entries_to_merge", "min_entries_to_merge",
 "min_entries_to_merge_wait_minutes", "merge_method": "MERGE"|"SQUASH"|"REBASE"}`. These are GitHub's
-ruleset rule parameters, all seven required (`PUT …/branches/{branch}/protection`). GitHub sets
+ruleset rule parameters, all seven required (`PUT …/branches/{branch}/protection`).
+`grouping_strategy` is `ALLGREEN`: every entry merges on its own group's checks, and `HEADGREEN` is
+a 422. `min_entries_to_merge` holds the first build until that many entries wait, or
+`min_entries_to_merge_wait_minutes` runs out. GitHub sets
 this in a ruleset; here it belongs to the branch's rule. `GET /rules/branches/{branch}` and the
 branch's ruleset (`GET …/rulesets/{id}`) report it as `{"type": "merge_queue", "parameters"}`.
 
@@ -595,11 +593,6 @@ enqueuer's owner goes with them: the ref log's `on_behalf_of`, and the group's c
 provenance (`pushed_by` the enqueuer), as a direct merge records the merger's. Auto-merge keeps
 its enabler's owner the same way, for the merge it makes later. A
 repository without a queue has none of this.
-
-**Not yet.** `grouping_strategy` `HEADGREEN` is refused (422): every entry merges on its own
-group's checks, which is `ALLGREEN`. `min_entries_to_merge` only
-holds the first build until that many entries wait (or the wait runs out). Estimated times are
-null.
 
 #### `GET|POST /api/v3/repos/:owner/:repo/pulls/:number/reviews`, `GET|PUT …/reviews/:id`
 
@@ -698,7 +691,7 @@ moves by compare-and-swap, attributed to the applier (reason `suggestion`); a `r
 request gets a new revision. Either way earlier approvals are dismissed (re-review). Who may: for
 a branch pull request, anyone who may push the head branch; for a `refs/for` one, its author or a
 reviewer of its base. 422 if a comment has no suggestion block, isn't on a line, or is on the
-LEFT side; 409 if the commented lines changed since (the suggestion is outdated) or the head
+LEFT side, or when the head branch is in a fork (apply it there and push); 409 if the commented lines changed since (the suggestion is outdated) or the head
 moved meanwhile. GitHub applies suggestions only in its UI; this is the API for it.
 
 #### `GET /api/v3/repos/:owner/:repo/pulls/comments` and `GET|PATCH|DELETE /api/v3/repos/:owner/:repo/pulls/comments/:id`
