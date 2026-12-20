@@ -166,6 +166,28 @@ const WAITING: Order<Reviews.Listed> = {
 };
 
 /**
+ * Reviews in an order a search asks for (each source's keyset: `<order>.<key>.<repoId>.<number>`,
+ * the created orders' key the number).
+ */
+function reviewsIn(order: Reviews.SearchOrder): Order<Reviews.Listed> {
+  const head = order + ".";
+  const keyOf = (r: Reviews.Listed): number =>
+    order === "updated-asc" ? r.updatedAt : r.number;
+  return {
+    desc: order === "created-desc",
+    key: (r) => [keyOf(r), r.repoId, r.number],
+    at(cursor) {
+      if (!cursor.startsWith(head)) return gone();
+      const parts = cursor.slice(head.length).split(".").map(Number);
+      return parts.length === 3 && parts.every(Number.isSafeInteger)
+        ? parts
+        : gone();
+    },
+    after: (r) => head + [keyOf(r), r.repoId, r.number].join("."),
+  };
+}
+
+/**
  * Search matches for the words `q`, in directory-narrow.ts's order: tier by how the name meets the
  * words, then pushed newest first, then id. Each source keys a match from its own row exactly as the
  * merge does here, so every source agrees (each source's keyset: `<tier>.<pushedAt>.<repoId>`).
@@ -390,6 +412,7 @@ export {
   WAITING,
   repoOrder,
   REVIEWS,
+  reviewsIn,
   searchOrder,
   decodeCursor,
   encodeCursor,
