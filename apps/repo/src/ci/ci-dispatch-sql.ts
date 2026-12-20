@@ -235,6 +235,27 @@ function dispatchOfRunning(
     .toArray()[0];
 }
 
+/**
+ * The run among `runIds` whose dispatch was made after `ref`'s, the newest if several: a seek for
+ * each. Dispatches are never deleted, so their rowids are the order they were made in.
+ */
+function newerRun(
+  sql: SqlStorage,
+  ref: Dispatch.Ref,
+  runIds: readonly number[],
+): number | undefined {
+  if (runIds.length === 0) return undefined;
+  return sql
+    .exec<{ runId: number }>(
+      "SELECT g.run_id AS runId FROM ci_registrations g JOIN ci_dispatches d ON d.dispatch_id = g.dispatch_id " +
+        "WHERE g.run_id IN (SELECT value FROM json_each(?)) " +
+        "AND d.rowid > (SELECT rowid FROM ci_dispatches WHERE dispatch_id = ?) ORDER BY d.rowid DESC LIMIT 1",
+      JSON.stringify(runIds),
+      ref.dispatchId,
+    )
+    .toArray()[0]?.runId;
+}
+
 /** The dispatch that first registered run `runId`: its first registration's. */
 function firstDispatchOf(
   sql: SqlStorage,
@@ -342,6 +363,7 @@ export {
   disarm,
   insertRegistration,
   dispatchOfRunning,
+  newerRun,
   firstDispatchOf,
   selectRegistering,
   rerunWaiting,
