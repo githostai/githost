@@ -52,6 +52,8 @@ interface AccountLine {
   agentsAll?: unknown[];
   /** A person's choice for an agent (#105): {by: login | null, at, grant}. */
   chosen?: unknown;
+  /** An organization's that nobody has answered (#197). */
+  invitations?: { login: string }[] | undefined;
   identities?: unknown[] | undefined;
   signin?:
     | { invites?: { usedBy?: string | undefined }[] | undefined }
@@ -209,6 +211,8 @@ async function wikiCopied(
 
 /** hal's repository for the cases a real backup has and the rest of the round trip doesn't. */
 const CASES = "restore-cases";
+/** The one an agent of hal's made, which it reaches by having made it and not by its grant's names. */
+const MADE = "made-by-agent";
 /** Over scripts/backup.ts's 64 MiB a single PUT takes: the restore sends it in parts. */
 const BIG = (64 << 20) + 1;
 
@@ -216,8 +220,9 @@ const BIG = (64 << 20) + 1;
  * What a real backup has that the restore must bring back through its own routes, on hal's
  * (the acceptance interface's are left out of a restore, so its revoked agent and saved key never
  * reach one): an agent of hal's, revoked; hal's rate limit and plan, set by an administrator; a
- * saved key on a repository of hal's; a release asset too big for one request; and what an agent said
- * there, naming a repository that's public and one that's private.
+ * saved key on a repository of hal's; a release asset too big for one request; what an agent said
+ * there, naming a repository that's public and one that's private; invitations to uporg and to that
+ * repository which upid hasn't answered; and a repository one of hal's agents made.
  */
 async function seedRestoreCases(
   admin: ReturnType<typeof client>,
@@ -327,6 +332,89 @@ async function seedRestoreCases(
       problems.push(`the status beside ${beside} was answered ${said}`);
   }
   problems.push(...(await saysShown(hal, "before the backup", true)));
+  await hal.json("PUT", "/api/v3/orgs/uporg/memberships/upid", {
+    body: { role: "member" },
+  });
+  await hal.json("PUT", `/api/v3/repos/hal/${CASES}/collaborators/upid`, {
+    body: { permission: "push" },
+  });
+  const maker = await hal.json<{ token: string }>(
+    "POST",
+    "/api/v3/user/agents",
+    {
+      body: {
+        name: "tr-maker",
+        grant: {
+          permissions: {
+            administration: "write",
+            contents: "write",
+            metadata: "read",
+          },
+          repositories: [`hal/${CASES}`],
+          make_repositories: true,
+        },
+      },
+    },
+  );
+  const makerC = client(admin.base, maker.token);
+  await makerC.json("POST", "/api/v3/user/repos", {
+    body: { name: MADE, private: true },
+  });
+  await makerC.json("PUT", `/api/v3/repos/hal/${MADE}/contents/README.md`, {
+    body: {
+      message: "A first commit, by the agent that made it",
+      content: Buffer.from("made by an agent\n").toString("base64"),
+    },
+  });
+  return problems;
+}
+
+/** What a backup has of who was invited to a repository and which agents made it. */
+async function waitingOf(
+  c: ReturnType<typeof client>,
+  repo: string,
+): Promise<string> {
+  // As they stand now: these two reads aren't the snapshot's, so they take any export's name.
+  const at = `/api/repos/${repo}/export/now`;
+  const { invitations } = await c.json<{ invitations: unknown[] }>(
+    "GET",
+    `${at}/invitations`,
+  );
+  const { agents } = await c.json<{ agents: string[] }>("GET", `${at}/makers`);
+  return JSON.stringify({ invitations, agents });
+}
+
+/** The invitations and makers the backup in `all` has, and the same on the instance restored from it. */
+async function waitingBack(
+  o: ReturnType<typeof client>,
+  all: string,
+  accounts: readonly AccountLine[],
+): Promise<string[]> {
+  const problems: string[] = [];
+  const uporg = accounts.find((a) => a.login === "uporg")?.invitations ?? [];
+  if (uporg.length !== 1 || uporg[0]?.login !== "upid")
+    problems.push(
+      `backup: uporg's invitations are ${JSON.stringify(uporg)}, not one to upid`,
+    );
+  for (const [name, who] of [
+    [CASES, "upid"],
+    [MADE, "hal/tr-maker"],
+  ] as const) {
+    const was = JSON.parse(
+      readFileSync(join(all, "hal", name, "grants.json"), "utf8"),
+    ) as { invitations: unknown[]; makers: string[] };
+    const saved = JSON.stringify({
+      invitations: was.invitations,
+      agents: was.makers,
+    });
+    if (!saved.includes(`"${who}"`))
+      problems.push(`backup: hal/${name} doesn't have ${who}: ${saved}`);
+    const is = await waitingOf(o, `hal/${name}`);
+    if (is !== saved)
+      problems.push(
+        `restore: hal/${name}'s invitations and makers differ:\n    was   ${saved}\n    is    ${is}`,
+      );
+  }
   return problems;
 }
 
@@ -1263,6 +1351,9 @@ export async function exportRestoreCheck({
         .slice(1)
         .map((l) => JSON.parse(l) as AccountLine);
     await exportAccounts(o, join(work, "accounts-other.jsonl"));
+    problems.push(
+      ...(await waitingBack(o, all, lines(join(all, "accounts.jsonl")))),
+    );
     const strip = (a: AccountLine) =>
       JSON.stringify({ ...a, id: undefined, createdAt: undefined });
     const theirs = new Map<string, AccountLine>(

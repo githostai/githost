@@ -587,6 +587,48 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "reach",
+    method: "GET",
+    path: "/reach/waiting",
+    // As a repository's grants are read; the organization's own, by a site administrator's backup alone.
+    accepts: [service(["api"], "reach"), service(["api"], "admin")],
+    subrequests: 1,
+    summary:
+      "The instance's backup: a page of the invitations nobody has answered and that haven't lapsed, oldest first (?after, ?limit ≤100): {invitations: [{inviteeId, role, refs, paths, invitedBy, createdAt, expiresAt}], next}. ?repoId= a repository's (its admin, or a site administrator's backup); without it the organization's (a site administrator's backup alone).",
+    // Walked by id past the lapsed ones and other places' until the page is full: 1,000 can wait here.
+    rows: { read: 2500, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "POST",
+    path: "/reach/waiting",
+    accepts: [service(["api"], "instance-restore")],
+    subrequests: 1,
+    summary:
+      "{repoId or null, invitations} (≤100), put back by the instance's restore alone, in one transaction: each as it stood, lapsing when it would have. The invitee's home is told (from the queue); nobody is notified, and no day's limit counts it. One that has lapsed, is here already, or whose invitee is a member or has a grant is passed over. Other owners' agents' homes it doesn't know are read from the directory first (1). {restored}; the same again changes nothing. 404 no such repository; 422 malformed, or past the 1,000 that can wait here.",
+    rows: { read: 2500, written: 1800 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
+    path: "/reach/repos/:repoId/makers",
+    accepts: [service(["api"], "reach"), service(["api"], "admin")],
+    subrequests: 1,
+    summary:
+      "The instance's backup: {agentIds}, the owner's agents that made the repository (≤100), which reach it besides what their grants name (a repository admin, or a site administrator's backup).",
+    rows: { read: 220, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "POST",
+    path: "/reach/repos/:repoId/makers",
+    accepts: [service(["api"], "instance-restore")],
+    subrequests: 0,
+    summary:
+      "{agentIds} (≤100) put back by the instance's restore alone, before the agents' grants, which take the repository in as they arrive. api has checked each is the owner's own. 204; the same again changes nothing. 404 no such repository; 422 malformed.",
+    rows: { read: 1000, written: 400 },
+  },
+  {
+    aspect: "reach",
     method: "POST",
     path: "/reach/access/:repoId",
     accepts: [service(["api"], "acceptance")],

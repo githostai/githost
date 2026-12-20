@@ -3,6 +3,7 @@
 // D1 and the two limiters. Each records the calls it receives, so a test counts subrequests and reads
 // what was sent. Every fake callee opens the claim it was sent with lib's committed test keys and
 // refuses one its real route wouldn't take, so the claims api signs are the ones production carries.
+import type * as WaitingBackup from "@githost/repo/waiting-backup";
 import { env } from "cloudflare:workers";
 import type * as Account from "@githost/auth/account";
 import type * as Agents from "@githost/auth/agents";
@@ -2735,6 +2736,38 @@ async function fakeTenant(
       };
     return { status: 204, body: null };
   }
+  // Who was invited, to an organization or a repository, and who made the repository, for a backup:
+  // scout by mona, and one the directory doesn't name; a restore's put back.
+  if (/^\/reach\/waiting(\?.*)?$/.test(s.path))
+    return s.method === "POST"
+      ? {
+          status: 200,
+          body: { restored: 1 } satisfies WaitingBackup.WaitingRestored,
+        }
+      : {
+          status: 200,
+          body: {
+            invitations: [SCOUT_ID, 9999].map((inviteeId) => ({
+              inviteeId,
+              role: "write",
+              refs: null,
+              paths: ["docs/"],
+              invitedBy: 101,
+              createdAt: 1,
+              expiresAt: 2,
+            })),
+            next: null,
+          } satisfies WaitingBackup.WaitingPage,
+        };
+  if (/^\/reach\/repos\/\d+\/makers$/.test(s.path))
+    return s.method === "POST"
+      ? { status: 204, body: null }
+      : {
+          status: 200,
+          body: {
+            agentIds: [SCOUT_ID, 2 ** 40 + 999_999],
+          } satisfies WaitingBackup.Makers,
+        };
   // The agents shut out of a repository, for its export: scout and one the directory doesn't name.
   if (
     s.method === "GET" &&

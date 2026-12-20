@@ -48,6 +48,9 @@ void test("every request restoreAll and restore-run.ts make is a restore's", () 
     ["POST", `${R}/restore/r1/commit`],
     ["PUT", "/api/admin/repos/acme%2Fweb/grants/ada"],
     ["PUT", "/api/admin/orgs/acme/teams/core/repos/web"],
+    ["POST", "/api/admin/repos/acme%2Fweb/makers"],
+    ["POST", "/api/admin/repos/acme%2Fweb/invitations"],
+    ["POST", "/api/admin/orgs/acme/invitations"],
     ["POST", "/api/v3/users/ada/messages"],
     ["POST", "/api/admin/projects/restore"],
     ["POST", "/api/admin/projects/12/restore/r9/tables/items"],
@@ -81,6 +84,7 @@ void test("anything else is refused, however good the claim", () => {
     ["POST", "/api/repos/acme/../restore"],
     ["POST", "/api/repos/acme%2Fweb/restore"],
     ["GET", "/api/admin/orgs/acme/members"],
+    ["GET", "/api/admin/orgs/acme/invitations"],
     ["PUT", "/api/v3/orgs/acme/teams/core/repos/acme/web"],
   ] as const)
     assert.ok(!isRestoreCall(m, p), `${m} ${p}`);

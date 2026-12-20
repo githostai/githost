@@ -402,6 +402,44 @@ const ADMIN_ROUTES: readonly Route[] = [
     summary:
       "?after=<id>&limit=≤100: the org's members, [{id, login, role, retired}] by id, Link-paged. After the caller and auth's site-admin (1): the org from the directory's primary (1), the Tenant's page (1), its names (1).",
   },
+  // The invitations nobody has answered, as a backup reads them and a restore puts them back
+  // (admin/admin-waiting.ts).
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/orgs/:org/invitations",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "?after=<next>: a page (≤100) of the invitations to join the org that nobody has answered and that haven't lapsed: {invitations: [{login, role, refs, paths, by, createdAt, expiresAt}], unnamed: [id], next}. After the caller and auth's site-admin (1): the org from the directory's primary (1), the Tenant's page (1), its names (1). 400 a bad after.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/orgs/:org/invitations",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{invitations} (≤100, as GET gives them): put back by the instance's restore alone (403 for anyone else), each as it stood and lapsing when it would have; nobody is notified. The org and every login from the directory's primary (1), the Tenant's POST /reach/waiting on S(api, instance-restore) (2, with the read it may make). {restored, unresolved: [{login, missing}]}; the same again changes nothing; 404 no such org; 422 malformed.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/repos/:repo/invitations",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "The same for a repository (`owner%2Fname`), with one more read for its Tenant (1).",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/repos/:repo/makers",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{agents} (≤100, `owner/name`): the owner's agents that made the repository (`owner%2Fname`), put back by the instance's restore alone (403 for anyone else) before their grants are. The repository and agents from the directory's primary (1), its Tenant (1), the Tenant's POST /reach/repos/:repoId/makers on S(api, instance-restore) (1). {unresolved: [login]}: not here, or not the owner's; the same again changes nothing; 404 no such repository; 422 malformed.",
+  },
   {
     aspect: "admin",
     method: "GET",
@@ -4003,6 +4041,24 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 4,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal (a repository admin's). A page of the agents shut out of the repository as they stand, after ?after=: {agents: [login], unnamed: [id], next}. The repository (1), its owner's Tenant (1), the names (1). 400 a bad after.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/repos/:owner/:repo/export/:id/invitations",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "A site administrator (auth, 1) on S(api, admin), else the caller's seal (a repository admin's). A page of the invitations to the repository that nobody has answered and that haven't lapsed, after ?after=: {invitations: [{login, role, refs, paths, by, createdAt, expiresAt}], unnamed: [id], next}. The repository (1), its owner's Tenant (1), the names (1). 400 a bad after.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/repos/:owner/:repo/export/:id/makers",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "A site administrator (auth, 1) on S(api, admin), else the caller's seal (a repository admin's). The owner's agents that made the repository: {agents: [login], unnamed: [id]}. The repository (1), its owner's Tenant (1), the names (1).",
   },
   {
     aspect: "rest",

@@ -3412,6 +3412,7 @@ export {
   teamsWhich,
   expandTeams,
   INVITATION_MS,
+  MAX_INVITATIONS,
   accept,
   createTeam,
   grantOf,

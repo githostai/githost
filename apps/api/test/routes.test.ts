@@ -71,7 +71,6 @@ import {
   keyUseSeal,
   update,
   type FakeWorld,
-  instanceExportSeal,
 } from "./fakes.ts";
 import { ADMIN_AUTH, ORIGIN, call } from "./http.ts";
 import { SESSION, sessionAccount } from "./session-fakes.ts";
@@ -1827,6 +1826,12 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
     ],
     [
       "GET",
+      "/api/admin/orgs/:org/invitations",
+      "/api/admin/orgs/acceptance/invitations?after=0",
+      undefined,
+    ],
+    [
+      "GET",
       "/api/admin/orgs/:org/teams",
       "/api/admin/orgs/acceptance/teams?after=1",
       undefined,
@@ -1901,6 +1906,21 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
   },
 }));
 
+/** One invitation, as a backup has it. */
+const WAITING = {
+  invitations: [
+    {
+      login: "mona",
+      role: "member",
+      refs: null,
+      paths: null,
+      by: "mona",
+      createdAt: 1,
+      expiresAt: 2,
+    },
+  ],
+};
+
 /** What the instance's restore alone may write, asked as it asks: anyone else is refused before the calls these count. */
 const RESTORE_CASES: readonly Case[] = (
   [
@@ -1917,6 +1937,17 @@ const RESTORE_CASES: readonly Case[] = (
         },
         issueTypes: null,
       },
+    ],
+    ["/orgs/:org/invitations", "/orgs/acceptance/invitations", WAITING],
+    [
+      "/repos/:repo/invitations",
+      "/repos/acceptance%2Fpin/invitations",
+      WAITING,
+    ],
+    [
+      "/repos/:repo/makers",
+      "/repos/acceptance%2Fpin/makers",
+      { agents: ["mona/scout"] },
     ],
   ] as const
 ).map(([route, path, body]): Case => ({
@@ -2382,6 +2413,8 @@ const CASES: readonly Case[] = [
         ["GET", "/:id/collaborators"],
         ["GET", "/:id/teams"],
         ["GET", "/:id/shut-out"],
+        ["GET", "/:id/invitations"],
+        ["GET", "/:id/makers"],
         ["GET", "/:id/objects"],
         ["GET", "/:id/object"],
       ] as const
@@ -5799,6 +5832,10 @@ describe("each route's subrequest bound", () => {
       "GET /api/admin/accounts/:login/statuses": 6,
       "POST /api/admin/accounts/:login/statuses": 6,
       "POST /api/admin/accounts/:login/settings": 6,
+      "GET /api/admin/orgs/:org/invitations": 7,
+      "POST /api/admin/orgs/:org/invitations": 6,
+      "POST /api/admin/repos/:repo/invitations": 7,
+      "POST /api/admin/repos/:repo/makers": 6,
       "PUT /api/admin/accounts/:login/grant": 8,
       "PUT /api/admin/accounts/:name": 6,
       "POST /api/admin/pitr": 9,
@@ -5921,6 +5958,8 @@ describe("each route's subrequest bound", () => {
           ["GET " + p + "/:id/collaborators", 3 + 5],
           ["GET " + p + "/:id/teams", 3 + 3],
           ["GET " + p + "/:id/shut-out", 3 + 4],
+          ["GET " + p + "/:id/invitations", 3 + 4],
+          ["GET " + p + "/:id/makers", 3 + 4],
           ["GET " + p + "/:id/objects", 3 + 2],
           ["GET " + p + "/:id/object", 3 + 2],
         ]),

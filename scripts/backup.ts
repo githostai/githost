@@ -188,6 +188,8 @@ interface Account {
   limits?: unknown;
   issueTypes?: unknown;
   plan?: { plan: string } | null;
+  /** An organization's: those to join it that nobody had answered (#197). Absent: a backup from before. */
+  invitations?: Invitation[];
   members?: Member[];
   teams?: Team[];
   rateLimit?: unknown;
@@ -233,6 +235,10 @@ export interface Failure {
   team?: string;
   /** An agent shut out of the repository that couldn't be shut out again. */
   shutOut?: string;
+  /** Whom an invitation that didn't come back was to. */
+  invitation?: string;
+  /** An agent that made the repository, which isn't said again. */
+  maker?: string;
 }
 /** An agent's grant to give back once its repositories are restored. */
 export interface AgentGrant {
@@ -769,6 +775,44 @@ export interface Grants {
   teams: { slug: string; role: string }[];
   /** Agents kept out of it though their maker is in; absent in a backup from before they were. */
   shutOut?: string[];
+  /** Invitations to it nobody had answered; absent, with `makers`, in a backup from before they were kept (#197). */
+  invitations?: Invitation[];
+  /** The owner's agents that made it, which reach it besides what their grants name. */
+  makers?: string[];
+}
+
+/** An invitation nobody had answered, to a repository or an organization, its people by login. */
+export interface Invitation {
+  login: string;
+  role: string;
+  refs: string[] | null;
+  paths: string[] | null;
+  by: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+/** Every invitation at `path`, a page at a time. */
+async function exportInvitations(
+  c: Client,
+  path: string,
+  what: string,
+): Promise<Invitation[]> {
+  const rows: Invitation[] = [];
+  for (let after: number | null = 0; after !== null;) {
+    const page: {
+      invitations: Invitation[];
+      unnamed: number[];
+      next: number | null;
+    } = await c.json("GET", `${path}?after=${after}`);
+    rows.push(...page.invitations);
+    for (const account of page.unnamed)
+      log(
+        `backup: ${what}: an invitation to account ${account}, where one side has no account here any more, isn't in the backup`,
+      );
+    after = page.next;
+  }
+  return rows;
 }
 
 /**
@@ -780,8 +824,13 @@ async function exportGrants(
   api: string,
   id: string,
 ): Promise<Grants> {
-  const grants: Grants = { collaborators: [], teams: [] };
   const at = `${api}/export/${id}`;
+  // First: one accepted while this reads is then in the collaborators too, and a restore passes it over.
+  const grants: Grants = {
+    collaborators: [],
+    teams: [],
+    invitations: await exportInvitations(c, `${at}/invitations`, api),
+  };
   for (let after: number | null = 0; after !== null;) {
     const page: Pick<Grants, "collaborators"> & {
       unnamed: number[];
@@ -814,6 +863,15 @@ async function exportGrants(
     after = page.next;
   }
   grants.shutOut = shutOut;
+  const makers: { agents: string[]; unnamed: number[] } = await c.json(
+    "GET",
+    `${at}/makers`,
+  );
+  grants.makers = makers.agents;
+  for (const account of makers.unnamed)
+    log(
+      `backup: ${api}: agent ${account}, which made it, has no name here, so that isn't in the backup`,
+    );
   return grants;
 }
 
@@ -1600,6 +1658,8 @@ export async function exportAccounts(c: Client, file: string): Promise<number> {
             after = String(last.id);
           }
         };
+        // Before the members, as a repository's before its collaborators (exportGrants).
+        a.invitations = await exportInvitations(c, `${org}/invitations`, org);
         a.members = restorable(await all<ListedMember>(`${org}/members`));
         a.teams = [];
         for (const t of await all<{ id: number; slug: string; name: string }>(
@@ -1762,7 +1822,7 @@ export async function restoreAccounts(
     if (before) return a.type === "Bot" ? { restore: tree(a) } : {};
     return out;
   };
-  const fresh = new Set();
+  const fresh = new Set<string>();
   // Agents after their creators (an agent's agents after it): the chain is built from the creator.
   const byLogin = new Map<string, Account>(
     all.map((a): [string, Account] => [a.login.toLowerCase(), a]),
@@ -1903,6 +1963,19 @@ export async function restoreAccounts(
           ),
         );
     }
+    for (const f of await reinvite(
+      c,
+      `${org}/invitations`,
+      (a.invitations ?? []).filter(
+        (i) => !INTERFACE_OWN.has(i.login.toLowerCase()),
+      ),
+      new Set([...fresh].map((l) => l.toLowerCase())),
+    ))
+      failed.push({
+        login: a.login,
+        step: `invitation to ${f.login}`,
+        error: f.error,
+      });
     if (a.plan !== undefined && a.plan !== null)
       await step(a, `plan ${a.plan.plan}`, () =>
         c.json(
@@ -2120,6 +2193,109 @@ export async function regrant(
         { body: { role: g.role } },
       )
       .catch((e: unknown) => failed.push({ team: g.slug, error: message(e) }));
+  return failed;
+}
+
+/** What one request puts back at most: api's MAX_AT_ONCE. */
+const INVITATIONS_AT_ONCE = 100;
+
+/**
+ * Put back at `path` the invitations that still stand, each lapsing when it would have. Only to someone
+ * this restore made: an account that was here already may be another person's who has the same login, and
+ * accepting would let them in. Returns whom each that didn't come back was to, and why.
+ */
+async function reinvite(
+  c: Client,
+  path: string,
+  invitations: readonly Invitation[],
+  made: ReadonlySet<string>,
+): Promise<{ login: string; error: string }[]> {
+  const failed: { login: string; error: string }[] = [];
+  const now = Date.now();
+  const standing = invitations.filter((i) => i.expiresAt > now);
+  const ours = standing.filter((i) => made.has(i.login.toLowerCase()));
+  for (const i of standing)
+    if (!ours.includes(i))
+      failed.push({
+        login: i.login,
+        error:
+          "this restore didn't make an account of that login, and one here already may be someone else's: not invited again",
+      });
+  for (let at = 0; at < ours.length; at += INVITATIONS_AT_ONCE) {
+    const some = ours.slice(at, at + INVITATIONS_AT_ONCE);
+    try {
+      const { unresolved } = await c.json<{
+        unresolved: { login: string; missing: string }[];
+      }>("POST", path, { body: { invitations: some }, again: true });
+      for (const { login, missing } of unresolved)
+        failed.push({
+          login,
+          error: `${missing} has no account here: not invited again`,
+        });
+    } catch (e) {
+      for (const i of some)
+        failed.push({ login: i.login, error: (e as Error).message });
+    }
+  }
+  return failed;
+}
+
+/**
+ * A restored repository's invitations and the agents that made it, from its export's grants.json, after
+ * its grants (regrant) and before its agents' (regrantAgents), which take in what each made. `made`: the
+ * accounts this restore made, by login, lower case; an agent here already may be another than the
+ * backup's, so it's given nothing for having made this. `stillIn`: the agents, lower case, regrant couldn't
+ * shut out again; having made it would let one back in, so it isn't said. Returns what failed.
+ */
+async function restoreWaiting(
+  c: Client,
+  grants: Pick<Grants, "invitations" | "makers">,
+  full: string,
+  made: ReadonlySet<string>,
+  stillIn: ReadonlySet<string>,
+): Promise<Failure[]> {
+  const where = ownerAndName(full);
+  const at = `/api/admin/repos/${encodeURIComponent(where.owner + "/" + where.name)}`;
+  const failed: Failure[] = [];
+  const makers = grants.makers ?? [];
+  const ours: string[] = [];
+  for (const maker of makers)
+    if (!made.has(maker.toLowerCase()))
+      failed.push({
+        maker,
+        error:
+          "this restore didn't make this agent: it reaches the repository only as its grant names it",
+      });
+    else if (stillIn.has(maker.toLowerCase()))
+      failed.push({
+        maker,
+        error:
+          "it was shut out of the repository, and that couldn't be put back: it reaches the repository only as its grant names it",
+      });
+    else ours.push(maker);
+  if (ours.length > 0)
+    try {
+      const { unresolved } = await c.json<{ unresolved: string[] }>(
+        "POST",
+        `${at}/makers`,
+        { body: { agents: ours }, again: true },
+      );
+      for (const maker of unresolved)
+        failed.push({
+          maker,
+          error: "it isn't an agent of the repository's owner here",
+        });
+    } catch (e) {
+      for (const maker of ours)
+        failed.push({ maker, error: (e as Error).message });
+    }
+  for (const f of await reinvite(
+    c,
+    `${at}/invitations`,
+    grants.invitations ?? [],
+    made,
+  ))
+    failed.push({ invitation: f.login, error: f.error });
   return failed;
 }
 
@@ -2561,11 +2737,13 @@ export async function restoreAll(
   const accountsFile = join(from.root, "accounts.jsonl");
   const hasAccounts = existsSync(accountsFile);
   let later = resumed.later;
+  const made = new Set([...resumed.made].map((l) => l.toLowerCase()));
   if (hasAccounts && later === null) {
     const a = await restoreAccounts(c, accountsFile, {
       made: resumed.made,
       onMade: (login) => say({ made: [login] }),
     });
+    for (const login of a.made) made.add(login.toLowerCase());
     counts.accounts = {
       made: a.made.length,
       existing: a.existing.length,
@@ -2624,6 +2802,9 @@ export async function restoreAll(
       st.state === "failed" ? [parentOf(n) ?? n] : [],
     ),
   );
+  // A backup from before invitations and makers were kept (#197): said once, for the whole of it, with
+  // the first repository that shows it, and kept as `_waiting` among the run's states.
+  let saidBefore = states.has("_waiting");
   for (const name of order) {
     const was = states.get(name);
     if (was?.state === "done" || was?.state === "failed") continue;
@@ -2664,24 +2845,53 @@ export async function restoreAll(
         );
       }
       const failures: RestoreFailure[] = [];
+      let sayBefore = false;
       if (parent === undefined) {
         // A grant to one of the acceptance interface's own agents isn't a failure: they were left out.
-        for (const f of await regrant(c, dir, name)) {
-          const who = "grant" in f ? f.grant : "shutOut" in f ? f.shutOut : "";
+        const file = join(dir, "grants.json");
+        const grants: Partial<Grants> = existsSync(file)
+          ? (JSON.parse(readFileSync(file, "utf8")) as Grants)
+          : {};
+        sayBefore = grants.makers === undefined && !saidBefore;
+        const regranted = await regrant(c, dir, name);
+        const stillIn = new Set(
+          regranted.flatMap((f) =>
+            typeof f.shutOut === "string" ? [f.shutOut.toLowerCase()] : [],
+          ),
+        );
+        for (const f of [
+          ...regranted,
+          ...(await restoreWaiting(c, grants, name, made, stillIn)),
+        ]) {
+          const who = f.grant ?? f.shutOut ?? f.invitation ?? f.maker ?? "";
           if (typeof who === "string" && leftOut.has(who.toLowerCase()))
             continue;
           const { error, ...what } = f;
           failures.push(
             fail(`${name}: ${JSON.stringify(what)}`, String(error)),
           );
-          troubled.add(name);
+          // Someone not invited again leaves the repository itself whole.
+          if (f.invitation === undefined && f.maker === undefined)
+            troubled.add(name);
         }
+      }
+      if (sayBefore) {
+        saidBefore = true;
+        failures.push(
+          fail(
+            "invitations, and which agents made each repository",
+            "this backup is from before they were kept: whoever was invited has to be invited again, and an agent reaches only the repositories its grant names",
+          ),
+        );
       }
       back.add(name);
       counts.repositories.done++;
       counts.bytes = from.bytes();
       await say({
-        repos: { [name]: { state: "done" } },
+        repos: {
+          [name]: { state: "done" },
+          ...(sayBefore ? { _waiting: { state: "done" } } : {}),
+        },
         counts,
         failed: failures,
       });

@@ -22,6 +22,7 @@ import type * as IssueTypes from "./issue-types/issue-types.ts";
 import type * as SettingsBackup from "./settings/settings-backup.ts";
 import type * as Projects from "../projects/projects.ts";
 import type * as Reach from "./reach/reach.ts";
+import type * as WaitingBackup from "./reach/waiting-backup.ts";
 import * as DirectoryNarrow from "./directory/directory-narrow.ts";
 import * as ReviewsNarrow from "./reviews/reviews-narrow.ts";
 import type * as Reviews from "./reviews/reviews.ts";
@@ -2073,8 +2074,65 @@ async function restoreTenantAgentAll(
   );
 }
 
+/** `GET /reach/waiting`: a page of a repository's unanswered invitations, or with null the organization's. */
+async function listWaiting(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number | null,
+  after: number,
+): Promise<WaitingBackup.WaitingPage> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/waiting" + query({ repoId, after }),
+    )
+  ).json<WaitingBackup.WaitingPage>();
+}
+
+/** `POST /reach/waiting` (api `instance-restore`): a backup's invitations put back. */
+async function restoreTenantWaiting(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: WaitingBackup.WaitingPut,
+): Promise<WaitingBackup.WaitingRestored> {
+  return (
+    await callTenant(access, ref, "POST", "/reach/waiting", body)
+  ).json<WaitingBackup.WaitingRestored>();
+}
+
+const makersOf = (repoId: number): string =>
+  "/reach/repos/" + seg(repoId) + "/makers";
+
+/** `GET /reach/repos/:repoId/makers`: the owner's agents that made it. */
+async function listMakers(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+): Promise<WaitingBackup.Makers> {
+  return (
+    await callTenant(access, ref, "GET", makersOf(repoId))
+  ).json<WaitingBackup.Makers>();
+}
+
+/** `POST /reach/repos/:repoId/makers` (api `instance-restore`): a backup's put back. */
+async function restoreTenantMakers(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+  body: WaitingBackup.Makers,
+): Promise<void> {
+  await callTenant(access, ref, "POST", makersOf(repoId), body);
+}
+
 export { copyTenantLike as copyLike, moveTenantAgent as moveAgent };
+
 export {
+  listWaiting as invitationsWaiting,
+  restoreTenantWaiting as restoreInvitations,
+  listMakers as makers,
+  restoreTenantMakers as restoreMakers,
   getStanding as standing,
   postStanding as standingWith,
   createProject,

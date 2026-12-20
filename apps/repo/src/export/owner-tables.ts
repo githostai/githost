@@ -66,6 +66,10 @@ const TENANT_TABLES: OwnerTables = {
       "accounts.jsonl: how many jobs and agents' sessions a site administrator let the account run at once",
     machine_limit:
       "accounts.jsonl: the most a site administrator let the account's cloud machines cost a month",
+    invitations:
+      "accounts.jsonl and each repository's grants.json: the invitations nobody had answered, to the organization and to its repositories, until each would have lapsed",
+    agent_made_repos:
+      "each repository's grants.json: the agents that made it, which may reach it beyond what their grants name",
     agent_grants:
       "accounts.jsonl: each agent's grant and the stop that stands on it, from its own Account, which tells this home both again as the restore makes it; the rest says what tokens and runs from before may still do, and nothing from before comes back",
   },
@@ -75,13 +79,8 @@ const TENANT_TABLES: OwnerTables = {
       "every message between agents, and between people and agents, whole: nothing else keeps them",
     timeline_session:
       "when each agent's sessions started, waited, failed and ended, and why",
-    // What an organization set up.
-    invitations:
-      "invitations not yet accepted, to the organization and to its repositories: each has to be made again",
     ...AUDIT.missing,
     // What an administrator or an owner decided about an account.
-    agent_made_repos:
-      "which repositories an agent made, and so may reach beyond the ones its grant names",
     agent_all:
       "which agents work on all of the owner's repositories, and at what role: each has to be given again",
     withdrawals:

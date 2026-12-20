@@ -1730,6 +1730,210 @@ describe("what someone set, in a backup and back", () => {
   });
 });
 
+describe("unanswered invitations and a repository's makers, in a backup and back (#197)", () => {
+  beforeEach(buildWorld);
+  const PATH = "/reach/waiting";
+  const t = (): string => tenantName("org");
+  const repoId = REPOS.orgRepo;
+  const makers = "/reach/repos/" + String(repoId) + "/makers";
+  const statusOf = async (
+    method: string,
+    path: string,
+    who: Caller,
+    body?: unknown,
+  ): Promise<number> => {
+    const r = await call(t(), method, path, who, body);
+    await r.text();
+    return r.status;
+  };
+  /** One as a backup has it, made an hour ago. */
+  const saved = (over: object = {}) => ({
+    inviteeId: A.stranger,
+    role: "write",
+    refs: ["refs/heads/docs/*"],
+    paths: ["docs/"],
+    invitedBy: A.person,
+    createdAt: Date.now() - 3_600_000,
+    expiresAt: Date.now() + 86_400_000,
+    ...over,
+  });
+
+  it("puts an invitation back as it stood, once, telling the invitee's home and nobody's Inbox, and it's accepted as before", async () => {
+    const home = tenantName("stranger");
+    await ok(home, "POST", "/", auth("construct"), {
+      tenantId: A.stranger,
+      kind: "User",
+      firstOwner: null,
+    });
+    const i = saved();
+    const body = { repoId, invitations: [i] };
+    expect(await ok(t(), "POST", PATH, RESTORE, body)).toEqual({ restored: 1 });
+    expect(await ok(t(), "POST", PATH, RESTORE, body)).toEqual({ restored: 0 });
+    expect(
+      await ok(t(), "GET", PATH + "?repoId=" + String(repoId), ADMIN),
+    ).toEqual({ invitations: [i], next: null });
+    await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      async (instance: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        const queued = sql
+          .exec<{ type: string }>("SELECT type FROM actor_queue")
+          .toArray()
+          .map((r) => r.type);
+        expect(queued).not.toContain("told/invited");
+        expect(
+          sql
+            .exec("SELECT at FROM invitations_made WHERE scope = ?", repoId)
+            .toArray(),
+        ).toHaveLength(0);
+        sql.exec("UPDATE actor_queue SET scheduled = 0");
+        await instance.alarm();
+      },
+    );
+    // Beside the world's own, to the organization.
+    const held = (
+      Reflect.get(
+        Object(await ok(home, "GET", "/views/invitations", as("stranger"))),
+        "invitations",
+      ) as readonly { readonly inviteId: number; readonly kind: string }[]
+    ).filter((h) => h.kind === "repo");
+    expect(held).toMatchObject([{ repoId, expiresAt: i.expiresAt }]);
+    await ok(
+      t(),
+      "POST",
+      "/reach/invitations/" + String(held[0]?.inviteId) + "/accept",
+      as("stranger"),
+    );
+    expect(
+      await ok(t(), "GET", "/reach/repos/" + String(repoId) + "/grants", ADMIN),
+    ).toMatchObject({
+      grants: [{ accountId: A.stranger, role: "write", paths: ["docs/"] }],
+    });
+  });
+
+  it("passes over one that has lapsed, and one to a member or to someone with a grant", async () => {
+    const org = (inviteeId: number, over: object = {}) =>
+      saved({ inviteeId, role: "owner", refs: null, paths: null, ...over });
+    expect(
+      await ok(t(), "POST", PATH, RESTORE, {
+        repoId: null,
+        invitations: [
+          org(A.member),
+          org(A.stranger, { expiresAt: Date.now() - 1 }),
+        ],
+      }),
+    ).toEqual({ restored: 0 });
+    await grantByInvitation(t(), repoId, "stranger", { role: "read" });
+    // The world's own to the stranger, still waiting: withdrawn, so a backup's can take its place.
+    await ok(t(), "DELETE", "/reach/invitations/1", as("person"));
+    expect(
+      await ok(t(), "POST", PATH, RESTORE, { repoId, invitations: [saved()] }),
+    ).toEqual({ restored: 0 });
+    expect(
+      await ok(t(), "POST", PATH, RESTORE, {
+        repoId: null,
+        invitations: [org(A.stranger)],
+      }),
+    ).toEqual({ restored: 1 });
+    expect(await ok(t(), "GET", PATH, ADMIN)).toMatchObject({
+      invitations: [{ inviteeId: A.stranger, role: "owner" }],
+      next: null,
+    });
+  });
+
+  it("takes only what an invitation can be, from the restore alone, and is read by who reads the rest of the access", async () => {
+    for (const bad of [
+      saved({ role: "owner" }),
+      saved({ refs: [] }),
+      saved({ expiresAt: Date.now() + 8 * 86_400_000 }),
+      saved({ createdAt: Date.now() + 60_000 }),
+    ])
+      expect(
+        await statusOf("POST", PATH, RESTORE, { repoId, invitations: [bad] }),
+      ).toBe(422);
+    // An agent can't accept an invitation to an organization.
+    expect(
+      await statusOf("POST", PATH, RESTORE, {
+        repoId: null,
+        invitations: [
+          saved({
+            inviteeId: A.agent,
+            role: "member",
+            refs: null,
+            paths: null,
+          }),
+        ],
+      }),
+    ).toBe(422);
+    expect(
+      await statusOf("POST", PATH, RESTORE, {
+        repoId: 987_654,
+        invitations: [],
+      }),
+    ).toBe(404);
+    for (const who of [ADMIN, as("person")]) {
+      const body = { repoId, invitations: [saved()] };
+      expect([401, 403]).toContain(await statusOf("POST", PATH, who, body));
+      expect([401, 403]).toContain(
+        await statusOf("POST", makers, who, { agentIds: [A.orgAgent] }),
+      );
+    }
+    const reach = (on: Account): Caller => ({
+      kind: "service",
+      iss: "api",
+      purpose: "reach",
+      for: null,
+      on,
+    });
+    for (const path of [PATH + "?repoId=" + String(repoId), makers]) {
+      expect(await statusOf("GET", path, reach("person"))).toBe(200);
+      expect(await statusOf("GET", path, reach("member"))).toBe(403);
+      expect(await statusOf("GET", path, reach("stranger"))).toBe(404);
+    }
+    // The organization's own are a site administrator's backup's alone here.
+    expect(await statusOf("GET", PATH, reach("person"))).toBe(403);
+  });
+
+  it("gives an agent back what it made, before its grant arrives or after, and only where the grant makes repositories", async () => {
+    const reaches = (): Promise<unknown> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t()),
+        (_i: TenantDomain, state: DurableObjectState) =>
+          (
+            JSON.parse(
+              ReachSql.selectGrant(state.storage.sql, A.orgAgent)?.limits ??
+                "null",
+            ) as { readonly repos: unknown }
+          ).repos,
+      );
+    let version = 40;
+    const give = async (makesRepos: boolean): Promise<void> => {
+      version += 1;
+      await deliver(t(), { kind: "account", id: A.orgAgent }, [
+        grantEvent(version, A.orgAgent, version, {
+          scopes: { contents: "write" },
+          repos: [],
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          makesRepos,
+        }),
+      ]);
+    };
+    const body = { agentIds: [A.orgAgent] };
+    for (const _time of ["first", "again"])
+      expect(await statusOf("POST", makers, RESTORE, body)).toBe(204);
+    expect(await ok(t(), "GET", makers, ADMIN)).toEqual(body);
+    await give(false);
+    expect(await reaches()).toEqual([]);
+    await give(true);
+    expect(await reaches()).toEqual([repoId]);
+    expect(
+      await statusOf("POST", makers, RESTORE, { agentIds: [A.person] }),
+    ).toBe(422);
+  });
+});
+
 describe("membership", () => {
   beforeEach(buildWorld);
   const t = (): string => tenantName("org");

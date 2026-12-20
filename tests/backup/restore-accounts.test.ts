@@ -24,7 +24,12 @@ function recording(): { c: Client; calls: string[] } {
     return Promise.resolve(
       taken
         ? new Response("{}", { status: 409 })
-        : Response.json({}, { status: method === "GET" ? 200 : 201 }),
+        : Response.json(
+            path.endsWith("/invitations")
+              ? { restored: 1, unresolved: [] }
+              : {},
+            { status: method === "GET" ? 200 : 201 },
+          ),
     );
   };
   return {
@@ -40,6 +45,16 @@ function recording(): { c: Client; calls: string[] } {
     },
   };
 }
+
+const invited = (login: string, expiresAt: number) => ({
+  login,
+  role: "member",
+  refs: null,
+  paths: null,
+  by: "bob",
+  createdAt: 1,
+  expiresAt,
+});
 
 void test("the administrator who starts a restore keeps their id and site role", async () => {
   const dir = mkdtempSync(join(tmpdir(), "restore-accounts-"));
@@ -75,20 +90,41 @@ void test("the administrator who starts a restore keeps their id and site role",
       },
       { login: "bob", type: "User", siteAdmin: true, revoked: true, limits },
       { login: "bob/scout", type: "Bot", owner: "bob", stopped: null },
+      {
+        login: "acme",
+        type: "Organization",
+        limits,
+        invitations: [
+          invited("Bob", Date.now() + 60_000),
+          invited("bob", 1),
+          invited(STARTER, Date.now() + 60_000),
+        ],
+      },
     ];
     writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
     const { c, calls } = recording();
     const out = await restoreAccounts(c, file);
     assert.deepEqual(out.existing, [STARTER]);
-    assert.deepEqual(out.made, ["bob", "bob/scout"]);
-    assert.deepEqual(out.failed, []);
+    assert.deepEqual(out.made, ["bob", "acme", "bob/scout"]);
+    // Invited again: only whom this run made, while the invitation stands. The starter here may be
+    // another person than the backup's of that login; one that lapsed needs no word.
+    assert.deepEqual(
+      out.failed.map((f) => [f.login, f.step]),
+      [["acme", `invitation to ${STARTER}`]],
+    );
+    const again = calls.filter((l) => l.includes("/orgs/acme/invitations"));
+    assert.equal(again.length, 1);
+    assert.match(again[0] ?? "", /"login":"Bob"/);
+    assert.doesNotMatch(again[0] ?? "", /"login":"(bob|ada)"/);
     // The limits before the agents are made, which they count against (#197).
     const set = calls.indexOf(
       `POST /api/admin/accounts/bob/settings ${JSON.stringify({ limits, issueTypes: null })}`,
     );
     const scout = calls.findIndex((l) => l.includes("bob%2Fscout"));
     assert.ok(set !== -1 && set < scout, calls.join("\n"));
-    const aboutStarter = calls.filter((l) => l.includes(STARTER));
+    const aboutStarter = calls.filter(
+      (l) => l.includes(STARTER) && !l.includes("/invitations"),
+    );
     // One call names them: the create, refused as taken. No token revoked, no identity, no plan.
     assert.equal(aboutStarter.length, 1, aboutStarter.join("\n"));
     assert.match(aboutStarter[0] ?? "", /^PUT \/api\/admin\/accounts\/ada /);

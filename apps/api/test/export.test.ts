@@ -141,8 +141,27 @@ describe("export", () => {
         unnamed: [2 ** 40 + 999_999],
         next: null,
       });
+      expect((await get("/invitations")).body).toEqual({
+        invitations: [
+          {
+            login: "mona/scout",
+            role: "write",
+            refs: null,
+            paths: ["docs/"],
+            by: "mona",
+            createdAt: 1,
+            expiresAt: 2,
+          },
+        ],
+        unnamed: [9999],
+        next: null,
+      });
+      expect((await get("/makers")).body).toEqual({
+        agents: ["mona/scout"],
+        unnamed: [2 ** 40 + 999_999],
+      });
       const asked = w.sent.filter((s) => s.to === "tenant");
-      expect(asked).toHaveLength(5);
+      expect(asked).toHaveLength(7);
       for (const s of asked) expect(await claimAt(s, "repo")).toEqual(claim);
       expect((await get("/teams?after=x")).status).toBe(400);
     }

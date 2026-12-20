@@ -13,6 +13,8 @@
 //   GET    /api/repos/:r/export/:id/collaborators?after=n    → {collaborators, unnamed, next}
 //   GET    /api/repos/:r/export/:id/teams?after=n            → {teams, next}
 //   GET    /api/repos/:r/export/:id/shut-out?after=n         → {agents, unnamed, next}
+//   GET    /api/repos/:r/export/:id/invitations?after=n      → {invitations, unnamed, next}
+//   GET    /api/repos/:r/export/:id/makers                   → {agents, unnamed}
 //   DELETE /api/repos/:r/export/:id                          → 204
 //
 // Each JSON answer carries `Content-Digest: sha-256=:…:` (RFC 9530) and `Cache-Control: no-transform`,
@@ -21,7 +23,7 @@
 // (r112's commit_pushes page arrived its full length and not JSON, 2026-12-17).
 // An object's bytes stream through unbuffered, as before.
 //
-// The last three reads are the owner's Tenant's, not the snapshot's: who has access lives there, so
+// The last five reads are the owner's Tenant's, not the snapshot's: who has access lives there, so
 // they answer it as it stands now (grantsPage), and a restore gives it back by login and slug.
 //
 // A restore into an empty repository, the same way (restoreRoute):
@@ -52,6 +54,7 @@ import { INSTANCE_RESTORE } from "@githost/lib/restore-run";
 import * as ExportClient from "@githost/repo/export-client";
 import * as TenantClient from "@githost/repo/tenant";
 import { recordBackupExport } from "../admin/export-token.ts";
+import * as AdminWaiting from "../admin/admin-waiting.ts";
 import { isRestoreCaller } from "../admin/instance-restore.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { isSiteAdmin } from "./org-people-ops.ts";
@@ -159,7 +162,7 @@ async function grantsPage(
   call: RestCall,
   owner: string,
   name: string,
-  what: "collaborators" | "teams" | "shut-out",
+  what: "collaborators" | "teams" | "shut-out" | "invitations" | "makers",
 ): Promise<Response> {
   const after = Number(call.url.searchParams.get("after") ?? "0");
   if (!Number.isSafeInteger(after) || after < 0)
@@ -183,6 +186,20 @@ async function grantsPage(
   const repo = await repoByName(directory, owner, name);
   if (repo === undefined) throw notFound();
   const ref = { tenantId: repo.ownerId };
+  if (what === "invitations")
+    return json(
+      await AdminWaiting.savedPage(
+        call.env,
+        await TenantClient.invitationsWaiting(tenant, ref, repo.id, after),
+      ),
+    );
+  if (what === "makers")
+    return json(
+      await AdminWaiting.savedMakers(
+        call.env,
+        await TenantClient.makers(tenant, ref, repo.id),
+      ),
+    );
   if (what === "teams") {
     const page = await TenantClient.repoTeams(tenant, ref, repo.id, {
       after,
@@ -349,7 +366,13 @@ async function answerExport(
       ),
     );
   if (rest.length !== 2) throw notFound();
-  if (what === "collaborators" || what === "teams" || what === "shut-out")
+  if (
+    what === "collaborators" ||
+    what === "teams" ||
+    what === "shut-out" ||
+    what === "invitations" ||
+    what === "makers"
+  )
     return await grantsPage(call, owner, name, what);
   if (what === "objects")
     return json(

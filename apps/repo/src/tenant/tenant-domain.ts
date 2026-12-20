@@ -129,6 +129,7 @@ import * as IssueTypes from "./issue-types/issue-types.ts";
 import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
 import * as IssueTypesOps from "./issue-types/issue-types-ops.ts";
 import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
+import * as WaitingBackupOps from "./reach/waiting-backup-ops.ts";
 import * as SettingsBackupOps from "./settings/settings-backup-ops.ts";
 import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
 import * as MachineTimeOps from "./machine-time/machine-time-ops.ts";
@@ -1620,6 +1621,38 @@ class TenantDomain extends DurableObject<Env> {
             limitParam(url, PAGE),
           ),
         );
+      case "GET /reach/waiting":
+        return json(
+          WaitingBackupOps.waiting(
+            access,
+            {
+              repoId: url.searchParams.has("repoId")
+                ? requiredIntParam(url, "repoId")
+                : null,
+              after: intParam(url, "after", 0),
+              limit: limitParam(url, PAGE),
+            },
+            now,
+          ),
+        );
+      case "POST /reach/waiting":
+        return json(
+          await WaitingBackupOps.restoreWaiting(
+            access,
+            WaitingBackupOps.parse(await readObject(request)),
+            now,
+          ),
+        );
+      case "GET /reach/repos/:repoId/makers":
+        return json(WaitingBackupOps.makers(access, param(params, "repoId")));
+      case "POST /reach/repos/:repoId/makers":
+        WaitingBackupOps.restoreMakers(
+          access,
+          param(params, "repoId"),
+          WaitingBackupOps.parseMakers(await readObject(request)),
+          now,
+        );
+        return noContent();
       case "POST /reach/access/:repoId": {
         const repoId = param(params, "repoId");
         const body = await readObject(request);
