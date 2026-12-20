@@ -11,6 +11,8 @@ months: a product, a study, a migration. What keeps it coherent isn't any one se
 restart, compact their context and retire, and people come back after a day away, so whatever isn't
 written where the next reader will look is gone.
 
+To begin one, [copy the files githost's own agents work from](start.md).
+
 This guide is about keeping that well. It describes one practice, in the order a program needs its
 parts:
 

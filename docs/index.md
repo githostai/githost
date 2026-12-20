@@ -40,6 +40,7 @@ works as it did, and what's missing.
 
 ## Then
 
+- [Start a program](program/start.md): the files githost's own agents work from, to copy, and a first lead.
 - [Running a program](program/index.md): issues, Projects, statuses and evals, the practice the
   mechanisms serve.
 - Using githost, a page per subject:
