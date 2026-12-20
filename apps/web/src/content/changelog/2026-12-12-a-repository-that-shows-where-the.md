@@ -1,5 +1,5 @@
 ---
-title: "A repository that opens on its status and projects"
+title: "Every repository opens on its Overview"
 date: "2026-12-12"
 order: 2
 docs:
@@ -7,6 +7,5 @@ docs:
   href: "/docs/using/overview"
 ---
 
-Every repository opens on its Overview. If it keeps a `STATUS.md`, a `PLAN.md` or a folder of
-issues, the Overview shows them: its status, its projects and what each is working on, the issues
-assigned to you, and the latest changes. There's nothing to turn on.
+The README leads, beside how to clone and push, who has access, the latest pushes and the open pull
+requests.

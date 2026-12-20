@@ -9,6 +9,8 @@
 // Interleaving (drain): each send is an await; no transaction spans the loop, and each row's outcome
 // is written after its own send, from the row as read before it (a mute or a read meanwhile is
 // caught by the next drain's guards).
+// Cut off, the drain runs again and sends what's left. Only the push that was on its way may go twice,
+// and the second replaces the first on the device without alerting again: they share a Topic and a tag.
 import type * as Queue from "@githost/lib/queue";
 import { HttpError } from "@githost/lib/http-error";
 import {
@@ -186,10 +188,14 @@ async function drain(
   const context = access.context;
   const { sql, storage } = context;
   const now = context.ports.now();
-  const go = storage.transactionSync(() =>
-    takeMark(sql, PushSql.DRAIN_MARK, message.bit, now, message),
-  );
-  if (go !== "run") return;
+  const go = storage.transactionSync(() => {
+    if (takeMark(sql, PushSql.DRAIN_MARK, message.bit, now, message) === "run")
+      return true;
+    // A drain cut off between sends had taken the mark already: what it left is still due.
+    const due = PushSql.nextPushDue(sql);
+    return due !== null && due <= now;
+  });
+  if (!go) return;
   const ready = storage.transactionSync(() => {
     PushSql.dropStale(sql, now);
     return PushSql.readyDevices(sql, now, PUSH_PER_TURN);
