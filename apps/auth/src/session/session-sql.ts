@@ -317,8 +317,8 @@ function insertSession(
     .exec(
       "INSERT INTO Session (" +
         COLUMNS +
-        ", limitModels, limitEffort) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?) RETURNING id",
+        ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -347,6 +347,7 @@ function insertSession(
         ? null
         : JSON.stringify(def.limit.models),
       def.limit?.effort ?? null,
+      def.startKey ?? null,
     )
     .toArray();
   if (def.resumes !== null) goesOnFrom(sql, def, def.resumes);
@@ -1129,16 +1130,6 @@ function setRan(sql: SqlStorage, ref: Session.Ref, ran: RanOn): boolean {
   );
 }
 
-/** Record what a start by hand was asked (session-ops.ts startKey). */
-function setStartKey(sql: SqlStorage, ref: Session.Ref, key: string): void {
-  sql.exec(
-    "UPDATE Session SET startKey = ? WHERE accountId = ? AND id = ?",
-    key,
-    ref.accountId,
-    ref.id,
-  );
-}
-
 /** A session's role cleared: it runs with no guide. */
 function clearGuide(sql: SqlStorage, ref: Session.Ref): void {
   sql
@@ -1222,18 +1213,14 @@ function pruneSessions(sql: SqlStorage, accountId: number): SessionPruned {
 
 /** The agent's SessionState row, made on first use: no session, nothing heard, nothing told. */
 function ensureState(sql: SqlStorage, accountId: number): Session.StateRow {
-  sql
-    .exec(
-      "INSERT INTO SessionState (" +
-        STATE_COLUMNS +
-        ") VALUES (?, 'none', NULL, NULL, 0, NULL, 0, 0, NULL, NULL) ON CONFLICT (accountId) DO NOTHING " +
-        "RETURNING accountId",
-      accountId,
-    )
-    .toArray();
+  const kept = selectState(sql, accountId);
+  if (kept !== undefined) return kept;
   return sql
     .exec<Session.StateRow>(
-      "SELECT " + STATE_COLUMNS + " FROM SessionState WHERE accountId = ?",
+      "INSERT INTO SessionState (" +
+        STATE_COLUMNS +
+        ") VALUES (?, 'none', NULL, NULL, 0, NULL, 0, 0, NULL, NULL) RETURNING " +
+        STATE_COLUMNS,
       accountId,
     )
     .one();
@@ -1252,19 +1239,33 @@ function selectState(
     .toArray()[0];
 }
 
-/** Keep the agent's compact state. */
-function writeCompact(
+/** What a change of the agent's compact state writes, on its one row. */
+interface SessionStateChange {
+  readonly compact: Session.Compact;
+  /** What its home is told stopped it (JSON), or null. */
+  readonly stopped: string | null;
+  readonly heldAt: number | null;
+  /** The owner is to hear where it runs: the listed mark is set, and the generation goes up. */
+  readonly listed: boolean;
+}
+
+/** Keep the agent's compact state, in one write of the row the caller has read (ensureState). */
+function writeState(
   sql: SqlStorage,
   accountId: number,
-  compact: Session.Compact,
+  { compact, stopped, heldAt, listed }: SessionStateChange,
 ): void {
-  ensureState(sql, accountId);
   sql
     .exec(
-      "UPDATE SessionState SET state = ?, since = ?, session = ? WHERE accountId = ? RETURNING accountId",
+      "UPDATE SessionState SET state = ?1, since = ?2, session = ?3, stopped = ?4, heldAt = ?5, " +
+        "listedGeneration = listedGeneration + ?6, listedDirty = max(listedDirty, ?6) " +
+        "WHERE accountId = ?7 RETURNING accountId",
       compact.state,
       compact.since,
       compact.session,
+      stopped,
+      heldAt,
+      listed ? 1 : 0,
       accountId,
     )
     .toArray();
@@ -1508,7 +1509,6 @@ export {
   deletePrepare,
   selectPrepare,
   selectStartKey,
-  setStartKey,
   selectRemoteControl,
   selectRemoteControlBy,
   setRemoteControl,
@@ -1556,7 +1556,7 @@ export {
   markMomentTold,
   setWaitsUntil,
   upsertGuide,
-  writeCompact,
+  writeState,
   selectMachine,
   selectMachineTold,
   setMachineRepo,

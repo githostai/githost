@@ -29,6 +29,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { recorded } from "../repo/acting.ts";
 import { matchesAny } from "../repo/patterns.ts";
 import type * as Notify from "../notify/notify.ts";
+import * as NotifyRecord from "../notify/notify-record.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as Pulls from "./pulls.ts";
 import * as PullsChecks from "./pulls-checks.ts";
@@ -155,7 +156,7 @@ interface WaitingFacts {
  * waits on nobody; a draft, a failing required check or a conflict on its author; an approved one
  * on a merger (its approvers); otherwise turn-taking: whoever spoke last waits on the other side.
  * The author speaks by pushing or commenting, others by commenting or reviewing; an author's reply
- * hands it back even after a change request.
+ * hands it back even after a change request, and so does asking for a review again, with no words.
  */
 function waitingOn(
   access: Repo.ContextAccess,
@@ -195,7 +196,14 @@ function waitingOn(
       PullsSql.selectLastPushAt(sql, number, before),
     );
   const other = lastOther(Number.MAX_SAFE_INTEGER);
-  if (other > 0 && other >= lastAuthor(Number.MAX_SAFE_INTEGER))
+  if (
+    other > 0 &&
+    other >=
+      Math.max(
+        lastAuthor(Number.MAX_SAFE_INTEGER),
+        PullsSql.selectLastRequestAt(sql, number),
+      )
+  )
     return { kind: "author", accounts: [author] };
   if (pull.decision === "changes_requested" && other === 0)
     return { kind: "author", accounts: [author] };
@@ -252,6 +260,7 @@ function turnAt(
       Number.MAX_SAFE_INTEGER,
     ),
     PullsSql.selectLastPushAt(sql, number, Number.MAX_SAFE_INTEGER),
+    PullsSql.selectLastRequestAt(sql, number),
   );
   return Math.max(clock, latest + 1);
 }
@@ -260,17 +269,37 @@ function turnAt(
  * Store the pull's waiting-on, if it changed; whether it did. Called by every op that can change
  * it, mostly after it recorded its event, whose Tenant entry was translated then, with the old
  * waiting-on: so a change sends the entry again, as it stands now (a comment that hands the turn
- * to the author moves the review out of the front page's Open questions).
+ * to the author moves the review out of the front page's Open questions). Everyone asked to review
+ * hears whether it's the author's move when that changes, and one just `asked` while it is, so what's
+ * ready for them follows (NotifyRecord.recordTurn).
  */
-function refreshWaiting(access: Repo.ContextAccess, number: number): boolean {
+function refreshWaiting(
+  access: Repo.ContextAccess,
+  number: number,
+  asked: readonly Repo.AccountId[] = [],
+): boolean {
   const row = mustPullRow(access, number);
   const next = waitingOn(access, number, {
     requiredChecksFailing:
       PullsChecks.failingRequired(access.context.sql, row).length > 0,
   });
+  const { context } = access;
+  const now = Date.now();
+  const onAuthor = next.kind === "author";
+  const turned =
+    onAuthor !== (PullsSql.waitingOnOf(row.waitingOn).kind === "author");
+  const told = turned
+    ? PullsSql.selectReviewers(context.sql, number).accounts
+    : onAuthor
+      ? asked
+      : [];
+  if (told.length > 0)
+    ReplicationOps.batched(context, now, (outbox) => {
+      NotifyRecord.recordTurn(context, number, told, onAuthor, outbox, now);
+    });
   if (JSON.stringify(next) === row.waitingOn) return false;
-  PullsSql.update(access.context.sql, { number, waitingOn: next });
-  ReplicationOps.recordReview(access.context, number, Date.now());
+  PullsSql.update(context.sql, { number, waitingOn: next });
+  ReplicationOps.recordReview(context, number, now);
   return true;
 }
 
@@ -1118,6 +1147,7 @@ function requestReviewers(
     if (change.mode === "add" && change.accounts.includes(issue.authorId))
       invalid("review cannot be requested from the pull request's author");
     const before = PullsSql.selectReviewers(sql, change.number);
+    const at = turnAt(access, change.number, now);
     /** Request or unrequest one reviewer; whether anything changed. */
     const each = (kind: "account" | "team", id: number): boolean => {
       const did =
@@ -1128,7 +1158,7 @@ function requestReviewers(
               kind,
               id,
               acting.act,
-              now,
+              at,
             )
           : PullsSql.deleteReviewer(sql, change.number, kind, id);
       if (!did) return false;
@@ -1178,7 +1208,11 @@ function requestReviewers(
         now,
       );
       touch(access, change.number, now);
-      refreshWaiting(access, change.number);
+      refreshWaiting(
+        access,
+        change.number,
+        change.mode === "add" ? change.accounts : [],
+      );
     }
     return mustPull(access, change.number);
   });
@@ -1202,11 +1236,13 @@ function swapReviewer(
   const { sql } = access.context;
   const handed = handedFrom === null ? {} : { handedFrom };
   const before = PullsSql.selectReviewers(sql, number);
+  // The same request in other hands: handing it on isn't the author speaking (waitingOn).
+  const at = PullsSql.selectRequestedAt(sql, number, from) ?? now;
   const removed = PullsSql.deleteReviewer(sql, number, "account", from);
   const added =
     to !== null &&
     acting !== null &&
-    PullsSql.insertReviewer(sql, number, "account", to, acting.act, now);
+    PullsSql.insertReviewer(sql, number, "account", to, acting.act, at);
   // Asked for a review, it's subscribed, as on GitHub.
   if (added) IssuesSql.subscribe(sql, number, [to], "review", now);
   if (removed)
@@ -1241,7 +1277,7 @@ function swapReviewer(
       "reviewers",
       now,
     );
-    refreshWaiting(access, number);
+    refreshWaiting(access, number, added ? [to] : []);
   }
 }
 

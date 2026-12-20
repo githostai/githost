@@ -17,7 +17,12 @@ import { archiveFormOf, writeFormOf } from "./moves";
 import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
 import { projectBase } from "./project-settings";
-import { archivedNone, archivedSaid, deleteFromProject } from "./project-write";
+import {
+  archivedNone,
+  archivedSaid,
+  checkOwners,
+  deleteFromProject,
+} from "./project-write";
 import type { StateOf } from "./rows";
 
 /** The archived items a page holds, as the lists of Projects do. */
@@ -107,6 +112,10 @@ export async function archiveWrite(
     }
   };
   const form = await request.formData().catch(() => new FormData());
+  if (form.get("op") === "check-owners")
+    return attempt(async () =>
+      back("done", (await checkOwners(s, found.id)).said),
+    );
   if (form.get("op") === "delete") {
     const asked = writeFormOf(form);
     if ("bad" in asked || asked.op !== "delete")

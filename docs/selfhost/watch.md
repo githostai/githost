@@ -24,6 +24,9 @@ A Worker's cron would go down with the instance, and a timer on a computer stops
    | `WATCH_REPO`         | a public repository on it, as `owner/name`, which the `repo` and `git` checks read                                              |
    | `WATCH_BACKUP_HOURS` | how old the newest good backup may be, 13 by default; `0` turns that check off, for an instance that makes no scheduled backups |
 
+   `WATCH_HOST` and `WATCH_REPO` have no default. The watch stays off until `WATCH_HOST` is set, and a run you start
+   without both fails and says which is missing.
+
 3. **Start it:**
 
    ```sh

@@ -1292,7 +1292,13 @@ void describe("server rendering", () => {
       main,
       /href="\/acceptance\/atlas\/pull\/8"[^>]*>Time the header row</,
     );
-    assert.doesNotMatch(main, /Initial parser/);
+    // An issue it closed says so before its title, with its closing words and what closed it.
+    assert.match(
+      main,
+      />Closed<\/span> <a href="\/acceptance\/atlas\/issues\/6"[^>]*>The header row is read twice</,
+    );
+    assert.match(main, /It(&#39;|')s read once now\./);
+    assert.match(main, /closed by <a[^>]*>pull request #8</);
     assert.match(main, />acceptance\/atlas<\/a>/);
     assert.doesNotMatch(
       main,
