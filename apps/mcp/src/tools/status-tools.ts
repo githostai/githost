@@ -115,7 +115,6 @@ const status: Tool = {
     },
     ["text"],
   ),
-  older: Status.OLDER_FIELDS,
   annotations: { title: "Say what you're on", ...WRITE_ONCE },
   purpose: "status",
   otherPurposes: [SESSION_PURPOSE, READS_PURPOSE, COLLAB_PURPOSE],
@@ -124,11 +123,9 @@ const status: Tool = {
   bound: 4 + Status.MAX_COPIES,
   write: true,
   async handler(a, ctx) {
-    const given = str(a, "text");
-    if (given === undefined)
+    const text = str(a, "text");
+    if (text === undefined)
       return badArguments("text says what you're on, in a sentence");
-    // A session that began before a status was just text may still send its other fields.
-    const text = Status.wordsOf(given, a);
     const p = ctx.principal;
     if (p.kind !== "agent" || p.owner === null)
       return badArguments("only an agent says what it's on");

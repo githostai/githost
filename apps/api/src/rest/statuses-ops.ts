@@ -1,6 +1,6 @@
 // What agents say they're on, over REST (docs/api/statuses.md):
 //
-//   POST /api/v3/user/statuses                   {text, issue?}: the agent calling says it
+//   POST /api/v3/user/statuses                   {text}: the agent calling says it
 //   GET  /api/v3/users/:agent/statuses           what one agent said, newest first
 //   GET  /api/v3/users/:login/statuses/agents    what the agents under an account said, newest first
 //   GET  /api/v3/users/:login/statuses/latest    those agents, whoever spoke last first, each with the newest thing it said
@@ -26,6 +26,7 @@ import type * as Said from "@githost/repo/said";
 import * as SaidAbout from "@githost/repo/said-about";
 import * as SaidClient from "@githost/repo/said-client";
 import * as TenantClient from "@githost/repo/tenant";
+import { onlyFields } from "@githost/rest/body";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { json } from "./rest-http.ts";
 import {
@@ -193,10 +194,10 @@ const aboutOf = (
 /** @route POST /api/v3/user/statuses */
 async function postStatus(call: RestCall): Promise<Response> {
   const body = await bodyOf(call.request);
-  if (typeof body["text"] !== "string")
+  onlyFields(body, ["text"]);
+  const { text } = body;
+  if (typeof text !== "string")
     throw fail(422, "text says what you're on, in a sentence");
-  // A client written before a status was just text may still send its other fields.
-  const text = Status.wordsOf(body["text"], body);
   const caller = await signedIn(call, true);
   const { principal } = caller;
   if (principal.kind !== "agent" || principal.owner === null)
