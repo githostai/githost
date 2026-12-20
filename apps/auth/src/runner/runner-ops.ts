@@ -34,10 +34,8 @@ import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as Credential from "../credential/credential.ts";
-import * as CredentialClient from "../credential/credential-client.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as Claude from "../claude/claude.ts";
-import * as CredentialSql from "../credential/credential-sql.ts";
 import { signService } from "../sign.ts";
 import * as Runner from "./runner.ts";
 import type * as RunnerActor from "./runner-actor.ts";
@@ -249,30 +247,6 @@ function newRunnerId(): string {
   return crypto.randomUUID().replace(/-/g, "").slice(0, 16);
 }
 
-/** Record at `personId`'s Account (1) the runner their token is registering for an organization. */
-async function recordTokenRunner(
-  { context, rid }: Account.ContextAccess,
-  personId: number,
-  tokenId: string,
-  body: Credential.TokenRunnerBody,
-): Promise<void> {
-  await CredentialClient.addTokenRunner(
-    {
-      AccountDomain: context.env.AccountDomain,
-      token: await signService({
-        keys: context.env.SERVICE_KEYS,
-        purpose: "runner",
-        aud: ["auth"],
-        acting: { for: personId },
-        rid,
-      }),
-    },
-    { accountId: personId },
-    tokenId,
-    body,
-  );
-}
-
 const tooManyRunners = (most: number): HttpError =>
   new HttpError({
     status: 422,
@@ -289,59 +263,6 @@ function requireRoom(context: Account.Context): void {
   const most = CapsOps.capOf(context, "runners");
   if (RunnerSql.countLive(context.sql, context.entity.accountId) >= most)
     throw tooManyRunners(most);
-}
-
-/**
- * POST /runners: register a runner; its credential is answered once, and only its hash kept. On a
- * personal token, or a session one opened, it's recorded under that token at the person's Account, so
- * it's found when the token leaks: before the runner exists, so none is ever missing from the list.
- */
-async function registerRunner(
-  access: Account.ContextAccess,
-  body: Runner.CreateBody,
-  now: number,
-): Promise<Runner.Created> {
-  const by = await requireRunnerRole(access, "owner");
-  const { context } = access;
-  const token = Credential.mint("n", context.entity.accountId);
-  const hash = await Credential.hash(token);
-  const most = CapsOps.capOf(context, "runners");
-  const full = (): boolean =>
-    RunnerSql.countLive(context.sql, context.entity.accountId) >= most;
-  const id = newRunnerId();
-  const tokenId = AgentsOps.tokenUsed(access);
-  const here = by === context.entity.accountId;
-  if (tokenId !== null && !here) {
-    if (full()) throw tooManyRunners(most);
-    await recordTokenRunner(access, by, tokenId, {
-      ownerId: context.entity.accountId,
-      runnerId: id,
-      name: body.name,
-    });
-  }
-  const runner = context.storage.transactionSync(() => {
-    const entity = requireLiveOwner(context);
-    if (full()) throw tooManyRunners(most);
-    if (tokenId !== null && here)
-      CredentialSql.insertTokenRunner(
-        context.sql,
-        tokenId,
-        { ownerId: entity.accountId, runnerId: id, name: body.name },
-        now,
-      );
-    return RunnerSql.insert(context.sql, {
-      accountId: entity.accountId,
-      id,
-      name: body.name,
-      kind: body.kind,
-      capacity: body.capacity ?? Runner.DEFAULT_CAPACITY,
-      hash,
-      agentId: null,
-      createdBy: by,
-      createdAt: now,
-    });
-  });
-  return { runner: Runner.viewOf(runner, Date.now()), token };
 }
 
 /** GET /runners: the account's runners not removed, by name. */
@@ -1090,7 +1011,6 @@ export {
   requireLiveOwner,
   requireRoom,
   pickRunner,
-  registerRunner,
   removeRunner,
   requireRunnerRole as requireRole,
   requireLiveComputer as requireComputer,

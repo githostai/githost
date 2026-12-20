@@ -171,47 +171,6 @@ async function list(call: RestCall, owner: Owner): Promise<Response> {
   });
 }
 
-async function register(call: RestCall, owner: Owner): Promise<Response> {
-  const o = await resolve(call, owner, true);
-  const b = await bodyOf(call.request);
-  const name = b["name"];
-  const kind = b["kind"] ?? "local";
-  const capacity = b["capacity"] ?? null;
-  if (typeof name !== "string" || kind !== "local")
-    throw new HttpError({
-      status: 422,
-      type: "invalid",
-      message: "name is required: 1 to 100 characters; kind must be local",
-    });
-  if (capacity !== null && typeof capacity !== "number")
-    throw new HttpError({
-      status: 422,
-      type: "invalid",
-      message: "capacity must be a whole number from 1 to 64",
-    });
-  // auth checks the name, the capacity and who may, and answers the credential once.
-  const made = await RunnerClient.registerRunner(
-    accountAccess(call, o.seal),
-    { accountId: o.accountId },
-    { name: name.trim(), kind, capacity },
-  );
-  // Its queue, which it takes its jobs from: constructed once (409 when it already is).
-  await RunnerQueueClient.create(queueAccess(call, o.seal), {
-    runnerId: made.runner.id,
-    ownerId: o.accountId,
-    ownerType: o.type,
-    name: made.runner.name,
-    kind: made.runner.kind,
-    capacity: made.runner.capacity,
-  }).catch((e: unknown) => {
-    if (!(e instanceof HttpError) || e.status !== 409) throw e;
-  });
-  return json(
-    { ...runnerOut(made.runner, o.login, null), token: made.token },
-    201,
-  );
-}
-
 async function show(
   call: RestCall,
   owner: Owner,
@@ -399,12 +358,10 @@ async function allowedRoute(
 
 /**
  * @route GET /api/v3/user/runners
- * @route POST /api/v3/user/runners
  * @route GET /api/v3/user/runners/:runner_id
  * @route PATCH /api/v3/user/runners/:runner_id
  * @route DELETE /api/v3/user/runners/:runner_id
  * @route GET /api/v3/orgs/:org/runners
- * @route POST /api/v3/orgs/:org/runners
  * @route GET /api/v3/orgs/:org/runners/:runner_id
  * @route PATCH /api/v3/orgs/:org/runners/:runner_id
  * @route DELETE /api/v3/orgs/:org/runners/:runner_id
@@ -417,7 +374,6 @@ async function runnersRoute(
   const m = call.request.method;
   if (id === undefined) {
     if (m === "GET") return await list(call, owner);
-    if (m === "POST") return await register(call, owner);
   } else {
     if (m === "GET") return await show(call, owner, id);
     if (m === "PATCH") return await update(call, owner, id);

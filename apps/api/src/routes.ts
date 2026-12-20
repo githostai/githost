@@ -4701,15 +4701,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   },
   {
     aspect: "principals",
-    method: "POST",
-    path: "/api/v3/user/runners",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "{name, kind?, capacity?}: register a runner, its credential answered once: auth's POST /runners at the owner (1), which checks the body and who may, then its RunnerQueue constructed (1). 201.",
-  },
-  {
-    aspect: "principals",
     method: "GET",
     path: "/api/v3/user/runners/:runner_id",
     accepts: [raw],
@@ -4761,15 +4752,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "The owner's live runners: auth's GET /runners at the owner (1), an org's id from the directory (1), the creators' names (1).",
-  },
-  {
-    aspect: "principals",
-    method: "POST",
-    path: "/api/v3/orgs/:org/runners",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "{name, kind?, capacity?}: register a runner, its credential answered once: auth's POST /runners at the owner (1), an org's id from the directory (1), which checks the body and who may, then its RunnerQueue constructed (1). 201.",
   },
   {
     aspect: "principals",
@@ -5388,15 +5370,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "The agents one of the caller's tokens made, issued a token for or changed the grant of, revoked or not, by id (?after=&limit=, ≤100 a page): auth's GET /tokens/:id/agents (1), which takes a full credential, and their names (1). 200 {agents: [{login, id, at}], next}.",
-  },
-  {
-    aspect: "principals",
-    method: "GET",
-    path: "/api/v3/user/tokens/:token_id/runners",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "The runners one of the caller's tokens registered, for them or an organization, revoked token or not, by id (?after=&limit=, ≤100 a page): auth's GET /tokens/:id/runners (1), which takes a full credential, and their owners' names (1). 200 {runners: [{id, name, owner, at}], next}.",
   },
   {
     aspect: "principals",

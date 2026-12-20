@@ -324,33 +324,5 @@ async function getTokenAgents(call: RestCall, id: string): Promise<Response> {
   });
 }
 
-/**
- * @route GET /api/v3/user/tokens/:token_id/runners
- * The runners the caller's token registered, for them or an organization, by id, `?after=&limit=`
- * (100 at most), removed since or not: each still answers to whoever holds its credential.
- */
-async function getTokenRunners(call: RestCall, id: string): Promise<Response> {
-  const limit = countOf(call, "limit");
-  const r = await resolve(call, { kind: "self" }, false);
-  const page = await CredentialClient.listTokenRunners(
-    access(call, r),
-    { accountId: r.accountId },
-    id,
-    { after: new URL(call.request.url).searchParams.get("after"), limit },
-  );
-  const owners = await accountsByIds(reads(call.env.directory), [
-    ...new Set(page.runners.map((x) => x.ownerId)),
-  ]);
-  return json({
-    runners: page.runners.map((x) => ({
-      id: x.runnerId,
-      name: x.name,
-      owner: owners.get(x.ownerId)?.login ?? null,
-      at: iso(x.at),
-    })),
-    next: page.next,
-  });
-}
-
 export type { Holder };
-export { getTokenAgents, getTokenRunners, tokensRoute };
+export { getTokenAgents, tokensRoute };

@@ -270,24 +270,6 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "auth, for this account, records {agentId} under the token that is about to issue that agent a token. A repeat changes nothing. 204.",
   },
   {
-    aspect: "credential",
-    method: "GET",
-    path: "/tokens/:tokenId/runners",
-    accepts: [principal],
-    subrequests: 0,
-    summary:
-      "The runners a personal token (or a session it opened) registered, for the person or an organization, by id (?after=&limit=, ≤100 a page), live or revoked token: the account itself, on a full credential.",
-  },
-  {
-    aspect: "credential",
-    method: "POST",
-    path: "/tokens/:tokenId/runners",
-    accepts: [service(["auth"], "runner")],
-    subrequests: 0,
-    summary:
-      "auth, for this account, records {ownerId, runnerId, name} under the token that is about to register that runner for an organization. A repeat changes nothing. 204.",
-  },
-  {
     aspect: "agents",
     method: "POST",
     path: "/tokens/replace",
@@ -728,15 +710,6 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 5, written: 0 },
     summary:
       "Whether this person's account is in use, for an organization they added a computer to.",
-  },
-  {
-    aspect: "runner",
-    method: "POST",
-    path: "/runners",
-    accepts: [principal],
-    subrequests: 2,
-    summary:
-      "Register a runner: the person itself, or an org owner (whichMembers, 1). Its credential is answered once. Registered on a personal token, it's recorded under it, at the person's Account when the runner is an organization's (1).",
   },
   {
     aspect: "runner",

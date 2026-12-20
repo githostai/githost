@@ -340,40 +340,6 @@ function pageTokenAgents(
     .toArray();
 }
 
-/** Record a runner the token registers; a repeat changes nothing. */
-function insertTokenRunner(
-  sql: SqlStorage,
-  tokenId: string,
-  { ownerId, runnerId, name }: Credential.TokenRunnerBody,
-  at: number,
-): void {
-  sql.exec(
-    "INSERT INTO TokenRunner (tokenId, ownerId, runnerId, name, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (tokenId, runnerId) DO NOTHING",
-    tokenId,
-    ownerId,
-    runnerId,
-    name,
-    at,
-  );
-}
-
-/** The runners the token registered, with ids past `after`, by id. */
-function pageTokenRunners(
-  sql: SqlStorage,
-  tokenId: string,
-  after: string,
-  limit: number,
-): readonly Credential.TokenRunner[] {
-  return sql
-    .exec<Credential.TokenRunner>(
-      "SELECT ownerId, runnerId, name, at FROM TokenRunner WHERE tokenId = ? AND runnerId > ? ORDER BY runnerId LIMIT ?",
-      tokenId,
-      after,
-      limit,
-    )
-    .toArray();
-}
-
 /** Delete the web session with this hash, if there is one. */
 function deleteTokenSession(
   sql: SqlStorage,
@@ -703,8 +669,6 @@ export {
   revokeAllTokens as revokeAll,
   insertTokenAgent,
   pageTokenAgents,
-  insertTokenRunner,
-  pageTokenRunners,
   deleteTokenSession as deleteSession,
   deleteSessionTokenByHash,
   deleteSessionsOpenedBy,

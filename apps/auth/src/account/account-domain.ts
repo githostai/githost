@@ -312,18 +312,6 @@ class AccountDomain extends DurableObject<Env> {
           params["tokenId"] ?? "",
           request,
         );
-      case "GET /tokens/:tokenId/runners":
-        return CredentialDomain.getTokenRunners(
-          access,
-          params["tokenId"] ?? "",
-          url.searchParams,
-        );
-      case "POST /tokens/:tokenId/runners":
-        return await CredentialDomain.postTokenRunner(
-          access,
-          params["tokenId"] ?? "",
-          request,
-        );
       case "POST /tokens/replace":
         return await AgentsDomain.postTokensReplace(access);
       case "PUT /tokens/end":
@@ -417,9 +405,6 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /grant":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.putGrant(access, request);
-      case "POST /runners":
-        AccountOps.refuseTokenOpened(access, OWN_PRESS.computer);
-        return await RunnerDomain.postRunners(access, request);
       case "POST /joins":
         AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
         return await JoinDomain.postJoins(access);
