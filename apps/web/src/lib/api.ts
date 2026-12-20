@@ -63,6 +63,8 @@ export interface RepoDetail {
   name: string;
   /** The repository's own description, or null when it has none. */
   description?: string | null;
+  /** Its topics, in the order they were given; none for none. */
+  topics: readonly string[];
   /** `owner/name`, and the owning account (`acceptance` for acceptance repositories). */
   full_name?: string;
   owner?: string;
@@ -579,6 +581,7 @@ export interface SearchRepo {
   owner: { login: string };
   html_url: string;
   description: string | null;
+  topics: readonly string[];
   default_branch: string | null;
   pushed_at: string | null;
   created_at: string | null;

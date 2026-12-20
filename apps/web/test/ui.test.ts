@@ -1291,6 +1291,9 @@ void describe("server rendering", () => {
     // One quiet line at the top, and the label beside its name.
     assert.match(html, /Retired by you <time/);
     assert.doesNotMatch(html, /It does nothing now/);
+    // It will never be on anything again, and said nothing: no Status card.
+    assert.doesNotMatch(html, /hasn't said what it's on/);
+    assert.doesNotMatch(html, /id="on-h"/);
     assert.match(
       html,
       /The \$3\.25 it hadn't spent went back to <a href="\/agents\/ada\/builder-1"[^>]*>ada\/builder-1<\/a>/,
@@ -4485,21 +4488,49 @@ void describe("server rendering", () => {
       leaving,
       /This computer is offline, so githost can't save its/,
     );
-    assert.doesNotMatch(leaving, /To save it first/);
+    assert.doesNotMatch(leaving, /sessions? first/);
     assert.match(
       leaving,
       /githost-runner stops it on the computer as soon as it hears, once the computer is on again/,
     );
     assert.match(leaving, /can be started on another computer/);
-    // One that's online offers both ways to save the work, and counts a sleeping agent.
-    const rack = (
-      await get("/orgs/acceptance/settings/runners/r2?confirm=remove")
-    )
-      .replace(/<[^>]+>/g, "")
-      .replace(/\s+/g, " ");
+    // One that's online offers to stop its sessions first, their work pushed, as the easier button
+    // (githost#245), and counts a sleeping agent.
+    const rackPage = await get(
+      "/orgs/acceptance/settings/runners/r2?confirm=remove",
+    );
+    assert.match(
+      rackPage,
+      /<form[^>]*>\s*<input type="hidden" name="id" value="r2"[^>]*>\s*<input type="hidden" name="name" value="rack"[^>]*>\s*<button class="btn btn-primary"[^>]* name="action" value="stop-sessions"[^>]*>Stop 2 sessions first<\/button>/,
+    );
+    // Remove is still the red button, tied to its own form.
+    assert.match(
+      rackPage,
+      /<button class="btn btn-danger"[^>]* form="remove-form"[^>]* value="remove"[^>]*>Remove rack<\/button>/,
+    );
+    const rack = rackPage.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
     assert.match(rack, /have sessions on this computer\./);
-    assert.match(rack, /To save it first, stop the sessions here\./);
+    assert.match(
+      rack,
+      /Stopping them first pushes their work, and Remove stays here for after\./,
+    );
     assert.doesNotMatch(rack, /This computer is offline/);
+    const stopping = await post("/orgs/acceptance/settings/runners/r2", {
+      action: "stop-sessions",
+      id: "r2",
+      name: "rack",
+    });
+    assert.equal(stopping.status, 303);
+    const back = new URL(stopping.headers.get("location") ?? "", base);
+    assert.equal(back.pathname, "/orgs/acceptance/settings/runners/r2");
+    assert.equal(back.searchParams.get("confirm"), "remove");
+    assert.equal(back.hash, "#remove");
+    assert.equal(
+      back.searchParams.get("done"),
+      "The 2 sessions on rack are stopping, pushing their work. Remove rack once they've ended.",
+    );
+    // What the org's page reads to know its viewer owns it, then the queue's one call: none per session.
+    assert.equal(stopping.headers.get("x-githost-web-subrequests"), "6");
     assert.match(
       leaving,
       /couldn't be pushed when a session ended: ada\/builder-1 in acceptance\/atlas\./,

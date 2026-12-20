@@ -24,6 +24,7 @@ const repo: Repo.Val = {
   tenantId: 11,
   name: "web",
   description: "The website",
+  topics: [],
   homepage: null,
   visibility: "public",
   defaultBranch: "main",

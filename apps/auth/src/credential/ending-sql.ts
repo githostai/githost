@@ -194,29 +194,46 @@ function markRefused(sql: SqlStorage, agentId: number, why: string): void {
 }
 
 /** The agents of one warning that no notice has counted: how many, and one's login. */
-function countUntold(
+/** Whether any agent of this end and warning waits to be told of. One row read. */
+function hasUntold(
   sql: SqlStorage,
   endsAt: number,
   warning: Credential.EndingWarning,
-): { readonly n: number; readonly login: string | null } {
-  return sql
-    .exec<{ n: number; login: string | null }>(
-      "SELECT count(*) AS n, min(login) AS login FROM EndingAgent WHERE endsAt = ? AND warning = ? AND told = 0",
-      endsAt,
-      warning,
-    )
-    .one();
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM EndingAgent WHERE endsAt = ? AND warning = ? AND told = 0 LIMIT 1",
+        endsAt,
+        warning,
+      )
+      .toArray().length > 0
+  );
 }
 
-function markTold(
+/** Up to `limit` of the agents of this end and warning not told of yet, by the index. */
+function pageUntold(
   sql: SqlStorage,
   endsAt: number,
   warning: Credential.EndingWarning,
-): void {
+  limit: number,
+): { readonly agentId: number; readonly login: string }[] {
+  return sql
+    .exec<{ agentId: number; login: string }>(
+      "SELECT agentId, login FROM EndingAgent WHERE endsAt = ? AND warning = ? AND told = 0 LIMIT ?",
+      endsAt,
+      warning,
+      limit,
+    )
+    .toArray();
+}
+
+/** These agents have been told of. */
+function markTold(sql: SqlStorage, agentIds: readonly number[]): void {
+  if (agentIds.length === 0) return;
   sql.exec(
-    "UPDATE EndingAgent SET told = 1 WHERE endsAt = ? AND warning = ? AND told = 0",
-    endsAt,
-    warning,
+    "UPDATE EndingAgent SET told = 1 WHERE agentId IN (SELECT value FROM json_each(?))",
+    JSON.stringify(agentIds),
   );
 }
 
@@ -226,12 +243,13 @@ function pruneEnding(sql: SqlStorage, before: number): void {
 }
 
 export {
-  countUntold,
   deleteEnding,
+  hasUntold,
   markCarried,
   markRefused,
   markTold,
   moveLastEnd,
+  pageUntold,
   pruneEnding,
   selectCarried,
   selectEnding,

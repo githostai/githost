@@ -538,6 +538,39 @@ describe("Repo shell", () => {
     const long = await patch(await as(OWNER), { description: "d".repeat(351) });
     expect(long.status).toBe(422);
     expect((await long.json<Repo.Error>()).type).toBe("validation");
+
+    // Topics, as GitHub keeps them: lowercased, each once, in order; the whole list each time.
+    const topical = await patch(await as(OWNER), {
+      topics: ["Harbor", "tide-tables", "harbor", " berths "],
+    });
+    expect(topical.status).toBe(200);
+    expect((await topical.json<Repo.Val>()).topics).toEqual([
+      "harbor",
+      "tide-tables",
+      "berths",
+    ]);
+    // One GitHub wouldn't take, or a 21st, is refused and the list kept.
+    for (const topics of [
+      ["-harbor"],
+      ["tide tables"],
+      ["t".repeat(51)],
+      Array.from({ length: 21 }, (_, i) => "t" + String(i)),
+    ]) {
+      const refused = await patch(await as(OWNER), { topics });
+      expect(refused.status).toBe(422);
+      expect((await refused.json<Repo.Error>()).type).toBe("validation");
+    }
+    const kept = await stub.fetch("https://repo/", {
+      headers: await as(OWNER),
+    });
+    expect((await kept.json<Repo.View>()).repo.topics).toEqual([
+      "harbor",
+      "tide-tables",
+      "berths",
+    ]);
+    // An empty list clears them.
+    const cleared = await patch(await as(OWNER), { topics: [] });
+    expect((await cleared.json<Repo.Val>()).topics).toEqual([]);
   });
 
   it("takes a front's edit on its caller's seal, and refuses a front's claim for another purpose", async () => {

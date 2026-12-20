@@ -1,0 +1,37 @@
+---
+/**
+ * A repository's topics, each a link to the repositories that share it (search's `topic:`), as
+ * GitHub shows them: in About, and under a search result's description. Nothing for none.
+ *
+ * @example <Topics topics={repo.topics} />
+ */
+import { searchPath } from "../../lib/format";
+interface Props {
+  topics: readonly string[];
+  /** What the list is called for a screen reader. */
+  label?: string | undefined;
+}
+const { topics, label = "Topics" } = Astro.props;
+---
+{topics.length > 0 && (
+  <ul class="topics" aria-label={label}>
+    {topics.map((t) => <li><a class="topic" href={searchPath(`topic:${t}`, "repositories")}>{t}</a></li>)}
+  </ul>
+)}
+<style>
+  .topics { display: flex; flex-wrap: wrap; gap: var(--space-pair); margin: 0; padding: 0; list-style: none; }
+  .topic {
+    display: inline-block;
+    /* spacing: a pill's own inset, as a Label's, so the topic's text sits clear of its rounded ends */
+    padding: 0 0.625rem;
+    border-radius: var(--radius-full);
+    /* Ink on a quiet pill: clay stays for the few accents (base.css), and a list of topics isn't one. */
+    background: var(--bg-neutral);
+    color: var(--fg-default);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    line-height: 1.75rem;
+    text-decoration: none;
+  }
+  .topic:is(:hover, :focus-visible) { background: var(--bg-accent-subtle); color: var(--fg-accent); }
+</style>

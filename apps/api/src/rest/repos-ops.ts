@@ -254,6 +254,28 @@ async function patchRepo(
   return json(edited.repository);
 }
 
+/** @route GET /api/v3/repos/:owner/:repo/topics */
+async function getTopics(
+  call: RestCall,
+  owner: string,
+  name: string,
+): Promise<Response> {
+  return json(
+    await Repos.getTopics(await depsOf(call, READ_METER), owner, name),
+  );
+}
+
+/** @route PUT /api/v3/repos/:owner/:repo/topics */
+async function putTopics(
+  call: RestCall,
+  owner: string,
+  name: string,
+): Promise<Response> {
+  const deps = await writer(call);
+  const body = await bodyOf(call.request);
+  return json(await Repos.replaceTopics(deps, owner, name, body));
+}
+
 /** @route DELETE /api/v3/repos/:owner/:repo */
 async function deleteRepo(
   call: RestCall,
@@ -525,6 +547,8 @@ export {
   deleteCollaborator,
   deleteRepo,
   patchRepo,
+  getTopics,
+  putTopics,
   putCollaborator,
   putSiteAdmin,
 };
