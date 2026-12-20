@@ -94,10 +94,14 @@ const access = (call: RestCall, r: Resolved) => ({
   token: r.caller.seal,
 });
 
-/** A token in main's shape (tokens.ts tokenJson): its repositories by name. */
+/**
+ * A token in main's shape (tokens.ts tokenJson): its repositories by name, and how many more it has that
+ * aren't named here, so a list never reads as all it reaches.
+ */
 function tokenOut(
   t: Credential.View,
   names: readonly string[] | "all",
+  unlisted: number,
   org: string | null,
   secret: string | undefined,
 ) {
@@ -107,6 +111,7 @@ function tokenOut(
     full_access: t.full,
     permissions: t.permissions,
     repositories: names,
+    unlisted_repositories: unlisted,
     organization:
       org === null ? null : { login: org, permissions: { agents: "write" } },
     refs: t.refs,
@@ -131,7 +136,7 @@ async function list(call: RestCall, holder: Holder): Promise<Response> {
       ),
     ),
   ];
-  // One deleted since, or that the caller can't read any more, is left out: its name may be a later one.
+  // One deleted since, or that the caller can't read any more, is only counted: its name may be a later one.
   // The first MAX_READABLE are read at once, and no more.
   const directory = call.directory;
   const orgIds = page.tokens.flatMap((t) =>
@@ -146,21 +151,20 @@ async function list(call: RestCall, holder: Holder): Promise<Response> {
   ]);
   const named = new Map(read?.found.map((f) => [f.repo.repoId, f.repo]));
   const response = json(
-    page.tokens.map((t) =>
-      tokenOut(
+    page.tokens.map((t) => {
+      const ids = t.repositories === "all" ? [] : t.repositories;
+      const names = ids.flatMap((id) => {
+        const repo = named.get(id);
+        return repo === undefined ? [] : [`${repo.ownerLogin}/${repo.name}`];
+      });
+      return tokenOut(
         t,
-        t.repositories === "all"
-          ? "all"
-          : t.repositories.flatMap((id) => {
-              const repo = named.get(id);
-              return repo === undefined
-                ? []
-                : [`${repo.ownerLogin}/${repo.name}`];
-            }),
+        t.repositories === "all" ? "all" : names,
+        ids.length - names.length,
         t.agentsOrg === null ? null : (orgs.get(t.agentsOrg)?.login ?? "ghost"),
         undefined,
-      ),
-    ),
+      );
+    }),
   );
   // Every live token is listed; ended ones past auth's page are cut, and the header says so.
   if (page.more) response.headers.set("x-githost-truncated", "true");
@@ -242,7 +246,10 @@ async function create(call: RestCall, holder: Holder): Promise<Response> {
             : { kind: "at", at: expiresAt },
     },
   );
-  return json(tokenOut(made.view, names, org?.login ?? null, made.token), 201);
+  return json(
+    tokenOut(made.view, names, 0, org?.login ?? null, made.token),
+    201,
+  );
 }
 
 async function revoke(

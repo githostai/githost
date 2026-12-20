@@ -137,16 +137,26 @@ async function credentialView(
     ...(token === null || token.repos === "all" ? [] : token.repos),
     ...(limits === null || limits.repos === "all" ? [] : limits.repos),
   ];
-  const named = await namesNow(ctx, ids);
-  const reposOf = (repos: readonly number[] | "all"): unknown =>
-    repos === "all" ? "all" : repos.flatMap((id) => named.get(id) ?? []);
+  const { names } = await namesNow(ctx, ids);
+  // With how many it has that aren't named, so it never reads as all it reaches.
+  const reposOf = (
+    repos: readonly number[] | "all",
+  ): Readonly<Record<string, unknown>> => {
+    if (repos === "all") return { repositories: "all" };
+    const named = repos.flatMap((id) => names.get(id) ?? []);
+    const missing = repos.length - named.length;
+    return {
+      repositories: named,
+      ...(missing === 0 ? {} : { repositories_not_found: missing }),
+    };
+  };
   const own: Record<string, unknown> =
     token === null
       ? { kind: "full" }
       : {
           kind: "fine-grained",
           permissions: Object.fromEntries(permissionsOfToken(token)),
-          repositories: reposOf(token.repos),
+          ...reposOf(token.repos),
           refs: token.refs,
           paths: token.paths,
           expires_at: token.expiresAt === null ? null : iso(token.expiresAt),
@@ -160,7 +170,7 @@ async function credentialView(
         ? null
         : {
             permissions: limits.scopes,
-            repositories: reposOf(limits.repos),
+            ...reposOf(limits.repos),
             refs: limits.refs,
             paths: limits.paths,
             expires_at:
@@ -188,7 +198,7 @@ const whoami: Tool = {
   name: "whoami",
   title: "Who you are",
   description:
-    "Who you are and what you're for: your login, the line your page says you're for (`bio`; null: nobody has said, so say it with `set_bio`), git identity, owner, and chain (who made you, and who made them); what the credential you're using may do (full, or a fine-grained token's permissions, repositories, refs, paths and end); and, in a session a runner started, who started it, their first words to you (your brief), your goal with its title and state, and your budget; and which commit this githost runs (`githost`: its `commit`, and `deployed_at`, since when every Worker serves it), so you needn't guess whether a change is live. An agent also gets what it last said it was on (`status`) and the agents around it, each with what it last said: who it answers to, those beside it (made by the same account), and those it made. `send` reaches any of them. Read from the record each time, so it's current after a goal changes or a compaction.",
+    "Who you are and what you're for: your login, the line your page says you're for (`bio`; null: nobody has said, so say it with `set_bio`), git identity, owner, and chain (who made you, and who made them); what the credential you're using may do (full, or a fine-grained token's permissions, repositories, refs, paths and end; `repositories_not_found`: how many more it has that are gone, you can't open or couldn't be read); and, in a session a runner started, who started it, their first words to you (your brief), your goal with its title and state, and your budget; and which commit this githost runs (`githost`: its `commit`, and `deployed_at`, since when every Worker serves it), so you needn't guess whether a change is live. An agent also gets what it last said it was on (`status`) and the agents around it, each with what it last said: who it answers to, those beside it (made by the same account), and those it made. `send` reaches any of them. Read from the record each time, so it's current after a goal changes or a compaction.",
   inputSchema: object({}, []),
   annotations: { title: "Who you are", ...READ },
   purpose: "profile",

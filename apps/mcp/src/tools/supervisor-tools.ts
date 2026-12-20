@@ -799,7 +799,7 @@ const agent: Tool = {
   name: "agent",
   title: "One report",
   description:
-    "How one of your reports stands: its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), and its grant as set_grant takes it, with the version to give set_grant (`repositories_not_found`: how many of its repositories are gone or you can't open, which giving the grant back leaves out; `grant: null` when it has none and reaches what its roles do; left out when you may not read it).",
+    "How one of your reports stands: its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), and its grant as set_grant takes it, with the version to give set_grant (`repositories_not_found`: how many of its repositories are gone or you can't open, which giving the grant back leaves out; `grant: null` when it has none and reaches what its roles do; left out when you may not read it, or when its repositories couldn't be read just now: ask again).",
   inputSchema: object({ agent: AGENT }, ["agent"]),
   annotations: { title: "One report", ...READ },
   purpose: "session",
@@ -830,6 +830,10 @@ const agent: Tool = {
     const newest = list.sessions[0];
     const live =
       newest !== undefined && newest.state !== "ended" ? newest : undefined;
+    const grant =
+      held === undefined || held.grant === null
+        ? null
+        : await grantView(ctx, held.grant);
     return toolResult(false, {
       agent: report.login,
       state: live?.state ?? "none",
@@ -839,13 +843,9 @@ const agent: Tool = {
       // What its next session starts on; null where nobody chose.
       chosen: list.chosen,
       sessions: list.sessions.map((s) => sessionView(s, named)),
-      ...(held === undefined
+      ...(held === undefined || grant === undefined
         ? {}
-        : {
-            grant_version: held.version,
-            grant:
-              held.grant === null ? null : await grantView(ctx, held.grant),
-          }),
+        : { grant_version: held.version, grant }),
     });
   },
 };
@@ -903,17 +903,19 @@ async function grantOf(
 /**
  * A grant as set_grant's `grant` takes it, so a caller can change one part and give the rest back:
  * repositories by name, as the caller reads them now (one read). One gone since, or that the caller
- * can't open, is left out of `repositories` and counted in `repositories_not_found`.
+ * can't open, is left out of `repositories` and counted in `repositories_not_found`. Undefined when some
+ * couldn't be read just now: given back without them, it would take them from the agent.
  */
 async function grantView(
   ctx: ToolContext,
   grant: Agents.Grant,
-): Promise<Record<string, unknown>> {
+): Promise<Record<string, unknown> | undefined> {
   let repositories: readonly string[] | "all" = "all";
   let missing = 0;
   if (grant.repos !== "all") {
-    const named = await namesNow(ctx, grant.repos);
-    repositories = grant.repos.flatMap((id) => named.get(id) ?? []);
+    const { names, unread } = await namesNow(ctx, grant.repos);
+    if (unread) return undefined;
+    repositories = grant.repos.flatMap((id) => names.get(id) ?? []);
     missing = grant.repos.length - repositories.length;
   }
   return {

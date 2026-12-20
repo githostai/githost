@@ -246,8 +246,9 @@ token, a session opened with a token and a connected app get `403`, pointing to 
 Tokens**. An agent makes its own with its full token, and its owner may make them for it.
 
 - `GET /api/v3/user/tokens` → `[{"id", "name", "full_access", "permissions", "repositories",
-  "organization", "refs", "paths", "expires_at", "last_used_at", "revoked_at", "created_at"}]` (never the secret).
-  `repositories` names those you can open now: one that's been deleted, or that you've lost, isn't listed.
+  "unlisted_repositories", "organization", "refs", "paths", "expires_at", "last_used_at", "revoked_at", "created_at"}]` (never the secret).
+  `repositories` names those you can open now, of the first 100 that all the listed tokens name.
+  `unlisted_repositories` counts a token's others: deleted, lost to you, not read this time, or past the 100.
 - `POST /api/v3/user/tokens` `{"name", "permissions": {"contents": "write", "issues": "read",
   …}, "repositories": "all" | ["owner/name", …], "organization"?: {"login", "permissions": {"agents": "write"}}, "refs"?: [pattern], "paths"?: [path],
   "expires_at"?: ISO | null}` →

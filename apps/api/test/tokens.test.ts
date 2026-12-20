@@ -27,6 +27,7 @@ describe("REST v3 tokens", () => {
         full_access: false,
         permissions: { contents: "write" },
         repositories: ["acceptance/pin"],
+        unlisted_repositories: 0,
         organization: null,
         refs: null,
         paths: null,
@@ -42,7 +43,7 @@ describe("REST v3 tokens", () => {
     ]);
   });
 
-  it("leaves out a repository the caller can't read any more, as one deleted since", async () => {
+  it("counts a repository the caller can't read any more, as one deleted since, and never names it", async () => {
     const hidden = { id: 888, owner_id: 1, name: "not-theirs" };
     const w = fakeWorld({
       repos: [hidden],
@@ -66,7 +67,9 @@ describe("REST v3 tokens", () => {
       auth: "Bearer " + w.accounts.person.token,
     });
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject([{ repositories: ["acceptance/pin"] }]);
+    expect(r.body).toMatchObject([
+      { repositories: ["acceptance/pin"], unlisted_repositories: 2 },
+    ]);
     expect(JSON.stringify(r.body)).not.toContain(hidden.name);
   });
 
