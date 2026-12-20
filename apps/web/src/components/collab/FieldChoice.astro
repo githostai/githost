@@ -1,0 +1,47 @@
+---
+/**
+ * One Project field's options for an issue or pull request, each a button that sets it, and one that
+ * clears it ("No Status", the board's own word): the menu the sidebar's Projects opens in place, and
+ * the body of that menu's own page for anyone without JavaScript
+ * (pages/[owner]/[repo]/issues/[n]/projects/[project]/fields). The form posts to that page, which
+ * comes back to `back`.
+ *
+ * @example <FieldChoice choice={choice} action={here} back={issuePath(name, n)} />
+ */
+import Icon from "../Icon.astro";
+import { noneOf, type FieldChoice } from "../../lib/projects/side-field";
+
+interface Props {
+  choice: FieldChoice;
+  /** The field's page, where the form posts. */
+  action: string;
+  /** The issue's or pull request's page, where it comes back to. */
+  back: string;
+}
+const { choice, action, back } = Astro.props;
+const options = [...choice.field.options.map((o) => ({ id: o.id, name: o.name, description: o.description })), { id: "", name: noneOf(choice.field), description: "" }];
+---
+<form method="post" action={action} class="field-choice">
+  <input type="hidden" name="back" value={back} />
+  <ul class="field-choice-list" role="list" aria-label={`${choice.field.name} in ${choice.project.title}`}>
+    {options.map((o) => {
+      const on = choice.current !== undefined && (o.id === "" ? choice.current === null : choice.current === o.id);
+      return (
+        <li>
+          <button type="submit" name="option" value={o.id} class="field-choice-btn" aria-pressed={choice.current === undefined ? undefined : on}>
+            <span class="field-choice-mark" aria-hidden="true">{on && <Icon name="check" />}</span>
+            <span class="field-choice-words"><span>{o.name}</span>{o.description !== "" && <span class="muted small">{o.description}</span>}</span>
+          </button>
+        </li>
+      );
+    })}
+  </ul>
+</form>
+<style>
+  .field-choice-list { list-style: none; margin: 0; padding: 0; }
+  .field-choice-btn { display: flex; align-items: baseline; gap: var(--space-inline); width: 100%; min-height: 32px; padding: var(--space-pair) var(--space-inline) /* spacing: a menu row's own padding */; border: 0; border-radius: var(--radius-control); background: none; color: var(--fg-default); font: inherit; text-align: start; cursor: pointer; }
+  .field-choice-btn:hover { background: var(--bg-subtle); }
+  .field-choice-btn:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: -2px; }
+  .field-choice-mark { flex: none; width: 16px; }
+  .field-choice-words { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+</style>
