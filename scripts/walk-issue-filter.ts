@@ -21,10 +21,15 @@ export default async function walk(w: Walk): Promise<void> {
     title: string;
     pull_request?: unknown;
     labels: { name: string }[];
+    assignees: { login: string }[];
   }[];
-  // A word from an open issue's title, and its label where it has one, so the query narrows by both.
+  // A word from an open issue's title, and its label where it has one, so the query narrows by both;
+  // one with someone assigned, so the picture shows a found row keeps them.
   const issues = open.filter((i) => i.pull_request === undefined);
-  const issue = issues.find((i) => i.labels.length > 0) ?? issues[0];
+  const issue =
+    issues.find((i) => i.assignees.length > 0 && i.labels.length > 0) ??
+    issues.find((i) => i.assignees.length > 0) ??
+    issues[0];
   check("an open issue to find", issue !== undefined, open.length);
   if (issue === undefined) return;
   const word =
@@ -66,6 +71,14 @@ export default async function walk(w: Walk): Promise<void> {
     decodeURIComponent(closed.replaceAll("+", " ")).includes(`${word}`),
     closed,
   );
+  if (issue.assignees.length > 0)
+    check(
+      "the found row names who it's assigned to",
+      (await page
+        .getByText(`Assigned to ${issue.assignees[0]?.login ?? ""}`)
+        .count()) > 0,
+      issue.assignees[0]?.login,
+    );
   const at = page.url();
 
   for (const colorScheme of ["light", "dark"] as const)
