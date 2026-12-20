@@ -11,7 +11,7 @@ import {
   runPath,
 } from "../format.ts";
 
-/** One thing it waits on, by id, as auth keeps it (hooks-goal, githost/githost#155). */
+/** One thing it waits on, by id, as auth keeps it (githost/githost#155). */
 export interface RestWhat {
   readonly on: string;
   /** Whose answer or review; null for checks, a merge or none known. */

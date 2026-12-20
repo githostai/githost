@@ -4,7 +4,7 @@
 // repository are named from the directory; an agent's push says whom it acts for, from its owner.
 //
 // A comment's or review's opening words come as its payload's excerpt, a merge's method and base
-// as its own fields. Why a ref moved isn't carried (feed-payloads): a push reads as a push, a pull
+// as its own fields. Why a ref moved isn't carried: a push reads as a push, a pull
 // request's own ref as its bookkeeping, and a merge's move of its base as the merge's (eventRows).
 //
 // Bounds, in subrequests: eventsPage 3 (the merged reads' root, the people it names, the

@@ -163,7 +163,7 @@ export class AccountDomain {
           });
     }
     // builder-1's grant, as ada reads it: its pushes are limited, and it may start agents on Sonnet 5.5
-    // and Haiku 5.5, up to high effort (#236). Every other Account's isn't the mock's to answer.
+    // and Haiku 5.5, up to high effort (githost#236). Every other Account's isn't the mock's to answer.
     if (
       request.method === "GET" &&
       path === "/grant" &&

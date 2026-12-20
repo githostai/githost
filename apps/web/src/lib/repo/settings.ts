@@ -46,7 +46,7 @@ export async function settingsBranches(
 /**
  * Sets the description (null clears it) and, when given and different, the default branch. The
  * Repo object takes any name, so a branch that doesn't exist is refused here first: a 422 naming
- * it, as main's API did.
+ * it.
  */
 export async function editAbout(
   s: Services,

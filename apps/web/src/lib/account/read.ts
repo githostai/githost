@@ -1,5 +1,5 @@
 // The viewer's own Account, on auth's account client with the viewer's seal: what the account
-// settings pages read and write of who they are (the gateway's GET and PATCH /api/v3/user).
+// settings pages read and write of who they are.
 //
 // Bounds, in subrequests: viewerAccount 1 (the Account's GET /); ownerLogin 1 (the directory's
 // accounts by id), none for an account with no owner; saveProfile 1 (the Account's PATCH /).

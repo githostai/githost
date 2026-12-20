@@ -76,8 +76,8 @@ const tenantAccess = async (
 });
 
 /**
- * Whose people the viewer's /agents shows: their own, or an agent's person's, as main showed an
- * agent its owner's. Null for a stranger. No call for a person; one directory read for an agent.
+ * Whose people the viewer's /agents shows: their own, or for an agent its
+ * person's. Null for a stranger. No call for a person; one directory read for an agent.
  */
 export async function viewerOwner(
   s: Services,
@@ -119,7 +119,7 @@ export function compactOf(a: Agents.Listed): ShownCompact {
 const loginOfKey = (k: string): string => k.slice(k.indexOf(".") + 1);
 
 /**
- * A Tenant role as a row says it, as main's did: triage reads, maintain writes. A grant the Tenant
+ * A Tenant role as a row says it: triage reads, maintain writes. A grant the Tenant
  * lists is above the row's role on every repository, so maintain beside "Writes every repository"
  * is a grant that reads the same, and the row leaves it out.
  */
@@ -292,7 +292,7 @@ async function ownFrom(
  * of its owner's list), with how many repositories it reaches as its home last counted (none
  * until it has); and every person by login after `usersAfter`'s, each with how many repositories
  * they own (the directory's count), the administrators marked. Their own agents carry their session's
- * state, as main's did. Bounds: the directory 1, auth's agents 1.
+ * state. Bounds: the directory 1, auth's agents 1.
  */
 async function everyoneIndex(
   s: Services,

@@ -4,5 +4,8 @@
 // the folders. The first file of each makes its tables as they stood at githost/githost#377's fold
 // and keeps the name of the last file it replaced; a new change is the next number, appended here.
 
-export const DIRECTORY_MIGRATIONS = ["0020-no-project-folder.sql"] as const;
+export const DIRECTORY_MIGRATIONS = [
+  "0020-no-project-folder.sql",
+  "0021-project-status.sql",
+] as const;
 export const FACTS_MIGRATIONS = ["0004-entry.sql"] as const;
