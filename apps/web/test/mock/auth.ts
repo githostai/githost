@@ -269,6 +269,7 @@ export class AccountDomain {
             give: false,
             revoke: true,
             restore: true,
+            grant: true,
           },
         }),
       );

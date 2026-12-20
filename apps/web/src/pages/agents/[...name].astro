@@ -68,7 +68,7 @@ import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
-import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
+import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
 const name = loginParam(Astro.params.name);
 const s = Astro.locals.services;
@@ -159,6 +159,22 @@ if (Astro.request.method === "POST") {
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
+    }
+  }
+  // Whether it makes and starts agents (components/agents/MayDo.astro), on the version its reader saw.
+  if (action === "starts") {
+    const backTo = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q)}#may-h`, 303);
+    const choice = field("starts");
+    const version = Number(field("version"));
+    if ((choice !== "yes" && choice !== "no") || !Number.isSafeInteger(version)) return backTo({ starts: "1", failed: "Choose whether it starts agents." });
+    const saidStarts = choice === "yes" ? "It can make agents now, and start and steer them." : "It can't make or start agents now.";
+    try {
+      if (!(await setStartsAgents(s, name, choice === "yes", version))) return backTo({ failed: "What it may do changed since you opened this, so nothing was saved. It says what it is now." });
+      return backTo({ done: saidStarts });
+    } catch (e) {
+      if (e instanceof HttpError && e.type === "grant-undelivered") return backTo({ done: `${saidStarts} ${name.slice(name.indexOf("/") + 1)} is paused for a moment while githost passes the change on to where it runs. It goes on by itself once that's done: there's nothing for you to do.` });
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return backTo({ failed: `That didn't work: ${e.message}.` });
     }
   }
   if (action === "fund") {
@@ -359,7 +375,7 @@ const retired = a?.retired ?? null;
 const imported = a?.imported === true;
 // What the viewer may do to it is auth's to say (its page read's `may`, each act's own check); the
 // page weighs what the agent is doing.
-const may = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false };
+const may = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false, grant: false };
 // Its header (lib/account/agent-header.ts), the same on its sessions' pages.
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
@@ -721,7 +737,7 @@ const haltRunner = live === undefined ? null : (() => {
       {retired === null && !revoked && (a.mayDo !== null || a.narrowed.length > 0) && (
         <section aria-labelledby="may-h" class="pf-sec">
           <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
-          <MayDo labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} />
+          <MayDo {short} labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} change={may.grant && signedIn ? { page: here, open: Astro.url.searchParams.get("starts") !== null } : null} />
         </section>
       )}
       {a.started.length > 0 && (
