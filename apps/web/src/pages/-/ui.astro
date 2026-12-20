@@ -35,6 +35,7 @@ import { atLeast, exactly } from "../../lib/paging";
 import PageHeader from "../../components/PageHeader.astro";
 import Ref from "../../components/Ref.astro";
 import RepoHeader from "../../components/RepoHeader.astro";
+import WatchMenu from "../../components/WatchMenu.astro";
 import Specimen from "../../components/Specimen.astro";
 import StateLabel from "../../components/StateLabel.astro";
 import SubNav from "../../components/SubNav.astro";
@@ -515,6 +516,13 @@ const iconNames = Object.keys(ICONS) as IconName[];
       <h2 id="shell-h">Shell</h2>
       <Specimen title="RepoHeader" note="the repository band, as Layout renders it for repo={{ name, tab }}, with tabs from lib/nav.ts" wide>
         <div class="repo-demo"><RepoHeader name={repo} tab="pulls" detail={detail} openPulls={3} /></div>
+      </Specimen>
+      <Specimen title="WatchMenu" note="what you hear from a repository, in its header: as everyone starts, watching it, ignoring it">
+        <div class="row">
+          <WatchMenu repo={repo} subscribed={false} ignored={false} />
+          <WatchMenu repo={repo} subscribed ignored={false} />
+          <WatchMenu repo={repo} subscribed={false} ignored />
+        </div>
       </Specimen>
       <p class="ui-lede">Its link goes to <a href={repoPath(repo)}>/r/atlas</a>.</p>
     </section>
