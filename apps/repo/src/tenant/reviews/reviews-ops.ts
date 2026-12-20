@@ -1,5 +1,5 @@
 // The reviews aspect's read: the Tenant's issues and pull requests as a
-// reader may see them, newest update first. A page scans at most MAX_SCAN rows, and each row's
+// reader may see them, newest update first. A page walks at most MAX_SCAN rows (#489), and each row's
 // repository is ranked for the reader by the one rule, as the directory's listing is.
 import { HttpError } from "@githost/lib/http-error";
 import * as DirectoryOps from "../directory/directory-ops.ts";
@@ -11,7 +11,7 @@ import type * as Tenant from "../tenant.ts";
 import * as ReviewsSql from "./reviews-sql.ts";
 import * as Reviews from "./reviews.ts";
 
-const MAX_SCAN = 2000;
+const MAX_SCAN = 1000;
 const STEP = 100;
 
 const contract = (message: string): never => {
@@ -262,7 +262,9 @@ function list(
     return {
       reviews: [],
       cursor: null,
-      ...(q.narrow?.count === true ? { total: totalOf(0) } : {}),
+      ...(q.narrow?.count === true
+        ? { total: totalOf({ n: 0, cut: false }) }
+        : {}),
     };
   const kinds: readonly Reviews.Entry["kind"][] = waiting
     ? ["pull"]
@@ -291,7 +293,9 @@ function list(
     return {
       reviews: [],
       cursor: null,
-      ...(narrow.count === true ? { total: totalOf(0) } : {}),
+      ...(narrow.count === true
+        ? { total: totalOf({ n: 0, cut: false }) }
+        : {}),
       ...withheld,
     };
   const match =
@@ -320,6 +324,7 @@ function list(
       ? totalOf(
           ReviewsSql.reviewsCount(context.sql, {
             ...filters,
+            order,
             rank,
             granted,
             cap: Reviews.MAX_COUNT,
@@ -368,16 +373,24 @@ function list(
   while (out.length < q.limit && scanned < MAX_SCAN) {
     // What the page still lacks and one more, so a page whose rows the reader sees reads no more.
     const step = Math.min(STEP, q.limit - out.length + 1);
-    const rows = ReviewsSql.reviewsPage(context.sql, {
+    const page: ReviewsSql.ReviewPage = {
       ...filters,
       self,
       after,
       order,
       rank,
       limit: step,
-    });
+    };
+    const rows = ReviewsSql.reviewsPage(context.sql, page);
+    // Short of the page from a walk that stopped (#489): the next step resumes where it ended, and
+    // when the walk reached the end, so has the list.
+    const bounded =
+      rows.length < step && ReviewsSql.walkOf(page) === ReviewsSql.WALK;
+    const end = bounded
+      ? ReviewsSql.walkEnd(context.sql, page, ReviewsSql.WALK)
+      : undefined;
+    scanned += end === undefined ? rows.length : ReviewsSql.WALK;
     for (const r of rows) {
-      scanned++;
       after = {
         key: waiting
           ? r.waitingSince
@@ -390,7 +403,8 @@ function list(
       if (DirectoryOps.readerSees(r, granted)) out.push(entryOf(reader, r));
       if (out.length === q.limit) break;
     }
-    if (rows.length < step && out.length < q.limit)
+    if (end !== undefined && out.length < q.limit) after = end;
+    else if (rows.length < step && out.length < q.limit)
       return {
         reviews: out,
         cursor: null,
@@ -402,14 +416,16 @@ function list(
     reviews: out,
     cursor: after === null ? null : cursorOf(after, order),
     ...(total === undefined ? {} : { total }),
+    // Stopped short of a full page with more to walk: what it lists isn't all there is so far.
+    ...(out.length < q.limit ? { incomplete: true as const } : {}),
     ...withheld,
   };
 }
 
-/** A count as the answer's total: past MAX_COUNT, capped there. */
-const totalOf = (n: number): Reviews.Total =>
+/** A count as the answer's total: past MAX_COUNT, or a walk cut short, capped. */
+const totalOf = ({ n, cut }: { n: number; cut: boolean }): Reviews.Total =>
   n > Reviews.MAX_COUNT
     ? { count: Reviews.MAX_COUNT, capped: true }
-    : { count: n, capped: false };
+    : { count: n, capped: cut };
 
 export { list, parsePull };
