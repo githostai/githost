@@ -25,6 +25,8 @@ interface CredentialEndingNoticeMessage {
   readonly type: "credential/ending-notice";
   readonly endsAt: number;
   readonly warning: Credential.EndingWarning;
+  /** A later page of the same notice: its agents are marked told, and nobody is told again. */
+  readonly quiet?: true | undefined;
 }
 
 /** A person's press to carry agents on: the next of them (ending-ops.ts carryStep). */
@@ -62,8 +64,11 @@ const credentialPolicies: Queue.Policies<CredentialMessage> = {
   },
   "credential/ending-notice": {
     kind: "must-not-be-lost",
-    why: "Queued with the first of a group's EndingAgent rows, which the later ones count on: without it, none of the group is told of. Local writes only; its delivery is notice/page's.",
+    why: "Queued with the first of a group's EndingAgent rows, which the later ones count on: without it, none of the group is told of. Local writes only; its delivery is notice/page's. TELL_PAGE (200) agents a message, and it queues the next while a page comes back full.",
     cost: 0,
+    // A full page, measured at 1,208 read and 407 written (token-rows.test.ts): about 6 read and 2
+    // written for each agent marked told, by the ending index, then the notice and the next page queued.
+    rows: { read: 1_450, written: 490 },
   },
 };
 
@@ -84,7 +89,13 @@ async function receiveCredentialMessage(
       await EndingOps.wake(context, message.generation, now);
       return;
     case "credential/ending-notice":
-      EndingOps.tell(context, message.endsAt, message.warning, now);
+      EndingOps.tell(
+        context,
+        message.endsAt,
+        message.warning,
+        now,
+        message.quiet === true,
+      );
       return;
     default:
       return Queue.unknownMessage(message);

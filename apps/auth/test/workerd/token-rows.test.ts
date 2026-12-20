@@ -7,6 +7,8 @@ import { expect, it } from "vitest";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as CredentialActor from "../../src/credential/credential-actor.ts";
 import * as CredentialSql from "../../src/credential/credential-sql.ts";
+import * as EndingOps from "../../src/credential/ending-ops.ts";
+import type * as Account from "../../src/account/account.ts";
 import * as EndingSql from "../../src/credential/ending-sql.ts";
 import { RATELIMIT_FIXTURES } from "../fixtures/ratelimit.ts";
 import { makeWorld, principalSeal, stubOf } from "./replay.ts";
@@ -230,4 +232,62 @@ it("deletes a full page of ended tokens within what credential/retention declare
     });
   expectWithin("credential/retention", await step());
   expectWithin("credential/retention", await step());
+});
+
+it("tells a person of many agents' tokens ending together in one notice, a page of them a message", async () => {
+  await makeWorld(RATELIMIT_FIXTURES.anAgentLeasesFromItsOwnerSSharedBucket);
+  const endsAt = Date.now() + 3 * 86_400_000;
+  const count = EndingOps.TELL_PAGE + 30;
+  const inPerson = async <R>(
+    run: (context: Account.Context) => R | Promise<R>,
+  ): Promise<R> =>
+    await runInDurableObject(stubOf("person"), async (instance) => {
+      if (!(instance instanceof AccountDomain))
+        throw new Error("not an Account");
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
+      if (context === undefined) throw new Error("not constructed");
+      return await run(context);
+    });
+  await inPerson((context) => {
+    for (let i = 0; i < count; i++)
+      context.sql.exec(
+        "INSERT INTO EndingAgent (agentId, login, chain, endsAt, warning, madeAt, usedAt, told) VALUES (?, ?, '[]', ?, 'week', 0, NULL, 0)",
+        1_073_900_000 + i,
+        "person/a" + String(i),
+        endsAt,
+      );
+  });
+  const step = async (quiet: boolean) =>
+    await inPerson(
+      async (context) =>
+        await spentBy(context, (c) =>
+          CredentialActor.receive(
+            { context: c },
+            quiet
+              ? {
+                  type: "credential/ending-notice",
+                  endsAt,
+                  warning: "week",
+                  quiet: true,
+                }
+              : { type: "credential/ending-notice", endsAt, warning: "week" },
+          ),
+        ),
+    );
+  const notices = () =>
+    inPerson(
+      (context) =>
+        context.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM EndingAgent WHERE told = 0",
+          )
+          .one().n,
+    );
+  expectWithin("credential/ending-notice", await step(false));
+  expect(await notices()).toBe(30);
+  expectWithin("credential/ending-notice", await step(true));
+  expect(await notices()).toBe(0);
 });

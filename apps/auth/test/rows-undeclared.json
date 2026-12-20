@@ -111,7 +111,6 @@
   "AccountDomain message budget/spent",
   "AccountDomain message credential/carry",
   "AccountDomain message credential/ending",
-  "AccountDomain message credential/ending-notice",
   "AccountDomain message notice/page",
   "AccountDomain message usage/cause",
   "AccountDomain message usage/goal"
