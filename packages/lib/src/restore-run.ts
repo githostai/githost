@@ -77,9 +77,17 @@ interface RestoreFailure {
   readonly error: string;
 }
 
-/** Where one repository stands: begun (with the restore id its object gave), back, or failed. */
+/**
+ * Where one repository stands: begun (with the restore id its object gave, and whether its commit
+ * has begun, from when a Container started again goes on with it rather than begin it again), back,
+ * or failed.
+ */
 type RestoreRepoState =
-  | { readonly state: "begun"; readonly id: string | null }
+  | {
+      readonly state: "begun";
+      readonly id: string | null;
+      readonly committing?: true;
+    }
   | { readonly state: "done" }
   | { readonly state: "failed"; readonly error: string };
 
@@ -207,10 +215,14 @@ function parseCounts(v: unknown): RestoreCounts | undefined {
 function parseRepoState(v: unknown): RestoreRepoState | undefined {
   if (!isRecord(v)) return undefined;
   if (v["state"] === "done") return { state: "done" };
-  if (v["state"] === "begun")
-    return v["id"] === null || isName(v["id"])
-      ? { state: "begun", id: v["id"] }
+  if (v["state"] === "begun") {
+    const id = v["id"];
+    if (id !== null && !isName(id)) return undefined;
+    if (v["committing"] === undefined) return { state: "begun", id };
+    return v["committing"] === true && id !== null
+      ? { state: "begun", id, committing: true }
       : undefined;
+  }
   if (v["state"] === "failed" && typeof v["error"] === "string")
     return { state: "failed", error: scrubError(v["error"]) };
   return undefined;
