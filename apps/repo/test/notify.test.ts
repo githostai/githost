@@ -534,8 +534,8 @@ describe("notify at ingest: the recorder", () => {
     const x = out.referenced.find((e) => e.type === "issues.cross_referenced");
     // B's author and the agent subscribed by its status; not the owner, who wrote it and unsubscribed.
     expect(told(x?.puts ?? [])).toEqual({
-      ["inbox:" + String(PERSON)]: "subscribed",
-      ["inbox:" + String(AGENT)]: "subscribed",
+      ["inbox:" + String(PERSON)]: "author",
+      ["inbox:" + String(AGENT)]: "manual",
       ["inbox:" + String(OWNER)]: "look",
     });
     const toAgent = x?.puts.find((p) => p.dest === "inbox:" + String(AGENT));
@@ -641,7 +641,7 @@ describe("notify at ingest: the rule", () => {
     named: AGENT,
   };
 
-  it("tells a subscriber by a status or a watch as subscribed, and one who unsubscribed only what names them", () => {
+  it("tells a subscriber by a status or by hand as manual, and one who unsubscribed only what names them", () => {
     const thread = {
       ...base,
       type: "issues.comment_created" as const,
@@ -655,8 +655,9 @@ describe("notify at ingest: the rule", () => {
     expect(Object.fromEntries(NotifyRecipients.recipients(thread))).toEqual({
       [PERSON]: "comment",
       [OTHER]: "assign",
-      [AGENT]: "subscribed",
-      78: "subscribed",
+      // Chosen for this thread, not taken part in: in it, as GitHub's manual.
+      [AGENT]: "manual",
+      78: "manual",
     });
     // The author unsubscribed: not told of a comment, but a mention still reaches them.
     const quiet = { ...thread, unsubscribed: new Set([PERSON]) };

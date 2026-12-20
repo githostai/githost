@@ -35,6 +35,7 @@ import * as AgentsOps from "../../src/agents/agents-ops.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import * as AgentsRetellOps from "../../src/agents/agents-retell-ops.ts";
 import * as StreamOps from "../../src/stream/stream-ops.ts";
+import * as StreamSql from "../../src/stream/stream-sql.ts";
 import * as Ledger from "../../src/budget/ledger.ts";
 import * as LedgerSql from "../../src/budget/ledger-sql.ts";
 import * as Money from "./money.ts";
@@ -4632,7 +4633,7 @@ describe("a session's moments, for its supervisors", () => {
           .one().n;
         // Delivered, as the queue would: the mark cleared, nothing left queued.
         c.sql.exec("DELETE FROM actor_queue WHERE type = 'stream/deliver'");
-        c.sql.exec("UPDATE StreamCursor SET dueAt = NULL, acked = lastSeq");
+        StreamSql.ackThrough(c.sql, Infinity);
         return n;
       });
     await queued();
@@ -4646,7 +4647,11 @@ describe("a session's moments, for its supervisors", () => {
     expect(await queued()).toBe(0);
     // But one kept and never delivered (as before deliveries were queued) goes at the next move.
     await inAccount(AGENT, (c) =>
-      c.sql.exec("UPDATE StreamCursor SET acked = lastSeq - 1"),
+      StreamOps.record(
+        c,
+        { type: "account/deleted", accountId: AGENT },
+        Date.now(),
+      ),
     );
     await move(moveOf(id, 3, "running"));
     expect(await queued()).toBe(1);
