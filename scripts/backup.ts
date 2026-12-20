@@ -3300,8 +3300,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const r = await compareBackups(resolve(a), resolve(b), log);
       for (const line of r.differs) log(line);
       if (r.extra.length > 0) log(`only in the copy: ${r.extra.join(", ")}`);
+      for (const line of r.notCompared) log(`not compared: ${line}`);
       log(
-        `compared ${String(r.accounts)} accounts, ${String(r.repositories)} repositories with ${String(r.refs)} refs, ${String(r.projects)} Projects, ${String(r.statuses)} statuses and ${String(r.audit)} audit entries: ${r.differs.length === 0 ? "everything is there" : `${String(r.differs.length)} differ`}`,
+        `compared ${String(r.accounts)} accounts, ${String(r.repositories)} repositories with ${String(r.refs)} refs, ${String(r.projects)} Projects and ${String(r.statuses)} statuses, ${String(r.rows)} rows by value, and ${String(r.audit)} audit entries: ${r.differs.length === 0 ? "everything compared is there" : `${String(r.differs.length)} differ`}`,
       );
       if (r.differs.length > 0) process.exit(1);
     } else
