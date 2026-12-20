@@ -236,7 +236,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
         "Fine-grained tokens for git and the API: each reaches only the repositories and permissions you give it, never more than your account may do."
       )}
     </Fragment>
-    {!showForm && !created && !reviewing && !agentBrowser && <Button slot="actions" variant="primary" href={withQ({ new: "1" })}>Generate new token</Button>}
+    {!showForm && !created && !reviewing && !agentBrowser && changing === undefined && <Button slot="actions" variant="primary" href={withQ({ new: "1" })}>Generate new token</Button>}
   </PageHeader>
 
   <div class="stack-lg">
