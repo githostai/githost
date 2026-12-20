@@ -39,7 +39,7 @@ if (Astro.request.method === "POST") {
   failed = await deleteRelease(Astro.locals.services, found.repoId, id);
   if (failed === undefined) return Astro.redirect(`${releasesPath(name)}?${new URLSearchParams({ done: `Deleted the release ${tag}.` })}`, 303);
 }
-const data = await load(Astro, () => readRelease(Astro.locals.services, found, tag));
+const data = await load(Astro, () => readRelease(Astro.locals.services, found, tag, Astro.locals.me !== null));
 if (data instanceof Response) return data;
 const { release: r, commit } = data;
 const title = r.name || r.tag;
