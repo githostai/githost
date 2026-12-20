@@ -112,7 +112,6 @@
   "AccountDomain message credential/carry",
   "AccountDomain message credential/ending",
   "AccountDomain message credential/ending-notice",
-  "AccountDomain message credential/retention",
   "AccountDomain message notice/page",
   "AccountDomain message usage/cause",
   "AccountDomain message usage/goal"
