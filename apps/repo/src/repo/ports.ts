@@ -981,7 +981,7 @@ function crossRefsPort(env: Env): CrossRefsPort.Port {
       await res.body?.cancel();
       return "told";
     },
-    async dropSubLink(to, end, from) {
+    async dropSubLink(to, end, from, actor) {
       const token = await mintRepoSeal(env.SERVICE_KEYS, {
         sub: { kind: "service", purpose: "sub-issue-link", anonymous: true },
         rid: crypto.randomUUID(),
@@ -998,6 +998,7 @@ function crossRefsPort(env: Env): CrossRefsPort.Port {
             end,
             repo_id: from.repoId,
             number: from.number,
+            actor,
           }),
         },
       );
@@ -1027,6 +1028,7 @@ function crossRefsPort(env: Env): CrossRefsPort.Port {
             repo_id: tell.from.repoId,
             number: tell.from.number,
             open: tell.open ?? null,
+            actor: tell.actor,
           }),
         },
       );
