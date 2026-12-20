@@ -168,6 +168,7 @@
   "[owner]/[repo]/edit.astro": [
     "Create a file: from Add file, in a folder typed into its name; a name that's taken keeps the text",
     "Edit a file: two people with it open both keep their text; the same lines reopen the editor on both edits",
+    "a new repository's first commit is a README written in the browser; only a writer is offered it",
     "a repository with no README: the Overview shows its files, and offers a writer one; an empty repository's About is its description"
   ],
   "[owner]/[repo]/fork.astro": [
@@ -184,6 +185,7 @@
     "a page not visible to you is 404",
     "a person goes from a branch their agent pushed to an open pull request: the prompt, compare's form, the new PR; readers get no form",
     "a reader sees no Settings tab and no merge controls, and a verdict that says it won't count",
+    "a new repository's first commit is a README written in the browser; only a writer is offered it",
     "a repository with no README: the Overview shows its files, and offers a writer one; an empty repository's About is its description",
     "a repository's front pages: the Overview leads with its README, Code opens at /tree, and the Projects tab says when none are linked",
     "accounts: a bot's profile shows its owner; /<login> serves orgs and users, and sends agents to their page",
