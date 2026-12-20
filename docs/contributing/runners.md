@@ -51,7 +51,7 @@ A computer holds one WebSocket to its queue, and jobs are pushed down it. Pollin
 
 **Noticing a computer has gone costs no heartbeat rows.** Cloudflare answers githostd's pings without waking the object and keeps the time of the last one. An alarm closes a socket that has gone quiet, looking more often while something is running. The account hears of a drop only once it has outlasted a grace period, so a laptop that comes and goes writes nothing there. The times are in `link/link-ops.ts` and `link/link-actor.ts`.
 
-**An idle connected computer writes almost nothing.** The queue's object sleeps between its reports, so each report finds the object's memory empty and is compared with what's stored. Its queue and its credential each write when they last heard from it at most once an hour, because the open socket already says it's there. `node tests/runner/githostd.ts --rows` prints the rows for joining, connecting, a drop, an idle spell and a start, measured with a real githostd.
+**An idle connected computer writes almost nothing.** The queue's object sleeps between its reports, so each report finds the object's memory empty and is compared with what's stored. Its queue and its credential each write when they last heard from it at most once an hour, because the open socket already says it's there. `node tests/runner/githostd.ts --serve --rows` prints the rows for joining, connecting, a drop, an idle spell and a start, measured with a real githostd.
 
 On the computer's side, only an answered ping proves a connection: writes into a dead one succeed for minutes. Each step of connecting has a time limit, or one hung handshake would end reconnection for good.
 

@@ -2659,6 +2659,28 @@ describe("a computer's socket (MECHANISMS.md §8)", () => {
     await settle();
   });
 
+  it("a computer that shuts down before it was told online is told offline, once", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    let { ws } = await connect();
+    await pass(ToldActor.TELL_MS);
+    ws.close(1000, "shutdown");
+    await settle();
+    await pass(ToldActor.TELL_MS);
+    expect(f.links.map((l) => l.online)).toEqual([true, false]);
+    // Its first call marked it used at the Account, whose list may say online already.
+    ({ ws } = await connect());
+    ws.close(1000, "shutdown");
+    await settle();
+    await pass(ToldActor.TELL_MS);
+    expect(f.links.map((l) => l.online)).toEqual([true, false, false]);
+    expect(f.links[2]?.at).toBeGreaterThan(f.links[1]?.at ?? Infinity);
+    await leftLongAgo();
+    await pass(0);
+    await pass(ToldActor.TELL_MS);
+    expect(f.links).toHaveLength(3);
+  });
+
   it("an idle computer that goes silent, with nobody asking, is told offline", async () => {
     const f = await fresh(RN1);
     await register(RN1, 2);
