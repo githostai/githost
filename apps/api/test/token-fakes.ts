@@ -67,6 +67,17 @@ function tokenAccount(s: Sent): Answer | undefined {
         next: 2 ** 40 + 999_999,
       } satisfies Credential.TokenAgents,
     };
+  // Changed in place: the token as asked, its value kept.
+  if (s.path === "/tokens/" + TOKEN_ID && s.method === "PATCH")
+    return {
+      status: 200,
+      body: {
+        ...TOKEN_VIEW,
+        ...(typeof field(s.body, "name") === "string"
+          ? { name: String(field(s.body, "name")) }
+          : {}),
+      } satisfies Credential.View,
+    };
   if (s.path === "/tokens/" + TOKEN_ID && s.method === "DELETE")
     return { status: 204, body: null };
   return undefined;

@@ -420,6 +420,8 @@ interface RepoFactsEvent extends StreamEventBase {
    * repository shows a status that names this one only then. Absent as `archived` is.
    */
   readonly publicStatuses?: boolean;
+  /** Whether its wiki is on: a search across wikis leaves one that's off out. Absent as `archived` is. */
+  readonly hasWiki?: boolean;
 }
 
 /** Whether the default branch passes its checks, as it stands after a change. Each replaces the last. */

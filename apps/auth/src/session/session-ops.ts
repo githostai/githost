@@ -3890,7 +3890,11 @@ function lineDelivery(
   };
 }
 
-/** POST /session/wake: wake its asleep (or running) session now (1), unless nothing is left of its budget. */
+/**
+ * POST /session/wake: wake its asleep (or running) session now (1), unless nothing is left of its
+ * budget. One asleep on a computer that went offline starts elsewhere instead, where it may
+ * (startElsewhere's calls in place of the wake's one).
+ */
 async function wakeSession(
   access: Account.ContextAccess,
   now: number,
@@ -3902,6 +3906,17 @@ async function wakeSession(
   const live = SessionSql.selectLive(context.sql, agent.accountId);
   if (live === undefined || live.state === "starting") throw noSession();
   requireUnspent(agent, budget);
+  // Asleep on a computer that's gone: started elsewhere where it may be, as a delivery's wake does.
+  if (lostAsleep(live) !== undefined) {
+    const moved = await startElsewhere(
+      access,
+      live,
+      { by: by.id, from: null, also: null },
+      budget,
+      now,
+    );
+    if (moved !== undefined) return;
+  }
   try {
     await enqueueWake(access, live, by);
   } catch (error) {
@@ -6387,7 +6402,20 @@ async function wakeCheck(
     return { wake: false, why: "waiting" };
   // Asleep on a computer that's gone: it starts elsewhere if it may, and is woken there otherwise.
   if (lostAsleep(live) !== undefined) {
-    const moved = await startElsewhere(access, live, body, budget, now);
+    const asked = body.asked;
+    const moved = await startElsewhere(
+      access,
+      live,
+      asked === undefined
+        ? undefined
+        : {
+            by: asked.by,
+            from: body.from?.by === asked.by ? body.from : null,
+            also: alsoOf(body),
+          },
+      budget,
+      now,
+    );
     if (moved !== undefined) return moved;
   }
   if (live.state === "running") {
@@ -6505,6 +6533,22 @@ async function wakeCanceled(
   }
 }
 
+/** A move that doesn't happen, said in the log: the wake goes to its computer as any other. */
+function stays(why: string): undefined {
+  console.info(
+    "session/wake: an agent asleep on a computer that's gone stays there",
+    why,
+  );
+  return undefined;
+}
+
+/** Who woke the session a move starts, and what for, as its page says "Woken by …". */
+interface Woken {
+  readonly by: number;
+  readonly from: Inbound.WakeFrom | null;
+  readonly also: Session.WokenAlso | null;
+}
+
 /**
  * Something woke an agent asleep on a computer that went offline (githost#237): it starts somewhere
  * else, as whoever started the session it leaves, never as whoever woke it, since anyone may write to an
@@ -6517,7 +6561,7 @@ async function wakeCanceled(
 async function startElsewhere(
   access: Account.ContextAccess,
   live: Session.Val,
-  body: Session.WakeCheckBody,
+  woken: Woken | undefined,
   budget: Budget.Standing,
   now: number,
 ): Promise<Session.WakeCheck | undefined> {
@@ -6526,12 +6570,13 @@ async function startElsewhere(
   const login = (await accountsByIds(context.directory, [starter])).get(
     starter,
   )?.login;
-  if (login === undefined) return undefined;
+  if (login === undefined) return stays("its starter is gone");
   const agent = isAgentId(starter);
   const [by] = await StopOps.standingsOf(access, [
     { id: starter, kind: agent ? "agent" : "user", login },
   ]);
-  if (by === null || by === undefined) return undefined;
+  if (by === null || by === undefined)
+    return stays("its starter may no longer start it");
   try {
     const limit =
       by.rank === "agent"
@@ -6554,28 +6599,30 @@ async function startElsewhere(
       undefined,
       { owner: agent ? context.entity.ownerId : null },
     );
-    const asked = body.asked;
-    if (asked !== undefined)
+    if (woken !== undefined)
       context.storage.transactionSync(() => {
         SessionSql.markWoken(
           context.sql,
           { accountId: context.entity.accountId, id: started.id },
-          asked.by,
+          woken.by,
           now,
-          body.from?.by === asked.by ? body.from : null,
-          alsoOf(body),
+          woken.from,
+          woken.also,
         );
       });
     return { wake: false, why: "started" };
   } catch (error) {
     if (
-      error instanceof HttpError &&
-      (error.type === "busy" || error.type === "waits-for-computer")
+      !(
+        error instanceof HttpError &&
+        (error.type === "busy" || error.type === "waits-for-computer")
+      ) &&
+      !isFinalRefusal(error)
     )
-      return undefined;
-    if (!isFinalRefusal(error)) throw error;
+      throw error;
+    // busy: its computer is back; waits-for-computer: nowhere else it may go; else the starter may not.
     console.info(
-      "session/wake-check: an agent asleep on a computer that's gone stays there",
+      "session/wake: an agent asleep on a computer that's gone stays there",
       error instanceof HttpError ? error.type : "",
     );
     return undefined;

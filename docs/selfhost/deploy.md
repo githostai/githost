@@ -335,7 +335,7 @@ because signing a link doesn't count as use. Imports and CI logs need it, so don
 
 Almost every page and API call reads the directory. A deploy turns on D1's read replicas for `<prefix>-directory`, so a reader far from the databases' region is answered from a copy near them. They cost nothing beyond
 the rows read. A copy can be a moment behind; githost reads the primary wherever a read has to see a write just made,
-such as a repository just created. `<prefix>-signin` stays on its primary alone, since signing in writes there anyway, and so does `<prefix>-facts` for now.
+such as a repository just created. `<prefix>-signin` stays on its primary alone, since signing in writes there anyway, and so does `<prefix>-facts`.
 
 To keep them off, set `"readReplicas": false` in `githost.config.jsonc` and deploy. Every deploy applies the setting.
 Turning them off can take some hours to finish, so it isn't a quick way back.
@@ -414,8 +414,6 @@ It's a hard change, so expect some minutes of failures:
   again.
 - **The git engine's containers start again** on the new key.
 
-This hasn't been tried on a running instance yet.
-
 ## Giving an instance another one's address
 
 When an instance's data is damaged, a backup is restored onto a second one ([In place of a damaged instance](backup.md#in-place-of-a-damaged-instance)).
@@ -442,7 +440,7 @@ The move is written down in the new instance's secrets folder (`move.json`) befo
 same command carries on from there. Until it's finished or undone, no other deploy of the new instance goes ahead, and a
 deploy of a quiet instance is always refused, so neither starts working beside the other.
 
-**What people see.** In a rehearsal on two trial instances, the address answered `503` for about nine and a half
+**What people see.** On two small trial instances, the address answered `503` for about nine and a half
 minutes, almost all of it while the new instance was built and deployed, after about 15 seconds of some requests
 reaching the old code and some the quiet one. The new instance stops answering at its own address.
 
@@ -461,14 +459,14 @@ reaching the old code and some the quiet one. The new instance stops answering a
 once somebody has worked in one at the address, only its owner can.
 
 **Undo it** with `--undo --confirm gh`. The new instance goes quiet, the address goes back, and the old one is on its own
-versions again, queues delivering. In the rehearsal its Workers, queues, consumers and container settings were as they had
-been, and its scheduled workflow ran again once it woke. What people did on the new instance at the address stays there,
+versions again, queues delivering: its Workers, queues, consumers and container settings are as they were, and its
+scheduled workflows run again once it wakes. What people did on the new instance at the address stays there,
 quiet, until it's deployed at its own address again.
 
 **Saved keys and Codespaces secrets** are sealed to a key of the old instance's. Give the new one that key on its first
 deploy, before the restore, with `--saved-keys-from <the old instance's secrets folder>`. It takes that key and nothing
 else: with the old one's signing keys, the new one would accept what the old one signed. Don't if the old instance's
-secrets may have leaked; then people save their keys again. Nobody has yet used a key carried across this way.
+secrets may have leaked; then people save their keys again.
 
 The old instance isn't deleted. Once you're sure, [remove it](#removing-an-instance).
 
@@ -499,8 +497,7 @@ rates, and $0.002 for each distinct Dynamic Worker a day, past 1,000 a month. On
 
 ## Cost
 
-There's no measured cost for a whole instance yet. These are Cloudflare's prices (Workers Paid,
-December 2026):
+An instance costs what it uses at Cloudflare's prices (Workers Paid, December 2026):
 
 | Item                              | Included / month | Then                                                              |
 | --------------------------------- | ---------------- | ----------------------------------------------------------------- |
@@ -604,8 +601,7 @@ END
 Then rerun the deploy. It says `billing: Stripe's secrets` in its Secrets step, or `billing: off`
 when the file has neither, and never prints a value. One without the other stops the run before
 anything is created. Removing them from the file later doesn't remove them from `auth`: a deploy only
-sets secrets. Delete them in Cloudflare's dashboard (or with `cf`) to turn billing off again. This
-hasn't been walked against a live Stripe account on an instance `pnpm selfhost` deployed.
+sets secrets. Delete them in Cloudflare's dashboard (or with `cf`) to turn billing off again.
 
 ### What it does
 

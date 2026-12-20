@@ -4,6 +4,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../migrations/deployments/0001-deployments.sql";
 import migration0002 from "../../migrations/deployments/0002-succeeded.sql";
+import migration0003 from "../../migrations/deployments/0003-filters-and-count.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Deployments from "./deployments.ts";
 
@@ -19,6 +20,12 @@ const deploymentsMigrations: readonly Migration[] = [
     version: 2,
     name: "succeeded",
     sql: migration0002,
+  },
+  {
+    aspect: "deployments",
+    version: 3,
+    name: "filters-and-count",
+    sql: migration0003,
   },
 ];
 
@@ -213,8 +220,9 @@ function listEnvironments(
       skip,
     )
     .toArray();
+  // Kept as environments are made and deleted (migration 0003): one row, however many there are.
   const { total } = sql
-    .exec<{ total: number }>("SELECT count(*) AS total FROM environments")
+    .exec<{ total: number }>("SELECT n AS total FROM environment_count")
     .one();
   // One index walk an environment, at most a page's.
   const newest = items.map((e) => newestIn(sql, e.name) ?? null);
@@ -306,20 +314,25 @@ interface DeploymentPage {
 }
 
 /**
- * A page of deployments, newest first by id, narrowed by each filter given. With an environment, one
- * range of its index; with a sha, one range of the sha's; otherwise the table's own order. A ref or a
- * task is checked on each row that range walks, as is a sha beside an environment.
+ * A page of deployments, newest first by id, narrowed by each filter given: one range of the index of
+ * the first given of sha, ref, environment and task (each has one, migration 0003), the likeliest to
+ * match few first; with none, the table's own order. The other filters given are checked on each row
+ * that range walks.
  */
 function listDeployments(
   sql: SqlStorage,
   q: DeploymentPage,
 ): Deployments.Val[] {
   const by =
-    q.environment !== undefined
-      ? " INDEXED BY deployments_environment WHERE environment = ?5 AND"
-      : q.sha !== undefined
-        ? " INDEXED BY deployments_sha WHERE sha = ?2 AND"
-        : " WHERE";
+    q.sha !== undefined
+      ? " INDEXED BY deployments_sha WHERE sha = ?2 AND"
+      : q.ref !== undefined
+        ? " INDEXED BY deployments_ref WHERE ref = ?3 AND"
+        : q.environment !== undefined
+          ? " INDEXED BY deployments_environment WHERE environment = ?5 AND"
+          : q.task !== undefined
+            ? " INDEXED BY deployments_task WHERE task = ?4 AND"
+            : " WHERE";
   return sql
     .exec<DeploymentRow>(
       "SELECT " +

@@ -4027,11 +4027,22 @@ const TENANTS: Record<
       });
     // ada owns the org; grace and the agent scout are members; hopper's invitation is pending.
     const members = [
-      { accountId: 101, role: "owner", state: "active" },
-      { accountId: 102, role: "member", state: "active" },
-      { accountId: 103, role: "member", state: "pending" },
-      { accountId: SCOUT, role: "member", state: "active" },
+      // ada made her membership public; grace kept hers private.
+      { accountId: 101, role: "owner", state: "active", public: true },
+      { accountId: 102, role: "member", state: "active", public: false },
+      { accountId: 103, role: "member", state: "pending", public: false },
+      { accountId: SCOUT, role: "member", state: "active", public: false },
     ];
+    // What anyone may see of who belongs: those who made it public.
+    if (method === "GET" && url.pathname === "/reach/public-members") {
+      const shown = members.filter((m) => m.public && m.state === "active");
+      return json({
+        members: shown,
+        next: null,
+        cursor: null,
+        total: shown.length,
+      });
+    }
     // Who the viewer (ada, the owner) is to the org, for the Projects tab's New project.
     if (method === "GET" && url.pathname === "/projects/standing")
       return json({ standing: "owner" });
@@ -5181,8 +5192,17 @@ export class TenantDomain {
       (this.name === "t1" || this.name === "t101")
     )
       return agentsHome(url, this.name === "t1");
-    // A stranger lists an owner's public repositories, and nothing else.
+    // A stranger lists an owner's public repositories and the acceptance org's public members (ada's), and nothing else.
     if (request.headers.get("authorization") === null) {
+      if (this.name === "t1" && url.pathname === "/reach/public-members")
+        return json({
+          members: [
+            { accountId: 101, role: "owner", state: "active", public: true },
+          ],
+          next: null,
+          cursor: null,
+          total: 1,
+        });
       if (this.name === "t102" && url.pathname === "/directory/repos")
         return json({
           repos: [notesOfGrace],
@@ -5403,10 +5423,31 @@ export class InboxDomain {
         createdAt: now,
         until: null,
       });
-    // What's ready for ada (GET /ready, lib/home/ready.ts): builder-1's pull request mentions her.
+    // What's ready for ada (GET /ready, lib/home/ready.ts): her laptop asks where its agents' transcripts go
+    // (githost#481), and builder-1's pull request mentions her, in the Inbox's order of kinds.
     if (request.method === "GET" && path === "/ready")
       return json({
         groups: [
+          {
+            kind: "transcripts",
+            repoId: null,
+            asks: [
+              {
+                kind: "transcripts",
+                key: "0|TranscriptAsk|laptop-0001",
+                repo: null,
+                subject: {
+                  type: "TranscriptAsk",
+                  id: "laptop-0001",
+                  title: "Transcripts from Ada's laptop",
+                  url: "https://githost.test/settings/runners/computers/laptop-0001",
+                },
+                reason: "transcript_ask",
+                mentions: [],
+              },
+            ],
+            more: false,
+          },
           {
             kind: "mention",
             repoId: 7,

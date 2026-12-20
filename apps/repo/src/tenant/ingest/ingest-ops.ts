@@ -612,7 +612,8 @@ function parseEvent(v: unknown): StreamEvent | null {
         isInt(v.openPulls) &&
         (v.archived === undefined || typeof v.archived === "boolean") &&
         (v.publicStatuses === undefined ||
-          typeof v.publicStatuses === "boolean")
+          typeof v.publicStatuses === "boolean") &&
+        (v.hasWiki === undefined || typeof v.hasWiki === "boolean")
         ? {
             ...base,
             type: v.type,
@@ -633,6 +634,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             ...(v.publicStatuses === undefined
               ? {}
               : { publicStatuses: v.publicStatuses }),
+            ...(v.hasWiki === undefined ? {} : { hasWiki: v.hasWiki }),
           }
         : null;
     case "repo/checks": {
@@ -1122,6 +1124,7 @@ function applyEvent(
           openPulls: e.openPulls,
           archived: e.archived ?? null,
           publicStatuses: e.publicStatuses ?? null,
+          hasWiki: e.hasWiki ?? null,
         }) !== undefined &&
         e.pushedBytes !== undefined
       )
@@ -1238,9 +1241,11 @@ function applyEvent(
       return true;
     case "wiki/page":
       WikiTextSql.upsertPage(sql, e);
+      FactsOps.wikiPageChanged(context, e.repoId, e.path, Date.now());
       return true;
     case "wiki/page-removed":
       WikiTextSql.removePage(sql, e.repoId, e.path);
+      FactsOps.wikiPageChanged(context, e.repoId, e.path, Date.now());
       return true;
   }
 }
