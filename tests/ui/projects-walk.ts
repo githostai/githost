@@ -478,6 +478,37 @@ try {
       await picture(page, `roadmap-${z.toLowerCase()}.desk-light`);
     }
     await four("roadmap-dated", road);
+
+    // An open issue whose target has passed says so in words, beside its number and in its bar's name (#478).
+    const ago = (n: number) =>
+      new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+    const behind = items.filter((i) => i.content_type === "Issue").at(-1)!;
+    await api("PATCH", `${main.rest}/items/${String(behind.id)}`, {
+      fields: [
+        { id: (await fieldOf(main, "Start date")).id, value: ago(12) },
+        { id: (await fieldOf(main, "Target date")).id, value: ago(3) },
+      ],
+    });
+    await page.goto(BASE + road + "?at=" + ago(3));
+    await page.waitForLoadState("load");
+    const late = await page
+      .locator(".rm-late")
+      .evaluateAll((x) => x.map((e) => e.textContent.trim()));
+    const named = await page
+      .locator("[data-bar]")
+      .evaluateAll((x) =>
+        x
+          .map((e) => e.getAttribute("aria-label") ?? "")
+          .filter((n) => n.includes("late")),
+      );
+    check(
+      "only the open issue past its target says it's late, in words and in its bar's name",
+      same(late, ["3 days late"]) &&
+        named.length === 1 &&
+        named[0]!.includes("Open. 3 days late"),
+      [late, named],
+    );
+    await four("roadmap-late", road + "?at=" + ago(3));
   });
 
   await section("onedate", async () => {

@@ -157,6 +157,9 @@ A roadmap draws each item as a bar from its start date to its target date. A Pro
 - Drag a bar to move it, or use the keyboard.
 - Choose **Month**, **Quarter** or **Year** to see more or less at once, and **Today** to come back.
 
+An open issue or pull request whose target date has passed says how late it is, such as "3 days late", beside its
+number. Closed and merged work is never late.
+
 ### Insights
 
 **Insights**, in the Project's **⋯** menu, charts its items. It opens on **Burn up**: how many were open and
