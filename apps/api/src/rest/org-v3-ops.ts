@@ -367,12 +367,23 @@ async function putOutsideCollaborator(
   const deps = await depsOf(call, WRITE_METER);
   const { org, person } = await orgAndPerson(deps, orgLogin, login);
   if (person === undefined) return notFound();
-  await TenantClient.deleteMember(
-    deps.tenant,
-    { tenantId: org.id },
-    person.id,
-    { keep: true },
-  );
+  try {
+    await TenantClient.deleteMember(
+      deps.tenant,
+      { tenantId: org.id },
+      person.id,
+      { keep: true },
+    );
+  } catch (error) {
+    // GitHub answers 403 for the last owner, as for a non-member.
+    if (error instanceof HttpError && error.type === "last-owner")
+      throw new HttpError({
+        status: 403,
+        type: "last-owner",
+        message: error.message,
+      });
+    throw error;
+  }
   return new Response(null, { status: 204 });
 }
 

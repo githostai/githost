@@ -760,6 +760,15 @@ describe("leaving the organization", () => {
       for (const id of [MEMBER, ...chains.keys()])
         for (const repoId of [R1, R2])
           expect(await held(id, repoId), when).toBe(null);
+      const { people } = (await ok(
+        await owner(),
+        "GET",
+        `/reach/people?repoId=${String(R2)}&affiliation=direct&limit=100`,
+      )) as { people: readonly Reach.Person[] };
+      expect(
+        people.map((p) => p.accountId),
+        when,
+      ).not.toContain(MEMBER);
       if (when === "at once") await drain();
     }
     expect(await role(MAKER, R1)).toBe("write");

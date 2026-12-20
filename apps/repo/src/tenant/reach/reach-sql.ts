@@ -1251,7 +1251,9 @@ function hasAccess(sql: SqlStorage, accountId: number): boolean {
   return (
     sql
       .exec<{ readonly any: number }>(
-        "SELECT EXISTS (SELECT 1 FROM access WHERE account_id = ?)" +
+        "SELECT EXISTS (SELECT 1 FROM access a WHERE a.account_id = ? AND " +
+          stands("a") +
+          ")" +
           " OR EXISTS (SELECT 1 FROM agent_all WHERE account_id = ?) AS any",
         accountId,
         accountId,
@@ -1514,7 +1516,9 @@ function peopleWhere(
   members: "all" | "owners" | "none",
 ): { readonly where: string[]; readonly args: (string | number)[] } {
   const direct =
-    "EXISTS (SELECT 1 FROM access a WHERE a.repo_id = ? AND a.account_id = l.account_id)";
+    "EXISTS (SELECT 1 FROM access a WHERE a.repo_id = ? AND a.account_id = l.account_id AND " +
+    stands("a") +
+    ")";
   const terms: string[] = [
     scope === "outside"
       ? direct +
