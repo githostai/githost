@@ -93,7 +93,10 @@ function aimed(
       git: `${owner}/${name}`,
     },
   };
-  return { ...manifest, principals, repos };
+  if (owner === "acceptance") return { ...manifest, principals, repos };
+  // Saved keys and secrets open only under the owner they were saved under: another's copy has none.
+  const { keys: _keys, secrets: _secrets, ...rest } = manifest;
+  return { ...rest, principals, repos };
 }
 
 /** A copy's snapshot of upa, its own name and URLs read as the original's. */
