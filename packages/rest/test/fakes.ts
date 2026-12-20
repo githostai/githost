@@ -937,9 +937,12 @@ function readsHandler(
   }
   if (method === "GET" && url.pathname === "/reads/reviews") {
     READS_ASKED.push(url);
+    // Pages by cursor as repo's reads do: `i<n>` resumes after the first n.
+    const from = Number(url.searchParams.get("cursor")?.slice(1) ?? "0");
+    const to = from + Number(url.searchParams.get("limit") ?? "30");
     return {
-      reviews: REVIEWS.slice(0, Number(url.searchParams.get("limit") ?? "30")),
-      cursor: null,
+      reviews: REVIEWS.slice(from, to),
+      cursor: to < REVIEWS.length ? "i" + String(to) : null,
       total: { count: REVIEWS.length, capped: false },
     };
   }

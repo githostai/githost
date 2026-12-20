@@ -53,6 +53,6 @@ const canPush = viewerCan(found.detail, "contents:write");
 <style>
   .forks { margin: 0; padding: 0; list-style: none; }
   .forks > li { flex-wrap: wrap; align-items: baseline; }
-  .forks :global(.fork-icon) { color: var(--fg-muted); align-self: center; }
+  .forks :global(.fork-icon) { color: var(--fg-muted); align-self: center; } /* global: an icon this page draws (Icon's svg carries no scope) */
   .fork-name { margin: 0; overflow-wrap: anywhere; }
 </style>

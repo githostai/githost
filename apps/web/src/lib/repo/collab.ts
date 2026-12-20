@@ -1,8 +1,7 @@
 // The collaboration pages' reads on repo's collab clients (issues, pulls), as the pages render them:
 // repo's values carry people as account ids, so a page names everyone it shows in one directory
 // batch (people()), then maps repo's values onto the page types it already draws (lib/collab.ts
-// Pull, Label, Milestone). What repo doesn't answer yet is a
-// gap (lib/gaps.ts), rendered absent.
+// Pull, Label, Milestone). What repo doesn't answer is rendered absent.
 //
 // Every call here is one subrequest, spent on the page's budget as it's made, and carries the
 // viewer's seal through services.withSeal.

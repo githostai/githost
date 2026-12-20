@@ -236,7 +236,7 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
 </SettingsLayout>
 )}
 <style>
-  .set-head :global(.av-new) { margin-inline-start: auto; }
+  .set-head :global(.av-new) { margin-inline-start: auto; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (the New variable button) */
   .av-name { text-transform: uppercase; }
   .av-key { font-family: var(--font-mono); font-size: var(--text-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
   .set-who { flex: 1 1 auto; }

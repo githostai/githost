@@ -338,7 +338,7 @@ const sessionLabel = (id: string) => {
 const fundForm = tab === "sessions" && canFund && limited && Astro.url.searchParams.get("fund") !== null;
 // An amount a link asked for (/agents' "Fund $N"), filled in for the person to send or change.
 const fundAsked = /^\d{1,9}(\.\d{1,2})?$/.exec(Astro.url.searchParams.get("amount") ?? "")?.[0];
-const LEDGER: Record<string, string> = { set: "Budget set", spend: "Spent", allot: "Given to", release: "Released by", fund: "Funded", return: "Returned to", returned: "Returned by" };
+const LEDGER: Record<string, string> = { set: "Budget set", spend: "Spent", allot: "Given to", release: "Released by", fund: "Funded", return: "Returned to", returned: "Returned by", removed: "Budget taken away" };
 // A revoked agent starts nothing, whatever the address asks.
 // Its goal, known, is changed under its goal line on the overview (GoalForms), asleep or not; the
 // Sessions tab's form stays for a session whose goal auth hasn't told.
@@ -928,7 +928,7 @@ const haltRunner = live === undefined ? null : (() => {
             const change = ledgerChange(e);
             const set = change.set;
             // A set's column is how much it moved the budget; a set with nothing known to move from shows none.
-            const out = set !== null ? set.delta !== null && set.delta < 0 : e.kind === "spend" || e.kind === "allot" || e.kind === "return";
+            const out = set !== null ? set.delta !== null && set.delta < 0 : e.kind === "spend" || e.kind === "allot" || e.kind === "return" || e.kind === "removed";
             const amount = set !== null ? (set.delta === null ? null : Math.abs(set.delta)) : e.amount;
             return (
               <li class="item-row ledger-row">
@@ -1000,9 +1000,9 @@ const haltRunner = live === undefined ? null : (() => {
     font-size: var(--text-meta);
     color: var(--fg-subtle);
   }
-  :global(.profile-flash) { margin-bottom: var(--space-4); }
+  :global(.profile-flash) { margin-bottom: var(--space-4); } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Flash) */
   /* Its gap to the card under it is the page's gap between cards, not a flash's. */
-  :global(.profile-flash.spent-at) { margin-bottom: 0; }
+  :global(.profile-flash.spent-at) { margin-bottom: 0; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Flash) */
   .halt-at { display: flex; flex-direction: column; gap: var(--space-3); }
   .pf { display: flex; flex-direction: column; gap: var(--space-6); }
   .pf-sec { display: flex; flex-direction: column; gap: var(--space-3); }
@@ -1050,15 +1050,6 @@ const haltRunner = live === undefined ? null : (() => {
   .pf-where { margin: 0 0 var(--space-3); padding: 0 var(--head-inset); color: var(--fg-muted); font-size: var(--text-sm); }
   .pf-sub { font-size: var(--text-meta); color: var(--fg-muted); margin-right: auto; }
   .pf-more { font-size: var(--text-meta); color: var(--fg-muted); }
-  /* What it did lately, counted: a strip of figures on one sheet, each with its words under it. */
-  /* Across the column, its figures sharing it evenly in one row (a strip narrower than its column
-     floated beside nothing). On a phone at most three to a row, and four as two even rows, so the
-     hairlines line up and no figure sits alone. */
-  .pf-stats { width: 100%; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
-  /* Hairlines between figures however they wrap: each draws its left and top edge, and the sheet clips the outer ones. */
-  .pf-stats li { min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: var(--space-4) var(--card-pad); box-shadow: -1px -1px 0 var(--border-muted); }
-  .pf-num { font-size: var(--text-xl); font-weight: var(--fw-medium); line-height: 1.2; font-variant-numeric: tabular-nums; }
-  .pf-what { font-size: var(--text-meta); color: var(--fg-muted); }
   .pf-creds { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
   .pf-creds > li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) var(--card-pad); }
   .pf-creds > li + li { border-top: 1px solid var(--border-muted); }
@@ -1067,11 +1058,10 @@ const haltRunner = live === undefined ? null : (() => {
   .pf-cred-d { font-size: var(--text-meta); color: var(--fg-muted); max-width: 38rem; }
   .pf-tokens { list-style: none; margin: var(--space-2) 0 0; padding: 0; font-size: var(--text-meta); color: var(--fg-muted); display: flex; flex-direction: column; gap: var(--space-1); }
   .pf-repo { display: flex; align-items: baseline; gap: var(--space-3); }
-  .pf-repo > :global(svg) { color: var(--fg-muted); flex: none; }
+  .pf-repo > :global(svg) { color: var(--fg-muted); flex: none; } /* global: an icon this page draws (Icon's svg carries no scope) */
   .pf-repo a { font-weight: var(--fw-medium); font-size: var(--text-body); }
   .pf-role { font-size: var(--text-meta); color: var(--fg-muted); }
   @media (max-width: 33.99rem) {
-    .pf-stats { grid-template-columns: repeat(var(--n-phone), minmax(0, 1fr)); }
     .pf-creds > li { flex-direction: column; align-items: flex-start; gap: var(--space-2); }
   }
 </style>
