@@ -3,13 +3,15 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0003 from "../../../migrations/tenant-facts/0003-tables.sql";
+import migration0004 from "../../../migrations/tenant-facts/0004-sent.sql";
 
 /** The facts aspect's migrations, spread into the Domain's list. Append only. */
 const factsMigrations: readonly Migration[] = [
   { aspect: "tenant-facts", version: 3, name: "tables", sql: migration0003 },
+  { aspect: "tenant-facts", version: 4, name: "sent", sql: migration0004 },
 ];
 
-/** A repository whose facts changed, at its stream version; rewrite 1 when its row is to be written afresh. */
+/** A repository whose facts changed, at its version (facts-ops.ts stampOf); rewrite 1 when its row is to be written afresh. */
 type FactsChange = {
   readonly repoId: number;
   readonly version: number;
@@ -20,6 +22,8 @@ type FactsChange = {
 type FactsState = {
   readonly store: number | null;
   readonly backfillAfter: number | null;
+  /** The newest version a write has sent; 0 before the first. */
+  readonly sent: number;
 };
 
 /** The repository changed at `version`: kept at the newest. */
@@ -35,25 +39,17 @@ function markChanged(sql: SqlStorage, repoId: number, version: number): void {
 }
 
 /**
- * Every repository `ownerId` owns here, to be written afresh at its stream version: its owner's
- * login changed, or the owner arrived after it. One statement over the Tenant's own tables; reads
- * ingest's streams for each version, epoch × `epochShift` + seq, as markChanged's callers make it.
- * How many.
+ * Every repository `ownerId` owns here, to be written afresh at `version`: its owner's login changed,
+ * or the owner arrived after it. One statement over the Tenant's own rows. How many.
  */
-function markOwned(
-  sql: SqlStorage,
-  ownerId: number,
-  epochShift: number,
-): number {
+function markOwned(sql: SqlStorage, ownerId: number, version: number): number {
   return sql
     .exec(
       "INSERT INTO facts_out (repo_id, version, rewrite) " +
-        "SELECT r.repo_id, coalesce(s.epoch, 0) * ? + coalesce(s.acked_seq, 0), 1 " +
-        "FROM repos AS r LEFT JOIN streams AS s ON s.kind = 'repo' AND s.id = r.repo_id " +
-        "WHERE r.owner_id = ? " +
+        "SELECT repo_id, ?, 1 FROM repos WHERE owner_id = ? " +
         "ON CONFLICT (repo_id) DO UPDATE SET version = max(version, excluded.version), rewrite = 1 " +
         "RETURNING repo_id",
-      epochShift,
+      version,
       ownerId,
     )
     .toArray().length;
@@ -103,13 +99,15 @@ function selectState(sql: SqlStorage): FactsState {
     .exec<{
       store: number | null;
       backfillAfter: number | null;
+      sent: number;
     }>(
-      "SELECT store, backfill_after AS backfillAfter FROM facts_state WHERE id = 1",
+      "SELECT store, backfill_after AS backfillAfter, sent FROM facts_state WHERE id = 1",
     )
     .one();
   return {
     store: row.store,
     backfillAfter: row.backfillAfter,
+    sent: row.sent,
   };
 }
 
@@ -119,6 +117,16 @@ function recordStore(sql: SqlStorage, store: number): void {
     .exec(
       "UPDATE facts_state SET store = ?, backfill_after = 0 WHERE id = 1 AND store IS NULL RETURNING id",
       store,
+    )
+    .toArray();
+}
+
+/** A write is about to send `version`: what changes from now on is marked past it. */
+function setSent(sql: SqlStorage, version: number): void {
+  sql
+    .exec(
+      "UPDATE facts_state SET sent = ?1 WHERE id = 1 AND sent < ?1 RETURNING id",
+      version,
     )
     .toArray();
 }
@@ -157,4 +165,5 @@ export {
   repoIdsAfter,
   selectState,
   setBackfill,
+  setSent,
 };

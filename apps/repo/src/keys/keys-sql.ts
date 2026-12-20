@@ -3,12 +3,14 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import * as KeyPlace from "@githost/lib/key-place";
 import migration0014 from "../../migrations/keys/0014-tables.sql";
+import migration0015 from "../../migrations/keys/0015-users-count.sql";
 import { UNKNOWN_SHAPE, type Shape } from "@githost/lib/known-keys";
 import type * as Keys from "./keys.ts";
 
 /** Append only. */
 const migrations: readonly Migration[] = [
   { aspect: "keys", version: 14, name: "tables", sql: migration0014 },
+  { aspect: "keys", version: 15, name: "users-count", sql: migration0015 },
 ];
 
 type KeyRow = {
@@ -260,32 +262,29 @@ function selectUsesOf(
 }
 
 /**
- * Each key's first `most` agents, by when they were given it, with how many it has in all. Every giving
- * is read once, in its key's order, and sorted here: two window functions over them read each about six
- * times (61,007 rows at 100 keys of 100 agents, keys-domain.test.ts), this reads 10,000.
+ * Each key's first `most` agents, by when they were given it, with how many it has in all: a row a key
+ * (its count, kept by triggers) and its first `most` by keys_users_given (migrations/keys 0015).
  */
 function selectFirstUsers(
   sql: SqlStorage,
   most: number,
 ): readonly (Keys.UserVal & { readonly count: number })[] {
-  const byKey = new Map<number, Keys.UserVal[]>();
-  for (const row of sql
-    .exec<UserRow>(
-      "SELECT " + USER_COLUMNS + " FROM keys_users ORDER BY number",
+  const counts = sql
+    .exec<{ readonly number: number; readonly users: number }>(
+      "SELECT number, users FROM keys_saved WHERE users > 0 ORDER BY number",
     )
-    .toArray()) {
-    const user = fromUserRow(row);
-    const given = byKey.get(user.number);
-    if (given === undefined) byKey.set(user.number, [user]);
-    else given.push(user);
-  }
-  return [...byKey.values()].flatMap((given) =>
-    given
-      .sort((a, b) =>
-        a.givenAt === b.givenAt ? a.agentId - b.agentId : a.givenAt - b.givenAt,
+    .toArray();
+  return counts.flatMap(({ number, users }) =>
+    sql
+      .exec<UserRow>(
+        "SELECT " +
+          USER_COLUMNS +
+          " FROM keys_users WHERE number = ? ORDER BY given_at, agent_id LIMIT ?",
+        number,
+        most,
       )
-      .slice(0, most)
-      .map((user) => ({ ...user, count: given.length })),
+      .toArray()
+      .map((row) => ({ ...fromUserRow(row), count: users })),
   );
 }
 

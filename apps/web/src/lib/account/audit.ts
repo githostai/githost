@@ -327,6 +327,12 @@ function sentenceOf(
     roleWord(st?.["role"] ?? st?.["base"]);
   const lower = (st: Audit.State | null, or: string): string =>
     (role(st) ?? or).toLowerCase();
+  /** A role as a sentence says it: a person is "a member" or "an owner", but has "read" or "write". */
+  const a = (st: Audit.State | null, or: string): string => {
+    const w = lower(st, or);
+    if (w !== "member" && w !== "owner") return w;
+    return (w === "owner" ? "an " : "a ") + w;
+  };
   const made = before === null;
   const gone = after === null;
   switch (r.what) {
@@ -344,15 +350,19 @@ function sentenceOf(
         : `${by} changed what ${who}'s ${role(after) ?? "role"} on ${r.on} reaches`;
     case "member":
       if (made && accepted)
-        return `${who} joined ${r.on} as ${lower(after, "member")} by accepting an invitation`;
-      if (made)
-        return `${by} added ${who} to ${r.on} as ${lower(after, "member")}`;
+        return `${who} joined ${r.on} as ${a(after, "member")} by accepting an invitation`;
+      if (made) return `${by} added ${who} to ${r.on} as ${a(after, "member")}`;
       if (gone) return `${by} removed ${who} from ${r.on}`;
-      return `${by} made ${who} ${lower(after, "member")} of ${r.on}`;
+      return `${by} made ${who} ${a(after, "member")} of ${r.on}`;
     case "invitation":
       if (made)
-        return `${by} invited ${who} to ${r.on} as ${lower(after, "member")}`;
+        return `${by} invited ${who} to ${r.on} as ${a(after, "member")}`;
       if (gone && accepted) return `${who} accepted an invitation to ${r.on}`;
+      // Who ended it: the one invited declined it; anyone else canceled it; nobody, it lapsed.
+      if (gone && r.by !== null && r.by === r.who)
+        return `${who} declined an invitation to ${r.on}`;
+      if (gone && r.by !== null)
+        return `${by} canceled ${who}'s invitation to ${r.on}`;
       if (gone) return `${who}'s invitation to ${r.on} ended`;
       return `${by} changed ${who}'s invitation to ${r.on}`;
     case "base-role":
@@ -361,7 +371,7 @@ function sentenceOf(
         : `${by} changed what everyone in ${r.on} gets from ${role(before) ?? "none"} to ${role(after) ?? "none"}`;
     case "repository":
       return made
-        ? `${by} made ${r.on}${typeof after?.["visibility"] === "string" ? `, ${after["visibility"]}` : ""}`
+        ? `${by} made ${typeof after?.["visibility"] === "string" ? `the ${after["visibility"]} repository ` : ""}${r.on}`
         : gone
           ? `${by} deleted ${r.on}`
           : `${by} changed ${r.on}`;

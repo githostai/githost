@@ -63,6 +63,7 @@ function fakes(
       planner: NO_PLANNER,
       tenant: {
         roles: () => Promise.reject(new Error("no roles batch here")),
+        isPublic: () => Promise.reject(new Error("no visibility read here")),
         role: async (_t, q) => {
           calls.push("role " + String(q.accountId));
           return {

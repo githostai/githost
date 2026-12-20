@@ -5588,7 +5588,11 @@ function secretsAnswer(method: string, path: string): Response {
   const secret = secretsKept.find((x) => x.name === name);
   if (secret === undefined)
     return json({ type: "not-found", message: "Not Found" }, 404);
-  if (rest === "repositories") return json({ totalCount: 1, repoIds: [7] });
+  // DEPLOY_TOKEN was also chosen for hopper's private diary (9), which ada can't see.
+  if (rest === "repositories")
+    return name === "DEPLOY_TOKEN"
+      ? json({ totalCount: 2, repoIds: [7, 9] })
+      : json({ totalCount: 1, repoIds: [7] });
   if (rest === "agents")
     return json({ totalCount: 1, agentIds: [2 ** 40 + 1] });
   return json(secret);

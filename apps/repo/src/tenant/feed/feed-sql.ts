@@ -98,8 +98,8 @@ function removeRepoEvents(sql: SqlStorage, repoId: number): number {
     .toArray().length;
 }
 
-/** A feed row with the reader's rank on its repository (0: not theirs, or the repository's gone). */
-type EventRow = {
+/** A feed row as stored: one row of the feed's own index, nothing joined. */
+type FeedRow = {
   readonly seq: number;
   readonly at: number;
   readonly repoId: number;
@@ -109,10 +109,46 @@ type EventRow = {
   readonly subjectKind: string | null;
   readonly subjectId: string | null;
   readonly title: string | null;
+};
+
+/** What a reader holds on a repository: their rank (0: not theirs, or it's gone), and whether it's open. */
+type RepoRank = {
   readonly rank: number;
   /** 1 where anyone reads the repository. */
   readonly open: number;
 };
+
+/** A feed row with the reader's rank on its repository. */
+type EventRow = FeedRow & RepoRank;
+
+const FEED_COLUMNS =
+  "f.seq, f.at, f.repo_id AS repoId, f.actor_id AS actorId, f.kind, f.payload, " +
+  "f.subject_kind AS subjectKind, f.subject_id AS subjectId, f.title";
+
+/**
+ * The reader's rank on each of `repoIds` that's still here, and whether it's open: once a repository,
+ * however many of a page's rows are in it. One absent is gone, and ranks 0.
+ */
+function repoRanks(
+  sql: SqlStorage,
+  repoIds: readonly number[],
+  rank: ReachSql.RankSql,
+): Map<number, RepoRank> {
+  if (repoIds.length === 0) return new Map();
+  return new Map(
+    sql
+      .exec<RepoRank & { readonly repoId: number }>(
+        "SELECT r.repo_id AS repoId, " +
+          rank.sql +
+          " AS rank, r.visibility = 'public' AS open FROM repos AS r " +
+          "WHERE r.repo_id IN (SELECT value FROM json_each(?))",
+        ...rank.args,
+        JSON.stringify(repoIds),
+      )
+      .toArray()
+      .map(({ repoId, rank: held, open }) => [repoId, { rank: held, open }]),
+  );
+}
 
 /**
  * The events before `before` (all, for null), newest first, at most `limit`, each with the reader's
@@ -124,10 +160,9 @@ function eventsPage(
     readonly before: number | null;
     readonly actorId: number | null;
     readonly repoId: number | null;
-    readonly rank: ReachSql.RankSql;
     readonly limit: number;
   },
-): EventRow[] {
+): FeedRow[] {
   const where: string[] = [];
   const args: number[] = [];
   if (q.repoId !== null) {
@@ -143,17 +178,12 @@ function eventsPage(
     args.push(q.actorId);
   }
   return sql
-    .exec<EventRow>(
-      "SELECT f.seq, f.at, f.repo_id AS repoId, f.actor_id AS actorId, f.kind, f.payload, " +
-        "f.subject_kind AS subjectKind, f.subject_id AS subjectId, f.title, " +
-        "COALESCE((SELECT " +
-        q.rank.sql +
-        " FROM repos AS r WHERE r.repo_id = f.repo_id), 0) AS rank, " +
-        "COALESCE((SELECT r.visibility = 'public' FROM repos AS r WHERE r.repo_id = f.repo_id), 0) AS open " +
-        "FROM feed_events AS f" +
+    .exec<FeedRow>(
+      "SELECT " +
+        FEED_COLUMNS +
+        " FROM feed_events AS f" +
         (where.length === 0 ? "" : " WHERE " + where.join(" AND ")) +
         " ORDER BY f.seq DESC LIMIT ?",
-      ...q.rank.args,
       ...args,
       q.limit,
     )
@@ -167,10 +197,9 @@ function eventsAfter(
     readonly after: number;
     readonly actorId: number | null;
     readonly repoId: number | null;
-    readonly rank: ReachSql.RankSql;
     readonly limit: number;
   },
-): EventRow[] {
+): FeedRow[] {
   const where = ["f.seq > ?"];
   const args = [q.after];
   if (q.repoId !== null) {
@@ -182,18 +211,13 @@ function eventsAfter(
     args.push(q.actorId);
   }
   return sql
-    .exec<EventRow>(
-      "SELECT f.seq, f.at, f.repo_id AS repoId, f.actor_id AS actorId, f.kind, f.payload, " +
-        "f.subject_kind AS subjectKind, f.subject_id AS subjectId, f.title, " +
-        "COALESCE((SELECT " +
-        q.rank.sql +
-        " FROM repos AS r WHERE r.repo_id = f.repo_id), 0) AS rank, " +
-        "COALESCE((SELECT r.visibility = 'public' FROM repos AS r WHERE r.repo_id = f.repo_id), 0) AS open " +
-        "FROM feed_events AS f" +
+    .exec<FeedRow>(
+      "SELECT " +
+        FEED_COLUMNS +
+        " FROM feed_events AS f" +
         " WHERE " +
         where.join(" AND ") +
         " ORDER BY f.seq ASC LIMIT ?",
-      ...q.rank.args,
       ...args,
       q.limit,
     )
@@ -296,7 +320,7 @@ function anyEvents(sql: SqlStorage): boolean {
   return sql.exec("SELECT 1 FROM feed_events LIMIT 1").toArray().length > 0;
 }
 
-export type { EventRow };
+export type { EventRow, FeedRow, RepoRank };
 export {
   ALL_TAGS,
   feedMigrations as migrations,
@@ -310,6 +334,7 @@ export {
   rewordEvent as reword,
   removeRepoEvents,
   eventsAfter,
+  repoRanks,
   selectHead,
   selectLowSeq,
 };

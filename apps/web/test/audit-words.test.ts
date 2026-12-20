@@ -287,3 +287,48 @@ void test("a goal's state reads in words, not as it's stored", () => {
     { name: "State", before: "says it's done", after: "working on it" },
   ]);
 });
+
+void test("an organization's people read as sentences: a role with its article, and who ended an invitation", () => {
+  const names = [
+    { id: 101, name: "mona" },
+    { id: 102, name: "ines" },
+  ];
+  const ines = { kind: "account", id: 102 } as const;
+  const by = (id: number) =>
+    ({ kind: "user", id, owner: null, chain: [] }) as const;
+  const say = (entry: Partial<Audit.Entry>, l: Partial<Audit.Listed> = {}) =>
+    rowOf("geo", listed(entry, { names, ...l })).sentence;
+  strictEqual(
+    say({
+      what: "member",
+      who: ines,
+      before: { role: "member" },
+      after: { role: "owner" },
+    }),
+    "mona made ines an owner of geo",
+  );
+  strictEqual(
+    say({ what: "invitation", who: ines, after: { role: "member" } }),
+    "mona invited ines to geo as a member",
+  );
+  strictEqual(
+    say({ what: "invitation", who: ines, before: { role: "member" } }),
+    "mona canceled ines's invitation to geo",
+  );
+  strictEqual(
+    say({
+      what: "invitation",
+      who: ines,
+      before: { role: "member" },
+      by: by(102),
+    }),
+    "ines declined an invitation to geo",
+  );
+  strictEqual(
+    say(
+      { ...ORBIT, what: "repository", after: { visibility: "private" } },
+      { repository: "orbit" },
+    ),
+    "mona made the private repository geo/orbit",
+  );
+});

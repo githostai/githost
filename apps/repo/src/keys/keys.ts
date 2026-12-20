@@ -17,7 +17,7 @@ import type { Shared } from "./shared.ts";
 /**
  * Most keys one repository keeps, as GitHub's secrets. With MAX_USERS it bounds the largest single
  * requests githost has: a transfer (PUT /owner) and a purge (DELETE /) take every key and giving in one
- * transaction, about 100,000 rows at these caps (keys-routes.ts). Raise either and those reach the
+ * transaction, about 100,000 rows each at these caps (keys-routes.ts). Raise either and those reach the
  * request's CPU limit first: move them to pages from the object's queue before you do.
  */
 const MAX_KEYS = 100;
