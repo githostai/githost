@@ -101,6 +101,8 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A push's pack outgrew what RepoService holds (ReceiveStage → {uploadId}): its R2 multipart upload made, and recorded on the receive, which owns it until the commit (its expiry aborts it). 410 once the receive has ended.",
+    // Its receive's key read and its upload recorded: 4 read, 1 written (storage-rows.test.ts).
+    rows: { read: 10, written: 5 },
   },
   {
     aspect: "git",

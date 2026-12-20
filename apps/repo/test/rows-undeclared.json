@@ -200,7 +200,6 @@
   "RepoDomain POST /forks/readers",
   "RepoDomain POST /forks/snapshot",
   "RepoDomain POST /forks/synchronized",
-  "RepoDomain POST /git/receive/stage",
   "RepoDomain POST /imports/:id/commit",
   "RepoDomain POST /imports/:id/finish",
   "RepoDomain POST /imports/:id/part",
