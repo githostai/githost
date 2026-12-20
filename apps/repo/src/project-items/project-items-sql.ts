@@ -266,6 +266,15 @@ function setAutoAdd(sql: SqlStorage, projectId: number, on: boolean): void {
   }
 }
 
+/**
+ * No Project adds from here by itself: the repository changed hands, and those were the last
+ * owner's choices. One row a Project.
+ */
+function endAutoAdds(sql: SqlStorage): void {
+  sql.exec("DELETE FROM auto_add_waiting");
+  sql.exec("DELETE FROM auto_add_projects");
+}
+
 /** How many other Projects add from here by themselves. */
 function countAutoAddsBut(sql: SqlStorage, projectId: number): number {
   return sql
@@ -332,6 +341,7 @@ export {
   rejoin,
   restore,
   setAutoAdd,
+  endAutoAdds,
   countAutoAddsBut,
   markOffered,
   take,

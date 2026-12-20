@@ -5,10 +5,15 @@
  * Edit, so what's set before an issue is opened looks like what's changed on it after. Its choices
  * are the slot, each a `.choice` label with what it shows in `.choice-what`. With JavaScript the
  * line under the heading follows what's ticked, and a long list gets a field that narrows it (each
- * label's `data-name`). Past a list's first hundred, a typed field for the rest goes in the slot after them.
+ * label's `data-name`). Past a list's first hundred (`search`), the same field searches the server:
+ * its Find button submits the form it's in with `find=<id>`, and the page draws the form again, the
+ * draft kept, with the matching list and what's ticked still listed. One way to find a name, as the
+ * issue page's MenuFilter finds one (docs/contributing/ui.md, Long lists).
  *
  * @example <SideChoice id="new-labels" heading="Labels" chosen={["bug"]} none="None yet" edit>{rows}</SideChoice>
  */
+import { menuNote, type Tally } from "../../lib/paging";
+import Icon from "../Icon.astro";
 interface Props {
   id: string;
   heading: string;
@@ -20,18 +25,30 @@ interface Props {
   edit: boolean;
   /** The words in the field that narrows a long list; none for a short one. */
   find?: string | undefined;
+  /** A list past its first hundred: the field searches the server (`name`, "labels_q"), with what's in force and how much is shown. */
+  search?: { name: string; value: string; shown: number; total: Tally; noun: readonly [string, string] } | undefined;
 }
-const { id, heading, chosen, none, edit, find } = Astro.props;
+const { id, heading, chosen, none, edit, find, search } = Astro.props;
+const note = search === undefined ? null : menuNote(search.shown, search.total, search.value, search.noun);
 ---
 <section class="side-sec" aria-labelledby={id} data-side-choice>
   <h2 id={id} class="side-h">{heading}</h2>
   <p class:list={["small side-chosen", { muted: chosen.length === 0 }]} data-none={none} aria-live="polite">{chosen.length === 0 ? none : chosen.join(", ")}</p>
   {edit && (
-    <details class="side-edit">
+    <details class="side-edit" open={search !== undefined && search.value !== ""}>
       <summary>Edit<span class="sr-only"> {heading.toLowerCase()}</span></summary>
       <fieldset>
         <legend class="sr-only">{heading}</legend>
-        {find !== undefined && <input type="search" class="side-find" placeholder={find} aria-label={find} autocomplete="off" spellcheck="false" hidden />}
+        {search !== undefined ? (
+          <div class="side-search">
+            <div class="menu-filter-row">
+              <Icon name="search" />
+              <input type="search" class="side-find" name={search.name} value={search.value} placeholder={find ?? `Find ${search.noun[1]}`} aria-label={find ?? `Find ${search.noun[1]}`} autocomplete="off" spellcheck="false" maxlength="100" data-side-search />
+              <button type="submit" class="btn btn-sm" name="find" value={id} formnovalidate>Find</button>
+            </div>
+            {note !== null && <p class="menu-filter-note" aria-live="polite">{note}</p>}
+          </div>
+        ) : find !== undefined && <input type="search" class="side-find" placeholder={find} aria-label={find} autocomplete="off" spellcheck="false" hidden />}
         <slot />
       </fieldset>
     </details>
@@ -59,6 +76,13 @@ const { id, heading, chosen, none, edit, find } = Astro.props;
     const find = sec.querySelector<HTMLInputElement>(".side-find");
     if (find === null) continue;
     find.hidden = false;
+    // Enter in a field that searches the server asks it (Find), never opens the issue.
+    if (find.dataset["sideSearch"] !== undefined)
+      find.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        find.form?.requestSubmit(sec.querySelector<HTMLButtonElement>('button[name="find"]'));
+      });
     find.addEventListener("input", () => {
       const q = find.value.trim().toLowerCase();
       for (const row of sec.querySelectorAll<HTMLElement>(".choice[data-name]"))
@@ -69,5 +93,6 @@ const { id, heading, chosen, none, edit, find } = Astro.props;
 <style>
   .side-chosen { display: flex; flex-wrap: wrap; gap: var(--space-pair); align-items: center; }
   .side-find { margin-block-end: var(--space-pair); }
-  .side-sec :global(.side-others) { margin-block-start: var(--space-inline); } /* global: the page's own field, in the slot */
+  .side-search { margin-block-end: var(--space-pair); }
+  .side-search .side-find { margin-block-end: 0; }
 </style>
