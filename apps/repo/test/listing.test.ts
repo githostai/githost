@@ -28,6 +28,7 @@ import type * as Listing from "../src/tenant/listing/listing.ts";
 import * as DirectorySql from "../src/tenant/directory/directory-sql.ts";
 import * as StatusSql from "../src/tenant/status/status-sql.ts";
 import * as ListingFillOps from "../src/tenant/listing/listing-fill-ops.ts";
+import { policies as listingPolicies } from "../src/tenant/listing/listing-actor.ts";
 import * as IncidentSql from "../src/tenant/listing/incident-sql.ts";
 import * as ListingOps from "../src/tenant/listing/listing-ops.ts";
 import * as ListingSql from "../src/tenant/listing/listing-sql.ts";
@@ -38,11 +39,15 @@ import * as TimelineSql from "../src/tenant/timeline/timeline-sql.ts";
 import { applyDirectory } from "./directory.ts";
 import { ACCOUNTS } from "./fixtures/fixture.ts";
 import { TEST_KEYS } from "./keys.ts";
-import { declared, rowsOf as routeRows } from "./rows-of.ts";
+import { declared, rowsIn, rowsOf as routeRows } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 const A = ACCOUNTS;
 const T = "t" + String(A.person);
+const LISTING_FILL_ROWS = listingPolicies["listing/fill"].rows ?? {
+  read: 0,
+  written: 0,
+};
 const AGENT = A.agent;
 /** A second agent of person's, made by the first. */
 const CHILD = 2 ** 40 + 900;
@@ -616,9 +621,32 @@ describe("the owner's listing row", () => {
     expect(await within((sql) => ListingSql.select(sql, last))).toMatchObject({
       run: { state: "running", session: "s9" },
     });
-    expect(await step("step")).toBe(
-      ListingFillOps.FIRST_PAGE + ListingFillOps.FILL_PAGE + 1,
+    // A page of FILL_PAGE, as one listing/fill message runs it: within what the message declares.
+    const page = await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      async (instance: TenantDomain, state: DurableObjectState) => {
+        const context = instance.initContext(reads(env.directory));
+        if (context === undefined) throw new Error("no Tenant");
+        const used = await rowsIn(state.storage.sql, () => {
+          ListingFillOps.step(context, ListingFillOps.FILL_PAGE);
+          return Promise.resolve();
+        });
+        state.storage.sql.exec(
+          "DELETE FROM actor_queue WHERE type = 'listing/fill'",
+        );
+        return used;
+      },
     );
+    expect(page.read).toBeLessThanOrEqual(LISTING_FILL_ROWS.read);
+    expect(page.written).toBeLessThanOrEqual(LISTING_FILL_ROWS.written);
+    expect(
+      await within(
+        (sql) =>
+          sql
+            .exec<{ n: number }>("SELECT count(*) AS n FROM agent_listing")
+            .one().n,
+      ),
+    ).toBe(ListingFillOps.FIRST_PAGE + ListingFillOps.FILL_PAGE + 1);
     expect(await step("step")).toBe(total);
     await within((sql) => {
       expect(ListingSql.fillAfter(sql)).toBeNull();

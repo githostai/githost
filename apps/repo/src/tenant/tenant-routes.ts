@@ -38,6 +38,9 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/",
     accepts: [service(["auth"], "construct")],
     subrequests: 1,
+    // Its first invocation constructs it, held to a first wake's allowance. Measured in repo's own
+    // tests (rows-from-units.ts) after that, answering 409: nothing past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "Construct (Account's create, for a person or an org; never for an agent). 201, or 409 once constructed. The body must name this object. An org's first owner's home is told of the membership (1).",
   },
@@ -57,6 +60,9 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/",
     accepts: [service(["auth"], "delete")],
     subrequests: 0,
+    // deleteAll is one storage call, not rows a statement counts. Measured in repo's own tests
+    // (rows-from-units.ts): nothing past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "Delete (a step of Account's deletion saga): deleteAll, which also ends the alarm. Idempotent.",
   },
@@ -202,6 +208,9 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["api"], "admin")],
     // The agent's read, and the directory once for the names the page lacks (audit-read.ts).
     subrequests: 2,
+    // Reads at most 1000 rows a page, as its summary says; measured at 116 past the floor in repo's
+    // own tests (rows-from-units.ts), on a short log.
+    rows: { read: 1020, written: 0 },
     summary:
       "The audit log, newest first (?before=<seq>&limit=≤100&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. Reads at most 1000 rows a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
   },
