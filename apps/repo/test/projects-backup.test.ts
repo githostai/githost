@@ -832,16 +832,29 @@ describe("a Project's backup", () => {
     if (charts === undefined) throw new Error("no charts in the copy");
     const after = ["time_range", "time_from", "time_to"];
     const kept = charts.columns.filter((c) => !after.includes(c));
+    // Nor could it hold a multi-select's value (projects/25).
+    const values = copy.tables["item_values"];
+    if (values === undefined) throw new Error("no item values in the copy");
+    const kindAt = values.columns.indexOf("kind");
+    const single = values.rows.filter((r) => r[kindAt] !== "options");
     const old: Copy = {
       manifest: {
         ...copy.manifest,
-        migrations: copy.manifest.migrations.filter((m) => m !== "projects/24"),
+        // A backup from before charts over time names none of the projects migrations from 24 on.
+        migrations: copy.manifest.migrations.filter(
+          (m) => !/^projects\/(\d+)$/.test(m) || Number(m.split("/")[1]) < 24,
+        ),
         tables: copy.manifest.tables.map((t) =>
-          t.name === "charts" ? { ...t, columns: kept, rows: 1 } : t,
+          t.name === "charts"
+            ? { ...t, columns: kept, rows: 1 }
+            : t.name === "item_values"
+              ? { ...t, rows: single.length }
+              : t,
         ),
       },
       tables: {
         ...copy.tables,
+        item_values: { ...values, rows: single },
         charts: {
           columns: kept,
           rows: charts.rows
