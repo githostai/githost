@@ -1,5 +1,6 @@
 // The Account stream and an agent's grant, beyond their fixtures: what reaches the home Tenant (the
 // fake records it), in order, and what the agent's next seal says.
+import { reads } from "@githost/directory/d1";
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
 import {
   env,
@@ -118,7 +119,9 @@ describe("the Account stream", () => {
     await makeWorld(AGENTS_FIXTURES.narrowGrant);
     const seen = await runInDurableObject(stubOf("agent"), (instance) => {
       const context =
-        instance instanceof AccountDomain ? instance.initContext() : undefined;
+        instance instanceof AccountDomain
+          ? instance.initContext(reads(env.directory), reads(env.signin))
+          : undefined;
       if (context === undefined) throw new Error("not constructed");
       const { sql } = context;
       const record = (): number =>
@@ -153,7 +156,9 @@ describe("the Account stream", () => {
     await makeWorld(AGENTS_FIXTURES.narrowGrant);
     const written = await runInDurableObject(stubOf("agent"), (instance) => {
       const context =
-        instance instanceof AccountDomain ? instance.initContext() : undefined;
+        instance instanceof AccountDomain
+          ? instance.initContext(reads(env.directory), reads(env.signin))
+          : undefined;
       if (context === undefined) throw new Error("not constructed");
       const cursors: { rowsWritten: number }[] = [];
       const exec = context.sql.exec.bind(context.sql);
@@ -186,7 +191,9 @@ describe("the Account stream", () => {
     await makeWorld(AGENTS_FIXTURES.narrowGrant);
     await runInDurableObject(stubOf("agent"), (instance) => {
       const context =
-        instance instanceof AccountDomain ? instance.initContext() : undefined;
+        instance instanceof AccountDomain
+          ? instance.initContext(reads(env.directory), reads(env.signin))
+          : undefined;
       if (context === undefined) throw new Error("not constructed");
       const now = Date.now();
       for (let i = 0; i < 3; i++) {
