@@ -99,6 +99,12 @@ pub fn vars(
     )?;
     set("GIT_CONFIG_GLOBAL", gitconfig.display().to_string());
     set("GIT_CONFIG_NOSYSTEM", "1".into());
+    // The session never updates Claude Code: it's the person's, for them and their own sessions to
+    // update. It keeps its versions under XDG_DATA_HOME, so one that looked in the session's found
+    // none, put a copy in the agent's folder, and led the person's own `claude` to it. The second
+    // is for an agent that runs `claude update` itself. A container's is its image's.
+    set("DISABLE_AUTOUPDATER", "1".into());
+    set("DISABLE_UPDATES", "1".into());
     // XDG folders inside the agent's folder, where its tools may write.
     for (k, d) in [
         ("XDG_CONFIG_HOME", "config"),
@@ -178,6 +184,8 @@ mod tests {
         assert_eq!(get("PATH"), Some("/usr/bin:/bin".into()));
         assert_eq!(get("CARGO_HOME"), None, "unset for the person: left alone");
         assert_eq!(get("AI_AGENT"), Some(String::new()));
+        assert_eq!(get("DISABLE_AUTOUPDATER"), Some("1".into()));
+        assert_eq!(get("DISABLE_UPDATES"), Some("1".into()));
         assert_eq!(get("SECRET_URL"), Some(String::new()));
         let _ = std::fs::remove_dir_all(&d);
     }

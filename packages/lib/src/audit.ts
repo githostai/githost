@@ -75,6 +75,7 @@ type AuditWhy =
    * agent they headed there.
    */
   | "maker-left"
+  | "maker-demoted"
   /** The stop its maker's leaving put on an agent, lifted as an agent above it was adopted. */
   | "adopted-above"
   /** A retired agent, leaving an organization's members, or a Project's collaborators. */

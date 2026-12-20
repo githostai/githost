@@ -40,6 +40,12 @@ const left: Inbound.MemberLeftMessage = {
   memberId: 7,
   at: 1,
 };
+const demoted: Inbound.OwnerDemotedMessage = {
+  kind: "owner-demoted",
+  orgId: 9,
+  memberId: 7,
+  at: 1,
+};
 const usage: Inbound.UsageNoticeMessage = {
   kind: "usage-notice",
   tenantId: 9,
@@ -73,6 +79,7 @@ const KNOWN: readonly (readonly [unknown, string])[] = [
   [{ ...took, kind: "gone" }, "word that nothing listens: agent 41"],
   [moved, "a session's move to asleep: agent 41"],
   [left, "a member's leaving: organization 9, member 7"],
+  [demoted, "an owner made a member: organization 9, member 7"],
   [usage, "a usage notice: account 9, ci 80%"],
   [
     leaked,
@@ -138,6 +145,6 @@ describe("githost-dead", () => {
     expect(lines[0]).toBe(
       "githost-dead: a wake: agent 41 (message m0, sent 2026-12-15T10:00:00.000Z)",
     );
-    expect(lines.at(-1)).toContain("a message of no known shape (message m14");
+    expect(lines.at(-1)).toContain("a message of no known shape (message m15");
   });
 });

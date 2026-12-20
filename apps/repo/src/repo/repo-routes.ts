@@ -78,19 +78,6 @@ const REPO_ROUTES: readonly Route[] = [
   },
   {
     aspect: "repo",
-    method: "POST",
-    path: "/facts/backfill",
-    accepts: [service(["repo"], "facts-backfill")],
-    subrequests: 0,
-    summary:
-      "The owner's Tenant's backfill (directory 0011, 0012): an archived repository records its facts for the Tenant again, so its review lists learn it's archived, and one that hasn't worked out whether its default branch passes does, and sends it. 204.",
-    // The facts (a few rows) and, for a repository with no answer yet, its default branch worked out: the
-    // ref, up to 20 tips with their code commits, each tip's checks by the rank indexes, and when the
-    // deciding one finished. Written: the answer and the two sends.
-    rows: { read: 300, written: 12 },
-  },
-  {
-    aspect: "repo",
     method: "GET",
     path: "/agent-work/:agentId(\\d+)",
     accepts: [service(["repo"], "agent-work")],
@@ -214,7 +201,8 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The ref log: `?before=` newest first (contents:read), `?after=` oldest first, or `?format=acceptance` (api's acceptance claim only): the whole log as the acceptance interface's JSON array, streamed in pages, whatever its size. What a later deletion or forced update took back has null ids for a reader who can't write (contents:write, asked when a page holds any: 1).",
-    rows: { read: 20, written: 0 },
+    // An update is its row and whether its tip is kept, its act, and the pull request at its commit (2).
+    rows: { read: 20, written: 0, each: { read: 5, written: 0, most: 1000 } },
   },
   {
     aspect: "refs",
@@ -242,8 +230,9 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, job, COLLAB],
     subrequests: 1,
     summary:
-      "GitHub's branches, by name, each with whether a protection rule covers it (contents:read): `?name=` one (404 Branch not found), else a page `?page=&per_page=` (≤100) with the total, `?protected=true|false` only those.",
-    rows: { read: 10, written: 0 },
+      "GitHub's branches, by name, each with whether a protection rule covers it (contents:read): `?name=` one (404 Branch not found), else a page `?page=&per_page=` (≤100) and whether another follows (`more`), `?protected=true|false` only those.",
+    // A branch a row, and one more to know whether another page follows.
+    rows: { read: 10, written: 0, each: { read: 1, written: 0, most: 100 } },
   },
   {
     aspect: "refs",

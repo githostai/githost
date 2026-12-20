@@ -133,16 +133,14 @@ export function applyAspectMigrations(
 /**
  * Whether this object's storage has table `name`: a read of the schema, which writes nothing. A
  * Domain asks before migrating, so a request that reaches an object nobody constructed (an id
- * that names nothing) leaves no storage behind (backend-domain: construction is explicit).
+ * that names nothing) leaves no storage behind (backend-domain: construction is explicit). By the
+ * table's first column, one row or none: `sqlite_master` has no index to find a name by, so asking
+ * it reads every table, index and trigger the object has.
  */
 export function hasTable(sql: SqlStorage, name: string): boolean {
   return (
-    sql
-      .exec(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-        name,
-      )
-      .toArray().length > 0
+    sql.exec("SELECT 1 FROM pragma_table_info(?) LIMIT 1", name).toArray()
+      .length > 0
   );
 }
 
@@ -242,7 +240,7 @@ export type Apply = (
  * repository's keys, a level's codespace secrets, or both), each checked and built on its own.
  *
  * Measured in workerd: `PRAGMA user_version` would do it in no rows, but Durable Object SQLite
- * refuses it (SQLITE_AUTH); a `sqlite_master` lookup (the old hasTable) reads every table and
+ * refuses it (SQLITE_AUTH); a `sqlite_master` lookup reads every table and
  * index the object has, about 200 rows on a Repo. One row it is.
  */
 export class Schema {

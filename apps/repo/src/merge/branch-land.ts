@@ -58,7 +58,6 @@ async function hold(context: Repo.Context): Promise<Receive> {
   });
   if (!held.ok) throw overLimit(held);
   const now = Date.now();
-  const id = crypto.randomUUID();
   const key =
     storageKey(repo.repoId) +
     "/" +
@@ -67,6 +66,7 @@ async function hold(context: Repo.Context): Promise<Receive> {
     crypto.randomUUID() +
     ".pack";
   const exp = now + REQUEST_GRANT_MS;
+  const id = PacksSql.receiveId(exp);
   context.storage.transactionSync(() => {
     PacksSql.insertReceive(context.sql, {
       id,

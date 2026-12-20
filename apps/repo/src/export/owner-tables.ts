@@ -99,7 +99,6 @@ const TENANT_TABLES: OwnerTables = {
     repos:
       "a copy of the directory's: made again as each repository is restored",
     repo_counts: "derived: how many repositories there are",
-    archived_backfill: "work in flight: a backfill's place",
     accounts: "a copy of the directory's: made again with the accounts",
     account_chain_since:
       "since when each account above an agent reads its messages: none of those messages is restored, and whoever the agent is made under again reads what's said from then",
@@ -126,6 +125,7 @@ const TENANT_TABLES: OwnerTables = {
     review_labels: "derived, with reviews",
     review_queue: "derived, with reviews",
     repo_labels: "derived, with reviews",
+    repo_milestones: "derived, with reviews",
     facts_out: "facts in flight to the directory",
     refused_replay:
       "which code this object last woke with, and a replay's place: the target's starts its own",
