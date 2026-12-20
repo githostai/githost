@@ -3855,3 +3855,105 @@ describe("what watches and watching cost, at two sizes", () => {
     expect(problems).toEqual([]);
   });
 });
+
+describe("labels and milestones in rows, beside few issues and many", () => {
+  /**
+   * A repository whose `size` issues all carry the label "bug" and milestone 1: an edit or a delete
+   * of either bumps each one's version (issues-sql.ts touchIssuesWith), so those four grow with it,
+   * which tests/system/rows.json's `grows` says.
+   */
+  async function measured(size: number) {
+    const { stub } = await repo("public", fakes());
+    expect(
+      (await call(stub, OWNER, "POST", "/milestones", { title: "Spring" }))
+        .status,
+    ).toBe(201);
+    for (let i = 0; i < size; i++)
+      expect(
+        (
+          await call(stub, OWNER, "POST", "/issues", {
+            title: "Issue " + String(i),
+            body: "",
+            labels: ["bug"],
+            milestone: 1,
+          })
+        ).status,
+      ).toBe(201);
+    await drained(stub);
+    const out = new Map<
+      string,
+      { read: number; written: number; status: number }
+    >();
+    const at = async (
+      key: string,
+      method: string,
+      path: string,
+      body?: unknown,
+    ) => {
+      let status = 0;
+      const used = await rowsOf(stub, async () => {
+        status = (await call(stub, OWNER, method, path, body)).status;
+      });
+      out.set(key, { ...used, status });
+      await drained(stub);
+    };
+    await at("PUT /labels/:name", "PUT", "/labels/bug", {
+      newName: "defect",
+      color: "d73a4a",
+    });
+    await at("PUT /labels/:name made", "PUT", "/labels/new", {
+      color: "ededed",
+    });
+    await at("POST /milestones", "POST", "/milestones", { title: "Summer" });
+    await at("PATCH /milestones/:number(\\d+)", "PATCH", "/milestones/1", {
+      title: "Spring 27",
+    });
+    await at("DELETE /milestones/:number(\\d+)", "DELETE", "/milestones/1");
+    await at("DELETE /labels/:name", "DELETE", "/labels/defect");
+    return out;
+  }
+
+  /** Those that bump every issue carrying what they change, listed in tests/system/rows.json's `grows`. */
+  const GROWS = new Set([
+    "PUT /labels/:name",
+    "DELETE /labels/:name",
+    "PATCH /milestones/:number(\\d+)",
+    "DELETE /milestones/:number(\\d+)",
+  ]);
+  const ZERO = { read: 0, written: 0 };
+
+  it("holds each to its rows at 3 issues and at 60, and grows only where rows.json says", async () => {
+    const small = await measured(3);
+    const large = await measured(60);
+    const routes = OBJECT_ROUTES.RepoDomain;
+    const problems: string[] = [];
+    const figures: string[] = [];
+    for (const [key, s] of small) {
+      const l = large.get(key);
+      const route = key.replace(/ made$/, "");
+      const [method = "", path = ""] = route.split(" ");
+      const rows = declared(routes, method, path);
+      // Past what it declares, each issue carrying the label or milestone it edits or deletes.
+      const each = GROWS.has(key) ? { read: 12, written: 3 } : ZERO;
+      figures.push(
+        `${key}: ${String(s.read)}/${String(s.written)} → ${String(l?.read)}/${String(l?.written)}`,
+      );
+      for (const [n, u] of [
+        [3, s],
+        [60, l],
+      ] as const) {
+        if (u === undefined || u.status >= 300)
+          problems.push(`${key} at ${String(n)}: ${String(u?.status)}`);
+        else if (
+          u.read > rows.read + each.read * n ||
+          u.written > rows.written + each.written * n
+        )
+          problems.push(
+            `${key} at ${String(n)}: ${String(u.read)}/${String(u.written)} past ${String(rows.read)}/${String(rows.written)}`,
+          );
+      }
+    }
+    console.info(figures.join("\n"));
+    expect(problems).toEqual([]);
+  });
+});
