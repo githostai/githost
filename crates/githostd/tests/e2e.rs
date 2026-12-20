@@ -2621,8 +2621,7 @@ fn a_remote_control_link_that_ends_is_reported_as_it_ends_and_as_its_back() {
     let url = ack_of(&fake, "l1", 60)["remote_control_url"].clone();
     let link = |live: bool| {
         let c = fake.wait_call(60, move |c| {
-            c.1 == "/api/runner/report"
-                && c.2["sessions"][0]["remote_control_link"]["live"] == live
+            c.1 == "/api/runner/report" && c.2["sessions"][0]["remote_control_link"]["live"] == live
         });
         c.2["sessions"][0].clone()
     };
