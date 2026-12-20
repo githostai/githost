@@ -1559,10 +1559,6 @@ export interface CodeStreams {
 }
 
 /**
- * What a clone may be given, of a reclaim job's roots and packs. Absent: every root is visible and
- * no pack hidden, as before it.
- */
-/**
  * A job's roots as a change from the roots object at its `rootsKey` (repo's reclaim-ops.ts
  * syncRoots): the object lists `base` visible roots first, then the rest; the job's roots are the
  * object's less `removed`, with `visible` added after the visible part and `kept` after the rest.
