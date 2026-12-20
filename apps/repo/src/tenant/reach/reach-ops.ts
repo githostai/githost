@@ -15,7 +15,7 @@ import {
   isAgentId,
   MAX_LOOKUP,
   agentNamed,
-  namedByIds,
+  agentsByIdsNow,
   ownersOfAgents,
 } from "@githost/directory/read";
 import { ownersWhoAct } from "@githost/directory/org-owners";
@@ -3186,9 +3186,10 @@ async function agentOwners(
 ): Promise<Map<number, AgentOwner>> {
   const out = new Map<number, AgentOwner>();
   if (ids.length === 0) return out;
-  const named = await namedByIds(reads(context.env.directory), ids);
+  // Whether each is retired is decided from here: read as it stands, not as a replica has it.
+  const agents = await agentsByIdsNow(reads(context.env.directory), ids);
   for (const id of ids) {
-    const agent = named.agents.get(id);
+    const agent = agents.get(id);
     if (agent === undefined || agent.retiredAt !== undefined) continue;
     ReachSql.putAgentHome(context.sql, id, agent.ownerId);
     out.set(id, {

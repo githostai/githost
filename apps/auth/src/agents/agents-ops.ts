@@ -24,7 +24,11 @@ import * as CreatorPath from "@githost/lib/creator-path";
 import { HttpError } from "@githost/lib/http-error";
 import { skipParam } from "@githost/lib/page-skip";
 import { reads } from "@githost/directory/d1";
-import { AGENT_IDS, accountByLogin, isAgentId } from "@githost/directory/read";
+import {
+  AGENT_IDS,
+  accountByLoginNow,
+  isAgentId,
+} from "@githost/directory/read";
 import { putAgent, markAgent, takeIdBlock } from "@githost/directory/accounts";
 import * as TenantClient from "@githost/repo/tenant";
 import * as AccountClient from "../account/account-client.ts";
@@ -1967,7 +1971,8 @@ async function restoredLineage(
     return creator.toLowerCase() === owner.login.toLowerCase()
       ? { creatorId: owner.accountId, chain: [owner.accountId] }
       : undefined;
-  const person = await accountByLogin(reads(context.env.directory), creator);
+  // Whether they may make an agent is decided from them as they stand now.
+  const person = await accountByLoginNow(reads(context.env.directory), creator);
   return person !== undefined &&
     person.type === "User" &&
     !person.revoked &&
