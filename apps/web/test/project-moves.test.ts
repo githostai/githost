@@ -687,3 +687,94 @@ void test("A column's Archive all and Delete name the field and the column", () 
     bad: "the form names no column",
   });
 });
+
+void test("a paste pairs each cell with its value, in one write, and its Undo rides the outcome", () => {
+  assert.deepEqual(
+    writeFormOf(
+      form([
+        ["op", "paste"],
+        ["field", "7"],
+        ["cell", "11"],
+        ["raw", "opt-a"],
+        ["cell", "12"],
+        ["raw", " "],
+      ]),
+    ),
+    {
+      op: "paste",
+      fieldId: 7,
+      sets: [
+        { item: 11, raw: "opt-a" },
+        { item: 12, raw: null },
+      ],
+      undo: false,
+    },
+  );
+  const bad = (pairs: [string, string][]) => {
+    const f = writeFormOf(form([["op", "paste"], ...pairs]));
+    return "bad" in f ? f.bad : "read";
+  };
+  assert.equal(
+    bad([
+      ["cell", "1"],
+      ["raw", "x"],
+    ]),
+    "the form names no field",
+  );
+  assert.equal(
+    bad([
+      ["field", "7"],
+      ["cell", "1"],
+    ]),
+    "the form's cells and values don't pair",
+  );
+  assert.equal(
+    bad([
+      ["field", "7"],
+      ["cell", "1"],
+      ["raw", "a"],
+      ["cell", "1"],
+      ["raw", "b"],
+    ]),
+    "the form names a cell twice",
+  );
+  assert.equal(
+    bad([
+      ["field", "7"],
+      ...Array.from({ length: 51 }, (_, i): [string, string][] => [
+        ["cell", String(i + 1)],
+        ["raw", ""],
+      ]).flat(),
+    ]),
+    "paste into at most 50 cells at a time",
+  );
+  // The outcome carries what each cell held, for its Undo; an Undo's own outcome has none.
+  const o: Outcome = {
+    kind: "set",
+    item: undefined,
+    said: "Set Status to Done on 2 items.",
+    undo: undefined,
+    pasted: {
+      op: "paste",
+      fieldId: 7,
+      sets: [
+        { item: 11, raw: "opt-b" },
+        { item: 12, raw: null },
+      ],
+    },
+  };
+  assert.deepEqual(
+    outcomeOf(new URLSearchParams({ done: outcomeParam(o) })),
+    o,
+  );
+  const plain: Outcome = {
+    kind: "set",
+    item: 3,
+    said: "Set Status to Done on “X”.",
+    undo: undefined,
+  };
+  assert.deepEqual(
+    outcomeOf(new URLSearchParams({ done: outcomeParam(plain) })),
+    plain,
+  );
+});

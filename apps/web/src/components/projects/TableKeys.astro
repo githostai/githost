@@ -1,0 +1,352 @@
+---
+/**
+ * A Project's table as a spreadsheet, for someone who may change it (GitHub's table): one stop in the
+ * tab order, the arrow keys moving between cells, Enter (or F2, or typing) editing a cell and Escape
+ * leaving it, Shift with an arrow or a click choosing several cells down a column, and copy, paste
+ * and Delete on the chosen cells. A paste or a clear is one write (`op=paste`, at most MAX_PASTE
+ * cells), whatever the number of cells, posted in place by ProjectDrag; its outcome has Undo.
+ *
+ * Without JavaScript none of this is here: each cell's own form edits it, as before. Pasted text
+ * takes an option or an iteration by its name, a number, a date as YYYY-MM-DD, or text; one line
+ * fills every chosen cell, several fill down from the first.
+ *
+ * @example <TableKeys />
+ */
+---
+<template id="pj-paste-form">
+  <form method="post" data-pj-op="paste" hidden><input type="hidden" name="op" value="paste" /></form>
+</template>
+<script>
+  import { MAX_PASTE } from "../../lib/projects/moves";
+
+  const BOARD = "[data-pj-board='table']";
+  const ROW = "tr.pj-row";
+  const EDIT = "select, input:not([type=hidden]):not([type=checkbox])";
+
+  type At = { row: number; col: number };
+  let anchor: At | null = null;
+  let at: At | null = null;
+
+  const boardOf = (): HTMLElement | null => document.querySelector<HTMLElement>(BOARD);
+  /** The rows drawn and not folded away, in order. */
+  const rowsOf = (board: HTMLElement): HTMLTableRowElement[] =>
+    [...board.querySelectorAll<HTMLTableRowElement>(ROW)].filter((r) => r.offsetParent !== null);
+  const cellsOf = (row: HTMLTableRowElement): HTMLTableCellElement[] =>
+    [...row.cells].filter((c) => !c.classList.contains("pj-t-plus"));
+  /** What takes focus for a cell: a title's link (Space lifts its row, Enter opens it), else the cell. */
+  const targetOf = (cell: HTMLTableCellElement): HTMLElement =>
+    (cell.classList.contains("pj-t-title") ? cell.querySelector<HTMLElement>("a") : null) ?? cell;
+  const cellOf = (el: Element): HTMLTableCellElement | null => {
+    const c = el.closest<HTMLTableCellElement>("td, th");
+    return c !== null && c.parentElement?.matches(ROW) === true && boardOf()?.contains(c) === true ? c : null;
+  };
+  const atOf = (cell: HTMLTableCellElement): At | null => {
+    const board = boardOf();
+    const row = cell.parentElement;
+    if (board === null || !(row instanceof HTMLTableRowElement)) return null;
+    const r = rowsOf(board).indexOf(row);
+    const c = cellsOf(row).indexOf(cell);
+    return r < 0 || c < 0 ? null : { row: r, col: c };
+  };
+  const cellAt = (p: At): HTMLTableCellElement | undefined => {
+    const board = boardOf();
+    const row = board === null ? undefined : rowsOf(board)[p.row];
+    return row === undefined ? undefined : cellsOf(row)[p.col];
+  };
+  /** The chosen cells: from the anchor to the focused one, down one column. */
+  const chosen = (): HTMLTableCellElement[] => {
+    if (at === null) return [];
+    const a = anchor !== null && anchor.col === at.col ? anchor : at;
+    const [lo, hi] = a.row <= at.row ? [a.row, at.row] : [at.row, a.row];
+    const out: HTMLTableCellElement[] = [];
+    for (let r = lo; r <= hi; r++) {
+      const c = cellAt({ row: r, col: at.col });
+      if (c !== undefined) out.push(c);
+    }
+    return out;
+  };
+  function paint() {
+    const board = boardOf();
+    if (board === null) return;
+    const on = new Set(chosen().length > 1 ? chosen() : []);
+    for (const c of board.querySelectorAll<HTMLElement>("[aria-selected]")) if (!on.has(c as HTMLTableCellElement)) c.removeAttribute("aria-selected");
+    for (const c of on) c.setAttribute("aria-selected", "true");
+  }
+
+  /** One tab stop: the focused cell's target; every other cell and its controls reached by the keys. */
+  function arm() {
+    const board = boardOf();
+    const table = board?.querySelector("table");
+    if (board === null || table == null || table.dataset.grid === "1") return;
+    table.dataset.grid = "1";
+    table.setAttribute("role", "grid");
+    table.setAttribute("aria-multiselectable", "true");
+    table.setAttribute("aria-describedby", "pj-grid-help");
+    for (const row of rowsOf(board))
+      for (const cell of cellsOf(row)) {
+        cell.tabIndex = -1;
+        for (const x of cell.querySelectorAll<HTMLElement>("a, button, select, input:not([type=hidden])")) x.tabIndex = -1;
+      }
+    const first = at === null ? undefined : cellAt(at);
+    const home = first ?? cellAt({ row: 0, col: 0 });
+    if (home !== undefined) targetOf(home).tabIndex = 0;
+    if (at !== null && first === undefined) at = anchor = null;
+    paint();
+  }
+  function go(p: At, extend: boolean) {
+    const cell = cellAt(p);
+    if (cell === undefined) return;
+    const before = at === null ? undefined : cellAt(at);
+    if (before !== undefined) targetOf(before).tabIndex = -1;
+    at = p;
+    if (!extend) anchor = p;
+    const t = targetOf(cell);
+    t.tabIndex = 0;
+    t.focus();
+    cell.scrollIntoView({ block: "nearest", inline: "nearest" });
+    paint();
+  }
+
+  /** Said aloud, in ProjectDrag's region, as a write's outcome is. */
+  const say = (text: string) => {
+    const live = document.getElementById("pj-live");
+    if (live === null) return;
+    live.textContent = "";
+    window.setTimeout(() => (live.textContent = text), 30);
+  };
+
+  /** A cell as text: its control's value as shown, else what it reads. */
+  function textOf(cell: HTMLTableCellElement): string {
+    const s = cell.querySelector<HTMLSelectElement>("select");
+    if (s !== null) return s.value === "" ? "" : (s.selectedOptions[0]?.textContent?.trim() ?? "");
+    const i = cell.querySelector<HTMLInputElement>(EDIT);
+    if (i !== null) return i.value;
+    const a = cell.classList.contains("pj-t-title") ? cell.querySelector(".pj-t-text a") : null;
+    return (a ?? cell).textContent?.replace(/\s+/g, " ").trim() ?? "";
+  }
+
+  /** What a cell takes for pasted text, as `op=set` posts it; a reason when it can't. */
+  function rawFor(cell: HTMLTableCellElement, text: string): { raw: string } | { bad: string } {
+    const t = text.trim();
+    const s = cell.querySelector<HTMLSelectElement>("select");
+    const name = s?.getAttribute("aria-label")?.replace(/ of “.*$/s, "") ?? "This field";
+    if (t === "") return { raw: "" };
+    if (s !== null) {
+      const low = t.toLowerCase();
+      const o = [...s.options].find((x) => x.value !== "" && (x.value === t || x.textContent?.trim().toLowerCase() === low));
+      return o === undefined ? { bad: `“${t}” isn't one of ${name}'s options` } : { raw: o.value };
+    }
+    const i = cell.querySelector<HTMLInputElement>(EDIT);
+    if (i === null) return { bad: "that comes from the issue itself" };
+    if (i.type === "number" && !Number.isFinite(Number(t))) return { bad: `“${t}” isn't a number` };
+    if (i.type === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(t)) return { bad: `“${t}” isn't a date as YYYY-MM-DD` };
+    return { raw: t };
+  }
+
+  /** The cell's field, from its form (`item:field`); undefined for a cell githost doesn't set. */
+  const setKey = (cell: HTMLTableCellElement): [string, string] | undefined => {
+    const k = cell.querySelector<HTMLElement>("[data-pj-set]")?.dataset.pjSet?.split(":");
+    return k?.length === 2 && k[0] !== undefined && k[1] !== undefined ? [k[0], k[1]] : undefined;
+  };
+
+  /** One write: each cell its own value, posted in place (ProjectDrag). */
+  function post(cells: readonly HTMLTableCellElement[], raws: readonly string[]) {
+    const board = boardOf();
+    const made = document.querySelector<HTMLTemplateElement>("#pj-paste-form")?.content.firstElementChild?.cloneNode(true);
+    if (board === null || !(made instanceof HTMLFormElement)) return;
+    const keys = cells.map(setKey);
+    const field = keys[0]?.[1];
+    if (field === undefined || keys.some((k) => k === undefined || k[1] !== field)) {
+      say("Those cells come from the issue itself: change them there.");
+      return;
+    }
+    if (cells.length > MAX_PASTE) {
+      say(`Choose at most ${MAX_PASTE} cells at a time.`);
+      return;
+    }
+    made.action = board.dataset.action ?? location.href;
+    const add = (name: string, value: string) => {
+      const i = document.createElement("input");
+      i.type = "hidden";
+      i.name = name;
+      i.value = value;
+      made.append(i);
+    };
+    add("field", field);
+    keys.forEach((k, n) => {
+      add("cell", k?.[0] ?? "");
+      add("raw", raws[n] ?? "");
+    });
+    made.dataset.pjCell = keys[0]?.join(":") ?? "";
+    board.append(made);
+    made.requestSubmit();
+    made.remove();
+  }
+
+  function paste(text: string) {
+    const cells = chosen();
+    const first = cells[0];
+    if (first === undefined) return;
+    const lines = text.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n");
+    // One line fills every chosen cell; several fill down from the first, a line a row.
+    let targets: HTMLTableCellElement[];
+    let texts: string[];
+    if (lines.length <= 1) {
+      targets = cells;
+      texts = cells.map(() => lines[0] ?? "");
+    } else {
+      const start = atOf(first);
+      targets = [];
+      texts = [];
+      lines.forEach((l, n) => {
+        const c = start === null ? undefined : cellAt({ row: start.row + n, col: start.col });
+        if (c !== undefined) {
+          targets.push(c);
+          texts.push(l);
+        }
+      });
+    }
+    const raws: string[] = [];
+    for (const [n, c] of targets.entries()) {
+      const r = rawFor(c, (texts[n] ?? "").split("\t")[0] ?? "");
+      if ("bad" in r) {
+        say(`Nothing was pasted: ${r.bad}.`);
+        return;
+      }
+      raws.push(r.raw);
+    }
+    post(targets, raws);
+  }
+
+  /** Into a cell's control: a select opens its list, an input takes the typing. */
+  function edit(cell: HTMLTableCellElement, typed: string | null): boolean {
+    const c = cell.querySelector<HTMLSelectElement | HTMLInputElement>(EDIT);
+    if (c === null) {
+      if (typed !== null) return false;
+      const other = cell.querySelector<HTMLElement>("a, button, input[type=checkbox]");
+      other?.focus();
+      return other !== null;
+    }
+    c.focus();
+    if (c instanceof HTMLSelectElement) {
+      if (typed === null) try { c.showPicker(); } catch { /* a select some engines don't open by script */ }
+      return true;
+    }
+    if (typed !== null) c.value = "";
+    else c.select();
+    return typed === null;
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (!(e.target instanceof Element) || document.querySelector(".is-lifted") !== null) return;
+    const cell = cellOf(e.target);
+    if (cell === null) return;
+    arm();
+    const p = atOf(cell);
+    if (p === null) return;
+    const onCell = e.target === targetOf(cell);
+    if (!onCell) {
+      // In a control: Escape gives the cell back, an input as it was.
+      if (e.key === "Escape") {
+        if (e.target instanceof HTMLInputElement) e.target.value = e.target.defaultValue;
+        e.preventDefault();
+        go(p, false);
+      } else if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+        // The value posts (change), and the keys are back on its cell.
+        queueMicrotask(() => go(p, false));
+      }
+      return;
+    }
+    if (at === null || at.row !== p.row || at.col !== p.col) { at = p; anchor = p; }
+    const rows = boardOf() === null ? 0 : rowsOf(boardOf() as HTMLElement).length;
+    const cols = cell.parentElement instanceof HTMLTableRowElement ? cellsOf(cell.parentElement).length : 0;
+    const to = (row: number, col: number, extend = false) => {
+      e.preventDefault();
+      go({ row: Math.max(0, Math.min(rows - 1, row)), col: Math.max(0, Math.min(cols - 1, col)) }, extend);
+    };
+    const mod = e.ctrlKey || e.metaKey;
+    switch (e.key) {
+      case "ArrowUp": return to(p.row - 1, p.col, e.shiftKey);
+      case "ArrowDown": return to(p.row + 1, p.col, e.shiftKey);
+      case "ArrowLeft": return e.shiftKey ? undefined : to(p.row, p.col - 1);
+      case "ArrowRight": return e.shiftKey ? undefined : to(p.row, p.col + 1);
+      case "Home": return to(mod ? 0 : p.row, 0);
+      case "End": return to(mod ? rows - 1 : p.row, cols - 1);
+      case "PageUp": return to(p.row - 10, p.col, e.shiftKey);
+      case "PageDown": return to(p.row + 10, p.col, e.shiftKey);
+      case "Escape":
+        if (anchor !== null && (anchor.row !== p.row || anchor.col !== p.col)) { e.preventDefault(); anchor = p; paint(); }
+        return;
+      case "Delete":
+      case "Backspace": {
+        const cells = chosen();
+        if (cells.length === 0 || setKey(cells[0] as HTMLTableCellElement) === undefined) return;
+        e.preventDefault();
+        post(cells, cells.map(() => ""));
+        return;
+      }
+      case "Enter":
+      case "F2":
+        if (e.key === "Enter" && targetOf(cell) !== cell) return; // a title's link opens it
+        if (edit(cell, null)) e.preventDefault();
+        return;
+    }
+    // Typing into a text, number or date cell starts editing it with what's typed.
+    if (e.key.length === 1 && !mod && !e.altKey && e.key !== " ") edit(cell, e.key);
+  });
+
+  // A click puts the cell where the keys are; with Shift, chooses down to it.
+  document.addEventListener("pointerdown", (e) => {
+    if (!(e.target instanceof Element)) return;
+    const cell = cellOf(e.target);
+    if (cell === null) return;
+    arm();
+    const p = atOf(cell);
+    if (p === null) return;
+    if (e.shiftKey && at !== null && at.col === p.col) {
+      e.preventDefault();
+      go(p, true);
+      return;
+    }
+    const before = at === null ? undefined : cellAt(at);
+    if (before !== undefined) targetOf(before).tabIndex = -1;
+    at = anchor = p;
+    targetOf(cell).tabIndex = 0;
+    paint();
+  });
+  document.addEventListener("focusin", (e) => {
+    if (e.target instanceof Element && cellOf(e.target) !== null) arm();
+  });
+
+  // Copy and paste on the chosen cells, while no text is selected and no control is being edited.
+  const onCells = (): boolean => {
+    const a = document.activeElement;
+    const cell = a === null ? null : cellOf(a);
+    return cell !== null && a === targetOf(cell) && (getSelection()?.isCollapsed ?? true);
+  };
+  document.addEventListener("copy", (e) => {
+    if (!onCells() || e.clipboardData === null) return;
+    const text = chosen().map(textOf).join("\n");
+    e.clipboardData.setData("text/plain", text);
+    e.preventDefault();
+    const n = chosen().length;
+    say(n > 1 ? `Copied ${n} cells.` : "Copied.");
+  });
+  document.addEventListener("paste", (e) => {
+    if (!onCells() || e.clipboardData === null) return;
+    e.preventDefault();
+    paste(e.clipboardData.getData("text/plain"));
+  });
+  // The table is drawn anew after each write: its keys come back on the cell that was focused.
+  document.addEventListener("pj:swapped", () => {
+    const keep = at;
+    arm();
+    if (keep !== null && document.activeElement === document.body) go(keep, false);
+  });
+</script>
+<p id="pj-grid-help" class="sr-only">Arrow keys move between cells; Enter edits one, Escape leaves it. Shift and an arrow chooses cells down a column, to copy, paste or clear together.</p>
+<style is:global>
+  [data-pj-board="table"] table[data-grid] :is(td, th)[tabindex]:focus-visible,
+  [data-pj-board="table"] table[data-grid] .pj-t-title a:focus-visible { outline: 2px solid var(--fg-accent); outline-offset: -2px; }
+  [data-pj-board="table"] table[data-grid] [aria-selected="true"] { background: color-mix(in srgb, var(--fg-accent) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg-accent) 45%, transparent); }
+</style>
