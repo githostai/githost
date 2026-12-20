@@ -12,9 +12,10 @@
 // `_x_c_<table>` at the start; those are the small link tables (labels on issues, reviewers, …).
 import type { SqlStorage, SqlStorageValue } from "@cloudflare/workers-types";
 import {
-  appliedMigrations,
   hasTable,
   type Migration,
+  migrationKeys,
+  type MigrationRef,
 } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/export/0001-exports.sql";
 import { EMPTIED, EXPORTED, NOT_EXPORTED } from "./export-tables.ts";
@@ -414,20 +415,17 @@ function isTops(v: unknown): v is Record<string, Top> {
   );
 }
 
-/** Whether the migrations applied now are still those the snapshot was taken under. */
-function sameMigrations(sql: SqlStorage, m: Snapshot): boolean {
-  return [...appliedMigrations(sql)].sort().join() === m.migrations.join();
+/** Whether this githost's migrations are still those the snapshot was taken under. */
+function sameMigrations(m: Snapshot, list: readonly MigrationRef[]): boolean {
+  return migrationKeys(list).join() === m.migrations.join();
 }
 
 const SNAPSHOT_TRIGGERS =
   "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE '\\_x\\_%' ESCAPE '\\'";
 
-/** Whether any snapshot trigger is there; with `legacy`, only one that copies `SELECT rowid, *`. */
-function hasTriggers(sql: SqlStorage, legacy: boolean): boolean {
-  return sql
-    .exec<{ name: string; sql: string }>(SNAPSHOT_TRIGGERS)
-    .toArray()
-    .some((t) => !legacy || t.sql.includes("SELECT rowid, *"));
+/** Whether any snapshot trigger is there. */
+function hasTriggers(sql: SqlStorage): boolean {
+  return sql.exec(SNAPSHOT_TRIGGERS).toArray().length > 0;
 }
 
 /** Whether a snapshot is open, or its triggers are left on the live tables. */
@@ -435,20 +433,8 @@ function hasSnapshot(sql: SqlStorage): boolean {
   if (!hasTable(sql, "exports")) return false;
   return (
     sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM exports").one().n > 0 ||
-    hasTriggers(sql, false)
+    hasTriggers(sql)
   );
-}
-
-/**
- * Before migrating: drop a snapshot whose triggers copy `SELECT rowid, *` (taken by code before
- * they named their columns), and say whether one was dropped. Under those, a migration that adds a
- * column and fills it fires the trigger a column short and throws on every wake (githost.ai,
- * 2026-12-16). A snapshot with named columns stays: migrate tries the migrations under it.
- */
-function dropBeforeMigrating(sql: SqlStorage): boolean {
-  if (!hasTable(sql, "exports") || !hasTriggers(sql, true)) return false;
-  drop(sql);
-  return true;
 }
 
 /**
@@ -461,7 +447,10 @@ function dropBeforeMigrating(sql: SqlStorage): boolean {
  * for, and a trigger a rebuilt table lost comes back only if its table is still whole. Triggers
  * with no export row are a snapshot whose row is gone: dropped too.
  */
-function keepAfterMigrating(sql: SqlStorage): "unchanged" | "kept" | "dropped" {
+function keepAfterMigrating(
+  sql: SqlStorage,
+  list: readonly MigrationRef[],
+): "unchanged" | "kept" | "dropped" {
   if (!hasTable(sql, "exports")) return "unchanged";
   const rows = sql
     .exec<{ export_id: string }>("SELECT export_id FROM exports")
@@ -469,12 +458,11 @@ function keepAfterMigrating(sql: SqlStorage): "unchanged" | "kept" | "dropped" {
   const open =
     rows.length === 1 ? selectExport(sql, rows[0]?.export_id ?? "") : undefined;
   if (open === undefined) {
-    if (rows.length === 0 && !hasTriggers(sql, false)) return "unchanged";
+    if (rows.length === 0 && !hasTriggers(sql)) return "unchanged";
     drop(sql);
     return "dropped";
   }
-  if (sameMigrations(sql, open.manifest) && !hasTriggers(sql, true))
-    return "unchanged";
+  if (sameMigrations(open.manifest, list)) return "unchanged";
   // A table rebuilt (SQLite's recipe for what ALTER can't do: copy into a new table, drop, rename)
   // may have renumbered its rowids, so the moment's top and saved rows name other rows (rev-wire).
   // Dropping it took its triggers with it, so a held table without them isn't whole, even one
@@ -599,12 +587,10 @@ export {
   exportMigrations as migrations,
   PINNED,
   drop,
-  dropBeforeMigrating,
   hasSnapshot,
   keepAfterMigrating,
   holdExport as hold,
   insertExport as insert,
-  sameMigrations,
   selectExport as select,
   selectPage,
   selectPeople,

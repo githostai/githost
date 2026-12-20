@@ -2,10 +2,7 @@
 // them; slots (a ring, a fold, a look, an ack) and push (presence) call these functions rather than
 // writing the rows. A thread's change and a message's text are its slot's, read by a join.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/threads/0001-threads.sql";
-import migration0002 from "../../../migrations/threads/0002-who.sql";
-import migration0003 from "../../../migrations/threads/0003-unread.sql";
-import migration0004 from "../../../migrations/threads/0004-retired.sql";
+import migration0006 from "../../../migrations/threads/0006-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import { READY_FOR_YOU } from "@githost/github-shapes/notifications";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -23,14 +20,11 @@ import type { Role } from "../../repo/actions.ts";
 import type * as Inbox from "../inbox.ts";
 
 const threadsMigrations: readonly Migration[] = [
-  { aspect: "threads", version: 1, name: "threads", sql: migration0001 },
-  { aspect: "threads", version: 2, name: "who", sql: migration0002 },
-  { aspect: "threads", version: 3, name: "unread", sql: migration0003 },
-  { aspect: "threads", version: 4, name: "retired", sql: migration0004 },
+  { aspect: "threads", version: 6, name: "tables", sql: migration0006 },
 ];
 
-/** The most the unread count counts (countUnread): past it, the header says "99+". */
-const UNREAD_MOST = 100;
+/** The most the unread count counts (countUnread): past it, the header's label says "9+". */
+const UNREAD_MOST = 10;
 
 /** How long an event is remembered as seen: far past any queue's retries. */
 const SEEN_MS = 7 * 86_400_000;
@@ -455,8 +449,9 @@ function getThreadByKey(
 }
 
 /**
- * The unread open threads, counted to at most UNREAD_MOST: the header's dot and its label ("99+")
- * need no more, and then every signed-in page's chrome costs the same however many there are.
+ * The unread open threads, counted to at most UNREAD_MOST: the header shows only a dot, and its
+ * label says "9+" past that, so every signed-in page's chrome reads at most 10 rows for it however
+ * many there are.
  */
 function countUnread(sql: SqlStorage, scope: Inbox.Scope | null): number {
   const scoped = scopeTerm(scope);
@@ -554,23 +549,26 @@ function moveMark(sql: SqlStorage, thing: string, at: number): number | null {
 function pruneThreads(sql: SqlStorage, before: number, limit: number): number {
   return sql
     .exec<{ readonly key: string }>(
-      "DELETE FROM threads WHERE thread_id IN (SELECT thread_id FROM threads " +
-        "WHERE updated_at < ? ORDER BY updated_at LIMIT ?) RETURNING key",
+      "DELETE FROM threads WHERE thread_id IN (SELECT thread_id FROM (" +
+        "SELECT * FROM (SELECT thread_id, updated_at FROM threads WHERE done = 0 AND updated_at < ?1 ORDER BY updated_at LIMIT ?2) " +
+        "UNION ALL " +
+        "SELECT * FROM (SELECT thread_id, updated_at FROM threads WHERE done = 1 AND updated_at < ?1 ORDER BY updated_at LIMIT ?2)" +
+        ") ORDER BY updated_at LIMIT ?2) RETURNING key",
       before,
       limit,
     )
     .toArray().length;
 }
 
-/** When the oldest thread was last updated; null with none. */
+/** When the oldest thread was last updated, open or done; null with none. */
 function oldestThread(sql: SqlStorage): number | null {
-  return (
-    sql
-      .exec<{ readonly updatedAt: number }>(
-        "SELECT updated_at AS updatedAt FROM threads ORDER BY updated_at LIMIT 1",
-      )
-      .toArray()[0]?.updatedAt ?? null
-  );
+  return sql
+    .exec<{ readonly updatedAt: number | null }>(
+      "SELECT MIN(at) AS updatedAt FROM (" +
+        "SELECT MIN(updated_at) AS at FROM threads WHERE done = 0 " +
+        "UNION ALL SELECT MIN(updated_at) FROM threads WHERE done = 1)",
+    )
+    .one().updatedAt;
 }
 
 export type { ThreadState, ThreadWrite };

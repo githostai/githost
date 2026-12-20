@@ -1,6 +1,6 @@
 // A backup's copy in a bucket: `pnpm backup upload` puts a whole backup folder (backup.ts's
 // backupAll) into an R2 or S3 bucket, and `pnpm backup download` brings one back out for
-// restore-all. The layout, under each instance's host name (docs/selfhost/backup.md, "Keep a copy in
+// keeping elsewhere. The layout, under each instance's host name (docs/selfhost/backup.md, "Keep a copy in
 // a bucket"):
 //
 //   <host>/index.json                        the backups, newest first, each with the githost SHA
@@ -50,6 +50,7 @@ import {
   sha256OfDigest,
 } from "../packages/lib/src/content-digest.ts";
 import { projectDir, projectOfContents } from "./backup-projects.ts";
+import { statusesDir } from "./backup-statuses.ts";
 
 /** A stored object: its size, and its sha256 as hex if the bucket can say. */
 export interface Stored {
@@ -89,11 +90,11 @@ export interface IndexEntry {
 }
 
 /** Each file of a backup and where it lies in the bucket (files.json). */
-interface FileList {
+export interface FileList {
   sha: string;
   at: string;
-  /** `sha256`: hex; absent in a list written before 2026-12-17. */
-  files: { path: string; key: string; size: number; sha256?: string }[];
+  /** `sha256`: hex. */
+  files: { path: string; key: string; size: number; sha256: string }[];
 }
 
 /** A file's sha256, as hex, read from disk. */
@@ -676,6 +677,16 @@ const UPLOAD_WIDTH = 16;
 /** How many keys a pack may try in a week: its own, then `.2` and `.3` past copies stored damaged. */
 const PACK_KEYS = 3;
 
+/** What's wrong with the statuses a backup folder holds: none for one that has none. */
+async function statusProblems(
+  dir: string,
+  verify: (dir: string) => Promise<string[]>,
+): Promise<string[]> {
+  const at = statusesDir(dir);
+  if (!existsSync(join(at, "contents.json"))) return [];
+  return (await verify(at)).map((p) => `statuses: ${p}`);
+}
+
 /**
  * Put a whole backup folder into `target` under `host`. Every repository the backup lists as done
  * is checked with `verify` first (backup.ts's verifyExport), and nothing is sent unless all are
@@ -718,9 +729,10 @@ export async function upload(
     const p = await verify(projectDir(dir, name));
     if (p.length > 0) bad.push(`Project ${name}: ${p.join("; ")}`);
   }
+  bad.push(...(await statusProblems(dir, verify)));
   if (bad.length > 0)
     throw new Error(
-      `${bad.length} repositories or Projects don't verify, so nothing was uploaded:\n${bad.join("\n")}`,
+      `${bad.length} parts of the backup don't verify, so nothing was uploaded:\n${bad.join("\n")}`,
     );
 
   const prefix = `backups/${backup.at.replace(/[-:]|\.\d{3}/g, "")}-${sha.slice(0, 12)}`;
@@ -849,10 +861,10 @@ export async function addToIndex(
 
 /**
  * One listed file brought out of the bucket into `file` and checked against the sha256 files.json
- * gives it, fetched again if it arrives changed, up to three times: its bytes. A list from before
- * sha256s (2026-12-17) is checked by size alone, as download() always did.
+ * gives it, fetched again if it arrives changed, up to three times: its bytes. A backup made before
+ * files.json gave sha256s fails here, and is read by the version of githost it records.
  */
-async function fetchListed(
+export async function fetchListed(
   target: Target,
   f: FileList["files"][number],
   file: string,
@@ -860,12 +872,12 @@ async function fetchListed(
   let bytes = 0;
   for (let attempt = 1; ; attempt++) {
     bytes += await target.download(f.key, file, f.size);
-    if (f.sha256 === undefined) return bytes;
     const got = await sha256File(file);
     if (got === f.sha256) return bytes;
     if (attempt >= 3)
       throw new Error(
-        `${f.key}: arrived as sha256 ${got} three times, not the ${f.sha256} it was stored as`,
+        `${f.key}: arrived as sha256 ${got} three times, not the ${f.sha256} files.json gives ` +
+          "(undefined: the backup is from before it gave one, so download it with the githost that made it)",
       );
   }
 }
@@ -882,7 +894,7 @@ export interface Downloaded {
  * Bring a backup out of `target` into `dir`: the newest verified one, or the one whose folder is
  * `chosen`. One in which some repositories failed is still the newest copy of every other one, so it
  * isn't passed over for an older one; `entry.failed` says how many it lacks, named in its backup.json. A file already in `dir` that is
- * the listed one (its sha256, or its size in a list from before sha256s) is kept, so an interrupted download resumes.
+ * the listed one (by its sha256) is kept, so an interrupted download resumes.
  * Each file fetched is checked against its listed sha256, and fetched again if it arrived changed. Every repository is checked with `verify` after; restore it on githost `entry.sha`.
  */
 export async function download(
@@ -913,19 +925,35 @@ export async function download(
     throw new Error(
       `${host}/${entry.dir} has no files.json, so it can't be read back`,
     );
+  // Another backup's folder holds files this one doesn't list (a repository deleted since), which
+  // nothing here would remove, and an upload of the folder would send as this backup's.
+  const here = join(dir, "backup.json");
+  if (existsSync(here)) {
+    const was: unknown = Reflect.get(
+      Object(JSON.parse(readFileSync(here, "utf8"))),
+      "at",
+    );
+    if (was !== entry.at)
+      throw new Error(
+        `${dir} holds another backup (taken ${String(was)}), not ${entry.dir}: download into an empty folder`,
+      );
+  }
   const out = { fetched: 0, held: 0, bytes: 0 };
   await pool(list.files, 8, async (f) => {
     const file = join(dir, ...f.path.split("/"));
-    // A file already here is kept only if it's this one: by its sha256 where the list gives it.
+    // A file already here is kept only if it's this one.
     if (
       existsSync(file) &&
       statSync(file).size === f.size &&
-      (f.sha256 === undefined || (await sha256File(file)) === f.sha256)
+      (await sha256File(file)) === f.sha256
     ) {
       out.held++;
       return;
     }
-    out.bytes += await fetchListed(target, f, file);
+    // Awaited first: `out.bytes += await …` would read the total before the fetch, and lose every one
+    // that ended meanwhile.
+    const bytes = await fetchListed(target, f, file);
+    out.bytes += bytes;
     out.fetched++;
   });
   const repositories = [
@@ -946,9 +974,10 @@ export async function download(
     const p = await verify(projectDir(dir, project));
     if (p.length > 0) bad.push(`Project ${project}: ${p.join("; ")}`);
   }
+  bad.push(...(await statusProblems(dir, verify)));
   if (bad.length > 0)
     throw new Error(
-      `${bad.length} repositories or Projects don't verify:\n${bad.join("\n")}`,
+      `${bad.length} parts of the backup don't verify:\n${bad.join("\n")}`,
     );
   return { entry, ...out, repositories };
 }
@@ -962,7 +991,7 @@ export interface ReadBack {
   verified: number;
   files: number;
   bytes: number;
-  /** By repository (owner/name), or `(other files)`, what didn't verify or didn't come back. Never logged: it names them. */
+  /** By repository (owner/name), `(other files)` or `(bytes)`, what didn't verify or didn't come back. Never logged: it names them. */
   problems: Record<string, string[]>;
 }
 
@@ -1008,11 +1037,13 @@ export async function readBack(
   };
   const fetch = (fs: FileList["files"], into: string): Promise<void> =>
     pool(fs, 8, async (f) => {
-      out.bytes += await fetchListed(
+      // Awaited first, as in download: several end at once.
+      const bytes = await fetchListed(
         target,
         f,
         join(into, ...f.path.split("/")),
       );
+      out.bytes += bytes;
       out.files++;
     });
   let n = 0;
@@ -1043,5 +1074,12 @@ export async function readBack(
     out.problems["(other files)"] = [(e as Error).message];
   }
   rmSync(scratch, { recursive: true, force: true });
+  // With every file back, at least the bytes the list gives came (more where one was fetched again):
+  // fewer means something here claims what it didn't read.
+  const listed = list.files.reduce((n, f) => n + f.size, 0);
+  if (Object.keys(out.problems).length === 0 && out.bytes < listed)
+    out.problems["(bytes)"] = [
+      `${String(out.bytes)} bytes read back of the ${String(listed)} files.json lists`,
+    ];
   return out;
 }

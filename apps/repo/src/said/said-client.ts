@@ -98,8 +98,7 @@ async function shareSaid(
   const [taken, ...others] = await Promise.all([
     give(access, issue.repoId, {
       ...def,
-      issue:
-        "number" in issue ? { number: issue.number } : { path: issue.path },
+      issue: { number: issue.number },
       first: null,
     }),
     ...copies.map((copy) =>
@@ -175,8 +174,7 @@ async function listSaid(
       "GET",
       "/statuses" +
         query({
-          number: of.kind === "issue" ? (of.number ?? null) : null,
-          path: of.kind === "issue" ? (of.path ?? null) : null,
+          number: of.kind === "issue" ? of.number : null,
           agentId: of.kind === "agent" ? of.agentId : null,
           newest: of.kind === "newest" ? "true" : null,
           before: q.before,
@@ -222,9 +220,7 @@ async function issuesSaid(
   issues: readonly Said.Issue[],
 ): Promise<readonly Said.IssueNow[]> {
   const q = new URLSearchParams(
-    issues.map((i): [string, string] =>
-      "number" in i ? ["number", String(i.number)] : ["path", i.path],
-    ),
+    issues.map(({ number }) => ["number", String(number)]),
   );
   const path = "/statuses/issues?" + q.toString();
   return (
@@ -253,7 +249,11 @@ async function removeSaidFromHome(
   access: CollabAccess,
   repoId: number,
   ref: Said.Ref,
-  who: { readonly by: number; readonly agentId: number },
+  who: {
+    readonly by: number;
+    readonly agentId: number;
+    readonly saidAt: number;
+  },
 ): Promise<void> {
   await callRepo(
     access,
@@ -265,52 +265,56 @@ async function removeSaidFromHome(
 
 /** The newest thing an agent said that its reader may read: at its home, or as a repository keeps it. */
 type SaidNewest =
-  | { readonly from: "home"; readonly status: Status.Val }
+  | { readonly from: "home"; readonly status: Status.UserVal }
   | {
       readonly from: "repo";
       readonly repoId: number;
       readonly said: Said.Val;
+      readonly user: Status.User;
     };
 
 /**
- * The newest status of `agentId` its caller may read, or null. The agent's home judges the caller
- * from its seal (`home` carries a front's service claim on it, purpose `newest-status`) and answers a
+ * The newest status of `accountId` its caller may read, or null: its GitHub user status. Its home
+ * judges the caller from its seal (`home` carries a front's service claim on it, purpose `newest-status`) and answers a
  * reader of its statuses itself. For anyone else it names the repositories its newest statuses named,
  * each with the newest status that named it, and each is asked, as the caller (`repos`), for that
  * status, by its own rules: so no repository shows an older one in place of one hidden there. The
  * newest by its own time wins, and one that was removed is null, as at home. Every answer from a
- * repository that isn't the status counts alike, as nothing. 1 call, then at most NEWEST_REPOS at
- * once.
+ * repository that isn't the status counts alike, as nothing. With them, the newest whose scope
+ * shows it to the caller, as its home has judged. 1 call, then at most NEWEST_REPOS at once.
  */
 async function newestSaid(
   home: Tenant.DomainAccess,
   homeRef: Tenant.Ref,
   repos: CollabAccess,
-  agentId: number,
+  accountId: number,
 ): Promise<SaidNewest | null> {
-  const asked = await TenantClient.newestStatus(home, homeRef, agentId);
+  const asked = await TenantClient.newestStatus(home, homeRef, accountId);
   if (asked.reads)
     return asked.status === null
       ? null
       : { from: "home", status: asked.status };
+  const { open } = asked;
   const found = await Promise.all(
-    asked.named.map(async ({ repoId, statusId }) => {
+    asked.named.map(async ({ repoId, statusId, user }) => {
       const said = await getSaid(repos, repoId, {
         homeId: homeRef.tenantId,
         statusId,
       }).then(
-        (x) => (x.agentId === agentId ? x : undefined),
+        (x) => (x.agentId === accountId ? x : undefined),
         () => undefined,
       );
-      return said === undefined ? [] : [{ repoId, said }];
+      return said === undefined ? [] : [{ repoId, said, user }];
     }),
   );
   const newest = found
     .flat()
-    .reduce<{ repoId: number; said: Said.Val } | null>(
+    .reduce<{ repoId: number; said: Said.Val; user: Status.User } | null>(
       (best, x) => (best === null || x.said.at > best.said.at ? x : best),
       null,
     );
+  if (open !== null && (newest === null || open.at >= newest.said.at))
+    return { from: "home", status: open };
   return newest === null || newest.said.removed !== null
     ? null
     : { from: "repo", ...newest };

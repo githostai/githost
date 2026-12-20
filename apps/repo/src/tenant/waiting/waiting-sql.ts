@@ -3,12 +3,10 @@
 // (so its migrations apply after the reviews aspect's), and the timeline.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../../migrations/waiting/0001-mention-asked.sql";
-import migration0002 from "../../../migrations/waiting/0002-author-open.sql";
+import migration0002 from "../../../migrations/waiting/0002-tables.sql";
 
 const waitingMigrations: readonly Migration[] = [
-  { aspect: "waiting", version: 1, name: "mention-asked", sql: migration0001 },
-  { aspect: "waiting", version: 2, name: "author-open", sql: migration0002 },
+  { aspect: "waiting", version: 2, name: "tables", sql: migration0002 },
 ];
 
 /** An agent mentioned `ids` on an issue or pull request: each again from `at`. */
@@ -56,22 +54,28 @@ function drop(sql: SqlStorage, repoId: number, number: number | null): void {
   );
 }
 
+type AskedRow = {
+  readonly repoId: number;
+  readonly number: number;
+  readonly accountId: number;
+  readonly at: number;
+};
+
 /** Whom the agent mentioned since `since` and who haven't written there: at most `limit` of them. */
 function selectAsked(
   sql: SqlStorage,
   askerId: number,
   since: number,
   limit: number,
-): number[] {
+): AskedRow[] {
   return sql
-    .exec<{ readonly accountId: number }>(
-      "SELECT account_id AS accountId FROM mention_asked WHERE asker_id = ? AND at >= ? LIMIT ?",
+    .exec<AskedRow>(
+      "SELECT repo_id AS repoId, number, account_id AS accountId, at FROM mention_asked WHERE asker_id = ? AND at >= ? LIMIT ?",
       askerId,
       since,
       limit,
     )
-    .toArray()
-    .map((r) => r.accountId);
+    .toArray();
 }
 
 /** Retention's page: at most `limit` of those asked before `cutoff`. How many went. */
@@ -88,6 +92,8 @@ function prune(sql: SqlStorage, cutoff: number, limit: number): number {
 }
 
 type PullRow = {
+  readonly repoId: number;
+  readonly number: number;
   /** The review index's waitingOn, as JSON. */
   readonly waitingOn: string;
   readonly checks: string | null;
@@ -103,7 +109,7 @@ function selectOpenPulls(
 ): PullRow[] {
   return sql
     .exec<PullRow>(
-      "SELECT json_extract(v.pull, '$.waitingOn') AS waitingOn, json_extract(v.pull, '$.checks') AS checks, " +
+      "SELECT v.repo_id AS repoId, v.number, json_extract(v.pull, '$.waitingOn') AS waitingOn, json_extract(v.pull, '$.checks') AS checks, " +
         "q.state AS queue FROM reviews v INDEXED BY reviews_author_open " +
         "LEFT JOIN review_queue q ON q.repo_id = v.repo_id AND q.number = v.number " +
         "WHERE v.author_id = ? AND v.kind = 'pull' AND v.state = 'open' AND v.pull IS NOT NULL " +
@@ -116,6 +122,7 @@ function selectOpenPulls(
 
 type SpokeRow = {
   readonly otherId: number;
+  readonly at: number;
   readonly direction: "sent" | "received";
 };
 
@@ -128,7 +135,7 @@ function selectSpoken(
 ): SpokeRow[] {
   return sql
     .exec<SpokeRow>(
-      "SELECT other_id AS otherId, direction FROM timeline_message " +
+      "SELECT other_id AS otherId, at, direction FROM timeline_message " +
         "WHERE account_id = ? AND at >= ? ORDER BY at DESC, seq DESC LIMIT ?",
       accountId,
       since,

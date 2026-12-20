@@ -1,6 +1,6 @@
 // A harness for collab's aspects (issues, pulls) over real DO SQL: each case borrows a fresh
 // RepoDomain's storage (never constructed), applies the migrations collab's aspects and their shell
-// neighbors need (queue, events, issues, pulls, merge, merge queue, decisions, protection, ci, refs, …),
+// neighbors need (queue, events, issues, pulls, merge, merge queue, protection, ci, refs, …),
 // and builds a Context around the repository fixture. Ops take the route's can() answer as
 // Issues.Acting, so no claims or ports are exercised here.
 import * as ActsSql from "../../src/acts/acts-sql.ts";
@@ -33,15 +33,14 @@ import * as RetentionSql from "../../src/retention/retention-sql.ts";
 import * as StoredSql from "../../src/stored/stored-sql.ts";
 import * as PullsSql from "../../src/pulls/pulls-sql.ts";
 import * as CiSql from "../../src/ci/ci-sql.ts";
-import * as DecisionsSql from "../../src/decisions/decisions-sql.ts";
 import * as MergeSql from "../../src/merge/merge-sql.ts";
+import type * as Merge from "../../src/merge/merge.ts";
 import * as MergeQueueSql from "../../src/merge-queue/merge-queue-sql.ts";
 import * as PacksSql from "../../src/packs/packs-sql.ts";
 import * as ProtectionSql from "../../src/protection/protection-sql.ts";
 import * as RefsSql from "../../src/refs/refs-sql.ts";
 import * as ReplicationSql from "../../src/replication/replication-sql.ts";
 import * as RepoSql from "../../src/repo/repo-sql.ts";
-import * as WikiSql from "../../src/wiki/wiki-sql.ts";
 import * as DefaultChecksSql from "../../src/default-checks/default-checks-sql.ts";
 import * as OverlapsSql from "../../src/overlaps/overlaps-sql.ts";
 import * as SubscriptionsSql from "../../src/subscriptions/subscriptions-sql.ts";
@@ -92,6 +91,13 @@ const onBranches = (
 ): Issues.Acting =>
   withAct(acting, { credential: { ...acting.act.credential, refs } });
 
+/** Reviewers who all may still write here, whoever they are. */
+const ALL_WRITE: Merge.Reviewers = new (class extends Map<number, boolean> {
+  override get(): boolean {
+    return true;
+  }
+})();
+
 const ports: Repo.Ports = {
   beacon: NO_BEACON,
   crossRefs: NO_CROSS_REFS,
@@ -139,6 +145,7 @@ const ports: Repo.Ports = {
   directory: {
     claimWiki: () => Promise.reject(new Error("unused")),
     settle: () => Promise.reject(new Error("unused")),
+    liveRepos: async (ids: readonly number[]) => new Set(ids),
     wikiOf: async () => null,
     markDeleted: () => Promise.reject(new Error("unused")),
     restore: () => Promise.reject(new Error("unused")),
@@ -147,7 +154,6 @@ const ports: Repo.Ports = {
     codeOwners: () => Promise.resolve({ owner: null, ids: new Map() }),
     logins: async () => new Map(),
     move: () => Promise.reject(new Error("unused")),
-    ended: () => Promise.resolve(new Set()),
     siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
     askHearers: () => Promise.resolve({ owner: null, saver: null, people: [] }),
     takenNames: () => Promise.reject(new Error("unused")),
@@ -170,6 +176,7 @@ async function withCollab<T>(
     stub,
     (_instance: RepoDomain, state: DurableObjectState) => {
       applyAspectMigrations(state.storage, [
+        ...PacksSql.rootsLogMigrations,
         ...QueueSql.migrations,
         ...AuditSql.migrations,
         // As RepoDomain orders them: later aspects' migrations read it.
@@ -182,12 +189,10 @@ async function withCollab<T>(
         ...StoredSql.migrations,
         ...RefsSql.migrations,
         ...RepoSql.migrations,
-        ...WikiSql.migrations,
         ...ReplicationSql.migrations,
         ...CiSql.migrations,
         ...MergeSql.migrations,
         ...MergeQueueSql.migrations,
-        ...DecisionsSql.migrations,
         ...ProtectionSql.migrations,
         ...PacksSql.migrations,
         ...RecordSql.migrations,
@@ -247,6 +252,7 @@ function eventTypes(access: Repo.ContextAccess): string[] {
 }
 
 export {
+  ALL_WRITE,
   T0,
   OWNER,
   PERSON,

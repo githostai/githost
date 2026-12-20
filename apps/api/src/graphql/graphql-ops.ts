@@ -26,6 +26,7 @@ import { createRepo } from "@githost/repo/repo-service-client";
 import type { RepoCreate } from "@githost/rest/repos";
 import { bearerOf } from "../caller/caller.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
+import { newestStatusAccess } from "../rest/statuses-ops.ts";
 import {
   callerOf,
   depsFor,
@@ -37,7 +38,11 @@ import {
 import { GqlFail, GraphqlData } from "./graphql-data.ts";
 import { planOf } from "./graphql-plan.ts";
 import { ProjectData } from "./graphql-projects.ts";
-import { rootValue, type GraphqlContext } from "./graphql-resolvers.ts";
+import {
+  itemRepository,
+  rootValue,
+  type GraphqlContext,
+} from "./graphql-resolvers.ts";
 import { schema } from "./graphql-schema.ts";
 
 const DOCS = "https://docs.github.com/graphql";
@@ -238,6 +243,13 @@ async function postGraphql(call: RestCall): Promise<Response> {
       deps,
       principal,
     ),
+    statuses: {
+      origin: deps.origin,
+      viewer: principal ?? null,
+      deps,
+      newest: () => newestStatusAccess(call, caller),
+    },
+    itemRepository: (repoId) => itemRepository(ctx, repoId),
   };
   const single: DocumentNode = {
     ...doc,

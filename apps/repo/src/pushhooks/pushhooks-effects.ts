@@ -2,29 +2,35 @@
 // (pushhooks-events.ts), so running the hooks and acting for them are never one alarm's work.
 //
 // `pushhooks/effects`, one hook's on one event: the notices' logins (directory 1) and who of them may
-// read (the Tenant's roles, ≤ 4 pages of 64), as the file stood when the hook ran. A call that fails
+// read (the Tenant's roles, ≤ 4 pages of 64), and whom its comments mention (directory ≤ 2). A call that fails
 // and may pass schedules it again. Then one transaction applies it all, once however often it runs, and what
 // couldn't be done marks the hook's run.
 //
 // A notice goes to each named reader's Inbox (subject Hook, reason `hook`), as the hook's: it has no
-// actor, since whoever set the hook off said none of it. A comment on a pull request or database
-// issue is written as the repository's mods bot, under a first line naming the hook and who answers for
-// it: first, since
-// nothing written after it can hide it (an HTML comment left open would hide a last one). Neither
-// wakes an agent: each is heard at its next pause, so no hook and agent set each other going. A
-// comment on an issue file is a commit, its own message (`pushhooks/comment-file`).
+// actor, since whoever set the hook off said none of it. A comment is written as the repository's mods
+// bot, under a first line naming the hook and who answers for it: first, since nothing written after it
+// can hide it (an HTML comment left open would hide a last one).
+//
+// An agent a notice is to, or a comment mentions, is asked to look now, as anyone's mention asks, which
+// wakes it when it's asleep (wakesOf). Never the agent that set the hook off, so an agent and a hook
+// don't set each other going, and at most WAKES_PER_HOUR an hour for a hook, so two agents and a hook
+// don't for long; an agent past that is named on the run. Everyone else hears it at their next pause. No mod is one of the agent's own, so what
+// only mods asked for waits until a budget covers the agent (the Inbox's onlyOthers).
+import { isAgentId } from "@githost/directory/read";
+import * as ActsSql from "../acts/acts-sql.ts";
 import type * as Acts from "../acts/acts.ts";
 import type { Effect } from "@githost/hooks/types";
 import { HttpError } from "@githost/lib/http-error";
+import { mentionsOf } from "@githost/lib/mentions";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Inbox from "../inbox/inbox.ts";
 import { answersFor, type ModLine, modLine } from "./pushhooks-about.ts";
-import * as CommitsOps from "../commits/commits-ops.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";
+import { MAX_REACH } from "../issues/issues-reach.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as Notify from "../notify/notify.ts";
-import * as RecordWrites from "../record/record-writes.ts";
+import * as RecordPeople from "../record/record-people.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { authorOf, recorded } from "../repo/acting.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
@@ -33,7 +39,7 @@ import type * as Repo from "../repo/repo.ts";
 import { againAt, messageOf, TRIES } from "./pushhooks-events.ts";
 import * as PushHooksLanding from "./pushhooks-landing.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
-import { COMMITS_PER_CAUSE, EFFECTS_PER_CAUSE } from "./pushhooks.ts";
+import { EFFECTS_PER_CAUSE, WAKES_PER_HOUR } from "./pushhooks.ts";
 
 /** The Tenant's roles, accounts a call (reach.ts MAX_ROLES_ACCOUNTS). */
 const ROLES_PAGE = 64;
@@ -54,8 +60,6 @@ interface EffectsMessage {
   readonly run: number;
   readonly hook: string;
   readonly effects: readonly OwnEffect[];
-  /** What the limits on it are counted over: the event, or the commit whose builds it's one of. */
-  readonly cause: string;
   /** What its notices link to. */
   readonly url: string;
   /** What set it off, said after the hook's name: `on ines's push`. */
@@ -70,20 +74,6 @@ interface EffectsMessage {
   readonly by: Acts.Id | null;
   /** This try, from 1. */
   readonly attempt: number;
-}
-
-interface CommentFileMessage {
-  readonly type: "pushhooks/comment-file";
-  readonly hook: string;
-  /** The hook's run (push_hook_runs.seq) a failure marks. */
-  readonly run: number;
-  readonly number: number;
-  /** The issue file, as it was when the hook ran. */
-  readonly path: string;
-  readonly body: string;
-  /** As in the hook's EffectsMessage. */
-  readonly landing: Acts.Id;
-  readonly by: Acts.Id | null;
 }
 
 /** The notices' recipients who may read this repository, by login: the directory, then the Tenant's roles (≤ 5). */
@@ -112,37 +102,111 @@ async function readersOf(
   return new Map([...ids].filter(([, id]) => readers.has(id)));
 }
 
-/** An issue file's comment a hook asked for: a commit, its own message. */
-interface FileComment {
-  readonly number: number;
-  readonly path: string;
-  readonly body: string;
+/** Accounts a hook named, by id, each with the first name it used. */
+type Named = ReadonlyMap<number, string>;
+
+/** Whom each of the comments mentions, by its place in `m.effects` (≤ 2 directory calls; none with no name). */
+async function mentionsIn(
+  context: Repo.Context,
+  m: EffectsMessage,
+): Promise<ReadonlyMap<number, Named>> {
+  const names = new Map(
+    m.effects.flatMap((e, i) =>
+      e.kind === "comment" ? [[i, mentionsOf(e.body)] as const] : [],
+    ),
+  );
+  const all = [...names.values()].flat();
+  if (all.length === 0) return new Map();
+  const people = await RecordPeople.people(context, [], all);
+  return new Map(
+    [...names].map(([i, ns]) => [
+      i,
+      byId(
+        ns.flatMap((n) => {
+          const id = people.account(n);
+          return id == null ? [] : [[id, n] as const];
+        }),
+      ),
+    ]),
+  );
 }
 
-/** Why this hook has done all it may about `m`'s cause; null: it may do this too, and it's counted. */
-function spend(
+/** `named` by id, each with the first name it has there. */
+function byId(named: readonly (readonly [number, string])[]): Named {
+  const out = new Map<number, string>();
+  for (const [id, name] of named) if (!out.has(id)) out.set(id, name);
+  return out;
+}
+
+/**
+ * The agents this hook asks to look now: those its notices are to, and the first MAX_REACH each of its
+ * comments mentions, in the order it asked, as far as its hour goes. Never the one that set it off.
+ * They're counted here, in the transaction that tells them, and the run names those past its hour,
+ * which whoever wrote the mod can't see from outside.
+ */
+function wakesOf(
   sql: Repo.Context["sql"],
   m: EffectsMessage,
-  commits: number,
+  readers: ReadonlyMap<string, number>,
+  mentions: ReadonlyMap<number, Named>,
   now: number,
-): string | null {
-  const spent = PushHooksSql.selectSpent(sql, m.cause, m.hook);
-  const about = m.cause.startsWith("build:") ? "one commit's builds" : "it";
-  if (spent.effects + m.effects.length > EFFECTS_PER_CAUSE)
-    return `did nothing: a hook can notify and comment at most ${String(EFFECTS_PER_CAUSE)} times about ${about}`;
-  if (spent.everyCommit + commits > COMMITS_PER_CAUSE)
-    return `did nothing: hooks can comment on issue files at most ${String(COMMITS_PER_CAUSE)} times about ${about}`;
-  PushHooksSql.putSpent(
-    sql,
-    m.cause,
-    m.hook,
-    {
-      effects: spent.effects + m.effects.length,
-      commits: spent.commits + commits,
-    },
-    now,
+): ReadonlySet<number> {
+  const by = m.by === null ? null : ActsSql.select(sql, m.by).accountId;
+  const asked = m.effects.flatMap((e, i) =>
+    e.kind === "notify"
+      ? e.to.flatMap((l) => {
+          const id = readers.get(l.toLowerCase());
+          return id === undefined ? [] : [[id, l] as const];
+        })
+      : [...(mentions.get(i) ?? [])]
+          .filter(([id]) => isAgentId(id))
+          .slice(0, MAX_REACH),
   );
-  return null;
+  const agents = [...byId(asked)].filter(([id]) => isAgentId(id) && id !== by);
+  const left = Math.max(
+    0,
+    WAKES_PER_HOUR - PushHooksSql.wakesLately(sql, m.hook, now),
+  );
+  const wakes = agents.slice(0, left).map(([id]) => id);
+  PushHooksSql.insertWakes(sql, m.hook, m.run, wakes, now);
+  const held = agents.slice(left).map(([, name]) => name);
+  if (held.length > 0)
+    PushHooksSql.headRun(
+      sql,
+      m.run,
+      `didn't wake ${held.join(", ")}: a hook wakes agents at most ${String(WAKES_PER_HOUR)} times an hour`,
+    );
+  return new Set(wakes);
+}
+
+/**
+ * Queue what a hook asked for, in the transaction that records its run. `build`: the commit whose
+ * builds set it off, over all of which a hook does at most EFFECTS_PER_CAUSE; past that its run says so
+ * and does none of it. Any other event has a hook ask once, for at most a few things (EFFECT_CAPS).
+ */
+function askEffects(
+  sql: Repo.Context["sql"],
+  ask: Omit<EffectsMessage, "type" | "attempt">,
+  build: string | null,
+  now: number,
+): void {
+  if (ask.effects.length === 0) return;
+  if (build !== null) {
+    const cause = `build:${build}`;
+    const had = PushHooksSql.selectSpent(sql, cause, ask.hook, now);
+    if (had + ask.effects.length > EFFECTS_PER_CAUSE)
+      return PushHooksSql.failRun(
+        sql,
+        ask.run,
+        `did nothing: a hook can notify and comment at most ${String(EFFECTS_PER_CAUSE)} times about one commit's builds`,
+      );
+    PushHooksSql.addSpent(sql, cause, ask.hook, ask.effects.length, now);
+  }
+  QueueSql.enqueue<EffectsMessage>(
+    sql,
+    { type: "pushhooks/effects", ...ask, attempt: 1 },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+  );
 }
 
 /** pushhooks/effects: never lets a throw out. */
@@ -153,9 +217,11 @@ async function receiveEffects(
   const { context } = access;
   const { sql } = context;
   let readers: ReadonlyMap<string, number>;
+  let mentions: ReadonlyMap<number, Named>;
   let writers: Writers;
   try {
     readers = await readersOf(context, m);
+    mentions = await mentionsIn(context, m);
     writers = {
       issue: await PushHooksLanding.botMay(access, m, "issues:write"),
       pull: await PushHooksLanding.botMay(access, m, "pulls:write"),
@@ -177,24 +243,13 @@ async function receiveEffects(
           m.run,
           `did nothing: failed after ${String(TRIES)} tries: ${messageOf(error)}`,
         );
+      QueueSql.finish(sql);
     });
     return;
   }
   const now = Date.now();
   context.storage.transactionSync(() => {
-    if (!PushHooksSql.takePushed(sql, `run:${String(m.run)}`, m.hook, now))
-      return;
-    const commits = m.effects.filter(
-      (e) =>
-        e.kind === "comment" &&
-        "issue" in e.on &&
-        IssuesSql.selectFilePath(sql, e.on.issue) !== undefined,
-    ).length;
-    const over = spend(sql, m, commits, now);
-    if (over !== null) {
-      PushHooksSql.failRun(sql, m.run, over);
-      return;
-    }
+    const wakes = wakesOf(sql, m, readers, mentions, now);
     const repo = RepoSql.select(sql);
     const outbox =
       repo === undefined
@@ -202,26 +257,16 @@ async function receiveEffects(
         : ReplicationOps.inboxOutbox(context, repo, now);
     for (const [i, e] of m.effects.entries()) {
       if (e.kind === "notify") {
-        if (outbox !== null) notify(context, m, i, e, readers, outbox, now);
+        if (outbox !== null)
+          notify(context, m, i, e, readers, wakes, outbox, now);
         continue;
       }
-      const got = comment(access, m, e, writers, now);
-      if (typeof got === "string")
+      const named = [...(mentions.get(i)?.keys() ?? [])];
+      const got = comment(access, m, e, named, wakes, writers, now);
+      if (got !== null)
         PushHooksSql.failRun(sql, m.run, `couldn't comment on ${got}`);
-      else if (got !== null)
-        QueueSql.enqueue<CommentFileMessage>(
-          sql,
-          {
-            type: "pushhooks/comment-file",
-            hook: m.hook,
-            run: m.run,
-            ...got,
-            landing: m.landing,
-            by: m.by,
-          },
-          { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
-        );
     }
+    QueueSql.finish(sql);
   });
 }
 
@@ -236,6 +281,7 @@ function notify(
   i: number,
   e: Extract<Effect, { kind: "notify" }>,
   readers: ReadonlyMap<string, number>,
+  wakes: ReadonlySet<number>,
   outbox: Notify.Outbox,
   now: number,
 ): void {
@@ -249,7 +295,7 @@ function notify(
     },
     subject: {
       type: "Hook",
-      path: `${m.hook}|${e.key}`,
+      id: `${m.hook}|${e.key}`,
       title: e.text,
       url: m.url,
     },
@@ -268,7 +314,6 @@ function notify(
     },
     look: false,
     admin: false,
-    reach: "send",
     at: now,
   };
   for (const login of e.to) {
@@ -277,26 +322,27 @@ function notify(
     outbox.put(Notify.inboxDest(id), {
       type: "inbox/delivery",
       at: now,
-      delivery,
+      delivery: { ...delivery, reach: wakes.has(id) ? "now" : "send" },
     });
   }
 }
 
-/** One comment: null when it's made, the commit to make when it's on an issue file, else why it can't be. */
+/** One comment: null when it's made, else why it can't be. */
 function comment(
   access: Repo.ContextAccess,
   m: EffectsMessage,
   e: Extract<Effect, { kind: "comment" }>,
+  mentions: readonly number[],
+  asked: ReadonlySet<number>,
   writers: Writers,
   now: number,
-): string | null | FileComment {
+): string | null {
   const { sql } = access.context;
   const n = "pull" in e.on ? e.on.pull : e.on.issue;
   // First, since nothing written after it can hide it (an HTML comment left open would hide a last one).
   const body = `<sub>${modLine(m.mod, m.hook)}</sub>\n\n${e.body}`;
   const no = (why: string): string => `#${String(n)}: ${why}`;
-  const file = "issue" in e.on ? IssuesSql.selectFilePath(sql, n) : undefined;
-  if (file !== undefined) return { number: n, path: file, body };
+  const wakes = mentions.filter((id) => asked.has(id)).slice(0, MAX_REACH);
   const row = IssuesSql.selectRow(sql, n);
   if (row === undefined)
     return no("pull" in e.on ? "not a pull request" : "not an issue");
@@ -316,9 +362,8 @@ function comment(
         act: writer.act,
         role: writer.role,
         relation: "none",
-        paths: writer.paths,
       }),
-      { number: n, body, mentions: [], waits: true },
+      { number: n, body, mentions, now: wakes },
       now,
     );
     return null;
@@ -329,62 +374,16 @@ function comment(
   }
 }
 
-/**
- * pushhooks/comment-file: an issue file's comment from a hook, committed as the mods bot (its
- * contents:write, protection; RecordWrites.comment), marked as the hook's own so nothing it does sets
- * a hook off. A refusal fails the hook's run; it
- * never throws, so it's never made twice by a retry.
- */
-async function receiveCommentFile(
-  access: Repo.ContextAccess,
-  m: CommentFileMessage,
-): Promise<void> {
-  const { context } = access;
-  const fail = (why: string) => {
-    context.storage.transactionSync(() =>
-      PushHooksSql.failRun(
-        context.sql,
-        m.run,
-        `couldn't comment on #${String(m.number)}: ${why}`,
-      ),
-    );
-  };
-  try {
-    const answer = await PushHooksLanding.botMay(access, m, "contents:write", {
-      ref: "refs/heads/" + context.entity.defaultBranch,
-    });
-    if ("refused" in answer) {
-      fail(answer.refused);
-      return;
-    }
-    await RecordWrites.comment(
-      access,
-      answer,
-      { issue: m.path, body: m.body, mentions: [] },
-      Date.now(),
-    );
-  } catch (error) {
-    if (error instanceof HttpError && error.status < 500) fail(error.message);
-    else {
-      console.error("pushhooks/comment-file", error);
-      fail("githost couldn't commit it");
-    }
-  }
-}
-
-const effectsPolicies: Queue.Policies<EffectsMessage | CommentFileMessage> = {
+const effectsPolicies: Queue.Policies<EffectsMessage> = {
   "pushhooks/effects": {
     kind: "must-not-be-lost",
     why: "What one hook asked for about one event, queued with its run: its notices' readers, then all of it in one transaction, once. Schedules its own retry, and marks the run when it can't; never throws.",
-    // The notices' logins 1 and readers 4.
-    cost: 5,
-  },
-  "pushhooks/comment-file": {
-    kind: "must-not-be-lost",
-    why: "A hook's comment on an issue file: a commit as the mods bot, too costly to share another message's alarm. Queued once; a refusal marks the hook's run. Never throws.",
-    cost: CommitsOps.COMMIT_CALLS,
+    // The notices' logins 1 and readers 4, and the comments' mentions 2.
+    cost: 7,
+    // At most 5 notices to 50 people and 3 comments (EFFECT_CAPS), and 10 agents woken.
+    rows: { read: 1600, written: 600 },
   },
 };
 
-export type { CommentFileMessage, EffectsMessage, OwnEffect };
-export { effectsPolicies as policies, receiveCommentFile, receiveEffects };
+export type { EffectsMessage, OwnEffect };
+export { askEffects, effectsPolicies as policies, receiveEffects };

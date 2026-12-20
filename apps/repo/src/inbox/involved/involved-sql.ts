@@ -1,18 +1,12 @@
 // The involved aspect's tables: involvement search's snapshots (what an item is called, never its text) and their full-text index. Only this
 // module writes them. A snapshot older than the one held is ignored.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/involved/0001-involved.sql";
-import migration0002 from "../../../migrations/involved/0002-excerpt.sql";
-import migration0003 from "../../../migrations/involved/0003-titles.sql";
-import migration0004 from "../../../migrations/involved/0004-fts-pgsz.sql";
+import migration0005 from "../../../migrations/involved/0005-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Inbox from "../inbox.ts";
 
 const involvedMigrations: readonly Migration[] = [
-  { aspect: "involved", version: 1, name: "involved", sql: migration0001 },
-  { aspect: "involved", version: 2, name: "excerpt", sql: migration0002 },
-  { aspect: "involved", version: 3, name: "titles", sql: migration0003 },
-  { aspect: "involved", version: 4, name: "fts-pgsz", sql: migration0004 },
+  { aspect: "involved", version: 5, name: "tables", sql: migration0005 },
 ];
 
 /** Items a search or open-work list reaches at most, past which it says no next (as GitHub's search). */
@@ -43,26 +37,47 @@ const itemOf = (r: InvolvedRow): Item => ({
   updatedAt: r.updatedAt,
 });
 
-/** Keep the item's snapshot unless the one held is newer. */
+/** Keep the item's snapshot unless the one held is newer, writing only what differs. */
 function keepInvolved(
   sql: SqlStorage,
   repoId: number,
   item: Inbox.Involved,
 ): void {
   const old = sql
-    .exec<{ involvedId: number; updatedAt: number }>(
-      "SELECT involved_id AS involvedId, updated_at AS updatedAt FROM involved WHERE repo_id = ? AND kind = ? AND key = ?",
+    .exec<InvolvedRow>(
+      "SELECT " +
+        COLUMNS +
+        " FROM involved WHERE repo_id = ? AND kind = ? AND key = ?",
       repoId,
       item.kind,
       item.key,
     )
     .toArray()[0];
   if (old !== undefined && old.updatedAt > item.updatedAt) return;
+  if (old !== undefined) {
+    // Most news of an item moves only its time: no column an index or the search text holds besides.
+    if (old.updatedAt !== item.updatedAt)
+      sql.exec(
+        "UPDATE involved SET updated_at = ? WHERE involved_id = ?",
+        item.updatedAt,
+        old.involvedId,
+      );
+    if (old.title === item.title && old.authorId === item.authorId) return;
+    sql.exec(
+      "UPDATE involved SET title = ?, author_id = ? WHERE involved_id = ?",
+      item.title,
+      item.authorId,
+      old.involvedId,
+    );
+    if (old.title === item.title) return;
+    // No RETURNING on the index: SQLite refuses it on a DELETE from a virtual table (FTS5).
+    sql.exec("DELETE FROM involved_fts WHERE rowid = ?", old.involvedId);
+    indexTitle(sql, old.involvedId, item.title);
+    return;
+  }
   const id = sql
     .exec<{ involvedId: number }>(
       "INSERT INTO involved (repo_id, kind, key, title, author_id, updated_at) VALUES (?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT (repo_id, kind, key) DO UPDATE SET title = excluded.title, " +
-        "author_id = excluded.author_id, updated_at = excluded.updated_at " +
         "RETURNING involved_id AS involvedId",
       repoId,
       item.kind,
@@ -72,13 +87,11 @@ function keepInvolved(
       item.updatedAt,
     )
     .one().involvedId;
-  // No RETURNING on the index: SQLite refuses it on a DELETE from a virtual table (FTS5).
-  sql.exec("DELETE FROM involved_fts WHERE rowid = ?", id);
-  sql.exec(
-    "INSERT INTO involved_fts (rowid, title) VALUES (?, ?)",
-    id,
-    item.title,
-  );
+  indexTitle(sql, id, item.title);
+}
+
+function indexTitle(sql: SqlStorage, id: number, title: string): void {
+  sql.exec("INSERT INTO involved_fts (rowid, title) VALUES (?, ?)", id, title);
 }
 
 /** The query's words, each quoted, so FTS5's syntax in them is only text. Empty: every item. */

@@ -16,6 +16,7 @@ import {
   signInByLink,
 } from "../signin/claim.ts";
 import { countSubrequests } from "./subrequests.ts";
+import { holdSuiteRows } from "./rows.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const CODE = randomBytes(32).toString("base64url");
@@ -212,6 +213,7 @@ void describe("rulesets on serve:system", () => {
         ref_name: { include: ["refs/heads/release/*"], exclude: [] },
       },
       rules: [
+        { type: "creation" },
         { type: "deletion" },
         { type: "non_fast_forward" },
         {
@@ -235,7 +237,10 @@ void describe("rulesets on serve:system", () => {
         got.data.rules?.map((r) => r.type).sort(),
         got.data.bypass_actors?.map((a) => a.actor_type),
       ],
-      [["deletion", "non_fast_forward", "pull_request"], ["RepositoryRole"]],
+      [
+        ["creation", "deletion", "non_fast_forward", "pull_request"],
+        ["RepositoryRole"],
+      ],
     );
     const moved = await admin.rest.repos.updateRepoRuleset({
       ...REPO,
@@ -277,6 +282,13 @@ void describe("rulesets on serve:system", () => {
     );
   });
 
+  void it("kept every Durable Object use within its rows ceiling", async () => {
+    const over = await holdSuiteRows(base);
+    ok(
+      over.length === 0,
+      `rows over their ceilings (routes.ts OBJECT_ROWS, a route's or a message policy's rows):\n${over.join("\n")}`,
+    );
+  });
   void it("kept every call within its declared subrequests", async () => {
     const count = await countSubrequests(base);
     deepStrictEqual(

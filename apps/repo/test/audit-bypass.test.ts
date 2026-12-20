@@ -106,6 +106,7 @@ describe("skippedRules", () => {
     enforceAdmins: false,
     lock: false,
     deletions: false,
+    blockCreations: false,
     forcePushes: false,
     linearHistory: false,
     queue: false,
@@ -160,6 +161,16 @@ describe("skippedRules", () => {
         true,
       ),
     ).toEqual([]);
+    // A new branch let past a rule that refuses creating one: that, not a pull request.
+    expect(
+      skippedRules(
+        { ...update, old: ZERO_OID },
+        facts(false),
+        [{ ...rule, blockCreations: true }],
+        true,
+        true,
+      ),
+    ).toEqual(["creation"]);
     // No rule for the branch: nothing to skip.
     expect(
       skippedRules(
@@ -177,7 +188,7 @@ describe("bypassWords", () => {
   it("says the checks that hadn't passed, then the rest of the rule by its reason", () => {
     expect(
       bypassWords({
-        pattern: "main",
+        pattern: "refs/heads/main",
         skipped: [
           { rule: "required_status_checks", reason: "checks failing" },
           { rule: "merge_queue", reason: "merge queue required" },

@@ -1,6 +1,6 @@
 // The Inbox Domain's contract (program design/inbox.md, ../inbox-domain.md): one per principal,
 // named `i<accountId>`, holding its notification threads, the slots that settle them, the wake,
-// watches, open decisions, involvement search, mutes and push devices. The shapes are the
+// watches, involvement search, mutes and push devices. The shapes are the
 // gateway's (apps/gateway/src/events/inbox.ts, slots.ts, emit.ts), keyed by account and
 // repository ids instead of logins. A front shows names by resolving the ids in one directory read.
 
@@ -61,7 +61,6 @@ type SubjectType =
   | "Release"
   | "CheckSuite"
   | "Discussion"
-  | "File"
   | "AccountNotice"
   | "Session"
   | "Message"
@@ -74,8 +73,6 @@ type SubjectType =
 interface Subject {
   readonly type: SubjectType;
   readonly number?: number | undefined;
-  /** A File subject's path in the repository. */
-  readonly path?: string | undefined;
   /**
    * A Message subject's id: its thread is keyed by it. An account notice's: one cause (an incident)
    * that many of its notices share, which fold into one thread (FoldedNotice).
@@ -196,6 +193,8 @@ type Change =
       readonly to: "open" | "closed" | "merged";
     }
   | { readonly kind: "draft"; readonly on: boolean }
+  /** A pull request merges into another branch now. */
+  | { readonly kind: "base"; readonly to: string }
   | {
       readonly kind: "reviewed";
       readonly verdict: "approved" | "changes_requested" | "commented";
@@ -242,7 +241,7 @@ interface NetChange {
 
 /** The item's snapshot for involvement search. */
 interface Involved {
-  readonly kind: "issue" | "pull" | "commit" | "file" | "session";
+  readonly kind: "issue" | "pull" | "commit" | "session";
   readonly key: string;
   readonly title: string;
   readonly authorId: number | null;
@@ -386,13 +385,12 @@ interface SubjectsReadBody {
   readonly subjects: readonly {
     readonly repoId: number;
     readonly type: SubjectType;
-    readonly number: number | null;
-    readonly path: string | null;
+    readonly number: number;
   }[];
 }
 
 /**
- * One delivery on the agents' channel: what was ready, oldest first, leased together and acked
+ * One delivery on the agents' channel: what was ready, oldest first, handed over together and acked
  * together by its one id.
  */
 interface Taken {
@@ -404,7 +402,7 @@ interface Taken {
   readonly threads: readonly Thread[];
   /** Ready threads past this delivery's: they come in the next one. */
   readonly more: number;
-  /** The lease's end: unacked past it, they're takeable again. */
+  /** Unacked past it, they're takeable again. */
   readonly leaseUntil: number;
 }
 
@@ -431,7 +429,7 @@ interface Withheld {
   readonly withheld?: readonly string[];
 }
 
-/** `POST /deliveries/take`: what was ready, leased to the taker; null when nothing is. */
+/** `POST /deliveries/take`: what was ready, handed to the taker; null when nothing is. */
 interface TakeAnswer extends Withheld {
   readonly delivery: Taken | null;
 }
@@ -473,30 +471,6 @@ interface Watch extends WatchCopy {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly lastRangAt: number | null;
-}
-
-/** `POST /feed`: open decisions asked of the principal, from Repo's record (versioned per path). */
-interface DecisionEntry {
-  readonly repoId: number;
-  readonly path: string;
-  readonly v: number;
-  readonly open: boolean;
-  readonly askedAt: number;
-  readonly card: Readonly<Record<string, unknown>>;
-}
-
-interface FeedBody {
-  readonly decisions: readonly DecisionEntry[];
-}
-
-interface DecisionsAnswer extends Withheld {
-  readonly decisions: readonly DecisionEntry[];
-  readonly total: number;
-}
-
-interface DecisionReposAnswer {
-  readonly repoIds: readonly number[];
-  readonly more: boolean;
 }
 
 interface InvolvedQuery {
@@ -667,11 +641,6 @@ interface PageQuery {
   readonly skip?: number | undefined;
 }
 
-interface DecisionsQuery extends PageQuery {
-  /** Only these repositories; empty: all. */
-  readonly repoIds: readonly number[];
-}
-
 /** A repository the principal watches, and since when: its copy of the Repo's row. */
 interface RepoSubscription {
   readonly repoId: number;
@@ -681,6 +650,17 @@ interface RepoSubscription {
 interface SubscriptionsAnswer {
   readonly subscriptions: readonly RepoSubscription[];
   readonly next: string | null;
+}
+
+/** `GET /watches/waiting`: the watch that answers once the principal waits on longest; null for none. */
+interface WatchesWaiting {
+  readonly waiting: {
+    readonly repoId: number;
+    /** What it's on: `run/41`, `commit/<sha>`, `issue/12` or `pull/7`. */
+    readonly thing: string;
+    /** When it stops counting as waiting, in ms. */
+    readonly until: number;
+  } | null;
 }
 
 interface WatchesAnswer {
@@ -792,10 +772,10 @@ export type {
   RetiredBody,
   InboxDomainAccess as DomainAccess,
   PageQuery,
-  DecisionsQuery,
   RepoSubscription,
   SubscriptionsAnswer,
   WatchesAnswer,
+  WatchesWaiting,
   MutesAnswer,
   MutePut,
   DevicesAnswer,
@@ -836,10 +816,6 @@ export type {
   DoneFacet,
   WatchCopyRef,
   Watch,
-  DecisionEntry,
-  FeedBody,
-  DecisionsAnswer,
-  DecisionReposAnswer,
   InvolvedQuery,
   InvolvedAnswer,
   MuteKind,

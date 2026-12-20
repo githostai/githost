@@ -201,7 +201,7 @@ fn own_dir(path: &Path) -> std::io::Result<()> {
                 Ok(())
             } else {
                 Err(std::io::Error::other(
-                    "sshd's folder isn't githostd's own; not using it",
+                    "sshd's folder isn't githost-runner's own; not using it",
                 ))
             }
         }
@@ -429,6 +429,8 @@ mod tests {
         assert!(!config(Path::new("/d"), Path::new("/hk"), 1, "agent", false).contains("SetEnv"));
     }
 
+    // It reads /proc, so only Linux can answer; the tunnel runs only in githost's containers.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_listening_socket_is_known_by_whose_it_is() {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

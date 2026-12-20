@@ -2,18 +2,16 @@
 // each is next due, planned again when register.ts changes; a tick that runs what's due once and
 // catches nothing up; a run that costs the names and the leaf, and is recorded once however often it
 // runs; and what GET /push-hooks shows of it.
-import * as Acts from "../src/acts/acts.ts";
+import type * as Acts from "../src/acts/acts.ts";
 import { actOf } from "./fixtures/acts.ts";
 import type { HooksService } from "@githost/hooks/client";
 import { nextDue, type RegisteredHook } from "@githost/hooks/types";
 import type { Account } from "@githost/github-shapes/users";
-import { applyAspectMigrations } from "@githost/lib/migrate";
-import { MIGRATIONS } from "../src/repo/repo-domain.ts";
+import * as QueueSql from "@githost/lib/queue-sql";
 import { describe, expect, it } from "vitest";
 import * as PushHooksOps from "../src/pushhooks/pushhooks-ops.ts";
 import * as PushHooksSchedule from "../src/pushhooks/pushhooks-schedule.ts";
 import type { ScheduleMessage } from "../src/pushhooks/pushhooks-schedule.ts";
-import * as PushHooksLanding from "../src/pushhooks/pushhooks-landing.ts";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
@@ -288,6 +286,9 @@ describe("schedule hooks", () => {
         queued(access).filter((q) => q.type === "pushhooks/schedule"),
       ).toHaveLength(1);
 
+      sql.exec("DELETE FROM actor_queue WHERE type <> 'pushhooks/schedule'");
+      const { claimed } = QueueSql.claim(sql, Date.now());
+      expect(claimed?.type).toBe("pushhooks/schedule");
       await PushHooksSchedule.receiveSchedule(access, m);
       // Whether the lander can push (1), the names (1) and the leaf (1).
       // The bot needs no one's role.
@@ -329,8 +330,11 @@ describe("schedule hooks", () => {
           outcome: "pass",
         });
 
-      // Run again (an alarm that died after the leaf answered): nothing is recorded twice.
-      await PushHooksSchedule.receiveSchedule(access, m);
+      // An alarm that died before the drain took it off: it went with its runs, so never runs again.
+      QueueSql.unclaim(sql);
+      expect(
+        queued(access).filter((q) => q.type === "pushhooks/schedule"),
+      ).toEqual([]);
       expect(PushHooksSql.selectRuns(sql, 10, null, true)).toHaveLength(2);
       expect(leaf).toHaveLength(1);
 
@@ -562,50 +566,6 @@ describe("a schedule runs as the repository's mods", () => {
         "has no record of who put register.ts in place",
       );
       expect(wrote(access)).toEqual([]);
-    });
-  });
-});
-
-describe("a repository that registered its hooks before mods had permissions", () => {
-  it("starts with them still registered, its mods given what a file that declares none is", async () => {
-    await withCollab(async (access0) => {
-      const { access, leaf } = standingWorld(access0, {
-        role: "write",
-        stopped: null,
-      });
-      const m = landByAgent(access);
-      const { sql, storage } = access.context;
-      // As version 7 left it.
-      sql.exec("ALTER TABLE push_hook_registration DROP COLUMN permissions");
-      sql.exec(
-        "DELETE FROM _migrations WHERE aspect = 'pushhooks' AND version = 8",
-      );
-      applyAspectMigrations(storage, MIGRATIONS);
-
-      const reg = PushHooksSql.selectRegistration(sql)?.registration;
-      expect(reg).toMatchObject({
-        hooks: [{ name: "daily" }],
-        permissions: null,
-      });
-      expect(PushHooksSql.selectLanding(sql)?.act).toMatchObject({
-        accountId: AGENT,
-      });
-      // What it had planned runs, and what it asks for is let through.
-      await PushHooksSchedule.receiveSchedule(access, m);
-      expect(leaf).toHaveLength(1);
-      const hook = {
-        hook: "daily",
-        landing: PushHooksSql.selectLanding(sql)?.act.id ?? Acts.NOBODY,
-        by: null,
-      };
-      for (const action of ["issues:write", "contents:write"] as const)
-        expect(
-          await PushHooksLanding.botMay(access, hook, action),
-        ).toMatchObject({ role: "write", subject: { kind: "mods" } });
-      // Never what no mod is given.
-      expect(
-        await PushHooksLanding.botMay(access, hook, "settings:write"),
-      ).toHaveProperty("refused");
     });
   });
 });

@@ -7,7 +7,7 @@
 // Bounds, in subrequests: listRunners 1 (the Account's list);
 // loadRunner 4 (the Account's runner, who may start agents on it and its RunnerQueue's view together,
 // then the directory's names); runnersPost 2 (allow: the directory's id for a login, then the
-// Account's list; disallow: the list alone; the others: the Account's register, capacity or remove, then the same on the runner's
+// Account's list; disallow: the list alone; a code: the Account's make, 1; the others: the Account's capacity or remove, then the same on the runner's
 // RunnerQueue: constructed, sized or revoked, as main's routes did, so the queue takes no more than
 // the owner allows and a removed runner takes nothing).
 
@@ -24,6 +24,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type { Runner } from "../sessions";
 import type { Services } from "../services/request";
+import { makeJoin, type JoinMade } from "./join";
 
 /** Whose runners: the account's id (the viewer's, or an org's) and its login. */
 export interface RunnersOwner {
@@ -111,6 +112,7 @@ function runnerOf(
     createdAt: v.createdAt,
     createdBy,
     lastUsedAt: v.lastUsedAt,
+    online: v.online,
     seenAt: null,
     diskFree: null,
     conditions: [],
@@ -240,6 +242,7 @@ export async function loadRunner(
         kept: j.result?.kept ?? [],
       })),
     ),
+    online: RunnerQueueClient.isOnline(view, row),
     seenAt: view.runner.seenAt,
     diskFree: view.runner.diskFree,
     conditions: [...view.runner.conditions],
@@ -332,8 +335,8 @@ async function changeAllowed(
 }
 
 /**
- * Settings → Runners' writes: register (`register`), capacity, allow, disallow, remove. A redirect back with a
- * flash, or, for a new runner, its credential to show once in this response (never in a URL).
+ * Settings → Runners' writes: a code to add a computer (`join`), capacity, allow, disallow, remove. A redirect
+ * back with a flash, or, for a code, the code to show once in this response (never in a URL).
  * auth decides who may: a refusal comes back as the page's flash, a 5xx throws.
  */
 export async function runnersPost(
@@ -341,52 +344,16 @@ export async function runnersPost(
   owner: RunnersOwner,
   list: string,
   form: FormData,
-): Promise<
-  | { redirect: string }
-  | { created: Runner; token: string }
-  | { formError: string }
-> {
+): Promise<{ redirect: string } | { made: JoinMade } | { formError: string }> {
   const action = field(form, "action");
   const ref = { accountId: owner.id };
   const back = (path: string, q: Record<string, string>) => ({
     redirect: `${path}?${new URLSearchParams(q)}`,
   });
   try {
-    if (action === "register") {
-      const name = field(form, "name").trim();
-      const capacity = capacityOf(
-        field(form, "capacity") !== "" ? field(form, "capacity") : "4",
-      );
-      if (name === "")
-        return {
-          formError:
-            "A runner needs a name: the machine's, so you know which one it is.",
-        };
-      if (capacity === null)
-        return { formError: "Capacity is a whole number from 1 to 64." };
-      const r = await s.withSeal(async (on) => {
-        s.budget.spend("auth register runner");
-        return RunnerClient.registerRunner(await accountAccess(s, on), ref, {
-          name,
-          kind: "local",
-          capacity,
-        });
-      });
-      // Its queue, which it takes its jobs from: constructed once (409 when it already is).
-      await s.withSeal(async (on) => {
-        s.budget.spend("runner queue construct");
-        return RunnerQueueClient.create(await queueAccess(s, on), {
-          runnerId: r.runner.id,
-          ownerId: owner.id,
-          ownerType: owner.type,
-          name: r.runner.name,
-          kind: "local",
-          capacity: r.runner.capacity,
-        }).catch((e: unknown) => {
-          if (!(e instanceof HttpError) || e.status !== 409) throw e;
-        });
-      });
-      return { created: runnerOf(r.runner, owner.login, null), token: r.token };
+    if (action === "join") {
+      // A code for one computer, shown in this response only: never in a URL.
+      return { made: await makeJoin(s, owner.id) };
     }
     const id = field(form, "id");
     if (action === "capacity") {
@@ -448,7 +415,7 @@ export async function runnersPost(
     return { formError: "Nothing to do." };
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
-    if (action === "register") return { formError: e.message };
+    if (action === "join") return { formError: e.message };
     const at =
       action === "allow" || action === "disallow"
         ? `${list}/${encodeURIComponent(field(form, "id"))}`

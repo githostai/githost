@@ -20,8 +20,10 @@
 // them the account row and the runner rows are read afresh, and the writes run in the synchronous
 // stretch that follows.
 import { HttpError } from "@githost/lib/http-error";
+import type * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { isAgentId } from "@githost/directory/read";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client";
 import * as TenantClient from "@githost/repo/tenant";
@@ -32,14 +34,14 @@ import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as Credential from "../credential/credential.ts";
-import * as CredentialClient from "../credential/credential-client.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as Claude from "../claude/claude.ts";
-import * as ClaudeSql from "../claude/claude-sql.ts";
-import * as CredentialSql from "../credential/credential-sql.ts";
 import { signService } from "../sign.ts";
 import * as Runner from "./runner.ts";
 import type * as RunnerActor from "./runner-actor.ts";
+import * as Place from "../place/place.ts";
+import * as JoinClient from "../join/join-client.ts";
+import * as PlaceSql from "../place/place-sql.ts";
 import * as RunnerSql from "./runner-sql.ts";
 
 const invalid = (message: string): HttpError =>
@@ -54,15 +56,6 @@ const noSuchRunner = (): HttpError =>
 const badCredentials = (): HttpError =>
   new HttpError({ status: 401, ...Credential.BAD_CREDENTIALS });
 
-/** A control character (below U+0020, or DEL) anywhere in `text`. */
-function hasControl(text: string): boolean {
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if (code < 0x20 || code === 0x7f) return true;
-  }
-  return false;
-}
-
 function isCapacity(value: unknown): value is number {
   return (
     typeof value === "number" &&
@@ -73,25 +66,6 @@ function isCapacity(value: unknown): value is number {
 }
 
 const CAPACITY = "capacity is 1 to " + String(Runner.MAX_CAPACITY);
-
-/** POST /runners' body: a name (trimmed), a kind, and a capacity or null for the default. */
-function parseCreateBody(body: unknown): Runner.CreateBody {
-  if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { name, kind, capacity } = body;
-  const trimmed = typeof name === "string" ? name.trim() : "";
-  if (
-    trimmed === "" ||
-    trimmed.length > Runner.MAX_RUNNER_NAME ||
-    hasControl(trimmed)
-  )
-    throw invalid(
-      "name: 1 to " + String(Runner.MAX_RUNNER_NAME) + " characters",
-    );
-  if (kind !== "local")
-    throw invalid("kind: local, a computer running githostd");
-  if (capacity !== null && !isCapacity(capacity)) throw invalid(CAPACITY);
-  return { name: trimmed, kind, capacity };
-}
 
 /** PUT /runners/:id/capacity's body. */
 function parseCapacityBody(body: unknown): Runner.Capacity {
@@ -106,7 +80,7 @@ const MAX_RUNNER_ID = 128;
 /** POST /runners/pick's body. */
 function parsePickBody(body: unknown): Runner.PickBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { agentId, by, runner } = body;
+  const { agentId, by, runner, renews, resumes } = body;
   if (!AccountOps.isId(agentId)) throw invalid("agentId: an agent's id");
   if (!AccountOps.isId(by)) throw invalid("by: the id of who starts it");
   if (
@@ -116,7 +90,34 @@ function parsePickBody(body: unknown): Runner.PickBody {
       runner.length > MAX_RUNNER_ID)
   )
     throw invalid("runner: null or a runner's id");
-  return { agentId, by, runner };
+  if (renews !== undefined && typeof renews !== "boolean")
+    throw invalid("renews: true or false");
+  if (
+    resumes !== undefined &&
+    resumes !== null &&
+    (typeof resumes !== "string" || resumes.length > MAX_RUNNER_ID)
+  )
+    throw invalid("resumes: null or a runner's id");
+  return {
+    agentId,
+    by,
+    runner,
+    renews: renews ?? false,
+    resumes: resumes ?? null,
+    ran: parseRan(body.ran),
+  };
+}
+
+/** Where the agent last ran, in a pick's body. */
+function parseRan(ran: unknown): Runner.LastRan | null {
+  if (ran === undefined || ran === null) return null;
+  if (!AccountOps.isRecord(ran)) throw invalid("ran: an object or null");
+  const { runner, place } = ran;
+  if (typeof runner !== "string" || runner.length > MAX_RUNNER_ID)
+    throw invalid("ran.runner: a runner's id");
+  if (place !== null && place !== "computer" && place !== "codespace")
+    throw invalid("ran.place: computer, codespace or null");
+  return { runner, place };
 }
 
 /** Who a role asks for at an organization: its owners, or any member. */
@@ -146,21 +147,56 @@ async function requireRunnerRole(
     if (!AccountOps.isSelf(access)) throw forbidden();
     return principal.id;
   }
+  if (!(await isMember(access, principal.id, role))) throw forbidden();
+  return principal.id;
+}
+
+/** Whether this organization's Tenant has them as one of its owners, or its members (1 call). */
+async function isMember(
+  { context, rid }: Account.ContextAccess,
+  personId: number,
+  role: RunnerRole,
+): Promise<boolean> {
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
     purpose: "members",
     aud: ["repo"],
-    acting: { for: principal.id },
-    rid: access.rid,
+    acting: { for: personId },
+    rid,
   });
   const which = await TenantClient.membersWhich(
     { TenantDomain: context.env.TenantDomain, token },
-    { tenantId: entity.accountId },
-    { ids: [principal.id] },
+    { tenantId: context.entity.accountId },
+    { ids: [personId] },
   );
-  const among = role === "owner" ? which.owners : which.members;
-  if (!among.includes(principal.id)) throw forbidden();
-  return principal.id;
+  return (role === "owner" ? which.owners : which.members).includes(personId);
+}
+
+/**
+ * Whether someone who isn't here to ask may still add a computer: this account's person, or one of its
+ * organization's owners whose own account is in use (2 calls at most).
+ */
+async function ownsNow(
+  access: Account.ContextAccess,
+  personId: number,
+): Promise<boolean> {
+  const { context, rid } = access;
+  const { accountId, type } = context.entity;
+  if (type === "Bot") return false;
+  if (type === "User") return personId === accountId;
+  if (!(await isMember(access, personId, "owner"))) return false;
+  const token = await signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "join",
+    aud: ["auth"],
+    acting: { for: personId },
+    rid,
+  });
+  const { stands } = await JoinClient.stands(
+    { AccountDomain: context.env.AccountDomain, token },
+    { accountId: personId },
+  );
+  return stands;
 }
 
 /** The account row as it stands now, after an await: a revoked one changes no runner. */
@@ -183,30 +219,6 @@ function newRunnerId(): string {
   return crypto.randomUUID().replace(/-/g, "").slice(0, 16);
 }
 
-/** Record at `personId`'s Account (1) the runner their token is registering for an organization. */
-async function recordTokenRunner(
-  { context, rid }: Account.ContextAccess,
-  personId: number,
-  tokenId: string,
-  body: Credential.TokenRunnerBody,
-): Promise<void> {
-  await CredentialClient.addTokenRunner(
-    {
-      AccountDomain: context.env.AccountDomain,
-      token: await signService({
-        keys: context.env.SERVICE_KEYS,
-        purpose: "runner",
-        aud: ["auth"],
-        acting: { for: personId },
-        rid,
-      }),
-    },
-    { accountId: personId },
-    tokenId,
-    body,
-  );
-}
-
 const tooManyRunners = (most: number): HttpError =>
   new HttpError({
     status: 422,
@@ -218,57 +230,11 @@ const tooManyRunners = (most: number): HttpError =>
       "administrator to raise the limit",
   });
 
-/**
- * POST /runners: register a runner; its credential is answered once, and only its hash kept. On a
- * personal token, or a session one opened, it's recorded under that token at the person's Account, so
- * it's found when the token leaks: before the runner exists, so none is ever missing from the list.
- */
-async function registerRunner(
-  access: Account.ContextAccess,
-  body: Runner.CreateBody,
-  now: number,
-): Promise<Runner.Created> {
-  const by = await requireRunnerRole(access, "owner");
-  const { context } = access;
-  const token = Credential.mint("n", context.entity.accountId);
-  const hash = await Credential.hash(token);
+/** 422 when the account has as many computers as it may. */
+function requireRoom(context: Account.Context): void {
   const most = CapsOps.capOf(context, "runners");
-  const full = (): boolean =>
-    RunnerSql.countLive(context.sql, context.entity.accountId) >= most;
-  const id = newRunnerId();
-  const tokenId = AgentsOps.tokenUsed(access);
-  const here = by === context.entity.accountId;
-  if (tokenId !== null && !here) {
-    if (full()) throw tooManyRunners(most);
-    await recordTokenRunner(access, by, tokenId, {
-      ownerId: context.entity.accountId,
-      runnerId: id,
-      name: body.name,
-    });
-  }
-  const runner = context.storage.transactionSync(() => {
-    const entity = requireLiveOwner(context);
-    if (full()) throw tooManyRunners(most);
-    if (tokenId !== null && here)
-      CredentialSql.insertTokenRunner(
-        context.sql,
-        tokenId,
-        { ownerId: entity.accountId, runnerId: id, name: body.name },
-        now,
-      );
-    return RunnerSql.insert(context.sql, {
-      accountId: entity.accountId,
-      id,
-      name: body.name,
-      kind: body.kind,
-      capacity: body.capacity ?? Runner.DEFAULT_CAPACITY,
-      hash,
-      agentId: null,
-      createdBy: by,
-      createdAt: now,
-    });
-  });
-  return { runner: Runner.viewOf(runner), token };
+  if (RunnerSql.countLive(context.sql, context.entity.accountId) >= most)
+    throw tooManyRunners(most);
 }
 
 /** GET /runners: the account's runners not removed, by name. */
@@ -279,13 +245,14 @@ async function listRunners(
   await requireRunnerRole(access, "member");
   const { context } = access;
   const accountId = context.entity.accountId;
+  const view = (runner: Runner.Val): Runner.View => Runner.viewOf(runner, now);
   return {
-    runners: RunnerSql.listLive(context.sql, accountId).map(Runner.viewOf),
+    runners: RunnerSql.listLive(context.sql, accountId).map(view),
     removed: RunnerSql.listRemoved(
       context.sql,
       accountId,
       now - Runner.REMOVED_SHOWN_MS,
-    ).map(Runner.viewOf),
+    ).map(view),
   };
 }
 
@@ -301,7 +268,20 @@ async function getRunner(
     id,
   });
   if (runner === undefined || runner.revokedAt !== null) throw noSuchRunner();
-  return Runner.viewOf(runner);
+  return Runner.viewOf(runner, Date.now());
+}
+
+/** POST /runner/link: a computer's socket opened or closed, as its RunnerQueue says. None removed since. */
+function linkRunner(
+  access: Account.ContextAccess,
+  message: Inbound.RunnerLinkMessage,
+): void {
+  const { context } = access;
+  RunnerSql.link(
+    context.sql,
+    { accountId: context.entity.accountId, id: message.runner },
+    { online: message.online, at: message.at },
+  );
 }
 
 /** A container is its agent's: it isn't sized or removed as a computer is. */
@@ -327,7 +307,7 @@ async function setRunnerCapacity(
     body.capacity,
   );
   if (runner === undefined) throw noSuchRunner();
-  return Runner.viewOf(runner);
+  return Runner.viewOf(runner, Date.now());
 }
 
 /** DELETE /runners/:id: remove a runner; its credential stops at once. */
@@ -605,8 +585,7 @@ function pickContainer(
 /**
  * Whether the agent's model calls would have a credential, decided as api decides each one (runner-protocol.ts
  * claude()), so a start never says yes to an agent whose first call is refused: the owner's Codespaces secret that's
- * for this agent; a secret that isn't for it is a no, whatever else there is; then the old key, or the operator's
- * token. One call, to the owner's keys object. It not answering is said as that, never as there being none.
+ * for this agent. One call, to the owner's keys object. It not answering is said as that, never as there being none.
  */
 async function credentialFor(
   access: Account.ContextAccess,
@@ -640,14 +619,7 @@ async function credentialFor(
         "githost couldn't check for a Claude credential for this agent, so it didn't start. Try again shortly",
     });
   }
-  if (secret.kept) return { has: true };
-  if (secret.notChosen !== undefined)
-    return { has: false, notChosen: secret.notChosen };
-  return {
-    has:
-      ClaudeSql.selectKey(context.sql, accountId) !== undefined ||
-      Claude.runsOnToken(context.env.CLAUDE_TOKEN_ACCOUNT, accountId),
-  };
+  return { has: secret.kept, notChosen: secret.notChosen };
 }
 
 /**
@@ -656,12 +628,16 @@ async function credentialFor(
  * otherwise). A named runner is answered as it stands if it's here and not removed, and `by` may start
  * agents on it (Runner.mayStartOn): a computer takes whoever registered it, those on its list, and an
  * agent of this owner's whose own session runs on it. `githost` (CONTAINER_RUNNER) is the agent's
- * own container, or a refusal saying why there's none. None named is the agent's own container when
- * this instance runs them (AGENT_CONTAINERS) and there's a Claude credential for it to run on (credentialFor, 1):
- * a computer runs what's started there by name, never by default, so an owner's computer doesn't
- * quietly take every agent started by one running on it. Else the computer `by`'s session runs on
- * while it has room, so helpers start beside the agent that starts them; else one of the owner's
- * computers `by` may start on (Runner.choose). A revoked owner, or one with neither, answers none.
+ * own container, when this instance runs them (AGENT_CONTAINERS) and there's a Claude credential for it
+ * to run on (credentialFor, 1), or a refusal saying why there's none.
+ *
+ * None named goes where the agent's next start does (nextPlace): on githost, its container; on a
+ * computer, the one chosen, or the one its conversation is on, else the one `by`'s session runs on while
+ * it has room, so helpers start beside the agent that starts them, else one of the owner's computers
+ * `by` may start on (Runner.choose); or on a computer that `overflows`, which the start leaves for
+ * githost if it's off or full. Nothing else sends an agent to githost, which spends its owner's money: not
+ * a computer that's off, full, removed or closed to `by`. A person may still name another place for one
+ * start. An agent may not, where a person chose, and may not name githost where nobody did.
  */
 async function pickRunner(
   access: Account.ContextAccess,
@@ -676,19 +652,22 @@ async function pickRunner(
     caller.opened.claims.acting.id !== body.agentId
   )
     throw forbidden("A pick is for the agent the start acts for");
+  const { accountId } = context.entity;
+  const ownContainer = (id: string | null): boolean =>
+    id !== null &&
+    RunnerSql.selectByAgent(context.sql, accountId, body.agentId)?.id === id;
+  const { runner } = body;
+  // A renewed session names the agent's own container by its id.
+  const isContained = (): boolean =>
+    runner === Runner.CONTAINER_RUNNER || ownContainer(runner);
+  const next = () => nextPlace(context, body.agentId, body.ran ?? null);
+  const goesToGithost = (
+    to: Place.Choice | typeof Place.NO_COMPUTER,
+  ): boolean => to !== Place.NO_COMPUTER && Place.onGithost(to.place);
   // Asked only where the answer could be the container; a computer named runs on the Claude signed in there.
-  const contained =
-    body.runner === Runner.CONTAINER_RUNNER ||
-    // A resumed or renewed session names the agent's own container by its id.
-    (body.runner !== null &&
-      RunnerSql.selectByAgent(
-        context.sql,
-        context.entity.accountId,
-        body.agentId,
-      )?.id === body.runner);
   const credential =
     Claude.containersOn(context.env.AGENT_CONTAINERS) &&
-    (body.runner === null || contained)
+    (isContained() || (runner === null && goesToGithost(next().next)))
       ? await credentialFor(access, body.agentId)
       : undefined;
   // Everything below is read after the await.
@@ -701,27 +680,69 @@ async function pickRunner(
     });
   if (context.entity.revokedAt !== null || context.entity.retiredAt !== null)
     return { picked: false, why: "none" };
-  const { accountId } = context.entity;
+  const { holds, next: to, ran } = next();
+  const contained = isContained();
   const container = credential?.has === true;
-  if (contained)
-    return container
-      ? pickContainer(context, body, now)
-      : noContainer(context, credential);
   const loads = RunnerSql.selectLoads(context.sql, accountId);
+  const loadOf = (id: string | null): Runner.Load | undefined =>
+    loads.find((load) => load.runner.id === id);
+  // The computer a person chose, while they have it: taken off since, it's any of theirs.
+  const chosen = loadOf(holds?.runner ?? null);
+  // Named by its id, or by its name.
+  const matches = runner === null ? [] : namedIn(loads, runner);
+  // A person may name another place for one start; an agent may not.
+  if (
+    holds !== null &&
+    body.runner !== null &&
+    body.renews !== true &&
+    isAgentId(body.by) &&
+    !(contained
+      ? Place.onGithost(holds.place)
+      : Place.onComputer(holds.place) &&
+        (chosen === undefined || matches.includes(chosen)))
+  )
+    return {
+      picked: false,
+      why: "not-there",
+      chosen: true,
+      place: holds.place,
+      name: chosen?.runner.name ?? null,
+    };
+  // Nobody chose: an agent can't have githost's money spent on one that would go to a computer.
+  if (
+    holds === null &&
+    contained &&
+    body.renews !== true &&
+    isAgentId(body.by) &&
+    !goesToGithost(to)
+  )
+    return {
+      picked: false,
+      why: "not-there",
+      chosen: false,
+      place: to === Place.NO_COMPUTER ? null : "computer",
+      name: null,
+    };
+  if (runner === null && to === Place.NO_COMPUTER)
+    return { picked: false, why: "no-computer", chosen: holds !== null };
+  if (
+    contained ||
+    (runner === null && to !== Place.NO_COMPUTER && to.place === "githost")
+  ) {
+    if (container) return pickContainer(context, body, now);
+    // Its first start, with neither a computer nor a credential: nowhere yet, whichever they set up.
+    return !contained &&
+      holds === null &&
+      ran === null &&
+      credential?.notChosen === undefined
+      ? { picked: false, why: "none" }
+      : noContainer(context, credential);
+  }
   const beside = RunnerSql.selectPlacement(
     context.sql,
     accountId,
     body.by,
   )?.runnerId;
-  if (body.runner === null && container)
-    return pickContainer(context, body, now);
-  const home = loads.find((load) => load.runner.id === beside);
-  if (
-    body.runner === null &&
-    home !== undefined &&
-    home.live < home.runner.capacity
-  )
-    return Runner.pickedOf(home, now);
   const listed = RunnerSql.selectAllowedRunners(
     context.sql,
     accountId,
@@ -729,21 +750,104 @@ async function pickRunner(
   );
   const may = (load: Runner.Load): boolean =>
     Runner.mayStartOn(load.runner, body.by, (id) => listed.has(id), beside);
-  if (body.runner === null) {
+  const one = (load: Runner.Load): Runner.Pick =>
+    may(load) ? Runner.pickedOf(load, now) : notAllowed(context, load.runner);
+  if (runner !== null) {
+    const [named, ...more] = matches.filter(may);
+    const [other] = matches;
+    // Only others' by that name: refused as any computer they aren't allowed on.
+    if (named === undefined && other !== undefined)
+      return notAllowed(context, other.runner);
+    if (named === undefined)
+      return {
+        picked: false,
+        why: "unknown",
+        runners: loads
+          .filter(may)
+          .map((l) => ({ id: l.runner.id, name: l.runner.name })),
+      };
+    if (more.length > 0)
+      return {
+        picked: false,
+        why: "ambiguous",
+        name: runner.trim(),
+        ids: [named, ...more].map((l) => l.runner.id).toSorted(),
+      };
+    return Runner.pickedOf(named, now);
+  }
+  // The computer chosen, or the one its conversation is on; else one beside the agent that starts it.
+  const kept = chosen ?? loadOf(body.resumes ?? null);
+  const home = loadOf(beside ?? null);
+  const pick = ((): Runner.Pick => {
+    if (kept !== undefined) return one(kept);
+    if (home !== undefined && home.live < home.runner.capacity)
+      return Runner.pickedOf(home, now);
     const allowed = loads.filter(may);
     const first = loads[0];
-    // No computer either: the secret they have, not "set one".
-    if (first === undefined && credential?.notChosen !== undefined)
-      return noContainer(context, credential);
     return allowed.length === 0 && first !== undefined
       ? notAllowed(context, first.runner)
       : Runner.choose(allowed, now);
+  })();
+  // On a computer or else on githost: with no computer, githost it is.
+  const overflows = holds?.place === "computer-or-githost" && container;
+  if (!pick.picked && pick.why === "none") {
+    if (overflows) return pickContainer(context, body, now);
+    // No computer either: the secret they have, not "set one".
+    if (credential?.notChosen !== undefined)
+      return noContainer(context, credential);
   }
-  const named = loads.find((load) => load.runner.id === body.runner);
-  if (named === undefined) return { picked: false, why: "none" };
-  return may(named)
-    ? Runner.pickedOf(named, now)
-    : notAllowed(context, named.runner);
+  return pick.picked && overflows ? { ...pick, overflows } : pick;
+}
+
+/** What `ran` says, as this owner's record has it: which kind of runner it was, for a session that doesn't. */
+function ranOn(
+  context: Account.Context,
+  agentId: number,
+  ran: Runner.LastRan | null,
+): Place.Ran | null {
+  if (ran === null) return null;
+  if (ran.place !== null)
+    return ran.place === "codespace" ? "githost" : "computer";
+  const { accountId } = context.entity;
+  return RunnerSql.selectByAgent(context.sql, accountId, agentId)?.id ===
+    ran.runner
+    ? "githost"
+    : "computer";
+}
+
+/**
+ * Where an agent's next start goes, at its owner: what's chosen, where it last ran, and whether there's a
+ * computer (Place.nextOf). A start's pick and GET /places/:agentId both ask here.
+ */
+function nextPlace(
+  context: Account.Context,
+  agentId: number,
+  last: Runner.LastRan | null,
+): {
+  readonly holds: Place.Choice | null;
+  readonly ran: Place.Ran | null;
+  readonly next: Place.Choice | typeof Place.NO_COMPUTER;
+} {
+  const holds = Place.holds(PlaceSql.selectUp(context.sql, agentId));
+  const ran = ranOn(context, agentId, last);
+  const computers =
+    RunnerSql.selectLoads(context.sql, context.entity.accountId).length > 0;
+  return { holds, ran, next: Place.nextOf({ holds, ran, computers }) };
+}
+
+/**
+ * The runners a start's name matches: the one with that id, else those with that name (trimmed, any
+ * case). Of those, only the ones the asker may start on count: two or more are refused, saying which
+ * ids to choose from.
+ */
+function namedIn(
+  loads: readonly Runner.Load[],
+  runner: string,
+): readonly Runner.Load[] {
+  const byId = loads.find((load) => load.runner.id === runner);
+  if (byId !== undefined) return [byId];
+  const name = runner.trim().toLowerCase();
+  return loads.filter((load) => load.runner.name.trim().toLowerCase() === name);
 }
 
 /** A start refused in githost's container, saying why; `credential` is undefined where this instance runs none. */
@@ -871,14 +975,18 @@ export {
   leaveRunner,
   listRunners,
   parseCapacityBody,
-  parseCreateBody,
   parsePickBody,
-  pickRunner,
-  registerRunner,
-  removeRunner,
+  nextPlace,
+  newRunnerId,
+  ownsNow,
   requireLiveOwner,
+  requireRoom,
+  pickRunner,
+  removeRunner,
   requireRunnerRole as requireRole,
+  requireLiveComputer as requireComputer,
   setRunnerCapacity,
   verifyContainer,
+  linkRunner,
   verifyRunner,
 };

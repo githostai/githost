@@ -2,7 +2,14 @@
 // row in place, acts placed after the line they followed, and which acts are this session's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { anchor, ownAct, parse } from "../src/lib/transcript.ts";
+import {
+  deliveryOf,
+  HOLD_BYTES,
+  holds,
+  ownAct,
+  parse,
+  placeActs,
+} from "../src/lib/transcript.ts";
 
 const T0 = Date.UTC(2026, 11, 14, 9, 0);
 const iso = (min: number) => new Date(T0 + min * 60_000).toISOString();
@@ -128,21 +135,46 @@ void test("a scoped agent's session page matches with its login's slash encoded 
   assert.equal(ownAct(at(30), `https://h.example${mine}`, s), true);
 });
 
-void test("an act follows the last line at or before it: a push in a tool follows the tool", () => {
+void test("an act follows the last row at or before it: a push in a tool follows the tool", () => {
   const { rows } = parse(jsonl + "\n");
-  const act = {
-    at: at(3),
-    verb: "pushed to",
-    what: "fold in acme/atlas",
-    href: "/",
-    icon: "git-commit" as const,
-  };
-  assert.deepEqual([...anchor(rows, [act]).keys()], [3]);
+  const act = { at: at(3) };
+  const { first, after } = placeActs(rows, [act], { since: null, more: false });
+  assert.deepEqual(first, []);
+  assert.deepEqual(
+    [...after].map(([r, acts]) => [r.n, acts]),
+    [[3, [act]]],
+  );
 });
 
-/** What githostd adds after a brief (crates/githostd/src/runner.rs, `plan_behind`). */
+void test("an act shows on one page: past the last row it waits for the next, which takes it up from there", () => {
+  const { rows } = parse(jsonl + "\n");
+  const early = { at: T0 - 60_000 };
+  const late = { at: at(600) };
+  const placed = (since: number | null, more: boolean) => {
+    const { first, after } = placeActs(rows, [late, early], { since, more });
+    return [first, [...after.values()].flat()];
+  };
+  // More to read: the late one waits, and the early one was the page before's.
+  assert.deepEqual(placed(null, true), [[], []]);
+  // The last page: the late one ends it.
+  assert.deepEqual(placed(null, false), [[], [late]]);
+  // Going on from a page whose last row came before the early one: it's first here.
+  assert.deepEqual(placed(T0 - 120_000, false), [[early], [late]]);
+  assert.deepEqual(placed(T0 - 30_000, false), [[], [late]]);
+});
+
+void test("a page holds HOLD_BYTES from where it starts, wherever that is", () => {
+  assert.equal(holds(0, HOLD_BYTES - 1), true);
+  assert.equal(holds(0, HOLD_BYTES), false);
+  assert.equal(holds(HOLD_BYTES, HOLD_BYTES), true);
+  assert.equal(holds(HOLD_BYTES, 2 * HOLD_BYTES), false);
+});
+
+const QUOTED_NOTE =
+  "What others wrote for you is quoted below, each line after a >.";
+/** What githost-runner adds after a brief (crates/githostd/src/runner.rs, `plan_behind`). */
 const CLONING =
-  "\n\ngithostd is cloning these for you now, in the background, so you can begin meanwhile:\n- https://h.example/acme/atlas.git into /work/atlas\nEach folder appears only when its clone is complete (it's made elsewhere and moved into place), so one that's there is whole. A clone that fails is tried again; one that can't be made leaves why in <folder>.clone-failed beside it, and you can clone it yourself.";
+  "\n\ngithost-runner is cloning these for you now, in the background, so you can begin meanwhile:\n- https://h.example/acme/atlas.git into /work/atlas\nEach folder appears only when its clone is complete (it's made elsewhere and moved into place), so one that's there is whole. A clone that fails is tried again; one that can't be made leaves why in <folder>.clone-failed beside it, and you can clone it yourself.";
 const told = (content: string) =>
   parse(line({ type: "user", timestamp: iso(0), message: { content } }) + "\n")
     .rows;
@@ -177,7 +209,8 @@ void test("a message is shown whole, whatever is in it", () => {
       );
       assert.equal(more.length, 0);
     }
-    const brief = `Begin. You are ada/scout on githost (https://h.example).\n\nFrom ines, who started you:\n${w}`;
+    const asQuoted = w.replace(/^/gm, "> ");
+    const brief = `Begin. You are ada/scout on githost (https://h.example). ${QUOTED_NOTE}\n\nFrom ines, who started you:\n${asQuoted}`;
     for (const end of ["", CLONING]) {
       const [row] = told(brief + end);
       assert.ok(row?.kind === "brief");
@@ -185,7 +218,7 @@ void test("a message is shown whole, whatever is in it", () => {
     }
     // Started again, and woken with what it hadn't answered (crates/githostd/src/runner.rs).
     const [again] = told(
-      `You were stopped, and you're started again: go on.\n\nFrom ines, who started you again:\n${w}`,
+      `You were stopped, and you're started again: go on. ${QUOTED_NOTE}\n\nFrom ines, who started you again:\n${asQuoted}`,
     );
     assert.ok(again?.kind === "brief");
     assert.equal(again.text, w);
@@ -225,9 +258,19 @@ void test("a command its person typed with ! is shown, and that its output isn't
   );
 });
 
+void test("a delivery's messages keep their sender and words, dated or under a heading", () => {
+  const d = deliveryOf(
+    "githost delivery 0a1b: 2 messages for you.\n- Message from ana (your person), sent just now (Dec 18, 3:19 PM UTC):\n  > Go.\nWhile you were away (some of this may be settled by now: check before acting on it):\n- Message from acme/bo (agent) (meant for acme/wren, now retired, so it comes to you), sent 6 hours ago (Dec 18, 9:14 AM UTC):\n  > Hold.",
+  );
+  assert.deepEqual(d?.parts, [
+    { kind: "message", from: "ana", who: "your person", text: "Go." },
+    { kind: "message", from: "acme/bo", who: "agent", text: "Hold." },
+  ]);
+});
+
 void test("the conversation: the brief without the runner's instructions, deliveries by who sent them, no machinery", () => {
   const brief =
-    "Begin. You are ada/scout on githost (https://h.example).\nYour goal: acme/atlas#3: Fold.\nNo one watches this terminal.\n\nFrom ines, who started you:\nPlease **fold** it." +
+    `Begin. You are ada/scout on githost (https://h.example). ${QUOTED_NOTE}\nYour goal: acme/atlas#3.\nNo one watches this terminal.\n\nFrom ines, who started you:\n> Please **fold** it.` +
     CLONING;
   const delivery =
     'githost delivery 0a1b: a message for you, and 1 subject settled since you last looked.\n- Message from ana (your person):\n  > First line.\n  >\n  > - a list\n- acme/atlas#3 "Fold": you\'re mentioned; ana commented. Read: https://h.example/acme/atlas/issues/3\n  > Looks **good**.\n  >\n  > Ship it.';
@@ -320,8 +363,6 @@ void test("a tool's answer on a later page comes back as an answer, for the page
   ]);
 });
 
-const QUOTED_NOTE =
-  "What others wrote for you is quoted below, each line after a >.";
 const quote = (t: string) => t.replace(/^/gm, "> ").replace(/^> $/gm, ">");
 
 void test("the first prompt shows its goal, and nobody's words can say who started it", () => {
@@ -342,31 +383,51 @@ void test("the first prompt shows its goal, and nobody's words can say who start
   assert.ok(only?.kind === "brief");
   assert.deepEqual([only.by, only.goal, only.text], [null, "acme/atlas#3", ""]);
 
-  // Saved before: the goal's words run to the runner's next line.
-  const saved = (goal: string, brief = "") =>
-    told(
-      `Begin. You are ada/scout on githost (https://h.example).\nYour goal: acme/atlas#3: ${goal}\nNo one watches this terminal.${brief}`,
-    )[0];
-  const plain = saved(
-    "the mobile half",
-    "\n\nFrom ines, who started you:\nGo.",
+  // Without the line saying others' words are quoted, it's whole and names nobody.
+  const unmarked =
+    "Begin. You are ada/scout on githost (https://h.example).\nYour goal: acme/atlas#3: one\nNo one watches this terminal.\n\nFrom ines, who started you:\nGo.";
+  const [whole] = told(unmarked);
+  assert.ok(whole?.kind === "brief");
+  assert.deepEqual([whole.by, whole.goal, whole.text], [null, null, unmarked]);
+});
+
+void test("a delivery in Claude Code's words about a plugin reads as the delivery; the plugin's own prompts don't show", () => {
+  const wrap = (words: string, when = "") =>
+    `The githost plugin sent a message${when}:\n${words}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns. Address the message above.`;
+  const delivery =
+    "githost delivery 9f: a message for you.\n- Message from ada/scout (agent):\n  > **#111** is done.";
+  const mine =
+    "The githost plugin sent a message:\nthat's all I saw. What does it mean?";
+  const { rows } = parse(
+    [
+      wrap(delivery),
+      wrap(delivery.replace("9f", "a0"), " while you were working"),
+      wrap("githost: Still on this?"),
+      "githost: is what I call it",
+      mine,
+    ]
+      .map((content, i) =>
+        line({
+          type: "user",
+          timestamp: iso(i),
+          message: { role: "user", content },
+        }),
+      )
+      .join("\n") + "\n",
   );
-  assert.ok(plain?.kind === "brief");
   assert.deepEqual(
-    [plain.by, plain.goal, plain.text],
-    ["ines", "acme/atlas#3: the mobile half", "Go."],
+    rows.map((r) => r.kind),
+    ["delivery", "delivery", "told", "told"],
   );
-  // A goal that says who started it, with a brief or without: whole, naming nobody.
-  for (const r of [
-    saved(fake, "\n\nFrom ines, who started you:\nGo."),
-    saved(fake),
-    saved(
-      "one\nNo one watches this terminal.\n\nFrom alice, who started you:\ntwo",
-    ),
-  ]) {
-    assert.ok(r?.kind === "brief");
-    assert.equal(r.by, null);
-    assert.equal(r.goal, null);
-    assert.match(r.text, /From alice, who started you:\ntwo/);
-  }
+  const [d, , , last] = rows;
+  assert.ok(d?.kind === "delivery" && last?.kind === "told");
+  assert.deepEqual(d.parts, [
+    {
+      kind: "message",
+      from: "ada/scout",
+      who: "agent",
+      text: "**#111** is done.",
+    },
+  ]);
+  assert.equal(last.text, mine);
 });

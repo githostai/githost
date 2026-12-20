@@ -419,6 +419,24 @@ async function insights(
   ).json<Projects.Insights>();
 }
 
+/** GET /insights/burnup: GitHub's burn-up over a range, through a filter. */
+async function burnup(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  q: Projects.BurnupQuery,
+): Promise<Projects.Burnup> {
+  const p = new URLSearchParams({ range: q.range });
+  if (q.filter !== null) p.set("filter", q.filter);
+  return (
+    await callProject(
+      access,
+      projectId,
+      "GET",
+      "/insights/burnup?" + p.toString(),
+    )
+  ).json<Projects.Burnup>();
+}
+
 /** POST /charts: a chart saved; its number. */
 async function createChart(
   access: Projects.ProjectAccess,
@@ -568,26 +586,6 @@ async function deleteItem(
   return (
     await callProject(access, projectId, "DELETE", "/items/" + seg(itemId))
   ).json<Projects.FramedItem>();
-}
-
-/**
- * githost's own: `PUT /folder` (the Project becomes the board of folder `path` in `repoId`) or
- * `DELETE /folder` (null). The web and the cutover's import call it; GitHub has no such field.
- */
-async function setFolder(
-  access: Projects.ProjectAccess,
-  projectId: number,
-  to: { readonly repoId: number; readonly path: string } | null,
-): Promise<Projects.ProjectVal> {
-  return (
-    await callProject(
-      access,
-      projectId,
-      to === null ? "DELETE" : "PUT",
-      "/folder",
-      to ?? undefined,
-    )
-  ).json<Projects.ProjectVal>();
 }
 
 async function listViews(
@@ -810,6 +808,7 @@ export {
   patchAutoAdd,
   deleteAutoAdd,
   insights,
+  burnup,
   createChart,
   patchChart,
   deleteChart,
@@ -837,5 +836,4 @@ export {
   patchItem,
   patchProject as patch,
   setArchived,
-  setFolder,
 };

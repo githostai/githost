@@ -2,6 +2,7 @@
 // decision, stale approvals on a push, pending reviews, threads, waiting-on, merging, and undo.
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { actOf } from "./fixtures/acts.ts";
 import type {
   CodeAction,
   CodeActions,
@@ -9,8 +10,6 @@ import type {
 } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import { describe, expect, it } from "vitest";
-import migration0006 from "../migrations/pulls/0006-verdicts.sql";
-import migration0007 from "../migrations/pulls/0007-thread-count.sql";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import { withHunks } from "../src/pulls/pulls-hunks.ts";
@@ -30,6 +29,7 @@ import type * as Repo from "../src/repo/repo.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import * as Rules from "./fixtures/rules.ts";
 import {
+  ALL_WRITE,
   AGENT,
   OTHER,
   OWNER,
@@ -127,9 +127,37 @@ describe("pulls: opening", () => {
     expect(out.types).toEqual(["issues.opened", "pulls.opened"]);
   });
 
+  it("keeps the open issues the repository's header counts, and never a pull", async () => {
+    const counts = await withCollab((access) => {
+      const { sql } = access.context;
+      const now = (): number => IssuesSql.selectStateCounts(sql, false).open;
+      const seen: number[] = [now()];
+      IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "An issue" }, mentions: [] },
+        T0,
+      );
+      seen.push(now());
+      open(access, "one");
+      seen.push(now());
+      IssuesOps.editIssue(
+        access,
+        owner,
+        { number: 1, patch: { state: "closed" }, mentions: [] },
+        T0 + 1,
+      );
+      seen.push(now());
+      return seen;
+    });
+    // None; the issue; the pull isn't one; the issue closes.
+    expect(counts).toEqual([0, 1, 1, 0]);
+  });
+
   it("counts open pulls as they open, close, reopen and merge, and never an issue", async () => {
     const counts = await withCollab((access) => {
       const { sql } = access.context;
+      sql.exec("INSERT INTO refs (name, oid) VALUES ('refs/heads/main', ?)", A);
       const seen: number[] = [IssuesSql.countOpenPulls(sql)];
       IssuesOps.openIssue(
         access,
@@ -303,17 +331,19 @@ describe("pulls: reviews", () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
       const n = open(access).number;
-      // MAX_VERDICTS others' approvals, as rows: the gate weighs them all and no more.
+      // MAX_VERDICTS others' approvals, as rows, each a writer's: the gate weighs them all and no more.
+      const act = ActsSql.put(sql, actOf(OTHER));
       for (let i = 0; i < PullsSql.MAX_VERDICTS; i++)
         sql.exec(
           "INSERT INTO reviews (review_id, number, author_id, author_relation, state, revision, commit_oid, submitted_at, updated_at, act) " +
-            "VALUES (?, ?, ?, 'collaborator', 'APPROVED', 1, ?, ?, ?, 0)",
+            "VALUES (?, ?, ?, 'collaborator', 'APPROVED', 1, ?, ?, ?, ?)",
           500_000 + i,
           n,
           900_000 + i,
           B,
           T0,
           T0,
+          act,
         );
       const approve = () =>
         PullsOps.submitReview(access, owner, n, { event: "APPROVE" }, T0 + 1);
@@ -619,6 +649,84 @@ describe("pulls: reviews", () => {
     expect(out.waiting).toEqual({ kind: "author", accounts: [AGENT] });
     expect(out.answered).toEqual({ kind: "reviewers", accounts: [OWNER] });
     expect(out.back).toEqual({ kind: "author", accounts: [AGENT] });
+  });
+
+  it("says how an author stands when they rewrite their own words, and leaves it when someone else does", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      // The same agent, once its access is gone.
+      const left: Issues.Acting = {
+        ...agent,
+        role: "read",
+        relation: "none",
+      };
+      const n = open(access).number;
+      const commentId = IssuesOps.commentOn(
+        access,
+        agent,
+        { number: n, body: "Mine.", mentions: [] },
+        T0 + 1,
+      ).commentId;
+      const { reviewId } = PullsOps.submitReview(
+        access,
+        agent,
+        n,
+        { event: "COMMENT", body: "Read." },
+        T0 + 2,
+      );
+      const line = PullsOps.commentOnLine(
+        access,
+        agent,
+        n,
+        { body: "Here.", path: "a.ts", line: 1, side: "RIGHT" },
+        T0 + 3,
+      ).commentId;
+      const edit = (who: Issues.Acting, body: string, now: number) => {
+        IssuesOps.editIssue(
+          access,
+          who,
+          { number: n, patch: { body }, mentions: [] },
+          now,
+        );
+        IssuesOps.editComment(
+          access,
+          who,
+          { commentId, body, mentions: [] },
+          now,
+        );
+        PullsOps.editLineComment(access, who, line, body, now);
+      };
+      const stands = () => [
+        IssuesSql.select(sql, 1001, n)?.authorRelation,
+        IssuesSql.selectComment(sql, 1001, commentId)?.authorRelation,
+        PullsSql.selectReviewComment(sql, 1001, line)?.authorRelation,
+        PullsSql.selectReview(sql, 1001, n, reviewId)?.authorRelation,
+      ];
+      const wrote = stands();
+      edit(owner, "Tidied.", T0 + 4);
+      const byAnother = stands();
+      edit(left, "Rewritten.", T0 + 5);
+      PullsOps.editReview(access, left, n, reviewId, "Rewritten.", T0 + 5);
+      const byItself = stands();
+      // Its earlier words brought back, by itself, once it has access again.
+      IssuesOps.restoreVersion(
+        access,
+        agent,
+        { thingId: "comment/" + String(commentId), version: 1 },
+        T0 + 6,
+      );
+      return {
+        wrote,
+        byAnother,
+        byItself,
+        restored: IssuesSql.selectComment(sql, 1001, commentId)?.authorRelation,
+      };
+    });
+    const collaborator = Array.from({ length: 4 }, () => agent.relation);
+    expect(out.wrote).toEqual(collaborator);
+    expect(out.byAnother).toEqual(collaborator);
+    expect(out.byItself).toEqual(["none", "none", "none", "none"]);
+    expect(out.restored).toBe(agent.relation);
   });
 
   it("keeps a pending review to its author and keeps its ids when submitted", async () => {
@@ -1460,108 +1568,6 @@ describe("pulls: each reviewer's standing review", () => {
   });
 });
 
-describe("pulls: a thread's reply count", () => {
-  it("counts live replies through adds, deletes and restores, and backfills at migration 7", async () => {
-    const out = await withCollab((access) => {
-      const n = open(access).number;
-      const say = (body: string, inReplyTo?: number) =>
-        PullsOps.commentOnLine(
-          access,
-          owner,
-          n,
-          inReplyTo === undefined
-            ? { path: "a.ts", line: 2, body }
-            : { path: "", line: 1, body, inReplyTo },
-          T0 + 1,
-        ).commentId;
-      const root = say("Why?");
-      const first = say("Because.", root);
-      say("Fair.", first);
-      const replies = () =>
-        PullsSql.selectThreads(access.context.sql, 1001, n, 0, 10, 10, 1 << 20)
-          .items[0]?.replies;
-      const three = replies();
-      PullsOps.deleteLineComment(access, owner, first, T0 + 2);
-      const afterDelete = replies();
-      // Deleting it again changes nothing.
-      PullsSql.markReviewCommentDeleted(
-        access.context.sql,
-        first,
-        T0 + 3,
-        OWNER,
-      );
-      const again = replies();
-      PullsOps.restoreVersion(
-        access,
-        owner,
-        { thingId: "review-comment/" + String(first), version: 1 },
-        T0 + 4,
-      );
-      const restored = replies();
-      const { sql } = access.context;
-      sql.exec("UPDATE review_threads SET live_count = 0");
-      sql.exec(
-        migration0007.slice(migration0007.indexOf("UPDATE review_threads")),
-      );
-      return { three, afterDelete, again, restored, backfilled: replies() };
-    });
-    expect(out.three).toBe(2);
-    expect(out.afterDelete).toBe(1);
-    expect(out.again).toBe(1);
-    expect(out.restored).toBe(2);
-    expect(out.backfilled).toBe(2);
-  });
-});
-
-describe("pulls: verdicts given before migration 6", () => {
-  it("backfills each reviewer's standing review from the reviews already there", async () => {
-    const out = await withCollab((access) => {
-      const n = open(access).number;
-      const other = acting(OTHER, "write");
-      const approval = PullsOps.submitReview(
-        access,
-        owner,
-        n,
-        { event: "APPROVE" },
-        T0 + 1,
-      );
-      PullsOps.submitReview(
-        access,
-        owner,
-        n,
-        { event: "COMMENT", body: "Also." },
-        T0 + 2,
-      );
-      const remark = PullsOps.submitReview(
-        access,
-        other,
-        n,
-        { event: "COMMENT", body: "Hm." },
-        T0 + 3,
-      );
-      const { sql } = access.context;
-      // As a pull stood before the migration: reviews, and no verdict rows.
-      sql.exec("DELETE FROM review_verdicts");
-      const backfill = migration0006.slice(
-        migration0006.indexOf("INSERT INTO review_verdicts"),
-      );
-      sql.exec(backfill);
-      const v = PullsSql.selectReviewerVerdicts(sql, 1001, n, 10);
-      return {
-        approval: approval.reviewId,
-        remark: remark.reviewId,
-        got: v.items.map((r) => [r.reviewId, r.state]),
-        total: v.total,
-      };
-    });
-    expect(out.got).toEqual([
-      [out.remark, "COMMENTED"],
-      [out.approval, "APPROVED"],
-    ]);
-    expect(out.total).toBe(2);
-  });
-});
-
 describe("pulls: a line comment on the head it was read at", () => {
   it("refuses a comment read at another head, and a review's comment on another commit", async () => {
     const out = await withCollab((access) => {
@@ -2085,6 +2091,10 @@ describe("pulls: what a closed, merged or draft pull keeps", () => {
 
   it("reopens through the issue route only under MAX_TRACKING open pulls on its head branch", async () => {
     const out = await withCollab((access) => {
+      access.context.sql.exec(
+        "INSERT INTO refs (name, oid) VALUES ('refs/heads/main', ?)",
+        A,
+      );
       const n = open(access).number;
       PullsOps.editPull(
         access,
@@ -2303,9 +2313,9 @@ describe("pulls: the page read", () => {
       "You can't approve your own pull request.",
     );
     expect(out.author.viewer.pull.resolve.allowed).toBe(true);
-    // A verdict is pulls:review's, which asks write: a reader may comment, not approve.
+    // Whoever may comment may approve; a reader's doesn't count toward a merge, and dismisses nobody's.
     expect(out.reader.review.allowed).toBe(true);
-    expect(out.reader.approve.allowed).toBe(false);
+    expect(out.reader.approve.allowed).toBe(true);
     expect(out.reader.dismiss.allowed).toBe(false);
     expect(out.anonymous.review.hint).toBe("Sign in to review.");
   });
@@ -2353,6 +2363,7 @@ describe("pulls: linked pull requests on an issue page", () => {
         number: 2,
         title: "Wrap the header",
         isPull: true,
+        author: AGENT,
         state: "open",
         draft: true,
         mergedAt: null,
@@ -2364,6 +2375,7 @@ describe("pulls: linked pull requests on an issue page", () => {
         number: 7,
         title: null,
         isPull: null,
+        author: null,
         state: null,
         draft: null,
         mergedAt: null,
@@ -2761,7 +2773,7 @@ describe("pulls: a list by number, with each pull's status", () => {
       { numbers, state: "all", status: true },
       30,
     );
-    const status = MergeOps.listedStatus(on, page.items, true);
+    const status = MergeOps.listedStatus(on, page.items, true, ALL_WRITE);
     return { page, status, rows: meter.rows() };
   };
 
@@ -2799,7 +2811,7 @@ describe("pulls: a list by number, with each pull's status", () => {
     const out = await withCollab((access) => {
       const pull = open(access);
       Rules.put(access.context.sql, "main", Protection.MIGRATED, OWNER, T0);
-      const before = MergeOps.standing(access, pull.number);
+      const before = MergeOps.standing(access, pull.number, ALL_WRITE);
       PullsOps.submitReview(
         access,
         acting(OTHER, "write"),
@@ -2807,7 +2819,10 @@ describe("pulls: a list by number, with each pull's status", () => {
         { event: "APPROVE" },
         T0 + 1,
       );
-      return { before, after: MergeOps.standing(access, pull.number) };
+      return {
+        before,
+        after: MergeOps.standing(access, pull.number, ALL_WRITE),
+      };
     });
     expect(out.before).toMatchObject({
       decision: "review_required",

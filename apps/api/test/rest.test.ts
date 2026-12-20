@@ -507,7 +507,7 @@ describe("rate limits", () => {
     expect(Number(over.headers.get("retry-after"))).toBeGreaterThan(0);
   });
 
-  it("answers GET /meta in GitHub's shape: no passwords, and githost's own version, never GHES's installed_version", async () => {
+  it("answers GET /meta in GitHub's shape: no passwords, the GHES release gh may take it for, and githost's own version", async () => {
     const w = fakeWorld({
       version: {
         id: "0b5e6f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b",
@@ -519,6 +519,7 @@ describe("rate limits", () => {
       200,
       {
         verifiable_password_authentication: false,
+        installed_version: "3.20.0",
         githost_version: "3ab1d77fd34f",
       },
     ]);
@@ -526,7 +527,11 @@ describe("rate limits", () => {
     const bare = await call(fakeWorld(), "GET", "/api/v3/meta");
     expect([bare.status, bare.body]).toEqual([
       200,
-      { verifiable_password_authentication: false, githost_version: null },
+      {
+        verifiable_password_authentication: false,
+        installed_version: "3.20.0",
+        githost_version: null,
+      },
     ]);
   });
 
@@ -654,14 +659,14 @@ describe("what a stranger reads", () => {
     expect(JSON.stringify(stranger.body)).not.toContain('"agent_owner"');
   });
 
-  it("nulls a repository's access, drops a user's creator and chain and a delegation's people", () => {
+  it("nulls a repository's access, drops a user's creator and chain and whom an agent acted for", () => {
     expect(
       forStranger({
         full_name: "o/r",
         grants: [{ login: "a" }],
         teams: [],
         owner: { login: "bot", creator: { login: "p" }, chain: ["p"], id: 3 },
-        event: { on_behalf_of: "p", delegated_by: "q", chain: ["p"], id: 4 },
+        event: { on_behalf_of: "p", chain: ["p"], id: 4 },
         n: [1, "x", null, true],
       }),
     ).toEqual({

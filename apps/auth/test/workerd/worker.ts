@@ -60,6 +60,17 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         await this.ctx.storage.put("owners", [firstOwner]);
       return Response.json({ createdAt: Date.now() }, { status: 201 });
     }
+    // An Account's audit copies, refused as a Tenant refuses them when it isn't that account's home
+    // (audit-copies.ts there), while a test has stored `auditRefused`.
+    if (
+      request.method === "POST" &&
+      url.pathname === "/audit/copies" &&
+      (await this.ctx.storage.get<boolean>("auditRefused")) === true
+    )
+      return Response.json(
+        { type: "forbidden", message: "This Tenant isn't account's home" },
+        { status: 403 },
+      );
     // A delivery (repo's ingest), answered as the Tenant does: a batch that follows on the stream's
     // last ack is applied whole; one that doesn't is answered with where to resend from. A test may
     // make the next delivery fail (deliverFails: true, or how many), with a Retry-After
@@ -400,6 +411,11 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         },
       );
     }
+    // Whether a computer can take a start now, as a test set (`placement`; connected, with room).
+    if (request.method === "GET" && url.pathname === "/placement")
+      return Response.json(
+        (await this.ctx.storage.get("placement")) ?? { online: true, room: 4 },
+      );
     // A codespace's stop, as a container's queue answers it: asked down, so it's going.
     if (request.method === "POST" && url.pathname === "/machine/down")
       return Response.json({ stopping: true });
@@ -415,8 +431,12 @@ class FakeRunnerQueueDomain extends FakeRepoDomainBase {}
 /** An account's keys object: whether it keeps a model credential, as a test set (`kept`; none), or `down`. */
 class FakeKeysDomain extends FakeRepoDomainBase {
   override async fetch(request: Request): Promise<Response> {
-    if (new URL(request.url).pathname !== "/codespaces/claude/kept")
-      return super.fetch(request);
+    const { pathname } = new URL(request.url);
+    if (pathname === "/codespaces/claude/login/holder")
+      return Response.json(
+        (await this.ctx.storage.get("login")) ?? { kept: false, holder: null },
+      );
+    if (pathname !== "/codespaces/claude/kept") return super.fetch(request);
     if ((await this.ctx.storage.get<boolean>("down")) === true)
       return Response.json(
         { type: "unavailable", message: "The keys object is down" },

@@ -140,6 +140,7 @@ function fakes(
       },
       directory: {
         claimWiki: () => Promise.reject(new Error("unused")),
+        liveRepos: async (ids: readonly number[]) => new Set(ids),
         wikiOf: async () => null,
         settle: () => Promise.reject(new Error("unused")),
         restore: async () => undefined,
@@ -149,7 +150,6 @@ function fakes(
         codeOwners: async () => ({ owner: null, ids: new Map() }),
         logins: async () => new Map(),
         move: async () => "moved" as const,
-        ended: async () => new Set<number>(),
         siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
         askHearers: () =>
           Promise.resolve({ owner: null, saver: null, people: [] }),

@@ -22,6 +22,7 @@ import { handleRepoService } from "../src/service.ts";
 import { addAccount, addRepo } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+import { sealValue } from "../src/ci/secret-seal.ts";
 
 const OWNER_ID = 21;
 const OTHER_ID = 22;
@@ -97,6 +98,14 @@ const operatorClaim = (id: number): Promise<string> =>
     sub: { kind: "service", purpose: "admin", for: id },
   });
 
+/** api's claim for the instance's own restore, acting for the account `id`: the only one a restore takes. */
+const restoreClaim = (id: number): Promise<string> =>
+  testSeal({
+    iss: "api",
+    key: TEST_KEYS.apiPrivate,
+    sub: { kind: "service", purpose: "instance-restore", for: id },
+  });
+
 async function exportClaim(who: Principal): Promise<string> {
   return testSeal({
     iss: "api",
@@ -109,7 +118,10 @@ async function exportClaim(who: Principal): Promise<string> {
   });
 }
 
-/** RepoService's /export or /restore, as api calls it. */
+/**
+ * RepoService's /export or /restore, as api calls it. A restore is the instance's own (for `who`) unless
+ * `operator` is false: then it's on the repository administrator's own seal, which a restore refuses.
+ */
 async function service(
   kind: "export" | "restore",
   owner: Principal,
@@ -132,7 +144,11 @@ async function service(
         headers: {
           authorization:
             "Bearer " +
-            (await (operator ? operatorClaim(who.id) : exportClaim(who))),
+            (await (kind === "restore" && operator
+              ? restoreClaim(who.id)
+              : operator
+                ? operatorClaim(who.id)
+                : exportClaim(who))),
           ...(bytes === undefined
             ? {}
             : { "content-length": String(bytes.length) }),
@@ -251,11 +267,29 @@ async function restoreInto(
 ) {
   const dst = await repository(owner);
   const { id } = await body<{ id: string }>(
-    await service("restore", owner, dst.name, "POST", "", { manifest: out.m }),
+    await service(
+      "restore",
+      owner,
+      dst.name,
+      "POST",
+      "",
+      { manifest: out.m },
+      owner,
+      true,
+    ),
     201,
   );
   const send = (p: string, rows: unknown) =>
-    service("restore", owner, dst.name, "POST", `/${id}/keys/${p}`, { rows });
+    service(
+      "restore",
+      owner,
+      dst.name,
+      "POST",
+      `/${id}/keys/${p}`,
+      { rows },
+      owner,
+      true,
+    );
   return { dst, id, send };
 }
 
@@ -418,8 +452,29 @@ describe("a repository's Codespaces secrets in its export and restore", () => {
   }
   const PLAIN = "made-up-plain-value";
   const HELD = "made-up-held-value";
-  const set = (repoId: number, name: string, json: unknown) =>
-    secrets(repoId, "repo", "codespaces", "PUT", "/secrets/" + name, json);
+  // A value written in clear, `{value: {value}}`, goes sealed to the repository's key, as gh sends it.
+  const set = async (repoId: number, name: string, json: unknown) => {
+    const { value, ...rest } = json as { value?: { value?: string } };
+    const clear = value?.value;
+    if (clear === undefined)
+      return secrets(
+        repoId,
+        "repo",
+        "codespaces",
+        "PUT",
+        "/secrets/" + name,
+        json,
+      );
+    const k = await body<{ keyId: string; key: string }>(
+      await secrets(repoId, "repo", "codespaces", "GET", "/public-key"),
+    );
+    const encrypted = sealValue(clear, k.key);
+    if (encrypted === undefined) throw new Error("no public key");
+    return secrets(repoId, "repo", "codespaces", "PUT", "/secrets/" + name, {
+      ...rest,
+      value: { encrypted, keyId: k.keyId },
+    });
+  };
   const start = async (repoId: number) =>
     (
       await body<Codespaces.StartAnswer>(
@@ -549,13 +604,29 @@ describe("a repository's Codespaces secrets in its export and restore", () => {
     expect(await refused.json()).toMatchObject({ type: "secrets-here" });
   });
 
-  it("come back in a site administrator's restore, not in the repository administrator's own", async () => {
+  it("come back in the instance's restore, and a repository administrator's own restore is refused before any", async () => {
     const out = await secretsOut();
-    const { dst, send } = await into(OWNER, out, false);
-    const refused = await send(out.page.rows);
+    const dst = await repository(OWNER);
+    const refused = await service(
+      "restore",
+      OWNER,
+      dst.name,
+      "POST",
+      "",
+      { manifest: out.m },
+      OWNER,
+      false,
+    );
     expect(refused.status).toBe(403);
-    expect(await refused.json()).toMatchObject({ type: "operators-restore" });
+    await refused.body?.cancel();
     expect(await start(dst.repoId)).toEqual([]);
+    const { dst: into_, send } = await into(OWNER, out);
+    expect(await body<Restored>(await send(out.page.rows))).toEqual({
+      restored: 2,
+      skipped: 0,
+      dropped: [],
+    });
+    expect((await start(into_.repoId)).length).toBe(2);
   });
 
   it("come back a second time, from the export of a repository that was itself restored", async () => {

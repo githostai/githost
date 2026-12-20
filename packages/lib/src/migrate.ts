@@ -3,7 +3,7 @@ import type {
   SqlStorage,
 } from "@cloudflare/workers-types";
 /**
- * Schema migrations for Durable Object SQLite (docs/selfhost/upgrading.md).
+ * Schema migrations for Durable Object SQLite (docs/contributing/storage.md).
  *
  * A Durable Object's tables belong to aspects (a Repo DO holds refs, collab, ci, provenance,
  * access, …), and each aspect keeps its own numbered, append-only list of migrations. The object
@@ -15,7 +15,7 @@ import type {
  * every aspect's entries) gives the order, so an entry that needs another aspect's change comes
  * after it.
  *
- * The rules (docs/selfhost/upgrading.md has them with their reasons):
+ * The rules (docs/contributing/storage.md has them with their reasons):
  * - **Append only.** An entry that has shipped is never edited, renumbered or removed: objects
  *   that applied it never run it again, so an edit reaches only new objects and the two drift
  *   apart. A change is a new entry, with the aspect's next version.
@@ -31,7 +31,7 @@ import type {
  * SQL in `migrations/<aspect>/NNNN-<name>.sql`, one file per entry and numbered as its version,
  * imported as text (the Workers' Text rule for .sql files, config/wrangler-config.ts) and listed in
  * its `<aspect>-sql.ts` as `{ aspect, version, name, sql }`. A file is an entry, so it is never
- * edited once shipped either. A `run` entry is for what SQL can't say, and upgrading.md's "schema,
+ * edited once shipped either. A `run` entry is for what SQL can't say, and storage.md's "schema,
  * not data" holds for it as for SQL: githost runs no data migration.
  */
 
@@ -62,6 +62,13 @@ export interface MigrationRef {
   readonly name: string;
 }
 
+/**
+ * A list's entries as "aspect/version", sorted: what an export of an object at that list names. Not
+ * what the object recorded, which may hold an entry since removed, that no restore would know.
+ */
+export const migrationKeys = (list: readonly MigrationRef[]): string[] =>
+  list.map((m) => m.aspect + "/" + m.version).sort();
+
 /** Record an applied migration (for runners of their own, such as a DO's D1 migrations). */
 export function recordMigration(sql: SqlStorage, m: MigrationRef): void {
   sql.exec(TABLE);
@@ -75,13 +82,14 @@ export function recordMigration(sql: SqlStorage, m: MigrationRef): void {
 }
 
 /**
- * Check a class's list: versions of each aspect start at 1 and climb by 1, in order. A mistake
- * here (a duplicate, a gap) would silently skip or repeat a migration, so it throws.
+ * Check a class's list: versions of each aspect climb by 1, in order, from wherever its first file
+ * stands (one that makes the tables an earlier run of files left keeps the last of their numbers).
+ * A mistake here (a duplicate, a gap) would silently skip or repeat a migration, so it throws.
  */
 export function checkMigrations(list: readonly Migration[]): void {
   const next = new Map<string, number>();
   for (const m of list) {
-    const want = next.get(m.aspect) ?? 1;
+    const want = next.get(m.aspect) ?? m.version;
     if (m.version !== want)
       throw new Error(
         `migrations: ${m.aspect} version ${m.version} where ${want} was due (${m.name})`,
@@ -137,21 +145,6 @@ export function hasTable(sql: SqlStorage, name: string): boolean {
       .toArray().length > 0
   );
 }
-
-/** For frozen version-1 entries: a statement that may already have been applied (an ADD COLUMN). */
-export function tryExec(sql: SqlStorage, stmt: string): void {
-  try {
-    sql.exec(stmt);
-  } catch {
-    // already there
-  }
-}
-
-/** Version 1 of an aspect from before versions began: its old idempotent schema code, frozen. */
-export const baseline = (
-  aspect: string,
-  run: (storage: DurableObjectStorage) => void,
-): Migration => ({ aspect, version: 1, name: "baseline", run });
 
 /**
  * The schema version of a class's list: a hash of every entry's identity, in order. Any change to

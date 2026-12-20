@@ -1,5 +1,5 @@
 // The generator behind the critter avatars and the front page's colony. It began as brand's kit (by
-// lr-room, projects/brand/longroom/room/kit/colony.ts on the program repository's project/brand),
+// one of brand's designers, in the program repository's history),
 // which is now the frozen record of those rounds: this copy is the master, and fixes land here
 // (brand-lead, 2026-12-15). Changes to how a creature looks stay opt-in, so every avatar already
 // drawn stays as it was. The kit's colony mark(), the mark before the G critter, is left out, so no

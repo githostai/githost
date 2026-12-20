@@ -60,13 +60,13 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const node = process.execPath;
 // test:api in three shards, each on its own host (and in --plan its own machine): the parts API_FIRST names,
 // those API_WAITS names, and --skip for every other part of tests/api/run.ts's PARTS, including any added later.
-// A part prints how long it took ("INFO part ci: ..."), which is what they're balanced by: ci, settle and wakes
+// A part prints how long it took ("INFO part ci: ..."), which is what they're balanced by: ci and wakes
 // take over half of what used to be one shard of 23 minutes, most of it waiting. On one machine, hosts side by
 // side slow each other's CPU-bound parts 3-7x, so there api/3 starts when api/1 ends. `--no-api-shards` runs
 // test:api whole instead.
 // limits (tests/api/limits.ts) and plans (tests/api/plans.ts) serve their own hosts; they run while search's queue wait leaves the CPU idle.
 const API_FIRST = "accounts,search,limits,plans";
-const API_WAITS = "ci,settle,wakes";
+const API_WAITS = "ci,wakes";
 
 /** A suite: its command, and when and how it runs. */
 interface Suite {
@@ -572,8 +572,9 @@ function tell(name: string, log: string, why: string): void {
   const lines = readFileSync(log, "utf8").split("\n");
   // Its failures first, each with the lines after it (what was expected, and where), since a
   // suite's summary tables push them out of any tail and the run keeps no artifact; then the tail.
-  // A failure is check.ts's or vitest's FAIL, TAP's not ok, node --test's ✖ or vitest's ×.
-  const fail = /^\s*(?:(?:FAIL|not ok)\b|✖ |× )/;
+  // A failure is check.ts's or vitest's FAIL, TAP's not ok, node --test's ✖ or vitest's ×, and
+  // `pnpm -r` puts the package's name before each line ("apps/mcp test: ✖ …").
+  const fail = /^(?:\S+ test(?::\S+)?: )?\s*(?:(?:FAIL|not ok)\b|✖ |× )/;
   const kept = new Set<number>();
   let failures = 0;
   for (let i = 0; i < lines.length && kept.size < FAIL_LINES; i++) {

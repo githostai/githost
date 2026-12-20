@@ -24,7 +24,6 @@ import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
-import * as RecordOps from "../record/record-ops.ts";
 import * as RecordSql from "../record/record-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
@@ -188,6 +187,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
   const { sql, entity } = access.context;
   const usage =
     answer.role === "admin" ? await usageOf(access, entity.tenantId) : null;
+  const viewer = Can.subjectOf(access).accountId;
   return {
     repo: entity,
     permission: answer.role,
@@ -195,11 +195,14 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     // Bounded: at most Protection.MAX_RULES rows.
     protectedRefs: ProtectionSql.list(sql).map((r) => r.pattern),
     openPulls: IssuesSql.countOpenPulls(sql),
-    forksCount: ForksSql.selectForkCount(sql),
+    openIssues: IssuesSql.selectStateCounts(sql, false).open,
+    // The forks this reader's list shows: the public ones, and their own private ones (≤ 100, by index).
+    forksCount:
+      ForksSql.selectForkCount(sql) +
+      (viewer === null ? 0 : ForksSql.selectOwnForkCount(sql, viewer)),
     inside: answer.inside,
     ...(answer.visitor === true ? { visitor: true } : {}),
     record: RecordSql.hasRecord(sql),
-    issueFiles: RecordOps.keepsIssueFiles(sql),
     usage,
     ...sourceOf(sql, entity.parentId),
   };
@@ -669,16 +672,19 @@ async function transferRepo(
     const current = liveRow(context);
     if (current.ownerId !== t.from || t.generation <= current.generation) {
       // Another transfer won while the directory moved: list the row at the owner that holds.
-      enqueueTransfer(context, {
-        generation: t.generation,
-        fromId: current.ownerId,
-        fromTenant: current.tenantId,
-        toId: current.ownerId,
-        toTenant: current.tenantId,
-        reservationId: null,
-        bytes: 0,
+      enqueueTransfer(
+        context,
+        {
+          generation: t.generation,
+          fromId: current.ownerId,
+          fromTenant: current.tenantId,
+          toId: current.ownerId,
+          toTenant: current.tenantId,
+          reservationId: null,
+          bytes: 0,
+        },
         now,
-      });
+      );
       return current;
     }
     if (renamed !== null)
@@ -702,16 +708,19 @@ async function transferRepo(
       now,
       { act: Acts.NOBODY },
     );
-    enqueueTransfer(context, {
-      generation: t.generation,
-      fromId: t.from,
-      fromTenant: current.tenantId,
-      toId: t.to,
-      toTenant: t.toTenant,
-      reservationId,
-      bytes,
+    enqueueTransfer(
+      context,
+      {
+        generation: t.generation,
+        fromId: t.from,
+        fromTenant: current.tenantId,
+        toId: t.to,
+        toTenant: t.toTenant,
+        reservationId,
+        bytes,
+      },
       now,
-    });
+    );
     context.entity = after;
     return after;
   });
@@ -746,19 +755,6 @@ async function retireName(
   return (await directory.rename(before.repoId, free)) === "renamed"
     ? free
     : null;
-}
-
-/** A transfer's saga row: what it settles (only when the payer changed) and the relist. */
-interface TransferJob {
-  readonly generation: number;
-  readonly fromId: number;
-  readonly fromTenant: number;
-  readonly toId: number;
-  readonly toTenant: number;
-  /** The new payer's reservation, or null within one payer: nothing to settle. */
-  readonly reservationId: string | null;
-  readonly bytes: number;
-  readonly now: number;
 }
 
 /**
@@ -799,26 +795,15 @@ function notAWiki(context: Repo.Context): void {
 }
 
 /** In the transfer's transaction: its saga row and `repo/transfer`. A repeated generation is kept. */
-function enqueueTransfer(context: Repo.Context, j: TransferJob): void {
-  const settles = j.reservationId === null ? 1 : 0;
-  context.sql.exec(
-    "INSERT INTO repo_transfer (generation, from_id, from_tenant, to_id, to_tenant, reservation_id, bytes, " +
-      "uncounted, settled, started_at, cause) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (generation) DO NOTHING",
-    j.generation,
-    j.fromId,
-    j.fromTenant,
-    j.toId,
-    j.toTenant,
-    j.reservationId ?? "",
-    j.bytes,
-    settles,
-    settles,
-    j.now,
-    RepoSql.causeNow(context.sql),
-  );
+function enqueueTransfer(
+  context: Repo.Context,
+  transfer: RepoSql.TransferDef,
+  now: number,
+): void {
+  RepoSql.insertTransfer(context.sql, transfer, now);
   QueueSql.enqueue(
     context.sql,
-    { type: "repo/transfer", generation: j.generation },
+    { type: "repo/transfer", generation: transfer.generation },
     { priority: Queue.PRIORITY_BACKGROUND },
   );
 }

@@ -314,43 +314,6 @@ describe("MergePath", () => {
     ]);
   });
 
-  it("lands an auto-merge only while the merge decision behind it holds, checked as the base moves (A-492)", async () => {
-    const out = await withCollab(async (base) => {
-      let n = 0;
-      // The decision is taken back while the engine merges: the row names one that doesn't hold.
-      const w = world(base, () => {
-        w.access.context.sql.exec(
-          "INSERT INTO auto_merge (number, method, commit_title, commit_message, enabled_by_id, enabled_by_owner_id, act, enabled_at, decision) VALUES (?, 'merge', NULL, NULL, ?, NULL, 0, ?, 999)",
-          n,
-          OWNER,
-          T0,
-        );
-        return merged();
-      });
-      n = openPull(w.access);
-      const done = await MergePath.merge(
-        w.access,
-        { ...asOwner, auto: true },
-        n,
-        {
-          method: "merge",
-        },
-      );
-      return {
-        done,
-        tip: tipOf(w.access),
-        garbage: garbage(w.access),
-      };
-    });
-    expect(out.done).toMatchObject({
-      ok: false,
-      status: 409,
-      message: "the merge decision behind this auto-merge no longer holds",
-    });
-    expect(out.tip).toBe(A);
-    expect(out.garbage).toEqual(["decision withdrawn"]);
-  });
-
   it("judges the merged tip by the push hooks as a push by the merger: a refusal is 422 hooks, nothing moves (A-473)", async () => {
     const out = await withCollab(async (base) => {
       const w = world(base, () => ({
@@ -907,6 +870,23 @@ describe("MergePath", () => {
       );
     });
     expect(moved.feature).toBe("d".repeat(40));
+    // Another pull request is into it: it goes all the same, and that one moves (merge-base-gone.ts).
+    const based = await run(true, (access) => {
+      PullsOps.openPull(
+        access,
+        acting(AGENT, "write", OWNER),
+        {
+          create: {
+            title: "On top of it",
+            head: { ref: "next", oid: "e".repeat(40), repoId: 1001 },
+            base: { ref: "feature", oid: B, repoId: 1001 },
+          },
+          mentions: [],
+        },
+        T0,
+      );
+    });
+    expect(based.feature).toBeNull();
     const protectedHead = await run(true, (access) => {
       Rules.put(
         access.context.sql,
@@ -1553,11 +1533,14 @@ describe("MergePath", () => {
           verdict: verdict.ok,
           landed,
           ranges: sql
-            .exec<{ actor: number; act: number }>(
-              "SELECT actor_id AS actor, act FROM issue_closing",
+            .exec<{ act: number }>(
+              "SELECT payload ->> '$.act' AS act FROM actor_queue WHERE type = 'issues/closes'",
             )
             .toArray()
-            .map((r) => [r.actor, ActsSql.select(sql, r.act).credential.paths]),
+            .map((r) => {
+              const by = ActsSql.select(sql, r.act);
+              return [by.accountId, by.credential.paths];
+            }),
         };
       });
     const team = [{ source: "this token", paths: ["team/"] }];
@@ -1629,8 +1612,7 @@ describe("MergePath", () => {
       };
       const n = openPull(access);
       const registered = () =>
-        PushHooksSql.selectRegistration(context.sql)?.registration.bundle ??
-        null;
+        PushHooksSql.selectRegistration(context.sql)?.bundle ?? null;
       const ask = {
         number: n,
         base: "main",

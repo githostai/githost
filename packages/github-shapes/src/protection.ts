@@ -36,6 +36,7 @@ export interface ProtectionFacts {
     readonly linearHistory: boolean;
     readonly forcePushes: boolean;
     readonly deletions: boolean;
+    readonly blockCreations: boolean;
     readonly lock: boolean;
     readonly conversationResolution: boolean;
     readonly bypass: readonly number[];
@@ -115,7 +116,7 @@ export function protectionShape(
     required_linear_history: enabled(r.linearHistory),
     allow_force_pushes: enabled(r.forcePushes),
     allow_deletions: enabled(r.deletions),
-    block_creations: enabled(false),
+    block_creations: enabled(r.blockCreations),
     required_conversation_resolution: enabled(r.conversationResolution),
     lock_branch: enabled(r.lock),
     allow_fork_syncing: enabled(false),
@@ -180,6 +181,7 @@ function ruleFields(r: ProtectionEventRule) {
     required_deployments_enforcement_level: level(false),
     required_conversation_resolution_level: level(r.conversationResolution),
     lock_branch_enforcement_level: level(r.lock),
+    create_protected: r.blockCreations,
     authorized_actors_only: false,
     authorized_actor_names: [],
   };

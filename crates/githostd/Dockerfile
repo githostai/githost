@@ -9,7 +9,7 @@
 #
 # The container is the agent's and nobody else's, so it's the boundary: inside, the agent may do as it
 # likes, `sudo apt-get install` included. Nothing of lasting value is in here. The runner's
-# credential and the person's Claude key are added outside, by whatever answers GITHOST_GATEWAY.
+# credential and its owner's Claude credential are added outside, by whatever answers GITHOST_GATEWAY.
 # What's under the agent's home is kept when the container sleeps; the rest is this image again.
 FROM rust:1.98-slim-trixie AS rust
 
@@ -29,6 +29,7 @@ COPY crates/wire crates/wire
 COPY crates/commit crates/commit
 COPY crates/source-hash.rs crates/source-hash.rs
 COPY vendor/russh vendor/russh
+COPY plugins/githost plugins/githost
 RUN for c in crates/*/; do [ -d "$c/src" ] || { mkdir "$c/src" && : > "$c/src/lib.rs" && echo 'fn main() {}' > "$c/src/main.rs"; }; done
 RUN cargo build --release --locked -p githostd
 
@@ -96,7 +97,7 @@ RUN printf '%s\n' 'export RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/ca
 # pnpm, pinned as githost's package.json pins it, so a checkout installs without fetching a package
 # manager first.
 RUN npm install -g pnpm@12.29.0 && npm cache clean --force && pnpm --version
-COPY --from=build /src/target/release/githostd /usr/local/bin/githostd
+COPY --from=build /src/target/release/githost-runner /usr/local/bin/githost-runner
 COPY plugins/githost /opt/githost/plugin
 # Trusts the certificate of githost's key door when the container has one (trust-intercept.sh).
 COPY --chmod=0755 crates/githostd/trust-intercept.sh /usr/local/bin/githost-trust-intercept
@@ -108,7 +109,7 @@ WORKDIR /home/agent
 # from R2 at every wake to save a download about as long (program projects/runner/notebooks/box.md).
 RUN pnpm config set --global store-dir /home/agent/.cache/pnpm/store # paths-ok: the image's own user
 # tini: githostd isn't written to be process 1, which must reap every orphan the agent leaves.
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/githost-trust-intercept", "/usr/local/bin/githostd", "container"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/githost-trust-intercept", "/usr/local/bin/githost-runner", "container"]
 
 # The `web` image: this one and WebKit, Safari's engine, which Playwright's server gives as it gives
 # Chrome. Its libraries are ~770 MB and cost every cold start tens of seconds, so only an agent started

@@ -324,6 +324,9 @@ function sorted(
 
 /** A redacted item's title, as GitHub's own board words it. */
 const REDACTED_TITLE = "You don't have permission to access this item";
+/** An item hidden because its repository's owner wasn't asked (Projects.MAX_OWNERS_ASKED): only why. */
+const UNASKED_TITLE =
+  "Not shown: this Project has items from more than three owners' repositories, and a page checks only three";
 
 function rowOf(
   i: Projects.ItemVal,
@@ -359,7 +362,7 @@ function rowOf(
       itemId: i.itemId,
       position: i.position,
       type: "Redacted",
-      title: REDACTED_TITLE,
+      title: i.content.unasked === true ? UNASKED_TITLE : REDACTED_TITLE,
       number: null,
       repo: null,
       state: null,
@@ -430,6 +433,22 @@ function offsetOf(prefix: string, cursor: string | null): number {
   }
   const m = new RegExp("^" + prefix + "(\\d{1,6})$").exec(s);
   return m === null ? badCursor() : Number(m[1]);
+}
+
+/**
+ * Where a cell's next page starts. A board its columns drew (projects-ops.ts boardInOrder) gives an
+ * item's place, and the next page may come here instead: the caller has lost a repository since, or
+ * the columns are being filled again. It goes on after that place, in the order both draw.
+ */
+function cellFrom(all: readonly Projects.ItemVal[], after: string): number {
+  const at = Projects.parseItemCursor(after);
+  if (at === null) return offsetOf("C", after);
+  const next = all.findIndex(
+    (i) =>
+      i.position > at.position ||
+      (i.position === at.position && i.itemId > at.itemId),
+  );
+  return next === -1 ? all.length : next;
 }
 
 // ---- the grid ----
@@ -679,7 +698,14 @@ function build(input: GridInput): {
         ...base,
         groups: [
           groupOf(h, [
-            cellOf(h.key, page.cell.column, offsetOf("C", page.cell.after)),
+            cellOf(
+              h.key,
+              page.cell.column,
+              cellFrom(
+                cells.get(h.key)?.get(page.cell.column) ?? [],
+                page.cell.after,
+              ),
+            ),
           ]),
         ],
         groupsAfter: null,
@@ -1066,6 +1092,9 @@ function chart(
 
 export type { ChartInput, GridInput };
 export {
+  ALL,
+  NONE,
+  appliedOf,
   chart,
   datesGuessed,
   grid,

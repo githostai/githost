@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { defineConfig, type Plugin } from "vitest/config";
 import { restageWasm } from "../../scripts/wasm.ts";
+import { testsTurn } from "../../scripts/turns.ts";
 
 const compiledWasm: Plugin = {
   name: "githost-compiled-wasm",
@@ -22,6 +23,8 @@ if (!existsSync(wireWasm)) restageWasm((s) => console.error(`[vitest] ${s}`));
 await readFile(wireWasm).catch(() => {
   throw new Error("apps/git/build/wire.wasm is missing: run pnpm build");
 });
+
+await testsTurn();
 
 export default defineConfig({
   plugins: [compiledWasm],

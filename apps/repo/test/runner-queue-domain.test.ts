@@ -19,6 +19,7 @@ import * as JobsSql from "../src/runner-queue/jobs/jobs-sql.ts";
 import * as UntakenActor from "../src/runner-queue/jobs/untaken-actor.ts";
 import * as LinkActor from "../src/runner-queue/link/link-actor.ts";
 import * as LinkOps from "../src/runner-queue/link/link-ops.ts";
+import * as ToldActor from "../src/runner-queue/link/told-actor.ts";
 import * as RunnerQueueParse from "../src/runner-queue/runner-queue-parse.ts";
 import * as RunnerQueueSql from "../src/runner-queue/runner-queue-sql.ts";
 import type * as Ctx from "../src/runner-queue/runner-queue-context.ts";
@@ -35,7 +36,6 @@ import { expectFixtureAnswer } from "./domain-replay.ts";
 import { ACCOUNTS, type Caller } from "./fixtures/fixture.ts";
 import { RUNNER_QUEUE_FIXTURES } from "./fixtures/runner-queue.ts";
 import { TEST_KEYS } from "./keys.ts";
-import FAILED_CAUSES from "../migrations/runner-queue/causes/0001-failed-causes.sql";
 import { testSeal } from "./seal.ts";
 
 const A = ACCOUNTS;
@@ -45,6 +45,7 @@ interface Fakes {
   /** Each send's message count, in turn. */
   readonly batches: number[];
   readonly disks: Inbound.RunnerDiskMessage[];
+  readonly links: Inbound.RunnerLinkMessage[];
   readonly removed: Inbound.RunnerRemovedMessage[];
   readonly machines: Inbound.RunnerMachineMessage[];
   readonly reads: string[];
@@ -60,11 +61,17 @@ interface Fakes {
   charges: { tenantId: number; body: unknown }[];
   /** What the payer's Tenant says to a container's start: null, or why not. */
   minutesRefused: string | null;
+  /** The refusal is the monthly limit on cloud machines: the Tenant says when it's lifted. */
+  limited: boolean;
+  /** When the Tenant says that limit is reached. */
+  limitedAt: number | null;
   admits: number[];
   /** Whether the payer's places are all taken, or its Tenant doesn't answer; each ask, as it came. */
   placesFull: boolean;
   placesAway: boolean;
   placeAsks: { holds: boolean; wants: boolean }[];
+  /** The machine the last ask for a place named. */
+  machineAsked: unknown;
 }
 
 function fakes(): Fakes & { readonly ports: Ctx.Ports } {
@@ -72,6 +79,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     sent: [],
     batches: [],
     disks: [],
+    links: [],
     removed: [],
     machines: [],
     reads: [],
@@ -83,10 +91,13 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     orgOwners: new Map(),
     charges: [],
     minutesRefused: null,
+    limited: false,
+    limitedAt: null,
     admits: [],
     placesFull: false,
     placesAway: false,
     placeAsks: [],
+    machineAsked: undefined,
   };
   return {
     ...f,
@@ -123,6 +134,18 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     set minutesRefused(v: string | null) {
       f.minutesRefused = v;
     },
+    get limited() {
+      return f.limited;
+    },
+    set limited(v: boolean) {
+      f.limited = v;
+    },
+    get limitedAt() {
+      return f.limitedAt;
+    },
+    set limitedAt(v: number | null) {
+      f.limitedAt = v;
+    },
     set booted(v: Ctx.Booted) {
       f.booted = v;
     },
@@ -151,6 +174,10 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
         if (f.failSends) throw new Error("queue unavailable");
         f.machines.push(message);
       },
+      async sendLink(message) {
+        if (f.failSends) throw new Error("queue unavailable");
+        f.links.push(message);
+      },
       async sendRemoved(message) {
         if (f.failSends) throw new Error("queue unavailable");
         f.removed.push(message);
@@ -161,18 +188,22 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
         return ids.filter((id) => owners.includes(id));
       },
       async askPlace(_tenantId, holder, ask) {
-        f.placeAsks.push(ask);
+        f.placeAsks.push({ holds: ask.holds, wants: ask.wants });
+        f.machineAsked = ask.machine;
         if (f.placesAway) return undefined;
         return {
           granted: ask.wants && !f.placesFull ? [holder] : [],
           places: 2,
           taken: f.placesFull ? 2 : 1,
           until: Date.now() + 15 * 60_000,
+          limitedAt: f.limitedAt,
         };
       },
       async admitMinutes(tenantId) {
         f.admits.push(tenantId);
-        return f.minutesRefused;
+        return f.minutesRefused === null
+          ? null
+          : { why: f.minutesRefused, waits: f.limited };
       },
       async chargeMinutes(tenantId, body) {
         if (f.failSends) throw new Error("tenant unavailable");
@@ -344,8 +375,16 @@ async function fresh(name: string): Promise<ReturnType<typeof fakes>> {
   return f;
 }
 
+/** auth's claim as a computer collects its credential: what constructs its queue (join-ops.ts). */
+const joined = (owner: "person" | "org" = "person"): Caller => ({
+  kind: "service",
+  iss: "auth",
+  purpose: "runner-joined",
+  for: owner,
+});
+
 async function register(name: string, capacity: number): Promise<void> {
-  await ok(name, "POST", "/", person, {
+  await ok(name, "POST", "/", joined(), {
     runnerId: name.slice(1),
     ownerId: A.person,
     ownerType: "User",
@@ -1285,64 +1324,6 @@ describe("what a session really ran on", () => {
   });
 });
 
-describe("a RunnerQueue made before the Remote Control link", () => {
-  it("migrates before it reads, so its first ack and report after the upgrade carry the link", async () => {
-    const f = await fresh(RN1);
-    await register(RN1, 2);
-    await ok(
-      RN1,
-      "POST",
-      "/jobs",
-      session("session"),
-      start("a-1", 901, "ann"),
-    );
-    const job = await take();
-    // Back to the schema before sessions v4 and outbox v3, as a queue last run by older code holds it,
-    // and a new isolate (no context yet).
-    await runInDurableObject(
-      env.RunnerQueueDomain.getByName(RN1),
-      (instance: RunnerQueueDomain, state: DurableObjectState) => {
-        const sql = state.storage.sql;
-        sql.exec("ALTER TABLE sessions DROP COLUMN remote_control_url");
-        sql.exec("ALTER TABLE outbox DROP COLUMN remote_control_url");
-        sql.exec(
-          "DELETE FROM _migrations WHERE (aspect = 'sessions' AND version = 4) " +
-            "OR (aspect = 'outbox' AND version = 3)",
-        );
-        // Older code recorded no version of this list (lib/migrate.ts Schema); a new isolate
-        // remembers nothing.
-        sql.exec("DELETE FROM _schema");
-        instance.context = undefined;
-        instance.schema.forget();
-      },
-    );
-    const link = "https://claude.ai/code/session_upgraded";
-    await ok(RN1, "POST", "/jobs/" + (job?.id ?? "") + "/ack", runnerSeal, {
-      ok: true,
-      native_id: "n-a",
-      remote_control_url: link,
-    });
-    await ok(RN1, "POST", "/report", runnerSeal, {
-      sessions: [
-        {
-          session: "a-1",
-          agent: "ann",
-          state: "asleep",
-          remote_control_url: link,
-        },
-      ],
-      folders: [],
-    });
-    await drain();
-    expect(
-      f.sent.map((m) => [m.session, m.state, m.remoteControlUrl ?? null]),
-    ).toEqual([
-      ["a-1", "running", link],
-      ["a-1", "asleep", link],
-    ]);
-  });
-});
-
 describe("a runner that can't keep a budget", () => {
   const agentWith = (budget: boolean) => ({
     login: "ann",
@@ -1448,6 +1429,98 @@ describe("a wake the runner refused", () => {
       state: "asleep",
       why: "failed: the disk is nearly full",
     });
+  });
+});
+
+describe("a turn its computer stopped under", () => {
+  /** The job githostd is handed next, as it sees it. */
+  const handed = async (): Promise<unknown> =>
+    Reflect.get(Object(await ok(RN1, "POST", "/jobs/take", runnerSeal)), "job");
+  const ackOk = async (job: unknown): Promise<void> => {
+    await ok(
+      RN1,
+      "POST",
+      "/jobs/" + String(Reflect.get(Object(job), "id")) + "/ack",
+      runnerSeal,
+      { ok: true, native_id: "n-1" },
+    );
+  };
+  const stopped = async (): Promise<void> => {
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "asleep",
+      machineStopped: true,
+    });
+    await drain();
+  };
+  const HOW = "its machine stopped in the middle of its turn";
+
+  it("puts it to sleep saying how, for its Account to wake, and fails it the third time in a row", async () => {
+    const f = await buildWorld();
+    await ackOk(await handed());
+    for (let i = 0; i < 2; i++) {
+      await stopped();
+      // The queue wakes nothing itself: only the Account knows what holds the agent.
+      expect(await handed()).toBeNull();
+      expect(f.sent.at(-1)).toMatchObject({
+        session: "s-1",
+        state: "asleep",
+        why: null,
+        cut: HOW,
+      });
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "running",
+      });
+    }
+    await stopped();
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "s-1",
+      state: "asleep",
+      why:
+        "failed: stopped 3 times in a row while it worked, the last time because " +
+        HOW,
+    });
+    expect(f.sent.at(-1)).not.toHaveProperty("cut");
+  });
+
+  it("starts the count again once it went to sleep at rest", async () => {
+    const f = await buildWorld();
+    await ackOk(await handed());
+    await stopped();
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "running",
+    });
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "asleep",
+    });
+    await drain();
+    expect(f.sent.at(-1)).not.toHaveProperty("cut");
+    for (let i = 0; i < 2; i++) {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "running",
+      });
+      await stopped();
+      expect(f.sent.at(-1)).toMatchObject({ state: "asleep", cut: HOW });
+    }
+  });
+
+  it("moves nothing for a session that isn't running", async () => {
+    const f = await buildWorld();
+    await ackOk(await handed());
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "asleep",
+    });
+    await drain();
+    const told = f.sent.length;
+    await stopped();
+    expect(f.sent.length).toBe(told);
+    expect(
+      (
+        await call(RN1, "PUT", "/sessions/nope/state", runnerSeal, {
+          state: "asleep",
+          machineStopped: true,
+        })
+      ).status,
+    ).toBe(404);
   });
 });
 
@@ -1675,7 +1748,7 @@ describe("who may call", () => {
     expect(again.status).toBe(403);
   });
 
-  it("lets the owner and an owner of the owning org in, and never an agent", async () => {
+  it("is constructed by auth for the owner it names, and lets the owner and an owner of the owning org in, never an agent", async () => {
     const f = await fresh(RN1);
     const stranger = await call(
       RN1,
@@ -1691,9 +1764,35 @@ describe("who may call", () => {
         capacity: 1,
       },
     );
-    expect(stranger.status).toBe(404);
+    expect(stranger.status).toBe(401);
+    // A person, even its owner, constructs none: a computer's queue is made as it joins.
+    expect(
+      (
+        await call(RN1, "POST", "/", person, {
+          runnerId: "rn1",
+          ownerId: A.person,
+          ownerType: "User",
+          name: "ci",
+          kind: "local",
+          capacity: 1,
+        })
+      ).status,
+    ).toBe(401);
+    // auth acting for another owner than the one named: not found.
+    expect(
+      (
+        await call(RN1, "POST", "/", joined("person"), {
+          runnerId: "rn1",
+          ownerId: A.org,
+          ownerType: "Organization",
+          name: "ci",
+          kind: "local",
+          capacity: 1,
+        })
+      ).status,
+    ).toBe(404);
     f.orgOwners.set(A.org, [A.person]);
-    await ok(RN1, "POST", "/", person, {
+    await ok(RN1, "POST", "/", joined("org"), {
       runnerId: "rn1",
       ownerId: A.org,
       ownerType: "Organization",
@@ -1701,10 +1800,8 @@ describe("who may call", () => {
       kind: "local",
       capacity: 1,
     });
-    expect(f.reads).toEqual([
-      "owners " + String(A.org),
-      "owners " + String(A.org),
-    ]);
+    // auth asked who owns the organization as the computer collected: the queue asks nobody.
+    expect(f.reads).toEqual([]);
     // The org's own agent, and a person's agent: neither sizes, revokes or stops through it.
     for (const path of ["/capacity", "/revoke", "/jobs"]) {
       const agent = await call(
@@ -1716,7 +1813,7 @@ describe("who may call", () => {
       );
       expect(agent.status).toBe(404);
     }
-    expect(f.reads).toHaveLength(2);
+    expect(f.reads).toHaveLength(0);
     const elsewhere = await call(
       RN1,
       "PUT",
@@ -1924,15 +2021,10 @@ describe("a computer's socket (MECHANISMS.md §8)", () => {
     });
   });
 
-  it("an idle computer keeps no alarm, and a silent one is offline the moment it's asked", async () => {
+  it("a silent computer is offline the moment it's asked", async () => {
     await fresh(RN1);
     await register(RN1, 2);
     const { closes } = await connect();
-    const alarm = await inside(
-      async (_instance, state) => await state.storage.getAlarm(),
-    );
-    // Nothing runs there and nothing is held: its death strands nothing, so nothing watches it.
-    expect(alarm).toBeNull();
     const asked = await inside((instance) => {
       const context = instance.initContext();
       if (context === undefined) throw new Error("not constructed");
@@ -2018,6 +2110,49 @@ describe("a computer's socket (MECHANISMS.md §8)", () => {
     expect(jobIds(back.frames)).toEqual([held]);
     back.ws.close(1000, "shutdown");
     await settle();
+  });
+
+  it("a turn its computer stopped under, off past the grace, is still said cut off when it's back", async () => {
+    const f = await buildWorld();
+    const { ws } = await connect();
+    await ok(RN1, "POST", "/jobs/j-1/ack", runnerSeal, { ok: true });
+    ws.close(4003, "dropped");
+    await settle();
+    await inside(async (instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE actor_queue SET scheduled = scheduled - ?",
+        LinkActor.GRACE_MS,
+      );
+      instance.context = undefined;
+      await instance.alarm();
+    });
+    await drain();
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "s-1",
+      state: "asleep",
+      why: LinkActor.LOST_WHY,
+    });
+    const told = f.sent.length;
+    const stopped = async (): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "asleep",
+        machineStopped: true,
+      });
+      await drain();
+    };
+    await stopped();
+    expect(f.sent.slice(told)).toMatchObject([
+      { session: "s-1", state: "running", why: null },
+      {
+        session: "s-1",
+        state: "asleep",
+        why: null,
+        cut: "its machine stopped in the middle of its turn",
+      },
+    ]);
+    // Said again (an answer lost on the way): settled, so it isn't woken twice.
+    await stopped();
+    expect(f.sent.length).toBe(told + 2);
   });
 
   it("a job taken over HTTP before the socket came up is held, not failed when its lease lapses", async () => {
@@ -2338,6 +2473,136 @@ describe("a computer's socket (MECHANISMS.md §8)", () => {
     expect(left).toEqual({ at, lost: 1 });
     ws.close(1000, "");
     await settle();
+  });
+
+  /** Every message due within `ms`, run as the alarm runs them. */
+  async function pass(ms: number): Promise<void> {
+    await inside(async (instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE actor_queue SET scheduled = scheduled - ?",
+        ms,
+      );
+      // As the runtime does when it fires.
+      await state.storage.deleteAlarm();
+      instance.context = undefined;
+      await instance.alarm();
+    });
+  }
+
+  /** As if it had left more than the grace ago. */
+  async function leftLongAgo(): Promise<void> {
+    await inside((instance, state) => {
+      const ago = LinkActor.GRACE_MS + 1_000;
+      state.storage.sql.exec("UPDATE runner SET left_at = left_at - ?", ago);
+      state.storage.sql.exec(
+        "UPDATE actor_queue SET scheduled = 0, payload = json_set(payload, '$.leftAt', json_extract(payload, '$.leftAt') - ?) WHERE type = 'link/lost'",
+        ago,
+      );
+      instance.context = undefined;
+    });
+  }
+
+  it("tells its owner's Account it's online once, however often it drops and comes back", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    let { ws } = await connect();
+    await pass(ToldActor.TELL_MS);
+    expect(f.links).toMatchObject([
+      { kind: "runner/link", runner: "rn1", online: true },
+    ]);
+    for (let i = 0; i < 3; i++) {
+      ws.close(4000, "network changed");
+      await settle();
+      ({ ws } = await connect());
+    }
+    await pass(LinkActor.GRACE_MS);
+    expect(f.links).toHaveLength(1);
+    // githostd restarts: a shutdown, and back before its owner is told.
+    ws.close(1000, "shutdown");
+    await settle();
+    ({ ws } = await connect());
+    await pass(LinkActor.GRACE_MS);
+    expect(f.links).toHaveLength(1);
+    ws.close(1000, "shutdown");
+    await settle();
+  });
+
+  it("an idle computer that goes silent, with nobody asking, is told offline", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    const { closes } = await connect();
+    await pass(ToldActor.TELL_MS);
+    expect(f.links.map((l) => l.online)).toEqual([true]);
+    // The slow watch is what looks: as it would with no ping since the socket opened.
+    const silent = LinkOps.IDLE_WATCH_MS;
+    await inside(async (instance, state) => {
+      const at = Number(await state.storage.getAlarm()) - Date.now();
+      expect(at).toBeGreaterThan(LinkOps.WATCH_MS);
+      expect(at).toBeLessThanOrEqual(silent);
+      for (const ws of state.getWebSockets(LinkOps.PUSH))
+        ws.serializeAttachment({ since: Date.now() - silent });
+      instance.context = undefined;
+      await instance.alarm();
+    });
+    await settle();
+    expect(closes).toEqual([4002]);
+    // At once: it had been quiet for minutes already. Its sessions have their grace still.
+    await pass(ToldActor.TELL_MS);
+    expect(f.links.map((l) => l.online)).toEqual([true, false]);
+    await leftLongAgo();
+    await pass(0);
+    await pass(ToldActor.TELL_MS);
+    expect(f.links).toHaveLength(2);
+  });
+
+  it("a computer back while its leaving is being sent is told online after", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    const first = await connect();
+    await pass(ToldActor.TELL_MS);
+    const send = f.ports.sendLink.bind(f.ports);
+    f.ports.sendLink = async (message) => {
+      await send(message);
+      f.ports.sendLink = send;
+      await inside((instance) => {
+        const context = instance.initContext();
+        if (context === undefined) throw new Error("not constructed");
+        LinkOps.accept(context, new WebSocketPair()[1], Date.now());
+      });
+    };
+    first.ws.close(1000, "shutdown");
+    await settle();
+    await pass(ToldActor.TELL_MS);
+    await pass(ToldActor.TELL_MS);
+    expect(f.links.map((l) => l.online)).toEqual([true, false, true]);
+  });
+
+  it("tells it offline at once on a shutdown, and only past the grace on a drop", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    const first = await connect();
+    await pass(ToldActor.TELL_MS);
+    first.ws.close(1000, "shutdown");
+    await settle();
+    // A send that fails is tried again.
+    f.failSends = true;
+    await pass(ToldActor.TELL_MS);
+    expect(f.links.map((l) => l.online)).toEqual([true]);
+    f.failSends = false;
+    await pass(60_000);
+    expect(f.links.map((l) => l.online)).toEqual([true, false]);
+
+    const second = await connect();
+    await pass(ToldActor.TELL_MS);
+    expect(f.links.map((l) => l.online)).toEqual([true, false, true]);
+    second.ws.close(4000, "network changed");
+    await settle();
+    await pass(ToldActor.TELL_MS);
+    expect(f.links).toHaveLength(3);
+    await leftLongAgo();
+    await pass(0);
+    await pass(ToldActor.TELL_MS);
+    expect(f.links.map((l) => l.online)).toEqual([true, false, true, false]);
   });
 
   it("is a computer's: a container takes over HTTP", async () => {
@@ -3003,6 +3268,15 @@ describe("a container runner", () => {
           chargeKey: "container:c0ffee:" + String(from) + ":" + String(from),
           period: "2027-01",
           seconds: 240,
+          // In money too: the stretch, at the size an agent gets when nobody asked for one.
+          machine: {
+            runnerId: "c0ffee",
+            agentId: 901,
+            size: "standard-1",
+            from,
+            to: from + 3 * 60_000 + 1_000,
+            end: true,
+          },
         },
       },
     ]);
@@ -3031,7 +3305,7 @@ describe("a container runner", () => {
     await ok(CN, "POST", "/ended", seal, {
       ran: { start, from: hour, to: hour + 10 * 60_000 },
     });
-    expect(f.charges.map((c) => c.body)).toEqual([
+    expect(f.charges.map((c) => c.body)).toMatchObject([
       {
         chargeKey: "container:c0ffee:" + String(start) + ":" + String(start),
         period: "2026-12",
@@ -3049,6 +3323,203 @@ describe("a container runner", () => {
         seconds: 71 * 60 - 3601,
       },
     ]);
+  });
+
+  it("stops at the month's limit asleep, waits without asking, and goes on when it's lifted", async () => {
+    const f = await fresh(CN);
+    const limit = "this account's cloud machines have reached their limit";
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    await later(0);
+    const job = await takeAs();
+    await ok(CN, "POST", "/jobs/" + idOf(job) + "/ack", seal, {
+      ok: true,
+      native_id: "n-1",
+    });
+    const at = Date.now();
+    f.limitedAt = at - 60_000;
+    f.minutesRefused = limit;
+    f.limited = true;
+    // A renewal brings the time, which the engine reads each minute.
+    await later(6 * 60_000);
+    await ok(CN, "POST", "/report", seal, {
+      sessions: [{ session: "c-1", agent: "ann", state: "running" }],
+      folders: [],
+      budgets: true,
+    });
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({
+      limitedAt: at - 60_000,
+    });
+    const boots = f.boots.length;
+    await ok(CN, "POST", "/ended", seal, {
+      ran: { start: at - 3600_000, from: at - 3600_000, to: at + 600_000 },
+    });
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({
+      sessions: [{ id: "c-1", state: "asleep" }],
+      openJobs: 1,
+    });
+    for (let i = 0; i < 3; i++) await later(60_000);
+    expect(f.boots).toHaveLength(boots);
+    expect(JSON.stringify(f.sent)).toContain("cloud machines reached their");
+    const asked = f.admits.length;
+    for (let i = 0; i < 3; i++) await later(60 * 60_000);
+    expect(f.admits).toHaveLength(asked);
+    f.minutesRefused = null;
+    f.limitedAt = null;
+    const tenant: Caller = {
+      kind: "service",
+      iss: "repo",
+      purpose: "places",
+      for: null,
+    };
+    await ok(CN, "POST", "/limit/lifted", tenant, {});
+    await later(0);
+    expect(f.boots).toHaveLength(boots + 1);
+    expect(await takeAs()).toMatchObject({ kind: "wake", session: "c-1" });
+  });
+
+  const LIMIT = "this account's cloud machines have reached their limit";
+  const report = (id: string) =>
+    ok(CN, "POST", "/report", seal, {
+      sessions: [{ session: id, agent: "ann", state: "running" }],
+      folders: [],
+      budgets: true,
+    });
+  /** `c-1` is at work in its container. */
+  async function atWork(): Promise<Fakes> {
+    const f = await fresh(CN);
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    await later(0);
+    const job = await takeAs();
+    await ok(CN, "POST", "/jobs/" + idOf(job) + "/ack", seal, {
+      ok: true,
+      native_id: "n-1",
+    });
+    return f;
+  }
+
+  it("goes by the new time once the limit is raised, and keeps the first while it's reached", async () => {
+    const f = await atWork();
+    const reached = Date.now() - 60_000;
+    const limitedAt = async (): Promise<unknown> =>
+      Reflect.get(Object(await ok(CN, "GET", "/", seal)), "limitedAt");
+    f.limitedAt = reached;
+    await later(6 * 60_000);
+    await report("c-1");
+    expect(await limitedAt()).toBe(reached);
+    // Said a little later: its ten minutes don't start again.
+    f.limitedAt = reached + 30_000;
+    await later(6 * 60_000);
+    await report("c-1");
+    expect(await limitedAt()).toBe(reached);
+    // Raised, to be reached later this month.
+    const next = Date.now() + 100 * 3600_000;
+    f.limitedAt = next;
+    await later(6 * 60_000);
+    await report("c-1");
+    expect(await limitedAt()).toBe(next);
+  });
+
+  it("keeps a wake that got its place after the limit, says why, and goes on when it's lifted", async () => {
+    const f = await atWork();
+    await ok(CN, "POST", "/ended", seal, {
+      ran: {
+        start: Date.now() - 60_000,
+        from: Date.now() - 60_000,
+        to: Date.now(),
+      },
+    });
+    const boots = f.boots.length;
+    f.placesFull = true;
+    await ok(CN, "POST", "/jobs", session("session"), {
+      ...firstJob("c-1"),
+      spec: { kind: "wake", agent: firstJob("c-1").spec.agent, session: "c-1" },
+    });
+    await later(0);
+    // Its first ask was let through, and it waits for a place. The limit is reached meanwhile.
+    f.placesFull = false;
+    f.limitedAt = Date.now() - 1;
+    f.minutesRefused = LIMIT;
+    f.limited = true;
+    await later(60_000);
+    expect(f.boots).toHaveLength(boots);
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({ openJobs: 1 });
+    expect(JSON.stringify(f.sent)).toContain("have reached their limit");
+    // The place it was given went back.
+    expect(f.placeAsks.at(-1)).toEqual({ holds: false, wants: false });
+    f.minutesRefused = null;
+    f.limitedAt = null;
+    await ok(
+      CN,
+      "POST",
+      "/limit/lifted",
+      { kind: "service", iss: "repo", purpose: "places", for: null },
+      {},
+    );
+    await later(0);
+    expect(f.boots).toHaveLength(boots + 1);
+  });
+
+  it("goes on when the limit is lifted though its container died just before it was reached", async () => {
+    const f = await atWork();
+    // Died ten seconds ago, the limit reached since, and heard of only now.
+    const died = Date.now() - 10_000;
+    f.limitedAt = died + 5_000;
+    f.minutesRefused = LIMIT;
+    f.limited = true;
+    await later(6 * 60_000);
+    await report("c-1");
+    await ok(CN, "POST", "/ended", seal, {
+      ran: {
+        start: Date.now() - 60_000,
+        from: Date.now() - 60_000,
+        to: died,
+      },
+    });
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({
+      sessions: [{ id: "c-1", state: "asleep" }],
+      openJobs: 1,
+    });
+  });
+
+  it("forgets its place and the limit as its container ends, though the Tenant doesn't answer", async () => {
+    const f = await atWork();
+    f.limitedAt = Date.now() + 3600_000;
+    await later(6 * 60_000);
+    await report("c-1");
+    f.placesAway = true;
+    await ok(CN, "POST", "/ended", seal, {
+      ran: {
+        start: Date.now() - 60_000,
+        from: Date.now() - 60_000,
+        to: Date.now(),
+      },
+    });
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({ limitedAt: null });
+  });
+
+  it("refuses to open a codespace at the limit as it's asked", async () => {
+    const f = await fresh(CN);
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    f.minutesRefused = "this account's cloud machines have reached their limit";
+    f.limited = true;
+    const { spec, ...rest } = firstJob("c-1");
+    const res = await call(CN, "POST", "/jobs", session("machine"), {
+      ...rest,
+      spec: { kind: "open", agent: spec.agent, session: "c-1", by: "ann" },
+    });
+    expect(res.status).toBe(403);
+    expect(await res.text()).toContain("over-limit");
+  });
+
+  it("refuses a new start at the month's limit, and says why", async () => {
+    const f = await fresh(CN);
+    f.minutesRefused = "this account's cloud machines have reached their limit";
+    f.limited = true;
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    await later(0);
+    expect(f.boots).toEqual([]);
+    expect(JSON.stringify(f.sent)).toContain("have reached their limit");
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({ openJobs: 0 });
   });
 
   it("isn't booted to start a session once its owner's minutes are spent, and says why; a stop is", async () => {
@@ -3172,7 +3643,7 @@ describe("a container runner", () => {
       expect(res.status).toBe(404);
       await res.body?.cancel();
     }
-    const registered = await call(CN, "POST", "/", person, {
+    const registered = await call(CN, "POST", "/", joined(), {
       runnerId: "c0ffee",
       ownerId: A.person,
       ownerType: "User",
@@ -3417,81 +3888,6 @@ describe("a container runner", () => {
       f.sent.filter((m) => m.state === "asleep").map((m) => m.why),
     ).toEqual(cases.map(([, cause]) => "failed: " + turn + cause));
     expect(JSON.stringify(f.sent)).not.toContain("words-of-the-run");
-  });
-
-  it("makes causes of the raw words it stored, in its sessions and the moves still on their way (queue-causes 1)", async () => {
-    await fresh(CN);
-    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
-    const turn = "failed: its last turn failed: ";
-    const gaveUp =
-      "failed: still on its owner's Claude usage limit after 24 waits in a row, so it isn't woken again until someone does";
-    const cases: readonly (readonly [string | null, string | null])[] = [
-      [
-        turn + "API Error: 400 words-of-the-run",
-        turn + "Claude's API refused the turn (400)",
-      ],
-      [
-        turn + "You've hit your weekly limit",
-        turn + "Claude's usage limit was reached",
-      ],
-      [
-        turn + "You've hit your context limit words-of-the-run",
-        turn + "Claude's API refused the turn",
-      ],
-      [turn + "words-of-the-run", turn + "Claude's API refused the turn"],
-      [
-        turn + "Claude was unavailable (503)",
-        turn + "Claude was unavailable (503)",
-      ],
-      [gaveUp + " (words-of-the-run)", gaveUp],
-      [
-        "failed: every container is in use",
-        "failed: every container is in use",
-      ],
-      ["stopped", "stopped"],
-      [null, null],
-    ];
-    const rows = await runInDurableObject(
-      env.RunnerQueueDomain.getByName(CN),
-      (_instance: RunnerQueueDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        cases.forEach(([raw], i) => {
-          sql.exec(
-            "INSERT INTO sessions (session_id, agent_id, agent_login, state, since, why) VALUES (?, 1, 'a', 'asleep', 7, ?)",
-            "raw-" + String(i),
-            raw,
-          );
-          sql.exec(
-            "INSERT INTO outbox (session, agent_id, state, why) VALUES (?, 1, 'asleep', ?)",
-            "raw-" + String(i),
-            raw,
-          );
-        });
-        const read = () => [
-          sql
-            .exec(
-              "SELECT * FROM sessions WHERE session_id LIKE 'raw-%' ORDER BY session_id",
-            )
-            .toArray(),
-          sql
-            .exec(
-              "SELECT * FROM outbox WHERE session LIKE 'raw-%' ORDER BY seq",
-            )
-            .toArray(),
-        ];
-        const before = read();
-        sql.exec(FAILED_CAUSES);
-        const once = read();
-        sql.exec(FAILED_CAUSES);
-        return { before, once, twice: read() };
-      },
-    );
-    expect(rows.once).toEqual(
-      rows.before.map((table) =>
-        table.map((r, i) => ({ ...r, why: cases[i]?.[1] })),
-      ),
-    );
-    expect(rows.twice).toEqual(rows.once);
   });
 
   it("takes a stop as done when the engine won't run a container for it", async () => {
@@ -3805,12 +4201,27 @@ describe("a container runner", () => {
     ]);
   });
 
-  it("says its machine failed when nobody asked it to end", async () => {
+  it("says its machine shut down when it went idle or was stopped, though nobody asked its session to end", async () => {
     const f = await fresh(CN);
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
     await answered();
     await ok(CN, "POST", "/report", seal, { sessions: [], folders: [] });
-    await ok(CN, "POST", "/ended", seal, { cut: "it ran out of memory" });
+    await ok(CN, "POST", "/ended", seal, { cut: "its container stopped" });
+    expect(f.machines.map((m) => m.state).slice(-2)).toEqual([
+      "Available",
+      "Shutdown",
+    ]);
+  });
+
+  it("says its machine failed when it ended with an error", async () => {
+    const f = await fresh(CN);
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    await answered();
+    await ok(CN, "POST", "/report", seal, { sessions: [], folders: [] });
+    await ok(CN, "POST", "/ended", seal, {
+      cut: "it ran out of memory",
+      failed: true,
+    });
     expect(f.machines.map((m) => m.state).slice(-2)).toEqual([
       "Available",
       "Failed",
@@ -4123,12 +4534,18 @@ describe("a container runner", () => {
       kind: "claims",
       claims: { kind: "service", purpose: "machine", for: id },
     });
-    await fresh(CN);
+    const f = await fresh(CN);
+    f.limitedAt = 1_800_000_000_000;
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
     expect(await ok(CN, "GET", "/machine/ls?path=", visitor(901))).toEqual({
       runner: { runnerId: "c0ffee", agentId: 901 },
       op: "ls",
     });
+    // Once it has its place, its answers say when the month's limit stops it.
+    await later(0);
+    const limited = await call(CN, "GET", "/machine/ls?path=", visitor(901));
+    expect(limited.headers.get("x-limited-at")).toBe("1800000000000");
+    await limited.body?.cancel();
     await fresh(RN1);
     await register(RN1, 1);
     const answers: [number, unknown][] = [];

@@ -89,9 +89,13 @@ async function postSession(
   return AccountOps.json(started, started.again ? 200 : 202);
 }
 
-/** DELETE /session: end the agent's session, and only that: the agent isn't suspended. */
-async function deleteSession(access: Account.ContextAccess): Promise<Response> {
-  await SessionOps.endSession(access, Date.now());
+/** DELETE /session: end the agent's session, and only that: the agent isn't suspended. With ?remoteControl=off, that too. */
+async function deleteSession(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const off = new URL(request.url).searchParams.get("remoteControl") === "off";
+  await SessionOps.endSession(access, Date.now(), off);
   return new Response(null, { status: 204 });
 }
 
@@ -143,6 +147,11 @@ async function getModel(access: Account.ContextAccess): Promise<Response> {
 /** GET /session/runs-on. */
 function getRunsOn(access: Account.ContextAccess): Response {
   return AccountOps.json(SessionOps.runsOn(access));
+}
+
+/** GET /session/ran. */
+function getRan(access: Account.ContextAccess): Response {
+  return AccountOps.json(SessionOps.lastRan(access));
 }
 
 /** PUT /session/role. */
@@ -220,6 +229,27 @@ async function getToken(
 /** GET /session/ends. */
 async function getEnds(access: Account.ContextAccess): Promise<Response> {
   return AccountOps.json(await SessionOps.endsOf(access));
+}
+
+/** POST /session/limited, {endsAt}. */
+async function postLimited(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  const endsAt: unknown = Reflect.get(Object(body), "endsAt");
+  if (
+    typeof endsAt !== "number" ||
+    !Number.isSafeInteger(endsAt) ||
+    endsAt <= 0
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "endsAt: when the container stops, in ms",
+    });
+  await SessionOps.machineLimited(access, endsAt, Date.now());
+  return new Response(null, { status: 204 });
 }
 
 /** GET /session/start-of. */
@@ -320,6 +350,23 @@ async function postMod(
   return Response.json(await SessionOps.startByMod(access, body, Date.now()));
 }
 
+/** POST /session/assign: an assignment's start, answered as {key, session, why}. */
+async function postAssign(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (!Inbound.isAssignStartMessage(body))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "An assign-start message",
+    });
+  return Response.json(
+    await SessionOps.startByAssign(access, body, Date.now()),
+  );
+}
+
 /** POST /session/wake-check. */
 async function postWakeCheck(
   access: Account.ContextAccess,
@@ -371,13 +418,16 @@ export {
   getReach,
   getSession,
   getEnds,
+  postLimited,
   getModel,
   getRunsOn,
+  getRan,
   getStartOf,
   putModel,
   getToken,
   postCovered,
   postHeard,
+  postAssign,
   postMod,
   postDisk,
   postMachineState,

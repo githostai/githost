@@ -7,6 +7,7 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
+import * as PlaceSql from "../../src/place/place-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import {
@@ -17,6 +18,8 @@ import {
   send,
   sentTo,
   serviceSeal,
+  setMembers,
+  storeRunner,
   stubOf,
 } from "./replay.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
@@ -54,6 +57,41 @@ const create = (name: string, grant: unknown = null) =>
   });
 
 describe("making an agent", () => {
+  it("chooses no place for it, with a computer or without: a start finds that out", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    expect((await construct("org")).status).toBe(201);
+    await setMembers("org", ["person"], []);
+    const placed = async (owner: "person" | "org", name: string) => {
+      const made = await stubOf(owner).fetch("https://auth/agents", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + (await principalSeal("person", "session")),
+        },
+        body: JSON.stringify({
+          name,
+          displayName: null,
+          budget: null,
+          grant: null,
+        }),
+      });
+      const body = await made.json<unknown>();
+      expect(made.status, JSON.stringify(body)).toBe(201);
+      return await runInDurableObject(
+        stubOf(owner),
+        (_i, state) =>
+          PlaceSql.selectUp(
+            state.storage.sql,
+            Number(field(body, "agent", "accountId")),
+          )[0] ?? null,
+      );
+    };
+    expect(await placed("person", "before")).toBeNull();
+    await storeRunner("person", false);
+    await storeRunner("org", false);
+    expect(await placed("person", "after")).toBeNull();
+    expect(await placed("org", "ours")).toBeNull();
+  });
+
   it("numbers it from the owner's block and makes it whole: row, grant, a first token that verifies", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
     const grant = {

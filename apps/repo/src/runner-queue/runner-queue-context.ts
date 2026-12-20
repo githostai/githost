@@ -1,5 +1,6 @@
 // The RunnerQueue Domain's state for one invocation (backend-types), and its ports: what it reaches
 // outside its own storage. Kept apart from the contract (runner-queue.ts), which callers import.
+import type * as MachineTime from "../tenant/machine-time/machine-time.ts";
 import type * as Places from "../tenant/places/places.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
 import type { AgentImage } from "@githost/lib/agent-image";
@@ -60,15 +61,21 @@ interface RunnerQueuePorts {
   sendDisk(message: Inbound.RunnerDiskMessage): Promise<void>;
   /** One send of its machine's transition to githost-session-moved. */
   sendMachine(message: Inbound.RunnerMachineMessage): Promise<void>;
+  /** One send of a computer's socket opening or closing to githost-session-moved. */
+  sendLink(message: Inbound.RunnerLinkMessage): Promise<void>;
   /** One send of a remove job's answer to githost-session-moved. */
   sendRemoved(message: Inbound.RunnerRemovedMessage): Promise<void>;
   /** Which of `ids` are owners of the organization `orgId` (its Tenant's members/which). */
   orgOwners(orgId: number, ids: readonly number[]): Promise<readonly number[]>;
   /**
-   * Whether the payer `tenantId` may start an agent's container: null, or why not, in its words
-   * (its Tenant's usage/minutes/admit). No answer is no refusal: it never throws.
+   * Whether the payer `tenantId` may start `runnerId`'s container: null, or why not, in its words
+   * (its Tenant's usage/minutes/admit). `waits`: the Tenant tells the runner when it may (POST
+   * /limit/lifted). No answer is no refusal: it never throws.
    */
-  admitMinutes(tenantId: number): Promise<string | null>;
+  admitMinutes(
+    tenantId: number,
+    runnerId: string,
+  ): Promise<{ readonly why: string; readonly waits: boolean } | null>;
   /**
    * The container `holder`'s place among the payer's agents running at once (its Tenant's places, kind
    * "session"): `holds` it already, `wants` one. undefined when the Tenant doesn't answer. Never throws.
@@ -76,7 +83,12 @@ interface RunnerQueuePorts {
   askPlace(
     tenantId: number,
     holder: string,
-    ask: { readonly holds: boolean; readonly wants: boolean },
+    ask: {
+      readonly holds: boolean;
+      readonly wants: boolean;
+      /** Its machine, whose time counts while it has the place. */
+      readonly machine: MachineTime.Machine;
+    },
   ): Promise<Places.Answer | undefined>;
   /** Charge the payer `tenantId` minutes, once by the charge's key (its Tenant's usage/ci/charge). */
   chargeMinutes(tenantId: number, body: Usage.CiChargeBody): Promise<void>;

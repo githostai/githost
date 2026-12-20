@@ -5,6 +5,8 @@
 // that was queued or on its way with the text in it, is read here for which cause it is. So the
 // runner's queue, auth and the Tenant each pass what they're told through here before keeping it.
 
+import { isModelName } from "./agent-model.ts";
+
 const REFUSED = "Claude's API refused the turn";
 const SPENT =
   "this agent's budget is spent, so the call wasn't made: whoever is above it can raise it";
@@ -14,7 +16,20 @@ const SENTENCES: ReadonlySet<string> = new Set([
   "Its budget is spent: funding it wakes it, with its memory.",
   "It has no working sign-in for the model.",
   "The model refused its last turn, and would refuse it again.",
+  "Its model wasn't found.",
+  // Auth reads these words too, to wake it when it's started again (ending.ts, session.ts waitsOnKey).
+  "There's no secret for its model that it can use.",
 ]);
+
+/**
+ * A model nobody has, named: the one sentence with a word of its own in it. The word is what the agent
+ * was started on, which whoever started it wrote, and only what reads as a model's name passes.
+ */
+const NO_MODEL = /^There's no model named (\S+) that it can use\.$/;
+
+/** Whether `text` is a cause in githostd's own words. */
+const isSentence = (text: string): boolean =>
+  SENTENCES.has(text) || isModelName(NO_MODEL.exec(text)?.[1]);
 
 /** The causes read here from a turn's own text, said as they are. */
 const SAID =
@@ -27,7 +42,7 @@ const GAVE_UP = /^(.*isn't woken again until someone does) \(.*$/s;
 
 /** A failed turn's own text (or a cause already said), as its cause: none of the text is in it. */
 function failedCause(text: string): string {
-  if (SENTENCES.has(text) || SAID.test(text)) return text;
+  if (isSentence(text) || SAID.test(text)) return text;
   // Auth reads these words to wake it once it's funded (session.ts waitsOnBudget).
   if (/budget is spent/i.test(text)) return SPENT;
   if (

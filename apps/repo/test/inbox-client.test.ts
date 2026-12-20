@@ -54,10 +54,6 @@ const CASES: Readonly<Record<keyof typeof F, Case>> = {
     f: F.repoStreamsPastAGap,
     call: (a) => InboxClient.replicate(a, person, F.repoStreamsPastAGap.body),
   },
-  repoFeedsAnOpenDecision: {
-    f: F.repoFeedsAnOpenDecision,
-    call: (a) => InboxClient.feed(a, person, F.repoFeedsAnOpenDecision.body),
-  },
   theOwnerListsUnreadThreads: {
     f: F.theOwnerListsUnreadThreads,
     call: (a) =>
@@ -95,21 +91,12 @@ const CASES: Readonly<Record<keyof typeof F, Case>> = {
   },
   theAgentAcksATakenDelivery: {
     f: F.theAgentAcksATakenDelivery,
-    call: (a) => InboxClient.ack(a, agent, "d-1"),
+    call: (a) => InboxClient.ack(a, agent, "0123456789ab"),
   },
   repoStreamsAWatchPutAndRemoved: {
     f: F.repoStreamsAWatchPutAndRemoved,
     call: (a) =>
       InboxClient.replicate(a, person, F.repoStreamsAWatchPutAndRemoved.body),
-  },
-  theOwnerReadsOpenDecisions: {
-    f: F.theOwnerReadsOpenDecisions,
-    call: (a) =>
-      InboxClient.decisions(a, person, {
-        repoIds: [],
-        cursor: null,
-        limit: 20,
-      }),
   },
   retireReadsTheAgentsOpenWork: {
     f: F.retireReadsTheAgentsOpenWork,

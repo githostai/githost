@@ -8,24 +8,11 @@
 import { isBuiltinBot } from "@githost/directory/read";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
+import { rank, ROLES } from "../repo/actions.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/pulls/0001-pulls.sql";
-import migration0002 from "../../migrations/pulls/0002-sweep.sql";
-import migration0003 from "../../migrations/pulls/0003-review-delegated.sql";
-import migration0004 from "../../migrations/pulls/0004-thread-roots.sql";
-import migration0005 from "../../migrations/pulls/0005-reach.sql";
-import migration0006 from "../../migrations/pulls/0006-verdicts.sql";
-import migration0007 from "../../migrations/pulls/0007-thread-count.sql";
-import migration0008 from "../../migrations/pulls/0008-proposals.sql";
-import migration0009 from "../../migrations/pulls/0009-review-comments-review.sql";
-import migration0010 from "../../migrations/pulls/0010-counts-unknown.sql";
-import migration0011 from "../../migrations/pulls/0011-code-oid.sql";
-import migration0012 from "../../migrations/pulls/0012-merged-into.sql";
-import migration0013 from "../../migrations/pulls/0013-let-go.sql";
-import migration0014 from "../../migrations/pulls/0014-head-kept.sql";
-import migration0015 from "../../migrations/pulls/0015-base-oid.sql";
-import via0001 from "../../migrations/review-via/0001-via.sql";
+import migration0015 from "../../migrations/pulls/0015-tables.sql";
+import migration0016 from "../../migrations/pulls/0016-roots-log.sql";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import type * as Issues from "../issues/issues.ts";
@@ -36,28 +23,8 @@ import * as Pulls from "./pulls.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 
 const pullsMigrations: readonly Migration[] = [
-  { aspect: "pulls", version: 1, name: "pulls", sql: migration0001 },
-  { aspect: "pulls", version: 2, name: "sweep", sql: migration0002 },
-  { aspect: "pulls", version: 3, name: "review-delegated", sql: migration0003 },
-  { aspect: "pulls", version: 4, name: "thread-roots", sql: migration0004 },
-  { aspect: "pulls", version: 5, name: "reach", sql: migration0005 },
-  { aspect: "pulls", version: 6, name: "verdicts", sql: migration0006 },
-  { aspect: "pulls", version: 7, name: "thread-count", sql: migration0007 },
-  { aspect: "pulls", version: 8, name: "proposals", sql: migration0008 },
-  {
-    aspect: "pulls",
-    version: 9,
-    name: "review-comments-review",
-    sql: migration0009,
-  },
-  { aspect: "pulls", version: 10, name: "counts-unknown", sql: migration0010 },
-  { aspect: "pulls", version: 11, name: "code-oid", sql: migration0011 },
-  { aspect: "pulls", version: 12, name: "merged-into", sql: migration0012 },
-  { aspect: "pulls", version: 13, name: "let-go", sql: migration0013 },
-  { aspect: "pulls", version: 14, name: "head-kept", sql: migration0014 },
-  { aspect: "pulls", version: 15, name: "base-oid", sql: migration0015 },
-  // Columns of reviews and review_comments: an aspect of its own, after the tables it adds to.
-  { aspect: "review-via", version: 1, name: "via", sql: via0001 },
+  { aspect: "pulls", version: 15, name: "tables", sql: migration0015 },
+  { aspect: "pulls", version: 16, name: "roots-log", sql: migration0016 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -121,7 +88,6 @@ type ReviewRow = {
   readonly revision: number;
   readonly commitOid: string;
   readonly teams: string;
-  readonly delegatedBy: string;
   readonly submittedAt: number;
   readonly version: number;
   readonly reach: string | null;
@@ -130,7 +96,7 @@ type ReviewRow = {
 const REVIEW_COLUMNS =
   "review_id AS reviewId, number, author_id AS authorId, author_owner_id AS authorOwnerId, " +
   "author_via AS authorVia, author_via_app AS authorViaApp, author_relation AS authorRelation, state, body, revision, commit_oid AS commitOid, teams, " +
-  "delegated_by AS delegatedBy, submitted_at AS submittedAt, version, reach";
+  "submitted_at AS submittedAt, version, reach";
 
 type ReviewCommentRow = {
   readonly commentId: number;
@@ -148,8 +114,6 @@ type ReviewCommentRow = {
   readonly startLine: number | null;
   readonly startSide: string | null;
   readonly commitOid: string;
-  /** The pull's head, where it holds the code of `commitOid` (only issue commits apart); else null. */
-  readonly headNow: string | null;
   readonly originalCommitOid: string;
   readonly originalLine: number;
   readonly originalStartLine: number | null;
@@ -167,9 +131,6 @@ const COMMENT_COLUMNS =
   "comment_id AS commentId, number, review_id AS reviewId, author_id AS authorId, " +
   "author_owner_id AS authorOwnerId, author_via AS authorVia, author_via_app AS authorViaApp, author_relation AS authorRelation, body, path, line, side, " +
   "start_line AS startLine, start_side AS startSide, commit_oid AS commitOid, " +
-  "(SELECT p.head_oid FROM pulls p WHERE p.number = review_comments.number AND p.code_oid = " +
-  ProvenanceSql.codeSql("review_comments.commit_oid") +
-  ") AS headNow, " +
   "original_commit_oid AS originalCommitOid, original_line AS originalLine, " +
   "original_start_line AS originalStartLine, diff_hunk AS diffHunk, in_reply_to AS inReplyTo, " +
   "created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt, version, reach, " +
@@ -301,7 +262,6 @@ function fromReviewRow(repoId: number, row: ReviewRow): Pulls.ReviewVal {
     commitOid: row.commitOid,
     revision: row.revision > 0 ? row.revision : null,
     submittedAt: row.submittedAt,
-    delegatedBy: numbersIn(row.delegatedBy),
     version: String(row.version),
     ...reachField(row.reach),
   };
@@ -340,8 +300,7 @@ function fromCommentRow(
     startSide: sideOrNull(row.startSide),
     // The latest commit its line applies to (GitHub's commit_id): a comment on an issue since moved
     // the head and not the line. One whose line a push outdated stays where it was.
-    commitOid:
-      row.line === null ? row.commitOid : (row.headNow ?? row.commitOid),
+    commitOid: row.commitOid,
     originalCommitOid: row.originalCommitOid,
     originalLine: row.originalLine,
     originalStartLine: row.originalStartLine,
@@ -391,13 +350,12 @@ type PullInsert = {
 function insertPull(sql: SqlStorage, pull: PullInsert): void {
   sql
     .exec(
-      "INSERT INTO pulls (number, head_ref, head_oid, code_oid, head_repo_id, base_ref, base_oid, draft, " +
+      "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, draft, " +
         "maintainer_can_modify, waiting_on, act, topic) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING number",
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING number",
       pull.number,
       pull.head.ref,
       pull.head.oid,
-      ProvenanceSql.codeOf(sql, pull.head.oid),
       pull.head.repoId,
       pull.base.ref,
       pull.base.oid,
@@ -462,8 +420,8 @@ function updatePull(sql: SqlStorage, update: PullUpdate): void {
   const columns: string[] = [];
   const values: (string | number | null)[] = [];
   if (update.headOid !== undefined) {
-    columns.push("head_oid = ?", "code_oid = ?");
-    values.push(update.headOid, ProvenanceSql.codeOf(sql, update.headOid));
+    columns.push("head_oid = ?");
+    values.push(update.headOid);
   }
   if (update.headGoneAt !== undefined) {
     columns.push("head_gone_at = ?");
@@ -547,19 +505,6 @@ function updatePull(sql: SqlStorage, update: PullUpdate): void {
       update.number,
     )
     .toArray();
-}
-
-/**
- * The head follows a commit that stands for the same code (Refs.Write.standsFor): no new revision, so
- * what was decided at this one stands. Its size and mergeability are the new head's to compute.
- */
-function followHead(sql: SqlStorage, number: number, head: Repo.Oid): void {
-  sql.exec(
-    "UPDATE pulls SET head_oid = ?, commits = NULL, additions = NULL, deletions = NULL, " +
-      "changed_files = NULL, version = version + 1 WHERE number = ?",
-    head,
-    number,
-  );
 }
 
 function selectPullRow(sql: SqlStorage, number: number): PullRow | undefined {
@@ -805,6 +750,24 @@ function selectOpenPullsWithHead(
     .map((r) => r.number);
 }
 
+/** The newest merged pull whose head was this repository's branch `ref` at `oid`, and the base it merged into. */
+function selectMergedFrom(
+  sql: SqlStorage,
+  repoId: number,
+  ref: string,
+  oid: Repo.Oid,
+): { readonly number: number; readonly baseRef: string } | undefined {
+  return sql
+    .exec<{ number: number; baseRef: string }>(
+      "SELECT number, base_ref AS baseRef FROM pulls " +
+        "WHERE head_repo_id = ? AND head_ref = ? AND head_oid = ? AND merged_at IS NOT NULL ORDER BY number DESC LIMIT 1",
+      repoId,
+      ref,
+      oid,
+    )
+    .toArray()[0];
+}
+
 /** Pulls headed in repository `headRepoId` marked head-gone (`gone`), or not, by number, at most `limit`. */
 function selectPullsHeadedIn(
   sql: SqlStorage,
@@ -874,11 +837,10 @@ function selectOpenPullsForHeads(
   const numbers = sql
     .exec<{ number: number }>(
       "SELECT p.number FROM pulls p JOIN issues i ON i.number = p.number " +
-        "WHERE p.head_repo_id = ? AND p.head_ref IN (" +
-        refs.map(() => "?").join(", ") +
-        ") AND i.state = 'open' ORDER BY p.head_ref, p.number LIMIT ?",
+        "WHERE p.head_repo_id = ? AND p.head_ref IN (SELECT value FROM json_each(?)) " +
+        "AND i.state = 'open' ORDER BY p.head_ref, p.number LIMIT ?",
       repoId,
-      ...refs,
+      JSON.stringify(refs),
       limit,
     )
     .toArray();
@@ -1237,8 +1199,6 @@ type ReviewInsert = {
   readonly teams: readonly number[];
   /** The act that gives it: whose side it's on, and what its giver could do. */
   readonly act: Acts.Def;
-  /** Who delegated it, when it was given through a decision. */
-  readonly delegatedBy: readonly Repo.AccountId[];
   readonly at: Repo.Millis;
   /** As judged (IssuesReach.storedReach). */
   readonly reach: string | null;
@@ -1248,8 +1208,8 @@ function insertReview(sql: SqlStorage, review: ReviewInsert): void {
   sql
     .exec(
       "INSERT INTO reviews (review_id, number, author_id, author_owner_id, author_via, author_via_app, author_relation, state, body, " +
-        "revision, commit_oid, teams, delegated_by, act, submitted_at, updated_at, reach) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING review_id",
+        "revision, commit_oid, teams, act, submitted_at, updated_at, reach) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING review_id",
       review.reviewId,
       review.number,
       review.author.accountId,
@@ -1262,25 +1222,43 @@ function insertReview(sql: SqlStorage, review: ReviewInsert): void {
       review.revision,
       review.commitOid,
       JSON.stringify(review.teams),
-      JSON.stringify(review.delegatedBy),
       ActsSql.put(sql, review.act),
       review.at,
       review.at,
       review.reach,
     )
     .toArray();
-  // The reviewer's standing review: an approval or change request always; a comment only over
-  // another comment, so a later remark doesn't hide a verdict.
+  keepVerdict(
+    sql,
+    review.number,
+    review.author.accountId,
+    review.reviewId,
+    review.state,
+  );
+}
+
+/**
+ * The reviewer's standing review on pull `number`, with review `reviewId` (`state`) taken: an
+ * approval or change request always; a comment only over another comment, so a later remark doesn't
+ * hide a verdict. Reviews taken in the order they were made leave each reviewer's as it stands.
+ */
+function keepVerdict(
+  sql: SqlStorage,
+  number: number,
+  authorId: number,
+  reviewId: number,
+  state: string,
+): void {
   sql
     .exec(
       "INSERT INTO review_verdicts (number, author_id, review_id) VALUES (?, ?, ?) " +
         "ON CONFLICT (number, author_id) DO UPDATE SET review_id = excluded.review_id " +
         "WHERE ? <> 'COMMENTED' OR (SELECT state FROM reviews WHERE review_id = review_verdicts.review_id) = 'COMMENTED' " +
         "RETURNING review_id",
-      review.number,
-      review.author.accountId,
-      review.reviewId,
-      review.state,
+      number,
+      authorId,
+      reviewId,
+      state,
     )
     .toArray();
 }
@@ -1300,7 +1278,7 @@ function selectReviewerVerdicts(
       "SELECT " +
         "r.review_id AS reviewId, r.number, r.author_id AS authorId, r.author_owner_id AS authorOwnerId, " +
         "r.author_via AS authorVia, r.author_via_app AS authorViaApp, r.author_relation AS authorRelation, r.state, r.body, r.revision, r.commit_oid AS commitOid, r.teams, " +
-        "r.delegated_by AS delegatedBy, r.submitted_at AS submittedAt, r.version, r.reach" +
+        "r.submitted_at AS submittedAt, r.version, r.reach" +
         " FROM review_verdicts v JOIN reviews r ON r.review_id = v.review_id " +
         "WHERE v.number = ? ORDER BY v.review_id DESC LIMIT ?",
       number,
@@ -1396,7 +1374,22 @@ function selectReviews(
   };
 }
 
-/** The approvals and change requests standing at `revision`: (review, author) pairs. */
+/**
+ * A verdict (review `r`, given by act `a`) counts only if its giver had write access when they gave
+ * it. A reader's is kept and shown, and decides nothing. An act that names someone and holds no role is
+ * from before acts kept one, when only someone with write access could give a verdict (settleReview
+ * stores none without a role now), so it counts as theirs. The gate asks besides whether its giver can
+ * write still (merge-reviewers.ts).
+ * Asked of each reviewer's latest verdict, never to choose it: otherwise someone who approved as a
+ * writer, then asked for changes as a reader, would go back to approving.
+ */
+const COUNTS = `((a.role IS NULL AND a.account_id IS NOT NULL) OR a.role IN (${ROLES.filter(
+  (role) => rank(role) >= rank("write"),
+)
+  .map((role) => "'" + role + "'")
+  .join(", ")}))`;
+
+/** Each reviewer's latest approval or change request given at `revision`, of those that count (COUNTS). */
 function selectStanding(
   sql: SqlStorage,
   number: number,
@@ -1409,8 +1402,10 @@ function selectStanding(
 }[] {
   return sql
     .exec<{ reviewId: number; authorId: number; state: string; teams: string }>(
-      "SELECT review_id AS reviewId, author_id AS authorId, state, teams FROM reviews " +
-        "WHERE number = ? AND revision = ? AND state IN ('APPROVED', 'CHANGES_REQUESTED') ORDER BY review_id",
+      "SELECT r.review_id AS reviewId, r.author_id AS authorId, r.state, r.teams " +
+        "FROM reviews r JOIN acts a ON a.id = r.act JOIN (SELECT MAX(review_id) AS id FROM reviews " +
+        "WHERE number = ? AND revision = ? AND state IN ('APPROVED', 'CHANGES_REQUESTED') GROUP BY author_id) v " +
+        `ON r.review_id = v.id WHERE ${COUNTS} ORDER BY r.review_id`,
       number,
       revision,
     )
@@ -1421,6 +1416,7 @@ function selectStanding(
 /**
  * Each reviewer's latest verdict, the most recently changed first (a dismissal changes it), at
  * most `limit`: what the Tenant's review list keeps by reviewer, with the revision it was given at.
+ * Whether or not it counts: the list shows each reader only their own.
  */
 function selectLatestVerdicts(
   sql: SqlStorage,
@@ -1475,22 +1471,27 @@ function selectRevision(sql: SqlStorage, number: number): number {
   );
 }
 
-/** The most reviewers' verdicts the gate weighs; selectVerdicts answers one more to say "past it". */
+/**
+ * The most reviewers' verdicts the gate weighs; selectVerdicts answers one more to say "past it". As many
+ * more may give one that doesn't count, so readers never take a writer's place.
+ */
 const MAX_VERDICTS = 1000;
 
 /**
- * Whether one more reviewer's verdict would put pull `number` past MAX_VERDICTS reviewers the gate
- * weighs: `authorId` has none there yet, and MAX_VERDICTS others have (one bounded count).
+ * Whether `authorId`'s verdict on pull `number` would be one reviewer too many: they have none of its kind
+ * there yet, and MAX_VERDICTS others have one. `counts`: whether theirs would count (COUNTS).
  */
 function verdictsFull(
   sql: SqlStorage,
   number: number,
   authorId: number,
+  counts: boolean,
 ): boolean {
   const row = sql
     .exec<{ n: number; mine: number }>(
-      "SELECT count(DISTINCT author_id) AS n, count(CASE WHEN author_id = ? THEN 1 END) AS mine " +
-        "FROM reviews WHERE number = ? AND state IN ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED')",
+      "SELECT count(DISTINCT r.author_id) AS n, count(CASE WHEN r.author_id = ? THEN 1 END) AS mine " +
+        "FROM reviews r JOIN acts a ON a.id = r.act " +
+        `WHERE r.number = ? AND r.state IN ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED') AND ${counts ? "" : "NOT "}${COUNTS}`,
       authorId,
       number,
     )
@@ -1500,7 +1501,7 @@ function verdictsFull(
 
 /**
  * Each reviewer's latest verdict (approve, request changes, or a dismissal of either), at any
- * revision: the gate's input. At most one row per reviewer, and reviewers per pull are bounded by
+ * revision, of those that count (COUNTS): the gate's input. At most one row per reviewer, and reviewers per pull are bounded by
  * submitReview, so this is bounded work.
  */
 function selectVerdicts(
@@ -1530,7 +1531,7 @@ function selectVerdicts(
         "a.role_from AS roleFrom, a.role_from_login AS roleFromLogin, r.state, r.revision, r.teams " +
         "FROM reviews r JOIN acts a ON a.id = r.act JOIN (SELECT MAX(review_id) AS id FROM reviews " +
         "WHERE number = ? AND state IN ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED') GROUP BY author_id) v " +
-        "ON r.review_id = v.id ORDER BY r.author_id LIMIT ?",
+        `ON r.review_id = v.id WHERE ${COUNTS} ORDER BY r.author_id LIMIT ?`,
       number,
       MAX_VERDICTS + 1,
     )
@@ -1544,6 +1545,20 @@ function selectVerdicts(
           : { accountId: roleFrom, login: roleFromLogin ?? "" },
       teams: numbersIn(r.teams),
     }));
+}
+
+/** Whose latest verdict approves or asks for changes and doesn't count, for they couldn't write when they gave it (COUNTS). */
+function selectNotCounted(sql: SqlStorage, number: number): number[] {
+  return sql
+    .exec<{ authorId: number }>(
+      "SELECT r.author_id AS authorId FROM reviews r JOIN acts a ON a.id = r.act JOIN (SELECT MAX(review_id) AS id FROM reviews " +
+        "WHERE number = ? AND state IN ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED') GROUP BY author_id) v " +
+        `ON r.review_id = v.id WHERE r.state <> 'DISMISSED' AND NOT ${COUNTS} ORDER BY r.author_id LIMIT ?`,
+      number,
+      MAX_VERDICTS,
+    )
+    .toArray()
+    .map((r) => r.authorId);
 }
 
 /** Who pushed revision `revision` of pull `number`, if anyone is recorded. */
@@ -1633,18 +1648,21 @@ function baseChangedSince(
   );
 }
 
+/** `relation`: how its author stands, when they're the one rewriting it; else it stays as it was. */
 function updateReview(
   sql: SqlStorage,
   reviewId: number,
   state: string,
   body: string,
+  relation: Issues.AuthorRelation | undefined,
   now: Repo.Millis,
 ): void {
   sql
     .exec(
-      "UPDATE reviews SET state = ?, body = ?, updated_at = ?, version = version + 1 WHERE review_id = ? RETURNING review_id",
+      "UPDATE reviews SET state = ?, body = ?, author_relation = COALESCE(?, author_relation), updated_at = ?, version = version + 1 WHERE review_id = ? RETURNING review_id",
       state,
       body,
+      relation ?? null,
       now,
       reviewId,
     )
@@ -1925,16 +1943,19 @@ function selectRepoReviewComments(
   return selectCommentPage(sql, repoId, "1 = 1", [], after, limit, skip);
 }
 
+/** `relation`, as updateReview's. */
 function updateReviewCommentBody(
   sql: SqlStorage,
   commentId: number,
   body: string,
+  relation: Issues.AuthorRelation | undefined,
   now: Repo.Millis,
 ): void {
   sql
     .exec(
-      "UPDATE review_comments SET body = ?, updated_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
+      "UPDATE review_comments SET body = ?, author_relation = COALESCE(?, author_relation), updated_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
       body,
+      relation ?? null,
       now,
       commentId,
     )
@@ -2533,6 +2554,17 @@ function selectShows(sql: SqlStorage, oid: string): boolean {
   );
 }
 
+/** Which of `oids` (a JSON array) a merged pull request has as its head: a seek each (pulls_head_oid). */
+function selectMergedHeads(sql: SqlStorage, oids: string): string[] {
+  return sql
+    .exec<{ oid: string }>(
+      "SELECT DISTINCT head_oid AS oid FROM pulls WHERE head_oid IN (SELECT value FROM json_each(?)) AND merged_at IS NOT NULL",
+      oids,
+    )
+    .toArray()
+    .map((r) => r.oid);
+}
+
 /** A pull merged by one of `oids`: its number, merger and body (pulls_merged_oid). */
 type MergedByRow = {
   readonly number: number;
@@ -2572,9 +2604,19 @@ const rootsWhere = (which: string): readonly string[] => [
   `SELECT rowid AS k, head_oid AS oid FROM pulls WHERE let_go_at IS NULL AND ${which}`,
   `SELECT rowid AS k, base_oid AS oid FROM pulls WHERE let_go_at IS NULL AND ${which}`,
   `SELECT rowid AS k, merged_oid AS oid FROM pulls WHERE merged_oid IS NOT NULL AND let_go_at IS NULL AND ${which}`,
-  `SELECT h.rowid AS k, h.held_oid AS oid FROM fork_pull_heads h JOIN pulls ON pulls.number = h.number WHERE h.held_oid IS NOT NULL AND pulls.let_go_at IS NULL AND ${which}`,
 ];
-const ROOTS: readonly string[] = rootsWhere("true");
+/** The stored fork heads (fork_pull_heads) of the pulls `which` says. */
+const heldWhere = (which: string): string =>
+  `SELECT h.rowid AS k, h.held_oid AS oid FROM fork_pull_heads h JOIN pulls ON pulls.number = h.number WHERE h.held_oid IS NOT NULL AND pulls.let_go_at IS NULL AND ${which}`;
+/**
+ * Every stored fork head is a root, without asking its pull: letting go of a pull deletes its row in
+ * the same transaction (letGo), and no copy stores one after (forks-copy.ts). So this reads one
+ * table, and that table's triggers log all there is to it (migrations/fork-pull-heads).
+ */
+const ROOTS: readonly string[] = [
+  ...rootsWhere("true"),
+  "SELECT rowid AS k, held_oid AS oid FROM fork_pull_heads WHERE held_oid IS NOT NULL",
+];
 
 /**
  * ROOTS in two, for removing a commit for good (packs/holders.ts): what open pulls keep, which only
@@ -2583,8 +2625,14 @@ const ROOTS: readonly string[] = rootsWhere("true");
  */
 const OPEN =
   "merged_at IS NULL AND EXISTS (SELECT 1 FROM issues i WHERE i.number = pulls.number AND i.state = 'open')";
-const OPEN_ROOTS: readonly string[] = rootsWhere(`(${OPEN})`);
-const DONE_ROOTS: readonly string[] = rootsWhere(`NOT (${OPEN})`);
+const OPEN_ROOTS: readonly string[] = [
+  ...rootsWhere(`(${OPEN})`),
+  heldWhere(`(${OPEN})`),
+];
+const DONE_ROOTS: readonly string[] = [
+  ...rootsWhere(`NOT (${OPEN})`),
+  heldWhere(`NOT (${OPEN})`),
+];
 
 /**
  * The pulls, open or done (closed or merged) as `which` says, whose head, base, merge or stored fork head is one of
@@ -2709,7 +2757,7 @@ function selectHeads(sql: SqlStorage, limit: number): Repo.Oid[] {
     .map((r) => r.oid);
 }
 
-/** The open pulls whose head has `oid`'s code, by number, at most `limit` (the pulls_code_oid index). */
+/** The open pulls whose head is `oid`, by number, at most `limit` (the pulls_head_oid index). */
 function selectOpenAtHead(
   sql: SqlStorage,
   oid: Repo.Oid,
@@ -2718,8 +2766,8 @@ function selectOpenAtHead(
   return sql
     .exec<{ number: number }>(
       "SELECT p.number FROM pulls p JOIN issues i ON i.number = p.number " +
-        "WHERE p.code_oid = ? AND p.merged_at IS NULL AND i.state = 'open' ORDER BY p.number LIMIT ?",
-      ProvenanceSql.codeOf(sql, oid),
+        "WHERE p.head_oid = ? AND p.merged_at IS NULL AND i.state = 'open' ORDER BY p.number LIMIT ?",
+      oid,
       limit,
     )
     .toArray()
@@ -2727,19 +2775,69 @@ function selectOpenAtHead(
 }
 
 /**
- * Each reviewer's standing review, built again from the reviews a restore brought (pulls/0006's own
- * query): an export leaves review_verdicts out as derived. Into an empty table.
+ * review_verdicts built again from the reviews a restore brought, a page past review `after` at a
+ * time, in the order they were made (keepVerdict): an export leaves it out as derived. How many it
+ * took, and the last id.
  */
-function rebuildVerdicts(sql: SqlStorage): void {
-  sql.exec(
-    "INSERT INTO review_verdicts (number, author_id, review_id) SELECT number, author_id, " +
-      "COALESCE(MAX(CASE WHEN state <> 'COMMENTED' THEN review_id END), MAX(review_id)) " +
-      "FROM reviews GROUP BY number, author_id",
-  );
+function keepVerdictsFrom(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): { readonly taken: number; readonly last: number | undefined } {
+  const page = sql
+    .exec<{
+      reviewId: number;
+      number: number;
+      authorId: number;
+      state: string;
+    }>(
+      "SELECT review_id AS reviewId, number, author_id AS authorId, state FROM reviews WHERE review_id > ? ORDER BY review_id LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray();
+  for (const r of page)
+    keepVerdict(sql, r.number, r.authorId, r.reviewId, r.state);
+  return { taken: page.length, last: page.at(-1)?.reviewId };
+}
+
+/** Open pull requests from `branch` of repository `repoId`, or into it, newest first. */
+function selectOpenAt(
+  sql: SqlStorage,
+  repoId: number,
+  branch: string,
+  limit: number,
+): {
+  readonly number: number;
+  readonly title: string;
+  readonly head_ref: string;
+  readonly base_ref: string;
+  readonly draft: number;
+}[] {
+  return sql
+    .exec<{
+      number: number;
+      title: string;
+      head_ref: string;
+      base_ref: string;
+      draft: number;
+    }>(
+      `SELECT p.number, i.title, p.head_ref, p.base_ref, p.draft
+       FROM pulls p JOIN issues i ON i.number = p.number
+       WHERE i.state = 'open' AND ((p.head_ref = ? AND p.head_repo_id = ?) OR p.base_ref = ?)
+       ORDER BY p.number DESC LIMIT ?`,
+      branch,
+      repoId,
+      branch,
+      limit,
+    )
+    .toArray();
 }
 
 export {
-  rebuildVerdicts,
+  selectMergedHeads,
+  selectOpenAt,
+  keepVerdictsFrom,
   selectOpenRequestsOf,
   selectOpenRequestsOn,
   selectShows,
@@ -2768,7 +2866,6 @@ export {
   VERSIONS_TABLE,
   nextId,
   insertPull as insert,
-  followHead,
   selectOpenProposal,
   selectAct,
   updatePull as update,
@@ -2777,6 +2874,7 @@ export {
   selectPull as select,
   selectPulls as list,
   selectOpenPullsWithHead,
+  selectMergedFrom,
   selectPullsHeadedIn,
   selectGoneHeadedIn,
   markHeadKept,
@@ -2803,6 +2901,7 @@ export {
   MAX_VERDICTS,
   verdictsFull,
   selectVerdicts,
+  selectNotCounted,
   selectPusher,
   countUnresolvedThreads,
   selectStanding,

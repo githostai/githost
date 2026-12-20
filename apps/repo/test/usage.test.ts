@@ -17,6 +17,8 @@ import type * as Usage from "../src/tenant/usage/usage.ts";
 
 const NOW = Date.UTC(2026, 11, 14, 12);
 const GB = 1_000_000_000;
+/** A reservation's id. */
+const ID = /^r\d+$/;
 
 const FREE: Usage.Limits = {
   unlimited: false,
@@ -58,6 +60,10 @@ function thrown(fn: () => unknown): HttpError {
   throw new Error("expected an HttpError");
 }
 
+/** Rows written so far, index entries left out. */
+const totalChanges = (sql: SqlStorage): number =>
+  sql.exec<{ n: number }>("SELECT total_changes() AS n").one().n;
+
 /** Store `bytes` for `repoId` through a reservation and its settle. */
 function store(
   sql: SqlStorage,
@@ -84,17 +90,17 @@ describe("usage", () => {
         [],
         NOW,
       );
-      expect(first).toEqual({ reservationId: "r1", warnings: [] });
+      expect(first.reservationId).toMatch(ID);
+      expect(first.warnings).toEqual([]);
       const second = UsageOps.reserve(
         sql,
         { repoId: 1, bytes: 750_000_000, use: "artifact" },
         [],
         NOW,
       );
-      expect(second).toEqual({
-        reservationId: "r2",
-        warnings: [{ limit: "storage", level: 80 }],
-      });
+      expect(second.reservationId).toMatch(ID);
+      expect(second.reservationId).not.toBe(first.reservationId);
+      expect(second.warnings).toEqual([{ limit: "storage", level: 80 }]);
       expect(UsageOps.usage(sql, NOW).usage.reservedBytes).toBe(850_000_000);
     });
   });
@@ -178,7 +184,7 @@ describe("usage", () => {
           [],
           NOW,
         ).reservationId,
-      ).toBe("r1");
+      ).toMatch(ID);
       // Deleting branches adds nothing and is a way to free some.
       expect(
         UsageOps.reserve(
@@ -187,7 +193,7 @@ describe("usage", () => {
           [],
           NOW,
         ).reservationId,
-      ).toMatch(/^r\d+$/);
+      ).toMatch(ID);
     });
   });
 
@@ -321,7 +327,140 @@ describe("usage", () => {
           [],
           later,
         ).reservationId,
-      ).toBe("r2");
+      ).toMatch(ID);
+    });
+  });
+
+  it("counts a settle that comes after its reservation expired, once", async () => {
+    await withUsage((sql) => {
+      const { reservationId } = UsageOps.reserve(
+        sql,
+        { repoId: 1, bytes: 1_000, use: "push" },
+        [],
+        NOW,
+      );
+      const later = NOW + UsageOps.RESERVATION_TTL_MS + 1;
+      UsageOps.prune(sql, later);
+      expect(UsageOps.usage(sql, later).usage.reservedBytes).toBe(0);
+      for (let i = 0; i < 2; i++) {
+        UsageOps.settle(
+          sql,
+          { repoId: 1, id: "late", reservationId, bytes: 900 },
+          later,
+        );
+        expect(UsageOps.usage(sql, later).usage.storageBytes).toBe(900);
+      }
+      // One nothing settles is forgotten with the ids, after the keep.
+      UsageOps.reserve(sql, { repoId: 1, bytes: 1_000, use: "push" }, [], NOW);
+      UsageOps.prune(sql, later + UsageOps.KEEP_MS);
+      expect(
+        sql.exec<{ n: number }>("SELECT count(*) AS n FROM reservations").one()
+          .n,
+      ).toBe(0);
+    });
+  });
+
+  it("starts a counted repository's row at no bytes, for what it stores later", async () => {
+    await withUsage((sql) => {
+      const { reservationId } = UsageOps.reserve(
+        sql,
+        { repoId: 4, bytes: 0, use: "push", repo: true },
+        [],
+        NOW,
+      );
+      UsageOps.settle(
+        sql,
+        { repoId: 4, id: "create:4", reservationId, bytes: 0 },
+        NOW,
+      );
+      expect(
+        sql.exec("SELECT repo_id AS repoId, bytes FROM usage_repos").toArray(),
+      ).toEqual([{ repoId: 4, bytes: 0 }]);
+    });
+  });
+
+  it("writes one row to reserve a push and three to settle it, and one when it stored nothing", async () => {
+    await withUsage((sql) => {
+      const push = (bytes: number): [number, number] => {
+        const a = totalChanges(sql);
+        const { reservationId } = UsageOps.reserve(
+          sql,
+          { repoId: 1, bytes: 1_000, use: "push" },
+          [],
+          NOW,
+        );
+        const b = totalChanges(sql);
+        UsageOps.settle(
+          sql,
+          { repoId: 1, id: "push-" + reservationId, reservationId, bytes },
+          NOW,
+        );
+        return [b - a, totalChanges(sql) - b];
+      };
+      // Statements' rows; the meter adds each index entry (tests/system/rows-actions.ts).
+      expect(push(900)).toEqual([1, 3]);
+      expect(push(800)).toEqual([1, 3]);
+      expect(push(0)).toEqual([1, 1]);
+    });
+  });
+
+  it("holds no room for a push whose bytes are counted, until it would pass 80%", async () => {
+    await withUsage((sql) => {
+      UsageOps.setLimits(sql, FREE);
+      const reserve = (bytes: number, counted: boolean): string =>
+        UsageOps.reserve(
+          sql,
+          { repoId: 1, bytes, use: "push", counted },
+          [],
+          NOW,
+        ).reservationId;
+      const before = totalChanges(sql);
+      expect(reserve(1_000, true)).toBe("");
+      expect(totalChanges(sql)).toBe(before);
+      // A wiki's push isn't counted: the Tenant hears no facts from it, so it's held and settled.
+      expect(reserve(1_000, false)).toMatch(ID);
+      expect(reserve(0.8 * GB, true)).toMatch(ID);
+    });
+  });
+
+  it("adds only what's new in a repository's count of pushed bytes, beside what's settled", async () => {
+    await withUsage((sql) => {
+      UsageOps.setLimits(sql, FREE);
+      const bytes = (): number => UsageOps.usage(sql, NOW).usage.storageBytes;
+      const before = totalChanges(sql);
+      expect(UsageOps.heard(sql, 1, 0)).toBeNull();
+      expect(totalChanges(sql)).toBe(before);
+      UsageOps.heard(sql, 1, 500);
+      UsageOps.heard(sql, 1, 500);
+      expect(bytes()).toBe(500);
+      // One that was held is settled, once however often it's sent, and isn't in the count.
+      const { reservationId } = UsageOps.reserve(
+        sql,
+        { repoId: 1, bytes: 300, use: "push" },
+        [],
+        NOW,
+      );
+      for (let i = 0; i < 2; i++)
+        UsageOps.settle(
+          sql,
+          { repoId: 1, id: "held", reservationId, bytes: 300 },
+          NOW,
+        );
+      UsageOps.heard(sql, 1, 600);
+      expect(bytes()).toBe(900);
+      expect(UsageOps.largestRepos(sql)).toMatchObject([
+        { repoId: 1, bytes: 900 },
+      ]);
+      // A Repo taken back to an earlier copy counts on from there.
+      UsageOps.heard(sql, 1, 200);
+      expect(bytes()).toBe(900);
+      UsageOps.heard(sql, 1, 250);
+      expect(bytes()).toBe(950);
+      // The crossing of 80% is told once.
+      expect(UsageOps.heard(sql, 1, 250 + 0.8 * GB)).toMatchObject({
+        level: 80,
+      });
+      expect(UsageOps.heard(sql, 1, 260 + 0.8 * GB)).toBeNull();
     });
   });
 
@@ -416,10 +555,12 @@ describe("usage", () => {
       };
       expect(UsageOps.ciCharge(sql, charge, NOW)).toEqual({
         applied: 50_000,
+        fresh: true,
         notice: { period: "2026-12", level: 80 },
       });
       expect(UsageOps.ciCharge(sql, charge, NOW)).toEqual({
         applied: 0,
+        fresh: false,
         notice: null,
       });
       // A late charge for last month counts there, not in this period.
@@ -429,7 +570,7 @@ describe("usage", () => {
           { chargeKey: "run:0", period: "2026-11", seconds: 30_000 },
           NOW,
         ),
-      ).toEqual({ applied: 30_000, notice: null });
+      ).toEqual({ applied: 30_000, fresh: true, notice: null });
       expect(UsageOps.usage(sql, NOW).usage.ciSeconds).toBe(50_000);
       expect(UsageOps.usage(sql, Date.UTC(2026, 10, 30)).usage.ciSeconds).toBe(
         30_000,

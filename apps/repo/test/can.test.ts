@@ -283,6 +283,7 @@ async function decideCounted(
         directory: {
           claimWiki: () => Promise.reject(new Error("unused")),
           settle: () => Promise.reject(new Error("unused")),
+          liveRepos: async (ids: readonly number[]) => new Set(ids),
           wikiOf: async () => null,
           markDeleted: async () => {},
           restore: async () => {},
@@ -291,7 +292,6 @@ async function decideCounted(
           codeOwners: async () => ({ owner: null, ids: new Map() }),
           logins: async () => new Map(),
           move: async () => "moved" as const,
-          ended: async () => new Set<number>(),
           siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
           askHearers: () =>
             Promise.resolve({ owner: null, saver: null, people: [] }),
@@ -1148,6 +1148,52 @@ describe("can: branch protection", () => {
     ]);
   });
 
+  it("lets a writer create a branch a rule covers, unless the rule refuses creating one; a change to it is held", async () => {
+    const open: Protection.Rule = { ...MIGRATED, blockCreations: false };
+    const ask = (rule: Protection.Rule, more: Params, who = PERSON) =>
+      decide({
+        claims: person(who),
+        action: "contents:write",
+        params: push("release/1", more),
+        reach: who === PERSON ? writer : admin,
+        patterns: ["release/*"],
+        rules: [rule],
+      });
+    const no = refused(403, "forbidden");
+    const create = { create: true };
+    expect(await ask(open, create)).toEqual({
+      ok: true,
+      role: "write",
+      bypass: null,
+    });
+    expect(await ask(open, {})).toEqual(no);
+    expect(await ask(MIGRATED, create)).toEqual(no);
+    // On its own, with nothing else asked of a change.
+    const alone: Protection.Rule = { ...MIGRATED, reviews: null };
+    expect(await ask(alone, create)).toEqual(no);
+    expect(await ask(alone, {})).toMatchObject({ ok: true });
+    // A locked branch isn't created either.
+    expect(await ask({ ...open, lock: true }, create)).toEqual(no);
+  });
+
+  it("lets a bypass create a branch the rule refuses, named as that in the audit log", async () => {
+    const skipped: (readonly string[])[] = [];
+    expect(
+      await decide({
+        claims: person(PERSON),
+        action: "contents:write",
+        params: push("release/1", { create: true }),
+        reach: writer,
+        patterns: ["release/*"],
+        rules: [{ ...MIGRATED, bypass: [PERSON] }],
+        tell: (a) => {
+          skipped.push(a.skipped);
+        },
+      }),
+    ).toEqual({ ok: true, role: "write", bypass: "refs/heads/release/*" });
+    expect(skipped).toEqual([["creation"]]);
+  });
+
   it("lets a member of an allowed team through, and no other team", async () => {
     const teamRule: Protection.Rule = {
       ...MIGRATED,
@@ -1536,16 +1582,19 @@ describe("can: an agent its chain caps", () => {
 
 describe("can: who may act at all", () => {
   // An agent a person made counts as itself in a required review (Reach.RoleAnswer.countsAs), role
-  // or none: so one nobody gave a role must never give a review, or a person's own agent could
-  // approve for them.
-  it("refuses a review by an agent that only reads a public repository", async () => {
+  // or none: so one nobody gave a role reviews as a reader, whose approval counts for nothing
+  // (reader-verdicts.test.ts), or a person's own agent could approve for them.
+  it("takes a review by an agent that only reads a public repository as a reader's", async () => {
+    expect(
+      await decide({ claims: agent(), action: "pulls:judge" }),
+    ).toMatchObject({ ok: true, role: "read" });
     expect(
       await decide({ claims: agent(), action: "pulls:review" }),
     ).toMatchObject({ ok: false, status: 403 });
     expect(
       await decide({
         claims: agent(),
-        action: "pulls:review",
+        action: "pulls:judge",
         reach: { role: "write", inside: true, grantVersion: 1 },
       }),
     ).toMatchObject({ ok: true, role: "write" });
@@ -1659,6 +1708,7 @@ describe("can: path grants", () => {
           directory: {
             claimWiki: () => Promise.reject(new Error("unused")),
             settle: () => Promise.reject(new Error("unused")),
+            liveRepos: async (ids: readonly number[]) => new Set(ids),
             wikiOf: async () => null,
             markDeleted: async () => {},
             restore: async () => {},
@@ -1667,7 +1717,6 @@ describe("can: path grants", () => {
             codeOwners: async () => ({ owner: null, ids: new Map() }),
             logins: async () => new Map(),
             move: async () => "moved" as const,
-            ended: async () => new Set<number>(),
             siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
             askHearers: () =>
               Promise.resolve({ owner: null, saver: null, people: [] }),
@@ -2054,6 +2103,7 @@ describe("an archived repository", () => {
       "issues:write",
       "issues:triage",
       "pulls:write",
+      "pulls:judge",
       "pulls:review",
       "pulls:merge",
       "actions:write",

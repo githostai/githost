@@ -430,6 +430,7 @@ describe("revoking and restoring an agent", () => {
             renews: null,
             resumes,
             metered: false,
+            place: "computer",
           },
           Date.now(),
         );
@@ -1094,6 +1095,55 @@ describe("an organization's agent", () => {
         })
       ).status,
     ).toBe(202);
+  });
+
+  it("lists what an agent spends only to whoever reads its words: an owner, not another member", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    expect((await construct("org")).status).toBe(201);
+    const made = await call(stubOf("org"), "person", "POST", "/agents", {
+      name: "deployer",
+      displayName: null,
+      budget: null,
+      grant: null,
+    });
+    expect(made.status).toBe(201);
+    const id = field(made.body, "agent", "accountId");
+    if (typeof id !== "number") throw new Error("no agent");
+    const org = env.TenantDomain.getByName("t" + String(ACCOUNTS.org));
+    await runInDurableObject(org, async (_instance, state) => {
+      await state.storage.put("owners", [ACCOUNTS.person]);
+      await state.storage.put("members", [ACCOUNTS.stranger]);
+      await state.storage.put("listing", {
+        [String(id)]: {
+          accountId: id,
+          run: { state: "none", since: null, session: null },
+          spend: {
+            spent: 2_000_000,
+            budget: 5_000_000,
+            allotted: 0,
+            exhaustedAt: 7,
+          },
+          budgetSpentAt: 7,
+          retiredAt: null,
+          revokedAt: null,
+          readyForYou: true,
+        },
+      });
+    });
+    const listed = async (who: "person" | "stranger"): Promise<unknown> =>
+      field((await call(stubOf("org"), who, "GET", "/agents")).body, "agents");
+    // An owner reads its words, and so what it spends.
+    expect(await listed("person")).toMatchObject([
+      {
+        budget: { spent: 2_000_000, budget: 5_000_000 },
+        spendWithheld: false,
+        budgetSpentAt: 7,
+      },
+    ]);
+    // Another member, not in its chain: withheld, never 0; that it ran out still shows.
+    expect(await listed("stranger")).toMatchObject([
+      { budget: null, spendWithheld: true, budgetSpentAt: 7 },
+    ]);
   });
 
   it("answers its creator only while they're still a member of the organization", async () => {

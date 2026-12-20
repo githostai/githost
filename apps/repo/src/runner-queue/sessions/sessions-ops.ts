@@ -32,6 +32,8 @@ interface MoveOptions {
   readonly ran?: RanOn | undefined;
   /** The cause it shares with other moves: one runner report ending several sessions. */
   readonly incident?: string | undefined;
+  /** Asleep because its machine stopped under its turn, and how: its Account wakes it (cut-ops.ts). */
+  readonly cut?: string | undefined;
 }
 
 function tellOf(
@@ -54,6 +56,7 @@ function tellOf(
       remoteControlUrl: s.remoteControlUrl,
       ran: SessionsSql.ranOfRow(s.ran),
       incident: o.incident ?? null,
+      cut: o.cut,
     },
     now,
   );
@@ -109,7 +112,26 @@ function moveSession(
   return SessionsSql.view(after);
 }
 
-/** Claude Code's words for its owner's usage limit, in a failed turn's why. */
+/** A session asleep already sleeps for `why`: said to its agent's Account, unless it was already. */
+function saySleepsWhy(
+  context: Ctx.Context,
+  id: string,
+  why: string,
+  now: number,
+): void {
+  const s = SessionsSql.selectSession(context.sql, id);
+  if (s?.state !== "asleep" || s.why === why) return;
+  const after = SessionsSql.updateState(
+    context.sql,
+    id,
+    "asleep",
+    now,
+    null,
+    why,
+  );
+  if (after !== undefined) tellOf(context, after, { why }, now);
+}
+
 /**
  * Claude Code's words for its owner's usage limit, in a failed turn's why: "You've hit your (weekly)
  * limit", "Claude usage limit reached", "5-hour limit reached". Narrow, so a failure that only
@@ -374,4 +396,4 @@ function reconcile(
 }
 
 export type { MoveOptions };
-export { moveSession, reconcile, sessionState, withHeard };
+export { moveSession, reconcile, saySleepsWhy, sessionState, withHeard };

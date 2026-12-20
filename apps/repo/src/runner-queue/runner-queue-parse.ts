@@ -134,8 +134,7 @@ function goalOf(v: unknown): Goal | undefined {
   if (v.repo === undefined && isText(v.text)) return { text: v.text };
   if (!isText(v.repo)) return contract("goal must name a repo, or say words");
   if (isInt(v.number)) return { repo: v.repo, number: v.number, ...words };
-  if (isText(v.path)) return { repo: v.repo, path: v.path, ...words };
-  return contract("goal must carry a number or a path");
+  return contract("goal must carry a number");
 }
 
 function reposOf(
@@ -419,6 +418,10 @@ function parseState(body: Json): StateBody {
           body.until > 0
             ? body.until
             : undefined,
+        machineStopped:
+          body.state === "asleep" && body.machineStopped === true
+            ? true
+            : undefined,
       }
     : contract("state must be running or asleep");
 }
@@ -521,7 +524,12 @@ const MAX_RUN_MS = 25 * 60 * 60 * 1000;
 
 function parseEnded(body: Json): EndedBody {
   const cut = cutStr(body, "cut", MAX_WHY);
-  return body.ran === undefined ? { cut } : { cut, ran: parseRan(body.ran) };
+  const failed = body.failed ?? false;
+  if (typeof failed !== "boolean")
+    return contract("failed must be true or false");
+  return body.ran === undefined
+    ? { cut, failed }
+    : { cut, failed, ran: parseRan(body.ran) };
 }
 
 /** A stretch of a container's run: `start` ≤ `from` ≤ `to`, all within a day and an hour. */

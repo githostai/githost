@@ -643,7 +643,7 @@ export function insetRule({ tolerance = 0.5 } = {}): Inset[] {
   // A list's state (ListState) counts by its box, chosen (a filled pill) or not: the first state
   // starts on the inset either way, so choosing one never moves the row.
   const LEADS =
-    ".dot, .rf-choice, .set-icon, .mark, svg, img, input, select, button, .disc, .avatar, .lstate a";
+    ".dot, .pj-dot, .rf-choice, .set-icon, .mark, svg, img, input, select, button, .disc, .avatar, .lstate a";
   // A mark is seen by its outermost painted box inside the row: a disc behind an icon, a pill
   // around a label, a callout around its text. A box as wide as the body (a band) is not a mark.
   const painted = (
@@ -1071,7 +1071,7 @@ export function centerRule({ tolerance = 1.5 } = {}): Inset[] {
   return out;
 }
 
-// One h1 per page, its subject: the pull request, the issue, the file, the decision, or the
+// One h1 per page, its subject: the pull request, the issue, the file, or the
 // repository itself on its front page. A screen reader's "next heading" starts there, and the
 // page's outline starts with what you're looking at, not where you are. A heading counts at the
 // level assistive technology reads (an h1 a README brings takes aria-level 2: lib/nest.ts). One
@@ -1394,7 +1394,8 @@ export function trailRule({ tolerance = 1.5 } = {}): Inset[] {
   const CONTROLS =
     "button, a.btn, .btn, input:not([type='hidden']), select, textarea, [role='button']";
   const COUNTS = ".count, .counter, .Counter";
-  const LEADS = "svg, img, .avatar, .mark, .dot, input, select, button, .btn";
+  const LEADS =
+    "svg, img, .avatar, .mark, .dot, .pj-dot, input, select, button, .btn";
   const shows = (e: Element): boolean => {
     const q = e.getBoundingClientRect();
     return (
@@ -1523,8 +1524,13 @@ export function trailRule({ tolerance = 1.5 } = {}): Inset[] {
         before = q.right;
     }
     if (before === undefined || lr.left - before < 24) continue;
-    const c = next(h);
+    let c = next(h);
     if (c === undefined) continue;
+    // A column's description, a muted line between its head and its cards: the cards still draw the
+    // column's edge, so the head is held to them.
+    const past = c.matches("p.muted") ? next(c) : undefined;
+    if (past?.matches("ol, ul") === true && [...past.children].some(shows))
+      c = past;
     const cb = c.getBoundingClientRect();
     if (Math.abs(cb.left - box.left) > 2 || Math.abs(cb.right - box.right) > 2)
       continue;

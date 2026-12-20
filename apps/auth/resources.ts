@@ -48,9 +48,9 @@ export const resources: ResourcesOf = (mode) => ({
   crons: [
     {
       schedule: "* * * * *",
-      subrequests: 9,
+      subrequests: 16,
       summary:
-        "The sweep of abandoned joins (src/signin/signin-sweep.ts): frees logins claimed by joins that never finished, a day on, a batch a minute; and a page of expired device grants (src/device/device-d1.ts, 1); and, until it has asked every Tenant once, the comparison of two role rules (src/role-compare/, 6: its place, the next accounts, 3 pages, its place again).",
+        "The sweep of abandoned joins (src/signin/signin-sweep.ts): frees logins claimed by joins that never finished, a day on, a batch a minute; and a page each of expired device grants and codes for a computer (src/device/device-d1.ts, src/join/join-d1.ts, 1); and, until it has asked every Tenant once, the comparison of two role rules (src/role-compare/, 13: its place, the next accounts, 10 pages, its place again).",
     },
   ],
   d1: [
@@ -152,14 +152,8 @@ export const resources: ResourcesOf = (mode) => ({
   vars: {
     ...VERIFY_VARS,
     PUBLIC_ORIGIN: LOCAL_ORIGIN,
-    // What a person's Claude key is sealed to, the engine's public half (config/keys.ts).
-    CLAUDE_PUBLIC_KEYS: "",
     // "on" runs agents in githost's containers (claude.ts): on unless the operator turns it off.
     AGENT_CONTAINERS: "on",
-    // Where a key is checked as it's given; a test instance's stand-in takes only made-up keys.
-    CLAUDE_API: "https://api.anthropic.com",
-    // The operator's own account, when its agents run on the engine's CLAUDE_TOKEN; the engine's too.
-    CLAUDE_TOKEN_ACCOUNT: "",
     // mcp's origin: connector tokens are for exactly `<MCP_ORIGIN>/mcp`, the resource mcp serves.
     // In an instance it is mcp's host, set for auth and mcp alike (config/worker-config.ts).
     MCP_ORIGIN: LOCAL_ORIGIN,

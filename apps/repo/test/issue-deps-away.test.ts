@@ -22,6 +22,8 @@ import {
 const owner = acting(OWNER, "admin");
 const reader = acting(PERSON, "read");
 const OTHER = 777;
+/** Who changed a link at the other end, as its tell names them. */
+const TOLD = { told: { accountId: 4242, ownerId: null } };
 
 function open(access: Repo.ContextAccess, title: string): number {
   return IssuesOps.openIssue(
@@ -258,7 +260,7 @@ describe("dependencies with issues in other repositories", () => {
       clear(access);
       const dropped = IssuesDepsAway.dropAway(
         access,
-        "told",
+        TOLD,
         b,
         "blocked_by",
         { repoId: OTHER, number: 5 },
@@ -266,7 +268,7 @@ describe("dependencies with issues in other repositories", () => {
       );
       const droppedAgain = IssuesDepsAway.dropAway(
         access,
-        "told",
+        TOLD,
         b,
         "blocked_by",
         { repoId: OTHER, number: 5 },
@@ -352,6 +354,7 @@ describe("dependencies with issues in other repositories", () => {
         to: { repoId: OTHER, number: 6 },
         side: "blocked_by",
         from: { repoId: out.me, number: out.a },
+        actor: { accountId: OWNER, ownerId: null },
       },
     ]);
     expect(out.missing).toBe(404);
@@ -364,7 +367,7 @@ describe("dependencies with issues in other repositories", () => {
     });
   });
 
-  it("records each end's own events, the other issue by number and repository only, a told removal with no actor", async () => {
+  it("records each end's own events, the other issue by number and repository only, a told removal by whoever removed it there", async () => {
     const out = await withCollab((access) => {
       const a = open(access, "a");
       const other = { repoId: OTHER, number: 5 };
@@ -375,7 +378,7 @@ describe("dependencies with issues in other repositories", () => {
         { side: "blocked_by", other, open: true, otherOwner: false },
         T0 + 1,
       );
-      IssuesDepsAway.dropAway(access, "told", a, "blocked_by", other, T0 + 2);
+      IssuesDepsAway.dropAway(access, TOLD, a, "blocked_by", other, T0 + 2);
       const rows = IssuesSql.selectEvents(
         access.context.sql,
         access.context.entity.repoId,
@@ -387,7 +390,7 @@ describe("dependencies with issues in other repositories", () => {
         types: eventTypes(access).filter((t) => t.includes("blocked_by")),
         timeline: rows
           .filter((e) => e.data.event.startsWith("blocked_by"))
-          .map((e) => ({ data: e.data, actor: e.actor === null })),
+          .map((e) => ({ data: e.data, actor: e.actor?.accountId ?? null })),
       };
     });
     expect(out.types).toEqual([
@@ -397,11 +400,11 @@ describe("dependencies with issues in other repositories", () => {
     expect(out.timeline).toEqual([
       {
         data: { event: "blocked_by_added", issue: 5, repoId: OTHER },
-        actor: false,
+        actor: 11,
       },
       {
         data: { event: "blocked_by_removed", issue: 5, repoId: OTHER },
-        actor: true,
+        actor: 4242,
       },
     ]);
   });
@@ -613,7 +616,7 @@ describe("rows, within what each route and message declares", () => {
         IssuesDepsAway.toldState(access, a, "blocked_by", other, false),
       );
       const toldDrop = rowsIn(access, () =>
-        IssuesDepsAway.dropAway(access, "told", a, "blocked_by", other, T0 + 4),
+        IssuesDepsAway.dropAway(access, TOLD, a, "blocked_by", other, T0 + 4),
       );
       for (let n = 1; n <= 50; n++)
         IssuesDepsAway.addAway(

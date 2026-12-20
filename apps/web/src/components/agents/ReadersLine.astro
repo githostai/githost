@@ -1,0 +1,24 @@
+---
+/**
+ * The line that says who can read what's written to an agent, beside a lock: everyone, by name. A name
+ * never breaks at its hyphen.
+ *
+ * @example <ReadersLine short="builder-7" above={["ines"]} />
+ */
+import Icon from "../Icon.astro";
+import { readersParts } from "../../lib/account/readers";
+interface Props {
+  short: string;
+  /** Everyone above it but the viewer (lib/account/readers.ts aboveIt); null where the page doesn't know. */
+  above: readonly string[] | null;
+  writerAgent?: boolean;
+}
+const { short, above, writerAgent = false } = Astro.props;
+---
+<span class="readers"><Icon name="lock" /><span>{readersParts({ short, above, writerAgent }).map((p) => (p.name ? <span class="readers-name">{p.text}</span> : p.text))}</span></span>
+<style>
+  .readers { display: flex; gap: var(--space-2); align-items: flex-start; }
+  .readers > :global(.octicon) { flex: none; margin-top: 2px; }
+  .readers > span { min-width: 0; }
+  .readers-name { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+</style>

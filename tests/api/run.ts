@@ -223,7 +223,6 @@ const PARTS = [
   "plans",
   "engine-size",
   "search",
-  "delegation",
   "provenance",
   "archive",
   "conversation",
@@ -231,7 +230,6 @@ const PARTS = [
   "goal",
   "agent-browser",
   "record",
-  "conversations",
   "files",
   "paths",
   "scoped",
@@ -242,9 +240,9 @@ const PARTS = [
   "messages",
   "oauth",
   "hooks",
-  "settle",
   "fetch",
   "own-hosts",
+  "repo-hooks",
 ];
 // No part reads what an earlier one left: v3 makes its own repository's events.
 // search needs accounts no more: its old checks read accounts' 60 repositories (rita past search's
@@ -684,50 +682,6 @@ async function main() {
         );
       },
     );
-    // /api/pulls (the cross-repository pull request index) went with the old /api/repos shapes
-    // (tests/parity G-464): the open pull requests are GitHub's GET …/pulls above, and search's
-    // is:pr. What stays checked: the removed routes answer 404, not a deprecation.
-    await check(
-      "the removed /api/pulls, /api/reviews and /api/repos/:repo/reviews answer 404, not deprecated",
-      async () => {
-        // Asked with fetch, not call(): these aren't routes, so no audit should count them.
-        const gone: [string, string, unknown?][] = [
-          ["GET", `/api/pulls?state=open&repo=${R}`],
-          ["GET", `/api/reviews?state=open&repo=${R}`],
-          ["GET", `/api/repos/${R}/reviews`],
-          ["GET", `/api/repos/${R}/reviews?state=open`],
-          ["GET", `/api/repos/${R}/reviews/${rid}`],
-          ["GET", `/api/repos/${R}/reviews/999999`],
-          ["POST", `/api/repos/${R}/reviews`, { head: c1, target: "main" }],
-          ["PATCH", `/api/repos/${R}/reviews/${rid}`, { title: "x" }],
-          ["POST", `/api/repos/${R}/reviews/${rid}/comments`, { body: "x" }],
-          [
-            "POST",
-            `/api/repos/${R}/reviews/${rid}/verdicts`,
-            { verdict: "approve" },
-          ],
-          ["POST", `/api/repos/${R}/reviews/${rid}/merge`, {}],
-        ];
-        for (const [method, path, body] of gone)
-          for (const who of [rita, alice]) {
-            const r = await fetch(BASE + path, {
-              method,
-              headers: {
-                authorization: bearer(who),
-                ...(body !== undefined
-                  ? { "content-type": "application/json" }
-                  : {}),
-              },
-              body: body !== undefined ? JSON.stringify(body) : null,
-            });
-            const text = await r.text();
-            expect(
-              r.status === 404 && !r.headers.has("deprecation"),
-              `${method} ${path} as ${who.name}: ${r.status} ${r.headers.get("deprecation")} ${text.slice(0, 200)}`,
-            );
-          }
-      },
-    );
     await check(
       "a push carries at most 20 refs/for refs: 20 open 20 pull requests; 21 are refused whole",
       async () => {
@@ -783,12 +737,13 @@ async function main() {
       },
     );
     await check(
-      "author cannot approve; reader cannot; scoped writer cannot judge main",
+      "author cannot approve; a reader's approval is kept but doesn't count; scoped writer cannot judge main",
       async () => {
-        // GitHub's answers: the author's own review is unprocessable (422); the others aren't permitted.
+        // GitHub's answers: the author's own review is unprocessable (422); a reader's is taken; a
+        // writer limited to other branches isn't permitted.
         for (const [a, want] of [
           [alice, 422],
-          [rita, 403],
+          [rita, 200],
           [bob, 403],
         ] as const) {
           const r = await call("POST", `${V}/pulls/${rid}/reviews`, {
@@ -804,12 +759,18 @@ async function main() {
         eq(rc.status, 403, "scoped writer requests changes");
         eq(
           (
-            await ok<Review[]>("GET", `${V}/pulls/${rid}/reviews`, {
-              auth: bearer(rita),
-            })
-          ).length,
-          0,
-          "no review recorded",
+            await ok<{ state: string; user: { login: string } }[]>(
+              "GET",
+              `${V}/pulls/${rid}/reviews`,
+              { auth: bearer(rita) },
+            )
+          ).map((r) => [r.user.login, r.state]),
+          [[rita.name, "APPROVED"]],
+          "only the reader's review recorded",
+        );
+        expect(
+          (await pullOf(rid)).review_state !== "approved",
+          "the reader's approval doesn't approve it",
         );
       },
     );
@@ -1803,7 +1764,7 @@ async function main() {
       async () => {
         const pla = await mk("planless", "user");
         const org = `porg-${R}`;
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           auth: bearer(pla),
           body: { login: org },
         });
@@ -1852,9 +1813,13 @@ async function main() {
         const uma = await mk("uma", "user");
         const mo = await mk("orgmo", "user");
         const org = `org-${R}`;
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           auth: bearer(uma),
-          body: { login: org, baseRole: "none" },
+          body: { login: org },
+        });
+        await ok("PATCH", `/api/v3/orgs/${org}`, {
+          auth: bearer(uma),
+          body: { default_repository_permission: "none" },
         });
         await ok("PUT", `/api/v3/orgs/${org}/memberships/${enc(mo.name)}`, {
           auth: bearer(uma),
@@ -1987,7 +1952,7 @@ async function main() {
         const quinn = await mk("quinn", "user");
         const ray = await mk("ray", "user");
         const org = `qorg-${R}`;
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           auth: bearer(quinn),
           body: { login: org },
         });
@@ -2706,14 +2671,7 @@ async function main() {
             `outsider sees ${repo}, which must be public`,
           );
         // The web's pages, signed in: each within the web's own budget.
-        for (const path of [
-          "/",
-          "/reviews",
-          "/pulls",
-          "/repos",
-          "/activity",
-          "/agents",
-        ]) {
+        for (const path of ["/", "/pulls", "/repos", "/activity", "/agents"]) {
           const r = await ui(path);
           expect(r.status === 200, `UI ${path} → ${r.status}`);
           const n = r.headers.get("x-githost-web-subrequests");
@@ -2801,8 +2759,6 @@ async function main() {
   if (part("graphql")) await (await import("./graphql.ts")).graphqlChecks(t);
   const helpers = h;
   if (part("releases")) await (await import("./releases.ts")).run(helpers);
-  // Decisions and delegation (tests/api/delegation.ts).
-  if (part("delegation")) await (await import("./delegation.ts")).run(helpers);
   // Provenance: who pushed, for whom, and why (tests/api/provenance.ts).
   if (part("provenance")) await (await import("./provenance.ts")).run(helpers);
   // Kept tips: what a force push or a deletion replaced, restorable (tests/api/archive.ts).
@@ -2810,6 +2766,8 @@ async function main() {
   // The conversation: @org/team mentions and GitHub-shaped comment webhooks (tests/api/conversation.ts).
   if (part("conversation"))
     await (await import("./conversation.ts")).run(helpers);
+  // A repository's own webhooks: labels, milestones, branch rules and collaborators (tests/api/repo-hooks.ts).
+  if (part("repo-hooks")) await (await import("./repo-hooks.ts")).run(helpers);
   // Retiring an agent: the four-level tree hands a worker's open work to its project lead (tests/api/retire.ts).
   if (part("retire")) await (await import("./retire.ts")).run(helpers);
   // An agent's goal: set, claimed, called and overruled (tests/api/goal.ts).
@@ -2819,9 +2777,6 @@ async function main() {
     await (await import("./agent-browser.ts")).run(helpers);
   // The record summary: pushes to several branches, read back in one Repo DO call (tests/api/record.ts).
   if (part("record")) await (await import("./record.ts")).run(helpers);
-  // Conversations: issue files and database issues through one read layer, written as the caller.
-  if (part("conversations"))
-    await (await import("./conversations.ts")).run(helpers);
   // Server-side commits: POST /files and GitHub's contents writes (tests/api/files.ts).
   if (part("files")) await (await import("./files.ts")).run(helpers);
   if (part("paths")) await (await import("./path-grants.ts")).run(helpers);
@@ -2848,43 +2803,6 @@ async function main() {
   }
   // githost as the OAuth authorization server for /mcp: the owner's connector (tests/api/oauth.ts).
   if (part("oauth")) await (await import("./oauth.ts")).run(helpers);
-  // Notifications settle, through real pushes: it serves its own host with the waits a tenth of
-  // production's, since this host fires everything at once (tests/api/settle.ts).
-  if (part("settle"))
-    await check(
-      'settle: a card dragged to the top and back tells no one; left there, "you\'re next" once (own host, NOTIFY_SETTLE=0.1)',
-      async () => {
-        const r = await new Promise<{ code: number | null; out: string }>(
-          (resolve) => {
-            const c = spawn(
-              process.execPath,
-              [join(root, "tests/api/settle.ts"), "--serve"],
-              {
-                cwd: root,
-                env: {
-                  ...process.env,
-                  PORT: "",
-                  ACCEPTANCE_TOKEN,
-                  GITHOST_NOTIFY_SETTLE: "",
-                },
-                stdio: ["ignore", "pipe", "pipe"],
-              },
-            );
-            let out = "";
-            c.stdout.on("data", (d: Buffer) => (out += d));
-            c.stderr.on("data", (d: Buffer) => (out += d));
-            c.on("exit", (code) => resolve({ code, out }));
-          },
-        );
-        expect(
-          r.code === 0,
-          `settle.ts exited ${r.code}:\n${r.out
-            .split("\n")
-            .filter((l) => /PASS|FAIL|Error/.test(l))
-            .join("\n")}`,
-        );
-      },
-    );
   if (part("forks")) {
     await (await import("./forks.ts")).run(helpers);
     // The parent's collection around a fork, the repack merge cap, the frozen-pack rewrite and the
@@ -3382,7 +3300,7 @@ async function main() {
         );
         eq(member.json.total_count, 2, "the owner finds the same");
         expect(
-          !/agent_owner|on_behalf_of|delegated_by|"chain"/.test(anon.text),
+          !/agent_owner|on_behalf_of|"chain"/.test(anon.text),
           `scrubbed: ${anon.text}`,
         );
       },
@@ -3905,13 +3823,14 @@ async function main() {
           [pr.number],
           "no:label",
         );
-        // The old in:title (a comment's word isn't a title's) is refused here by name: issue search
-        // applies no in: qualifier, and says so rather than answer more than was asked
-        // (packages/rest/src/search.ts applied).
+        // in:title matches titles alone: a comment's word isn't a title's. in:body isn't served,
+        // and is refused by name rather than answer more than was asked (packages/rest/src/search.ts).
         const inTitle = await isearch(`zc${R} in:title repo:${IF}`, alice);
+        eq([inTitle.status, inTitle.json.total_count], [200, 0], "in:title");
+        const inBody = await isearch(`zc${R} in:body repo:${IF}`, alice);
         expect(
-          inTitle.status === 422 && /in:title/.test(inTitle.text),
-          `in:title: ${inTitle.status} ${inTitle.text.slice(0, 200)}`,
+          inBody.status === 422 && /in:body/.test(inBody.text),
+          `in:body: ${inBody.status} ${inBody.text.slice(0, 200)}`,
         );
         eq(
           (await isearch(`${iw} is:sometimes repo:${IF}`, alice)).status,
@@ -4166,7 +4085,7 @@ async function main() {
         const nm = await mk("tgn", "user"); // in the org, not on the team
         const org = `tgorg-${R}`;
         const as = (u: Principal) => ({ auth: bearer(u) });
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           ...as(owner),
           body: { login: org },
         });

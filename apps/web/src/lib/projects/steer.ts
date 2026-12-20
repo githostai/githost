@@ -32,11 +32,9 @@ export interface Moves {
   readonly columns: readonly Choice[];
   /** The lanes a card can go to (when `lane`). */
   readonly lanes: readonly Choice[];
-  /** A file board's: no Archive or Delete (ProjectCan.files). */
-  readonly files: boolean;
 }
 
-export function movesOf(grid: Grid, href: ViewHref, files = false): Moves {
+export function movesOf(grid: Grid, href: ViewHref): Moves {
   const byId = (id: number | undefined): FieldVal | undefined =>
     id === undefined ? undefined : grid.fields.find((f) => f.fieldId === id);
   const field = grid.columns.some((c) => c.key === "all")
@@ -44,9 +42,12 @@ export function movesOf(grid: Grid, href: ViewHref, files = false): Moves {
     : byId(grid.applied.verticalGroupBy[0]);
   const ungrouped = grid.groups.length === 1 && grid.groups[0]?.key === "all";
   const laneField = ungrouped ? undefined : byId(grid.applied.groupBy[0]);
-  // A lane by a value from the issue itself (assignees, labels, repository…) takes no drop.
+  // A person's lane takes a drop by assigning the issue; a lane by anything else from the issue
+  // itself (labels, repository…) takes none.
   const lane =
-    laneField !== undefined && grid.groups.every((g) => settable(g.key))
+    laneField !== undefined &&
+    (laneField.dataType === "ASSIGNEES" ||
+      grid.groups.every((g) => settable(g.key)))
       ? laneField
       : undefined;
   // Every value the lane's field takes, not only the groups drawn: an empty "No <field>" isn't drawn,
@@ -64,9 +65,7 @@ export function movesOf(grid: Grid, href: ViewHref, files = false): Moves {
             .map((g) => ({ key: g.key, name: g.name }));
   return {
     action: href.with({}),
-    // A file board's order is its files' ranks, which a move doesn't write yet.
-    manual: grid.manualOrder && !files,
-    files,
+    manual: grid.manualOrder,
     field,
     lane,
     columns:
@@ -78,7 +77,14 @@ export function movesOf(grid: Grid, href: ViewHref, files = false): Moves {
     lanes:
       lane === undefined
         ? []
-        : [{ key: "none", name: "No " + lane.name }, ...named],
+        : [
+            {
+              key: "none",
+              name:
+                lane.dataType === "ASSIGNEES" ? "No one" : "No " + lane.name,
+            },
+            ...named,
+          ],
   };
 }
 
@@ -100,10 +106,10 @@ export interface Steer {
   /** Move to bottom, after this item: no sort, its cell fully drawn, and it isn't last already. */
   readonly bottom: number | undefined;
   readonly lane: FieldVal | undefined;
+  /** The lane it's drawn in, by its key. */
+  readonly laneWas: string;
   /** The other lanes it can go to. */
   readonly lanes: readonly Choice[];
-  /** As Moves'. */
-  readonly files: boolean;
 }
 
 export function steerOf(
@@ -132,7 +138,13 @@ export function steerOf(
         ? last.itemId
         : undefined,
     lane: m.lane,
-    lanes: m.lanes.filter((l) => l.key !== group.key),
-    files: m.files,
+    laneWas: group.key,
+    // Only an issue or a pull request is assigned: a draft keeps to its lane until it's one.
+    lanes:
+      m.lane?.dataType === "ASSIGNEES" &&
+      row.type !== "Issue" &&
+      row.type !== "PullRequest"
+        ? []
+        : m.lanes.filter((l) => l.key !== group.key),
   };
 }

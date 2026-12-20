@@ -80,6 +80,29 @@ const AGAINST: Readonly<
 
 const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
+/**
+ * An agent's header's state and word for its current session's state alone, as its conversation follows
+ * it (islands/Transcript.tsx): agentState's words, without the reasons a later read has.
+ */
+export function agentWord(session: string): {
+  readonly state: string;
+  readonly label?: string;
+} {
+  switch (session) {
+    case "running":
+    case "starting":
+    case "unheard":
+      return { state: "running", label: "Working" };
+    case "asleep":
+    case "stopping":
+      return { state: "done" };
+    case "ended":
+      return { state: "none", label: "Session ended" };
+    default:
+      return { state: session };
+  }
+}
+
 export function agentState(f: AgentStateFacts): AgentState {
   const none = {
     at: null,
@@ -181,6 +204,7 @@ export function agentState(f: AgentStateFacts): AgentState {
     waitsUntil: null,
     exhausted: false,
     by: newest.endedBy,
+    place: newest.place,
   });
   if (
     e === null ||

@@ -1,19 +1,8 @@
 // The directory aspect's tables: the Tenant's repositories and the accounts it holds. Ingest writes
 // them from the Repo and Account streams; nothing else does.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/directory/0001-directory.sql";
-import migration0002 from "../../../migrations/directory/0002-order.sql";
-import migration0003 from "../../../migrations/directory/0003-facts.sql";
-import migration0004 from "../../../migrations/directory/0004-counts.sql";
-import migration0005 from "../../../migrations/directory/0005-row-facts.sql";
-import migration0006 from "../../../migrations/directory/0006-chains.sql";
-import migration0007 from "../../../migrations/directory/0007-creator.sql";
-import migration0008 from "../../../migrations/directory/0008-retired.sql";
-import migration0009 from "../../../migrations/directory/0009-said.sql";
-import migration0010 from "../../../migrations/directory/0010-revoked.sql";
-import migration0011 from "../../../migrations/directory/0011-archived.sql";
-import migration0012 from "../../../migrations/directory/0012-checks.sql";
-import statusesMigration0001 from "../../../migrations/directory-statuses/0001-statuses.sql";
+import migration0012 from "../../../migrations/directory/0012-tables.sql";
+import migration0013 from "../../../migrations/directory/0013-one-owner.sql";
 import sinceMigration0001 from "../../../migrations/directory-since/0001-initial.sql";
 import * as ChainSince from "@githost/lib/chain-since";
 import type { Migration } from "@githost/lib/migrate";
@@ -22,24 +11,8 @@ import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import type * as Directory from "./directory.ts";
 
 const directoryMigrations: readonly Migration[] = [
-  { aspect: "directory", version: 1, name: "directory", sql: migration0001 },
-  { aspect: "directory", version: 2, name: "order", sql: migration0002 },
-  { aspect: "directory", version: 3, name: "facts", sql: migration0003 },
-  { aspect: "directory", version: 4, name: "counts", sql: migration0004 },
-  { aspect: "directory", version: 5, name: "row-facts", sql: migration0005 },
-  { aspect: "directory", version: 6, name: "chains", sql: migration0006 },
-  { aspect: "directory", version: 7, name: "creator", sql: migration0007 },
-  { aspect: "directory", version: 8, name: "retired", sql: migration0008 },
-  { aspect: "directory", version: 9, name: "said", sql: migration0009 },
-  { aspect: "directory", version: 10, name: "revoked", sql: migration0010 },
-  { aspect: "directory", version: 11, name: "archived", sql: migration0011 },
-  { aspect: "directory", version: 12, name: "checks", sql: migration0012 },
-  {
-    aspect: "directory-statuses",
-    version: 1,
-    name: "statuses",
-    sql: statusesMigration0001,
-  },
+  { aspect: "directory", version: 12, name: "tables", sql: migration0012 },
+  { aspect: "directory", version: 13, name: "one-owner", sql: migration0013 },
   {
     aspect: "directory-since",
     version: 1,
@@ -93,7 +66,8 @@ const REPO_COLUMNS =
   "r.parent_id AS parentId, r.updated_at AS updatedAt, r.pushed_at AS pushedAt, " +
   "r.last_push_ref AS lastPushRef, r.last_push_id AS lastPushId, r.refs AS refs, r.open_pulls AS openPulls";
 /** REPO_COLUMNS and what only the read by name shows. */
-const NAMED_COLUMNS = REPO_COLUMNS + ", r.checks AS checks";
+const NAMED_COLUMNS =
+  REPO_COLUMNS + ", r.archived AS archived, r.checks AS checks";
 /** The same columns, unqualified, for RETURNING. */
 const REPO_RETURNING =
   "repo_id AS repoId, name, owner_id AS ownerId, visibility, created_at AS createdAt";
@@ -264,7 +238,6 @@ interface RepoKeyset {
 
 /** One page of a repository list, before the reader's reach filters it. */
 interface RepoPageQuery {
-  readonly ownerId: number | null;
   readonly sort: Directory.RepoSort;
   readonly direction: Directory.Direction;
   readonly after: RepoKeyset | null;
@@ -284,7 +257,10 @@ type ListedRow = RepoFull & {
 };
 
 /** A row of the read by name: whether its default branch passes besides, as JSON (null: not known yet). */
-type NamedRow = ListedRow & { readonly checks: string | null };
+type NamedRow = ListedRow & {
+  readonly archived: number;
+  readonly checks: string | null;
+};
 
 const SORT_COLUMNS: Readonly<Record<Directory.RepoSort, string>> = {
   name: "r.name_lc",
@@ -295,7 +271,7 @@ const SORT_COLUMNS: Readonly<Record<Directory.RepoSort, string>> = {
 
 /**
  * The next `limit` repositories in the list's order, after `after`: a keyset over (key, repo_id),
- * read through repos_by_name, _created, _updated or _pushed (or their owner-first twins), so a page costs its
+ * read through repos_by_name, _created, _updated or _pushed, so a page costs its
  * rows at any size. The rank is computed per row and filtered by the caller, which bounds its scan.
  */
 function repoPage(sql: SqlStorage, q: RepoPageQuery): ListedRow[] {
@@ -303,21 +279,17 @@ function repoPage(sql: SqlStorage, q: RepoPageQuery): ListedRow[] {
   const desc = q.direction === "desc";
   const where: string[] = [];
   const args: (string | number)[] = [];
-  if (q.ownerId !== null) {
-    where.push("r.owner_id = ?");
-    args.push(q.ownerId);
-  }
   if (q.after !== null) {
     where.push("(" + key + ", r.repo_id) " + (desc ? "<" : ">") + " (?, ?)");
     args.push(q.after.key, q.after.repoId);
   }
   if (q.repoIds !== null) {
     if (q.repoIds.length === 0 && !q.orPublic) return [];
-    const among = "r.repo_id IN (" + q.repoIds.map(() => "?").join(", ") + ")";
+    const among = "r.repo_id IN (SELECT value FROM json_each(?))";
     where.push(
       q.orPublic ? "(r.visibility = 'public' OR " + among + ")" : among,
     );
-    args.push(...q.repoIds);
+    args.push(JSON.stringify(q.repoIds));
   }
   const order = desc ? " DESC" : "";
   return sql
@@ -651,6 +623,41 @@ function setSaid(sql: SqlStorage, accountId: number, seq: number): void {
   );
 }
 
+/** The repositories still to ask are those past this id; undefined when there are none. */
+function selectArchivedAfter(sql: SqlStorage): number | undefined {
+  return sql
+    .exec<{
+      readonly after: number;
+    }>("SELECT after FROM archived_backfill WHERE id = 1")
+    .toArray()[0]?.after;
+}
+
+function setArchivedAfter(sql: SqlStorage, repoId: number): void {
+  sql.exec("UPDATE archived_backfill SET after = ? WHERE id = 1", repoId);
+}
+
+function deleteArchivedAfter(sql: SqlStorage): void {
+  sql.exec("DELETE FROM archived_backfill WHERE id = 1");
+}
+
+/** A page of the Tenant's repositories, by id past `after`. */
+function selectRepoIdsAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{
+      readonly repoId: number;
+    }>(
+      "SELECT repo_id AS repoId FROM repos WHERE repo_id > ? ORDER BY repo_id LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.repoId);
+}
+
 export type {
   AgentPlace,
   RepoRow,
@@ -698,4 +705,8 @@ export {
   setSaid,
   selectAgentsOf,
   selectRepoCounts,
+  selectArchivedAfter,
+  setArchivedAfter,
+  deleteArchivedAfter,
+  selectRepoIdsAfter,
 };

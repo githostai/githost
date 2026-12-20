@@ -4,11 +4,15 @@
 // assigned to it, which is giving it work. Neither is preferred. The Inbox decides who may message
 // it; Repo decides who may write where.
 
+import * as AgentsClient from "@githost/auth/agents-client";
+import { agentsByLogins, namedByIds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
 import { openIssue, repoIssueWrites } from "../repo/collab-writes";
 import { goalRepo } from "./transcript-view";
 import * as Inbox from "../inbox/read";
+import { sameReaders } from "./readers";
+import { onAccount } from "./sessions";
 
 /**
  * Where words to an agent go: the thread its work is on (its newest status's issue or pull request,
@@ -33,7 +37,46 @@ export type WriteTo =
     };
 
 /** What came of a write: a flash for the page's `done` or `failed`. It says what was done: when the agent reads it is OnCard's to say, from its state. */
-export type Written = { readonly done: string } | { readonly failed: string };
+export type Written =
+  | { readonly done: string }
+  | {
+      readonly failed: string;
+      /** Everyone above it now, where that had changed since the box was drawn. */
+      readonly readers?: readonly string[] | undefined;
+    };
+
+/** The box's `readers` field: the chain its line was drawn from, which a send checks again. */
+export const readersField = (chain: readonly string[]): string =>
+  chain.join(" ");
+
+/** Said when who can read it has changed since the box was drawn: nothing went. */
+const READERS_CHANGED =
+  "Not sent: who can read it has changed. Look at the names under your words, then send it again.";
+
+/**
+ * Everyone above agent `login` as auth has its chain now, by login, nearest first; null where there's no
+ * such agent. 3 calls: the directory by login, the agent's tree, the names.
+ */
+export async function readersNow(
+  s: Services,
+  login: string,
+): Promise<readonly string[] | null> {
+  const dir = await s.directory();
+  s.budget.spend("directory agents by login");
+  const id = (await agentsByLogins(dir, [login], "retired-too")).get(
+    login.toLowerCase(),
+  )?.id;
+  if (id === undefined) return null;
+  const { chain } = await onAccount(s, "auth tree", (a) =>
+    AgentsClient.getTree(a, { accountId: id }),
+  );
+  s.budget.spend("directory names");
+  const names = await namedByIds(dir, chain);
+  return chain.map(
+    (x) =>
+      names.agents.get(x)?.login ?? names.accounts.get(x)?.login ?? String(x),
+  );
+}
 
 /** Whether `text` already @-mentions `login` (`owner/name`), as a whole name. */
 export function mentions(text: string, login: string): boolean {
@@ -44,7 +87,8 @@ export function mentions(text: string, login: string): boolean {
 /**
  * Write to the agent `login` from the box's form: `action` message (`text`: 2 calls), comment (`repo`, `number`, `text`) or
  * open-issue (`repo`, `title`, `text`). It hears what mentions it, so a text that doesn't is
- * prefixed with `@login`. 3 calls: the repository by name, the mentioned's and assignee's ids, the
+ * prefixed with `@login`. A message from a box that named its readers (`readers`) goes only if they're still who
+ * reads it (3 calls more): someone who wrote for three shouldn't reach a fourth unawares. 3 calls: the repository by name, the mentioned's and assignee's ids, the
  * write. Null for another action. A refusal is a `failed`; a server's failure throws.
  */
 export async function writeToAgent(
@@ -62,6 +106,12 @@ export async function writeToAgent(
   const short = login.slice(login.indexOf("/") + 1);
   const text = field("text");
   if (text === "") return { failed: "Write something first." };
+  const named = form.get("readers");
+  if (action === "message" && typeof named === "string") {
+    const now = await readersNow(s, login);
+    if (now !== null && !sameReaders(named.split(" ").filter(Boolean), now))
+      return { failed: READERS_CHANGED, readers: now };
+  }
   if (action === "message")
     try {
       await Inbox.message(s, { login }, text);

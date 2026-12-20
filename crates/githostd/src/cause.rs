@@ -18,14 +18,12 @@ use serde_json::{Value, json};
 /// A cause githostd can know, by its name in githost's causes table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cause {
-    /// Ended by someone's stop.
-    Suspended,
+    /// Ended because someone stopped it: its session, or its agent and so its session.
+    Stopped,
     /// Ended because its agent was retired.
     Retired,
     /// Ended because a new session took its place.
     Renewed,
-    /// Ended by a cancel (`cancel_session`); the agent stays reachable.
-    Canceled,
     /// Asleep: its budget is spent.
     BudgetSpent,
     /// Asleep on the model provider's usage or rate limit, until it resets.
@@ -34,12 +32,19 @@ pub enum Cause {
     ProviderAway,
     /// Asleep on a turn the model refused for good.
     TurnRefused,
+    /// Asleep: there's no model by the name it was started with, or none it can use.
+    NoModel,
+    /// Asleep: githost keeps no Claude secret it may use (removed, or not chosen for it).
+    NoKey,
     /// No sign-in for the model.
     Credential,
     /// The harness died on its own.
     HarnessFailed,
     /// Its conversation or folder is gone from this machine.
     MachineLost,
+    /// Asleep: its machine stopped in the middle of its turn. Its session is kept, and githost wakes
+    /// it to carry on.
+    MachineStopped,
     /// A repository it works from couldn't be cloned or fetched.
     FetchFailed,
     /// Its role's guide couldn't be read.
@@ -55,17 +60,19 @@ pub enum Cause {
 }
 
 const ALL: &[Cause] = &[
-    Cause::Suspended,
+    Cause::Stopped,
     Cause::Retired,
     Cause::Renewed,
-    Cause::Canceled,
     Cause::BudgetSpent,
     Cause::Limit,
     Cause::ProviderAway,
     Cause::TurnRefused,
+    Cause::NoModel,
+    Cause::NoKey,
     Cause::Credential,
     Cause::HarnessFailed,
     Cause::MachineLost,
+    Cause::MachineStopped,
     Cause::FetchFailed,
     Cause::RoleUnread,
     Cause::DiskFull,
@@ -78,17 +85,19 @@ impl Cause {
     /// Its name in the causes table.
     pub fn name(self) -> &'static str {
         match self {
-            Cause::Suspended => "suspended",
+            Cause::Stopped => "stopped",
             Cause::Retired => "retired",
             Cause::Renewed => "renewed",
-            Cause::Canceled => "canceled",
-            Cause::BudgetSpent => "budget-spent",
+            Cause::BudgetSpent => "budget",
             Cause::Limit => "limit",
             Cause::ProviderAway => "provider-away",
             Cause::TurnRefused => "turn-refused",
+            Cause::NoModel => "no-model",
+            Cause::NoKey => "no-key",
             Cause::Credential => "credential",
             Cause::HarnessFailed => "harness-failed",
             Cause::MachineLost => "machine-lost",
+            Cause::MachineStopped => "machine-stopped",
             Cause::FetchFailed => "fetch-failed",
             Cause::RoleUnread => "role-unread",
             Cause::DiskFull => "disk-full",
@@ -106,10 +115,9 @@ impl Cause {
     /// conversation (transcripts are private to the agent's chain) or name the vendor.
     pub fn sentence(self) -> &'static str {
         match self {
-            Cause::Suspended => "It was stopped.",
+            Cause::Stopped => "It was stopped.",
             Cause::Retired => "Its agent was retired.",
             Cause::Renewed => "A new session took its place.",
-            Cause::Canceled => "Its session was canceled.",
             // auth's session.ts waitsOnBudget reads "budget is spent" in it.
             Cause::BudgetSpent => "Its budget is spent: funding it wakes it, with its memory.",
             Cause::Limit => {
@@ -117,9 +125,15 @@ impl Cause {
             }
             Cause::ProviderAway => "The model provider kept failing: what it's sent next wakes it.",
             Cause::TurnRefused => "The model refused its last turn, and would refuse it again.",
+            Cause::NoModel => "Its model wasn't found.",
+            // auth's ending.ts reads "no secret for its model" in it.
+            Cause::NoKey => "There's no secret for its model that it can use.",
             Cause::Credential => "It has no working sign-in for the model.",
             Cause::HarnessFailed => "Its harness stopped on its own.",
             Cause::MachineLost => "Its conversation or folder is gone from the machine it ran on.",
+            Cause::MachineStopped => {
+                "Its machine stopped in the middle of its turn; its session is kept, asleep."
+            }
             Cause::FetchFailed => "A repository it works from couldn't be cloned or fetched.",
             Cause::RoleUnread => "Its role's guide couldn't be read.",
             Cause::DiskFull => "The machine's disk is full.",
@@ -129,11 +143,21 @@ impl Cause {
         }
     }
 
+    /// Its sentence for a session started on `model`: a model nobody has is named, so whoever started
+    /// the agent sees the slip. The name is the one the agent was given, never the harness's words.
+    /// githost lets this one shape through by its words (packages/lib/src/failed-turn.ts).
+    pub fn sentence_on(self, model: Option<&str>) -> String {
+        match (self, model) {
+            (Cause::NoModel, Some(m)) => format!("There's no model named {m} that it can use."),
+            _ => self.sentence().to_string(),
+        }
+    }
+
     /// The conclusion a session ended for this cause has (GitHub's spelling). Only for a session
     /// that ended: a sleep has a status, never a conclusion.
     pub fn conclusion(self) -> &'static str {
         match self {
-            Cause::Suspended | Cause::Retired | Cause::Renewed | Cause::Canceled => "cancelled",
+            Cause::Stopped | Cause::Retired | Cause::Renewed => "cancelled",
             _ => "failure",
         }
     }
@@ -267,6 +291,21 @@ pub fn failure(kind: &str, error: &str) -> Value {
 mod tests {
     use super::*;
 
+    /// githostd names no cause githost's one table (packages/lib/src/causes.ts) doesn't have.
+    #[test]
+    fn every_cause_is_a_row_of_githosts_table() {
+        let table = include_str!("../../../packages/lib/src/causes.ts");
+        for c in ALL {
+            let n = c.name();
+            let row = if n.contains('-') {
+                format!("\n  \"{n}\": ")
+            } else {
+                format!("\n  {n}: ")
+            };
+            assert!(table.contains(&row), "{n} isn't in causes.ts");
+        }
+    }
+
     #[test]
     fn every_name_is_its_own_and_none_names_a_vendor() {
         for c in ALL {
@@ -275,6 +314,17 @@ mod tests {
             let s = c.sentence().to_lowercase();
             assert!(!s.contains("claude") && !s.contains("anthropic"), "{s}");
         }
+    }
+
+    #[test]
+    fn a_model_nobody_has_is_named() {
+        assert_eq!(
+            Cause::NoModel.sentence_on(Some("claude-opus-55")),
+            "There's no model named claude-opus-55 that it can use."
+        );
+        assert_eq!(Cause::NoModel.sentence_on(None), Cause::NoModel.sentence());
+        let refused = Cause::TurnRefused;
+        assert_eq!(refused.sentence_on(Some("x")), refused.sentence());
     }
 
     #[test]
@@ -323,10 +373,10 @@ mod tests {
         Report::waiting(Some(Cause::BudgetSpent), Some(5)).put(&mut v);
         assert_eq!(
             v,
-            json!({ "status": "waiting", "cause": "budget-spent", "message": Cause::BudgetSpent.sentence() })
+            json!({ "status": "waiting", "cause": "budget", "message": Cause::BudgetSpent.sentence() })
         );
         let mut v = json!({});
-        Report::ended(Cause::Suspended, "stopped by ada".into()).put(&mut v);
+        Report::ended(Cause::Stopped, "stopped by ada".into()).put(&mut v);
         assert_eq!(v["conclusion"], "cancelled");
         assert_eq!(Cause::MachineLost.conclusion(), "failure");
     }

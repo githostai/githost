@@ -77,6 +77,19 @@ interface Check {
   readonly at: Repo.Millis;
 }
 
+/**
+ * How far base branch's walk has come (merge-walk.ts; migrations/merge-walk): the tip the last one
+ * reached, null when none has, and when it began; and the one under way, `tip` null between walks.
+ */
+interface Walk {
+  readonly covered: Repo.Oid | null;
+  readonly began: Repo.Millis;
+  readonly tip: Repo.Oid | null;
+  readonly tipBegan: Repo.Millis | null;
+  /** The last pull request the one under way looked at. */
+  readonly after: number;
+}
+
 /** The setting that blocks a merge. */
 type BlockerRule =
   | "draft"
@@ -117,7 +130,16 @@ interface Who {
   readonly acting: Issues.Acting | null;
   /** can() set `bypass` for this base (bypass by account, by team, or as a non-enforced admin). */
   readonly bypass: boolean;
+  /** The pull's reviewers as they are now; null when the Tenant couldn't say, and the gate says so. */
+  readonly reviewers: Reviewers | null;
 }
+
+/**
+ * Whether each reviewer whose verdict could count may write here now (merge-reviewers.ts). Empty when
+ * the base's rule asks for no reviews. One left out gave a verdict since it was asked, or is past the
+ * most one call asks: their approval doesn't count, and their change request does.
+ */
+type Reviewers = ReadonlyMap<Repo.AccountId, boolean>;
 
 /** What stands between pull `number` and its merge, for `who`. */
 interface Gate {
@@ -133,11 +155,6 @@ interface Gate {
   readonly checked: boolean;
   /** The head and base tip the gate judged: MergePath merges only if neither moved. */
   readonly head: Repo.Oid;
-  /**
-   * The commit approvals and checks are of, where the head is issues and comments after it: `since`
-   * of them, which changed no code. Null when the head is that commit.
-   */
-  readonly code: { readonly oid: Repo.Oid; readonly since: number } | null;
   readonly tip: Repo.Oid | null;
   /** Blockers `who` may skip (bypass), shown and not enforced. */
   readonly bypassed: readonly Blocker[];
@@ -177,6 +194,11 @@ interface AutoMergeEnable {
 /** The merge box: the pull page's merge section, read beside the conversation. */
 interface MergeBox {
   readonly gate: Gate;
+  /**
+   * Whose latest verdict approves or asks for changes and counts for nothing, since they couldn't write
+   * here when they gave it, or (where the base's rule asks for reviews) can't now.
+   */
+  readonly notCounted: readonly Repo.AccountId[];
   /** The methods the repository allows. */
   readonly allowed: readonly Pulls.MergeMethod[];
   readonly autoMerge: Pulls.AutoMerge | null;
@@ -276,6 +298,8 @@ export type {
   BlockerRule,
   Blocker,
   MergeableState,
+  Reviewers,
+  Walk,
   Who,
   Gate,
   CheckState,

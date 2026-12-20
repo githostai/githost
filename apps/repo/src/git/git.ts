@@ -50,8 +50,8 @@ type FetchPlan =
       /** The concatenated pack's length (12 + Σ(size − 32) + 20), with `concat`. */
       bytes?: number;
       /**
-       * A clone's tail beyond the cover `concat` streams (cover-ops.ts `tail`): fetched from the
-       * engine first, its entries spliced after the cover's and `bytes` grown by them. `fallback`
+       * A clone's tail beyond the cover `concat` streams (cover-ops.ts `tail`): EngineService asks
+       * the engine for it and streams its entries ahead of the cover's, `bytes` grown by them. `fallback`
        * when it can't be had (too large, the engine busy or failed): the engine's pack for the clone.
        */
       tail?: { request: TailRequest; fallback: EngineCall };
@@ -124,12 +124,6 @@ interface ReceiveStart {
   readonly declared: number | null;
   /** The push's last `-o githost.hooks=`, null without one: start refuses any but an admin's skip. */
   readonly hooksOption: string | null;
-  /**
-   * Asked only by a RepoService from before the stage route (ed6b3454e, live while the next deploy
-   * changes over): start makes the pack's upload, as then, and answers its id. A RepoService since
-   * asks for it once it has read past MAX_DIRECT (stage). Remove once no deploy brings that one.
-   */
-  readonly staged: boolean;
 }
 
 /**
@@ -152,8 +146,6 @@ type ReceiveStarted =
         readonly id: string;
         /** The payer is past 80% of its plan's storage: said with the push's report. */
         readonly notice?: string | undefined;
-        /** The upload start made for an older RepoService that asked (`staged`); null otherwise. */
-        readonly uploadId: string | null;
         /** The engine's call: the commands can() allowed, the grant, the sizing. */
         readonly engine: EngineReceiveHead;
         /** The commands can() refused, reported as they are. */
@@ -251,7 +243,8 @@ interface ReceiveCommit {
   readonly propose: ProposeOptions;
   /**
    * `owner/name` as the push named it (RepoService's), for the URLs a refusal gives (push protection's unblock
-   * page); null from an older RepoService, and a refusal then gives the REST route instead.
+   * page); null where no push named one (an import, a ref moved by the API), and a refusal then gives the
+   * REST route instead.
    */
   readonly repoPath: string | null;
   /**

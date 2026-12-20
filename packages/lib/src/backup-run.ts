@@ -10,6 +10,8 @@
 
 /** The purpose of api's claim to the engine for an administrator's backup calls; no other caller mints it. */
 const BACKUP_PURPOSE = "backup";
+/** The purpose of api's claim for when the newest good backup was made: all it opens, since anyone may ask. */
+const NEWEST_BACKUP_PURPOSE = "backup.newest";
 
 /** The most a report's body may be. A repository's name and a failure's error fit thousands to it. */
 const REPORT_MAX_BYTES = 1024 * 1024;
@@ -111,9 +113,6 @@ interface InstanceBackup {
   readonly failed: number;
 }
 
-/** How a deploy ended, as the deploying tool tells the instance (POST /api/admin/instance/deploy). */
-type DeployOutcome = "held" | "rolled_back";
-
 /** Whether a report's copy was uploaded, read back out of the bucket and found whole, with nothing that stopped it after. */
 function readBackWhole(report: BackupReportBody): boolean {
   return (
@@ -168,18 +167,13 @@ function verifiedAfter(
   };
 }
 
-/** A deploy as the deploying tool sends it. */
-interface InstanceDeployBody {
-  /** The commit, or the tag, it deployed. */
-  readonly version: string;
-  readonly outcome: DeployOutcome;
-  /** Why it rolled back, in a sentence; null when it held. */
-  readonly why: string | null;
-}
-
-/** A deploy as kept: the body, and when it came. */
-interface InstanceDeploy extends InstanceDeployBody {
-  readonly at: number;
+/**
+ * GET /api/instance/backup: when the newest run whose copy read back whole ended, in epoch ms, or null when
+ * none has. Public, so a watch outside the instance can tell when backups have stopped; nothing else of a
+ * backup is.
+ */
+interface NewestBackup {
+  readonly at: number | null;
 }
 
 /**
@@ -195,30 +189,6 @@ interface InstanceStatus {
   readonly backup: InstanceBackup | null;
   /** A run is going now. */
   readonly backup_running: boolean;
-  /** The last deploy the deploying tool recorded, or null when none has. */
-  readonly deploy: InstanceDeploy | null;
-}
-
-/** The longest `why` kept, and the longest `version`. */
-const WHY_MAX_CHARS = 300;
-const VERSION_MAX_CHARS = 64;
-
-/** A deploy's body as sent, checked, its `why` scrubbed and cut; undefined for anything else. */
-function parseDeploy(v: unknown): InstanceDeployBody | undefined {
-  if (!isRecord(v)) return undefined;
-  const { version, outcome, why } = v;
-  if (
-    typeof version !== "string" ||
-    !/^[0-9A-Za-z][0-9A-Za-z._-]*$/.test(version) ||
-    version.length > VERSION_MAX_CHARS
-  )
-    return undefined;
-  if (outcome !== "held" && outcome !== "rolled_back") return undefined;
-  if (why !== null && typeof why !== "string") return undefined;
-  const said = why === null ? null : cut(why).slice(0, WHY_MAX_CHARS);
-  if (outcome === "rolled_back" && (said === null || said.trim() === ""))
-    return undefined;
-  return { version, outcome, why: outcome === "held" ? null : said };
 }
 
 /** POST /api/admin/backup: whether a run started, on which commit, and if not, why (the cron's words). */
@@ -372,17 +342,15 @@ export type {
   BackupRun,
   BackupStarted,
   BackupStatus,
-  DeployOutcome,
   InstanceBackup,
-  InstanceDeploy,
-  InstanceDeployBody,
   InstanceStatus,
+  NewestBackup,
 };
 export {
   endedByReport,
   BACKUP_PURPOSE,
+  NEWEST_BACKUP_PURPOSE,
   REPORT_MAX_BYTES,
-  parseDeploy,
   parseReport,
   cut as scrubError,
   verifiedAfter,

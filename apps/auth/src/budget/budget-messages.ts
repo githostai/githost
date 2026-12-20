@@ -4,7 +4,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as AccountOps from "../account/account-ops.ts";
 import * as BudgetOps from "./budget-ops.ts";
 import * as Budget from "./budget.ts";
-import type * as Ledger from "./ledger.ts";
+import * as Ledger from "./ledger.ts";
 
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
@@ -77,7 +77,7 @@ function parseChildId(text: string): number {
   return id;
 }
 
-/** The longest name an entry carries: a goal's, a repository's full name and an issue file's path. */
+/** The longest name an entry carries: a goal's, in words or a repository's full name and an issue's number. */
 const MAX_NAME = 1024;
 
 /** One ledger entry. */
@@ -147,13 +147,51 @@ function parseBelow(body: unknown): Budget.BelowBody {
   };
 }
 
+/** One running total. */
+function parseRun(value: unknown): Ledger.Run {
+  const r = record(value);
+  const { budgetId, letGo, lastAt } = r;
+  const { id, at, session, goal, rule, model, uncached, cached, output } =
+    parseEntry({
+      ...r,
+      kind: "spend",
+      agentId: budgetId,
+      otherId: null,
+      byId: null,
+    });
+  const { microUsd } = r;
+  if (!isMicros(microUsd) || !isMicros(lastAt) || model === null)
+    throw invalid("run: what it came to, when the last was, and the model");
+  if (typeof letGo !== "boolean") throw invalid("run.letGo: true or false");
+  return {
+    id,
+    budgetId: agentId(budgetId, "run.budgetId"),
+    letGo,
+    at,
+    lastAt,
+    session,
+    goal,
+    rule,
+    model,
+    microUsd,
+    uncached,
+    cached,
+    output,
+  };
+}
+
 /** POST /budget/below/spend's body: the agent's own spends. */
 function parseBelowSpend(body: unknown): Budget.BelowSpendBody {
   const b = record(body);
   const below = parseBelow(body);
-  const { letGo, entries } = b;
+  const { letGo, entries, runs } = b;
   if (typeof letGo !== "boolean")
     throw invalid("letGo: whether it let them go");
+  if (runs !== undefined) {
+    if (!Array.isArray(runs) || runs.length > Ledger.MAX_RUNS)
+      throw invalid("runs: a list, at most " + String(Ledger.MAX_RUNS));
+    return { ...below, letGo, runs: runs.map(parseRun) };
+  }
   if (!Array.isArray(entries)) throw invalid("entries: a list");
   const parsed = entries.map(parseEntry);
   if (

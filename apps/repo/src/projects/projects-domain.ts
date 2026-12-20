@@ -15,10 +15,14 @@ import {
   requireService,
   type OpenedClaims,
 } from "@githost/lib/claims";
-import { reads } from "@githost/directory/d1";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as DirectoryProjects from "@githost/directory/projects";
-import { namedByIds } from "@githost/directory/read";
+import { batch, reads, type Reads } from "@githost/directory/d1";
+import {
+  MAX_LOOKUP,
+  namedByIds,
+  reposByIdsQuery,
+} from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
@@ -38,6 +42,7 @@ import { readObject } from "../tenant/tenant-parse.ts";
 import * as Projects from "./projects.ts";
 import * as ProjectsAudit from "./projects-audit.ts";
 import * as ProjectsExport from "./projects-export.ts";
+import { requireRestoreClaims } from "../export/export.ts";
 import { requireAdministrator } from "./projects-export.ts";
 import * as ProjectsRestore from "./projects-restore.ts";
 import * as ProjectsOps from "./projects-ops.ts";
@@ -114,6 +119,80 @@ async function membershipAccess(
   };
 }
 
+/**
+ * The caller's standing with the Project's owner, and which of `repos` it reads, each answered by its
+ * own owner's Tenant, since a Tenant reads only its own repositories: the directory says whose each is
+ * (1, one batch), then the Project's owner's Tenant is asked, and those of the
+ * Projects.MAX_OWNERS_ASKED - 1 others with the most of them (at most 3, at once). A Tenant's answer
+ * counts only for its own repositories. The rest are `unasked`; one the directory doesn't have (gone)
+ * is neither.
+ */
+async function standingOf(
+  env: Env,
+  seal: string | undefined,
+  directory: Reads,
+  ownerId: number,
+  repos: readonly number[],
+): Promise<Projects.StandingAnswer> {
+  const ask = (tenantId: number, ids: readonly number[]) =>
+    TenantClient.standingWith(
+      { TenantDomain: env.TenantDomain, token: seal },
+      { tenantId },
+      ids,
+    );
+  const unique = [...new Set(repos)];
+  if (unique.length === 0) return ask(ownerId, []);
+  const chunks: number[][] = [];
+  for (let i = 0; i < unique.length; i += MAX_LOOKUP)
+    chunks.push(unique.slice(i, i + MAX_LOOKUP));
+  const found = (
+    await batch(
+      directory,
+      chunks.map((c) => reposByIdsQuery(c)),
+    )
+  ).flat();
+  const byOwner = new Map<number, number[]>();
+  for (const x of found)
+    byOwner.set(x.owner_id, [...(byOwner.get(x.owner_id) ?? []), x.id]);
+  const others = [...byOwner]
+    .filter(([id]) => id !== ownerId)
+    .sort(([a, x], [b, y]) =>
+      y.length !== x.length ? y.length - x.length : a - b,
+    );
+  const asked = others.slice(0, Projects.MAX_OWNERS_ASKED - 1);
+  const own = byOwner.get(ownerId) ?? [];
+  // Another owner's Tenant failing leaves its repositories unasked; only the Project's owner's fails the read.
+  const [mine, ...theirs] = await Promise.all([
+    ask(ownerId, own),
+    ...asked.map(([id, ids]) =>
+      ask(id, ids).catch((e: unknown) => {
+        console.error(
+          "an item owner's standing failed; its items are hidden:",
+          e instanceof Error ? e.message : String(e),
+        );
+        return undefined;
+      }),
+    ),
+  ]);
+  const of = (ids: readonly number[], answer: Projects.StandingAnswer) =>
+    answer.readable.filter((id) => ids.includes(id));
+  return {
+    standing: mine.standing,
+    cap: mine.cap,
+    readable: [
+      ...of(own, mine),
+      ...asked.flatMap(([, ids], i) => {
+        const answer = theirs[i];
+        return answer === undefined ? [] : of(ids, answer);
+      }),
+    ],
+    unasked: [
+      ...asked.flatMap(([, ids], i) => (theirs[i] === undefined ? ids : [])),
+      ...others.slice(asked.length).flatMap(([, ids]) => ids),
+    ],
+  };
+}
+
 /** The ports a request reaches through, on the caller's seal. */
 function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
   const directory = reads(env.directory);
@@ -121,15 +200,13 @@ function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
   const repo = { RepoDomain: env.RepoDomain, token: seal };
   return {
     standing: (ownerId, repos) =>
-      TenantClient.standingWith(
-        { TenantDomain: env.TenantDomain, token: seal },
-        { tenantId: ownerId },
-        repos,
-      ),
+      standingOf(env, seal, directory, ownerId, repos),
     issue: (repoId, number) => IssuesClient.get(repo, repoId, number),
     texts: async (repoId, numbers) =>
       (await IssuesClient.texts(repo, repoId, numbers)).texts,
     open: (repoId, issue) => IssuesClient.open(repo, repoId, issue),
+    assign: (repoId, number, people, mode) =>
+      IssuesClient.assign(repo, repoId, number, people, mode),
     makeProject: (ownerId, make) =>
       TenantClient.createProject(
         { TenantDomain: env.TenantDomain, token: seal },
@@ -145,32 +222,12 @@ function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
         number,
         m,
       ),
-    folder: async (repoId, projectId, path) =>
-      ProjectItemsClient.folder(
-        await membershipAccess(env, seal),
-        repoId,
-        projectId,
-        path,
-      ),
     autoAdd: async (repoId, projectId, on) =>
       ProjectItemsClient.autoAdd(
         await membershipAccess(env, seal),
         repoId,
         projectId,
         on,
-      ),
-    folderWrites: async (repoId, projectId) =>
-      ProjectItemsClient.writes(
-        await membershipAccess(env, seal),
-        repoId,
-        projectId,
-      ),
-    unfolder: async (repoId, projectId) =>
-      ProjectItemsClient.folder(
-        await membershipAccess(env, seal),
-        repoId,
-        projectId,
-        null,
       ),
     status: async (repoId, number, m) =>
       ProjectItemsClient.status(
@@ -224,7 +281,6 @@ function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
         title: p.title,
         public: p.public,
         closed: p.closedAt !== null,
-        folder: p.folder ?? undefined,
         shortDescription: p.shortDescription ?? undefined,
         readme: p.readme ?? undefined,
         template: p.template,
@@ -280,8 +336,10 @@ class ProjectDomain extends DurableObject<Env> {
   }
 
   /**
-   * Copies of the audit log, a page an alarm (projects-audit.ts), auto-archive when it's due, then
-   * the end of an export or a restore left open, each of which sets the alarm again for its own time.
+   * Copies of the audit log, a page an alarm (projects-audit.ts), auto-archive when it's due, a page of
+   * open_values' filling and one of the items' past while it's being seeded (projects-sql.ts
+   * fillItemStates), then the end of an export or a restore left open, each of which sets the alarm
+   * again for its own time.
    * At most 3 subrequests (routes.ts ALARM_BUDGETS).
    */
   override async alarm(): Promise<void> {
@@ -300,15 +358,24 @@ class ProjectDomain extends DurableObject<Env> {
         // What it archived stays; the directory's counts catch up with the Project's next change.
         console.error("project auto-archive:", error);
       }
+      ProjectsSql.fillOpenValues(storage.sql);
+      ProjectsSql.fillItemStates(storage.sql);
       await ProjectsExport.expire(storage);
     }
     await ProjectsRestore.expire(env, storage, built);
     if (this.schema.built()) await this.schedule();
   }
 
-  /** The alarm, no later than auto-archive is next due. */
+  /**
+   * The alarm, no later than auto-archive is next due, and at once while open_values or the items' past
+   * has pages left.
+   */
   private async schedule(): Promise<void> {
-    const due = ProjectsOps.archiveNext(this.sql);
+    const due =
+      ProjectsSql.openValuesPending(this.sql) ||
+      ProjectsSql.itemStatesPending(this.sql)
+        ? Date.now()
+        : ProjectsOps.archiveNext(this.sql);
     if (due === null) return;
     const at = await this.ctx.storage.getAlarm();
     if (at === null || at > due) await this.ctx.storage.setAlarm(due);
@@ -324,7 +391,7 @@ class ProjectDomain extends DurableObject<Env> {
     const matched = matchRoute(PROJECTS_ROUTES, request.method, url.pathname);
     requireAccepted(matched.route, opened);
     if (matched.route.path.startsWith("/restore")) {
-      requireAdministrator(opened);
+      requireRestoreClaims(opened);
       const answer = await this.restore(request, opened, matched);
       // A restore's commit builds the Project: its auto-archive, if on, is due again from here.
       if (this.schema.built()) await this.schedule();
@@ -484,7 +551,6 @@ class ProjectDomain extends DurableObject<Env> {
             title: project.title,
             public: project.public,
             closed: false,
-            folder: undefined,
             shortDescription: project.shortDescription ?? undefined,
             readme: project.readme ?? undefined,
             template: false,
@@ -532,7 +598,7 @@ class ProjectDomain extends DurableObject<Env> {
       case "POST /export":
         requireAdministrator(opened);
         return json(
-          await ProjectsExport.start(this.env, this.ctx.storage),
+          await ProjectsExport.start(this.env, this.ctx.storage, MIGRATIONS),
           201,
         );
       case "GET /export/:export":
@@ -670,6 +736,10 @@ class ProjectDomain extends DurableObject<Env> {
             ProjectsParse.parseInsightsQuery(url),
           ),
         );
+      case "GET /insights/burnup":
+        return json(
+          await ProjectsOps.burnup(ctx, ProjectsParse.parseBurnupQuery(url)),
+        );
       case "POST /charts":
         return json(
           {
@@ -711,15 +781,6 @@ class ProjectDomain extends DurableObject<Env> {
       }
       case "DELETE /items/:itemId(\\d+)":
         return json(await ProjectsOps.deleteItem(ctx, itemId));
-      case "PUT /folder":
-        return json(
-          await ProjectsOps.setFolder(
-            ctx,
-            ProjectsParse.parseFolder(await readObject(request)),
-          ),
-        );
-      case "DELETE /folder":
-        return json(await ProjectsOps.setFolder(ctx, null));
       case "GET /views":
         return json(await ProjectsOps.views(ctx));
       case "POST /views":

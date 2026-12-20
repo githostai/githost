@@ -230,7 +230,6 @@ function fakeEngine(
       importPack: () => Promise.reject(new Error("not a fetch")),
       code: () => Promise.reject(new Error("not a fetch")),
       follow: async () => "unknown" as const,
-      tail: () => Promise.reject(new Error("no tail asked")),
       uploadPack: async (_, head, request) => {
         calls.uploadPack.push({
           head,
@@ -251,7 +250,7 @@ function fakeEngine(
     service: {
       concat: async (_, req) => {
         calls.concat.push(req);
-        return streamOf("PACK streamed");
+        return { pack: streamOf("PACK streamed"), tailBytes: 0 };
       },
     },
     reader: {
@@ -957,7 +956,7 @@ describe("a fork pull's head on its base", () => {
         instance.initContext();
         state.storage.transactionSync(() => {
           for (let i = 1; i <= count; i++) {
-            const n = IssuesSql.allocateNumber(sql, "pull", null, 1);
+            const n = IssuesSql.allocateNumber(sql, "pull", 1);
             IssuesSql.insert(sql, {
               repoId,
               number: n,

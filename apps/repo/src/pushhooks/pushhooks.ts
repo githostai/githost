@@ -39,8 +39,11 @@ const REGISTERING_PER_DAY = 100;
 
 /** Notices and comments one hook may make about one event, or about one commit's builds, at most. */
 const EFFECTS_PER_CAUSE = 50;
-/** Those of every hook's that are commits (comments on issue files), at most. */
-const COMMITS_PER_CAUSE = 10;
+/**
+ * Agents one hook may ask to look now in an hour here, which wakes one that's asleep; past them they
+ * hear it at their next pause. As many as it may start.
+ */
+const WAKES_PER_HOUR = 10;
 
 /** The day's registrations: how many, the limit, and when the count starts again (ms, 00:00 UTC). */
 interface Registering {
@@ -164,8 +167,8 @@ export type {
   Verdict,
 };
 export {
-  COMMITS_PER_CAUSE,
   EFFECTS_PER_CAUSE,
+  WAKES_PER_HOUR,
   HOST,
   MAX_GLOBS,
   MAX_MATCHERS,

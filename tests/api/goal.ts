@@ -247,7 +247,11 @@ export async function run(t: Helpers): Promise<void> {
       );
       const stop = (reopened = false) =>
         plugin.stopping({ background: false }, reopened);
-      const waiting = async () => (await tool("turn_end", {})).waiting;
+      const waiting = async () => {
+        const now = (await tool("turn_end", {})).waiting;
+        if (!Array.isArray(now)) throw new Error("no waiting");
+        return now.map((w) => obj(w)).map(({ on, person }) => ({ on, person }));
+      };
       const waitsOn = (what: unknown[]) =>
         t.until(
           waiting,
@@ -279,11 +283,31 @@ export async function run(t: Helpers): Promise<void> {
         });
         await waitsOn([{ on: "mention", person: true }]);
         eq(await stop(), undefined, "asked someone: it rests");
+        // Whoever made it can see whom it waits for, and where.
+        // The plugin doesn't wait for its rest to be heard: it's read once it has been.
+        const lastRest = () =>
+          obj(seen.filter((c) => c.tool === "turn_rest").at(-1)?.args);
+        const asked = await t.until(
+          async () => lastRest(),
+          (r) => r.as === "waiting",
+          "its rest, waiting",
+        );
+        eq(
+          (asked.what as Record<string, unknown>[]).map((w) => [w.on, w.thing]),
+          [["mention", `issue/${issue.number}`]],
+          "said back with the rest",
+        );
+        expect(typeof asked.look_at === "string", "and when to look again");
         await ok("POST", comments, {
           ...as(owner.token),
           body: { body: "The first." },
         });
         await waitsOn([]);
+        eq(
+          await stop(),
+          undefined,
+          "answered, but idle already: no second nudge",
+        );
 
         // It asks for a review: it waits until that's given.
         await ok("POST", `${repo}/files`, {
@@ -311,6 +335,23 @@ export async function run(t: Helpers): Promise<void> {
         });
         await waitsOn([]);
         expect((await stop()) !== undefined, "merged: nothing pending again");
+        eq(await stop(true), undefined, "nudged once for that, too");
+
+        // It watches an issue, as githost tells it to: it waits until that closes.
+        await tool("watch", {
+          repo: made.full_name,
+          issue: issue.number,
+          id: "which-page",
+          why: "to index the next page",
+        });
+        await waitsOn([{ on: "watch", person: false }]);
+        eq(await stop(), undefined, "watching: it rests");
+        await ok("PATCH", `${repo}/issues/${issue.number}`, {
+          ...as(owner.token),
+          body: { state: "closed" },
+        });
+        await waitsOn([]);
+        expect((await stop()) !== undefined, "closed: nothing pending again");
         const rests = seen
           .filter((c) => c.tool === "turn_rest")
           .map((c) => obj(c.args))
@@ -320,7 +361,10 @@ export async function run(t: Helpers): Promise<void> {
           [
             ["idle", []],
             ["waiting", ["mention"]],
+            ["idle", []],
             ["waiting", ["review"]],
+            ["idle", []],
+            ["waiting", ["watch"]],
           ],
           "each rest, with what it waited on",
         );

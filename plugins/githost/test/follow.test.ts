@@ -6,11 +6,17 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Host, register } from "../hooks/register.ts";
+import {
+  type Host,
+  register,
+  type StepHook,
+  type Turn,
+} from "../hooks/register.ts";
 
 const ONE = "11111111-1111-4111-8111-111111111111";
 const TWO = "22222222-2222-4222-8222-222222222222";
 const THREE = "33333333-3333-4333-8333-333333333333";
+const FOUR = "44444444-4444-4444-8444-444444444444";
 
 type Hook = (
   $: Host,
@@ -20,8 +26,11 @@ type Hook = (
 
 void test("a conversation opened with /clear has its own run and transcript, the one before is ended, and a run githost couldn't be reached for begins at a later turn's end", async () => {
   const hooks = new Map<string, Hook>();
-  const on = (event: string, a: unknown, b?: unknown): void =>
-    void hooks.set(event, (b ?? a) as Hook);
+  let step: StepHook | undefined;
+  const on = (event: string, a: unknown, b?: unknown): void => {
+    if (event === "turn.step") step = a as StepHook;
+    else hooks.set(event, (b ?? a) as Hook);
+  };
   register(on);
   const files = new Map<string, string>();
   const store = new Map<string, unknown>();
@@ -47,7 +56,16 @@ void test("a conversation opened with /clear has its own run and transcript, the
       if (args.last === true) closed.add(s);
       return { bytes: bytes(held.get(s) ?? "").byteLength, final: false };
     }
-    if (tool === "session") return { session: null };
+    // Another window's, which the agent's live run is by now: none of this one's use goes there.
+    if (tool === "session")
+      return {
+        agent: true,
+        session: {
+          id: "run-of-another-window",
+          started_at: "2026-12-19T10:00:00Z",
+          goal: null,
+        },
+      };
     return tool === "take_delivery" ? { delivery: null } : {};
   };
   const path = (): string => `/${id}.jsonl`;
@@ -75,7 +93,8 @@ void test("a conversation opened with /clear has its own run and transcript, the
         tool: string,
         args: Record<string, unknown> = {},
       ) => {
-        calls.push({ tool, args });
+        // As they are now: what the plugin holds may change after.
+        calls.push({ tool, args: structuredClone(args) });
         if (!reached) throw new Error("no connection");
         return {
           content: [],
@@ -99,7 +118,8 @@ void test("a conversation opened with /clear has its own run and transcript, the
     },
     ui: {
       log: (text: string) => void logged.push(text),
-      status: () => undefined,
+      invalidate: () => undefined,
+      resolve: () => ({ Text: "Text" }),
     },
     store: {
       get: async (k: string) => store.get(k),
@@ -124,6 +144,18 @@ void test("a conversation opened with /clear has its own run and transcript, the
         }) +
         "\n",
     );
+    // One request, whose input tokens are its words' length: which turn it was shows in its report.
+    assert.ok(step !== undefined);
+    for await (const _ of step($, {}, async function* () {
+      yield* [];
+      return {
+        usage: {
+          model: "claude-opus-5-5",
+          input_tokens: said.length * 1000,
+          output_tokens: 0,
+        },
+      };
+    }));
     await fire("turn.complete");
     await Promise.all(waits);
   };
@@ -182,6 +214,33 @@ void test("a conversation opened with /clear has its own run and transcript, the
   await turn("fifth");
   assert.match(held.get(`run-${THREE}`) ?? "", /fourth[^]*fifth/);
 
+  // What each turn used is its own run's, once, though the agent's live one is another window's. The
+  // fourth turn's waited for the run it belongs to.
+  await new Promise((done) => setTimeout(done, 200));
+  const spent = new Map<string, Map<string, number>>();
+  for (const c of calls.filter((x) => x.tool === "report_usage")) {
+    const run = String(c.args.session);
+    for (const t of c.args.turns as Turn[])
+      for (const u of t.usage)
+        spent.set(
+          run,
+          (spent.get(run) ?? new Map<string, number>()).set(
+            t.turn,
+            u.input_tokens,
+          ),
+        );
+  }
+  assert.deepEqual(
+    Object.fromEntries(
+      [...spent].map(([run, turns]) => [run, [...turns.values()]]),
+    ),
+    {
+      [`run-${ONE}`]: [5000],
+      [`run-${TWO}`]: [6000, 5000],
+      [`run-${THREE}`]: [6000, 5000],
+    },
+  );
+
   // Quit: Claude Code has closed its connection to githost by then, so nothing is asked of it. The
   // conversation is marked ended, for the next session here to close.
   // What the turn before set going in the background has settled first.
@@ -199,5 +258,19 @@ void test("a conversation opened with /clear has its own run and transcript, the
     (store.get(`transcript/${THREE} http://localhost 7`) as { ended: boolean })
       .ended,
     true,
+  );
+
+  // Ended before githost could say which run it is: what it used is kept for the next session to send,
+  // on the live run as last read, not lost.
+  id = FOUR;
+  reached = false;
+  await turn("the sixth");
+  await fire("session.end", { reason: "prompt_input_exit", sessionId: FOUR });
+  const left = store.get("unsent/run-of-another-window") as {
+    turns: Turn[];
+  };
+  assert.deepEqual(
+    left.turns.flatMap((t) => t.usage.map((u) => u.input_tokens)),
+    [9000],
   );
 });

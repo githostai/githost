@@ -1,13 +1,11 @@
 ---
 /**
- * Review: githost's three equal ways to answer a pull request, driven by the
- * decision's `viewer` fields wherever the viewer holds an open review or merge decision on this
- * pull (docs/api/record.md "Delegation"), and by role otherwise:
+ * Review: githost's three equal ways to answer a pull request, offered by the viewer's role:
  * - a writer who isn't the author: Approve, Request changes, Request a review;
  * - the author: one plain line ("Authors can't approve their own pull request") and Request a review;
- *   no disabled buttons. A decision handed back to the author under
- *   allow_delegated_self_approval gives the full row, because `viewer` says so;
- * - a reader: the reason only.
+ *   no disabled buttons;
+ * - a reader who may comment: the same answers, and that theirs doesn't count toward merging;
+ * - anyone else: the reason only.
  * Once the viewer's own approval of this head stands, the sheet folds to one quiet row ("You approved
  * ‹sha› · 2 min ago") with "Review again", a <details> holding the rest of the sheet (no Approve:
  * it's done). A push moves the head and the full sheet comes back.
@@ -23,11 +21,10 @@
  * agent the note mentions, what it's doing, and when it reads the review. The review asks
  * them to look now, whoever writes it; there's no choice to make, so the button stays the answer's own.
  *
- * @example <ReviewForm pull={pull} can={can} me={me?.name} decision={held} here={{ kind: "pull", repo: "acme/atlas", number: 11 }} />
+ * @example <ReviewForm pull={pull} can={can} me={me?.name} here={{ kind: "pull", repo: "acme/atlas", number: 11 }} />
  */
 import type { Abilities, Pull } from "../../lib/collab";
 import { sentenceName } from "../../lib/collab";
-import type { Decision } from "../../lib/api";
 import { short } from "../../lib/format";
 import Time from "../Time.astro";
 import Icon from "../Icon.astro";
@@ -36,9 +33,10 @@ import type { ReachHere } from "../../lib/reach";
 interface Props {
   pull: Pull;
   can: Abilities;
+  /** The viewer's verdict counts toward merging: they may write here. */
+  counts?: boolean;
   id?: string | undefined;
   me?: string | null | undefined;
-  decision?: Decision | null | undefined;
   /** Names to offer while typing whom to ask: whoever could review it. */
   reviewers?: readonly string[] | undefined;
   /** The viewer's own approval of this head, when it stands: when, and the head's commit page. */
@@ -48,14 +46,13 @@ interface Props {
   /** The pull request, for the reach line under the note; absent, no line. */
   here?: ReachHere | undefined;
 }
-const { pull, can, id = "review", me = null, decision = null, reviewers = [], approved, pending = null, here } = Astro.props;
+const { pull, can, counts = true, id = "review", me = null, reviewers = [], approved, pending = null, here } = Astro.props;
 // A draft unfolds the sheet: there is something to send.
 const folded = approved !== undefined && pending === null;
 const open = pull.state === "open" && !pull.merged;
-const v = decision?.viewer;
 const author = !!me && me === pull.user.login;
-const approve = (v ? v.approve.allowed : can.can_review.ok) && !folded;
-const feedback = v ? v.feedback.allowed : can.can_review.ok;
+const approve = can.can_review.ok && !folded;
+const feedback = can.can_review.ok;
 const ask = me !== null && (can.can_label.ok || author);
 /** The viewer's own review is requested: asking someone else hands that on. */
 const asked = me !== null && pull.requested_reviewers.some((u) => u.login === me);
@@ -79,6 +76,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
     {folded && <summary class="rf-again-s">Review again</summary>}
     <header class="rf-head">
       <h2 id={folded ? `${id}-full-h` : `${id}-h`} class="rf-title">{finishing ? "Finish your review" : ask && !full ? "Request a review" : "Review"} <span class="rf-on">on <span class="mono">{short(pull.head.sha)}</span></span></h2>
+      {full && !counts && <p class="rf-pending">Only reviews from those with write access count toward merging, so yours won't. {sentenceName(pull.user)} still sees it.</p>}
       {finishing && <p class="rf-pending">{pending.comments === 1 ? "1 pending comment" : `${pending.comments} pending comments`}, seen only by you until you send them, together, as one review.</p>}
       <p class="rf-lede">{folded && full ? "Request changes, or request a review from someone else. Each is recorded in the conversation." : full ? (ask ? "Approve, request changes, or request a review from someone else. Each is recorded in the conversation." : "Approve or request changes. Each is recorded in the conversation.") : !ask ? `${can.can_review.ok || can.can_review.why === "" ? "Only writers approve or request reviews here." : can.can_review.why} You can still comment below.` : author ? "Authors can't approve their own pull request. Request a review from someone else." : "You can request a review."}</p>
     </header>
@@ -87,48 +85,56 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
         <input type="hidden" name="action" value="review" />
         {finishing && <input type="hidden" name="pending" value={String(pending.id)} />}
         <input type="hidden" name="head" value={pull.head.sha} />
-        {decision?.kind === "merge" && <input type="hidden" name="merge_request" value={decision.id} />}
         {asked && <input type="hidden" name="handing_on" value={me} />}
-        <fieldset class="rf-choices">
-          <legend class="sr-only">{full ? "Your review" : "Who to ask"}</legend>
-          {finishing && (
-            <label class="rf-choice rf-comment">
-              <input type="radio" name="event" value="COMMENT" aria-keyshortcuts="C" required />
-              <span class="rf-icon" aria-hidden="true"><Icon name="comment" /></span>
-              <span class="rf-name">Comment<kbd class="rf-key" aria-hidden="true">C</kbd></span>
-              <span class="rf-what">Your comments, without approving or asking for changes.</span>
-            </label>
-          )}
-          {approve && (
-            <label class="rf-choice rf-approve">
-              <input type="radio" name="event" value="APPROVE" aria-keyshortcuts="A" required />
-              <span class="rf-icon" aria-hidden="true"><Icon name="check" /></span>
-              <span class="rf-name">Approve<kbd class="rf-key" aria-hidden="true">A</kbd></span>
-              <span class="rf-what">Ready to merge at this head{v && v.approve.counts === false ? " (recorded; it doesn't count toward the rule)" : ""}.</span>
-            </label>
-          )}
-          {feedback && (
-            <label class="rf-choice rf-feedback">
-              <input type="radio" name="event" value="REQUEST_CHANGES" aria-keyshortcuts="R" required />
-              <span class="rf-icon" aria-hidden="true"><Icon name="comment" /></span>
-              <span class="rf-name">Request changes<kbd class="rf-key" aria-hidden="true">R</kbd></span>
-              <span class="rf-what">Changes for {sentenceName(pull.user)} to make. Merging waits for the next push.</span>
-            </label>
-          )}
-          {ask && !finishing && (
-            <label class="rf-choice rf-ask">
-              <input type="radio" name="event" value="ASK" aria-keyshortcuts="K" checked={!full} required />
-              <span class="rf-icon" aria-hidden="true"><Icon name="people" /></span>
-              <span class="rf-name">Request a review<kbd class="rf-key" aria-hidden="true">K</kbd></span>
-              <span class="rf-what">{asked ? "A review request, in your place, to:" : "A review request to:"}</span>
-              <input class="rf-who" type="text" name="reviewer" aria-label="Whose review to request: a user or an agent" placeholder="a user or an agent" autocomplete="off" required={!full} list={offered.length > 0 ? `${id}-who` : undefined} />
-              {offered.length > 0 && <datalist id={`${id}-who`}>{offered.map((l) => <option value={l} />)}</datalist>}
-            </label>
-          )}
-        </fieldset>
+        {!full && !finishing ? (
+          <div class="rf-to">
+            <input type="hidden" name="event" value="ASK" />
+            <label for={`${id}-to`} class="rf-note-l">{asked ? "Who reviews it in your place" : "Reviewer"}</label>
+            <input id={`${id}-to`} type="text" name="reviewer" placeholder="a user or an agent" autocomplete="off" required list={offered.length > 0 ? `${id}-who` : undefined} />
+            {offered.length > 0 && <datalist id={`${id}-who`}>{offered.map((l) => <option value={l} />)}</datalist>}
+          </div>
+        ) : (
+          <fieldset class="rf-choices">
+            <legend class="sr-only">Your review</legend>
+            {finishing && (
+              <label class="rf-choice rf-comment">
+                <input type="radio" name="event" value="COMMENT" aria-keyshortcuts="C" required />
+                <span class="rf-icon" aria-hidden="true"><Icon name="comment" /></span>
+                <span class="rf-name">Comment<kbd class="rf-key" aria-hidden="true">C</kbd></span>
+                <span class="rf-what">Your comments, without approving or asking for changes.</span>
+              </label>
+            )}
+            {approve && (
+              <label class="rf-choice rf-approve">
+                <input type="radio" name="event" value="APPROVE" aria-keyshortcuts="A" required />
+                <span class="rf-icon" aria-hidden="true"><Icon name="check" /></span>
+                <span class="rf-name">Approve<kbd class="rf-key" aria-hidden="true">A</kbd></span>
+                <span class="rf-what">{counts ? "Ready to merge at this head." : "You think it's ready at this head."}</span>
+              </label>
+            )}
+            {feedback && (
+              <label class="rf-choice rf-feedback">
+                <input type="radio" name="event" value="REQUEST_CHANGES" aria-keyshortcuts="R" required />
+                <span class="rf-icon" aria-hidden="true"><Icon name="comment" /></span>
+                <span class="rf-name">Request changes<kbd class="rf-key" aria-hidden="true">R</kbd></span>
+                <span class="rf-what">Changes for {sentenceName(pull.user)} to make.{counts && " Merging waits for the next push."}</span>
+              </label>
+            )}
+            {ask && !finishing && (
+              <label class="rf-choice rf-ask">
+                <input type="radio" name="event" value="ASK" aria-keyshortcuts="K" required />
+                <span class="rf-icon" aria-hidden="true"><Icon name="people" /></span>
+                <span class="rf-name">Request a review<kbd class="rf-key" aria-hidden="true">K</kbd></span>
+                <span class="rf-what">{asked ? "A review request, in your place, to:" : "A review request to:"}</span>
+                <input class="rf-who" type="text" name="reviewer" aria-label="Whose review to request: a user or an agent" placeholder="a user or an agent" autocomplete="off" list={offered.length > 0 ? `${id}-who` : undefined} />
+                {offered.length > 0 && <datalist id={`${id}-who`}>{offered.map((l) => <option value={l} />)}</datalist>}
+              </label>
+            )}
+          </fieldset>
+        )}
         <div class="rf-note">
           <label for={`${id}-body`} class="rf-note-l">Comment <span class="hint">{feedback ? "optional; required to request changes" : "optional"}</span></label>
-          <textarea id={`${id}-body`} name="body" rows="3" placeholder={full ? "Say what to change, or why it's ready" : "What should they look at?"}></textarea>
+          <textarea id={`${id}-body`} name="body" data-keep="review" rows="3" placeholder={full ? "Say what to change, or why it's ready" : "What should they look at?"}></textarea>
           {here !== undefined && <Reach repo={here.repo} here={here} />}
         </div>
         <div class="rf-actions">
@@ -156,13 +162,13 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
       if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("textarea, input[type=text]")) return;
       const v = ({ a: "APPROVE", r: "REQUEST_CHANGES", k: "ASK", c: "COMMENT" } as Record<string, string>)[e.key.toLowerCase()];
       const input = v && form.querySelector<HTMLInputElement>(`input[name="event"][value="${v}"]`);
-      if (input) { e.preventDefault(); input.checked = true; input.focus(); }
+      if (input && input.type === "radio") { e.preventDefault(); input.checked = true; input.focus(); }
     });
   }
 </script>
 <style>
-  /* The decision is the page's signature: a sheet set apart by a warm ink edge, its question, then
-     three equal answers side by side, each named by its effect, then the note and the act. */
+  /* The review is the page's signature: a sheet set apart by a warm ink edge, its question, then
+     equal answers side by side, each named by its effect, then the note and the act. */
   /* Yours: a firmer edge than the conversation's sheets, and a head on the selected tone. */
   .review-form { position: relative; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); overflow: hidden; }
   .rf-head { padding: var(--space-4) var(--card-pad) var(--space-3); margin-bottom: var(--space-3); background: var(--bg-subtle); border-bottom: 1px solid var(--border-muted); display: flex; flex-direction: column; gap: var(--space-1); }
@@ -188,7 +194,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   .rf-name { grid-area: name; display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-sm); font-weight: var(--fw-medium); padding-top: 0.125rem; }
   .rf-what { grid-area: what; font-size: var(--text-meta); color: var(--fg-muted); }
   .rf-key { opacity: 0; transition: opacity 120ms; margin-left: auto; font: 500 var(--text-xs) / 1 var(--font-mono); color: var(--fg-subtle); border: 1px solid var(--border-default); border-radius: var(--radius-control); padding: 2px 5px; background: var(--bg-subtle); }
-  /* The keys show while the decision is in use (hover or focus), so at rest each card is a name and its effect. */
+  /* The keys show while the review is in use (hover or focus), so at rest each card is a name and its effect. */
   .review-form:is(:hover, :focus-within) .rf-key { opacity: 1; }
   /* Chosen: an ink edge on a selected fill. The answer's own color stays in its icon. */
   .rf-choice:has(input:checked) { border-color: var(--fg-default); background: var(--bg-selected); box-shadow: inset 0 0 0 1px var(--fg-default); }
@@ -199,7 +205,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   .rf-who { grid-column: 2; position: relative; z-index: 1; width: 100%; min-height: var(--control-sm, 2rem); margin-top: var(--space-2); padding: var(--space-1) var(--space-2); font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg-default); background: var(--bg-canvas); }
   /* Names are typed in mono; the prompt is words, in the body face. */
   .rf-who::placeholder { font-family: var(--font-sans); }
-  .rf-note { display: flex; flex-direction: column; gap: var(--space-1); }
+  .rf-note, .rf-to { display: flex; flex-direction: column; gap: var(--space-1); }
   /* Whom the review reaches sits clear of the box's focus ring. */
   .rf-note > :global(.reach) { margin-top: var(--space-2); }
   .rf-note-l { font-size: var(--text-meta); }
@@ -213,11 +219,12 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   .review-form:has(input[value="APPROVE"]:checked) .rf-l-APPROVE,
   .review-form:has(input[value="REQUEST_CHANGES"]:checked) .rf-l-REQUEST_CHANGES,
   .review-form:has(input[value="ASK"]:checked) .rf-l-ASK,
+  .review-form:has(.rf-to) .rf-l-ASK,
   .review-form:has(input[value="COMMENT"]:checked) .rf-l-COMMENT { display: inline; }
   .review-form:has(input[name="event"]:checked) .rf-l0 { display: none; }
   /* The note belongs to an answer: it opens once one is chosen, so at rest the page has one comment
      box (the conversation's own, below). Sending with no answer chosen asks for one (required). */
-  .review-form:not(:has(input[name="event"]:checked)) .rf-note { display: none; }
+  .review-form:not(:has(input[name="event"]:checked, .rf-to)) .rf-note { display: none; }
   /* Folded: your approval of this head stands, so the sheet is one quiet row, and "Review again" (a
      link-style summary at the row's right) opens the rest of it below the row. */
   .rf-folded { box-shadow: none; }

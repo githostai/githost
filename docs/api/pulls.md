@@ -81,8 +81,7 @@ deleted. The battery's agents (and an administrator's) are the built-in `accepta
 
 They live at GitHub's paths, `/api/v3/repos/:owner/:name/{issues,pulls,labels,milestones,assignees}…`,
 where `:owner` is `acceptance` for the acceptance repositories (a GitHub client pointed at
-`<origin>/api/v3` works as is). `/api/repos/:repo/…` is an alias for the same handlers, and the
-URLs in a response (`url`, `Link`, …) follow the path the request used. Status codes are GitHub's:
+`<origin>/api/v3` works as is). Status codes are GitHub's:
 `201` on create, `204` on a delete/lock with no body, `401` without credentials, `404` for a
 repository you can't read (or that doesn't exist, or another owner), `403` for an action your
 role doesn't allow (`message` says which, from platform's can()), `405` for a method the path
@@ -96,10 +95,10 @@ there's more (`rel="next"`). Follow it, or count pages to at most 10,000 items i
 threads), is a 422.
 
 **Who may do what** (today's grants; becomes `can()` actions): readers read, open issues and
-pull requests, comment, react, and edit or close their own; writers also triage (labels,
-assignees, milestones, locking, closing others', requesting reviewers), review (approve /
-request changes, not on their own pull request) and merge, within their ref scope. Outsiders
-get 404.
+pull requests, comment, review, react, and edit or close their own; writers also triage (labels,
+assignees, milestones, locking, closing others', requesting reviewers), dismiss reviews and merge,
+within their ref scope, and only their approvals and change requests count toward a merge. Nobody
+approves their own pull request. Outsiders get 404.
 
 **Events:** every write appends an event in the same transaction, attributed to the caller,
 with GitHub's webhook name as `type` and its `action`: `issues` (opened, edited, closed,
@@ -131,7 +130,10 @@ reports the names in its summary and its line comments together.
 
 #### `GET /api/v3/repos/:owner/:repo/issues?state=open|closed|all&labels=a,b&assignee=<login>|none|*&creator=&mentioned=&milestone=<n>|none|*&since=<iso>&sort=created|updated|comments&direction=desc|asc`
 
-Issues and pull requests, newest first.
+Issues and pull requests, newest first. `sort=created` orders by number, which follows when each was
+opened, except among issues that were imported from issue files: those were numbered in the order
+they were imported, so a few from the same hours are slightly out of time order. Their `created_at`
+is when the file was written.
 
 #### `POST /api/v3/repos/:owner/:repo/issues`
 
@@ -149,8 +151,7 @@ repository (422 otherwise); at most 10.
 {"total_count", "+1", "-1", "laugh", "confused", "heart", "hooray", "rocket", "eyes"}}`.
 
 Bodies are Markdown. `Accept: application/vnd.github.html+json` (or `full+json`) on this read, on
-the comments list, on one comment (`GET …/issues/comments/:id`, a database comment or an issue
-file's) and on `GET …/pulls/:number` adds each one rendered, as `body_html`, as the site renders it.
+the comments list, on one comment (`GET …/issues/comments/:id`) and on `GET …/pulls/:number` adds each one rendered, as `body_html`, as the site renders it.
 
 #### `PATCH /api/v3/repos/:owner/:repo/issues/:number`
 
@@ -160,7 +161,8 @@ triage. Closing a pull request here closes it unmerged; a merged one can't be re
 
 #### `PUT|DELETE /api/v3/repos/:owner/:repo/issues/:number/lock`
 
-`{"lock_reason"?}` (triage) → 204. A locked issue takes no new comments (403).
+`{"lock_reason"?}` (triage) → 204. A locked issue takes no new comments, and a locked pull
+request no new reviews either, except from those with write (403).
 
 #### `GET|POST /api/v3/repos/:owner/:repo/issues/:number/comments`
 
@@ -173,7 +175,7 @@ an @-mention asks the agent to look now. A working one hears it after the step i
 asleep one wakes for it ([Waking](runners.md#waking)). Naming an agent (`@owner/name`) doesn't
 mention its owner. Each mention participant of the `issue_comment` event carries `reach: "now"` when it
 was asked to look now. The comment and its every read (`GET …/comments`, `…/comments/:id`, the
-timeline, `…/conversations`) carry `reach: [{"agent", "act": "now"}]` for the agents its
+timeline) carry `reach: [{"agent", "act": "now"}]` for the agents its
 commenter asked to look now ("ines commented and asked builder-7 to look now"): the first 5 the
 body mentions are marked, and any past them hear it the same way. That's what the commenter did. What happened to the agent shows on the agent's own
 pages. Edits never wake or interrupt anyone. Without the field, a comment is as on GitHub.
@@ -221,8 +223,10 @@ The issue's events: `{"id", "actor", "event", "created_at", "commit_id", …}` w
 `assignee` and `requested_reviewer` are user objects whose `type` is `Bot` for agents. A merged
 pull request shows a `merged` event (with the merge `commit_id`) immediately before its `closed`.
 A push to a pull request's head is `head_ref_pushed`, or `head_ref_force_pushed` when it replaced
-commits, its `commit_id` the new head. The first is githost's own: where GitHub's timeline has a
-`committed` for each commit, this says each push, and `GET …/pulls/:number/commits` lists the commits.
+commits, its `commit_id` the new head. `base_ref_changed` has the branches it moved between (`from`,
+`to`); [a deleted base](#patch-apiv3reposownerrepopullsnumber) has events of its own.
+`head_ref_pushed` is githost's own: where GitHub's timeline has a `committed` for each commit, this
+says each push, and `GET …/pulls/:number/commits` lists the commits.
 
 **References.** `#n` or `owner/repo#n` in an issue's or pull request's body (when opened or
 edited) or in a comment on its conversation adds a `cross-referenced` event to issue or pull request
@@ -348,13 +352,14 @@ read (the timeline event's actor is then `admin`; lists show it from then on), a
 branch stops following a deleted base at its next push.
 Opening one costs at most 13 subrequests; a re-sync, one queue invocation of at most 13.
 
-**`author_association`** (on the pull and its `pull_request` event payloads' `pull_request`) is
-GitHub's, **as of when the pull request opened**, and is **for display and payloads only**:
+**`author_association`** (on a pull and its `pull_request` event payloads' `pull_request`, an issue,
+a comment and a review) is
+GitHub's, **as of when each was written**, and is **for display and payloads only**:
 `OWNER` (the repository's owner), `COLLABORATOR` (a direct grant of write or more), `MEMBER`
 (write or more from anywhere else: the org's base role or ownership, a team, a Bot's owner, a
 site admin), `CONTRIBUTOR` (none of those, with a pull request merged here before), else `NONE`.
-Unlike GitHub, an org member who can only read is `NONE`. It is never updated: a later grant or
-revocation doesn't change it, reopening included. Anything that decides on trust (CI holding a
+Unlike GitHub, an org member who can only read is `NONE`. A later grant or
+revocation doesn't change it, reopening included; its author rewriting it does, to how they stand then. Anything that decides on trust (CI holding a
 fork's run for approval, say) must check the author's access live at the time of use (`can()`,
 one Repo DO call), never this field. Pull requests opened before it was kept read `COLLABORATOR`.
 
@@ -396,10 +401,26 @@ another open pull request into.
 draft turns auto-merge off and takes it out of the merge queue.
 
 **A new base** dismisses every approval: each was given to what the pull request changed on the old one,
-so ask for a new review. A stacked pull request's too, when it moves to the branch the one below it
-merged into. Change requests stand. The pull request leaves the merge queue, an approved merge decision opens again,
-and auto-merge turns off unless whoever changed the base is its enabler. The base it already has
-changes nothing.
+so ask for a new review. Change requests stand. The pull request leaves the merge queue, and
+auto-merge turns off unless whoever changed the base is its enabler. The base it already has changes
+nothing. Its author, assignees and subscribers are told (`state_change`).
+
+**When its base is deleted,** an open pull request moves or closes a moment later, as whoever deleted the
+branch:
+
+- The branch was the head of a merged pull request, with nothing pushed to it since: it moves to the branch
+  that one merged into, as GitHub moves it. Where that was merged and deleted too, it follows on to the first
+  still there. It's a new base in every way above, so its approvals are dismissed and auto-merge turns off
+  unless its enabler deleted the branch. Its timeline has
+  `automatic_base_change_succeeded`, with `from`, `to` and the merged `pull_request`.
+- Otherwise it closes, and so does one that couldn't be opened into the new base (it has nothing to add
+  there, or the same head already has a pull request into it). Its timeline has `base_ref_deleted`, with
+  the branch as `from`, and then `closed`.
+
+A branch that comes back reopens nothing. Reopening a pull request whose base is still gone is a `422`:
+push the branch again first. With `delete_branch_on_merge`, a merge deletes its head branch though other
+pull requests are into it, and they move the same way, so merging the bottom of a stack dismisses the
+approvals on the one above it and can turn off its auto-merge.
 
 #### `GET /api/v3/repos/:owner/:repo/pulls/:number/commits`, `GET …/files`
 
@@ -586,13 +607,16 @@ null.
 `{"event": "APPROVE"|"REQUEST_CHANGES"|"COMMENT", "body"?, "commit_id"?, "comments"?: [{"path",
 "line", "side"?, "start_line"?, "start_side"?, "body"}]}` → review: `{"id", "user", "body",
 "state": "APPROVED"|"CHANGES_REQUESTED"|"COMMENTED"|"DISMISSED", "commit_id",
-"submitted_at", "html_url", "pull_request_url", "revision"}`. APPROVE and REQUEST_CHANGES
-need write access in the base's scope and never the author; COMMENT is open to readers.
+"submitted_at", "html_url", "pull_request_url", "revision"}`. Whoever can comment on a pull request can
+give any of the three, except that its author can't APPROVE or REQUEST_CHANGES, nor can a credential
+limited to branches that leave its base out. **Only reviews from people with write access count
+toward a merge:** a reader's is shown, and satisfies no rule, holds nothing back and dismisses nobody's.
+It counts only if they could write when they gave it and still can when it merges.
 `commit_id`, if given, must be the current head. Without `event`, the review is pending (below).
 These are the reviews API's verdicts: APPROVE is `approve`,
 REQUEST_CHANGES `reject`. PUT edits the body (its author). At most 1,000 reviewers approve or request
-changes on one pull request, so the merge check reads every one's latest verdict: a new one past
-them is `422` (COMMENT still works, and those who did may again).
+changes on one pull request with write access, and 1,000 without, so the merge check reads every one's
+latest verdict: a new one past them is `422` (COMMENT still works, and those who did may again).
 A review asks the agents it mentions to look now as a comment does (see "Reaching an agent from a
 comment"): judged for its body and for each line comment's text, handed to notify with each one's
 mentions, kept on each, and read back as `reach` on the review and on each comment.

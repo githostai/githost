@@ -46,6 +46,11 @@ interface DirectoryPort {
   /** Repository `parentId`'s wiki's id, or null (packages/directory wikiOf). One D1 call. */
   wikiOf(parentId: number): Promise<number | null>;
   /**
+   * Which of `ids` (at most 100, the directory's MAX_LOOKUP) are repositories that are there: ready, not
+   * deleted or being made (packages/directory reposByIds). One D1 call.
+   */
+  liveRepos(ids: readonly number[]): Promise<ReadonlySet<number>>;
+  /**
    * The row, and its wiki's, move from ready to deleted (packages/directory markDeleted): hidden from every read but
    * its owner's deleted list, its name held until `release` or `restore`. `deletedBy`: who deleted
    * it (the deletion row's), which the restore page names; null for no one.
@@ -104,12 +109,6 @@ interface DirectoryPort {
     /** "retired-too" for naming who acted (a restore's history), never for who may act. */
     agents?: "live" | "retired-too",
   ): Promise<ReadonlyMap<string, number>>;
-  /**
-   * Which of `ids` (at most the directory's MAX_NAMED) are revoked or retired, people and agents
-   * alike, in one D1 batch: whom a decision mustn't be asked of or handed to. An id not found is
-   * left out (the Tenant's reach answers whether it exists here).
-   */
-  ended(ids: readonly number[]): Promise<ReadonlySet<number>>;
   /**
    * Which of `names` (at most RETIRE_NAMES) any of `ownerIds` has a repository by, lowercased: a
    * retire hand-back's free name. One read.

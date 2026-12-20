@@ -358,6 +358,32 @@ describe("the merged reads", () => {
     }
     // ledger was never updated past its creation, so it's oldest.
     expect(seen).toEqual(["zeta", "notes", "ledger"]);
+    // Each order pages backward too, across the same sources.
+    const pagedAll = async (order: string): Promise<string[]> => {
+      const names: string[] = [];
+      let at: string | null = null;
+      for (let i = 0; i < 10; i++) {
+        const page = await readRepos(
+          "member",
+          "?" + order + "&limit=1" + (at === null ? "" : "&cursor=" + at),
+        );
+        names.push(...page.names);
+        at = page.cursor;
+        if (at === null) break;
+      }
+      return names;
+    };
+    expect(await pagedAll("sort=updated&direction=asc")).toEqual([
+      "ledger",
+      "notes",
+      "zeta",
+    ]);
+    expect(await pagedAll("sort=name&direction=desc")).toEqual([
+      "zeta",
+      "notes",
+      "ledger",
+    ]);
+    expect(await pagedAll("sort=created")).toHaveLength(3);
     const bad = await service(
       "GET",
       "/reads/repos?sort=stars",
@@ -488,6 +514,7 @@ describe("the merged reads", () => {
     ): Ingest.StreamEvent => ({
       type: "review/upsert",
       added: { mentioned: [], commenter: null },
+      text: "",
       seq: number + 1,
       at: updatedAt,
       entry: {
@@ -587,6 +614,7 @@ describe("the merged reads", () => {
     ): Ingest.StreamEvent => ({
       type: "review/upsert",
       added: { mentioned: [], commenter: null },
+      text: "",
       seq: number + 1,
       at: updatedAt,
       entry: {
@@ -695,6 +723,7 @@ describe("the merged reads", () => {
     ): Ingest.StreamEvent => ({
       type: "review/upsert",
       added: { mentioned: [], commenter: null },
+      text: "",
       seq: number + 1,
       at,
       entry: {
@@ -1121,7 +1150,6 @@ describe("the merged reads", () => {
       ["pulls.review_submitted", {}],
       ["runs.completed", {}],
       ["statuses.created", {}],
-      ["decisions.decided", {}],
     ] as const;
     await deliver(
       A.org,
@@ -1158,7 +1186,6 @@ describe("the merged reads", () => {
     expect((await eventsOf(bare, inRepo)).events).toEqual([]);
     const issues = await eventsOf(await claimOf({ issues: "read" }), inRepo);
     expect(inOrg(issues).toSorted()).toEqual([
-      "decisions.decided",
       "issues.comment_created",
       "issues.opened",
     ]);
@@ -1906,6 +1933,8 @@ describe("a search ranked by relevance (rank=bm25)", () => {
   });
 });
 
+const BY_NAME = Merge.repoOrder({ sort: "name", direction: "asc" });
+
 describe("the merge", () => {
   const entry = (name: string, repoId: number) => ({
     repoId,
@@ -1927,12 +1956,12 @@ describe("the merge", () => {
 
   it("takes nothing past the nearest source that has more", () => {
     const m = Merge.mergePages(
-      Merge.REPOS,
+      BY_NAME,
       [
         {
           tenantId: 1,
           items: [entry("b", 1)],
-          cursor: Merge.REPOS.after(entry("b", 1)),
+          cursor: BY_NAME.after(entry("b", 1)),
         },
         { tenantId: 2, items: [entry("a", 2), entry("c", 3)], cursor: null },
       ],
@@ -1940,13 +1969,13 @@ describe("the merge", () => {
       10,
     );
     expect(m.items.map((e) => e.name)).toEqual(["a", "b"]);
-    expect(m.positions.get(1)).toBe(Merge.REPOS.after(entry("b", 1)));
-    expect(m.positions.get(2)).toBe(Merge.REPOS.after(entry("a", 2)));
+    expect(m.positions.get(1)).toBe(BY_NAME.after(entry("b", 1)));
+    expect(m.positions.get(2)).toBe(BY_NAME.after(entry("a", 2)));
   });
 
   it("ends a source that answered everything, and a cursor of all ends is null", () => {
     const m = Merge.mergePages(
-      Merge.REPOS,
+      BY_NAME,
       [{ tenantId: 1, items: [entry("a", 1)], cursor: null }],
       new Map(),
       10,
@@ -2026,7 +2055,7 @@ describe("the merge", () => {
 
   it("keeps a source it took nothing from on its first page", () => {
     const m = Merge.mergePages(
-      Merge.REPOS,
+      BY_NAME,
       [
         { tenantId: 1, items: [entry("a", 1)], cursor: null },
         { tenantId: 2, items: [entry("b", 2)], cursor: null },

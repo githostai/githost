@@ -2,16 +2,12 @@
 // object is one Tenant, so no row carries the tenant. Every RETURNING cursor is read (`.one()` /
 // `.toArray()`): in workerd an unread one fails the object's commit.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/usage/0001-usage.sql";
-import migration0002 from "../../../migrations/usage/0002-limits-words.sql";
-import migration0003 from "../../../migrations/usage/0003-instance-caps.sql";
+import migration0005 from "../../../migrations/usage/0005-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Usage from "./usage.ts";
 
 const migrations: readonly Migration[] = [
-  { aspect: "usage", version: 1, name: "usage", sql: migration0001 },
-  { aspect: "usage", version: 2, name: "limits-words", sql: migration0002 },
-  { aspect: "usage", version: 3, name: "instance-caps", sql: migration0003 },
+  { aspect: "usage", version: 5, name: "tables", sql: migration0005 },
 ];
 
 // ---- the instance's caps ----
@@ -225,6 +221,36 @@ function addRepoBytes(
     .one();
 }
 
+/** The last count of pushed bytes heard from a repository; 0 before the first. */
+function selectHeard(sql: SqlStorage, repoId: number): number {
+  return (
+    sql
+      .exec<{ heard: number }>(
+        "SELECT heard FROM usage_repos WHERE repo_id = ?",
+        repoId,
+      )
+      .toArray()[0]?.heard ?? 0
+  );
+}
+
+/** Keep the count heard, and add what's new in it to the repository's bytes. */
+function addHeard(
+  sql: SqlStorage,
+  repoId: number,
+  heard: number,
+  delta: number,
+): void {
+  sql
+    .exec(
+      "INSERT INTO usage_repos (repo_id, bytes, heard) VALUES (?1, ?2, ?3) " +
+        "ON CONFLICT (repo_id) DO UPDATE SET bytes = bytes + ?2, heard = ?3 RETURNING repo_id",
+      repoId,
+      delta,
+      heard,
+    )
+    .toArray();
+}
+
 /** Forget a repository (a purge, a transfer out). → the bytes it counted. */
 function deleteRepoBytes(sql: SqlStorage, repoId: number): number {
   return (
@@ -279,6 +305,7 @@ function selectReserved(
 function insertReservation(
   sql: SqlStorage,
   r: {
+    readonly reservationId: number;
     readonly repoId: number;
     readonly bytes: number;
     readonly repo: boolean;
@@ -289,8 +316,9 @@ function insertReservation(
 ): ReservationRow {
   return sql
     .exec<ReservationRow>(
-      "INSERT INTO reservations (repo_id, bytes, repo, use_kind, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING " +
+      "INSERT INTO reservations (reservation_id, repo_id, bytes, repo, use_kind, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING " +
         RESERVATION_COLUMNS,
+      r.reservationId,
       r.repoId,
       r.bytes,
       r.repo ? 1 : 0,
@@ -301,7 +329,7 @@ function insertReservation(
     .one();
 }
 
-/** Release a reservation; what it held, or undefined when it's gone (settled, expired, unknown). */
+/** Release a reservation; what it held, or undefined when it's gone (settled, or long expired). */
 function deleteReservation(
   sql: SqlStorage,
   reservationId: number,
@@ -315,18 +343,18 @@ function deleteReservation(
     .toArray()[0];
 }
 
-/** Release up to `limit` expired reservations; returns how many. */
-function deleteExpiredReservations(
+/** Forget up to `limit` reservations that expired before `before`; returns how many. */
+function pruneReservations(
   sql: SqlStorage,
-  now: number,
+  before: number,
   limit: number,
 ): number {
   return sql
     .exec<{ reservationId: number }>(
       "DELETE FROM reservations WHERE reservation_id IN " +
-        "(SELECT reservation_id FROM reservations WHERE expires_at <= ? ORDER BY expires_at LIMIT ?) " +
+        "(SELECT reservation_id FROM reservations WHERE expires_at < ? ORDER BY expires_at LIMIT ?) " +
         "RETURNING reservation_id AS reservationId",
-      now,
+      before,
       limit,
     )
     .toArray().length;
@@ -436,12 +464,14 @@ export {
   addCiSeconds,
   addEngineSeconds,
   addRepoBytes,
+  selectHeard,
+  addHeard,
   deleteRepoBytes,
   selectLargest,
   selectReserved,
   insertReservation,
   deleteReservation,
-  deleteExpiredReservations,
+  pruneReservations,
   insertApplied,
   pruneApplied,
   insertCharge,

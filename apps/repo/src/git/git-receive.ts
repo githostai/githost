@@ -23,6 +23,7 @@
 //
 // Interleaving: start awaits the Tenant twice. Requests run meanwhile; nothing here is read across
 // those awaits except the live packs and HEAD, read after the last one.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type {
@@ -40,6 +41,7 @@ import * as RecordEvent from "../events/record.ts";
 import type { Command } from "../packs/packs.ts";
 import * as JobsOps from "../packs/jobs-ops.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
+import * as RepoSql from "../repo/repo-sql.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
 import { holdsUnreadable } from "../packs/plan.ts";
@@ -330,9 +332,11 @@ function tokensWords(
       "",
     ]),
     ...(more ? ["      And more beyond these: none of it was kept.", ""] : []),
-    sent
-      ? "      If it's live, it's being revoked."
-      : "      It couldn't be sent to be revoked just now: push again so it is.",
+    ...(sent
+      ? Leaked.WHAT_ENDS.map((w) => "      " + w)
+      : [
+          "      It couldn't be sent to be revoked just now: push again so it is.",
+        ]),
   ];
 }
 
@@ -448,6 +452,7 @@ async function openReceive(
     bytes: reserved,
     use: "push",
     deletes,
+    counted: ReplicationOps.streams(repo),
   });
   if (!held.ok) return { overLimit: held, refs: refused };
 
@@ -457,49 +462,34 @@ async function openReceive(
   const key = `${prefix}/${String(now)}-${crypto.randomUUID()}.pack`;
   const windowMs = pushWindowMs(req.declared);
   const exp = now + windowMs;
-  // An older RepoService's staged push (git.ts ReceiveStart.staged): its upload made here, as then,
-  // and owned by the receive from the transaction that records both.
-  const upload =
-    req.staged && !deletes
-      ? await context.env.packs.createMultipartUpload(`packs/${key}`)
-      : undefined;
-  const recorded = (): PacksSql.Val[] =>
-    context.storage.transactionSync(() => {
-      // Not the hidden packs (clone-carries.md, step 2): what a push builds on is then always in a
-      // pack a clone is given, so no push makes a ref reach into a hidden one.
-      const listed = PacksSql.select(context.sql).filter((p) => !p.hidden);
-      PacksSql.insertReceive(context.sql, {
-        id,
-        packKey: key,
-        reservation: held.reservationId,
-        exp,
-        sealHash: access.sealHash ?? null,
-        startedAt: now,
-        reserved,
-        listed: listed.map((p) => p.key),
-        uploadId: upload?.uploadId ?? null,
-      });
-      QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
-        context.sql,
-        { type: "packs/receive-expire", id },
-        { priority: Queue.PRIORITY_BACKGROUND, scheduled: exp },
-      );
-      return listed;
+  const packs = context.storage.transactionSync((): PacksSql.Val[] => {
+    // Not the hidden packs (clone-carries.md, step 2): what a push builds on is then always in a
+    // pack a clone is given, so no push makes a ref reach into a hidden one.
+    const listed = PacksSql.select(context.sql).filter((p) => !p.hidden);
+    PacksSql.insertReceive(context.sql, {
+      id,
+      packKey: key,
+      reservation: held.reservationId,
+      exp,
+      sealHash: access.sealHash ?? null,
+      startedAt: now,
+      reserved,
+      listed: listed.map((p) => p.key),
+      uploadId: null,
     });
-  let packs: PacksSql.Val[];
-  try {
-    packs = recorded();
-  } catch (error) {
-    // Never owned: ended here.
-    await upload?.abort().catch(() => undefined);
-    throw error;
-  }
+    QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
+      context.sql,
+      { type: "packs/receive-expire", id },
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: exp },
+    );
+    return listed;
+  });
   const keys = packs.map((p) => p.key);
   const live = new Set(keys);
   const scope: GrantScope = {
     read: readPrefixes(keys, prefix),
     keys,
-    forget: PacksSql.selectForget(context.sql).filter((k) => !live.has(k)),
+    forget: PacksSql.selectForgetNow(context.sql, live, Date.now()),
   };
   const grant = await mintPacksGrant(context.env.SERVICE_KEYS, {
     purpose: "push",
@@ -532,7 +522,6 @@ async function openReceive(
     started: {
       id,
       notice: held.notice,
-      uploadId: upload?.uploadId ?? null,
       engine: {
         grant,
         scope,
@@ -628,15 +617,17 @@ async function commitReceive(
     repoId: repo.repoId,
     bytes: o.bytes - reserved,
     use: "push",
+    counted: ReplicationOps.streams(repo),
   });
   if (!more.ok) return applyReceive(access, req, sent, overLimitWords(more));
   const report = applyReceive(access, req, sent);
-  PacksActor.enqueueSettleOf(
-    context.sql,
-    "receive-more:" + req.id,
-    more.reservationId,
-    0,
-  );
+  if (more.reservationId !== "")
+    PacksActor.enqueueSettleOf(
+      context.sql,
+      "receive-more:" + req.id,
+      more.reservationId,
+      0,
+    );
   return report;
 }
 
@@ -657,7 +648,8 @@ function applyReceive(
   const subject = subjectOf(access);
   /** The receive's pack key, once it's taken. */
   let stagedKey: string | undefined;
-  return context.storage.transactionSync((): Report => {
+  // What it sets off waits in one row (queue-sql.ts together).
+  return QueueSql.together(context.storage, (): Report => {
     const report = applyIn();
     // A pack written to R2 before the engine saw it is there whatever the engine answered: garbage
     // unless this commit listed it, in this same transaction, so no refusal, duplicate or early end
@@ -891,6 +883,7 @@ function applyReceive(
           ...(bypass.has(c.ref) ? { reason: "bypass" as const } : {}),
           skipped: skippedRules(c, facts, rules, bypass.has(c.ref), req.admin),
           changed: changed.get(c.ref) ?? null,
+          workflows: facts.tips.get(c.new)?.workflows,
         });
     }
     if (
@@ -922,6 +915,8 @@ function applyReceive(
       act: req.act,
       reason: "push",
       session,
+      factsWithEvent: true,
+      pushedBytes: o.stored && PacksActor.countsPushed(receive) ? o.bytes : 0,
       // Not when a ref was refused: it may be the one that would have been chosen, and the engine
       // looked for the hooks there.
       choosesDefault:
@@ -1029,34 +1024,49 @@ function applyReceive(
       "refs/heads/" + context.entity.defaultBranch,
     );
     const act = ActsSql.put(sql, write.act);
-    for (const u of applied)
-      if (!fanout.quiet.has(u.name))
-        RecordEvent.event(
-          context,
-          {
-            type: "refs.pushed",
-            actor,
-            subject: { kind: "ref", id: u.name },
-            payload: {
-              ref: u.name,
-              old: u.old,
-              new: u.new,
-              forced: u.forced ?? null,
-              // Why it moved, as the ref log says it (the feed reads it).
-              reason: write.reason,
-              session,
-              // Provenance (the push webhook's): the pusher's kind and chain, and the pack's
-              // trailer sessions (≤20, the engine's; `sessionsTruncated`: it had more).
-              kind: Acts.kindOf(write.act),
-              chain: [...write.act.chain],
-              ...(o.sessions.length === 0 ? {} : { sessions: [...o.sessions] }),
-              ...(o.sessionsTruncated ? { sessionsTruncated: true } : {}),
-              ...(fanout.runless.has(u.name) ? { workflowsSkipped: true } : {}),
-            },
+    const loud = applied.filter((u) => !fanout.quiet.has(u.name));
+    // The repository's facts go with the first event, on its row, rather than as a row of their own.
+    if (loud.length === 0 && applied.length > 0)
+      ReplicationOps.recordFacts(context, now);
+    for (const [i, u] of loud.entries())
+      RecordEvent.event(
+        context,
+        {
+          type: "refs.pushed",
+          actor,
+          subject: { kind: "ref", id: u.name },
+          payload: {
+            ref: u.name,
+            old: u.old,
+            new: u.new,
+            forced: u.forced ?? null,
+            // Why it moved, as the ref log says it (the feed reads it).
+            reason: write.reason,
+            session,
+            // Provenance (the push webhook's): the pusher's kind and chain, and the pack's
+            // trailer sessions (≤20, the engine's; `sessionsTruncated`: it had more).
+            kind: Acts.kindOf(write.act),
+            chain: [...write.act.chain],
+            ...(o.sessions.length === 0 ? {} : { sessions: [...o.sessions] }),
+            ...(o.sessionsTruncated ? { sessionsTruncated: true } : {}),
+            ...(fanout.runless.has(u.name) ? { workflowsSkipped: true } : {}),
+            ...(u.workflows === false ? { workflows: false } : {}),
+            ...(keepsWorkflows(u) ? { workflowsKept: true } : {}),
           },
-          now,
-          { act },
-        );
+        },
+        now,
+        {
+          act,
+          facts: i === 0,
+          // The default branch's are against its old tip alone (overlap.rs wants); any other's leave
+          // out what the default branch has too.
+          ...(u.name === HEADS + context.entity.defaultBranch &&
+          u.old !== ZERO_OID &&
+          u.changed?.truncated === false
+            ? { changed: u.changed.paths }
+            : {}),
+        },
+      );
     if (applied.some((u) => fanout.quiet.has(u.name) && RefsSql.keeps(u)))
       ReplicationOps.recordTagsReplaced(context, context.entity, now);
     // Pulls' provenance: the open pulls a pushed branch heads keep the push's session option and
@@ -1117,6 +1127,12 @@ function applyReceive(
       );
       JobsOps.noteInsert(sql, now);
       PacksActor.enqueueSettle(context, receive, o.bytes);
+      // Counted with the refs it moved (write.pushedBytes); a push that only opened a pull request
+      // moved none.
+      if (applied.length === 0 && PacksActor.countsPushed(receive)) {
+        RepoSql.addPushedBytes(sql, o.bytes);
+        ReplicationOps.recordFacts(context, now);
+      }
     } else {
       if (o.stored)
         PacksSql.insertGarbage(sql, receive.packKey, "no ref applied", now);
@@ -1138,7 +1154,7 @@ function applyReceive(
               String(o.sessionsIgnored) +
               " (Agent-Session trailers that aren't valid session URLs)",
           ];
-    const links = [...keptLinks(applied, now), ...proposed.links];
+    const links = [...keptLinks(sql, applied, now), ...proposed.links];
     return {
       unpack: "ok",
       refs: [
@@ -1172,17 +1188,35 @@ function applyReceive(
   }
 }
 
+/** Whether the update is known to leave every workflow file as it was: all its paths are listed, and none is one. */
+const keepsWorkflows = (u: Refs.Command): boolean =>
+  u.changed !== undefined &&
+  u.changed !== null &&
+  !u.changed.truncated &&
+  !u.changed.paths.some((p) => p.startsWith(".github/workflows/"));
+
 /**
  * What a push that took commits back (a forced update or a deletion) tells the pusher, who may have
  * done it to remove a secret: until when githost keeps them, that anyone who reads the repository can
  * still get them meanwhile, where they're listed, and, if they held a secret, to change it first
- * and then remove them for good (rev-auth's line). Two lines however many refs. Pure.
+ * and then remove them for good (rev-auth's line). Two lines however many refs, and none for a tip that
+ * a branch, a tag or a merged pull request still shows: nothing is taken back there.
  */
 function keptLinks(
+  sql: SqlStorage,
   applied: readonly Refs.Command[],
   now: number,
 ): { text: string; path: string; root?: true }[] {
-  const [first, ...more] = applied.filter(RefsSql.keeps);
+  const kept = applied.filter(RefsSql.keeps);
+  if (kept.length === 0) return [];
+  const tips = JSON.stringify([...new Set(kept.map((c) => c.old))]);
+  const shown = new Set([
+    ...RefsSql.selectRefsAt(sql, tips)
+      .filter((r) => /^refs\/(heads|tags)\//.test(r.name))
+      .map((r) => r.oid),
+    ...PullsSql.selectMergedHeads(sql, tips),
+  ]);
+  const [first, ...more] = kept.filter((c) => !shown.has(c.old));
   if (first === undefined) return [];
   const until = new Date(now + RESTORE_WINDOW_MS).toLocaleDateString("en-US", {
     day: "numeric",

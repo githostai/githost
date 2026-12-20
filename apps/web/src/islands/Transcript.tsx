@@ -1,17 +1,20 @@
 // A session's transcript, read as a conversation (the session page; docs/api/runners.md,
 // "Transcripts"). Who spoke leads each entry: whoever started the session and what they asked, the
-// messages githost delivered to it, and the agent's own words, each rendered as the Markdown it is
-// by the renderer issues use (the server renders it: lib/account/transcript-view.ts). What the
+// messages githost delivered to it, and the agent's own words, each drawn as the Markdown it is
+// (on the server: lib/account/transcript-view.ts). What the
 // agent did between its words (its tools, its thinking) is one quiet, folded line, opened when
 // someone wants it; what came of it on githost (a push, a comment, a review) sits after the words
 // it followed, by githost's clock, and links to what it made.
 //
 // The page renders the first chunk on the server (all of it works without JavaScript); hydrated,
 // this reads the rest a chunk at a time, then, while the session is live, asks again from where it
-// got to every few seconds, as a job's log tails a running job. Each poll is one request.
+// got to every few seconds, as a job's log tails a running job. Each poll is one request. It holds
+// HOLD_BYTES from where the page starts (`?offset=`, or `?latest=1` for the newest words), then stops
+// and links what comes after, so a page never grows with its session.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ICONS } from "../components/icons";
 import { lookOf } from "../components/states";
+import { agentWord } from "../lib/account/agent-state";
 import type { SessionTick } from "../lib/account/sessions";
 import type { TranscriptRows } from "../lib/account/transcript-view";
 import { critter } from "../lib/critters";
@@ -19,8 +22,12 @@ import {
   type Act,
   type Answer,
   type DeliveryPart,
+  HOLD_BYTES,
+  holds,
+  placeActs,
   type Row,
 } from "../lib/transcript";
+import { folds, heardPieces, heardRuns, isLong, isPerson } from "../lib/heard";
 import { sessionActs } from "../lib/acts";
 import { agentPath, moment, profilePath, timeOfDay } from "../lib/format";
 
@@ -42,8 +49,14 @@ interface Props {
   /** A wake was asked for and not yet taken: stored as asleep until its runner starts it, it's said as
    *  starting (lib/account/woken-from.ts wokenWhen), and a poll's "asleep" doesn't undo that. */
   waking?: boolean;
+  /** Opened for its latest words (`?latest=1`): it goes to its end. */
+  latest?: boolean;
   /** The first chunk, read and rendered on the server. */
   first: TranscriptRows;
+  /** It starts past the conversation's start. */
+  part: boolean;
+  /** When the last row of the page before this one was, where this one goes on from it. */
+  since: number | null;
   acts: ActRow[];
   /** It used Claude: with none of its transcript here, that's said plainly. */
   reported: boolean;
@@ -148,20 +161,52 @@ function Who({ login }: { login: string }) {
 }
 
 /** Words, as rendered on the server; as written where they weren't. */
-function Words({ text, html }: { text: string; html?: string | undefined }) {
-  return html !== undefined && html !== "" ? (
+function Words({
+  text,
+  html,
+  fold = false,
+}: {
+  text: string;
+  html?: string | undefined;
+  /** Show a long one's first lines, and the rest on asking: what it was told, beside what it said. */
+  fold?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const words =
+    html !== undefined && html !== "" ? (
+      <div
+        id={id}
+        className="markdown talk notes tx-md"
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    ) : (
+      <div id={id} className="tx-md tx-plain">
+        {text}
+      </div>
+    );
+  if (!fold || !isLong(text)) return words;
+  return (
     <div
-      className="markdown talk notes tx-md"
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
-  ) : (
-    <div className="tx-md tx-plain">{text}</div>
+      className={open ? "tx-fold" : "tx-fold tx-folded"}
+      // A link past the fold is still in the tab order: reaching it shows it.
+      onFocus={(e) => {
+        if (!(e.target instanceof HTMLButtonElement)) setOpen(true);
+      }}
+    >
+      {words}
+      <button
+        type="button"
+        className="tx-fold-btn"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? "Show less" : "Show all of it"}
+      </button>
+    </div>
   );
 }
-
-/** Whether a sender's kind (the plugin's words for it) is a person. */
-const isPerson = (who: string) =>
-  who === "your person" || who.startsWith("a person");
 
 function Message({
   r,
@@ -214,7 +259,7 @@ function Message({
             <Words text={r.goal} html={r.goalHtml} />
           </div>
         )}
-        {r.text !== "" && <Words text={r.text} html={r.html} />}
+        {r.text !== "" && <Words text={r.text} html={r.html} fold />}
       </li>
     );
   if (r.kind === "goal")
@@ -227,7 +272,7 @@ function Message({
           <span className="tx-by">Its goal changed</span>
           <When at={r.at} />
         </div>
-        <Words text={r.text} html={r.html} />
+        <Words text={r.text} html={r.html} fold />
       </li>
     );
   return (
@@ -239,7 +284,7 @@ function Message({
         <span className="tx-by">Said to it</span>
         <When at={r.at} />
       </div>
-      <Words text={r.text} html={r.html} />
+      <Words text={r.text} html={r.html} fold />
     </li>
   );
 }
@@ -268,7 +313,7 @@ function Delivery({ r }: { r: Extract<Row, { kind: "delivery" }> }) {
             </span>
             <When at={r.at} />
           </div>
-          <Words text={m.text} html={m.html} />
+          <Words text={m.text} html={m.html} fold />
         </li>
       ))}
       {subjects.length > 0 && (
@@ -291,7 +336,7 @@ function Delivery({ r }: { r: Extract<Row, { kind: "delivery" }> }) {
                   {p.href !== null ? <a href={p.href}>{p.text}</a> : p.text}
                   {p.quote !== undefined && (
                     <blockquote className="tx-quote">
-                      <Words text={p.quote} html={p.html} />
+                      <Words text={p.quote} html={p.html} fold />
                     </blockquote>
                   )}
                 </li>
@@ -304,9 +349,57 @@ function Delivery({ r }: { r: Extract<Row, { kind: "delivery" }> }) {
   );
 }
 
+// ---- what it heard, a run at a time ----
+
+/** One entry of the conversation; `heard` as lib/heard.ts folds it, with the delivery or steps it shows. */
+interface Entry {
+  readonly node: React.ReactNode;
+  readonly heard: boolean | null;
+  readonly delivery?: Extract<Row, { kind: "delivery" }>;
+  readonly steps?: readonly Step[];
+}
+
+/** A run of what it heard, in one line that opens onto all of it, the steps between included. */
+function Heard({ run }: { run: readonly Entry[] }) {
+  const steps = run.flatMap((e) => e.steps ?? []);
+  const first = run[0]?.delivery;
+  return (
+    <li className="tx-heard">
+      <details>
+        <summary>
+          <span className="tx-disc">
+            <Svg name="bell" size={14} />
+          </span>
+          <span className="tx-heard-words">
+            {heardPieces(run.flatMap((e) => e.delivery?.parts ?? [])).map(
+              (p, i) =>
+                p.name ? (
+                  <span key={i} className="tx-heard-name">
+                    <span>{p.text}</span>
+                  </span>
+                ) : (
+                  p.text
+                ),
+            )}
+            {steps.length > 0 && (
+              <span className="tx-heard-did">
+                {" "}
+                · Between them:{" "}
+                {stepsWords(steps).replace(/^./, (c) => c.toLowerCase())}
+              </span>
+            )}
+          </span>
+          <When at={first?.at ?? null} />
+        </summary>
+        <ol className="tx-list tx-heard-list">{run.map((e) => e.node)}</ol>
+      </details>
+    </li>
+  );
+}
+
 // ---- what it did between its words ----
 
-/** "Ran 4 commands, read 3 files, and used issue and send": a run of steps in a line. */
+/** "Ran 4 commands, read 3 files, sent a message, used issue": a run of steps in a line. */
 function stepsWords(steps: readonly Step[]): string {
   const tools = steps.filter((s): s is Tool => s.kind === "tool");
   const count = (names: string[]) =>
@@ -320,7 +413,11 @@ function stepsWords(steps: readonly Step[]): string {
   if (read > 0) said.push(`read ${n(read, "file", "files")}`);
   const edited = count(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
   if (edited > 0) said.push(`edited ${n(edited, "file", "files")}`);
+  const sent = count(["send"]);
+  if (sent > 0)
+    said.push(sent === 1 ? "sent a message" : `sent ${sent} messages`);
   const known = new Set([
+    "send",
     "Bash",
     "Read",
     "Grep",
@@ -480,6 +577,9 @@ export default function Transcript(p: Props) {
   const [paused, setPaused] = useState<
     "failing" | "signed-out" | "gone" | null
   >(null);
+  /** The byte it stopped at, holding all it may, with more after it; null while it reads on. */
+  const [stoppedAt, setStoppedAt] = useState<number | null>(null);
+  const stopped = useRef(false);
   const line = useRef(p.first.line);
   const next = useRef<number | null>(p.first.next);
   const bytes = useRef(p.first.end);
@@ -494,8 +594,10 @@ export default function Transcript(p: Props) {
   useEffect(() => {
     setHydrated(true);
     target.current = location.hash.slice(1);
-    // A live session opened at its start is read from the top; the tail follows once they reach the end.
-    following.current = false;
+    // A live session opened at its start is read from the top; the tail follows once they reach the
+    // end. Opened for its latest words, it goes to them.
+    following.current = p.latest === true;
+    toEnd.current = p.latest === true;
     const onScroll = () => {
       following.current = atBottom();
       if (!following.current) toEnd.current = false;
@@ -546,6 +648,14 @@ export default function Transcript(p: Props) {
       setPaused(res.status === 401 ? "signed-out" : "gone");
       return true;
     };
+    /** The page holds all it may, and what comes after starts at byte `at`. */
+    const stopAt = (at: number) => {
+      stopped.current = true;
+      setStoppedAt(at);
+      // They pressed for the end while it was still being read: it's on the latest page.
+      if (next.current !== null && toEnd.current)
+        location.assign(`${p.page}?latest=1`);
+    };
     const read = async (offset: number) => {
       const res = await fetch(`${p.api}&from=${offset}&line=${line.current}`, {
         credentials: "same-origin",
@@ -556,6 +666,14 @@ export default function Transcript(p: Props) {
         return false;
       }
       const pg = (await res.json()) as TranscriptRows;
+      // Full, and there is more: it's the next page's.
+      if (
+        !holds(p.first.from, offset) &&
+        (pg.rows.length > 0 || pg.answers.length > 0 || pg.next !== null)
+      ) {
+        stopAt(offset);
+        return pg;
+      }
       if (pg.rows.length > 0 || pg.answers.length > 0)
         setRows((prev) => [...answered(prev, pg.answers), ...pg.rows]);
       line.current = pg.line;
@@ -568,11 +686,13 @@ export default function Transcript(p: Props) {
       failed = false;
       try {
         // Catch up a chunk at a time, then ask from the end for what's new.
-        while (!stop && next.current !== null)
-          if ((await read(next.current)) === false) break;
+        while (!stop && !stopped.current && next.current !== null) {
+          if (!holds(p.first.from, next.current)) stopAt(next.current);
+          else if ((await read(next.current)) === false) break;
+        }
         let ended = !live;
         if (!stop && live) {
-          await read(bytes.current);
+          if (!stopped.current) await read(bytes.current);
           if (tick++ % STATE_EVERY === 0) {
             // The session's state and the agent's latest acts (pages/-/read/session.ts).
             const q = new URLSearchParams({
@@ -605,9 +725,9 @@ export default function Transcript(p: Props) {
             } else if (!refused(sr)) failed = true;
           }
         }
-        if (ended && next.current === null) {
+        if (ended && (next.current === null || stopped.current)) {
           // One more read for the lines written as it ended, then rest.
-          if (live) await read(bytes.current);
+          if (live && !stopped.current) await read(bytes.current);
           stop = true;
         }
       } catch {
@@ -634,19 +754,43 @@ export default function Transcript(p: Props) {
     // One loop for the page's life: it reads the session's first state, and stops itself once the session has ended.
   }, []);
 
-  // The page's header names the state too (server-rendered StateLabel #ss-state): keep it true.
+  // The page names the state too, server-rendered: the agent's header for its current session
+  // (#ah-state, in the agent's own words), the session's head for any other (#ss-state). Keep it true.
   const firstState = useRef(p.state);
   useEffect(() => {
     if (state === firstState.current) return;
     firstState.current = state;
-    const label = document.getElementById("ss-state");
+    const own = document.getElementById("ss-state");
+    const label = own ?? document.getElementById("ah-state");
     if (label === null) return;
-    const l = lookOf(state, "session");
+    const said = own !== null ? { state } : agentWord(state);
+    const l = lookOf(said.state, "session");
     label.className = label.className.replace(/label-\w+/, `label-${l.v}`);
-    label.innerHTML = `<svg class="octicon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">${ICONS[l.icon]}</svg>${l.word ?? state}`;
+    label.innerHTML = `<svg class="octicon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">${ICONS[l.icon]}</svg>${said.label ?? l.word ?? state}`;
+    if (own !== null) return;
+    // What the header said beside the old state (since when, on what, Wake) was that state's.
+    for (const x of label.closest(".ah-state")?.children ?? [])
+      if (!x.contains(label)) (x as HTMLElement).hidden = true;
+    const wake = document.querySelector<HTMLElement>(".ah-wake");
+    if (wake !== null) wake.hidden = state !== "asleep";
   }, [state]);
 
+  // Where the page after this one starts, and when this one's last row was: an act between the two
+  // pages' rows shows on that one.
+  const lastAt = rows.findLast((r) => r.at !== null)?.at ?? null;
+  const after = (at: number): string =>
+    `${p.page}?offset=${at}${lastAt === null ? "" : `&since=${lastAt}`}`;
+  // What they came for (#c-<commit>, from the commit's page) is past what this page holds.
+  useEffect(() => {
+    if (stoppedAt !== null && target.current.startsWith("c-"))
+      location.replace(`${after(stoppedAt)}#${target.current}`);
+  }, [stoppedAt]);
+
   const jump = () => {
+    if (stoppedAt !== null) {
+      location.assign(`${p.page}?latest=1`);
+      return;
+    }
     following.current = true;
     toEnd.current = true;
     setAway(false);
@@ -657,42 +801,33 @@ export default function Transcript(p: Props) {
   };
 
   // Each act after the row it followed (by githost's clock); a run of steps keeps its acts after it.
-  const placed = new Map<Row, ActRow[]>();
-  {
-    let i = 0;
-    const sorted = [...acts].sort((a, b) => a.at - b.at);
-    let last: Row | null = null;
-    for (const r of rows) {
-      if (r.at !== null) {
-        while (i < sorted.length && sorted[i]!.at < r.at) {
-          if (last !== null)
-            placed.set(last, [...(placed.get(last) ?? []), sorted[i]!]);
-          i++;
-        }
-        last = r;
-      }
-    }
-    if (last !== null)
-      while (i < sorted.length)
-        placed.set(last, [...(placed.get(last) ?? []), sorted[i++]!]);
-  }
+  const placed = placeActs(rows, acts, {
+    since: p.since,
+    more: next.current !== null || stoppedAt !== null,
+  });
 
   // The conversation: words and events as entries, runs of steps folded into one line, a day's
   // first entry headed by its day (in the reader's zone, once it's known).
-  const out: React.ReactNode[] = [];
+  const out: Entry[] = [];
+  const add = (node: React.ReactNode) => out.push({ node, heard: false });
   let run: Step[] = [];
   let runActs: ActRow[] = [];
   let day = "";
   const flush = () => {
     if (run.length > 0)
-      out.push(
-        <Steps key={`s${run[0]!.n}-${out.length}`} steps={run} live={live} />,
-      );
-    for (const a of runActs)
-      out.push(<ActView key={a.key} a={a} agent={p.agent} />);
+      out.push({
+        node: (
+          <Steps key={`s${run[0]!.n}-${out.length}`} steps={run} live={live} />
+        ),
+        heard: null,
+        steps: run,
+      });
+    for (const a of runActs) add(<ActView key={a.key} a={a} agent={p.agent} />);
     run = [];
     runActs = [];
   };
+  for (const a of placed.first)
+    add(<ActView key={a.key} a={a} agent={p.agent} />);
   for (const r of rows) {
     if (
       hydrated &&
@@ -704,7 +839,7 @@ export default function Transcript(p: Props) {
       if (d !== day) {
         flush();
         if (day !== "" || (p.end ?? Date.now()) - p.start > 20 * 3600_000)
-          out.push(
+          add(
             <li
               key={`d${r.n}-${out.length}`}
               className="tx-day"
@@ -716,19 +851,24 @@ export default function Transcript(p: Props) {
         day = d;
       }
     }
-    const after = placed.get(r) ?? [];
+    const followed = placed.after.get(r) ?? [];
     if (r.kind === "tool" || r.kind === "thought") {
       run.push(r);
-      runActs.push(...after);
+      runActs.push(...followed);
       continue;
     }
     flush();
     const key = `${r.kind}${r.n}-${out.length}`;
-    if (r.kind === "delivery") out.push(<Delivery key={key} r={r} />);
-    else if (r.kind === "note") out.push(<Note key={key} r={r} />);
-    else out.push(<Message key={key} r={r} agent={p.agent} />);
-    for (const a of after)
-      out.push(<ActView key={a.key} a={a} agent={p.agent} />);
+    if (r.kind === "delivery")
+      out.push({
+        node: <Delivery key={key} r={r} />,
+        heard: folds(r.parts),
+        delivery: r,
+      });
+    else if (r.kind === "note") add(<Note key={key} r={r} />);
+    else add(<Message key={key} r={r} agent={p.agent} />);
+    for (const a of followed)
+      add(<ActView key={a.key} a={a} agent={p.agent} />);
   }
   flush();
 
@@ -737,41 +877,70 @@ export default function Transcript(p: Props) {
     complete || !live
       ? state === "ended"
         ? next.current === null && hydrated
-          ? "The session has ended. This is all of it."
+          ? `The session has ended. ${p.part ? "That's the end of it." : "This is all of it."}`
           : "The session has ended."
-        : "This is all of it."
+        : p.part
+          ? "That's the end of it."
+          : "This is all of it."
       : paused === "signed-out"
         ? "Paused: you're signed out. Sign in again to follow it."
         : paused === "gone"
           ? "Paused: this session can't be read any more."
           : paused === "failing"
             ? "Paused: the conversation couldn't be reached. Reload to follow it again."
-            : hydrated
-              ? (STATE_WORDS[state] ?? STATE_WORDS.running)
-              : "Still going. Reload for more of it.";
+            : stoppedAt !== null
+              ? "Still going, past what this page holds."
+              : hydrated
+                ? (STATE_WORDS[state] ?? STATE_WORDS.running)
+                : "Still going. Reload for more of it.";
   // Starting (or being woken) with nothing said yet, the box says so itself: "It worked, and no
   // transcript was received" over "Starting…" read as two states. The bar then only announces it.
   const startingEmpty = rows.length === 0 && state === "starting";
   return (
     <div className="tx" ref={root}>
+      {p.part && (
+        <p className="tx-more-page">
+          <a href={p.page}>From the start of the conversation</a>
+        </p>
+      )}
       {rows.length === 0 ? (
         <p className="tx-empty">
           {startingEmpty
             ? STATE_WORDS.starting
-            : p.reported
-              ? "It worked, and no transcript was received."
-              : live
-                ? "Nothing here yet: its computer sends the conversation at each turn's end."
-                : "This session left no transcript."}
+            : p.part
+              ? next.current !== null
+                ? "Still reading."
+                : live
+                  ? "Nothing after this yet."
+                  : "That's the end of the conversation."
+              : p.reported
+                ? "It worked, and no transcript was received."
+                : live
+                  ? "Nothing here yet: its computer sends the conversation at each turn's end."
+                  : "This session left no transcript."}
         </p>
       ) : (
         <ol className="tx-list" aria-label="Conversation">
-          {out}
+          {heardRuns(out).map((e) =>
+            "node" in e ? (
+              e.node
+            ) : (
+              <Heard key={`h${e[0]?.delivery?.n ?? ""}`} run={e} />
+            ),
+          )}
         </ol>
       )}
       {next.current !== null && !hydrated && (
         <p className="tx-more-page">
-          <a href={`?offset=${next.current}`}>More of the conversation</a>
+          <a href={after(next.current)}>More of the conversation</a> ·{" "}
+          <a href={`${p.page}?latest=1`}>Its latest words</a>
+        </p>
+      )}
+      {stoppedAt !== null && (
+        <p className="tx-more-page">
+          This page holds {HOLD_BYTES >> 20} MB of the conversation.{" "}
+          <a href={after(stoppedAt)}>What comes next</a> ·{" "}
+          <a href={`${p.page}?latest=1`}>Its latest words</a>
         </p>
       )}
       <p className={status === "" || startingEmpty ? "sr-only" : "tx-bar"}>

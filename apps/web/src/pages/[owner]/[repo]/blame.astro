@@ -12,6 +12,7 @@ import Session from "../../../components/Session.astro";
 import Layout from "../../../layouts/Layout.astro";
 import RefBar from "../../../components/RefBar.astro";
 import { agentShown, ownerObvious, shortRef, tagsPath } from "../../../lib/format";
+import { indentStyle } from "../../../lib/diff";
 import { blamePath, branchesPath, commitPath, commitsPath, identityHue, plural, rawPath, refName, subject, treePath, repoParam } from "../../../lib/format";
 import { ApiError, overCap, type Blame } from "../../../lib/api";
 import { load } from "../../../lib/page";
@@ -144,7 +145,7 @@ const seen = new Set<string>();
                         )}
                         {j === 0 && <td class={`age age-${age(c.committer.at)}`} rowspan={h.lines} title="Newer changes in a stronger tone" />}
                         <td class="ln">{n}</td>
-                        {html ? <td class="src" set:html={html[n - 1] ?? ""} /> : <td class="src">{text[n - 1] ?? ""}</td>}
+                        {html ? <td class="src" style={indentStyle(text[n - 1] ?? "")} set:html={html[n - 1] ?? ""} /> : <td class="src" style={indentStyle(text[n - 1] ?? "")}>{text[n - 1] ?? ""}</td>}
                       </tr>
                     );
                   })}

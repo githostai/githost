@@ -21,12 +21,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { servePort } from "../port.ts";
+import { joinComputer, writeRunnerHome } from "../runner/join.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import { readRows, summarize, table, traceNow } from "./rows.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const FAKE = join(ROOT, "crates/githostd/tests/fake-claude.ts");
-const GITHOSTD = join(ROOT, "target/debug/githostd");
+const GITHOSTD = join(ROOT, "target/debug/githost-runner");
 const PERSON = "rhea";
 const BASE = `http://127.0.0.1:${String(await servePort(""))}`;
 const idp = await claimIdp(BASE, [PERSON]);
@@ -204,21 +205,20 @@ try {
   mkdirSync(join(home, "claude"), { recursive: true });
   writeFileSync(join(home, "claude/.claude.json"), '{"numStartups": 1}');
   const env = { ...process.env, CLAUDE_CONFIG_DIR: join(home, "claude") };
-  execFileSync(
-    GITHOSTD,
-    [
-      "register",
-      "--home",
-      home,
-      "--host",
-      BASE,
-      "--name",
-      "walk",
-      "--capacity",
-      "8",
-    ],
-    { env: { ...env, GITHOST_TOKEN: token }, stdio: "inherit" },
-  );
+  // Added with a code, as the person and the computer do (tests/runner/join.ts); trust marks the
+  // agents' folder trusted in the harness's login, as join does.
+  const joined = await joinComputer(BASE, {
+    session: signedIn,
+    name: "walk",
+    capacity: 8,
+  });
+  writeRunnerHome(home, {
+    host: BASE,
+    token: joined.token,
+    account: joined.account,
+    capacity: 8,
+  });
+  execFileSync(GITHOSTD, ["trust", "--home", home], { env, stdio: "inherit" });
   const config = join(home, "config.json");
   writeFileSync(
     config,

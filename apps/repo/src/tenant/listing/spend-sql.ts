@@ -2,10 +2,7 @@
 // days, kept on its listing row (migrations/listing-spend-row), and the team's the same way beside its
 // money (agent_spend_total). One row an agent, rolled forward in place: the step adds what the listing
 // rows heard since it last ran, and a read takes one row for the team and one for each lead.
-import type {
-  DurableObjectStorage,
-  SqlStorage,
-} from "@cloudflare/workers-types";
+import type { SqlStorage } from "@cloudflare/workers-types";
 import * as CreatorPath from "@githost/lib/creator-path";
 
 const DAY_MS = 86_400_000;
@@ -301,45 +298,6 @@ function total(sql: SqlStorage): Total {
 const team = (t: Total, day: number): Window =>
   windowOf(t.through, t.quarters, day);
 
-/**
- * listing-spend-row/2: the rows a day (agent_spend, account 0 the team's) become each agent's window
- * ending today. What's older than DAYS days was the step's to let go. agent_spend stays, unwritten from
- * here, so code from before this can still read what was spent up to it; a later migration drops it
- * once the carry is checked against real Tenants. Rolled back past this and forward again, what older
- * code added to agent_spend meanwhile isn't carried, since this has run: a few minutes' spend missing
- * from the nine days, which is acceptable for what Home shows (each agent's own usage keeps it whole).
- */
-function carry(storage: DurableObjectStorage): void {
-  const { sql } = storage;
-  const today = dayOf(Date.now());
-  const byId = new Map<number, Window>();
-  for (const r of sql
-    .exec<{ id: number; day: number; quarters: string }>(
-      "SELECT account_id AS id, day, quarters FROM agent_spend WHERE day > ? AND day <= ?",
-      today - DAYS,
-      today,
-    )
-    .toArray()) {
-    const held = byId.get(r.id) ?? { through: today, quarters: zeros(WINDOW) };
-    const q: unknown = JSON.parse(r.quarters);
-    if (!Array.isArray(q)) continue;
-    const quarters = [...held.quarters];
-    const from = (DAYS - 1 - (today - r.day)) * QUARTERS;
-    q.forEach((n: unknown, i) => {
-      if (typeof n === "number" && i < QUARTERS) quarters[from + i] = n;
-    });
-    byId.set(r.id, { through: today, quarters });
-  }
-  for (const [id, w] of byId)
-    if (id === 0)
-      sql.exec(
-        "UPDATE agent_spend_total SET through = ?, quarters = ?",
-        w.through,
-        JSON.stringify(w.quarters),
-      );
-    else put(sql, id, w);
-}
-
 export type { Lead, Money, Pending, Total, Window };
 export {
   DAYS,
@@ -350,7 +308,6 @@ export {
   addToTeam,
   added,
   began,
-  carry,
   clearPending,
   dayOf,
   daysOf,

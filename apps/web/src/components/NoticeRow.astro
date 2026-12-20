@@ -30,8 +30,10 @@ interface Props {
   also?: readonly Inbox.Thread[];
   /** The reader's own agents by their short names, in words githost wrote ("scout", not "ines/scout"). */
   short?: (text: string) => string;
+  /** Its repository has since been archived: it says so, and asks nothing. */
+  archived?: boolean;
 }
-const { thread: t, back, whose, mutable = false, also = [], short = (x: string) => x } = Astro.props;
+const { thread: t, back, whose, mutable = false, also = [], short = (x: string) => x, archived = false } = Astro.props;
 /** Done takes this many of a folded line's threads at once, newest first: a fixed number of calls. */
 const DONE_AT_ONCE = 6;
 const times = also.length + 1;
@@ -41,16 +43,13 @@ const handle = (full: string) => (full.startsWith("acceptance/") ? full.slice("a
 const full = t.repository?.full_name;
 const where = full === undefined ? null : handle(full);
 const n = Inbox.numberOf(t);
-const path = Inbox.filePathOf(t.subject);
-const file = path !== null;
-/** Where it is: "githost/program #12", or an issue file with no number by its path. */
+/** Where it is: "githost/program #12". */
 const hidden = t.repository_hidden;
-const place = hidden === "unchecked" ? "a repository we couldn't check just now" : where === null ? null : n !== null ? `${where} #${n}` : path !== null ? `${where}: ${path}` : where;
+const place = hidden === "unchecked" ? "a repository we couldn't check just now" : where === null ? null : n !== null ? `${where} #${n}` : where;
 
 const ICON: Record<string, IconName | undefined> = {
   PullRequest: "git-pull-request",
   Issue: "issue-opened",
-  File: "issue-opened",
   Commit: "git-commit",
   Release: "tag",
   CheckSuite: "play",
@@ -63,7 +62,7 @@ const ICON: Record<string, IconName | undefined> = {
   InstanceNotice: "alert",
   Incident: "alert",
 };
-const icon: IconName = file ? "file" : (ICON[t.subject.type] ?? "bell");
+const icon: IconName = ICON[t.subject.type] ?? "bell";
 
 /**
  * What the line asks, or what happened, in a person's words. Ready-for-you lines say what's asked
@@ -162,7 +161,7 @@ const at = t.updated_at === null ? 0 : Date.parse(t.updated_at);
  */
 const kind = t.tier === "ready_for_you" && t.actor !== null && t.repository !== null ? readyKindOf(t.reason) : undefined;
 /** The one act the line asks, as a button beside it: it opens what the title opens. */
-const ask = kind !== undefined ? readyAct(kind, n) : notice ? askOf(t.subject) : undefined;
+const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready_for_you" && t.repository !== null ? readyAct(kind, n) : undefined;
 ---
 <li class:list={["nt-row", { unread: t.unread }]}>
   <span class="n-kind" aria-hidden="true"><Icon name={icon} /></span>
@@ -185,6 +184,7 @@ const ask = kind !== undefined ? readyAct(kind, n) : notice ? askOf(t.subject) :
       {kind === undefined && t.actor && <span class="n-dot n-by"><Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
       {t.retired_mention && <span class="n-dot">meant for {t.retired_mention.login}, since retired</span>}
       {place !== null && <span class="n-dot n-where">{place}</span>}
+      {archived && <span class="n-dot">Repository archived</span>}
       {at > 0 && <span class="n-dot"><Time at={at} /></span>}
     </p>
   </div>
@@ -256,12 +256,25 @@ const ask = kind !== undefined ? readyAct(kind, n) : notice ? askOf(t.subject) :
     margin: 0;
     font-size: var(--text-body);
     color: var(--fg-muted);
-    line-height: 1.45;
+    /* Tall enough that the links' 24px targets (below) on two wrapped lines don't overlap (WCAG 2.5.8). */
+    line-height: 1.7;
     overflow-wrap: anywhere;
     text-wrap: pretty;
   }
   .n-said-by :global(.who) {
     color: var(--fg-default);
+  }
+  .n-said-by .n-title,
+  .n-said-by :global(.who a) {
+    padding-block: 3px;
+    margin-block: -3px;
+  }
+  /* A title inside the sentence is told from the words around it by more than color (WCAG 1.4.1): a quiet
+     underline, which hover turns to the accent. */
+  .n-said-by .n-title {
+    text-decoration: underline;
+    text-decoration-color: var(--border-default);
+    text-underline-offset: 0.2em;
   }
   /* At least a 24px target (WCAG 2.5.8) on a line shorter than that: the padding reaches into the
      space around the line, and the margin takes it back, so nothing moves. */
@@ -274,6 +287,7 @@ const ask = kind !== undefined ? readyAct(kind, n) : notice ? askOf(t.subject) :
   .n-title:is(:hover, :focus-visible) {
     color: var(--fg-accent);
     text-decoration: underline;
+    text-decoration-color: currentcolor;
   }
   /* What was said: one line of it, muted, cut where the row ends. */
   .n-quote {

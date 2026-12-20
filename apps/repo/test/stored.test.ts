@@ -100,6 +100,7 @@ async function repo(failures = 0): Promise<{
     directory: {
       claimWiki: () => Promise.reject(new Error("unused")),
       settle: () => Promise.reject(new Error("unused")),
+      liveRepos: async (ids: readonly number[]) => new Set(ids),
       wikiOf: async () => null,
       markDeleted: async () => {},
       restore: async () => {},
@@ -108,7 +109,6 @@ async function repo(failures = 0): Promise<{
       codeOwners: async () => ({ owner: null, ids: new Map() }),
       logins: async () => new Map(),
       move: async () => "moved" as const,
-      ended: async () => new Set<number>(),
       siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
       askHearers: () =>
         Promise.resolve({ owner: null, saver: null, people: [] }),

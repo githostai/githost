@@ -116,6 +116,8 @@ function phraseOf(c: Inbox.Change, reason: string): string | undefined {
       return c.to === "open" ? "reopened" : c.to;
     case "draft":
       return c.on ? "back to draft" : "ready for review";
+    case "base":
+      return "now merges into " + c.to;
     case "reviewed":
       return c.verdict === "commented"
         ? "reviewed"

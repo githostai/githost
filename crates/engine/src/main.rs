@@ -675,11 +675,6 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
             return;
         }
     };
-    // Prewarm (gateway prewarm.ts): reaching here started the container; nothing more to do.
-    if action == "warm" {
-        answer(req, tiny_http::Response::empty(204));
-        return;
-    }
     // Counted so index runs can report whether they overlapped git work.
     let _git_op = search::GitOp::start();
     if action == "receive-pack" {
@@ -945,12 +940,21 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
             };
             upload_pack(cfg, &view, &repo, &body, v2, &tags, not.as_deref(), judge.as_ref(), follow, req);
         }
-        // A clone's tail beyond its cover (tail.rs): the pack itself, or why not. Too large or busy
-        // are said apart (413, 503): the clone is built by the engine instead.
+        // A clone's tail beyond its cover (tail.rs): the pack itself, with its length, or why not.
+        // Too large or too slow, and busy, are said apart (413, 503); either way the clone is built
+        // by the engine instead.
         "tail" => match tail::tail(cfg, &repo, &body) {
             Ok(pack) => {
+                // Its length said twice: content-length for HTTP, and x-githost-bytes for EngineService,
+                // which splices the tail after a cover and must know before its first byte that the
+                // stream stays within its bounds (service.ts concat), whatever a hop does to the former.
+                let bytes = match pack.metadata() {
+                    Ok(m) => m.len(),
+                    Err(e) => return respond_json(req, 500, &serde_json::json!({"error": e.to_string()})),
+                };
                 let ctype = tiny_http::Header::from_bytes("content-type", "application/x-git-packfile").unwrap();
-                answer(req, tiny_http::Response::from_data(pack).with_header(ctype));
+                let len = tiny_http::Header::from_bytes("x-githost-bytes", bytes.to_string()).unwrap();
+                answer(req, tiny_http::Response::from_file(pack).with_header(ctype).with_header(len));
             }
             Err(e) if e.downcast_ref::<tail::TooLarge>().is_some() => respond_json(req, 413, &serde_json::json!({"type": "tail-too-large", "error": e.to_string()})),
             Err(e) if e.downcast_ref::<flight::Busy>().is_some() => respond_json(req, 503, &serde_json::json!({"type": "busy", "error": e.to_string()})),
@@ -1056,6 +1060,30 @@ pub(crate) fn odb_at(dir: &Path) -> Res<gix::odb::Handle> {
     Ok(h)
 }
 
+/// Open every pack index under `objects` now, through `odb`. gix opens them as lookups need them, and
+/// when one can't be opened (no file handles or memory left, say) it only traces the error and
+/// answers as if the pack held nothing: a commit stored here reads as one never pushed, a 404
+/// (githost/program#485). Opened here, the failure is the read's, and its cause is logged.
+pub(crate) fn open_indexes(odb: &gix::odb::Handle, objects: &Path) -> Res<()> {
+    let pack = objects.join("pack");
+    let mut indexes = Vec::new();
+    for e in std::fs::read_dir(&pack).at(&pack)? {
+        let p = e.at(&pack)?.path();
+        if p.extension().is_some_and(|x| x == "idx") {
+            indexes.push(p);
+        }
+    }
+    odb.packed_object_count()?;
+    let open = odb.store_ref().metrics().open_reachable_indices;
+    if open >= indexes.len() {
+        return Ok(());
+    }
+    let why = indexes.iter().find_map(|p| gix_pack::index::File::at(p, gix::hash::Kind::Sha1).err().map(|e| format!("{}: {e}", p.display())));
+    let why = why.unwrap_or_else(|| "each opens now".into());
+    eprintln!("packs {}: only {open} of {} indexes opened ({why})", objects.display(), indexes.len());
+    Err(format!("only {open} of {} pack indexes could be opened; try again", indexes.len()).into())
+}
+
 /// What one read may see: the packs its request lists, and nothing else this engine has on disk.
 ///
 /// The cache holds packs no list names any more: a repack's inputs, fetched again by a request that
@@ -1112,7 +1140,9 @@ impl View {
     }
 
     pub(crate) fn odb(&self) -> Res<gix::odb::Handle> {
-        odb_at(&self.objects())
+        let odb = odb_at(&self.objects())?;
+        open_indexes(&odb, &self.objects())?;
+        Ok(odb)
     }
 }
 
@@ -5541,6 +5571,28 @@ mod drop_merged_tests {
         std::fs::remove_dir_all(data).ok();
     }
 
+    /// gix answers as if a pack whose index it couldn't open held nothing: the read fails instead, so
+    /// nobody is told a commit stored here was never pushed.
+    #[test]
+    fn a_read_whose_pack_index_wont_open_fails_rather_than_miss_its_objects() {
+        let data = std::env::temp_dir().join(format!("unopened-{}", std::process::id()));
+        let cfg = Cfg { data: data.clone(), gateway: String::new(), inbound: String::new(), egress: String::new(), grants: Arc::default(), fill: Arc::default(), wait: crate::flight::WAIT_CAP };
+        put_real(&cfg, "r", "r/one.pack", "one\n");
+        let two = put_real(&cfg, "r", "r/two.pack", "two\n");
+        let view = View::of(&cfg, "r", &["r/one.pack".into(), "r/two.pack".into()]).unwrap();
+        assert!(view.odb().is_ok() && api::open(view.dir()).is_ok());
+        // Its link in the view alone: the cache's own index is left whole.
+        let idx = view.objects().join("pack").join(format!("pack-{two}.idx"));
+        std::fs::remove_file(&idx).unwrap();
+        std::fs::write(&idx, b"not an index").unwrap();
+        let said = |e: Box<dyn std::error::Error + Send + Sync>| e.to_string();
+        let want = "only 1 of 2 pack indexes could be opened; try again";
+        assert_eq!(view.odb().map(|_| ()).map_err(said), Err(want.to_owned()));
+        assert_eq!(api::open(view.dir()).map(|_| ()).map_err(said), Err(want.to_owned()));
+        drop(view);
+        std::fs::remove_dir_all(data).ok();
+    }
+
     /// A pack listed after a call's packs were is in the check's list and not in the call's view: the
     /// call is judged by the packs it has, and what only the later one holds isn't vouched for.
     #[test]
@@ -5753,7 +5805,7 @@ mod drop_merged_tests {
         assert!(serves("/repos/r1/upload-pack"));
         assert!(serves("/repos/r1/forget"));
         assert!(serves(&format!("/repos/r1/flight/{}?follow&from=0", "a".repeat(64))));
-        for url in ["/repos/r1/receive-pack", "/repos/r1/repack", "/repos/r1/search/index", "/engine/code/merge", "/repos/r1/warm", "/repos/r1/import"] {
+        for url in ["/repos/r1/receive-pack", "/repos/r1/repack", "/repos/r1/search/index", "/engine/code/merge", "/repos/r1/import"] {
             assert!(!serves(url), "{url}");
         }
     }
@@ -5944,7 +5996,11 @@ mod drop_merged_tests {
 
     /// A real pack of one blob in the repository's cache under `key` (git writes it) → its name.
     fn put_real(cfg: &Cfg, repo: &str, key: &str, content: &str) -> String {
-        let git = std::env::temp_dir().join(format!("put-real-{}-{content}", std::process::id()));
+        // A folder of its own each call: tests run in parallel in one process, and two that wrote the
+        // same content shared one, which the first to finish deleted under the other.
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let git = std::env::temp_dir().join(format!("put-real-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&git).unwrap();
         let run = |args: &[&str], input: &str| {
             let mut c = std::process::Command::new("git").arg("-C").arg(&git).args(args).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();

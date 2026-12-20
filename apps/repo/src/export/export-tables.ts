@@ -40,7 +40,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     subject_id: "repo", // ? only where subject_kind = 'repo' (else a number, ref, sha or local id)
   },
 
-  // Issues: one number sequence for issues, pulls and issue files, the issues and their labels,
+  // Issues: one number sequence for issues and pulls, the issues and their labels,
   // milestones, assignees, mentions, comments, reactions, timeline and prior versions.
   issue_numbers: {},
   issues: {
@@ -76,10 +76,6 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   reactions: { account_id: "account" },
   issue_events: { actor_id: "account", actor_owner_id: "account" },
   issues_versions: { actor: "account" },
-  // Issues imported from issue files: who imported each, and how each part was credited (by the
-  // commit it came from; `part` names a comment or event by its id here, which the restore keeps).
-  issue_imports: { by_id: "account" },
-  issue_import_credits: {},
 
   // Pulls: the pull part, revisions, requested reviewers, reviews, line comments and threads, drafts,
   // sessions and the review id sequences.
@@ -122,20 +118,6 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   // The head each pull's code owners were last asked at: without it a restored repository would ask
   // again an owner someone took off.
   owners_asked: {},
-
-  // Decisions: questions put to accounts, their hand-offs and prior versions.
-  decisions: {
-    asked_by_id: "account",
-    asked_by_owner_id: "account",
-    asked_of_id: "account",
-    holder_id: "account",
-    author_id: "account",
-    author_owner_id: "account",
-    decided_by_id: "account",
-    decided_by_owner_id: "account",
-  },
-  decision_hops: { from_id: "account", to_id: "account" },
-  decisions_versions: { actor: "account" },
 
   // What agents said they were on about the issues here: read as comments on them are, so carried as
   // they are, and renumbered by the restore (restore-remap.ts). One that was removed has no words left
@@ -253,8 +235,6 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   auto_add_projects:
     "which of this instance's Projects add issues from here by themselves: the Projects aren't exported",
   auto_add_waiting: "offers to those Projects in flight (project-items/offer)",
-  folder_projects:
-    "which of this instance's Projects are a folder's board here: the Projects aren't exported, and a target's Project links its folder again",
   // Spend: what each agent spent on each issue here, told by auth (program #389). Read only through
   // the budget-read filter (rev-auth): a copy would hand it to whoever reads the export.
   costs:
@@ -268,14 +248,14 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "an export in progress: whom its rows name, exported as its people page",
   push_hook_registering:
     "push hooks' registrations per day: a rate limit's count, started afresh on the target",
-  push_hook_pushed:
-    "which hooks have acted on which of the source's events: delivery bookkeeping for events the target never saw",
   push_hook_spent:
     "what each hook has done about one cause lately: a limit's count, started afresh on the target",
   push_hook_schedules:
     "when each schedule hook runs next, and its last run: planned again from the registration on the target",
   push_hook_starts:
     "the agents hooks asked to start lately: a limit's count, and answers awaited from the source's auth",
+  push_hook_wakes:
+    "the agents hooks asked to look now this past hour: a limit's count, started afresh on the target",
 
   // A copy of the owner's: the org's issue types, read again from the target's Tenant.
   issue_types_held:
@@ -341,6 +321,12 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   imports: "imports in flight",
   receives: "pushes in flight",
   pack_jobs: "pack jobs in flight",
+  pack_roots:
+    "reclaim's roots as of its last sync: derived from the roots, and a restored repository seeds its own",
+  pack_roots_base:
+    "the roots object in force: a restored repository stores its own",
+  pack_roots_changed:
+    "changes to roots reclaim hasn't folded in yet: derived, and a restored repository seeds its own",
   pack_job_roots:
     "the roots the last pack job was given, kept for the next: derived, and a restored repository's first job copies its own",
   pack_work: "the pack aspect's marks and cursors: restore arms its own",
@@ -399,20 +385,15 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // Merge: computed facts, marks, and the queue (work in flight).
   merge_checks:
     "derived: mergeability and code owners, computed again by merge/compute",
+  merge_walks:
+    "derived: how far each base's walk has come; a restore's first checks every open pull",
   merge_open: "derived: the open pulls by base, rebuilt from pulls and issues",
-  merge_compute: "merge/compute's mark: work in flight",
   merge_attempt: "merge/auto's mark: work in flight",
   merge_sweep:
     "the retention sweep's mark: restore arms it for the versions it restores",
   merge_queue_entries:
     "the merge queue: work in flight (groups built on the source); the pulls stay open and leave the queue",
   merge_queue_ticks: "the merge queue's marks: work in flight",
-
-  // Decisions: marks and what Inboxes were told.
-  decisions_sweep:
-    "the retention sweep's mark: restore arms it for the versions it restores",
-  decisions_feed_told:
-    "what the source's Inboxes were told: restore tells each open decision's holder afresh",
 
   // CI: derived, caches and work in flight.
   ci_check_latest:
@@ -502,21 +483,21 @@ const JSON_IDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     approvers:
       "array of account ids (whom a run held for approval told), or null",
   },
-  // ? Payloads differ by type and are untyped (Events.Def payload). Known: {askedBy, holder, from}
-  //   on decisions.*, {assignee, handedFrom: {accountId, ownerId}} on *.assigned, {reviewer, team}
+  // ? Payloads differ by type and are untyped (Events.Def payload). Known: {assignee, handedFrom:
+  //   {accountId, ownerId}} on *.assigned, {reviewer, team}
   //   on *.review_requested, {sourceRepoId} (repo) on cross-references, {parentId} (repo) on
   //   repo.created, {from, to} (accounts) on repo.transferred, {forkId (repo), ownerId} on
   //   repo.forked, {other: {agentId, ownerId}} on overlap.found, accountId on record.file_changed.
   //   A test should walk every emit site.
   repo_events: {
     payload:
-      "per type: account ids (askedBy, holder, from, assignee, reviewer, handedFrom.{accountId, ownerId}, stopped.{accountId, ownerId}, tell[].accountId, ownerId, other.{agentId, ownerId}, accountId), repo ids (sourceRepoId, parentId, forkId)",
+      "per type: account ids (assignee, reviewer, handedFrom.{accountId, ownerId}, stopped.{accountId, ownerId}, tell[].accountId, ownerId, other.{agentId, ownerId}, accountId), repo ids (sourceRepoId, parentId, forkId)",
     mentions: "array of account ids, or null",
   },
   // ? sourceRepoId names the source's repository (this one, or another the target may not have):
   //   this one maps to the target's id, others can't be resolved. `team` is a team id.
   issue_events: {
-    data: "per event: assignee (account) and handedFrom {accountId, ownerId} on assigned/unassigned; reviewer (account), team (team id) and handedFrom on review_requested/review_request_removed; handedFrom on auto_merge_disabled; stopped {accountId, ownerId} on auto_merge_disabled/removed_from_merge_queue; holder and from (accounts) on decision; sourceRepoId (repo) on cross-referenced",
+    data: "per event: assignee (account) and handedFrom {accountId, ownerId} on assigned/unassigned; reviewer (account), team (team id) and handedFrom on review_requested/review_request_removed; handedFrom on auto_merge_disabled; stopped {accountId, ownerId} on auto_merge_disabled/removed_from_merge_queue; sourceRepoId (repo) on cross-referenced",
   },
   issue_comments: {
     reach:
@@ -532,7 +513,6 @@ const JSON_IDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   // ? teams holds team ids, which IdKind doesn't cover (teams are the owner org's, by slug on the target).
   reviews: {
     teams: "array of team ids (the reviewer's teams, for code owners)",
-    delegated_by: "array of account ids (who delegated it through a decision)",
     reach:
       'object keyed by account id: {"<account id>": "now" | "send"}, or null',
   },
@@ -547,10 +527,6 @@ const JSON_IDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   merge_versions: {
     prior:
       "pull/<n>/automerge: {enabledBy: {accountId, ownerId}, method, commitTitle, commitMessage}, or null",
-  },
-  decisions_versions: {
-    prior:
-      "{holder (account), chain: [{from, to (accounts), …}], decidedBy: {accountId, ownerId} | null, …}",
   },
   watches_versions: {
     // ? Not JSON: thing_id is text with the account id in it, and it's the primary key.

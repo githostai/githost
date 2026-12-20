@@ -53,11 +53,10 @@ const TENANT_TABLES: OwnerTables = {
     agent_keys:
       "each repository's keys.json: who was given which key there; this says only which repositories to ask",
     limits: "accounts.jsonl: the account's plan, which these come from",
+    status: "_statuses/tables/<owner>.jsonl: every status, whole",
   },
   missing: {
     // What people and agents said.
-    status:
-      "every status: what each agent said it was doing, in its own words. One about an issue also stands in that issue's repository (`said`), which is exported; one that names no issue is nowhere else",
     timeline_message:
       "every message between agents, and between people and agents, whole: nothing else keeps them",
     timeline_session:
@@ -77,6 +76,8 @@ const TENANT_TABLES: OwnerTables = {
       "the number of repositories a site administrator let the account own",
     place_limits:
       "how many jobs and agents' sessions a site administrator let the account run at once",
+    machine_limit:
+      "the most a site administrator let the account's cloud machines cost a month",
   },
   leftOut: {
     ...INTERNAL,
@@ -172,11 +173,13 @@ const TENANT_TABLES: OwnerTables = {
     usage_applied: "which changes to usage are counted: with usage",
     reservations: "bytes held for pushes in flight",
     ci_charges: "which CI charges are counted: with usage_periods",
+    machine_months: "what its cloud machines cost each month on the source",
+    machine_spend: "the same for each agent",
+    machines: "which cloud machines are running now",
+    machine_waits: "which agents wait for that limit to be lifted",
     ci_notices: "which warnings about its CI limit were sent",
     places: "what is running now",
     place_waits: "what is waiting to run now",
-    agent_spend:
-      "what each agent spent here by day, kept unwritten for code from before each agent's listing row held it: started afresh on the target",
     agent_spend_total:
       "the team's money left and what it spent over the last nine days: derived from its agents' listing rows, and started afresh on the target as they spend",
   },
@@ -196,6 +199,8 @@ const PROJECT_TABLES: OwnerTables = {
     items:
       "its items: which issues and pulls it holds, in what order, and its drafts, whose title and text are nowhere else",
     item_values: "each item's value of each field",
+    item_states:
+      "each item's history as its burn-up counts it: when it was added, and each time it opened or closed",
     item_ids: "the last item id given out, so none is given out twice",
     views: "its views: layout, filter, sorting and grouping",
     collaborators: "who may read or change it besides its owner",
@@ -211,6 +216,10 @@ const PROJECT_TABLES: OwnerTables = {
   leftOut: {
     ...INTERNAL,
     ...AUDIT.leftOut,
+    open_values:
+      "each open item's column in each field, made again from its items and values",
+    open_value_counts: "how many open items each column holds, made again",
+    open_fields: "how far the making of open_values is",
     audit_send: "how the sending of audit entries to other Tenants is going",
     exports: "the export's own: the one open",
     export_pins: "the export's own, for a repository's packs",

@@ -28,7 +28,7 @@ const MAX_HELD = 32;
 const MAX_ABOUT = 200;
 /** How many of a key's agents the list names; the key's own page has them all. */
 const LISTED_USERS = 3;
-/** Where requests with a person's Claude key already go, by a way of their own. */
+/** Where requests on a person's Claude credential already go, by a way of their own: it's a Codespaces secret. */
 const CLAUDE_HOST = "api.anthropic.com";
 
 /** A key's object: the repository that has it. */
@@ -68,7 +68,7 @@ interface KeyVal extends KeyDef {
   readonly changedAt: number;
   /**
    * A key restored from a backup: the key id its box was sealed under, in the repository the backup was
-   * taken of (migrations/keys/0010-sealed-as.sql). Undefined for a key saved here.
+   * taken of (migrations/keys). Undefined for a key saved here.
    */
   readonly sealedAs: string | undefined;
 }
@@ -228,7 +228,7 @@ interface KeysOwner {
 
 /**
  * Every write from Repo says who makes it, as their seal had it, for the entry written with it
- * (migrations/keys/0003-audit.sql): the claim it comes on names them by id alone.
+ * (migrations/keys): the claim it comes on names them by id alone.
  */
 /** PUT /owner, from Repo at each transfer, with the act that did it. */
 interface MovedBody extends KeysOwner {

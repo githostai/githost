@@ -21,10 +21,7 @@ async function listSpend(
   q: { readonly limit: number; readonly issue?: Spend.Issue | undefined },
 ): Promise<Spend.Rows> {
   const params = new URLSearchParams({ limit: String(q.limit) });
-  if (q.issue !== undefined) {
-    if ("number" in q.issue) params.set("number", String(q.issue.number));
-    else params.set("path", q.issue.path);
-  }
+  if (q.issue !== undefined) params.set("number", String(q.issue.number));
   return (
     await callRepo(access, repoId, "GET", "/spend?" + params.toString())
   ).json<Spend.Rows>();

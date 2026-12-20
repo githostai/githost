@@ -9,6 +9,7 @@ import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
+import type * as Runner from "../runner/runner.ts";
 import type * as Session from "./session.ts";
 
 /** `POST /session`: start the agent's session. */
@@ -29,6 +30,15 @@ async function stopSession(
   ref: Account.Ref,
 ): Promise<void> {
   await Client.callAccount(access, ref, "DELETE", "/session", null);
+}
+
+/** `DELETE /session?remoteControl=off`: stop it, and its next start isn't under Remote Control either. */
+async function takeLoginBack(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<void> {
+  const path = "/session?remoteControl=off";
+  await Client.callAccount(access, ref, "DELETE", path, null);
 }
 
 /** `PUT /stop`: stop the agent, with a session or without; answers once its home Tenant has it. */
@@ -148,12 +158,12 @@ async function listSessions(
   return response.json<Session.List>();
 }
 
-/** `GET /session/:id`: one of the agent's sessions, with its usage and what renewed it. */
+/** `GET /session/:id`: one of the agent's sessions, with its usage, what renewed it and who deleted its transcript. */
 async function getSessionById(
   access: Client.AccountAccess,
   ref: Account.Ref,
   id: string,
-): Promise<Session.Detail> {
+): Promise<Session.ById> {
   const response = await Client.callAccount(
     access,
     ref,
@@ -161,7 +171,7 @@ async function getSessionById(
     "/session/" + encodeURIComponent(id),
     null,
   );
-  return response.json<Session.Detail>();
+  return response.json<Session.ById>();
 }
 
 /** `GET /session/token`: the live session's token, for its runner. */
@@ -193,6 +203,17 @@ async function getEnds(
     null,
   );
   return response.json<Session.Ends>();
+}
+
+/** `POST /session/limited`: its container stops at `endsAt` for the month's limit, from its owner's runner. */
+async function machineLimited(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: { readonly endsAt: number },
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/limited", {
+    json: body,
+  });
 }
 
 /** `PUT /session/model`: choose the model and effort its next session starts on. */
@@ -239,6 +260,21 @@ async function getRunsOn(
     null,
   );
   return response.json<ModelChoice>();
+}
+
+/** `GET /session/ran`: the runner the agent's last session ran on, null for none (auth `session`). */
+async function getLastRan(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<{ readonly ran: Runner.LastRan | null }> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/session/ran",
+    null,
+  );
+  return response.json<{ readonly ran: Runner.LastRan | null }>();
 }
 
 /** `GET /session/start-of`: what an agent's container start's codespace secrets are chosen by (auth `start-secrets`). */
@@ -326,6 +362,22 @@ async function startByMod(
     {
       json: body,
     },
+  );
+  return response.json<Session.ModStart>();
+}
+
+/** `POST /session/assign`: an assignment's start of the agent (auth `assign-start`). */
+async function startByAssign(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.AssignStartMessage,
+): Promise<Session.ModStart> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/session/assign",
+    { json: body },
   );
   return response.json<Session.ModStart>();
 }
@@ -453,12 +505,14 @@ async function getUsageDays(
   return response.json<Session.Days>();
 }
 
-/** `GET /transcripts/:session`: a page of a session's transcript. */
+/** `GET /transcripts/:session`: a page of a session's transcript, from a byte or the latest one. */
 async function getTranscript(
   access: Client.AccountAccess,
   ref: Account.Ref,
   session: string,
-  q: { readonly from: number; readonly limit?: number | undefined },
+  q:
+    | { readonly from: number; readonly limit?: number | undefined }
+    | { readonly latest: true },
 ): Promise<Session.TranscriptPage> {
   const response = await Client.callAccount(
     access,
@@ -467,13 +521,33 @@ async function getTranscript(
     "/transcripts/" +
       segment(session) +
       query(
-        q.limit === undefined
-          ? { from: q.from }
-          : { from: q.from, limit: q.limit },
+        "latest" in q
+          ? { latest: 1 }
+          : q.limit === undefined
+            ? { from: q.from }
+            : { from: q.from, limit: q.limit },
       ),
     null,
   );
   return response.json<Session.TranscriptPage>();
+}
+
+/**
+ * `DELETE /transcripts/:session`: the session's transcript deleted for good, by a person who
+ * answers for it (204; 404 to anyone else).
+ */
+async function deleteTranscript(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  session: string,
+): Promise<void> {
+  await Client.callAccount(
+    access,
+    ref,
+    "DELETE",
+    "/transcripts/" + segment(session),
+    null,
+  );
 }
 
 /** `PUT /transcripts/:session`: where a transcript part starts (its runner). */
@@ -696,6 +770,7 @@ export {
   liftStop,
   stopAgent,
   stopSession,
+  takeLoginBack,
   setSessionGoal,
   setSessionRole,
   wakeSession,
@@ -705,7 +780,9 @@ export {
   listSessions,
   getSessionToken,
   getEnds,
+  machineLimited,
   getRunsOn,
+  getLastRan,
   getSessionModel,
   getStartOf,
   setSessionModel,
@@ -714,6 +791,7 @@ export {
   runnerMachine,
   runnerRemoved,
   sessionMoved,
+  startByAssign,
   startByMod,
   wakeCheck,
   covered,
@@ -726,5 +804,6 @@ export {
   getUsageDays,
   getTranscript,
   checkTranscript,
+  deleteTranscript,
   appendTranscript,
 };

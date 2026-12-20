@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as Projects from "@githost/repo/projects";
-import { onCard, projectOrder } from "../src/lib/home/order-cards.ts";
+import { noOrder, onCard, projectOrder } from "../src/lib/home/order-cards.ts";
 
 const person = { id: 1, login: "ines", type: "User" as const };
 const facts = (number: number, title: string, state: "open" | "closed") => ({
@@ -67,7 +67,6 @@ function framed(
       template: false,
       creator: person,
       baseRole: "none",
-      folder: null,
       createdAt: 1,
       updatedAt: 1,
     },
@@ -186,5 +185,24 @@ void test("a Project longer than the page read doesn't say how many more; one wi
       ),
     ),
     undefined,
+  );
+});
+
+void test("with no order to show, it says which: no issue named, on no Project, or nothing open to see", () => {
+  assert.deepEqual(noOrder([]), { why: "unnamed" });
+  assert.deepEqual(
+    noOrder([
+      { repo: "geo/orbit", projects: 0 },
+      { repo: "geo/tiles", projects: 0 },
+    ]),
+    { why: "no-project", repo: "geo/orbit" },
+  );
+  // On a Project that gave no cards: never told to make one, nor that there's one they can't open.
+  assert.deepEqual(
+    noOrder([
+      { repo: "geo/orbit", projects: 0 },
+      { repo: "geo/tiles", projects: 1 },
+    ]),
+    { why: "nothing-open" },
   );
 });

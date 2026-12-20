@@ -71,6 +71,7 @@ function seedSession(context: Account.Context, id: string, at: number): void {
       renews: null,
       resumes: null,
       metered: false,
+      place: "computer",
     },
     at,
   );
@@ -419,6 +420,35 @@ describe("reading", () => {
     }
     expect([read, reads]).toEqual([size, 7]);
   });
+
+  it("starts the latest page at the first whole line of the last PAGE_BYTES, and reads on to the end", async () => {
+    await world();
+    const get = async (q: string) =>
+      (
+        await call(
+          await principalSeal("person", "session"),
+          "GET",
+          "/transcripts/s1?" + q,
+          null,
+        )
+      ).body as { from: number; text: string; next: number | null };
+    // Shorter than a page: all of it, its first line too.
+    await append(0, LINE1);
+    expect(await get("latest=1")).toMatchObject({ from: 0, text: LINE1 });
+    // Lines of 1,001 bytes ("é" is two), so the last PAGE_BYTES start inside one, and may start inside a character.
+    const line = "é".repeat(500) + "\n";
+    const lines = line.repeat(2_000);
+    const start = new TextEncoder().encode(LINE1).length;
+    await append(start, lines, true);
+    const size = start + 2_000 * 1_001;
+    const page = await get("latest=1");
+    expect(page.from).toBeGreaterThanOrEqual(size - Transcript.PAGE_BYTES);
+    expect(page.from).toBeLessThan(size - Transcript.PAGE_BYTES + 1_001);
+    expect((page.from - start) % 1_001).toBe(0);
+    expect(page.text.startsWith("é".repeat(500) + "\n")).toBe(true);
+    expect(page.next).toBeNull();
+    expect(page.from + new TextEncoder().encode(page.text).length).toBe(size);
+  });
 });
 
 describe("retention", () => {
@@ -501,6 +531,137 @@ describe("retention", () => {
       );
     });
     expect(await objects()).toEqual([]);
+  });
+});
+
+describe("deleting for good", () => {
+  it("is its person's: reads are 410 after, nothing more is taken, and its objects go a grace later", async () => {
+    await world();
+    await emptyBucket();
+    await append(0, LINE1);
+    const del = async (
+      as: "person" | "agent" | "stranger" | "admin",
+      token: "session" | "full" | "fine-grained" = "session",
+    ): Promise<number> =>
+      (
+        await call(
+          await principalSeal(as, token),
+          "DELETE",
+          "/transcripts/s1",
+          null,
+        )
+      ).status;
+    // Nobody but a person who answers for it, signed in with a full credential.
+    expect(await del("stranger")).toBe(404);
+    expect(await del("admin")).toBe(404);
+    expect(await del("agent")).toBe(404);
+    expect(await del("person", "fine-grained")).toBe(404);
+    expect((await read(0)).status).toBe(200);
+
+    expect(await del("person")).toBe(204);
+    const gone = await read(0);
+    expect(gone.status).toBe(410);
+    expect(gone.body).toMatchObject({ type: "deleted" });
+    expect((await read(0, "agent")).status).toBe(410);
+    const latest = await call(
+      await principalSeal("person", "session"),
+      "GET",
+      "/transcripts/s1?latest=1",
+      null,
+    );
+    expect(latest.status).toBe(410);
+    expect((await read(0, "stranger")).status).toBe(404);
+    // The session's own record says who deleted it, for its page.
+    const record = await call(
+      await principalSeal("person", "session"),
+      "GET",
+      "/session/s1",
+      null,
+    );
+    expect(record.body).toMatchObject({
+      transcriptDeleted: { by: ACCOUNTS.person },
+    });
+    // Its runner's next append is refused: it stops, and never starts it over.
+    expect(await append(LINE1.length, LINE2)).toEqual({ refused: "deleted" });
+    expect(await append(0, LINE1)).toEqual({ refused: "deleted" });
+    // Asked again, it's done.
+    expect(await del("person")).toBe(204);
+
+    const now = Date.now();
+    const pass = (at: number): Promise<void> =>
+      inAgent(async (c) => {
+        const mark = TranscriptSql.selectRetention(c.sql, AGENT);
+        expect(mark).toBeDefined();
+        await TranscriptOps.retain(c, mark?.generation ?? 0, at);
+      });
+    await pass(now);
+    // Its parts are off the record, the row that refuses what comes later kept.
+    expect(
+      await inAgent((c) =>
+        TranscriptSql.select(c.sql, { accountId: AGENT, session: "s1" }),
+      ),
+    ).toMatchObject({ parts: 0, keptFrom: LINE1.length });
+    expect(await objects()).toHaveLength(1);
+    await pass(now + Transcript.GONE_GRACE_MS);
+    expect(await objects()).toEqual([]);
+    expect(
+      await inAgent((c) => TranscriptSql.selectRetention(c.sql, AGENT)),
+    ).toBeUndefined();
+    expect(await append(LINE1.length, LINE2)).toEqual({ refused: "deleted" });
+    expect((await read(0)).status).toBe(410);
+  });
+
+  it("gives a person's agent's session to nobody else for being asked about its computer", async () => {
+    await world();
+    await append(0, LINE1);
+    // Asked of someone other than its owner: never so for a person's agent, and nothing if it were.
+    await inAgent((context) => {
+      context.sql.exec("UPDATE Session SET runner = 'machine:0b5e2a4c'");
+      MachineSql.upsertSessionMachine(context.sql, ACCOUNTS.agent, {
+        session: "s1",
+        machineId: "0b5e2a4c",
+        name: "Studio",
+        transcripts: "githost",
+        askedId: ACCOUNTS.stranger,
+      });
+    });
+    expect((await read(0, "stranger")).status).toBe(404);
+    expect(
+      (
+        await call(
+          await principalSeal("stranger", "session"),
+          "DELETE",
+          "/transcripts/s1",
+          null,
+        )
+      ).status,
+    ).toBe(404);
+    expect((await read(0)).status).toBe(200);
+  });
+
+  it("holds before anything came: what comes later is refused", async () => {
+    await world();
+    expect(
+      (
+        await call(
+          await principalSeal("person", "session"),
+          "DELETE",
+          "/transcripts/s1",
+          null,
+        )
+      ).status,
+    ).toBe(204);
+    expect(await append(0, LINE1)).toEqual({ refused: "deleted" });
+    expect(
+      (
+        await call(
+          await principalSeal("person", "session"),
+          "DELETE",
+          "/transcripts/s9",
+          null,
+        )
+      ).status,
+    ).toBe(404);
   });
 });
 
@@ -747,6 +908,7 @@ describe("each route's calls, within its row", () => {
         machineId: "0b5e2a4c",
         name: "Studio",
         transcripts: "githost",
+        askedId: ACCOUNTS.person,
       });
     });
     const check = "PUT /transcripts/:session";
@@ -759,7 +921,8 @@ describe("each route's calls, within its row", () => {
       ),
     );
     expect(asked).toEqual(["a" + String(ACCOUNTS.person)]);
-    expect(asked.length).toBe(ceiling(check));
+    // An organization's agent asks whether they're still a member too (org-agents.test.ts).
+    expect(asked.length + 1).toBe(ceiling(check));
   });
 });
 
@@ -1186,5 +1349,40 @@ describe("the whole transcript (program#390)", () => {
     const after = await whole();
     expect(new TextDecoder().decode(after.bytes)).toBe(LINE1 + LINE2);
     expect(after.headers.get("x-githost-transcript-complete")).toBe("true");
+  });
+
+  it("goes with its transcript when that's deleted for good: refused at once, out of R2 a grace later", async () => {
+    await world();
+    await emptyBucket();
+    await append(0, LINE1);
+    await append(LINE1.length, LINE2, true);
+    expect((await whole()).status).toBe(202);
+    await drainWholes();
+    expect((await whole()).status).toBe(200);
+    expect((await objects()).some((k) => k.includes("/whole-"))).toBe(true);
+
+    const deleted = await call(
+      await principalSeal("person", "session"),
+      "DELETE",
+      "/transcripts/s1",
+      null,
+    );
+    expect(deleted.status).toBe(204);
+    expect((await whole()).status).toBe(410);
+    expect((await whole("agent")).status).toBe(410);
+    expect((await whole("stranger")).status).toBe(404);
+
+    const now = Date.now();
+    const pass = (at: number): Promise<void> =>
+      inAgent(async (c) => {
+        const mark = TranscriptSql.selectRetention(c.sql, AGENT);
+        expect(mark).toBeDefined();
+        await TranscriptOps.retain(c, mark?.generation ?? 0, at);
+      });
+    await pass(now);
+    await pass(now + Transcript.GONE_GRACE_MS);
+    // Its parts and its whole, both.
+    expect(await objects()).toEqual([]);
+    expect((await whole()).status).toBe(410);
   });
 });

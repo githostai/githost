@@ -15,7 +15,7 @@ import Who from "../Who.astro";
 import { sessionPath } from "../../lib/format";
 import type { RunnerPage } from "../../lib/account/runners";
 import { names, onIt } from "../../lib/account/removal";
-import { bytesWords, online } from "../../lib/sessions";
+import { bytesWords } from "../../lib/sessions";
 
 interface Props {
   r: RunnerPage;
@@ -25,7 +25,7 @@ interface Props {
   confirm: string | null;
 }
 const { r, here, confirm } = Astro.props;
-const on = online(r, Date.now());
+const on = r.online;
 const JOB: Record<string, string> = { start: "Start", wake: "Wake", fresh: "Renew", stop: "Stop", retire: "Retire" };
 const JOB_STATE: Record<string, string> = { queued: "waiting", leased: "taken", done: "done", failed: "failed" };
 /** How many of its newest jobs the runner's queue answers: at that many, there may be older ones. */
@@ -51,7 +51,7 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
   </dl>
   {r.conditions.length > 0 && (
     <div class="flash flash-attention small" role="status">
-      <p><strong>githostd on this computer says:</strong></p>
+      <p><strong>githost-runner on this computer says:</strong></p>
       <ul>{r.conditions.map((c) => <li>{c}</li>)}</ul>
     </div>
   )}
@@ -190,17 +190,17 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
                 <>
                   <strong>{affected}</strong>{" "}
                   {on ? (
-                    <>Removing it ends {one ? "it" : "them"} now, and work {one ? "it hasn’t" : "they haven’t"} pushed stays only on its disk. To save it first, <a href="#rv-sess-h">stop the {one ? "session" : "sessions"}</a> here. Or, on the computer, stop <code>githostd run</code> and run <code>githostd leave</code>: it saves their work, ends their sessions and removes the computer.</>
+                    <>Removing it ends {one ? "it" : "them"} now, and work {one ? "it hasn’t" : "they haven’t"} pushed stays only on its disk. To save it first, <a href="#rv-sess-h">stop the {one ? "session" : "sessions"}</a> here. Or, on the computer, run <code>githost-runner leave</code>: it saves their work, ends their sessions and removes the computer.</>
                   ) : (
-                    <>Removing it ends {one ? "it" : "them"} now. This computer is offline, so githost can’t save {one ? "its" : "their"} work from here: what {one ? "it hasn’t" : "they haven’t"} pushed stays on its disk. If you can turn it on, run <code>githostd leave</code> there instead.</>
+                    <>Removing it ends {one ? "it" : "them"} now. This computer is offline, so githost can’t save {one ? "its" : "their"} work from here: what {one ? "it hasn’t" : "they haven’t"} pushed stays on its disk. If you can turn it on, run <code>githost-runner leave</code> there instead.</>
                   )}
-                  <span class="rv-left">Removing it here doesn’t stop Claude Code on the computer. To stop it there too, stop <code>githostd run</code>, then run <code>githostd leave --without-saving</code>. The agents’ folders stay.</span>
+                  <span class="rv-left">githost-runner stops {one ? "it" : "them"} on the computer as soon as it hears{on ? "" : ", once the computer is on again"}, and leaves the agents’ folders there.</span>
                   <span class="rv-left">{one ? "The agent keeps its goal and budget, and can be started on another computer, where it begins" : "The agents keep their goals and budgets, and can be started on another computer, where each begins"} a new conversation.</span>
                 </>
               )}
               <span class="rv-left">Its credential stops working at once, so it takes no more jobs.{affected === null && " The agents’ folders stay on its disk, and work they haven’t pushed is only there."}</span>
               {unsaved.length > 0 && <span class="rv-left"><strong>Some work couldn’t be pushed when a session ended:</strong> {names(unsaved)}. Copy it from the computer if you still want it.</span>}
-              <span class="rv-left">To use the computer again, register it again.</span>
+              <span class="rv-left">To use the computer again, add it again with a new code.</span>
             </Confirm>
           )}
         </li>

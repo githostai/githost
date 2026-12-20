@@ -6,35 +6,31 @@
 // pull request; the closer is credited: the pull's merger, else whoever moved the branch. Any other
 // issue or pull request here that a message names gets a `referenced` event with the commit.
 //
-// RefsOps.applyRefs arms it in the move's transaction (armClosing): a range `old..new` for its pusher
-// (issue_closing). While the newest range is the same pusher's and no step has begun reading it, a
-// push widens it rather than making a second. Each issues/closes step reads one page of `new ^old`
+// RefsOps.applyRefs arms it in the move's transaction (armClosing): one issues/closes message for the
+// range `old..new` and the act that moved it, each push's its own, so what a commit closes is closed
+// as whoever pushed it. The message holds the whole of it, so a push whose commits fit one step, as
+// most do, writes no row. One that needs another step, or whose read failed, is kept from then on in
+// issue_closing, and the messages after it name that row. Each step reads one page of `new ^old`
 // (the engine's log, at most CLOSING_PAGE commits, so a force-push reads only what's new and a long
 // push never grows one step), closes locally, and enqueues the next or ends. The next page walks
 // from the page's frontier (the parents it didn't reach, and the starts it didn't get to) with
 // `old` still hidden, so no page re-walks the ones before it. A step takes at most CLOSES_PER_STEP
 // references, closing or not, oldest commit first; the rest of the page is the next step's (the same page read
 // again, the handled commits skipped). Subrequests per step: the engine 1, the directory 1 when
-// a commit names an `owner/name#n` (to know this repository's owner's login), and canStill 2 when an
-// issue it closes is an item of a folder's Project (the path rule: heldOpen).
+// a commit names an `owner/name#n` (to know this repository's owner's login).
 //
 // Must not be lost: a failed read is counted and tried again later, backing off to hourly, and the
 // range is kept. It's dropped, logged, only when the engine says the read itself is wrong (400 or
 // 404), or when reads have failed for CLOSING_GIVE_UP_MS: by then its commits are gone (a force-push
 // collected), not the engine briefly down.
-import { canStill } from "../repo/can.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { CodeEngineCommit } from "@githost/engine/contract";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { codeGrant } from "../code/code-ops.ts";
-import * as ProjectItemsSql from "../project-items/project-items-sql.ts";
-import { type PathGate } from "../repo/path-gate.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
-import type * as RecordActor from "../record/record-actor.ts";
-import * as Record_ from "../record/record.ts";
 import { recorded } from "../repo/acting.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesOps from "./issues-ops.ts";
@@ -98,7 +94,18 @@ function closingReferences(text: string | null): ClosingRef[] {
   return [...out.values()];
 }
 
-interface ClosesMessage {
+/** A step of a range: its first, as the move queued it, or one after, by the row it's kept in. */
+type ClosesMessage = ClosesFirst | ClosesNext;
+
+interface ClosesFirst {
+  readonly type: "issues/closes";
+  /** Who moved the branch (acts). */
+  readonly act: Acts.Id;
+  readonly old: Repo.Oid;
+  readonly new: Repo.Oid;
+}
+
+interface ClosesNext {
   readonly type: "issues/closes";
   /** The issue_closing range. */
   readonly id: number;
@@ -140,16 +147,42 @@ function armClosing(
   now: number,
 ): void {
   const { sql } = access.context;
-  const { id, created } = IssuesSql.putClosing(sql, act, old, next);
-  if (created)
-    QueueSql.enqueue(
-      sql,
-      { type: "issues/closes", id } satisfies ClosesMessage,
-      {
-        priority: Queue.PRIORITY_BACKGROUND,
-        scheduled: now,
-      },
-    );
+  QueueSql.enqueue(
+    sql,
+    {
+      type: "issues/closes",
+      act: ActsSql.put(sql, act),
+      old,
+      new: next,
+    } satisfies ClosesMessage,
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+  );
+}
+
+/** The range a step reads: undefined when its row is gone, so it's over. */
+function rangeOf(
+  sql: Repo.Context["sql"],
+  message: ClosesMessage,
+): IssuesSql.ClosingRange | undefined {
+  if ("id" in message) return IssuesSql.selectClosing(sql, message.id);
+  const { act, old, new: next } = message;
+  return { id: null, act, old, new: next, start: null, done: 0 };
+}
+
+/** The range's row, made the first time something of it has to be kept, and the message that names it. */
+function keep(
+  sql: Repo.Context["sql"],
+  range: IssuesSql.ClosingRange,
+): ClosesNext {
+  return {
+    type: "issues/closes",
+    id: range.id ?? IssuesSql.insertClosing(sql, range),
+  };
+}
+
+/** The range is over. */
+function forget(sql: Repo.Context["sql"], range: IssuesSql.ClosingRange): void {
+  if (range.id !== null) IssuesSql.deleteClosing(sql, range.id);
 }
 
 /** Whether `ref` names this repository: `#n`, or `owner/name#n` with this one's owner and name. */
@@ -211,8 +244,7 @@ function closeOne(
 }
 
 /**
- * `commit` mentioned `number`, an issue or pull request here: its timeline says so, once, and why it
- * stays open when the commit closes it by its words but the path rule held it (heldOpen). Nothing
+ * `commit` mentioned `number`, an issue or pull request here: its timeline says so, once. Nothing
  * for what the commit itself closed (that event names it), or for the pull request it merged.
  */
 function reference(
@@ -221,7 +253,6 @@ function reference(
   number: number,
   commitOid: Repo.Oid,
   now: number,
-  heldOpen?: string,
 ): void {
   if (
     IssuesSql.selectRow(sql, number) === undefined ||
@@ -233,116 +264,21 @@ function reference(
     sql,
     number,
     by,
-    heldOpen === undefined
-      ? { event: "referenced", commitOid }
-      : { event: "referenced", commitOid, heldOpen },
+    { event: "referenced", commitOid },
     now,
   );
-}
-
-/**
- * The path rule on "Closes #n" (project-items-gate.ts; platform-lead's call): an open issue that's
- * an item of a folder's Project closes only when its closer's paths cover every such folder, judged
- * as the closer stands now, within the credential they moved or merged the branch with (canStill).
- * A closer it refuses holds it open. Keyed `<commit>#<number>`, the reason the timeline gives. Local
- * reads, and canStill (2) for each closer of a step, only when a folder is in it.
- */
-async function heldOpen(
-  access: Repo.ContextAccess,
-  closes: readonly {
-    readonly oid: Repo.Oid;
-    readonly act: Acts.Def;
-    readonly numbers: readonly number[];
-  }[],
-): Promise<Map<string, string>> {
-  const { sql } = access.context;
-  const out = new Map<string, string>();
-  const judged = new Map<Acts.Def, Promise<PathGate | string>>();
-  const gateOf = (act: Acts.Def): Promise<PathGate | string> => {
-    const had = judged.get(act);
-    if (had !== undefined) return had;
-    const gate = canStill(access, act, "contents:write").then(
-      (answer) => answer.paths,
-      (error: unknown) =>
-        "its closer can't write here now (" +
-        (error instanceof Error ? error.message : String(error)) +
-        ")",
-    );
-    judged.set(act, gate);
-    return gate;
-  };
-  for (const c of closes)
-    for (const number of c.numbers) {
-      const row = IssuesSql.selectRow(sql, number);
-      if (row === undefined || row.isPull !== 0 || row.state !== "open")
-        continue;
-      const folders = ProjectItemsSql.foldersOf(sql, number);
-      if (folders.length === 0) continue;
-      const of =
-        "it's an item of the Project of " +
-        folders.map((f) => f + "/").join(", ") +
-        ", and ";
-      const gate = await gateOf(c.act);
-      const answer =
-        typeof gate === "string"
-          ? { ok: false as const, reason: gate }
-          : gate.check(
-              folders.map((f) => f + "/"),
-              true,
-            );
-      if (!answer.ok) out.set(c.oid + "#" + String(number), of + answer.reason);
-    }
-  return out;
-}
-
-/**
- * The issue files among one commit's references, closed as `act`: record/close jobs of at most
- * CLOSE_BATCH, each one commit (RecordWrites.closeFiles). Nobody to commit as (a move with no
- * account), and they stay open, logged.
- */
-function closeFiles(
-  access: Repo.ContextAccess,
-  act: Acts.Def,
-  numbers: readonly number[],
-  commit: Repo.Oid,
-  pull: number | null,
-): void {
-  if (numbers.length === 0) return;
-  if (Acts.actorOf(act) === null) {
-    console.error(
-      "issues/closes: nobody to close issue files " +
-        numbers.join(", ") +
-        " as; left open",
-    );
-    return;
-  }
-  const { sql } = access.context;
-  const id = ActsSql.put(sql, act);
-  for (let i = 0; i < numbers.length; i += Record_.CLOSE_BATCH)
-    QueueSql.enqueue(
-      sql,
-      {
-        type: "record/close",
-        numbers: numbers.slice(i, i + Record_.CLOSE_BATCH),
-        pull,
-        commit,
-        act: id,
-        tries: 0,
-      } satisfies RecordActor.CloseMessage,
-      { priority: Queue.PRIORITY_BACKGROUND },
-    );
 }
 
 /** A failed read: tried again later, backing off, or the range dropped once it has failed too long. */
 function retry(
   access: Repo.ContextAccess,
-  message: ClosesMessage,
-  range: IssuesSql.ClosingRow,
+  range: IssuesSql.ClosingRange,
   why: string,
   now: number,
 ): void {
   const { sql } = access.context;
-  const failed = IssuesSql.failClosing(sql, range.id, now);
+  const message = keep(sql, range);
+  const failed = IssuesSql.failClosing(sql, message.id, now);
   if (now - failed.failingSince >= CLOSING_GIVE_UP_MS) {
     console.error(
       "issues/closes: dropping the range " +
@@ -354,7 +290,7 @@ function retry(
         " failed reads: " +
         why,
     );
-    IssuesSql.deleteClosing(sql, range.id);
+    IssuesSql.deleteClosing(sql, message.id);
     return;
   }
   QueueSql.enqueue(sql, message, {
@@ -399,10 +335,8 @@ async function closesStep(
 ): Promise<void> {
   const { context } = access;
   const { sql } = context;
-  const range = IssuesSql.selectClosing(sql, message.id);
+  const range = rangeOf(sql, message);
   if (range === undefined) return;
-  // Before the read: a push from here on makes a range of its own.
-  if (range.started === 0) IssuesSql.startClosing(sql, range.id);
   const all =
     range.start === null ? [range.new] : (JSON.parse(range.start) as string[]);
   const start = all.slice(0, CLOSING_STARTS);
@@ -423,17 +357,16 @@ async function closesStep(
             ": " +
             answer.message,
         );
-        IssuesSql.deleteClosing(sql, range.id);
+        forget(sql, range);
         return;
       }
-      retry(access, message, range, answer.message, now);
+      retry(access, range, answer.message, now);
       return;
     }
     commits = answer.value;
   } catch (error) {
     retry(
       access,
-      message,
       range,
       error instanceof Error ? error.message : String(error),
       now,
@@ -455,9 +388,6 @@ async function closesStep(
     .reverse()
     .slice(range.done)
     .map((c) => {
-      // An issue or a comment githost wrote, between two pushes this range joined: not the pusher's words.
-      if (pushes.get(c.oid)?.as === "issue")
-        return { commit: c, pull: undefined, refs: [], mentions: [] };
       const pull = merged.get(c.oid);
       return {
         commit: c,
@@ -504,7 +434,6 @@ async function closesStep(
       // Unknown: the page is tried again later rather than its qualified references lost.
       retry(
         access,
-        message,
         range,
         error instanceof Error ? error.message : String(error),
         now,
@@ -513,11 +442,6 @@ async function closesStep(
     }
   }
   const moved = ActsSql.select(sql, range.act);
-  // The numbers issue files hold: closed by a commit as the closer, which the record aspect makes.
-  const files = IssuesSql.selectFileNumbers(
-    sql,
-    handled.flatMap((n) => n.refs.map((r) => r.number)),
-  );
   const closerOf = ({ pull, commit }: (typeof handled)[number]): Acts.Def => {
     if (pull === undefined || pull.mergedById === moved.accountId) return moved;
     // Merged into another branch, which this push brought: the merge's own act, where githost made it.
@@ -530,46 +454,23 @@ async function closesStep(
           ownerId: pull.mergedByOwnerId,
         };
   };
-  const held = await heldOpen(
-    access,
-    handled.map((n) => ({
-      oid: n.commit.oid,
-      act: closerOf(n),
-      numbers: n.refs
-        .filter((ref) => isLocal(ref, context, ownerLogin))
-        .map((ref) => ref.number)
-        .filter((x) => !files.has(x)),
-    })),
-  );
   context.storage.transactionSync(() => {
     for (const n of handled) {
       const act = closerOf(n);
       const by = Acts.actorOf(act);
       const local = n.refs.filter((ref) => isLocal(ref, context, ownerLogin));
-      for (const ref of local) {
-        const why = held.get(n.commit.oid + "#" + String(ref.number));
-        if (why !== undefined)
-          reference(sql, by, ref.number, n.commit.oid, now, why);
-        else if (!files.has(ref.number))
-          closeOne(
-            access,
-            act,
-            ref.number,
-            n.commit.oid,
-            n.pull?.number ?? null,
-            now,
-          );
-      }
+      for (const ref of local)
+        closeOne(
+          access,
+          act,
+          ref.number,
+          n.commit.oid,
+          n.pull?.number ?? null,
+          now,
+        );
       for (const ref of n.mentions)
         if (isLocal(ref, context, ownerLogin) && ref.number !== n.pull?.number)
           reference(sql, by, ref.number, n.commit.oid, now);
-      closeFiles(
-        access,
-        act,
-        [...new Set(local.map((r) => r.number))].filter((x) => files.has(x)),
-        n.commit.oid,
-        n.pull?.number ?? null,
-      );
       // A squash merge: the pull's own commits never reach the branch, so their words are read apart.
       const onto = n.commit.parents[0];
       if (n.pull?.mergeMethod === "squash" && by !== null && onto !== undefined)
@@ -590,13 +491,14 @@ async function closesStep(
         );
     }
     if (fit < named.length) {
-      IssuesSql.partClosing(sql, range.id, range.done + fit);
-      QueueSql.enqueue(sql, message, { priority: Queue.PRIORITY_BACKGROUND });
+      const rest = keep(sql, range);
+      IssuesSql.partClosing(sql, rest.id, range.done + fit);
+      QueueSql.enqueue(sql, rest, { priority: Queue.PRIORITY_BACKGROUND });
       return;
     }
     const next = frontier(all, start.length, commits);
     if (next.length === 0) {
-      IssuesSql.deleteClosing(sql, range.id);
+      forget(sql, range);
       return;
     }
     if (next.length > CLOSING_FRONTIER)
@@ -609,22 +511,22 @@ async function closesStep(
           String(CLOSING_FRONTIER) +
           " commits to walk from; reading the first of them",
       );
+    const rest = keep(sql, range);
     IssuesSql.pageClosing(
       sql,
-      range.id,
+      rest.id,
       JSON.stringify(next.slice(0, CLOSING_FRONTIER)),
     );
-    QueueSql.enqueue(sql, message, { priority: Queue.PRIORITY_BACKGROUND });
+    QueueSql.enqueue(sql, rest, { priority: Queue.PRIORITY_BACKGROUND });
   });
 }
 
 /**
  * issues/pull-closes: one page of a squash-merged pull's own commits (`head ^onto`, CLOSING_PAGE, the
  * pull's packs and a fork head's lent ones), PULL_COMMITS_MAX in all. What their messages close is
- * closed as the pull's description's is: by the merger, with the squash commit and the pull, and the
- * path rule judging them as that merge. No other mention is said: the
+ * closed as the pull's description's is: by the merger, with the squash commit and the pull. No other mention is said: the
  * commits never reached the branch. Subrequests: a fork head's loan 1, the engine 1, the directory 1
- * for an `owner/name#n`, canStill 2 for a folder's Project. A failed read throws: the queue retries it.
+ * for an `owner/name#n`. A failed read throws: the queue retries it.
  */
 async function pullClosesStep(
   access: Repo.ContextAccess,
@@ -681,30 +583,10 @@ async function pullClosesStep(
         .map((ref) => ref.number),
     ),
   ];
-  const files = IssuesSql.selectFileNumbers(sql, numbers);
   const act = ActsSql.select(sql, message.act);
-  const held = await heldOpen(access, [
-    {
-      oid: message.oid,
-      act,
-      numbers: numbers.filter((x) => !files.has(x)),
-    },
-  ]);
   context.storage.transactionSync(() => {
-    for (const number of numbers) {
-      if (files.has(number)) continue;
-      const why = held.get(message.oid + "#" + String(number));
-      if (why !== undefined)
-        reference(sql, Acts.actorOf(act), number, message.oid, now, why);
-      else closeOne(access, act, number, message.oid, message.number, now);
-    }
-    closeFiles(
-      access,
-      act,
-      numbers.filter((x) => files.has(x)),
-      message.oid,
-      message.number,
-    );
+    for (const number of numbers)
+      closeOne(access, act, number, message.oid, message.number, now);
     if (fit < named.length) {
       QueueSql.enqueue(
         sql,

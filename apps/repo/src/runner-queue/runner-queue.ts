@@ -69,6 +69,14 @@ interface RunnerQueueVal extends RunnerQueueDef {
   readonly machineIdleMinutes: number | null;
 }
 
+/** Whether a computer can take a start now (`GET /placement`). */
+interface Placement {
+  /** Its socket is open, and heard from. */
+  readonly online: boolean;
+  /** How many more sessions it runs at once, less the starts already waiting for it. */
+  readonly room: number;
+}
+
 /** How a self-hosted runner's socket closed: §8's `ShuttingDown`/`Shutdown`, or `Failed`. */
 type LeftHow = "shutdown" | "failed";
 
@@ -92,16 +100,11 @@ const JOB_KINDS = [
 ] as const;
 type JobKind = (typeof JOB_KINDS)[number];
 
-/** A goal: an issue (a number in a repository), an issue file (a path in one), or words alone; either of the first two may carry words too. */
+/** A goal: an issue (a number in a repository), which may carry words too, or words alone. */
 type Goal =
   | {
       readonly repo: string;
       readonly number: number;
-      readonly text?: string | undefined;
-    }
-  | {
-      readonly repo: string;
-      readonly path: string;
       readonly text?: string | undefined;
     }
   | { readonly text: string };
@@ -322,6 +325,11 @@ interface StateBody {
    * limit's resetsAt). The agent isn't woken before it, and is woken then.
    */
   readonly until?: number | undefined;
+  /**
+   * Asleep because its machine stopped in the middle of its turn (cause `machine-stopped`): the queue
+   * wakes it to carry on, as it does a container's cut off (cut-ops.ts).
+   */
+  readonly machineStopped?: true | undefined;
 }
 
 /** `GET /sessions/:id/agent`: the agent whose session it is (ended ones too, while kept). */
@@ -374,6 +382,11 @@ interface EndedBody {
   /** Nobody asked it to end: how it did. What was running was cut off. */
   readonly cut?: string | undefined;
   /**
+   * It exited with an error, or went silent, and nothing had asked it to stop: its machine is Failed,
+   * and Shutdown otherwise. A `cut` doesn't say: githostd going idle is also an end nobody asked for.
+   */
+  readonly failed?: boolean | undefined;
+  /**
    * When the container started and ended, in ms: its minutes, charged once to its owner's minutes
    * (CI's), keyed by its start. Absent from an engine that doesn't say: nothing is charged.
    */
@@ -424,6 +437,8 @@ interface ViewAnswer {
   readonly jobs: readonly StoredJob[];
   /** Jobs queued or leased, not done: with none, and no session up, the runner has nothing to do. */
   readonly openJobs: number;
+  /** A container's: when its owner's cloud machines reach the month's limit, ms, past or to come. */
+  readonly limitedAt: number | null;
   /** Done jobs at or before this (ms) may be gone. */
   readonly jobsPrunedBefore: number | null;
   /** When the runner last asked for work (ms); null if it never has. */
@@ -452,7 +467,23 @@ interface RunnerQueueDomainAccess {
   readonly token: string | undefined;
 }
 
+/**
+ * Whether the runner is online, from its queue's view and its owner's row (auth's runner aspect). The
+ * queue knows its socket; a githostd with none is online by the row, unless its last call was before
+ * its socket closed.
+ */
+function isOnline(
+  view: Pick<ViewAnswer, "online" | "runner">,
+  row: { readonly online: boolean; readonly lastUsedAt: number | null },
+): boolean {
+  return (
+    view.online ||
+    (row.online && (row.lastUsedAt ?? 0) > (view.runner.leftAt ?? -1))
+  );
+}
+
 export type {
+  Placement,
   RunnerQueueDomainAccess as DomainAccess,
   RunnerQueueRef as Ref,
   RunnerQueueDef as Def,
@@ -496,6 +527,7 @@ export {
   REPORT_MAX_SESSIONS,
   RUNNER_KINDS,
   SESSION_STATES,
+  isOnline,
   isRemoteControlUrl,
   runnerQueueObjectName as objectName,
 };

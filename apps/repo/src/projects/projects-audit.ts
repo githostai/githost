@@ -1,5 +1,5 @@
 // A Project's audit log (@githost/lib/audit): who holds a role on it, written by the collaborators
-// table's triggers (migrations/projects/0005-audit.sql), so no role is given, changed or taken away
+// table's triggers (migrations/projects), so no role is given, changed or taken away
 // without an entry. Each entry is copied to the owner's Tenant, where the organization's audit log
 // reads it, since deleting the Project empties this object: a page for one Tenant each time the
 // object's alarm goes off, as the keys' copier sends (keys/keys-audit.ts). The alarm is all a
@@ -14,37 +14,18 @@ import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/project-audit/0001-collaborators.sql";
-import migration0003 from "../../migrations/project-audit/0003-base-role.sql";
+import migration0003 from "../../migrations/project-audit/0003-tables.sql";
 import type { Env } from "../cloudflare.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
 import type * as Projects from "./projects.ts";
+import * as ProjectsAuditSql from "./projects-audit-sql.ts";
 import * as ProjectsSql from "./projects-sql.ts";
 
 const RETRY_BASE_MS = 2_000;
 const RETRY_CAP_MS = 3_600_000;
 /** A Tenant still 404 after this many tries (about a day) is taken as gone, as Repo's copier takes it. */
 const GIVE_UP_ATTEMPTS = 34;
-
-/** Failed sends of the copies in a row. */
-function selectSendFailed(sql: SqlStorage): number {
-  return (
-    sql
-      .exec<{ readonly failed: number }>(
-        "SELECT failed FROM audit_send WHERE id = 1",
-      )
-      .toArray()[0]?.failed ?? 0
-  );
-}
-
-function putSendFailed(sql: SqlStorage, failed: number): void {
-  sql.exec(
-    "INSERT INTO audit_send (id, failed) VALUES (1, ?) " +
-      "ON CONFLICT (id) DO UPDATE SET failed = excluded.failed",
-    failed,
-  );
-}
 
 /** Run `change` in one transaction as `actor`'s act, its entries copied to the owner's Tenant. */
 function act<T>(
@@ -87,27 +68,6 @@ function creatorAdmin(sql: SqlStorage, project: Projects.ProjectVal): void {
 }
 
 /**
- * Migration project-audit/2: a Project made before githost#133 gets its creator as admin, as one act by
- * nobody, its entry saying why. Bounded: one row.
- */
-function creatorAdminMigration(storage: DurableObjectStorage): void {
-  const project = ProjectsSql.selectProject(storage.sql);
-  if (project === undefined) return;
-  act(
-    storage,
-    {
-      actor: { by: null, through: null, login: null },
-      ownerId: project.ownerId,
-      now: Date.now(),
-      from: { act: null, why: "project-creator" },
-    },
-    () => {
-      creatorAdmin(storage.sql, project);
-    },
-  );
-}
-
-/**
  * After a request: an alarm now, when a copy is waiting. One already set stays only while a failed
  * send waits out its retry; any other is for later (auto-archive's, projects-domain.ts schedule, or
  * an export's hold, projects-export.ts), which a copy doesn't wait for.
@@ -116,7 +76,10 @@ async function ensureSending(storage: DurableObjectStorage): Promise<void> {
   if (AuditSql.drained(storage.sql)) return;
   const now = Date.now();
   const set = await storage.getAlarm();
-  if (set === null || (set > now && selectSendFailed(storage.sql) === 0))
+  if (
+    set === null ||
+    (set > now && ProjectsAuditSql.selectSendFailed(storage.sql) === 0)
+  )
     await storage.setAlarm(now);
 }
 
@@ -151,7 +114,7 @@ async function sendCopies(
       },
     );
   } catch (error) {
-    const failed = selectSendFailed(sql);
+    const failed = ProjectsAuditSql.selectSendFailed(sql);
     const gone =
       error instanceof HttpError &&
       error.status === 404 &&
@@ -162,7 +125,7 @@ async function sendCopies(
       error,
     );
     if (!gone) {
-      putSendFailed(sql, failed + 1);
+      ProjectsAuditSql.putSendFailed(sql, failed + 1);
       await storage.setAlarm(
         Date.now() +
           Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** Math.min(failed, 20)),
@@ -172,7 +135,7 @@ async function sendCopies(
   }
   storage.transactionSync(() => {
     AuditSql.ackOut(sql, home, last.seq);
-    putSendFailed(sql, 0);
+    ProjectsAuditSql.putSendFailed(sql, 0);
   });
   if (AuditSql.drained(sql)) return true;
   await storage.setAlarm(Date.now());
@@ -184,24 +147,7 @@ async function sendCopies(
  * collaborators' triggers, then the creator made admin where it wasn't.
  */
 const projectAuditMigrations: readonly Migration[] = [
-  {
-    aspect: "project-audit",
-    version: 1,
-    name: "collaborators",
-    sql: migration0001,
-  },
-  {
-    aspect: "project-audit",
-    version: 2,
-    name: "creator-admin",
-    run: creatorAdminMigration,
-  },
-  {
-    aspect: "project-audit",
-    version: 3,
-    name: "base-role",
-    sql: migration0003,
-  },
+  { aspect: "project-audit", version: 3, name: "tables", sql: migration0003 },
 ];
 
 export {

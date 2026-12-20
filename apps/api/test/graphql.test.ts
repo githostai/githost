@@ -5,18 +5,20 @@
 import { describe, expect, it } from "vitest";
 import { getOperationAST, parse } from "graphql";
 import { issueTypeNodeId, nodeId } from "@githost/github-shapes/ids";
+import * as RestCollaborators from "@githost/rest/collaborators";
 import * as RestPulls from "@githost/rest/pulls";
 import * as RestRepos from "@githost/rest/repos";
 import type * as Ci from "@githost/repo/ci";
 import type * as Issues from "@githost/repo/issues";
 import type * as Projects from "@githost/repo/projects";
 import type * as Pulls from "@githost/repo/pulls";
+import type * as Reads from "@githost/repo/reads";
 import type * as Repo from "@githost/repo/repo";
 import catalog from "../../../tests/gh/catalog.json";
 import { COLLAB_FIXTURES } from "../../repo/test/fixtures/collab.ts";
 import { MAX_QUERY_BYTES, PLAN_HEADER } from "../src/graphql/graphql-ops.ts";
 import { planOf } from "../src/graphql/graphql-plan.ts";
-import { sourceOf } from "../src/graphql/graphql-sources.ts";
+import { LINKS_ELSEWHERE, sourceOf } from "../src/graphql/graphql-sources.ts";
 import { schema } from "../src/graphql/graphql-schema.ts";
 import { CALLER_CALLS, GRAPHQL_SUBREQUESTS } from "../src/routes.ts";
 import {
@@ -205,6 +207,11 @@ function graphqlRepo(s: Sent): Answer | undefined {
         state: "open",
         stateReason: null,
       },
+      parentElsewhere: null,
+      subIssueOrder: [
+        { repoId: null, number: 8 },
+        { repoId: null, number: 9 },
+      ],
       subIssues: [
         {
           number: 8,
@@ -385,7 +392,6 @@ const PROJECT: Projects.ProjectVal = {
   closedAt: null,
   creator: MONA_PERSON,
   baseRole: "none",
-  folder: null,
   template: false,
   createdAt: 1,
   updatedAt: 1,
@@ -552,6 +558,21 @@ const release = (releaseId: number, tag: string, draft: boolean) => ({
 
 /** The owner's Tenant on Projects: mona is inside; it makes Project 7. */
 function graphqlTenant(s: Sent): Answer | undefined {
+  if (s.path.split("?")[0] === "/reach/people") {
+    const person = { sources: [], refs: null, paths: null, limitedBy: null };
+    return {
+      status: 200,
+      body: {
+        people: [
+          { accountId: 101, role: "write", ...person },
+          { accountId: 102, role: "read", ...person },
+        ],
+        shutOut: [],
+        next: "102.olga",
+        trimmed: false,
+      },
+    };
+  }
   if (s.path.split("?")[0] === "/directory/repos")
     return {
       status: 200,
@@ -621,6 +642,7 @@ const PR_ID = nodeId("PullRequest", PIN, PULL.issue.number);
 /** The reviewer the fake pull has asked: the directory's agent acceptance-agents/r. */
 const ASKED = 2 ** 40 + 2;
 const ISSUE_ID = nodeId("Issue", PIN, 1);
+const MONA_ID = btoa("U_101").replace(/=+$/, "");
 
 /** A gh text's variable, pointed at acceptance/pin: its node ids, at any depth. */
 function pinned(x: unknown): unknown {
@@ -630,6 +652,7 @@ function pinned(x: unknown): unknown {
     if (/^R_/.test(x)) return nodeId("Repository", PIN);
     if (/^IC_/.test(x)) return nodeId("IssueComment", PIN, COMMENT.commentId);
     if (/^LA_/.test(x)) return nodeId("Label", PIN, LABEL.name);
+    if (/^U_/.test(x)) return MONA_ID;
     if (/^MI_/.test(x)) return nodeId("Milestone", PIN, MILESTONE.number);
     // The repository a search names is the one the text opens.
     return x.replace(/\brepo:\S+/g, `repo:${PIN.owner}/${PIN.name}`);
@@ -707,6 +730,112 @@ describe("gh's recorded GraphQL texts", () => {
           : [],
       );
     });
+});
+
+describe("a Project item's repository", () => {
+  // Every Repository field GitHub never answers null, as gh and other clients may ask for it.
+  const WHOLE =
+    "id name nameWithOwner owner{login} url sshUrl isPrivate isFork isArchived visibility hasIssuesEnabled hasWikiEnabled hasProjectsEnabled mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed createdAt updatedAt";
+
+  it("answers every non-null field through an item's content and its Repository value, reading every item's together once", async () => {
+    const fields = [...FIELDS, field(22, "Repository", "REPOSITORY")];
+    const second: Projects.ItemVal = { ...ITEM, itemId: 2, position: 2 };
+    const w = fakeWorld({
+      repo: graphqlRepo,
+      tenant: graphqlTenant,
+      project: (s) => {
+        const framed = { project: PROJECT, fields };
+        if (s.path === "/")
+          return {
+            status: 200,
+            body: { ...PROJECT_VIEW, fieldVals: fields, fields: fields.length },
+          };
+        if (s.path.split("?")[0] === "/items" && s.method === "GET")
+          return {
+            status: 200,
+            body: {
+              ...framed,
+              page: { rows: [ITEM, second, DRAFT], total: 3, after: null },
+            },
+          };
+        return graphqlProject(s);
+      },
+    });
+    const r = await gql(
+      w,
+      'query{user(login:"mona"){projectV2(number:1){items(first:5){nodes{content{__typename ... on Issue{repository{' +
+        WHOLE +
+        "}}} fieldValues(first:20){nodes{__typename ... on ProjectV2ItemFieldRepositoryValue{repository{" +
+        WHOLE +
+        "}}}}}}}}}",
+    );
+    expect(r.status).toBe(200);
+    bounded(r);
+    const a = answerOf(r);
+    expect(a.errors).toEqual([]);
+    type Repo = Record<string, unknown>;
+    const items = (
+      a.data as {
+        user: {
+          projectV2: {
+            items: {
+              nodes: {
+                content: { __typename: string; repository?: Repo };
+                fieldValues: {
+                  nodes: { __typename: string; repository?: Repo }[];
+                };
+              }[];
+            };
+          };
+        };
+      }
+    ).user.projectV2.items.nodes;
+    const whole = {
+      id: expect.any(String) as string,
+      name: PIN.name,
+      nameWithOwner: PIN.owner + "/" + PIN.name,
+      owner: { login: PIN.owner },
+      url: expect.stringMatching(/\/acceptance\/pin$/) as string,
+      sshUrl: expect.any(String) as string,
+      isPrivate: false,
+      isFork: false,
+      isArchived: false,
+      visibility: "PUBLIC",
+      hasIssuesEnabled: expect.any(Boolean) as boolean,
+      hasWikiEnabled: expect.any(Boolean) as boolean,
+      hasProjectsEnabled: expect.any(Boolean) as boolean,
+      mergeCommitAllowed: expect.any(Boolean) as boolean,
+      rebaseMergeAllowed: expect.any(Boolean) as boolean,
+      squashMergeAllowed: expect.any(Boolean) as boolean,
+      createdAt: expect.any(String) as string,
+      updatedAt: expect.any(String) as string,
+    };
+    for (const n of [0, 1]) {
+      expect(items[n]?.content.repository).toEqual(whole);
+      expect(
+        items[n]?.fieldValues.nodes.find(
+          (v) => v.__typename === "ProjectV2ItemFieldRepositoryValue",
+        )?.repository,
+      ).toEqual(whole);
+    }
+    expect(items[2]?.content.__typename).toBe("DraftIssue");
+    // Both items' repositories, in both places, in one read.
+    expect(w.sent.filter((s) => s.path === "/reads/readable")).toHaveLength(1);
+  });
+
+  it("reads nothing more for an item's repository's names", async () => {
+    const w = fakeWorld({
+      repo: graphqlRepo,
+      tenant: graphqlTenant,
+      project: graphqlProject,
+    });
+    const r = await gql(
+      w,
+      'query{user(login:"mona"){projectV2(number:1){items(first:5){nodes{content{... on Issue{repository{id name nameWithOwner url}}}}}}}}',
+    );
+    expect(answerOf(r).errors).toEqual([]);
+    expect(w.sent.filter((s) => s.path === "/reads/readable")).toHaveLength(0);
+  });
 });
 
 describe("a Project item's Reviewers and Linked pull requests (GitHub's field values)", () => {
@@ -818,15 +947,124 @@ describe("a Project item's Reviewers and Linked pull requests (GitHub's field va
   });
 });
 
+describe("gh on an Enterprise host and from a branch", () => {
+  it("answers assignableUsers as gh asks it there: people and agents with triage or more, paged", async () => {
+    const w = world();
+    // api/queries_repo.go RepoAssignableUsers, as gh 2.107 sends it.
+    const r = await gql(
+      w,
+      "query RepositoryAssignableUsers($endCursor:String$name:String!$owner:String!){repository(owner: $owner, name: $name){assignableUsers(first: 100, after: $endCursor){nodes{id,login,name},pageInfo{hasNextPage,endCursor}}}}",
+      { owner: PIN.owner, name: PIN.name, endCursor: null },
+    );
+    expect(r.status).toBe(200);
+    bounded(r);
+    const a = answerOf(r);
+    expect(a.errors).toEqual([]);
+    const got = (
+      a.data as {
+        repository: {
+          assignableUsers: {
+            nodes: { id: string; login: string }[];
+            pageInfo: { hasNextPage: boolean; endCursor: string | null };
+          };
+        };
+      }
+    ).repository.assignableUsers;
+    expect(got.nodes.map((n) => n.login)).toEqual(["mona"]);
+    expect(got.nodes[0]?.id).toMatch(/^VV8xMDE/);
+    // The Tenant's window has more past it: gh follows the cursor.
+    expect(got.pageInfo.hasNextPage).toBe(true);
+    expect(got.pageInfo.endCursor).not.toBeNull();
+  });
+
+  it("finds a branch's pull as gh pr view does, answering the open one with what only its own reads have", async () => {
+    const closed = {
+      ...PULL,
+      issue: { ...PULL.issue, number: 99, state: "closed" as const },
+    };
+    const heads: string[] = [];
+    const w = fakeWorld({
+      repo: (s) => {
+        const [path = "", query = ""] = s.path.split("?");
+        if (s.method === "GET" && path === "/pulls") {
+          heads.push(new URLSearchParams(query).get("head") ?? "");
+          return {
+            status: 200,
+            body: {
+              items: [closed, PULL],
+              next: null,
+              counts: { open: 1, closed: 1 },
+            },
+          };
+        }
+        return graphqlRepo(s);
+      },
+      project: graphqlProject,
+      tenant: graphqlTenant,
+    });
+    // As gh 2.107 sends it for gh pr view <branch>.
+    const text =
+      "query PullRequestForBranch($owner: String!, $repo: String!, $headRefName: String!, $states: [PullRequestState!]) { repository(owner: $owner, name: $repo) { pullRequests(headRefName: $headRefName, states: $states, first: 30, orderBy: { field: CREATED_AT, direction: DESC }) { nodes {url,number,title,state,body,author{login,...on User{id,name}},autoMergeRequest {authorEmail,commitBody,commitHeadline,mergeMethod,enabledAt,enabledBy{login,...on User{id,name}}},isDraft,maintainerCanModify,mergeable,additions,deletions,commits{totalCount},baseRefName,headRefName,headRepositoryOwner{id,login,...on User{name}},headRepository{id,name,nameWithOwner},isCrossRepository,reviewRequests(first: 100) {nodes {requestedReviewer {__typename,...on User{login,name},...on Bot{login},...on Team{organization{login}name,slug}}}},reviews(first: 100) {nodes {id,author{login},authorAssociation,submittedAt,body,state,commit{oid},reactionGroups{content,users{totalCount}}}pageInfo{hasNextPage,endCursor}totalCount},assignees(first:100){nodes{id,login,name,databaseId},totalCount},labels(first:100){nodes{id,name,description,color},totalCount},milestone{number,title,description,dueOn},comments(first: 100) {nodes {id,author{login,...on User{id,name}},authorAssociation,body,createdAt,includesCreatedEdit,isMinimized,minimizedReason,reactionGroups{content,users{totalCount}},url,viewerDidAuthor},pageInfo{hasNextPage,endCursor},totalCount},reactionGroups{content,users{totalCount}},createdAt,statusCheckRollup: commits(last: 1) {nodes {commit {statusCheckRollup {contexts(first:100) {nodes {__typename...on StatusContext {context,state,targetUrl,createdAt,description},...on CheckRun {name,checkSuite{workflowRun{workflow{name}}},status,conclusion,startedAt,completedAt,detailsUrl}},pageInfo{hasNextPage,endCursor}}}}}},id} } defaultBranchRef { name } } }";
+    const doc = parse(text);
+    const op = getOperationAST(doc) ?? undefined;
+    if (op === undefined) throw new Error("no operation");
+    const vars = {
+      owner: PIN.owner,
+      repo: PIN.name,
+      headRefName: "feature",
+      states: null,
+    };
+    const plan = planOf(schema, doc, op, vars);
+    expect(plan.errors.map((e) => e.message)).toEqual([]);
+    expect(plan.headOne).toBe(true);
+    const r = await gql(w, text, vars);
+    expect(r.status).toBe(200);
+    bounded(r);
+    const a = answerOf(r);
+    expect(a.errors).toEqual([]);
+    const nodes = (
+      a.data as {
+        repository: {
+          pullRequests: { nodes: { number: number; state: string }[] };
+        };
+      }
+    ).repository.pullRequests.nodes;
+    // The open one, though the closed one is newer: gh takes an open pull first.
+    expect(nodes.map((n) => [n.number, n.state])).toEqual([
+      [PULL.issue.number, "OPEN"],
+    ]);
+    expect(heads.length).toBeGreaterThan(0);
+    // gh pr checks <branch> asks its checks by name alone.
+    const checks = await gql(
+      w,
+      "query PullRequestForBranch($owner:String!,$repo:String!,$headRefName:String!,$states:[PullRequestState!]){repository(owner:$owner,name:$repo){pullRequests(headRefName:$headRefName,states:$states,first:30,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number,state,baseRefName,headRefName,isCrossRepository,headRepositoryOwner{id,login,...on User{name}},statusCheckRollup:commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name,status,conclusion}},pageInfo{hasNextPage,endCursor}}}}}}}}defaultBranchRef{name}}}",
+      vars,
+    );
+    expect(answerOf(checks).errors).toEqual([]);
+    bounded(checks);
+    // Its heads alone stay a list: gh pr list --head.
+    const listDoc = parse(
+      'query{repository(owner:"acceptance",name:"pin"){pullRequests(headRefName:"feature",first:30){nodes{number state headRefName baseRefName}}}}',
+    );
+    const listOp = getOperationAST(listDoc) ?? undefined;
+    if (listOp === undefined) throw new Error("no operation");
+    const listPlan = planOf(schema, listDoc, listOp, {});
+    expect(listPlan.errors).toEqual([]);
+    expect(listPlan.headOne).toBe(false);
+  });
+});
+
 describe("the plan's sources", () => {
   it("charge what the rest functions they call may make (their BOUNDS)", () => {
     expect([
       sourceOf("createPullRequest").cost,
       sourceOf("createRepository").cost,
+      sourceOf("assignableUsers").cost,
     ]).toEqual([
       RestPulls.BOUNDS.openStoredPull,
       // An organization's, its directory row read first: the dearer of the two.
       RestRepos.BOUNDS.createOrgRepo,
+      RestCollaborators.BOUNDS.listCollaborators,
     ]);
   });
 });
@@ -1451,6 +1689,29 @@ describe("gh repo list, release list and view, pr view --json files, repo create
     );
   });
 
+  it("answers a pull request's commits and files together, as gh pr view --json commits,files asks", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      "query PullRequestByNumber($owner: String!, $repo: String!, $pr_number: Int!) { repository(owner: $owner, name: $repo) { pullRequest(number: $pr_number) {commits(first: 100) {nodes {commit {authors(first:100) {nodes {name,email,user{id,login}}},messageHeadline,messageBody,oid,committedDate,authoredDate}}},files(first: 100) {nodes {additions,deletions,path,changeType}},id,number} } }",
+      { owner: "acceptance", repo: "pin", pr_number: PULL.issue.number },
+    );
+    expect(answerOf(r).errors).toEqual([]);
+    const pull = (
+      answerOf(r).data as {
+        repository: {
+          pullRequest: {
+            commits: { nodes: unknown[] };
+            files: { nodes: unknown[] };
+          };
+        };
+      }
+    ).repository.pullRequest;
+    expect(pull.commits.nodes).toHaveLength(2);
+    expect(pull.files.nodes).toHaveLength(31);
+    bounded(r);
+  });
+
   it("creates in an organization gh names by its node id, and refuses another person's account", async () => {
     const w = world();
     const create = (ownerId: string) =>
@@ -1473,7 +1734,6 @@ describe("gh repo list, release list and view, pr view --json files, repo create
 describe("labels, milestones and assignees (gh issue create and edit)", () => {
   const LABEL_ID = nodeId("Label", PIN, LABEL.name);
   const MILESTONE_ID = nodeId("Milestone", PIN, MILESTONE.number);
-  const MONA_ID = btoa("U_101").replace(/=+$/, "");
   const repoCalls = (w: FakeWorld) =>
     w.sent
       .filter((s) => s.to === "repo" && s.path !== "/")
@@ -2153,7 +2413,7 @@ describe("POST /api/graphql refuses before any call", () => {
   it("a query too deep, too wide, or paging past 100", async () => {
     const deep =
       '{ repository(owner:"a",name:"b"){' +
-      " issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ name } } } } } } } } } } } } } }";
+      " issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ issue(number:1){ repository{ name } } } } } } } } } } } } } } } } } }";
     expect(JSON.stringify((await refusedBeforeCalls(deep)).body)).toContain(
       "MAX_DEPTH_EXCEEDED",
     );
@@ -2176,7 +2436,7 @@ describe("POST /api/graphql refuses before any call", () => {
     expect(
       JSON.stringify((await refusedBeforeCalls("{ " + four + " }")).body),
     ).toContain("RESOURCE_LIMITS_EXCEEDED");
-    const many = [1, 2, 3, 4, 5, 6]
+    const many = [1, 2, 3, 4, 5, 6, 7, 8]
       .map((n) => `i${String(n)}: issue(number:${String(n)}){ title }`)
       .join(" ");
     const r = await refusedBeforeCalls(
@@ -2364,6 +2624,374 @@ describe("issue dependencies", () => {
   });
 });
 
+describe("links to issues in other repositories", () => {
+  /** acceptance's six other repositories: `o602` is one the caller can't open. */
+  const OTHERS = [601, 602, 603, 604, 605, 606];
+  const HIDDEN = 602;
+  const NO_LINKS: Issues.Family = {
+    parent: null,
+    parentElsewhere: null,
+    subIssues: [],
+    subIssueOrder: [],
+    blockedBy: [],
+    blocking: [],
+    away: { blockedBy: [], blocking: [] },
+  };
+  /** Issues by `repository#number`: their families, and the parents those elsewhere name. */
+  const linkWorld = (
+    families: Readonly<Record<string, Partial<Issues.Family>>>,
+    parents: Readonly<Record<string, Issues.Elsewhere>> = {},
+  ): FakeWorld =>
+    fakeWorld({
+      repos: OTHERS.map((id) => ({
+        id,
+        owner_id: 1,
+        name: "o" + String(id),
+      })),
+      service: (s) => {
+        if (s.path !== "/reads/readable") return undefined;
+        const ids = fieldOf(s.body, "ids");
+        return {
+          status: 200,
+          body: {
+            asOf: 0,
+            unread: { names: [], ids: [] },
+            found: OTHERS.filter(
+              (id) => id !== HIDDEN && Array.isArray(ids) && ids.includes(id),
+            ).map((id) => ({
+              asked: "acceptance/o" + String(id),
+              repo: {
+                repoId: id,
+                name: "o" + String(id),
+                ownerId: 1,
+                ownerLogin: "acceptance",
+                visibility: "private",
+                createdAt: 1,
+                archived: false,
+                description: null,
+                defaultBranch: "main",
+                parentId: null,
+                updatedAt: 2,
+                pushedAt: null,
+                lastPush: null,
+                refs: 1,
+                openPulls: 0,
+                role: "read",
+              },
+            })),
+          } satisfies Reads.ReadableAnswer,
+        };
+      },
+      repo: (s) => {
+        const repoId = Number(s.name.replace(/^\D+/, ""));
+        if (repoId === HIDDEN)
+          return { status: 404, body: { message: "Not Found" } };
+        const url = new URL(s.path, "http://repo");
+        const issue = (number: number): Issues.Val => ({
+          ...ISSUE,
+          repoId,
+          number,
+          title: String(repoId) + "#" + String(number),
+          createdAt: number,
+          parentElsewhere:
+            parents[String(repoId) + "#" + String(number)] ?? null,
+        });
+        const n = Number(/^\/issues\/(\d+)/.exec(url.pathname)?.[1]);
+        if (url.pathname.endsWith("/family"))
+          return {
+            status: 200,
+            body: {
+              ...NO_LINKS,
+              ...families[String(repoId) + "#" + String(n)],
+            },
+          };
+        if (url.pathname.endsWith("/sub-issue-of")) {
+          const order =
+            families[String(repoId) + "#" + String(n)]?.subIssueOrder ?? [];
+          return order.some(
+            (k) =>
+              String(k.repoId) === url.searchParams.get("repo_id") &&
+              String(k.number) === url.searchParams.get("number"),
+          )
+            ? { status: 200, body: issue(n) }
+            : { status: 404, body: { message: "no such sub-issue" } };
+        }
+        if (url.pathname === "/issues" && url.searchParams.has("numbers"))
+          return {
+            status: 200,
+            body: {
+              items: (url.searchParams.get("numbers") ?? "")
+                .split(",")
+                .map((x) => issue(Number(x))),
+              next: null,
+              counts: { open: 1, closed: 0 },
+            },
+          };
+        return graphqlRepo(s);
+      },
+    });
+  /** What a request read in other repositories, and its names and entries for them. */
+  const linkCalls = (w: FakeWorld) => {
+    const there = w.sent.filter(
+      (s) => s.to === "repo" && !s.name.endsWith("501"),
+    );
+    return {
+      reads: there.filter((s) => !s.path.endsWith("/family")),
+      repos: new Set(there.map((s) => s.name)),
+      entries: w.sent.filter((s) => s.path === "/reads/readable"),
+    };
+  };
+  const at = (repoId: number, number: number, addedAt: number) => ({
+    repoId,
+    number,
+    addedAt,
+  });
+  const link = (number: number, addedAt: number): Issues.Dependency => ({
+    repoId: PIN.id,
+    number,
+    title: "Here " + String(number),
+    state: "open",
+    stateReason: null,
+    createdAt: number,
+    addedAt,
+  });
+
+  it("shows each in its place, with its repository, and leaves out one the caller can't open or whose own end disagrees", async () => {
+    const w = linkWorld(
+      {
+        "501#1": {
+          parentElsewhere: { repoId: 601, number: 9 },
+          subIssues: [
+            { number: 8, title: "Part", state: "open", stateReason: null },
+          ],
+          subIssueOrder: [
+            { repoId: 601, number: 3 },
+            { repoId: HIDDEN, number: 4 },
+            { repoId: null, number: 8 },
+            { repoId: 601, number: 5 },
+          ],
+          blockedBy: [link(8, 20)],
+          away: {
+            blockedBy: [at(601, 3, 30), at(HIDDEN, 4, 10)],
+            blocking: [at(HIDDEN, 6, 10)],
+          },
+        },
+        "601#9": { subIssueOrder: [{ repoId: PIN.id, number: 1 }] },
+      },
+      // #5 there names another parent, so it isn't this one's.
+      {
+        "601#3": { repoId: PIN.id, number: 1 },
+        "601#5": { repoId: PIN.id, number: 2 },
+      },
+    );
+    const r = await gql(
+      w,
+      '{ repository(owner: "acceptance", name: "pin") { issue(number: 1) { parent { number title url repository { nameWithOwner isPrivate } } subIssues(first: 10) { totalCount nodes { title } } blockedBy(first: 10) { totalCount nodes { title state repository { name } } } oldest: blockedBy(first: 10, orderBy: {field: DEPENDENCY_ADDED_AT, direction: ASC}) { nodes { title } } blocking(first: 10) { totalCount nodes { title } } } } }',
+    );
+    expect(answerOf(r)).toEqual({
+      data: {
+        repository: {
+          issue: {
+            parent: {
+              number: 9,
+              title: "601#9",
+              url: expect.stringMatching(
+                /\/acceptance\/o601\/issues\/9$/,
+              ) as unknown,
+              repository: { nameWithOwner: "acceptance/o601", isPrivate: true },
+            },
+            subIssues: {
+              totalCount: 2,
+              nodes: [{ title: "601#3" }, { title: "Part" }],
+            },
+            blockedBy: {
+              totalCount: 3,
+              nodes: [
+                { title: "601#3", state: "OPEN", repository: { name: "o601" } },
+                { title: "Here 8", state: "OPEN", repository: { name: "pin" } },
+              ],
+            },
+            oldest: { nodes: [{ title: "Here 8" }, { title: "601#3" }] },
+            blocking: { totalCount: 1, nodes: [] },
+          },
+        },
+      },
+      errors: [],
+    });
+    bounded(r);
+    // Both repositories' issues in one list each, the parent asked of its own end, one batch.
+    expect(linkCalls(w).reads).toHaveLength(3);
+    expect(linkCalls(w).entries).toHaveLength(1);
+  });
+
+  it("shows no parent whose own end doesn't list the issue", async () => {
+    const w = linkWorld({
+      "501#1": { parentElsewhere: { repoId: 601, number: 9 } },
+    });
+    const r = await gql(
+      w,
+      '{ repository(owner: "acceptance", name: "pin") { issue(number: 1) { parent { number } } } }',
+    );
+    expect(answerOf(r)).toEqual({
+      data: { repository: { issue: { parent: null } } },
+      errors: [],
+    });
+  });
+
+  it("makes no call for links an issue doesn't have", async () => {
+    const w = linkWorld({});
+    const r = await gql(
+      w,
+      '{ repository(owner: "acceptance", name: "pin") { issue(number: 1) { parent { number } blocking(first: 10) { totalCount } } } }',
+    );
+    expect(answerOf(r).errors).toEqual([]);
+    expect(linkCalls(w).reads).toEqual([]);
+    expect(linkCalls(w).entries).toEqual([]);
+  });
+
+  it("answers what it could read of links to more repositories than one request reads, and counts the rest", async () => {
+    const many = [601, 603, 604, 605, 606];
+    const links = many.map((id, i) => at(id, 1, 100 - i));
+    const w = linkWorld(
+      {
+        "501#1": {
+          subIssueOrder: many.map((repoId) => ({ repoId, number: 1 })),
+          away: { blockedBy: links, blocking: [] },
+        },
+      },
+      Object.fromEntries(
+        many.map((id) => [String(id) + "#1", { repoId: PIN.id, number: 1 }]),
+      ),
+    );
+    const r = await gql(
+      w,
+      '{ repository(owner: "acceptance", name: "pin") { issue(number: 1) { title subIssues(first: 10) { totalCount nodes { title } } blockedBy(first: 10) { totalCount nodes { title } } } } }',
+    );
+    const read = {
+      totalCount: 5,
+      nodes: [601, 603, 604, 605].map((id) => ({ title: String(id) + "#1" })),
+    };
+    expect(answerOf(r)).toEqual({
+      data: {
+        repository: {
+          issue: { title: ISSUE.title, subIssues: read, blockedBy: read },
+        },
+      },
+      errors: [],
+    });
+    bounded(r);
+    expect(linkCalls(w).repos.size).toBe(4);
+  });
+
+  it("fails only the parent past what the request reads, and says so", async () => {
+    const many = [603, 604, 605, 606];
+    const w = linkWorld({
+      "501#1": {
+        parentElsewhere: { repoId: 601, number: 9 },
+        away: {
+          blockedBy: many.map((id) => at(id, 1, 1)),
+          blocking: [],
+        },
+      },
+      "601#9": {
+        subIssueOrder: [{ repoId: PIN.id, number: 1 }],
+        parentElsewhere: { repoId: 606, number: 9 },
+      },
+    });
+    const r = await gql(
+      w,
+      '{ repository(owner: "acceptance", name: "pin") { issue(number: 1) { blockedBy(first: 10) { totalCount } parent { title parent { title } } } } }',
+    );
+    expect(answerOf(r)).toEqual({
+      data: {
+        repository: {
+          issue: {
+            blockedBy: { totalCount: 4 },
+            parent: { title: "601#9", parent: null },
+          },
+        },
+      },
+      errors: [
+        expect.objectContaining({
+          type: "UNPROCESSABLE",
+          message: expect.stringContaining("ask for it by itself") as unknown,
+        }),
+      ],
+    });
+    bounded(r);
+  });
+
+  it("reads 100 links into a repository in one list, and three levels of links within the request's calls, in at most 4 other repositories", async () => {
+    const up = (repoId: number, number: number) => ({ repoId, number });
+    const w = linkWorld(
+      {
+        "501#1": {
+          parentElsewhere: up(601, 9),
+          subIssueOrder: Array.from({ length: 99 }, (_, i) => up(601, 100 + i)),
+          away: { blockedBy: [at(603, 1, 1)], blocking: [at(601, 2, 1)] },
+        },
+        "601#9": {
+          subIssueOrder: [up(PIN.id, 1)],
+          parentElsewhere: up(604, 9),
+          away: {
+            blockedBy: [at(PIN.id, 7, 1), at(603, 7, 1)],
+            blocking: [at(605, 1, 1), at(606, 1, 1)],
+          },
+        },
+        "604#9": {
+          subIssueOrder: [up(601, 9)],
+          away: {
+            blockedBy: [at(605, 3, 1), at(606, 3, 1)],
+            blocking: [at(603, 9, 1)],
+          },
+        },
+      },
+      Object.fromEntries(
+        Array.from({ length: 99 }, (_, i) => [
+          "601#" + String(100 + i),
+          up(PIN.id, 1),
+        ]),
+      ),
+    );
+    const links =
+      "blockedBy(first: 50) { totalCount nodes { title } } blocking(first: 50) { nodes { title } }";
+    const r = await gql(
+      w,
+      '{ repository(owner: "acceptance", name: "pin") { issue(number: 1) { subIssues(first: 100) { totalCount } ' +
+        links +
+        " parent { title " +
+        links +
+        " parent { title " +
+        links +
+        " } } } } }",
+    );
+    const { data, errors } = answerOf(r);
+    expect(errors).toEqual([]);
+    const issue = fieldOf(fieldOf(data, "repository"), "issue");
+    expect(fieldOf(fieldOf(issue, "subIssues"), "totalCount")).toBe(99);
+    const parent = fieldOf(issue, "parent");
+    expect(fieldOf(parent, "title")).toBe("601#9");
+    // A link back to the repository the request opened is read there, not counted as another.
+    expect(
+      JSON.stringify(fieldOf(fieldOf(parent, "blockedBy"), "nodes")),
+    ).toContain("501#7");
+    expect(fieldOf(fieldOf(parent, "parent"), "title")).toBe("604#9");
+    bounded(r);
+    const calls = linkCalls(w);
+    expect(calls.repos.size).toBeLessThanOrEqual(4);
+    const home = w.sent.filter(
+      (s) =>
+        s.to === "repo" &&
+        s.name.endsWith("501") &&
+        s.path.includes("numbers="),
+    );
+    // Each batch's entries come with one batch of names.
+    expect(
+      calls.reads.length + home.length + 2 * calls.entries.length,
+    ).toBeLessThanOrEqual(LINKS_ELSEWHERE);
+  });
+});
+
 describe("sub-issues (gh issue view)", () => {
   it("answers an issue's parent and sub-issues from one family read, and loads a sub-issue only for more", async () => {
     const w = world();
@@ -2521,6 +3149,62 @@ describe("sub-issue mutations", () => {
       expect(JSON.stringify(answerOf(r).errors)).toContain(says);
     }
     expect(writes(w)).toEqual([]);
+  });
+});
+
+describe("gh issue status", () => {
+  it("answers its three lists in one query, the viewer's login read with the repository", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      `fragment issue on Issue{number,title,url,state,updatedAt,labels(first: 100) {nodes {id,name,description,color},totalCount}}
+      query IssueStatus($owner: String!, $repo: String!, $viewer: String!, $per_page: Int = 10) {
+        repository(owner: $owner, name: $repo) {
+          hasIssuesEnabled
+          assigned: issues(filterBy: {assignee: $viewer, states: OPEN}, first: $per_page, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes { ...issue } }
+          mentioned: issues(filterBy: {mentioned: $viewer, states: OPEN}, first: $per_page, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes { ...issue } }
+          authored: issues(filterBy: {createdBy: $viewer, states: OPEN}, first: $per_page, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes { ...issue } }
+        }
+      }`,
+      { owner: "acceptance", repo: "pin", viewer: "Mona" },
+    );
+    expect(answerOf(r).errors).toEqual([]);
+    bounded(r);
+    const asked = w.sent
+      .filter((s) => s.path.startsWith("/issues?"))
+      .map((s) => new URLSearchParams(s.path.slice("/issues?".length)));
+    expect(
+      ["assignee", "mentioned", "author"].map((k) =>
+        asked.flatMap((q) => q.get(k) ?? []),
+      ),
+    ).toEqual([["101"], ["101"], ["101"]]);
+    expect(asked.map((q) => q.get("state"))).toEqual(["open", "open", "open"]);
+  });
+
+  it("takes an agent by the login gh prints for it, an app's (`gh issue list -A app/owner/name`)", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      '{ repository(owner:"acceptance",name:"pin"){ issues(first:10,filterBy:{createdBy:"app/acceptance-agents/w"}){ totalCount } } }',
+    );
+    expect(answerOf(r).errors).toEqual([]);
+    bounded(r);
+    const asked = w.sent
+      .filter((s) => s.path.startsWith("/issues?"))
+      .map((s) => new URLSearchParams(s.path.slice("/issues?".length)));
+    expect(asked.map((q) => q.get("author"))).toEqual([String(2 ** 40 + 1)]);
+  });
+
+  it("answers no issues for a login nobody has, and asks for none", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      '{ repository(owner:"acceptance",name:"pin"){ issues(first:10,filterBy:{assignee:"nobody-here"}){ totalCount nodes{ number } } } }',
+    );
+    expect(answerOf(r).data).toEqual({
+      repository: { issues: { totalCount: 0, nodes: [] } },
+    });
+    expect(w.sent.filter((s) => s.path.startsWith("/issues?"))).toEqual([]);
   });
 });
 
@@ -2824,14 +3508,14 @@ describe("projectsV2: an owner's and a repository's Projects (listedProjects)", 
     }
   });
 
-  it("refuses a cursor from the list before it took an order, rather than answer another page", async () => {
+  it("refuses what isn't a cursor, rather than answer another page", async () => {
     const w = world();
     const r = await gql(
       w,
-      `{ user(login:"mona"){ projectsV2(first: 2, after: "${btoa("P3").replace(/=+$/, "")}"){ nodes{ number } } } }`,
+      `{ user(login:"mona"){ projectsV2(first: 2, after: "3"){ nodes{ number } } } }`,
     );
     expect(JSON.stringify(answerOf(r).errors)).toContain(
-      "cursor from an older list of Projects",
+      "`3` does not appear to be a valid cursor.",
     );
   });
 

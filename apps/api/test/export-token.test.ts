@@ -83,7 +83,7 @@ describe("a backup's token on api", () => {
       "/api/admin/export/accounts?limit=500",
       "/api/admin/repos?limit=500",
       "/api/admin/accounts/mona",
-      "/api/orgs/acceptance/members?limit=100&after=",
+      "/api/admin/orgs/acceptance/members?limit=100&after=",
     ]) {
       const w = fakeWorld();
       const r = await call(w, "GET", path, {
@@ -115,7 +115,7 @@ describe("a backup's token on api", () => {
   it("starts, reads and ends a repository's export, acting for her", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.backup.token;
-    const base = "/api/repos/acme%2Fpin/export";
+    const base = "/api/repos/acme/pin/export";
     expect((await call(w, "POST", base, { auth })).status).toBe(201);
     expect((await call(w, "GET", `${base}/${ID}`, { auth })).status).toBe(200);
     expect((await call(w, "DELETE", `${base}/${ID}`, { auth })).status).toBe(
@@ -178,7 +178,9 @@ describe("a backup's token on api", () => {
       ["POST", "/api/admin/pitr"],
       ["GET", "/api/admin/backup"],
       ["POST", "/api/admin/backup"],
-      ["POST", "/api/repos/acme%2Fpin/restore"],
+      ["GET", "/api/admin/restore"],
+      ["POST", "/api/admin/restore"],
+      ["POST", "/api/repos/acme/pin/restore"],
       ["POST", "/api/admin/signin/links"],
       // A Project's export is all a backup has of one: not its own routes, and not a restore.
       ["GET", "/api/v3/users/mona/projectsV2"],
@@ -191,8 +193,6 @@ describe("a backup's token on api", () => {
       ["DELETE", `/api/admin/projects/7/restore/${ID}`],
       ["POST", "/api/admin/projects/seven/export"],
       ["DELETE", "/api/admin/projects/7"],
-      // The owner form of a repository isn't one a backup sends.
-      ["POST", "/api/repos/acme/pin/export"],
     ] as const) {
       const w = fakeWorld();
       const r = await call(w, method, path, {
@@ -204,6 +204,18 @@ describe("a backup's token on api", () => {
         w.sent.filter((s) => s.to !== "directory" && s.to !== "auth"),
       ).toEqual([]);
     }
+  });
+
+  it("finds no export at a repository's name written as one segment", async () => {
+    const w = fakeWorld();
+    const r = await call(w, "POST", "/api/repos/acme%2Fpin/export", {
+      auth: "Bearer " + w.accounts.backup.token,
+      body: {},
+    });
+    expect(r.status).toBe(404);
+    expect(
+      w.sent.filter((s) => s.to !== "directory" && s.to !== "auth"),
+    ).toEqual([]);
   });
 
   it("is refused by GraphQL, a read and a write alike", async () => {
@@ -233,7 +245,7 @@ describe("a backup's token on api", () => {
   it("records each export it starts in her audit log, through the token, and nothing else", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.backup.token;
-    const base = "/api/repos/acme%2Fpin/export";
+    const base = "/api/repos/acme/pin/export";
     expect((await call(w, "POST", base, { auth })).status).toBe(201);
     expect(
       (await call(w, "GET", "/api/admin/export/accounts", { auth })).status,

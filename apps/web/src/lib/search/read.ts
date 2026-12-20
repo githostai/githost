@@ -192,6 +192,7 @@ export async function searchIssues(
       draft: q.draft,
       // GitHub's search includes archived repositories unless archived: says otherwise.
       archived: q.archived ?? "any",
+      inTitle: q.inTitle ? true : undefined,
       comments: q.comments,
       updated: q.updated,
       created: q.created,
@@ -209,7 +210,8 @@ export async function searchIssues(
     page: {
       // Counted on a first page (at most 1,000 a source); a later page doesn't count again.
       total_count: found.total?.count ?? rows.length,
-      incomplete_results: found.total?.capped === true || found.omitted > 0,
+      incomplete_results:
+        found.total?.capped === true || found.omitted > 0 || found.incomplete,
       items: rows.map(({ entry: e, repo, author }) => {
         const [owner = "", name = repo] = repo.split("/");
         return {

@@ -4,7 +4,6 @@
 
 import type * as Record_ from "@githost/repo/record";
 import type {
-  Card,
   Commit,
   Config,
   Record,
@@ -109,8 +108,7 @@ export function projectOf(p: Record_.ProjectPage, who: People): RecordProject {
   return {
     path: p.path,
     name: p.name,
-    // A record stored before titles has none: it gets one at the next push.
-    title: p.title ?? null,
+    title: p.title,
     parent: p.parent,
     status_path: p.statusPath,
     status_line: p.statusLine,
@@ -158,7 +156,6 @@ export function recordOf(
   s: Record_.Summary,
   project: string,
   who: People,
-  issues: (s: Record_.Issues) => Card[],
 ): Record {
   const activity = project === "" ? s.activity : s.projectActivity;
   return {
@@ -190,6 +187,5 @@ export function recordOf(
       branch: a.branch,
       project: a.project,
     })),
-    issues: s.issues === null ? null : { assigned: issues(s.issues) },
   };
 }

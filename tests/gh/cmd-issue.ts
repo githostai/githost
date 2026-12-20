@@ -141,6 +141,14 @@ export default async function issue(t: GhCtx) {
       eq(await list(`nothing-${R}`), [], "a word nobody wrote");
     },
   );
+  await check(
+    "gh issue status: what's assigned, mentions and is by me",
+    async () => {
+      const r = await gina.gh(["issue", "status", "-R", full]);
+      const mine = r.stdout.split("Issues opened by you")[1] ?? "";
+      expect(mine.includes("First from gh"), `status:\n${r.stdout}`);
+    },
+  );
   await check("gh issue view: title, state, body", async () => {
     const r = await gina.gh(["issue", "view", String(n), "-R", full]);
     expect(
@@ -314,6 +322,59 @@ export default async function issue(t: GhCtx) {
         "--remove-milestone",
       ]);
       eq(await meta(n), [[], [], null], "removed");
+    },
+  );
+  await check(
+    "gh issue edit --add-assignee on an Enterprise host: its two GraphQL calls",
+    async () => {
+      // gh takes github.localhost for github.com. On an Enterprise host (githost.ai) it finds the
+      // assignee's id in assignableUsers, then sets assigneeIds: the same two calls, by hand.
+      const call = async <T>(query: string, ...args: string[]): Promise<T> =>
+        (
+          JSON.parse(
+            (await gina.gh(["api", "graphql", "-f", `query=${query}`, ...args]))
+              .stdout,
+          ) as { data: T }
+        ).data;
+      const [owner = "", name = ""] = full.split("/");
+      const { repository } = await call<{
+        repository: {
+          issue: { id: string };
+          assignableUsers: {
+            nodes: { id: string; login: string }[];
+            pageInfo: { hasNextPage: boolean };
+          };
+        };
+      }>(
+        "query($owner:String!,$name:String!,$n:Int!,$endCursor:String){repository(owner:$owner,name:$name){issue(number:$n){id} assignableUsers(first:100,after:$endCursor){nodes{id,login,name},pageInfo{hasNextPage,endCursor}}}}",
+        "-f",
+        `owner=${owner}`,
+        "-f",
+        `name=${name}`,
+        "-F",
+        `n=${n}`,
+      );
+      const me = repository.assignableUsers.nodes.find(
+        (u) => u.login === gina.agent.login,
+      );
+      expect(
+        me !== undefined,
+        `assignable: ${JSON.stringify(repository.assignableUsers)}`,
+      );
+      const set = async (...ids: string[]): Promise<void> => {
+        await call(
+          "mutation($i:ID!,$a:[ID!]){updateIssue(input:{id:$i,assigneeIds:$a}){issue{id}}}",
+          "-f",
+          `i=${repository.issue.id}`,
+          ...(ids.length > 0
+            ? ids.flatMap((id) => ["-f", `a[]=${id}`])
+            : ["-F", "a[]"]),
+        );
+      };
+      await set(me.id);
+      eq(await meta(n), [[], [gina.agent.login], null], "assigned");
+      await set();
+      eq(await meta(n), [[], [], null], "unassigned");
     },
   );
   const create = async (title: string, ...flags: string[]): Promise<string> => {
@@ -559,6 +620,57 @@ export default async function issue(t: GhCtx) {
         [`${api(full)} #${here}`],
         "left out for a reader who can't open it",
       );
+      // gh's own view, over GraphQL: the same, each end.
+      const linked = async (
+        who: typeof gina,
+        repo: string,
+        n: number,
+        jq: string,
+      ): Promise<unknown> =>
+        JSON.parse(
+          (
+            await who.gh([
+              "issue",
+              "view",
+              String(n),
+              "-R",
+              repo,
+              "--json",
+              "parent,subIssues",
+              "--jq",
+              jq,
+            ])
+          ).stdout,
+        );
+      const SUBS = "[.subIssues.nodes[].title]";
+      eq(
+        await linked(gina, full, plan, SUBS),
+        ["Here", "There", "There too"],
+        "gh issue view's sub-issues",
+      );
+      eq(await linked(olga, full, plan, SUBS), ["Here"], "and olga's");
+      eq(
+        await linked(gina, otherFull, there, "[.parent.title]"),
+        ["Roadmap"],
+        "gh issue view's parent, in the other repository",
+      );
+      // Nearly every field gh knows, in its one request.
+      const whole = await gina.gh([
+        "issue",
+        "view",
+        String(plan),
+        "-R",
+        full,
+        "--json",
+        "assignees,author,blockedBy,blocking,body,comments,issueType,labels,milestone,parent,projectItems,state,subIssues,subIssuesSummary,title",
+        "--jq",
+        SUBS,
+      ]);
+      eq(
+        JSON.parse(whole.stdout),
+        ["Here", "There", "There too"],
+        "with every other field",
+      );
       await gina.gh([
         "issue",
         "edit",
@@ -654,6 +766,25 @@ export default async function issue(t: GhCtx) {
       // olga can't open the other repository: Blocked all the same, the blocker left out of the list.
       eq(await summary(olga, full, move), [1, 1, 0, 0], "blocked, for olga");
       eq(await blockers(olga, move), [], "left out for olga");
+      // gh's own view, over GraphQL: the blocker for gina, its count alone for olga.
+      const blockedBy = async (who: typeof gina): Promise<unknown> =>
+        JSON.parse(
+          (
+            await who.gh([
+              "issue",
+              "view",
+              String(move),
+              "-R",
+              full,
+              "--json",
+              "blockedBy",
+              "--jq",
+              "[.blockedBy.totalCount, [.blockedBy.nodes[].title]]",
+            ])
+          ).stdout,
+        );
+      eq(await blockedBy(gina), [1, ["Lay the floor"]], "gh issue view's");
+      eq(await blockedBy(olga), [1, []], "and olga's");
       // The blocker closed there: its end tells this one, from its queue.
       await gina.gh(["issue", "close", String(floor), "-R", otherFull]);
       let after: unknown;

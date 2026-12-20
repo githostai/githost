@@ -6,8 +6,7 @@
 //   node apps/web/test/review-serve.ts [port]     (build web first: pnpm --filter @githost/web build)
 //
 // It prints the address and the session cookie to set (githost_session, as ada, an administrator)
-// for the signed-in states. Pages still pending answer 404 with x-githost-pending, as on the system
-// serve.
+// for the signed-in states.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,6 +25,7 @@ const SIGN_IN: Service.SignInInfo = {
     { id: "google", name: "Google" },
   ],
   claimOpen: true,
+  machines: true,
   // A host with plans and billing, as githost's own is: Settings lists Billing.
   plans: [
     {

@@ -42,6 +42,10 @@ const title = o?.kind === "conflict" ? "Someone changed this meanwhile." : o?.ki
           <input type="hidden" name="after" value={o.undo.after === null ? "" : o.undo.after} />
           {field !== undefined && <input type="hidden" name="field" value={field} />}
           {o.undo.values.map((v) => <input type="hidden" name="v" value={keySetText(v)} />)}
+          {o.undo.assign?.add.map((a) => <input type="hidden" name="assign" value={a} />)}
+          {o.undo.assign?.remove.map((a) => <input type="hidden" name="unassign" value={a} />)}
+          {o.undo.reopen !== undefined && <input type="hidden" name="reopen" value={o.undo.reopen} />}
+          {o.undo.holds.map((h) => <input type="hidden" name="hold" value={keySetText(h)} />)}
           <button type="submit" class="btn btn-sm"><Icon name="undo" />Undo</button>
         </form>
       )}

@@ -1,4 +1,4 @@
-// The session aspect's DO SQL (migrations/session/0001-initial.sql). At an agent's own object: its
+// The session aspect's DO SQL (migrations/session). At an agent's own object: its
 // sessions, their guides and its SessionState row; at an owner's, nothing: an agent's compact
 // state, usage and budget as told are its listing row (agents-sql.ts, putListing). Ported from the gateway's src/runners/sessions-sql.ts, keyed by account ids. Every
 // statement reads by a key or an index; the list is a page, and retention lets go PRUNE_SESSIONS
@@ -12,107 +12,24 @@ import type {
 } from "@githost/lib/agent-model";
 import type * as Inbound from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
-import modelChoice0001 from "../../migrations/model-choice/0001-model-choice.sql";
-import ran0001 from "../../migrations/ran/0001-ran.sql";
-import modelLimit0001 from "../../migrations/model-limit/0001-prepare-limit.sql";
-import migration0001 from "../../migrations/session/0001-initial.sql";
-import migration0002 from "../../migrations/session/0002-renewed-by.sql";
-import migration0003 from "../../migrations/session/0003-wake-refused.sql";
-import migration0004 from "../../migrations/session/0004-mod-start.sql";
-import migration0005 from "../../migrations/session/0005-listed-goal.sql";
-import migration0006 from "../../migrations/session/0006-waits-until.sql";
-import migration0007 from "../../migrations/session/0007-moment-told.sql";
-import migration0008 from "../../migrations/session/0008-prepare.sql";
-import migration0009 from "../../migrations/session/0009-remote-control.sql";
-import migration0010 from "../../migrations/session/0010-remote-control-url.sql";
-import migration0011 from "../../migrations/session/0011-prepare-grant.sql";
-import migration0012 from "../../migrations/session/0012-listed-folds.sql";
-import migration0013 from "../../migrations/session/0013-activity.sql";
-import stopped0001 from "../../migrations/session-stopped/0001-stopped.sql";
-import woken0001 from "../../migrations/session-woken/0001-woken-from.sql";
+import migration0001 from "../../migrations/model-choice/0001-tables.sql";
+import session0013 from "../../migrations/session/0013-tables.sql";
+import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
-import causes0001 from "../../migrations/session-causes/0001-failed-causes.sql";
-import codespace0001 from "../../migrations/session-codespace/0001-machine.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
-import canceled0001 from "../../migrations/session-canceled/0001-stopping-at.sql";
 import * as Session from "./session.ts";
 
 /** The session aspect's migrations, spread into the Domain's list. Append only. */
 const sessionMigrations: readonly Migration[] = [
-  { aspect: "session", version: 1, name: "initial", sql: migration0001 },
-  { aspect: "session", version: 2, name: "renewed-by", sql: migration0002 },
-  { aspect: "session", version: 3, name: "wake-refused", sql: migration0003 },
-  { aspect: "session", version: 4, name: "mod-start", sql: migration0004 },
-  { aspect: "session", version: 5, name: "listed-goal", sql: migration0005 },
-  { aspect: "session", version: 6, name: "waits-until", sql: migration0006 },
-  { aspect: "session", version: 7, name: "moment-told", sql: migration0007 },
-  { aspect: "session", version: 8, name: "prepare", sql: migration0008 },
+  { aspect: "session", version: 13, name: "tables", sql: session0013 },
+  { aspect: "model-choice", version: 1, name: "tables", sql: migration0001 },
+  // Why a session is on githost when its computer comes first: a column of Session, an aspect of its own.
   {
-    aspect: "session",
-    version: 9,
-    name: "remote-control",
-    sql: migration0009,
-  },
-  {
-    aspect: "session",
-    version: 10,
-    name: "remote-control-url",
-    sql: migration0010,
-  },
-  {
-    aspect: "session",
-    version: 11,
-    name: "prepare-grant",
-    sql: migration0011,
-  },
-  { aspect: "session", version: 12, name: "listed-folds", sql: migration0012 },
-  { aspect: "session", version: 13, name: "activity", sql: migration0013 },
-  // Columns of SessionState: an aspect of its own, after the table it adds to.
-  { aspect: "session-stopped", version: 1, name: "stopped", sql: stopped0001 },
-  // A column of Session, its own aspect likewise.
-  { aspect: "session-woken", version: 1, name: "woken-from", sql: woken0001 },
-  // Columns of Session: an aspect of its own, after the table it adds to.
-  {
-    aspect: "model-choice",
+    aspect: "session-overflowed",
     version: 1,
-    name: "model-choice",
-    sql: modelChoice0001,
-  },
-  { aspect: "ran", version: 1, name: "ran", sql: ran0001 },
-  // Columns of SessionState: an aspect of its own, after the table it adds to.
-  {
-    aspect: "session-codespace",
-    version: 1,
-    name: "machine",
-    sql: codespace0001,
-  },
-  // Columns of SessionPrepare: an aspect of its own, after the table it adds to.
-  {
-    aspect: "model-limit",
-    version: 1,
-    name: "prepare-limit",
-    sql: modelLimit0001,
-  },
-  // A column of Session, its own aspect likewise.
-  {
-    aspect: "session-canceled",
-    version: 1,
-    name: "stopping-at",
-    sql: canceled0001,
-  },
-];
-
-/**
- * Failed turns' stored words made causes: an aspect of its own, after session's, so it runs on
- * every object whatever numbers that aspect's record already holds. Append only.
- */
-const causesMigrations: readonly Migration[] = [
-  {
-    aspect: "session-causes",
-    version: 1,
-    name: "failed-causes",
-    sql: causes0001,
+    name: "overflowed",
+    sql: overflowed0001,
   },
 ];
 
@@ -127,9 +44,9 @@ const fromMigrations: readonly Migration[] = [
 const COLUMNS =
   "accountId, id, runner, runnerOwnerId, harness, state, since, startedAt, startedBy, goal, " +
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
-  "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
+  "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, activity, activitySince, activityAt, metered, " +
-  "model, effort, modelFrom, effortFrom, ranModel, ranEffort";
+  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
 const SELECT =
@@ -279,29 +196,40 @@ function selectLastMetered(
   return row === undefined ? undefined : Session.fromRow(row);
 }
 
+/** The same activity said again is written at most this often: every call to Claude says one. */
+const ACTIVITY_MS = 60_000;
+
 /**
  * What a session was doing at `at`, by its own clock: nothing changes when something newer said
- * otherwise, and since when moves only when the activity does. Whether it did.
+ * otherwise, and since when moves only when the activity does. Whether it was written. The same again within
+ * ACTIVITY_MS of the last written isn't written (0 W), so `activityAt` can be that much behind;
+ * `newest`, the latest time heard and not written, stands in for it, while it's within that minute of
+ * what's stored.
  */
 function setActivity(
   sql: SqlStorage,
   ref: Session.Ref,
   said: { readonly state: Session.Activity; readonly at: number },
   now: number,
+  newest: number | null = null,
 ): boolean {
-  const [moved] = sql
-    .exec<{ moved: number }>(
+  const written = sql
+    .exec(
       "UPDATE Session SET activitySince = CASE WHEN activity IS ?1 THEN activitySince ELSE ?2 END, " +
         "activity = ?1, activityAt = ?3 " +
-        "WHERE accountId = ?4 AND id = ?5 AND (activityAt IS NULL OR activityAt <= ?3) RETURNING activitySince = ?2 AS moved",
+        "WHERE accountId = ?4 AND id = ?5 AND (activityAt IS NULL OR activityAt <= ?3) " +
+        "AND NOT coalesce(?7 > ?3 AND ?7 >= activityAt AND ?7 < activityAt + ?6, 0) " +
+        "AND (activity IS NOT ?1 OR activityAt <= ?3 - ?6) RETURNING accountId",
       said.state,
       now,
       said.at,
       ref.accountId,
       ref.id,
+      ACTIVITY_MS,
+      newest,
     )
     .toArray();
-  return moved?.moved === 1;
+  return written.length > 0;
 }
 
 /** When the agent's last session ended, of those kept; null when none has. */
@@ -380,7 +308,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ") VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -395,6 +323,7 @@ function insertSession(
       def.resumes,
       now,
       def.startedBy,
+      def.overflowed ?? null,
       def.cause === undefined || def.cause === null
         ? null
         : JSON.stringify(def.cause),
@@ -403,6 +332,7 @@ function insertSession(
       def.chosen?.effort ?? null,
       typeof def.chosen?.model === "string" ? "chosen" : null,
       typeof def.chosen?.effort === "string" ? "chosen" : null,
+      def.place,
     )
     .toArray();
   if (def.resumes !== null) goesOnFrom(sql, def, def.resumes);
@@ -1002,7 +932,7 @@ function selectStartKey(sql: SqlStorage, ref: Session.Ref): string | undefined {
   );
 }
 
-/** Who turned the agent's Remote Control on (migrations/session/0009); undefined while it's off. */
+/** Who turned the agent's Remote Control on (migrations/session); undefined while it's off. */
 function selectRemoteControlBy(
   sql: SqlStorage,
   accountId: number,
@@ -1038,7 +968,7 @@ function setRemoteControl(
   );
 }
 
-/** The model and effort chosen for the agent (migrations/session/0013), each null when nobody chose. */
+/** The model and effort chosen for the agent, each null when nobody chose. */
 function selectModelChoice(sql: SqlStorage, accountId: number): ModelChoice {
   return (
     sql
@@ -1520,7 +1450,6 @@ export {
   setRemoteControl,
   upsertPrepare,
   selectRenewedBy,
-  causesMigrations,
   fromMigrations,
   beganBy,
   selectFrom,

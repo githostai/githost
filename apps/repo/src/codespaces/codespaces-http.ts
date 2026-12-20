@@ -106,15 +106,15 @@ function namesOf(raw: unknown): string[] {
 
 function valueIn(raw: unknown): Codespaces.ValueIn | undefined {
   if (raw === undefined) return undefined;
-  if (isRecord(raw) && typeof raw["value"] === "string")
-    return { value: raw["value"] };
   if (
     isRecord(raw) &&
     typeof raw["encrypted"] === "string" &&
     typeof raw["keyId"] === "string"
   )
     return { encrypted: raw["encrypted"], keyId: raw["keyId"] };
-  return invalid("value must be {value} or {encrypted, keyId}");
+  return invalid(
+    "value must be {encrypted, keyId}: sealed, as GitHub takes it",
+  );
 }
 
 const VISIBILITIES: readonly Codespaces.Visibility[] = [
@@ -232,10 +232,8 @@ function exportedOf(
     box,
     version,
     place: CodespacesOps.placeIn(row["place"]) ?? null,
-    shape:
-      shape === null || shape === undefined
-        ? null
-        : CodespacesSql.shapeOf(JSON.stringify(shape)),
+    // One that doesn't read is the plain shape, never a page refused.
+    shape: CodespacesSql.shapeOf(JSON.stringify(shape ?? null)),
     createdAt: timeOf(row["createdAt"], at + ".createdAt"),
     updatedAt: timeOf(row["updatedAt"], at + ".updatedAt"),
     updatedBy,

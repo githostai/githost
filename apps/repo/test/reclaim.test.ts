@@ -8,7 +8,13 @@ import { env } from "cloudflare:workers";
 import type { DurableObjectStub, SqlStorage } from "@cloudflare/workers-types";
 import type { Claims } from "@githost/lib/claims";
 import { describe, expect, it, vi } from "vitest";
-import type { Job, JobRequest, PackJobReport } from "@githost/engine/contract";
+import {
+  type Job,
+  type JobRequest,
+  type PackJobReport,
+  type RootsRead,
+  rootsDigest,
+} from "@githost/engine/contract";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as ForksSql from "../src/forks/forks-sql.ts";
@@ -30,7 +36,8 @@ import * as RefsSql from "../src/refs/refs-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { listPack } from "./fixtures/packs.ts";
-import { noEngine } from "./fixtures/engine-fake.ts";
+import { moveRef } from "./fixtures/ref-moves.ts";
+import { noEngine, attest, rootsRead } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 
@@ -54,23 +61,51 @@ async function inRepo<T>(
 /** Each job's roots object as the fake engine stored it, by key. */
 const stored = new Map<string, string[]>();
 
-/** The roots a job was started with: its roots object, as stored before the start. */
-function rootsOf(job: Job): string[] {
+/**
+ * A job's roots as the engine is given them: its roots object, as stored before the start, with
+ * its delta applied as EngineDomain's withRoots does (the visible first).
+ */
+function linesOf(job: Job): string[] {
   if (job.kind === "repack" || job.kind === "index" || job.kind === "mirror")
     throw new Error(`a ${job.kind} has no roots`);
-  const roots = stored.get(job.rootsKey);
-  if (roots === undefined) throw new Error(`${job.rootsKey} not stored`);
-  // The visible first (rootsBody), each part in order: as a set here.
-  return [...roots].sort();
+  const key =
+    job.kind === "scan" || job.kind === "rewrite" || job.kind === "check"
+      ? job.roots.key
+      : job.rootsKey;
+  const roots = stored.get(key);
+  if (roots === undefined) throw new Error(`${key} not stored`);
+  const delta =
+    job.kind === "scan" || job.kind === "rewrite" || job.kind === "check"
+      ? job.roots.delta
+      : undefined;
+  if (delta === undefined) return roots;
+  const removed = new Set(delta.removed);
+  return [
+    ...roots.slice(0, delta.base).filter((o) => !removed.has(o)),
+    ...delta.visible,
+    ...roots.slice(delta.base).filter((o) => !removed.has(o)),
+    ...delta.kept,
+  ];
+}
+
+/** The roots a job was started with, as a set. */
+function rootsOf(job: Job): string[] {
+  return [...linesOf(job)].sort();
 }
 
 /** An object id from a small number: distinct, and sorted as the number is. */
 const oid = (n: number): string => n.toString(16).padStart(40, "0");
 
+const fail = (): never => {
+  throw new Error("not there");
+};
+
 /**
  * A constructed repository with `n` packs and a branch, its engine's startJob recorded; while
- * `engine.down`, a start fails after it's recorded (the call lost).
+ * `engine.down`, a start fails after it's recorded (the call lost). Its /revive lifts every
+ * tombstone it's asked to.
  */
+
 async function repository(
   repoId: number,
   n: number,
@@ -87,11 +122,11 @@ async function repository(
           expect(text.length).toBe(bytes);
           stored.set(key, text === "" ? [] : text.trimEnd().split("\n"));
         },
-        startJob(req) {
+        async startJob(req) {
           started.push(req);
-          return engine.down
-            ? Promise.reject(new Error("engine unreachable"))
-            : Promise.resolve({ job_id: req.job_id, forgotten: [] });
+          await attest(req);
+          if (engine.down) throw new Error("engine unreachable");
+          return { job_id: req.job_id, forgotten: [] };
         },
       },
     };
@@ -137,10 +172,7 @@ async function repository(
           },
           1,
         );
-      context.sql.exec(
-        "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL)",
-        oid(1),
-      );
+      moveRef(context.sql, "refs/heads/main", oid(1));
     });
   });
   return keys;
@@ -176,11 +208,12 @@ async function reportAndSwap(
     repo: "r" + String(repoId),
     job_id: req.job_id,
     kind: req.job.kind,
+    ...rootsRead(req.job_id),
     result,
   };
   expect((await post(repoId, req.job_id, report)).status).toBe(200);
-  await inRepo(repoId, (c) => {
-    JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
+  await inRepo(repoId, async (c) => {
+    await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
   });
 }
 
@@ -438,12 +471,7 @@ describe("reclaim", () => {
     const req = started.at(-1);
     if (req === undefined) throw new Error("no job");
     const job = rewriteOf(req);
-    await inRepo(9269, (c) =>
-      c.sql.exec(
-        "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/moved', ?, NULL)",
-        oid(41),
-      ),
-    );
+    await inRepo(9269, (c) => moveRef(c.sql, "refs/heads/moved", oid(41)));
     const info = vi.spyOn(console, "info");
     try {
       await reportAndSwap(9269, req, {
@@ -682,8 +710,8 @@ describe("reclaim", () => {
       },
     };
     expect((await post(9272, "mixed", report)).status).toBe(200);
-    await inRepo(9272, (c) => {
-      JobsOps.swap(c, { type: "packs/swap", jobId: "mixed" });
+    await inRepo(9272, async (c) => {
+      await JobsOps.swap(c, { type: "packs/swap", jobId: "mixed" });
       expect(PacksSql.selectJob(c.sql, "mixed")?.state).toBe("refused");
       expect(PacksSql.select(c.sql).map((p) => p.key)).toEqual([p1, merged]);
       expect(ReadableOps.readableFor(c, [blob])).toEqual({
@@ -911,10 +939,7 @@ describe("reclaim", () => {
           },
           1,
         );
-        c.sql.exec(
-          "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/topic', ?, NULL)",
-          oid(9),
-        );
+        moveRef(c.sql, "refs/heads/topic", oid(9));
       });
     });
     const req = started[1];
@@ -944,10 +969,7 @@ describe("reclaim", () => {
     // It's refused too (the root moved again); by now the set is RECLAIM_STRAY_MS old, with a pack
     // listed since it: the next step scans, though there's still a pick.
     await inRepo(9264, async (c) => {
-      c.sql.exec(
-        "UPDATE refs SET oid = ? WHERE name = 'refs/heads/topic'",
-        oid(10),
-      );
+      moveRef(c.sql, "refs/heads/topic", oid(10));
     });
     await reportAndSwap(9264, again, {
       ok: true,
@@ -1096,28 +1118,38 @@ describe("reclaim", () => {
       expect(PacksSql.selectCacheEpoch(c.sql)).toBe(1);
       expect(PacksSql.selectCollect(c.sql)).toBe(undefined);
       expect(PacksSql.selectJob(c.sql, req.job_id)?.state).toBe("swapped");
-      // Each job's roots object is garbage from its start, collected a grace after its deadline.
+      // Both jobs walk from the one roots object in force (the base), which isn't garbage while it is.
       for (const j of [scan, req]) {
-        if (
-          j.job.kind === "repack" ||
-          j.job.kind === "index" ||
-          j.job.kind === "mirror"
-        )
+        if (j.job.kind !== "scan" && j.job.kind !== "rewrite")
           throw new Error("not a reclaim job");
-        const [row] = c.sql
-          .exec<{ at: number }>(
-            "SELECT at FROM pack_garbage WHERE key = ?",
-            j.job.rootsKey,
-          )
-          .toArray();
-        expect(row?.at).toBeGreaterThan(Date.now() + JOB_DEADLINE_MS / 2);
+        expect(j.job.roots.key).toBe(PacksSql.selectRootsBase(c.sql)?.key);
+        expect(
+          c.sql
+            .exec("SELECT 1 FROM pack_garbage WHERE key = ?", j.job.roots.key)
+            .toArray(),
+        ).toEqual([]);
       }
     });
-    // The next grant names the old pack in `forget`, so no engine serves it again.
+    // A grant made just after doesn't name the old pack in `forget`: a read whose packs were listed
+    // before the swap may still be on its way to the engine, and is answered from it (#485).
     await step(9201);
     const next = started[2];
-    expect(next?.scope.forget).toEqual([p1]);
+    expect(next?.scope.forget).toEqual([]);
     expect(next?.job.kind).toBe("scan");
+    // Once no such read can be left, every grant names it, so no engine serves it again; nor, ever,
+    // one the repository lists.
+    await inRepo(9201, (c) => {
+      const at = Date.now() + PacksSql.FORGET_AFTER_MS;
+      const none = new Set<string>();
+      expect(PacksSql.selectForgetNow(c.sql, none, at - 60_000)).toEqual([]);
+      expect(PacksSql.selectForgetNow(c.sql, none, at + 1)).toEqual([p1]);
+      expect(PacksSql.selectForgetNow(c.sql, new Set([p1]), at + 1)).toEqual(
+        [],
+      );
+      // Its garbage row gone, deleted from R2 long since: named still, until the engine says so.
+      c.sql.exec("DELETE FROM pack_garbage WHERE key = ?", p1);
+      expect(PacksSql.selectForgetNow(c.sql, none, Date.now())).toEqual([p1]);
+    });
   });
 
   it("collects a rewrite again under the same key when any aspect's root moved", async () => {
@@ -1128,11 +1160,7 @@ describe("reclaim", () => {
     // A root of every aspect that owns one.
     await inRepo(9202, (c) => {
       c.storage.transactionSync(() => {
-        c.sql.exec(
-          "INSERT INTO refs (name, oid, peeled) VALUES ('refs/tags/v1', ?, ?)",
-          oid(2),
-          oid(3),
-        );
+        moveRef(c.sql, "refs/tags/v1", oid(2), oid(3));
         c.sql.exec(
           "INSERT INTO kept_tips (seq, ref, oid, peeled, at) VALUES (1, 'refs/heads/old', ?, ?, 1)",
           oid(4),
@@ -1155,15 +1183,6 @@ describe("reclaim", () => {
           oid(9),
           oid(10),
           oid(11),
-        );
-        c.sql.exec(
-          "INSERT INTO decisions (kind, subject, state, asked_by_id, asked_of_id, holder_id, head, created_at, updated_at) VALUES ('merge', 1, 'open', 11, 11, 11, ?, 1, 1)",
-          oid(12),
-        );
-        // Decided: no longer a root.
-        c.sql.exec(
-          "INSERT INTO decisions (kind, subject, state, asked_by_id, asked_of_id, holder_id, head, created_at, updated_at) VALUES ('merge', 2, 'approved', 11, 11, 11, ?, 1, 1)",
-          oid(99),
         );
         // A draft release at a commit pins it; a published one (its tag is a ref) and a draft at a
         // branch name (the branch is) don't.
@@ -1249,14 +1268,17 @@ describe("reclaim", () => {
     await step(9202);
     const first = rewriteOf(started[0]);
     expect(first.pack).toBe(pick);
+    // Every root put here (oid(12) is none).
     expect(rootsOf(first)).toEqual(
-      Array.from({ length: 14 }, (_, i) => oid(i + 1)),
+      Array.from({ length: 14 }, (_, i) => oid(i + 1)).filter(
+        (o) => o !== oid(12),
+      ),
     );
 
     // Each aspect's root moves in turn while a rewrite runs: no swap, the same key started again
     // with the roots now, and the extras so far kept for it.
     const moves: [string, string][] = [
-      ["UPDATE refs SET oid = ? WHERE name = 'refs/heads/main'", oid(21)],
+      ["refs/heads/main", oid(21)],
       ["UPDATE refs SET peeled = ? WHERE name = 'refs/tags/v1'", oid(22)],
       ["UPDATE kept_tips SET oid = ? WHERE seq = 1", oid(23)],
       ["UPDATE kept_tips SET peeled = ? WHERE seq = 1", oid(24)],
@@ -1272,14 +1294,16 @@ describe("reclaim", () => {
         "UPDATE merge_queue_entries SET group_head = ? WHERE number = 1",
         oid(30),
       ],
-      ["UPDATE decisions SET head = ? WHERE subject = 1", oid(31)],
       ["UPDATE releases SET target = ? WHERE tag = 'v2'", oid(32)],
     ];
     for (const [i, [update, moved]] of moves.entries()) {
       const req = started.at(-1);
       if (req === undefined) throw new Error("no job");
       const job = rewriteOf(req);
-      await inRepo(9202, (c) => c.sql.exec(update, moved));
+      await inRepo(9202, (c) => {
+        if (update.startsWith("refs/")) moveRef(c.sql, update, moved);
+        else c.sql.exec(update, moved);
+      });
       await reportAndSwap(9202, req, {
         ok: true,
         kind: "rewrite",
@@ -1357,10 +1381,7 @@ describe("reclaim", () => {
     const KEPT = 2_000;
     await inRepo(9271, (c) => {
       c.storage.transactionSync(() => {
-        c.sql.exec(
-          "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/topic', ?, NULL)",
-          oid(2),
-        );
+        moveRef(c.sql, "refs/heads/topic", oid(2));
         c.sql.exec(
           "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, act) VALUES (1, 'feature', ?, 9271, 'main', ?, 0)",
           oid(4),
@@ -1376,11 +1397,12 @@ describe("reclaim", () => {
     });
     const parts = (req: JobRequest | undefined): [string[], string[]] => {
       if (req?.job.kind !== "scan") throw new Error("no scan started");
-      const lines = stored.get(req.job.rootsKey) ?? [];
+      const lines = linesOf(req.job);
       const shown = req.job.visible ?? 0;
-      return [lines.slice(0, shown), lines.slice(shown)];
+      return [lines.slice(0, shown).sort(), lines.slice(shown)];
     };
-    await step(9271);
+    // The first sync of this many roots takes more than one step.
+    while (started.length === 0) await step(9271);
     const [shown, rest] = parts(started[0]);
     expect(shown).toEqual([oid(1), oid(2), oid(4)]);
     expect(rest).toHaveLength(KEPT);
@@ -1392,16 +1414,13 @@ describe("reclaim", () => {
     // only the pull's base: no longer visible either), and a kept tip expires (no longer a root).
     await inRepo(9271, async (c) => {
       c.storage.transactionSync(() => {
-        c.sql.exec("DELETE FROM refs WHERE name = 'refs/heads/topic'");
+        moveRef(c.sql, "refs/heads/topic", undefined);
         c.sql.exec(
           "INSERT INTO kept_tips (seq, ref, oid, peeled, at) VALUES (?, 'refs/heads/topic', ?, NULL, 2)",
           KEPT + 1,
           oid(2),
         );
-        c.sql.exec(
-          "UPDATE refs SET oid = ? WHERE name = 'refs/heads/main'",
-          oid(3),
-        );
+        moveRef(c.sql, "refs/heads/main", oid(3));
         c.sql.exec("DELETE FROM kept_tips WHERE seq = 1");
       });
       // The copy for the next job: every root read, only the changes written.
@@ -1678,6 +1697,7 @@ describe("reclaim", () => {
       repo: "r9219",
       job_id: req.job_id,
       kind: "rewrite",
+      ...rootsRead(req.job_id),
       result: {
         ok: true,
         kind: "rewrite",
@@ -1706,7 +1726,7 @@ describe("reclaim", () => {
       );
       await ReclaimOps.reclaim(c);
       expect(started).toHaveLength(1);
-      JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
+      await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
       expect(PacksSql.selectJob(c.sql, req.job_id)?.state).toBe("swapped");
       expect(PacksSql.selectJobRunning(c.sql)).toBe(false);
     });
@@ -1803,6 +1823,319 @@ describe("reclaim", () => {
     });
   });
 
+  it("stores the roots anew after a job fails: the object it read may be gone", async () => {
+    const started: JobRequest[] = [];
+    await repository(9291, 1, started);
+    /** The scan `req` started, and the key of the roots it was given. */
+    const scanOf = (req: JobRequest | undefined) => {
+      if (req?.job.kind !== "scan") throw new Error("no scan");
+      return { req, job: req.job, key: req.job.roots.key };
+    };
+    await step(9291);
+    const first = scanOf(started[0]);
+    await reportAndSwap(9291, first.req, {
+      ok: false,
+      error: `The job's roots aren't stored (${first.key})`,
+    });
+    await step(9291);
+    const again = scanOf(started[1]);
+    expect(again.key).not.toBe(first.key);
+    expect(again.job.roots.delta).toBe(undefined);
+    expect(rootsOf(again.job)).toEqual(rootsOf(first.job));
+    await inRepo(9291, (c) => {
+      const keys = c.sql
+        .exec<{ key: string }>(
+          "SELECT key FROM pack_garbage WHERE key LIKE '%.roots'",
+        )
+        .toArray()
+        .map((r) => r.key);
+      expect(keys).toEqual([first.key]);
+    });
+  });
+
+  it("keeps the old pack when a root was left off the list, and puts itself right", async () => {
+    const started: JobRequest[] = [];
+    const [pick] = await repository(9292, 1, started);
+    if (pick === undefined) throw new Error("one pack");
+    const lost = oid(2);
+    await inRepo(9292, (c) => {
+      moveRef(c.sql, "refs/heads/topic", lost);
+    });
+    await step(9292);
+    const [scan] = started;
+    if (scan?.job.kind !== "scan") throw new Error("no scan");
+    expect(rootsOf(scan.job)).toEqual([oid(1), lost]);
+    // On purpose: the list loses a root that's still a branch's, with nothing in the log.
+    await inRepo(9292, (c) => {
+      c.sql.exec("DELETE FROM pack_roots WHERE oid = ?", lost);
+      c.sql.exec("UPDATE pack_roots_base SET key = NULL");
+    });
+    await reportAndSwap(9292, scan, {
+      ok: true,
+      kind: "scan",
+      value: {
+        packs: [
+          {
+            key: pick,
+            bytes: 1000,
+            live: 400,
+            unreachable: 600,
+            duplicates: 0,
+          },
+        ],
+        reachable: 1,
+        missing: 0,
+      },
+    });
+    const done = (req: JobRequest | undefined) => {
+      const job = rewriteOf(req);
+      if (req === undefined) throw new Error("no rewrite");
+      return reportAndSwap(9292, req, {
+        ok: true,
+        kind: "rewrite",
+        value: {
+          key: job.key,
+          objects: 4,
+          bytes: 400,
+          deduplicated: 0,
+          kept: null,
+          extras: [],
+        },
+      });
+    };
+    const listed = (): Promise<string[]> =>
+      inRepo(9292, (c) => PacksSql.select(c.sql).map((p) => p.key));
+    await step(9292);
+    expect(rootsOf(rewriteOf(started[1]))).toEqual([oid(1)]);
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await done(started[1]);
+      expect(said.mock.calls.flat().join(" ")).toContain(lost);
+    } finally {
+      said.mockRestore();
+    }
+    // The old pack is still the one listed, and nothing is going to delete it.
+    expect(await listed()).toEqual([pick]);
+    await inRepo(9292, (c) => {
+      expect(
+        c.sql.exec("SELECT 1 FROM pack_garbage WHERE key = ?", pick).toArray(),
+      ).toEqual([]);
+      // What runs the rewrite again is queued already.
+      expect(PacksSql.selectWork(c.sql, "reclaim")).toBeDefined();
+      expect(queued(c.sql, "packs/reclaim")).toBeGreaterThan(0);
+    });
+    await step(9292);
+    // The same rewrite, from a list that has the root again.
+    expect(rewriteOf(started[2]).pack).toBe(pick);
+    expect(rewriteOf(started[2]).key).toBe(rewriteOf(started[1]).key);
+    expect(rootsOf(rewriteOf(started[2]))).toEqual([oid(1), lost]);
+    await done(started[2]);
+    expect(await listed()).toEqual([rewriteOf(started[2]).key]);
+  });
+
+  it("swaps nothing from a job whose roots weren't recorded as sent (the Repo stopped before it kept them)", async () => {
+    const started: JobRequest[] = [];
+    const [pick] = await repository(9295, 1, started);
+    if (pick === undefined) throw new Error("one pack");
+    await step(9295);
+    const [scan] = started;
+    if (scan?.job.kind !== "scan") throw new Error("no scan");
+    // As if the object stopped between the job's insert and noteRootsSent: the engine ran it.
+    await inRepo(9295, (c) => {
+      c.sql.exec(
+        "UPDATE pack_jobs SET roots_hash = NULL WHERE job_id = ?",
+        scan.job_id,
+      );
+    });
+    const warned = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    try {
+      await reportAndSwap(9295, scan, {
+        ok: true,
+        kind: "scan",
+        value: {
+          packs: [
+            {
+              key: pick,
+              bytes: 1000,
+              live: 0,
+              unreachable: 1000,
+              duplicates: 0,
+            },
+          ],
+          reachable: 1,
+          missing: 0,
+        },
+      });
+    } finally {
+      warned.mockRestore();
+    }
+    await inRepo(9295, (c) => {
+      const job = PacksSql.selectJob(c.sql, scan.job_id);
+      expect(job?.state).toBe("refused");
+      expect(job?.result).toContain("weren't recorded as sent");
+      // Nothing it found was taken: the pack isn't judged unreachable.
+      expect(PacksSql.selectScannedAt(c.sql)).toBe(0);
+    });
+  });
+
+  it("swaps no rewrite whose engine can't say it was given the roots sent, delta and all", async () => {
+    const started: JobRequest[] = [];
+    const [pick] = await repository(9294, 1, started);
+    if (pick === undefined) throw new Error("one pack");
+    await step(9294);
+    const [scan] = started;
+    if (scan?.job.kind !== "scan") throw new Error("no scan");
+    await reportAndSwap(9294, scan, {
+      ok: true,
+      kind: "scan",
+      value: {
+        packs: [
+          {
+            key: pick,
+            bytes: 1000,
+            live: 400,
+            unreachable: 600,
+            duplicates: 0,
+          },
+        ],
+        reachable: 1,
+        missing: 0,
+      },
+    });
+    // A push between the list stored for the scan and the rewrite: the rewrite has it only in its
+    // delta, which an engine from before the delta, or one reading the stored list alone, leaves out.
+    const pushed = oid(3);
+    await inRepo(9294, (c) => {
+      moveRef(c.sql, "refs/heads/late", pushed);
+    });
+    /** Report `roots` for the rewrite `req` started, and swap it. → whether it was swapped. */
+    const answer = async (
+      req: JobRequest | undefined,
+      roots: (
+        job: Extract<Job, { kind: "rewrite" }>,
+      ) => Promise<RootsRead | undefined>,
+    ): Promise<boolean> => {
+      const job = rewriteOf(req);
+      if (req === undefined) throw new Error("no rewrite");
+      const read = await roots(job);
+      const report: PackJobReport = {
+        repo: "r9294",
+        job_id: req.job_id,
+        kind: "rewrite",
+        ...(read === undefined ? {} : { roots: read }),
+        result: {
+          ok: true,
+          kind: "rewrite",
+          value: {
+            key: job.key,
+            objects: 4,
+            bytes: 400,
+            deduplicated: 0,
+            kept: null,
+            extras: [],
+          },
+        },
+      };
+      expect((await post(9294, req.job_id, report)).status).toBe(200);
+      return inRepo(9294, async (c) => {
+        await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
+        return PacksSql.selectJob(c.sql, req.job_id)?.state === "swapped";
+      });
+    };
+    const listed = (): Promise<string[]> =>
+      inRepo(9294, (c) => PacksSql.select(c.sql).map((p) => p.key));
+    const kept = async (): Promise<void> => {
+      expect(await listed()).toEqual([pick]);
+      await inRepo(9294, (c) => {
+        expect(
+          c.sql
+            .exec("SELECT 1 FROM pack_garbage WHERE key = ?", pick)
+            .toArray(),
+        ).toEqual([]);
+      });
+    };
+    /** The next rewrite started, its delta holding the push. */
+    const next = async (): Promise<JobRequest> => {
+      const before = started.length;
+      await step(9294);
+      const req = started.at(-1);
+      expect(started.length).toBe(before + 1);
+      const job = rewriteOf(req);
+      expect(job.pack).toBe(pick);
+      expect(rootsOf(job)).toContain(pushed);
+      if (req === undefined) throw new Error("no rewrite");
+      return req;
+    };
+    const warned = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    try {
+      const first = await next();
+      expect(rewriteOf(first).roots.delta?.visible).toEqual([pushed]);
+      // An engine from before it says nothing of its roots.
+      expect(await answer(first, () => Promise.resolve(undefined))).toBe(false);
+      await kept();
+      await inRepo(9294, (c) => {
+        expect(PacksSql.selectJob(c.sql, first.job_id)?.result).toContain(
+          "didn't say which roots",
+        );
+      });
+      // One that read the stored list and not its delta: the same object, other roots.
+      const second = await next();
+      expect(
+        await answer(second, async (job) => ({
+          key: job.roots.key,
+          count: job.roots.count ?? null,
+          digest: await rootsDigest({ key: job.roots.key }),
+        })),
+      ).toBe(false);
+      await kept();
+      // As many roots, one added and one gone: the count can't tell, the digest can.
+      const third = await next();
+      expect(
+        await answer(third, async (job) => {
+          const delta = job.roots.delta ?? {
+            base: 0,
+            visible: [],
+            kept: [],
+            removed: [],
+          };
+          const swapped = {
+            ...job.roots,
+            delta: { ...delta, visible: [oid(4)] },
+          };
+          return {
+            key: job.roots.key,
+            count: job.roots.count ?? null,
+            digest: await rootsDigest(swapped),
+          };
+        }),
+      ).toBe(false);
+      await kept();
+      // Another job's roots object.
+      const fourth = await next();
+      expect(
+        await answer(fourth, async (job) => ({
+          ...(rootsRead(first.job_id).roots ?? fail()),
+          count: job.roots.count ?? null,
+        })),
+      ).toBe(false);
+      await kept();
+      // The engine given what was sent: swapped.
+      const fifth = await next();
+      expect(
+        await answer(fifth, () =>
+          Promise.resolve(rootsRead(fifth.job_id).roots),
+        ),
+      ).toBe(true);
+      expect(await listed()).toEqual([rewriteOf(fifth).key]);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
   it("waits for a running job, and in a fork network rewrites only its own packs", async () => {
     const started: JobRequest[] = [];
     await repository(9204, 9, started);
@@ -1810,6 +2143,9 @@ describe("reclaim", () => {
     await inRepo(9204, (c) => {
       c.storage.transactionSync(() => {
         JobsOps.noteInsert(c.sql, 1);
+        // Run by hand below: left queued, the object's own alarm took it once this one had failed,
+        // and its repack went ahead of the scan.
+        c.sql.exec("DELETE FROM actor_queue WHERE type = 'packs/repack'");
       });
       return JobsOps.repack(c);
     });
@@ -2062,7 +2398,7 @@ describe("reclaim", () => {
         if (payload.type === "refs/expire-kept")
           await RefsActor.receive({ context: c }, payload);
         else if (payload.type === "packs/reclaim") await ReclaimOps.reclaim(c);
-        else JobsOps.swap(c, payload);
+        else await JobsOps.swap(c, payload);
         QueueSql.ack(c.sql, head);
         return payload.type;
       };
@@ -2076,6 +2412,7 @@ describe("reclaim", () => {
             repo: "r9230",
             job_id: req.job_id,
             kind: req.job.kind,
+            ...rootsRead(req.job_id),
             result,
           }),
         ).toBe("reported");
@@ -2131,10 +2468,11 @@ describe("reclaim", () => {
         repo: "r" + String(c.entity.repoId),
         job_id: req.job_id,
         kind: req.job.kind,
+        ...rootsRead(req.job_id),
         result,
       }),
     ).toBe("reported");
-    JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
+    await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
     await ReclaimOps.reclaim(c);
   };
 
@@ -2226,9 +2564,10 @@ describe("reclaim", () => {
         repo: "r9234",
         job_id: req.job_id,
         kind: "scan",
+        ...rootsRead(req.job_id),
         result: scanned({ [p0]: 0 }),
       });
-      JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
+      await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
       expect(waiting(c), "the first scan began before").toBe(true);
       const copying = ReclaimOps.reclaim(c);
       ReclaimOps.askReclaim(c.sql, Date.now());
@@ -2489,5 +2828,87 @@ describe("reclaimPick (the rewrite's trigger)", () => {
     expect(rewrites).toBeGreaterThan(0);
     expect(stored).toBeLessThanOrEqual(content * (9 / 8));
     expect(reclaimPick(packs, 4 * GiB).why).toMatch(/^under threshold: /);
+  });
+});
+
+describe("a pack a rewrite replaced", () => {
+  const { COLLECT_GRACE_MS: GRACE, REWRITTEN_KEEP_MS: WEEK } = PacksSql;
+
+  /** Whether `key` may be deleted from R2 `later` ms from now. */
+  const goes = (repoId: number, key: string, later: number): Promise<boolean> =>
+    inRepo(repoId, (c) =>
+      PacksSql.selectCollectable(c.sql, Date.now() + later, 10).includes(key),
+    );
+
+  /** The repository's one pack, half of it unreachable, rewritten and swapped. → its key. */
+  async function replaced(
+    repoId: number,
+    before: (c: Repo.Context) => void = () => undefined,
+  ): Promise<string> {
+    const started: JobRequest[] = [];
+    const [key] = await repository(repoId, 1, started);
+    if (key === undefined) throw new Error("one pack");
+    await inRepo(repoId, (c) => {
+      PacksSql.replaceLive(
+        c.sql,
+        [
+          {
+            key,
+            bytes: 1000,
+            live: 500,
+            hidden: 0,
+            unreachable: 500,
+            duplicates: 0,
+          },
+        ],
+        Date.now(),
+      );
+      PacksSql.setScannedAt(c.sql, Date.now());
+      before(c);
+    });
+    await step(repoId);
+    const req = started.at(-1) ?? fail();
+    expect(rewriteOf(req).pack).toBe(key);
+    await reportAndSwap(repoId, req, {
+      ok: true,
+      kind: "rewrite",
+      value: {
+        key: rewriteOf(req).key,
+        objects: 4,
+        bytes: 500,
+        deduplicated: 0,
+        kept: null,
+        extras: [],
+      },
+    });
+    const listed = await inRepo(repoId, (c) =>
+      PacksSql.select(c.sql).map((p) => p.key),
+    );
+    expect(listed).toEqual([rewriteOf(req).key]);
+    return key;
+  }
+
+  it("stays in R2 a week, then goes", async () => {
+    const key = await replaced(9601);
+    expect(await goes(9601, key, WEEK - 60_000)).toBe(false);
+    expect(await goes(9601, key, WEEK + 1)).toBe(true);
+  });
+
+  it("goes after the grace once someone asks for a removal in that week", async () => {
+    const key = await replaced(9602);
+    expect(await goes(9602, key, GRACE + 1)).toBe(false);
+    await inRepo(9602, (c) => {
+      const asked = Date.now();
+      ReclaimOps.askReclaim(c.sql, asked);
+      expect(PacksSql.selectWork(c.sql, "collect")).toBeLessThanOrEqual(asked);
+    });
+    expect(await goes(9602, key, GRACE + 1)).toBe(true);
+  });
+
+  it("isn't kept when a removal someone asked for replaced it", async () => {
+    const key = await replaced(9603, (c) => {
+      ReclaimOps.askReclaim(c.sql, Date.now());
+    });
+    expect(await goes(9603, key, GRACE + 1)).toBe(true);
   });
 });

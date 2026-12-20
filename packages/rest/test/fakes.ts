@@ -422,6 +422,7 @@ const LISTED_ROW: Listing.Listed = {
   saidAt: 0,
   readyForYou: false,
   statusWithheld: false,
+  budgetSpentAt: null,
   goalWithheld: false,
   mayCall: false,
   creatorLeft: false,
@@ -663,15 +664,20 @@ function tenantHandler(
       base: id === ORG ? "read" : null,
     } satisfies TenantAnswer;
   if (path === "GET /directory/repos") {
-    // The Tenant's order by name, case-insensitive; the fake's cursor is the last name.
+    // The Tenant's order by name, case-insensitive; the fake's cursor is the last name. Asked
+    // `created`, all of them by creation in the direction asked, as the Tenant would put them.
     const owner = url.searchParams.get("ownerId");
     const after = url.searchParams.get("cursor") ?? "";
     const limit = Number(url.searchParams.get("limit") ?? "30");
+    const byCreated = url.searchParams.get("sort") === "created";
+    const sign = url.searchParams.get("direction") === "asc" ? 1 : -1;
     const rest = (tenantRepos.get(id) ?? [])
       .filter((r) => owner === null || r.ownerId === Number(owner))
-      .filter((r) => r.name.toLowerCase() > after)
+      .filter((r) => byCreated || r.name.toLowerCase() > after)
       .toSorted((a, b) =>
-        a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
+        byCreated
+          ? sign * (a.createdAt - b.createdAt)
+          : a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
       );
     const repos = rest.slice(0, limit);
     const last = repos.at(-1);
@@ -899,7 +905,10 @@ function readsHandler(
     return {
       asOf: 0,
       unread: { names: [], ids: [] },
-      found: [...found, ...named],
+      found: [...found, ...named].map((f) => ({
+        ...f,
+        repo: { ...f.repo, archived: false },
+      })),
     } satisfies ReadableAnswer;
   }
   if (method === "GET" && url.pathname === "/reads/search") {
@@ -952,10 +961,10 @@ const repoViews = new Map<number, Repo.View>([
       permission: "write",
       empty: false,
       protectedRefs: ["main", "release/*"],
-      openPulls: 0,
+      openPulls: 2,
+      openIssues: 3,
       inside: true,
       record: false,
-      issueFiles: false,
       usage: null,
     },
   ],
@@ -969,7 +978,6 @@ const repoViews = new Map<number, Repo.View>([
       openPulls: 0,
       inside: true,
       record: false,
-      issueFiles: false,
       usage: null,
     },
   ],
@@ -984,7 +992,6 @@ const repoViews = new Map<number, Repo.View>([
       openPulls: 0,
       inside: true,
       record: false,
-      issueFiles: false,
       usage: null,
     },
   ],
@@ -1006,8 +1013,7 @@ export const WATCH_THREAD: Inbox.Thread = {
     visibility: "public",
   },
   subject: {
-    type: "File",
-    path: "src/a.ts",
+    type: "Commit",
     title: "src/a.ts",
     url: "/hubber/web/blob/main/src/a.ts",
   },
@@ -1061,7 +1067,7 @@ const inboxThreads: readonly Inbox.Thread[] = [
   MESSAGE_THREAD,
 ];
 /** The id of the delivery the fake Inbox gives: every thread it has. */
-export const DELIVERY = "0123456789abcdef";
+export const DELIVERY = "0123456789ab";
 /** The next-page cursor the fake Inbox gives a full first page. */
 export const INBOX_NEXT = "1700000000000.1";
 
@@ -1340,6 +1346,7 @@ function ci(
             linearHistory: false,
             forcePushes: false,
             deletions: false,
+            blockCreations: false,
             lock: false,
             conversationResolution: false,
             bypass: [MONA],
@@ -1386,6 +1393,7 @@ function ci(
             linearHistory: false,
             forcePushes: false,
             deletions: false,
+            blockCreations: false,
             lock: false,
             conversationResolution: false,
             bypass: [],
@@ -1718,7 +1726,13 @@ function collabHandler(calls: CollabCall[]): Handler {
         { status: 405, headers: { "Content-Type": "application/json" } },
       );
     if (method === "PUT" && /^\/pulls\/\d+\/merge$/.test(url.pathname))
-      return { ok: true, oid: "f".repeat(40), method: "rebase", merged: true };
+      return {
+        ok: true,
+        oid: "f".repeat(40),
+        method: "rebase",
+        merged: true,
+        bypass: null,
+      };
     if (method === "POST" && /^\/pulls\/\d+\/reviews$/.test(url.pathname))
       return {
         ...COLLAB_FIXTURES.theOwnerApproves.answer,

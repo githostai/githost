@@ -64,6 +64,11 @@ export interface IssueWrites {
    * parent the page showed, with `to` null.
    */
   setParent(to: number | null, from: number | null): Promise<void>;
+  /**
+   * The unticked checklist line `item`, as written, made an issue of its own and this one's last
+   * sub-issue, the line then naming it. `refused` says why it couldn't be a sub-issue, else null.
+   */
+  promote(item: string): Promise<{ number: number; refused: string | null }>;
   /** Say that issue `other` blocks this one, or that this one blocks it; or, with `on` false, no longer. */
   changeDependency(
     side: "blocked_by" | "blocking",
@@ -91,8 +96,8 @@ export interface LineComment {
 }
 
 /**
- * The writes the pull request forms make (pullAction): reviews and line comments, decisions, the
- * merge and its queue, on repo's clients (lib/repo/pull-writes.ts). People are named by login; ids
+ * The writes the pull request forms make (pullAction): reviews and line comments, the merge
+ * and its queue, on repo's clients (lib/repo/pull-writes.ts). People are named by login; ids
  * are as the forms post them.
  */
 export interface PullWrites {
@@ -106,11 +111,6 @@ export interface PullWrites {
   ): Promise<void>;
   /** A comment on its conversation, as issueAction's "comment" posts. */
   comment(body: string): Promise<{ id: number }>;
-  answerDecision(
-    id: number,
-    verdict: "approve" | "feedback",
-    note: string | undefined,
-  ): Promise<void>;
   submitReview(r: {
     event: Verdict;
     body?: string | undefined;
@@ -183,31 +183,6 @@ async function stateAfter(
   }
 }
 
-/**
- * A merge request the viewer holds, answered by their review, so it closes with it. A request for the
- * review itself is closed by the review, in its own transaction, and isn't sent. The review is in by
- * now: what a refusal here says is that, and why the rest wasn't done.
- */
-async function mergeAnswered(
-  w: Pick<PullWrites, "answerDecision">,
-  form: FormData,
-  event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT",
-  body: string,
-): Promise<string | undefined> {
-  const held = Number(form.get("merge_request"));
-  if (!(held > 0) || event === "COMMENT") return undefined;
-  try {
-    await w.answerDecision(
-      held,
-      event === "APPROVE" ? "approve" : "feedback",
-      body !== "" ? body : undefined,
-    );
-    return undefined;
-  } catch (e) {
-    return `Your review was sent, but the merge request wasn't answered: ${failure(e)}`;
-  }
-}
-
 /** Run one shared action on issue (or pull request) `n`. Returns null if `action` isn't one of them. */
 export async function issueAction(
   w: IssueWrites,
@@ -257,7 +232,7 @@ export async function issueAction(
       if (failed !== null) return failed;
       return { done: "Reopened." };
     }
-    // A comment's Edit and Delete (Comment's ⋯ menu): through the conversation, as on an issue file.
+    // A comment's Edit and Delete (Comment's ⋯ menu): through the conversation.
     case "edit-comment":
     case "delete-comment": {
       // A pull request's conversation comments are its issue's: the same database rows.
@@ -271,6 +246,16 @@ export async function issueAction(
       return action === "edit-comment"
         ? { done: "Comment updated.", anchor: `issuecomment-${entry}` }
         : { done: "Comment deleted." };
+    }
+    case "promote": {
+      const item = formText(form, "item").trim();
+      const made = await w.promote(item);
+      return {
+        done:
+          made.refused === null
+            ? `Made “${item}” sub-issue #${made.number}.`
+            : `Made “${item}” issue #${made.number}. It isn't a sub-issue of this one: ${made.refused}.`,
+      };
     }
     case "edit": {
       const title = formText(form, "title").trim();
@@ -462,7 +447,6 @@ export async function pullAction(
           event,
           ...(body !== "" ? { body } : {}),
         });
-        const failed = await mergeAnswered(w, form, event, body);
         const sent =
           event === "APPROVE"
             ? "Approved, with your review comments."
@@ -471,7 +455,6 @@ export async function pullAction(
               : "Review sent.";
         return {
           done: r.leftOut === undefined ? sent : `${sent} ${r.leftOut}`,
-          failed,
           anchor: `pullrequestreview-${r.id}`,
         };
       }
@@ -482,9 +465,7 @@ export async function pullAction(
         ...(body !== "" ? { body } : {}),
         head: formText(form, "head"),
       });
-      const failed = await mergeAnswered(w, form, event, body);
       return {
-        failed,
         done:
           event === "APPROVE"
             ? "Approved."
@@ -612,6 +593,8 @@ export async function pullAction(
       const side = formText(form, "side") === "LEFT" ? "LEFT" : "RIGHT";
       if (path === "" || !(line > 0))
         throw new ApiError(422, "Choose a line to comment on.");
+      // Its name is enough: the notice is on the page that shows where it is.
+      const file = path.slice(path.lastIndexOf("/") + 1);
       const one: LineComment = {
         body,
         path,
@@ -625,13 +608,13 @@ export async function pullAction(
         const draft = Number(form.get("pending"));
         await w.addPending(draft > 0 ? draft : 0, one);
         return {
-          done: `Added to your review: ${path}:${line}. Only you see it until you finish your review.`,
+          done: `Added to your review: ${file}:${line}. Only you see it until you finish your review.`,
           anchor: "review",
         };
       }
       const c = await w.lineComment(one);
       return {
-        done: `Commented on ${path}:${line}.`,
+        done: `Commented on ${file}:${line}.`,
         anchor: `discussion_r${c.id}`,
       };
     }

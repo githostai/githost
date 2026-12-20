@@ -2,7 +2,7 @@
 // outbox. A write appends its event (events/record.ts) with what it means to each destination, worked
 // out in the write's transaction as things stood then (the payer's Tenant's items, translate; each
 // recipient's notification, notify), on the event's own row, and ensures one coalesced
-// `replication/fanout`. Anything else bound for a destination (a watch's copy, a decision, the Tenant's
+// `replication/fanout`. Anything else bound for a destination (a watch's copy, the Tenant's
 // facts) is put on the log as a `stream.put` row, so one ordered path carries everything. The
 // fan-out reads a page of the log past its cursor and calls each destination object once with its
 // part. A destination that answers costs the repository no row: an event's fan-out costs its writer
@@ -30,10 +30,11 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import type * as DefaultChecks from "../default-checks/default-checks.ts";
 import * as EventsSql from "../events/events-sql.ts";
 import type * as Events from "../events/events.ts";
-import { decisionEntryOf, deliveryOf, onceOf } from "../inbox/inbox-json.ts";
+import { deliveryOf, onceOf } from "../inbox/inbox-json.ts";
 import type * as Stream from "../inbox/stream/stream.ts";
 import * as NotifyRecord from "../notify/notify-record.ts";
 import type * as Notify from "../notify/notify.ts";
@@ -147,10 +148,13 @@ function sendsOf(
   repo: Repo.Val,
   event: Events.Val,
   before: EventsSql.Payer | undefined,
+  /** With the repository's facts (recordFacts), for a write that moved refs and records an event. */
+  facts = false,
 ): Send[] {
   const { sql } = context;
   const sends: Send[] = [];
   if (!streams(repo)) return sends;
+  if (facts) sends.push({ to: "tenant", read: "facts" });
   const removed = (
     why: "repository-transferred" | "repository-purged",
   ): Outgoing => ({
@@ -253,7 +257,7 @@ function recordTagsReplaced(
 }
 
 /**
- * The outbox notify (and watches, decisions, overlaps, hooks) put on: each `inbox:<accountId>` is
+ * The outbox notify (and watches, overlaps, hooks) put on: each `inbox:<accountId>` is
  * that principal's Inbox. Each put is a log row, sent by the fan-out in its order.
  */
 function inboxOutbox(
@@ -624,6 +628,7 @@ async function fanout(context: Repo.Context): Promise<"more" | "done"> {
   const row0 = Math.floor(done / SLOTS);
   const after = done % SLOTS === SLOTS - 1 ? row0 : row0 - 1;
   const rows = EventsSql.logAfter(sql, after, FANOUT_ROWS + 1);
+  countItems(Math.min(rows.length, FANOUT_ROWS));
   const repo = RepoSql.select(sql);
   if (repo === undefined) return "done";
   const gather = new Gather();
@@ -787,17 +792,12 @@ interface Pending {
  */
 function pending(context: Repo.Context): Pending[] {
   const { sql } = context;
-  const out: Pending[] = sql
-    .exec<{ dest: string; seq: number; epoch: number; item: string }>(
-      "SELECT dest, seq, epoch, item FROM stream_held ORDER BY seq",
-    )
-    .toArray()
-    .map((r) => ({
-      dest: r.dest,
-      epoch: r.epoch,
-      seq: r.seq,
-      event: JSON.stringify({ ...(JSON.parse(r.item) as object), seq: r.seq }),
-    }));
+  const out: Pending[] = ReplicationSql.selectEveryHeld(sql).map((r) => ({
+    dest: r.dest,
+    epoch: r.epoch,
+    seq: r.seq,
+    event: JSON.stringify({ ...(JSON.parse(r.item) as object), seq: r.seq }),
+  }));
   const done = ReplicationSql.selectFanoutDone(sql);
   const repo = RepoSql.select(sql);
   if (repo === undefined) return out;
@@ -828,8 +828,7 @@ function pending(context: Repo.Context): Pending[] {
 /** Count everything in flight as sent: the fan-out's cursor past the log's end, nothing held. For tests. */
 function forgetPending(context: Repo.Context): void {
   const { sql } = context;
-  sql.exec("DELETE FROM stream_held");
-  sql.exec("DELETE FROM stream_behind");
+  ReplicationSql.dropEveryDest(sql);
   ReplicationSql.setFanoutDone(sql, EventsSql.lastSeq(sql) * SLOTS + SLOTS - 1);
 }
 
@@ -893,11 +892,6 @@ function inboxEvent(v: unknown): Stream.Event | null {
       return isInt(v.repoId) && isInt(v.since)
         ? { seq, at, type: v.type, repoId: v.repoId, since: v.since }
         : null;
-    case "inbox/decision": {
-      const decision = decisionEntryOf(v.decision);
-      if (typeof decision === "string") return null;
-      return { seq, at, type: "inbox/decision", decision };
-    }
     default:
       return null;
   }
@@ -905,6 +899,8 @@ function inboxEvent(v: unknown): Stream.Event | null {
 
 export type { FanoutMessage, Pending, Send, Recording, RetryMessage };
 export {
+  FANOUT_ROWS,
+  streams,
   SLOTS,
   batched,
   drained,

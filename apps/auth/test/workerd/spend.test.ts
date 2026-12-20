@@ -73,6 +73,7 @@ async function world(): Promise<void> {
         renews: null,
         resumes: null,
         metered: false,
+        place: "computer",
       },
       Date.now(),
     );
@@ -267,7 +268,7 @@ const given = async (id: number, dollars: number): Promise<void> => {
 };
 
 /** `id` retires: its budget closes, and what that set off lands. */
-const retires = async (id: number): Promise<void> => {
+const retires = async (id: number, lands = true): Promise<void> => {
   await runInDurableObject(
     env.AccountDomain.getByName(Account.objectName({ accountId: id })),
     (instance, state) => {
@@ -283,7 +284,29 @@ const retires = async (id: number): Promise<void> => {
       instance.context = undefined;
     },
   );
-  await runs(id, "budget/land");
+  if (lands) await runs(id, "budget/land");
+};
+
+/** `id`'s budget answers 503, as an object that isn't set up does, until what it answers is called. */
+const unreached = async (id: number): Promise<() => Promise<void>> => {
+  const from = await inAgent(id, (context) =>
+    context.sql
+      .exec<{ since: number; budgetId: number }>(
+        "DELETE FROM SpendsFrom RETURNING since, budgetId",
+      )
+      .toArray(),
+  );
+  return async () => {
+    await inAgent(id, (context) => {
+      for (const { since, budgetId } of from)
+        context.sql.exec(
+          "INSERT INTO SpendsFrom (accountId, since, budgetId) VALUES (?, ?, ?)",
+          id,
+          since,
+          budgetId,
+        );
+    });
+  };
 };
 
 async function deliveries(id: number): Promise<unknown[]> {
@@ -359,12 +382,10 @@ describe("usage", () => {
       { kind: "spend", amount: 300, session: "s1", output: 15 },
     ]);
     const rows = await inAgent(ACCOUNTS.agent, (context) =>
-      context.sql.exec("SELECT id, microUsd FROM Ledger ORDER BY id").toArray(),
+      context.sql.exec("SELECT microUsd, at, lastAt FROM Ledger").toArray(),
     );
-    expect(rows).toEqual([
-      { id: "turn:s1:t1:claude-opus-5-5", microUsd: -200 },
-      { id: "turn:s1:t2:claude-opus-5-5", microUsd: -100 },
-    ]);
+    // One entry, however many calls: 2 rows a call.
+    expect(rows).toMatchObject([{ microUsd: -300 }]);
   });
 
   it("keeps what it used and spent by day and model, its helpers' with its own", async () => {
@@ -521,7 +542,7 @@ describe("usage", () => {
     );
     await runs(ACCOUNTS.agent, "budget/close");
     const after = await spends();
-    expect(after.filter((id) => id.startsWith("day:"))).toHaveLength(2);
+    expect(after.filter((id) => id.startsWith("day:"))).toHaveLength(3);
     expect(after).toContain("call:new");
     expect(after).toHaveLength(4);
     expect(await read()).toEqual(before);
@@ -551,7 +572,7 @@ describe("usage", () => {
     await report([turn("t1", 1, 1)]); // 20, before it had a goal
     expect(await goal({ repo: "mona/notes", number: 7 })).toBe(1);
     await report([turn("t2", 2, 3), turn("t3", 3, 2)]); // 60 + 40
-    await goal({ repo: "mona/notes", path: "issues/plan.md" });
+    await goal({ repo: "mona/notes", number: 8 });
     await report([turn("t4", 4, 1)]); // 20
     await report([turn("t4", 4, 1)]); // a retry counts once
     const top = await call(
@@ -575,6 +596,18 @@ describe("usage", () => {
       total: 140,
     });
   });
+
+  /** When each message of a type waiting at the agent is due. */
+  const waiting = async (type: string): Promise<number[]> =>
+    await inAgent(ACCOUNTS.agent, (context) =>
+      context.sql
+        .exec<{ scheduled: number }>(
+          "SELECT scheduled FROM actor_queue WHERE type = ? ORDER BY messageId",
+          type,
+        )
+        .toArray()
+        .map((r) => r.scheduled),
+    );
 
   it("tells a goal's repository what was spent on it, and keeps a goal it refuses under its name", async () => {
     await world();
@@ -617,8 +650,20 @@ describe("usage", () => {
     await report([turn("t1", 1, 1)]);
     expect(await queued()).toEqual([]);
     await goal({ repo: "mona/notes", number: 7 });
-    await report([turn("t2", 2, 3)]);
+    // The first is told at once.
+    await report([turn("t2", 2, 1)]);
+    expect((await waiting("usage/goal")).every((t) => t <= Date.now())).toBe(
+      true,
+    );
+    await runs(ACCOUNTS.agent, "usage/goal");
+    const before = Date.now();
+    await report([turn("t2b", 2, 2)]);
+    const next = await waiting("usage/goal");
+    expect(next).toEqual([anyNumber]);
+    expect(next[0]).toBeGreaterThanOrEqual(before + Ledger.SPEND_EVERY_MS);
     await report([turn("t3", 3, 2)]);
+    // After that it runs five minutes after the first spend it covers, and the next leaves it as it is.
+    expect(await waiting("usage/goal")).toEqual(next);
     expect(await queued()).toEqual([
       {
         type: "usage/goal",
@@ -639,6 +684,14 @@ describe("usage", () => {
         chain: [ACCOUNTS.person],
         budgetId: ACCOUNTS.agent,
         issue: { number: 7 },
+        microUsd: 20,
+        at: anyNumber,
+      },
+      {
+        ownerId: ACCOUNTS.person,
+        chain: [ACCOUNTS.person],
+        budgetId: ACCOUNTS.agent,
+        issue: { number: 7 },
         microUsd: 100,
         at: anyNumber,
       },
@@ -652,9 +705,9 @@ describe("usage", () => {
     );
     await tell("mona/notes#7");
     // A repository that isn't there: the same.
-    await goal({ repo: "mona/gone", path: "issues/x.md" });
+    await goal({ repo: "mona/gone", number: 9 });
     await report([turn("t4", 4, 1)]);
-    await tell("mona/gone:issues/x.md");
+    await tell("mona/gone#9");
     const goals = await call(
       ACCOUNTS.agent,
       await seal("person"),
@@ -670,7 +723,7 @@ describe("usage", () => {
         expect.objectContaining({ goal: "mona/notes#7", microUsd: 100 }),
         expect.objectContaining({ goal: '"tidy the docs"', microUsd: 20 }),
         expect.objectContaining({
-          goal: "mona/gone:issues/x.md",
+          goal: "mona/gone#9",
           microUsd: 20,
         }),
       ]) as unknown,
@@ -720,7 +773,17 @@ describe("usage", () => {
       );
     });
     // Queued once however many reports wait on it, and counted after a goal changes too.
-    await report([turn("t2", 2, 3)]);
+    // The first is told at once.
+    await report([turn("t2", 2, 1)]);
+    expect((await waiting("usage/cause")).every((t) => t <= Date.now())).toBe(
+      true,
+    );
+    await runs(ACCOUNTS.agent, "usage/cause");
+    const before = Date.now();
+    await report([turn("t2b", 2, 2)]);
+    const next = await waiting("usage/cause");
+    expect(next).toEqual([anyNumber]);
+    expect(next[0]).toBeGreaterThanOrEqual(before + Ledger.SPEND_EVERY_MS);
     await inAgent(ACCOUNTS.agent, (context) => {
       context.sql.exec(
         "UPDATE Session SET goal = ? WHERE id = 's1'",
@@ -728,6 +791,7 @@ describe("usage", () => {
       );
     });
     await report([turn("t3", 3, 2)]);
+    expect(await waiting("usage/cause")).toEqual(next);
     expect(await queued()).toEqual([
       {
         type: "usage/cause",
@@ -746,6 +810,14 @@ describe("usage", () => {
       (s) => s.path === "/spend/rule",
     );
     expect(sent.map((s) => s.body)).toEqual([
+      {
+        ownerId: ACCOUNTS.person,
+        budgetId: ACCOUNTS.agent,
+        kind: "mod",
+        rule: "staleStatus",
+        microUsd: 20,
+        at: anyNumber,
+      },
       {
         ownerId: ACCOUNTS.person,
         budgetId: ACCOUNTS.agent,
@@ -770,6 +842,43 @@ describe("usage", () => {
     );
     expect(doing).toMatchObject({ activity: "idle", activityAt: 20 });
     expect(await stateOf(ACCOUNTS.agent)).toMatchObject({ spent: 40 });
+  });
+
+  it("writes the same activity once a minute, and a late report still doesn't win", async () => {
+    await world();
+    const says = async (
+      name: string,
+      at: number,
+      state: "working" | "idle",
+    ): Promise<unknown> => {
+      await report([{ ...turn(name, at, 1), state }]);
+      return await inAgent(
+        ACCOUNTS.agent,
+        (context) =>
+          SessionSql.select(context.sql, {
+            accountId: ACCOUNTS.agent,
+            id: "s1",
+          })?.doing,
+      );
+    };
+    const first = await says("t1", 1_000, "working");
+    expect(first).toMatchObject({ activity: "working", activityAt: 1_000 });
+    // The same again within the minute isn't written.
+    expect(await says("t2", 41_000, "working")).toEqual(first);
+    // From before the one that wasn't written: late, so it says nothing of now.
+    expect(await says("t3", 31_000, "idle")).toEqual(first);
+    // A minute after what's stored, it's written; since when it has been working stays.
+    expect(await says("t4", 61_000, "working")).toEqual({
+      ...(first as object),
+      activityAt: 61_000,
+    });
+    // A change is written at once.
+    expect(await says("t5", 62_000, "idle")).toMatchObject({
+      activity: "idle",
+      activityAt: 62_000,
+    });
+    // Every turn was counted.
+    expect(await stateOf(ACCOUNTS.agent)).toMatchObject({ spent: 100 });
   });
 
   it("takes a report from the agent itself only, within its bounds", async () => {
@@ -887,21 +996,12 @@ describe("the engine's count, for an agent in githost's container", () => {
           renews: null,
           resumes: null,
           metered: true,
+          place: "computer",
         },
         Date.now(),
       );
     });
-    const above = env.AccountDomain.getByName(
-      Account.objectName({ accountId: ACCOUNTS.agent }),
-    );
-    // The budget above answers 503, as an object that isn't set up does.
-    const from = await runInDurableObject(above, (_i, state) =>
-      state.storage.sql
-        .exec<{ since: number; budgetId: number }>(
-          "DELETE FROM SpendsFrom RETURNING since, budgetId",
-        )
-        .toArray(),
-    );
+    const back = await unreached(ACCOUNTS.agent);
     const cost = await call(
       MID,
       await container(MID),
@@ -911,16 +1011,8 @@ describe("the engine's count, for an agent in githost's container", () => {
     );
     expect(cost.status).toBe(200);
     expect(await spentNow()).toBe(0);
-    await runInDurableObject(above, (_i, state) => {
-      for (const { since, budgetId } of from)
-        state.storage.sql.exec(
-          "INSERT INTO SpendsFrom (accountId, since, budgetId) VALUES (?, ?, ?)",
-          ACCOUNTS.agent,
-          since,
-          budgetId,
-        );
-    });
-    await runs(MID, "budget/spend");
+    await back();
+    await runs(MID, "budget/told");
     expect(await spentNow()).toBe(200);
     expect(await ledgerOf(ACCOUNTS.agent)).toMatchObject([
       { kind: "spend", amount: 200, other: MID, output: 10 },
@@ -1485,6 +1577,243 @@ describe("a team spending one budget", () => {
       await asked(await serviceSeal("auth", "budget", { for: LEAF }), LEAF),
     ).toBe(200);
     expect((await stateOf(ACCOUNTS.agent)).spent).toBe(1e6);
+  });
+});
+
+describe("the running totals an agent sends the budget above it", () => {
+  const MID = 1_099_511_700_003;
+
+  const spentAbove = async (): Promise<number> =>
+    (await stateOf(ACCOUNTS.agent)).spent;
+
+  /** What a restore would put back: the agent's running totals as they are now. */
+  const backup = async (): Promise<() => Promise<void>> => {
+    const kept = await inAgent(
+      MID,
+      (context) => LedgerSql.selectCounting(context.sql, MID).runs,
+    );
+    return async () => {
+      await inAgent(MID, (context) => {
+        context.storage.transactionSync(() => {
+          LedgerSql.save(context, LedgerSql.booksOf(context), { runs: kept });
+        });
+      });
+      // The administrator's third call, and again, as after an answer that was lost.
+      for (let i = 0; i < 2; i++)
+        expect(
+          (
+            await call(
+              MID,
+              await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
+              "POST",
+              "/pitr/ended",
+              null,
+            )
+          ).status,
+        ).toBe(204);
+    };
+  };
+
+  it("counts one once, however often it's sent, and keeps the larger", async () => {
+    await world();
+    await funded(10e6);
+    const total = (microUsd: number): Ledger.Run => ({
+      id: "r1",
+      budgetId: ACCOUNTS.agent,
+      letGo: true,
+      at: 1,
+      lastAt: 2,
+      session: "s1",
+      goal: null,
+      rule: null,
+      model: "claude-opus-5-5",
+      microUsd,
+      uncached: 0,
+      cached: 0,
+      output: microUsd / 20,
+    });
+    const send = async (microUsd: number): Promise<number> => {
+      const sent = await call(
+        ACCOUNTS.agent,
+        await serviceSeal("auth", "budget", { for: MID }),
+        "POST",
+        "/budget/below/spend",
+        {
+          agentId: MID,
+          chain: [ACCOUNTS.agent, ACCOUNTS.person],
+          letGo: true,
+          runs: [total(microUsd)],
+        },
+      );
+      expect(sent.status).toBe(200);
+      return await spentAbove();
+    };
+    expect(await send(400)).toBe(400);
+    expect(await send(400)).toBe(400);
+    expect(await send(1000)).toBe(1000);
+    // Late, and out of order.
+    expect(await send(400)).toBe(1000);
+    expect(await ledgerOf(ACCOUNTS.agent)).toMatchObject([
+      { kind: "set" },
+      { kind: "spend", amount: 1000, other: MID, output: 50 },
+    ]);
+  });
+
+  it("gets there in the end, each to the budget it was spent from, though the agent has its own since and retires", async () => {
+    await world();
+    await funded(10e6);
+    await child(MID, ACCOUNTS.agent);
+    const back = await unreached(ACCOUNTS.agent);
+    await expect(spendMicros(MID, 2e6)).rejects.toThrow();
+    await given(MID, 10);
+    await spendMicros(MID, 1e6);
+    await retires(MID).catch(() => undefined);
+    await back();
+    await runs(MID, "budget/land", "budget/told");
+    expect(await stateOf(ACCOUNTS.agent)).toMatchObject({ spent: 2e6 });
+    expect(await stateOf(MID)).toMatchObject({ spent: 1e6 });
+  });
+
+  const LEAF = 1_099_511_700_004;
+
+  /** What `by` spent, in `id`'s ledger. */
+  const spentBy = async (id: number, by: number): Promise<number> =>
+    await inAgent(id, (context) =>
+      Ledger.usedBy(LedgerSql.booksOf(context), by).reduce(
+        (sum, u) => sum + u.microUsd,
+        0,
+      ),
+    );
+
+  /** `id` spends 5 from `budget`, and 3 more it can't be told of yet: that waits to be sent. */
+  const spendsUnsent = async (id: number, budget: number): Promise<void> => {
+    await spendMicros(id, 5);
+    const back = await unreached(budget);
+    await expect(spendMicros(id, 3)).rejects.toThrow();
+    // Not by itself, before the test says.
+    await inAgent(id, (context) => context.storage.deleteAlarm());
+    await back();
+  };
+
+  const shares = async (dollars: number): Promise<void> => {
+    const share = await call(
+      ACCOUNTS.agent,
+      await seal("agent"),
+      "PUT",
+      "/budget/children/" + String(MID),
+      { amount: dollars * 1e6 },
+    );
+    expect(share.status).toBe(200);
+  };
+
+  it("passes on only the rest when the budget's agent retires", async () => {
+    await world();
+    await funded(20e6);
+    await child(MID, ACCOUNTS.agent);
+    await child(LEAF, MID, [ACCOUNTS.agent]);
+    await shares(10);
+    // It learns whose budget it spends from.
+    await spendsUnsent(LEAF, MID);
+    await retires(MID);
+    await runs(LEAF, "budget/told");
+    expect(await spentBy(MID, LEAF)).toBe(5);
+    expect(await spentBy(ACCOUNTS.agent, LEAF)).toBe(3);
+  });
+
+  it("passes on only the rest when the agent is given a share of its own", async () => {
+    await world();
+    await funded(20e6);
+    await child(MID, ACCOUNTS.agent);
+    await spendsUnsent(MID, ACCOUNTS.agent);
+    await shares(10);
+    await runs(MID, "budget/told");
+    expect(await spentBy(ACCOUNTS.agent, MID)).toBe(5);
+    expect(await spentBy(MID, MID)).toBe(3);
+  });
+
+  it("adds nothing to the agent's own budget once that has closed", async () => {
+    await world();
+    await funded(20e6);
+    await child(MID, ACCOUNTS.agent);
+    await spendsUnsent(MID, ACCOUNTS.agent);
+    await shares(10);
+    // Retired, and the budget above hasn't heard: it still says to ask the agent itself.
+    await retires(MID, false);
+    await inAgent(MID, (context) => BudgetToldOps.tell(context));
+    expect(await spentBy(MID, MID)).toBe(0);
+    await runs(MID, "budget/land", "budget/told");
+    expect(await spentBy(MID, MID)).toBe(0);
+    expect(await spentBy(ACCOUNTS.agent, MID)).toBe(8);
+  });
+
+  it("goes on after a restore without losing or repeating any of it", async () => {
+    await world();
+    await funded(100e6);
+    await child(MID, ACCOUNTS.agent);
+    await spendMicros(MID, 5);
+    const restore = await backup();
+    await spendMicros(MID, 3);
+    expect(await spentAbove()).toBe(8);
+    // The agent's total is 5 again, where its budget has 8.
+    await restore();
+    await spendMicros(MID, 2);
+    expect(await spentAbove()).toBe(10);
+    await runs(MID, "budget/told");
+    expect(await spentAbove()).toBe(10);
+  });
+
+  it("goes on after a restore to before its total began", async () => {
+    await world();
+    await funded(100e6);
+    await child(MID, ACCOUNTS.agent);
+    const restore = await backup();
+    await spendMicros(MID, 3);
+    await restore();
+    await spendMicros(MID, 2);
+    expect(await spentAbove()).toBe(5);
+  });
+
+  it("sends after a restore what its budget never had", async () => {
+    await world();
+    await funded(100e6);
+    await child(MID, ACCOUNTS.agent);
+    const back = await unreached(ACCOUNTS.agent);
+    await expect(spendMicros(MID, 4)).rejects.toThrow();
+    const restore = await backup();
+    await restore();
+    await back();
+    await spendMicros(MID, 2);
+    await runs(MID, "budget/told");
+    expect(await spentAbove()).toBe(6);
+  });
+
+  it("counts a turn once that its budget had from before it kept any", async () => {
+    await world();
+    await funded(100e6);
+    await child(MID, ACCOUNTS.agent);
+    const entry = (id: string): Ledger.Entry => ({
+      ...Ledger.moneyEntry({
+        id,
+        kind: "open",
+        at: Date.now(),
+        microUsd: -7,
+        agentId: MID,
+      }),
+      kind: "spend",
+      model: "claude-opus-5-5",
+    });
+    await inAgent(ACCOUNTS.agent, (context) => {
+      context.storage.transactionSync(() =>
+        LedgerSql.append(context, entry("turn:s1:t1:m")),
+      );
+    });
+    const tells = (...ids: readonly string[]) =>
+      inAgent(MID, (context) =>
+        BudgetSpendOps.spend(context, "test", ids.map(entry), null),
+      );
+    await tells("turn:s1:t1:m");
+    await tells("turn:s1:t1:m", "turn:s1:t2:m");
+    expect(await spentAbove()).toBe(14);
   });
 });
 
@@ -2342,7 +2671,7 @@ describe("the agent's spend, as its home hears it", () => {
     // Spend soon after: one telling, queued for when it may be, however much is spent.
     expect((await report([turn("t1", at, 50)])).status).toBe(200);
     const [first] = await due(agent);
-    expect(first).toBeGreaterThan(at + BudgetToldOps.SPEND_EVERY_MS / 2);
+    expect(first).toBeGreaterThan(at + Ledger.SPEND_EVERY_MS / 2);
     expect((await report([turn("t2", at + 1, 50)])).status).toBe(200);
     expect(await due(agent)).toEqual([first]);
     // Its session's end brings it forward.
@@ -2558,7 +2887,7 @@ describe("a funding named by its Idempotency-Key", () => {
   const budgetOf = async (id: number): Promise<number | null> =>
     (await stateOf(id)).budget;
 
-  it("a person's, asked again, applies once and answers as the first did; another amount under it is 422", async () => {
+  it("a person's, asked again, applies once and answers with the budget as it stands; another amount under it is 422", async () => {
     await world();
     await funded(1_000_000);
     const fund = async (amount: number, key: string) =>
@@ -2568,14 +2897,17 @@ describe("a funding named by its Idempotency-Key", () => {
       });
     const first = await fund(500_000, "retry-1");
     expect(first.status).toBe(200);
-    const again = await fund(500_000, "retry-1");
-    expect(again.status).toBe(200);
-    expect(again.body).toEqual({ ...(first.body as object), replayed: true });
-    expect(await budgetOf(ACCOUNTS.agent)).toBe(1_500_000);
     expect((await fund(700_000, "retry-1")).status).toBe(422);
     expect(await budgetOf(ACCOUNTS.agent)).toBe(1_500_000);
     // Another key is another funding.
     expect((await fund(500_000, "retry-2")).status).toBe(200);
+    const again = await fund(500_000, "retry-1");
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual({
+      state: await stateOf(ACCOUNTS.agent),
+      resumed: false,
+      replayed: true,
+    });
     expect(await budgetOf(ACCOUNTS.agent)).toBe(2_000_000);
     expect(
       (

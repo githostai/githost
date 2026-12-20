@@ -1,4 +1,4 @@
-// The ledger aspect's DO SQL (migrations/ledger/0001-ledger.sql), at an agent's own object: its
+// The ledger aspect's DO SQL (migrations/ledger), at an agent's own object: its
 // budget's entries, and whose budget it spends from. The entries are added up in memory (ledger.ts)
 // the first time they're asked for after the object wakes, and kept added up as more are written: a
 // budget is asked before every call its agents make, and reading it whole each time would cost more
@@ -7,28 +7,22 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
-import migration0001 from "../../migrations/ledger/0001-ledger.sql";
-import migration0002 from "../../migrations/ledger/0002-spend-told.sql";
-import migration0003 from "../../migrations/ledger/0003-ledger-order.sql";
-import own0001 from "../../migrations/ledger-own/0001-own.sql";
+import migration0003 from "../../migrations/ledger/0003-tables.sql";
 import * as Ledger from "./ledger.ts";
 
 /** The ledger aspect's migrations, spread into the Domain's list. Append only. */
 const ledgerMigrations: readonly Migration[] = [
-  { aspect: "ledger", version: 1, name: "ledger", sql: migration0001 },
-  { aspect: "ledger", version: 2, name: "spend-told", sql: migration0002 },
-  { aspect: "ledger", version: 3, name: "ledger-order", sql: migration0003 },
-  // Columns of SpendTold: an aspect of its own, after the table it adds to.
-  { aspect: "ledger-own", version: 1, name: "own", sql: own0001 },
+  { aspect: "ledger", version: 3, name: "tables", sql: migration0003 },
 ];
 
 const COLUMNS =
-  "id, kind, at, microUsd, agentId, otherId, byId, session, goal, rule, model, uncached, cached, output";
+  "id, kind, at, lastAt, microUsd, agentId, otherId, byId, session, goal, rule, model, uncached, cached, output";
 
 type EntryRow = {
   id: string;
   kind: string;
   at: number;
+  lastAt: number | null;
   microUsd: number;
   agentId: number;
   otherId: number | null;
@@ -124,15 +118,70 @@ function forgetTold(sql: SqlStorage, accountId: number): void {
   );
 }
 
-/** The ledger added up, with the last entry written: while that's there, the sums are the table's. */
+/** What the agent counts by: its running totals, and the last turns and calls counted. */
+interface Counting {
+  readonly runs: readonly Ledger.Run[];
+  /** undefined: it has counted none. */
+  readonly counted: readonly string[] | undefined;
+}
+
+/** What a change to the ledger writes with the sums, on their one row. */
+interface Change {
+  /** What the agent itself spent more. */
+  readonly own?: number | undefined;
+  readonly runs?: readonly Ledger.Run[] | undefined;
+  readonly counted?: readonly string[] | undefined;
+}
+
+function selectCounting(sql: SqlStorage, accountId: number): Counting {
+  const row = sql
+    .exec<{ runs: string | null; counted: string | null }>(
+      "SELECT runs, counted FROM SpendTold WHERE accountId = ?",
+      accountId,
+    )
+    .toArray()[0];
+  return {
+    runs: JSON.parse(row?.runs ?? "[]") as readonly Ledger.Run[],
+    counted:
+      row === undefined || row.counted === null
+        ? undefined
+        : (JSON.parse(row.counted) as readonly string[]),
+  };
+}
+
+/** Write what stands beside the entries, and `change`: one row. In the caller's transaction. */
+function save(
+  context: Account.Context,
+  books: Ledger.Books,
+  { own = 0, runs, counted }: Change = {},
+): void {
+  const now = Date.now();
+  const { rev } = context.sql
+    .exec<{ rev: number }>(
+      "INSERT INTO SpendTold (accountId, own, ownSince, runs, counted, books, rev) VALUES (?, ?, ?, ?, ?, ?, 1) " +
+        "ON CONFLICT (accountId) DO UPDATE SET own = own + excluded.own, " +
+        "ownSince = coalesce(ownSince, excluded.ownSince), runs = coalesce(excluded.runs, runs), " +
+        "counted = coalesce(excluded.counted, counted), books = excluded.books, rev = rev + 1 RETURNING rev",
+      context.entity.accountId,
+      own,
+      own > 0 ? now : null,
+      runs === undefined ? null : JSON.stringify(runs),
+      counted === undefined ? null : JSON.stringify(counted),
+      JSON.stringify(Ledger.standingOf(books, now)),
+    )
+    .one();
+  kept.set(context.storage, { books, rev });
+}
+
+/** The ledger added up, as of its `rev`: while the table's is the same, the sums are the table's. */
 interface Kept {
   readonly books: Ledger.Books;
-  readonly last: string;
+  readonly rev: number;
 }
 
 /**
- * By the object's storage, which is there as long as the object is. An entry written in a transaction
- * that was rolled back isn't in the table, and then the sums are read again.
+ * By the object's storage, which is there as long as the object is. A change in a transaction that was
+ * rolled back leaves the table at another `rev`, and then the sums are read again.
  */
 const kept = new WeakMap<object, Kept>();
 
@@ -141,19 +190,30 @@ function booksOf(context: Account.Context): Ledger.Books {
   const { sql, storage } = context;
   const { accountId } = context.entity;
   const held = kept.get(storage);
-  if (held !== undefined && selectEntry(context, held.last) !== undefined)
-    return held.books;
+  const row = sql
+    .exec<{ rev: number }>(
+      "SELECT rev FROM SpendTold WHERE accountId = ?",
+      accountId,
+    )
+    .toArray()[0];
+  const rev = row?.rev ?? 0;
+  if (held?.rev === rev) return held.books;
   const books = Ledger.newBooks(accountId);
-  let last: string | undefined;
   for (const row of sql.exec<EntryRow>(
     "SELECT " + COLUMNS + " FROM Ledger WHERE accountId = ? ORDER BY at, id",
     accountId,
-  )) {
+  ))
     Ledger.add(books, fromRow(row));
-    last = row.id;
-  }
-  if (last === undefined) kept.delete(storage);
-  else kept.set(storage, { books, last });
+  const was = sql
+    .exec<{ books: string | null }>(
+      "SELECT books FROM SpendTold WHERE accountId = ?",
+      accountId,
+    )
+    .toArray()[0]?.books;
+  // None from before they were kept: the entries still say it all.
+  if (was !== undefined && was !== null)
+    Ledger.restand(books, JSON.parse(was) as Ledger.Standing);
+  kept.set(storage, { books, rev });
   return books;
 }
 
@@ -172,6 +232,43 @@ function selectEntry(
   return row === undefined ? undefined : fromRow(row);
 }
 
+/**
+ * Add a spend to the entry `id` of many calls, begun at `since`, and to the sums, which the caller saves.
+ * In its transaction: until it saves, the sums held are nobody's, in case it fails.
+ */
+function merge(
+  context: Account.Context,
+  books: Ledger.Books,
+  id: string,
+  since: number,
+  e: Ledger.Entry,
+): void {
+  kept.delete(context.storage);
+  context.sql
+    .exec(
+      "INSERT INTO Ledger (accountId, id, kind, at, lastAt, microUsd, agentId, session, goal, rule, model, uncached, cached, output) " +
+        "VALUES (?, ?, 'spend', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (accountId, id) DO UPDATE SET " +
+        "lastAt = max(coalesce(lastAt, at), excluded.lastAt), microUsd = microUsd + excluded.microUsd, " +
+        "uncached = uncached + excluded.uncached, cached = cached + excluded.cached, " +
+        "output = output + excluded.output RETURNING id",
+      context.entity.accountId,
+      id,
+      since,
+      e.at,
+      e.microUsd,
+      e.agentId,
+      e.session,
+      e.goal,
+      e.rule,
+      e.model,
+      e.uncached,
+      e.cached,
+      e.output,
+    )
+    .toArray();
+  Ledger.add(books, e, true);
+}
+
 /** Write an entry; false when it's here already, whatever it says. In the caller's transaction. */
 function append(context: Account.Context, e: Ledger.Entry): boolean {
   const books = booksOf(context);
@@ -179,12 +276,13 @@ function append(context: Account.Context, e: Ledger.Entry): boolean {
     .exec<{ id: string }>(
       "INSERT INTO Ledger (accountId, " +
         COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (accountId, id) DO NOTHING RETURNING id",
       context.entity.accountId,
       e.id,
       e.kind,
       e.at,
+      e.lastAt ?? null,
       e.microUsd,
       e.agentId,
       e.otherId,
@@ -199,31 +297,10 @@ function append(context: Account.Context, e: Ledger.Entry): boolean {
     )
     .toArray();
   if (written.length === 0) return false;
+  kept.delete(context.storage);
   Ledger.add(books, e);
-  kept.set(context.storage, { books, last: e.id });
+  save(context, books);
   return true;
-}
-
-/** The ledger as it stood once `id` was written: its entries up to it, added up. */
-function booksAt(
-  context: Account.Context,
-  e: Ledger.Entry,
-  through: boolean,
-): Ledger.Books {
-  const books = Ledger.newBooks(context.entity.accountId);
-  for (const row of context.sql.exec<EntryRow>(
-    "SELECT " +
-      COLUMNS +
-      " FROM Ledger WHERE accountId = ? AND (at < ? OR (at = ? AND id " +
-      (through ? "<=" : "<") +
-      " ?)) ORDER BY at, id",
-    context.entity.accountId,
-    e.at,
-    e.at,
-    e.id,
-  ))
-    Ledger.add(books, fromRow(row));
-  return books;
 }
 
 /** Spends from before `until` that aren't closed into their days yet. */
@@ -234,22 +311,23 @@ const OPEN =
 
 /**
  * Close the spends from before `until`: one entry for each day, agent, session, goal, rule and model,
- * in place of one a call. Nothing a page shows changes.
+ * in place of one a call. Nothing a page shows changes. For entries from before spends were added
+ * together as they come (merge): it goes once none is left.
  */
 function closeDays(context: Account.Context, until: number): void {
   const { accountId } = context.entity;
   context.storage.transactionSync(() => {
     context.sql
       .exec(
-        "INSERT INTO Ledger (accountId, id, kind, at, microUsd, agentId, session, goal, rule, model, uncached, cached, output) " +
+        "INSERT INTO Ledger (accountId, id, kind, at, lastAt, microUsd, agentId, session, goal, rule, model, uncached, cached, output) " +
           "SELECT accountId, '" +
           Ledger.CLOSED +
           "' || json_array(date(at / 1000, 'unixepoch'), agentId, session, goal, rule, model), 'spend', " +
-          "max(at), sum(microUsd), agentId, session, goal, rule, model, sum(uncached), sum(cached), sum(output) " +
+          "min(at), max(at), sum(microUsd), agentId, session, goal, rule, model, sum(uncached), sum(cached), sum(output) " +
           "FROM Ledger WHERE " +
           OPEN +
           " GROUP BY accountId, date(at / 1000, 'unixepoch'), agentId, session, goal, rule, model " +
-          "ON CONFLICT (accountId, id) DO UPDATE SET at = max(at, excluded.at), " +
+          "ON CONFLICT (accountId, id) DO UPDATE SET lastAt = max(coalesce(lastAt, at), excluded.lastAt), " +
           "microUsd = microUsd + excluded.microUsd, uncached = uncached + excluded.uncached, " +
           "cached = cached + excluded.cached, output = output + excluded.output RETURNING id",
         accountId,
@@ -311,22 +389,29 @@ function setFrom(
 
 /** Every budget it has spent from, the one it spends from now first. */
 function selectAllFrom(sql: SqlStorage, accountId: number): number[] {
-  return sql
-    .exec<{ budgetId: number }>(
-      "SELECT budgetId FROM SpendsFrom WHERE accountId = ? GROUP BY budgetId ORDER BY max(since) DESC",
-      accountId,
-    )
-    .toArray()
-    .map((row) => row.budgetId);
+  return (
+    sql
+      .exec<{ budgetId: number }>(
+        "SELECT budgetId FROM SpendsFrom WHERE accountId = ? ORDER BY since DESC",
+        accountId,
+      )
+      .toArray()
+      .map((row) => row.budgetId)
+      // Each once, where it was newest: read in the key's order, so nothing is sorted.
+      .filter((id, i, all) => all.indexOf(id) === i)
+  );
 }
 
+export type { Change };
 export {
+  merge,
+  save,
+  selectCounting,
   forgetTold,
   selectTold,
   setTold,
   setToldDue,
   append,
-  booksAt,
   booksOf,
   closeDays,
   from,

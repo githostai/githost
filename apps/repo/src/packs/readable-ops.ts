@@ -51,14 +51,18 @@ function readableFor(
  * The roots a clone may reach (program design/clone-carries.md, step 2): what the advertisement
  * shows (git-sql.ts selectAdvertised), every ref but review refs, and the heads of pull requests
  * whose head is here, but not one a removal let go of. Every other root only keeps what it reaches: kept tips, review refs, other
- * pulls' heads, bases and merge commits, the queue, open decisions, drafts, objects made through
+ * pulls' heads, bases and merge commits, the queue, drafts, objects made through
  * the API. Reclaim copies
  * them first, so a root that's both is visible.
+ *
+ * `+head_repo_id` keeps SQLite off the index by head repository (pulls_head), which holds nearly
+ * every pull: asked for a stretch of ids (PacksSql.compareRootsPage), it would read them all for
+ * each page, where the index by head reads the stretch.
  */
 const visibleQueries = (repoId: number): readonly string[] => [
   "SELECT rowid AS k, oid FROM refs WHERE name NOT LIKE 'refs/reviews/%'",
   "SELECT rowid AS k, peeled AS oid FROM refs WHERE peeled IS NOT NULL AND name NOT LIKE 'refs/reviews/%'",
-  `SELECT rowid AS k, head_oid AS oid FROM pulls WHERE head_repo_id = ${String(Math.trunc(repoId))} AND let_go_at IS NULL`,
+  `SELECT rowid AS k, head_oid AS oid FROM pulls WHERE +head_repo_id = ${String(Math.trunc(repoId))} AND let_go_at IS NULL`,
 ];
 
 /**

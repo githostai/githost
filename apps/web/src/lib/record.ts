@@ -1,11 +1,8 @@
 /**
  * The record home's data: a repository with `.githost/` read as where things stand. The shape is
- * the record summary's, GET /api/repos/:repo/record (docs/api/record.md "The record summary"): computed
- * by the engine after ref updates, read in one bounded request.
+ * the record summary's (docs/api/record.md "The record summary"): computed by the engine after ref
+ * updates, read in one bounded request (lib/repo/record-summary.ts).
  */
-import type { ReachMark } from "./reach";
-import { issueSlug } from "@githost/lib/record-page";
-import { ApiError, type Api } from "./api";
 import { repoPath } from "./format";
 
 export type Who = {
@@ -91,259 +88,8 @@ export type RecordBranch = {
  */
 export type RecordActivity = Commit & { branch: string; project: string };
 
-/** A folder's README.md, describing an issue folder (never a card). */
-export type Description = {
-  path: string;
-  markdown: string;
-  truncated: boolean;
-  /** The branch it was read from; null: the default branch. */
-  branch: string | null;
-};
-/** An issue file on a board (docs/api/record.md "Board"). */
-export type Card = {
-  path: string;
-  project: string;
-  title: string;
-  /** Its state when its schema (its own, else the page's) lists it; null: "No state". */
-  column: string | null;
-  /** Its state as written, listed or not; null without one. */
-  state: string | null;
-  /** As written; ordered as a number. */
-  rank: string | null;
-  assignees: string[];
-  /** The account each assignee is, as the page names them; undefined: the directory knows none. */
-  assignee_accounts?: {
-    [name: string]:
-      | { login: string; kind: "user" | "agent"; revoked?: true }
-      | undefined;
-  };
-  labels: string[];
-  /** When the file last changed (its newest commit); null when unknown. */
-  updated: string | null;
-  /** Read from its project's branch; null: the default branch. */
-  branch: string | null;
-  /** Its project's branch and the default branch both changed it since they last met; read from the branch. */
-  diverged: boolean;
-  /** The issue its `parent:` names; title null when no issue is there. Null without one. */
-  parent: { path: string; title: string | null } | null;
-  /** Its direct children, how many are closed (the schema's last state), and how many open ones are due after it. Null without any. */
-  children: { total: number; closed: number; late: number } | null;
-  /** The date it's needed by (YYYY-MM-DD); null without one. */
-  due: string | null;
-  /** When the work starts (YYYY-MM-DD); null without one. Absent from older reads. */
-  start?: string | null;
-  /** Open, and its date has passed. */
-  past_due: boolean;
-  /** May the viewer's path grants write its file? True without any: the Move menu shows only where it is. */
-  movable: boolean;
-  /** Why not, as a sentence, where the viewer writes here but not to this card's file; null otherwise. */
-  held: string | null;
-  /** Its own project's schema when a project below the page has one: the keys and states it's placed and moved by. Null: the page's. */
-  schema: {
-    project: string;
-    column: string;
-    order: string;
-    due: string;
-    states: string[];
-  } | null;
-};
-/** GET /api/repos/:repo/record/board[?project=<path>]: a project's issues by column, rolled up from the projects below it. */
-export type Board = {
-  project: string;
-  /** May the viewer add and rename columns (push to the schema file's branch, its path grants reaching the file)? */
-  columns_editable: boolean;
-  /** The front-matter key it groups by, and the one it orders by. */
-  column: string;
-  order: string;
-  /** The closed column: the state's last value. */
-  closed: string | null;
-  /** The `due` filter it was read with; null without one. */
-  due: string | null;
-  /** The page's schema's state values: what its own cards move among (a card with `schema`, its own). */
-  states: string[];
-  /** The index is being rebuilt: the cards are its last complete build. */
-  pending: boolean;
-  built_from: string | null;
-  /** "No state" (value null) first when any card lacks the key, then the listed columns, then others in use. At most 50 cards each; `count` is the column's size. */
-  /** `unlisted`: a state set that no schema here lists, a column of its own before the closed one. */
-  columns: ({
-    value: string | null;
-    count: number;
-    cards: Card[];
-    unlisted: boolean;
-  } & ColumnDetails)[];
-  /** The page's issue folder's README. */
-  description: Description | null;
-};
-/** Who wrote or did something in a conversation: from the commit, for an issue file (docs/api/record.md "Conversations, one model"). */
-export type ConversationWho = {
-  login: string | null;
-  name: string;
-  /** null when githost can't tell (a commit whose email claims no account). */
-  kind: "user" | "agent" | null;
-  /** Who pushed the commit, when that isn't the author and githost saw the push. */
-  pushed_by: string | null;
-  /**
-   * What the commit's author line names, for an issue file's text: where that isn't who githost saw
-   * push it (who this is), or githost saw no push. A claim anyone can write, shown as one.
-   */
-  claimed?: string | undefined;
-};
-/** The colors a column can be (docs/api/issues.md "Column details"): identities, never statuses. */
-export const COLUMN_COLORS = [
-  "gray",
-  "blue",
-  "green",
-  "yellow",
-  "orange",
-  "red",
-  "pink",
-  "purple",
-] as const;
-export type ColumnColor = (typeof COLUMN_COLORS)[number];
-/** What a column says besides its name: the page's schema's `x-columns`, null for the others. */
-export type ColumnDetails = {
-  color: ColumnColor | null;
-  description: string | null;
-  limit: number | null;
-};
-/** A board's columns changed: the schema file written, the columns now, the issues moved, the commit. */
-export type ColumnChange = {
-  project: string;
-  schema: string;
-  columns: string[];
-  moved: number;
-  commit: string;
-};
-/** One change an issue file's history records: a commit's change to its state, column, rank,
- *  assignees, labels or title (docs/api/issues.md "Conversations"). */
-export type FileEvent = {
-  kind:
-    | "closed"
-    | "reopened"
-    | "moved"
-    | "reordered"
-    | "labeled"
-    | "unlabeled"
-    | "assigned"
-    | "unassigned"
-    | "renamed";
-  who: ConversationWho | null;
-  at: string;
-  label?: string;
-  assignee?: string;
-  /** moved: the column before and after; reordered: the rank; renamed: the title; reopened: the state now. */
-  from?: string | null;
-  to?: string | null;
-};
-/** One entry: the issue's own text (the opening, its id the issue file's path), or a comment (its file's path). */
-export type ConversationEntry = {
-  id: string;
-  author: ConversationWho | null;
-  at: string | null;
-  markdown: string;
-  /** Cut at 16 KiB: the whole file is at its path. */
-  truncated: boolean;
-  /** When it last changed, if after it was written; null otherwise. */
-  edited: string | null;
-  /** Who last changed it, for an issue file's text, when that isn't its author. */
-  edited_by?: ConversationWho | undefined;
-  /** The Markdown as HTML, sanitized with references linked; absent when it wasn't rendered (show the text). */
-  body_html?: string | undefined;
-  /** The agents its author asked to look now, as collab judged it at submit (lib/reach.ts ReachMark). */
-  reach?: ReachMark[] | undefined;
-};
-/** GET /api/repos/:repo/conversations/file:<path>: an issue file, its entries, its parent and children. */
-export type FileConversation = {
-  subject: {
-    id: string;
-    title: string;
-    state: "open" | "closed";
-    /** The schema's state key's value: its board column. */
-    column: string | null;
-    assignees: string[];
-    labels: string[];
-    author: ConversationWho | null;
-    created: string | null;
-    updated: string;
-    comments: number;
-    /** Its number in the repository's one sequence, as a numbered issue's; null before the index gives it one. */
-    number: number | null;
-    path: string | null;
-    project: string | null;
-    branch: string | null;
-    /** Its project's branch and the default branch both changed it since they met: shown from the branch (docs/api/record.md "Where a project's issues are read"). */
-    diverged: boolean;
-    front: { [key: string]: string | string[] };
-    /** The date it's needed by (YYYY-MM-DD); null without one. */
-    due: string | null;
-    /** Open, and its date has passed. */
-    past_due: boolean;
-  };
-  /** The opening first (first page only), then comments in order. */
-  entries: ConversationEntry[];
-  /** An issue file's history on the first page, newest first: what each commit changed (docs/api/issues.md). */
-  events: FileEvent[];
-  /** Why the history stops short of the opening: older ones fell past the 50 kept, or came before
-   *  the index kept history; null when it reaches back to the opening. */
-  events_earlier: "dropped" | "not_indexed" | null;
-  /** The issue it names as its parent; null without one. */
-  parent: {
-    path: string;
-    found: boolean;
-    title: string | null;
-    state: "open" | "closed" | null;
-    moved_to: string | null;
-  } | null;
-  children: {
-    /** Its subtree, at any depth; `closed` of them done. */
-    total: number;
-    counts: { [state: string]: number };
-    closed: number;
-    /** Direct children, ≤ 50 by path. */
-    items: {
-      id: string;
-      title: string;
-      state: "open" | "closed";
-      column: string | null;
-      assignees: string[];
-      /** Its date (YYYY-MM-DD); null without one. */
-      due: string | null;
-    }[];
-    more: boolean;
-    /** Open direct children due after this one, earliest first, ≤ 20. */
-    late: { id: string; title: string; due: string }[];
-    stale: { count: number; paths: string[] };
-  } | null;
-  count: number;
-  next: string | null;
-  pending: boolean;
-  viewer: { write: boolean; comment: boolean; triage: boolean };
-};
 const segs = (path: string) =>
   path.split("/").map(encodeURIComponent).join("/");
-/** A board card's path for a numbered issue, `#12` (the record's board), else null for an issue file. */
-export const numberedOf = (path: string): number | null =>
-  /^#\d+$/.test(path) ? Number(path.slice(1)) : null;
-/**
- * An issue's page from a card's path: an issue file's under Issues at its own path, less a root
- * issues/ folder (/<owner>/<repo>/issues/<path>.md), a numbered issue's (`#12`) at its number.
- */
-export const issueFilePath = (repo: string, path: string) => {
-  const n = numberedOf(path);
-  return `${repoPath(repo)}/issues/${n === null ? segs(issueSlug(path)) : String(n)}`;
-};
-/** A project's own folder name is a page's word (`board`, `overview`): its pages take the word after it too. */
-const reserved = (project: string) => /(^|\/)(board|overview)$/.test(project);
-/**
- * A folder's board: every project folder's at /projects/board, a project's at /projects/<path>
- * (/projects/<path>/board when the folder itself is named board or overview). The Projects tab
- * itself lists the repository's linked Projects (projectsPath).
- */
-export const boardPath = (repo: string, project = "") =>
-  project === ""
-    ? `${repoPath(repo)}/projects/board`
-    : `${repoPath(repo)}/projects/${segs(project)}${reserved(project) ? "/board" : ""}`;
 /** The Projects tab: the repository's linked Projects (GitHub's Projects v2). */
 export const projectsPath = (repo: string) => `${repoPath(repo)}/projects`;
 /** The record summary of the root (`GET …/record`) or of a project (`?project=<path>`): docs/api/record.md "The record summary". */
@@ -371,28 +117,7 @@ export type Record = {
   branches_truncated: boolean;
   notes: RecordNote[];
   activity: RecordActivity[];
-  /** Open issues assigned to this viewer, here and below; null without `issues:` in .githost/config. */
-  issues: { assigned: Card[] } | null;
 };
-
-/** Whether a repository holds any project: a status or plan file at its root or in a folder. Every
- * repository's record answers (projects are found by convention), so this, not a 404, is what
- * says there's something for the Overview to roll up. */
-export const holdsProjects = (r: Record): boolean =>
-  r.project !== null || r.projects.length > 0;
-
-/** The record of the repository's root, or of the project at `project`; null when there's none
- * (no `.githost/` on the default branch, or no project at that path). */
-export async function loadRecord(
-  api: Api,
-  repo: string,
-  project = "",
-): Promise<Record | null> {
-  return api.record(repo, project).catch((e) => {
-    if (e instanceof ApiError && e.status === 404) return null;
-    throw e;
-  });
-}
 
 /** How a record names someone: their login where the email claims one, else the commit's name. */
 export const whoName = (w: Who): string => w.login ?? w.name;
@@ -428,35 +153,9 @@ export function projectLine(p: RecordProject): string | null {
   return line === undefined || line === null ? null : line;
 }
 
-/**
- * A project's page: the root project's is the repository's Overview (its root), another's
- * /projects/<its path>. /projects/<path>/board is always a board (/projects/board every project's),
- * so a project folder named `board` would be its parent's board: its page, and one named
- * `overview`'s, is /projects/<its path>/overview. projectOf reads either back.
- */
+/** A project folder's page: the root's is the repository's Overview, another's /projects/<its path>. */
 export const recordPath = (repo: string, project = ""): string =>
-  project === ""
-    ? repoPath(repo)
-    : `${repoPath(repo)}/projects/${segs(project)}/overview`;
-/**
- * What a /projects/<path> page is: a project's overview (its path then `/overview`), or its board
- * (its path, or its path then `/board`, the older address). `canonical` is false where the address
- * is an older one boardPath no longer writes.
- */
-export const projectRoute = (
-  path: string,
-): { page: "board" | "overview"; project: string; canonical: boolean } => {
-  const m = /^(?:(.*)\/)?(overview|board)$/.exec(path);
-  if (m === null) return { page: "board", project: path, canonical: true };
-  const project = m[1] ?? "";
-  if (m[2] === "overview")
-    return { page: "overview", project, canonical: true };
-  return {
-    page: "board",
-    project,
-    canonical: project === "" || reserved(project),
-  };
-};
+  project === "" ? repoPath(repo) : `${projectsPath(repo)}/${segs(project)}`;
 /**
  * What to call a plan or status file: its heading, unless that's only a generic word ("Plan",
  * "Status", "README", "Notes"), which says nothing beside "Plan:"; then its path.
@@ -464,31 +163,4 @@ export const projectRoute = (
 export function docName(heading: string | null, path: string): string {
   const h = heading !== null && heading !== "" ? plain(heading) : "";
   return h === "" || /^(plan|status|readme|notes?|todo)$/i.test(h) ? path : h;
-}
-
-/**
- * When the viewer last looked at each Record page, by "repo/path": one small cookie (no request
- * of its own), at most 40 pages, the oldest dropped first. A browser's, like the Overview's.
- */
-export const RECORD_SEEN_COOKIE = "githost_record_seen";
-export function readSeen(cookie: string | undefined): Map<string, number> {
-  try {
-    const o = JSON.parse(cookie ?? "{}") as { [page: string]: unknown };
-    return new Map(
-      Object.entries(o).filter(
-        (e): e is [string, number] => typeof e[1] === "number",
-      ),
-    );
-  } catch {
-    return new Map();
-  }
-}
-export function writeSeen(
-  seen: Map<string, number>,
-  key: string,
-  at: number,
-): string {
-  seen.delete(key);
-  seen.set(key, at);
-  return JSON.stringify(Object.fromEntries([...seen].slice(-40)));
 }

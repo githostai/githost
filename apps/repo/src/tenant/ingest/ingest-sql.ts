@@ -1,19 +1,11 @@
 // The ingest aspect's table: how far each delivering stream has been applied.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/ingest/0001-ingest.sql";
-import migration0002 from "../../../migrations/ingest/0002-epoch.sql";
-import migration0003 from "../../../migrations/ingest/0003-rejected.sql";
-import migration0004 from "../../../migrations/ingest/0004-words.sql";
-import migration0005 from "../../../migrations/ingest/0005-latest.sql";
+import migration0005 from "../../../migrations/ingest/0005-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Ingest from "./ingest.ts";
 
 const ingestMigrations: readonly Migration[] = [
-  { aspect: "ingest", version: 1, name: "ingest", sql: migration0001 },
-  { aspect: "ingest", version: 2, name: "epoch", sql: migration0002 },
-  { aspect: "ingest", version: 3, name: "rejected", sql: migration0003 },
-  { aspect: "ingest", version: 4, name: "words", sql: migration0004 },
-  { aspect: "ingest", version: 5, name: "latest", sql: migration0005 },
+  { aspect: "ingest", version: 5, name: "tables", sql: migration0005 },
 ];
 
 type StreamRow = { readonly ackedSeq: number; readonly epoch: number };
@@ -165,6 +157,24 @@ function deleteRejected(
   );
 }
 
+/** Whether an event the stream sent before `seq` was refused and is kept, so replay may ask what came after. */
+function anyRejectedBefore(
+  sql: SqlStorage,
+  stream: Ingest.StreamRef,
+  seq: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM rejected WHERE stream_kind = ? AND stream_id = ? AND seq < ? LIMIT 1",
+        stream.kind,
+        stream.id,
+        seq,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** A state event of `type` applied at `seq`: kept as the stream's newest of it, if it is. */
 function setLatest(
   sql: SqlStorage,
@@ -191,7 +201,7 @@ function clearLatest(sql: SqlStorage, stream: Ingest.StreamRef): void {
   );
 }
 
-/** The newest seq of a state event of `type` the stream applied here; 0 when none. */
+/** The newest seq of a state event of `type` the stream applied here after one it refused; 0 when none. */
 function selectLatest(
   sql: SqlStorage,
   stream: Ingest.StreamRef,
@@ -216,6 +226,7 @@ function anyRejected(sql: SqlStorage): boolean {
 export {
   ingestMigrations as migrations,
   anyRejected,
+  anyRejectedBefore,
   clearLatest,
   deleteRejected,
   insertRejected,

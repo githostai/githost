@@ -3,15 +3,13 @@
 // a repository ≤ REPO_GLOBS, and a ring page ≤ RING_PAGE watches.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/watches-repo/0001-watches.sql";
-import migration0002 from "../../migrations/watches-repo/0002-once.sql";
+import migration0002 from "../../migrations/watches-repo/0002-tables.sql";
 import type * as Repo from "../repo/repo.ts";
 import * as Watches from "./watches.ts";
 import { prefixOf as prefixOfGlob } from "./watches-glob.ts";
 
 const watchesMigrations: readonly Migration[] = [
-  { aspect: "watches", version: 1, name: "watches", sql: migration0001 },
-  { aspect: "watches", version: 2, name: "once", sql: migration0002 },
+  { aspect: "watches", version: 2, name: "tables", sql: migration0002 },
 ];
 
 const VERSIONS_TABLE = "watches_versions";
@@ -135,21 +133,40 @@ function putGlobs(
 }
 
 /**
- * The glob index, built again from the watches a restore brought, so they fire: an export leaves
- * watch_globs out as derived. Into an empty table.
+ * The glob index built again from the watches a restore brought, a page past `after` (a watch's
+ * account and id, as JSON) at a time: an export leaves it out as derived. How many it took, and the
+ * last.
  */
-function rebuildGlobs(sql: SqlStorage): void {
-  for (const r of sql
+function putGlobsFrom(
+  sql: SqlStorage,
+  after: string | null,
+  limit: number,
+): { readonly taken: number; readonly last: string | undefined } {
+  const [account, watch] =
+    after === null ? [-1, ""] : (JSON.parse(after) as [number, string]);
+  const page = sql
     .exec<{
       accountId: number;
       watchId: string;
       ref: string;
       paths: string;
     }>(
-      "SELECT account_id AS accountId, watch_id AS watchId, ref, paths FROM watches",
+      "SELECT account_id AS accountId, watch_id AS watchId, ref, paths FROM watches " +
+        "WHERE (account_id, watch_id) > (?, ?) ORDER BY account_id, watch_id LIMIT ?",
+      account,
+      watch,
+      limit,
     )
-    .toArray())
-    putGlobs(sql, { ...r, paths: strings(r.paths) });
+    .toArray();
+  for (const r of page) putGlobs(sql, { ...r, paths: strings(r.paths) });
+  const last = page.at(-1);
+  return {
+    taken: page.length,
+    last:
+      last === undefined
+        ? undefined
+        : JSON.stringify([last.accountId, last.watchId]),
+  };
 }
 
 /** Write `w` as `ref`'s watch with its glob index, replacing what was there. */
@@ -506,7 +523,7 @@ function selectNextSweepDue(sql: SqlStorage): number | null {
 
 export type { PendingRow, PendingInsert, GlobRow };
 export {
-  rebuildGlobs,
+  putGlobsFrom,
   watchesMigrations as migrations,
   VERSIONS_TABLE,
   selectWatch as select,

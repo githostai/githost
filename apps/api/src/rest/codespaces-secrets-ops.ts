@@ -8,7 +8,7 @@
 // - `held_back` (MECHANISMS.md §9): null, or `{hosts, headers?, calls?}` (lib's KeyPlace, snake_case). A held-back
 //   secret never enters a machine: the machine sees a stand-in, and the egress puts the value in only toward
 //   those hosts. `headers` absent: the model login's own header, else `authorization` as a bearer token; `calls`
-//   absent: any call there. `where` is its older name, still read and answered.
+//   absent: any call there.
 // - at a person's own account, `agents` (`all` or `selected`) and `selected_agent_ids`, beside GitHub's
 //   repositories, and `…/:name/agents` as `…/:name/repositories` (access.md §5, "which of my agents").
 //
@@ -95,7 +95,6 @@ function accountShape(
         }
       : {}),
     held_back: s.place,
-    where: s.place,
   };
 }
 
@@ -105,19 +104,17 @@ const repoShape = (s: Codespaces.SecretVal) => ({
   created_at: iso(s.createdAt),
   updated_at: iso(s.updatedAt),
   held_back: s.place,
-  where: s.place,
 });
 
 /**
- * A PUT's `held_back` (or its older name `where`) as the store takes a place: absent, kept; null, cleared;
+ * A PUT's `held_back` as the store takes a place: absent, kept; null, cleared;
  * `{hosts}` filled out with the name's default headers and any call. The store checks the whole (lib's readPlace).
  */
 function placeIn(
   body: Record<string, unknown>,
   name: string,
 ): { place?: unknown } {
-  const raw =
-    body["held_back"] !== undefined ? body["held_back"] : body["where"];
+  const raw = body["held_back"];
   if (raw === undefined) return {};
   if (raw === null) return { place: null };
   if (typeof raw !== "object" || Array.isArray(raw))
@@ -170,10 +167,12 @@ function valueIn(
       return invalid("encrypted_value and key_id must be strings");
     return { encrypted, keyId };
   }
-  const value = body["value"];
-  if (value === undefined) return undefined;
-  if (typeof value !== "string") return invalid("value must be a string");
-  return { value };
+  // GitHub's PUT only: a value in clear is refused (MECHANISMS.md §9).
+  if (body["value"] !== undefined)
+    return invalid(
+      "send encrypted_value and key_id: the value sealed to codespaces/secrets/public-key, as gh secret set does",
+    );
+  return undefined;
 }
 
 const VISIBILITIES = ["all", "private", "selected"] as const;
@@ -475,6 +474,7 @@ async function repoRoute(
       ? { encrypted_value: body["encrypted_value"] }
       : {}),
     ...(typeof body["key_id"] === "string" ? { key_id: body["key_id"] } : {}),
+    // Passed on so the Repo front refuses it in GitHub's words (codespaces-repo-http.ts valueOf).
     ...(typeof body["value"] === "string" ? { value: body["value"] } : {}),
     // `where` is what Repo's front reads: the same place, filled out as an account's (placeIn).
     ...(() => {

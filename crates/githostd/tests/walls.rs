@@ -18,7 +18,7 @@
 //! line is printed for each step: `kept`, `READ`, `works` or `BROKEN`, with the answer's start, or
 //! `absent` for a tool Claude Code didn't offer the session, which shows nothing.
 //!
-//! - `WALLS_GITHOSTD=<path>`: try another build. One from before the walls should print `READ`,
+//! - `GITHOSTD=<path>`: try another build. One from before the walls should print `READ`,
 //!   which shows the steps can tell.
 //! - `WALLS_GITHOST=http://<name>:<port>`: needed on Linux, where Claude Code's proxy refuses a
 //!   name that leads to the computer it's on. The made-up githost listens at that port on every
@@ -473,7 +473,7 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     write(
         &home.join("config.json"),
         &json!({
-            "host": fake.url, "plugin_dir": plugin, "capacity": 4, "claude": claude, "min_free_bytes": 0, "tick_secs": 1,
+            "host": fake.url, "capacity": 4, "claude": claude, "min_free_bytes": 0, "tick_secs": 1,
             "report_secs": 5, "idle_sleep_secs": 5, "permission_mode": "bypassPermissions", "setting_sources": "user,project,local",
             "pass_env": ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_AUTOUPDATER"]
         })
@@ -481,7 +481,7 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     );
     write(&home.join("runner-token"), &fake.runner_token);
     let built =
-        std::env::var("WALLS_GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githostd").into());
+        std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
     // As Homebrew installs it: a folder for each version, and a link to the one in use.
     let version = |v: &str| {
         let at = base.join("cellar").join(v).join("githostd");
@@ -844,7 +844,8 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
         );
     }
     fake.release("slow");
-    // githost's plugin, in Claude Code's own process, writes down what each request used.
+    // githost's plugin, the one githostd carries, runs in Claude Code's own process and writes down
+    // what each request used.
     if home.join("sessions/s-tries/uncounted.json").exists() {
         println!("works   githost's plugin");
     } else {

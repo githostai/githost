@@ -56,8 +56,8 @@ const LIMIT_KEY = "instance-export";
 
 /** A segment: anything but a slash (a name the route looks up, never passes on as a path). */
 const NAME = "[^/]+";
-/** A repository as backup.ts names it, `owner%2Fname`: never the owner form, whose `:repo` slot is another route's. */
-const REPO = "[A-Za-z0-9_-][A-Za-z0-9._-]*%2[Ff][A-Za-z0-9_-][A-Za-z0-9._-]*";
+/** A repository as backup.ts names it, `owner/name`. */
+const REPO = "[A-Za-z0-9_-][A-Za-z0-9._-]*/[A-Za-z0-9_-][A-Za-z0-9._-]*";
 /** An export's id or a table's name: no dot first, so never `.` or `..` in RepoService's URL. */
 const ID = "[A-Za-z0-9_-][A-Za-z0-9._-]*";
 const EXPORT = "/api/repos/" + REPO + "/export";
@@ -73,8 +73,11 @@ const EXPORT_READS: readonly (readonly [string, RegExp])[] = [
   ["GET", new RegExp("^/api/v3/admin/accounts/" + NAME + "/plan$")],
   ["GET", /^\/api\/admin\/signin$/],
   ["GET", /^\/api\/admin\/repos$/],
-  ["GET", new RegExp("^/api/orgs/" + NAME + "/(members|teams)$")],
-  ["GET", new RegExp("^/api/orgs/" + NAME + "/teams/" + NAME + "/members$")],
+  ["GET", new RegExp("^/api/admin/orgs/" + NAME + "/(members|teams)$")],
+  [
+    "GET",
+    new RegExp("^/api/admin/orgs/" + NAME + "/teams/" + NAME + "/members$"),
+  ],
   ["POST", new RegExp("^" + EXPORT + "$")],
   ["GET", new RegExp("^" + EXPORT + "/" + ID + "$")],
   ["DELETE", new RegExp("^" + EXPORT + "/" + ID + "$")],
@@ -95,6 +98,8 @@ const EXPORT_READS: readonly (readonly [string, RegExp])[] = [
     "GET",
     new RegExp("^" + EXPORT + "/" + ID + "/keys/(keys|users|used|secrets)$"),
   ],
+  // Each owner's statuses (admin/admin-statuses.ts), a page at a time.
+  ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/statuses$")],
   // Every Project on the instance (admin/admin-projects.ts), by its id: its export, and nothing else of it.
   ["GET", /^\/api\/admin\/projects$/],
   ["POST", new RegExp("^" + PROJECT_EXPORT + "$")],

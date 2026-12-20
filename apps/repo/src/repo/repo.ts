@@ -160,6 +160,11 @@ interface RepoView {
   /** Open pull requests (the header's count): one aggregate over the issues table. */
   readonly openPulls: number;
   /**
+   * Open issues, pull requests left out (the Issues tab's count): one row, kept by triggers.
+   * Always answered by GET /; optional for the views other callers build (tests' fakes).
+   */
+  readonly openIssues?: number;
+  /**
    * Its public direct forks not deleted (GitHub's forks_count): one row, kept as forks come and go.
    * Always answered by GET /; optional for the views other callers build (tests' fakes): read as 0.
    */
@@ -176,8 +181,6 @@ interface RepoView {
   readonly visitor?: true;
   /** The default branch has `.githost/config` as the record's last pass read it (the Record tab). */
   readonly record: boolean;
-  /** A new issue here is a file, for a caller who may commit (RecordOps.keepsIssueFiles). */
-  readonly issueFiles: boolean;
   /**
    * The payer's limits, counters and warnings, for an administrator; null for anyone else, or
    * when the payer's Tenant didn't answer (the view doesn't fail for it).
@@ -335,9 +338,11 @@ interface RepoPorts {
   readonly starts?: RepoStartsPort;
 }
 
-/** A hook's start, for auth to check at the agent (githost-mod-start). */
+/** A hook's start, or an assignment's, for auth to check at the agent (githost-mod-start). */
 interface RepoStartsPort {
-  send(message: Inbound.ModStartMessage): Promise<void>;
+  send(
+    message: Inbound.ModStartMessage | Inbound.AssignStartMessage,
+  ): Promise<void>;
 }
 
 /** For ops inside the Domain: the context, and who is asking (undefined: anonymous, or queued work). */

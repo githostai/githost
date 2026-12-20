@@ -9,16 +9,19 @@ import type * as Ingest from "../ingest/ingest.ts";
 const MAX_TEXT = 3000;
 /** The most other repositories one is copied to. */
 const MAX_COPIES = 4;
+/** The most characters a status's emoji may be: GitHub's longest `:shortcode:`, with room. */
+const MAX_EMOJI = 64;
 /** The most one page answers. */
 const MAX_PAGE = 100;
 /** The most agents each group of `GET /statuses/around` answers, and the most it counts. */
 const MAX_AROUND = 40;
 const MAX_COUNTED = 1000;
 
-/** An issue as an agent writes it: by its number, or an issue file by its path. */
-type StatusNamed =
-  | { readonly repo: string; readonly number: number }
-  | { readonly repo: string; readonly path: string };
+/** An issue or pull request, by its repository's name and its number. */
+interface StatusNamed {
+  readonly repo: string;
+  readonly number: number;
+}
 
 /**
  * The issue a status is for, its repository found by the front, which checked that the agent reads
@@ -39,6 +42,44 @@ interface StatusSaying extends StatusDef {
   readonly copies: readonly number[];
 }
 
+/**
+ * Who reads a status past whoever answers for its account (GitHub's user status scope): anyone, or an
+ * organization's people and agents. One with a scope is read at its home alone, the issue it names
+ * included: no repository is given a copy, which would have readers of its own.
+ */
+type StatusScope =
+  | { readonly kind: "public" }
+  | { readonly kind: "org"; readonly orgId: number };
+
+/** What GitHub's user status has beside its message. */
+interface StatusUser {
+  readonly emoji: string | null;
+  /** When it stops being the account's status; null for never. */
+  readonly expiresAt: number | null;
+  /** GitHub's indicatesLimitedAvailability: busy. */
+  readonly limited: boolean;
+  /** Null for nobody more than whoever answers for the account. */
+  readonly scope: StatusScope | null;
+}
+
+/** A status with its user status's own parts. */
+interface StatusUserVal extends StatusVal {
+  readonly user: StatusUser;
+}
+
+/** `PUT /user-status`'s body, GitHub's changeUserStatus: words, an emoji, or both. */
+interface StatusUserDef {
+  /** Empty for an emoji alone. */
+  readonly text: string;
+  readonly issue: StatusIssue | null;
+  readonly copies: readonly number[];
+  readonly emoji: string | null;
+  readonly expiresAt: number | null;
+  readonly limited: boolean;
+  /** GitHub's organizationId, as an account id; null for the default (StatusOps.changeUser). */
+  readonly orgId: number | null;
+}
+
 /** Who removed a status, and when. */
 interface StatusRemoved {
   readonly by: number;
@@ -48,6 +89,8 @@ interface StatusRemoved {
 /** A removal judged by a repository that has a copy. */
 interface StatusRemovedFrom extends StatusRemoved {
   readonly repoId: number;
+  /** Set when the copy came back with a restore, whose number isn't the status's: who said it, and when. */
+  readonly said?: { readonly agentId: number; readonly at: number };
 }
 
 /** A status as kept. Its words never change; removed, they're gone and the rest stays. */
@@ -217,27 +260,24 @@ interface StatusSince {
 }
 
 /** An issue in a status's words: `repo` null for a `#12` alone. */
-type StatusMention =
-  | { readonly repo: string | null; readonly number: number }
-  | { readonly repo: string; readonly path: string };
+interface StatusMention {
+  readonly repo: string | null;
+  readonly number: number;
+}
 
 /**
  * The issues and pull requests a status's words name, in order, as a comment names one: `owner/name#12`,
- * or `#12` alone (`repo` null), which is the agent's goal's repository's; or an issue file, as
- * `owner/name:issues/x.md`, the way githost names one elsewhere (a goal, an issue's page), since a
- * board's cards are issue files. Not inside a word, a path, a URL or an HTML entity, as
- * issues/issues-xref.ts reads a comment.
+ * or `#12` alone (`repo` null), which is the agent's goal's repository's. Not inside a word, a path, a
+ * URL or an HTML entity, as issues/issues-xref.ts reads a comment.
  */
 function mentionsIn(text: string): readonly StatusMention[] {
   const all = text.matchAll(
-    /(?<![\w./#&@:-])(?:([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/[A-Za-z0-9._-]{1,100}?)(?::((?:[\w.-]+\/){0,20}[\w.-]{1,200}\.md)(?![\w/-])|#([1-9]\d{0,9})(?![\w#]))|#([1-9]\d{0,9})(?![\w#]))/g,
+    /(?<![\w./#&@:-])([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/[A-Za-z0-9._-]{1,100}?)?#([1-9]\d{0,9})(?![\w#])/g,
   );
-  return [...all].map(([, repo, path, number, alone]) => {
-    if (repo !== undefined && path !== undefined) return { repo, path };
-    if (repo !== undefined && number !== undefined)
-      return { repo, number: Number(number) };
-    return { repo: null, number: Number(alone) };
-  });
+  return [...all].map(([, repo, number]) => ({
+    repo: repo ?? null,
+    number: Number(number),
+  }));
 }
 
 /** The first of them, which indexes the status; undefined for none. */
@@ -250,7 +290,7 @@ const OLDER_FIELDS = ["issue", "assuming", "answers"] as const;
 /**
  * A status's words with what an older caller sent beside them said in them, so its call works and
  * nothing it said is lost: the issue in parentheses, unless the words name it, then each thing it
- * was assuming as a sentence, as the migration said the kept ones (migrations/status/0006).
+ * was assuming as a sentence, as the migration said the kept ones (migrations/status).
  * `answers` named beliefs by number, for an ask that's gone, so it's dropped.
  */
 function wordsOf(
@@ -291,23 +331,27 @@ const NEWEST_REPOS = 4;
 interface StatusNamedIn {
   readonly repoId: number;
   readonly statusId: number;
+  readonly user: StatusUser;
 }
 
 /**
- * `GET /statuses/newest`, to a front only: for a caller who reads the agent's statuses, its newest
- * (null where it said nothing or removed it); for anyone else, the repositories its newest statuses
- * named, newest first, each with the status that last named it, ids only, never words, for the front
- * to ask as the caller.
+ * `GET /statuses/newest`, to a front only: for a caller who reads the account's statuses, its newest
+ * (null where it said nothing, or that one was removed, cleared or has expired). For anyone else, the
+ * repositories its newest statuses named, newest first, each with the status that last named it: its
+ * id, its emoji and when it ends, never its words, for the front to ask as the caller; and `open`, the newest that its scope shows them:
+ * no front is ever given words its caller may not read.
  */
 type StatusNewest =
-  | { readonly reads: true; readonly status: StatusVal | null }
-  | { readonly reads: false; readonly named: readonly StatusNamedIn[] };
+  | { readonly reads: true; readonly status: StatusUserVal | null }
+  | {
+      readonly reads: false;
+      readonly named: readonly StatusNamedIn[];
+      readonly open: StatusUserVal | null;
+    };
 
-/** An issue as it's written: `owner/name#12`, or an issue file's `owner/name:issues/x.md`. */
+/** An issue as it's written: `owner/name#12`. */
 function formatIssue(issue: StatusNamed): string {
-  return "number" in issue
-    ? issue.repo + "#" + String(issue.number)
-    : issue.repo + ":" + issue.path;
+  return issue.repo + "#" + String(issue.number);
 }
 
 export type {
@@ -321,6 +365,10 @@ export type {
   StatusRemoved as Removed,
   StatusRemovedFrom as RemovedFrom,
   StatusVal as Val,
+  StatusScope as Scope,
+  StatusUser as User,
+  StatusUserVal as UserVal,
+  StatusUserDef as UserDef,
   StatusOf as Of,
   StatusListQuery as ListQuery,
   StatusList as List,
@@ -339,6 +387,7 @@ export {
   MAX_AROUND,
   MAX_COPIES,
   MAX_COUNTED,
+  MAX_EMOJI,
   MAX_PAGE,
   MAX_SINCE,
   MAX_TEXT,

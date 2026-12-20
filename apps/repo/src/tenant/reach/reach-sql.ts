@@ -8,84 +8,13 @@
 // removes its memberships and grants; removing a repository removes its grants (directory-sql.ts).
 // So the rule's SQL reads the rows as they are: no tombstones, no `present` flags.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/reach/0001-reach.sql";
-import migration0002 from "../../../migrations/reach/0002-agent-grants.sql";
-import migration0003 from "../../../migrations/reach/0003-lists.sql";
-import migration0004 from "../../../migrations/reach/0004-counts.sql";
-import migration0005 from "../../../migrations/reach/0005-member-logins.sql";
-import migration0006 from "../../../migrations/reach/0006-people-logins.sql";
-import migration0007 from "../../../migrations/reach/0007-invitation-limits.sql";
-import migration0008 from "../../../migrations/reach/0008-agent-homes.sql";
-import migration0009 from "../../../migrations/reach/0009-users.sql";
-import migration0010 from "../../../migrations/reach/0010-team-ids.sql";
-import migration0011 from "../../../migrations/reach/0011-invitations-made.sql";
-import migration0012 from "../../../migrations/reach/0012-role-askers.sql";
-import migration0013 from "../../../migrations/reach/0013-agents-made.sql";
-import migration0014 from "../../../migrations/reach/0014-agent-stops.sql";
-import migration0015 from "../../../migrations/reach/0015-agent-keys.sql";
-import migration0016 from "../../../migrations/reach/0016-audit.sql";
-import migration0017 from "../../../migrations/reach/0017-agent-resumed.sql";
-import migration0018 from "../../../migrations/reach/0018-made-repos.sql";
-import migration0019 from "../../../migrations/reach/0019-maker-only.sql";
-import migration0020 from "../../../migrations/reach/0020-chain-roles.sql";
-import migration0021 from "../../../migrations/reach/0021-askers-in-memory.sql";
-import migration0022 from "../../../migrations/reach/0022-team-maintainers.sql";
-import roleGivers0001 from "../../../migrations/role-givers/0001-role-givers.sql";
-import { isAgentId } from "@githost/directory/read";
+import migration0022 from "../../../migrations/reach/0022-tables.sql";
+import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Reach from "./reach.ts";
 
 const reachMigrations: readonly Migration[] = [
-  { aspect: "reach", version: 1, name: "reach", sql: migration0001 },
-  { aspect: "reach", version: 2, name: "agent-grants", sql: migration0002 },
-  { aspect: "reach", version: 3, name: "lists", sql: migration0003 },
-  { aspect: "reach", version: 4, name: "counts", sql: migration0004 },
-  { aspect: "reach", version: 5, name: "member-logins", sql: migration0005 },
-  { aspect: "reach", version: 6, name: "people-logins", sql: migration0006 },
-  {
-    aspect: "reach",
-    version: 7,
-    name: "invitation-limits",
-    sql: migration0007,
-  },
-  { aspect: "reach", version: 8, name: "agent-homes", sql: migration0008 },
-  { aspect: "reach", version: 9, name: "users", sql: migration0009 },
-  { aspect: "reach", version: 10, name: "team-ids", sql: migration0010 },
-  {
-    aspect: "reach",
-    version: 11,
-    name: "invitations-made",
-    sql: migration0011,
-  },
-  { aspect: "reach", version: 12, name: "role-askers", sql: migration0012 },
-  { aspect: "reach", version: 13, name: "agents-made", sql: migration0013 },
-  { aspect: "reach", version: 14, name: "agent-stops", sql: migration0014 },
-  { aspect: "reach", version: 15, name: "agent-keys", sql: migration0015 },
-  // After the audit log's own (tenant-domain.ts MIGRATIONS): its triggers write there.
-  { aspect: "reach", version: 16, name: "audit", sql: migration0016 },
-  { aspect: "reach", version: 17, name: "agent-resumed", sql: migration0017 },
-  { aspect: "reach", version: 18, name: "made-repos", sql: migration0018 },
-  { aspect: "reach", version: 19, name: "maker-only", sql: migration0019 },
-  { aspect: "reach", version: 20, name: "chain-roles", sql: migration0020 },
-  {
-    aspect: "reach",
-    version: 21,
-    name: "askers-in-memory",
-    sql: migration0021,
-  },
-  {
-    aspect: "reach",
-    version: 22,
-    name: "team-maintainers",
-    sql: migration0022,
-  },
-  // After the audit log's and reach's own: it adds to `access` and reads the log.
-  {
-    aspect: "role-givers",
-    version: 1,
-    name: "role-givers",
-    sql: roleGivers0001,
-  },
+  { aspect: "reach", version: 22, name: "tables", sql: migration0022 },
 ];
 
 const RANKED: readonly Reach.Role[] = [
@@ -348,6 +277,35 @@ function chainLinkRank(
 }
 
 /**
+ * `rank` with each account bound once, as a column of a row of its own: its terms name an account up
+ * to nine times, DO SQL binds 100 at most, and a list can hold two ranks. What's bound as JSON stays
+ * where it is, so SQLite still reads that list once a statement.
+ */
+function idsOnce(rank: RankSql): RankSql {
+  const ids: number[] = [];
+  const lists: string[] = [];
+  const [first = "", ...rest] = rank.sql.split("?");
+  const sql = rest.reduce((text, part, n) => {
+    const arg = rank.args[n] ?? null;
+    if (typeof arg !== "number") {
+      if (arg !== null) lists.push(arg);
+      return text + "?" + part;
+    }
+    if (!ids.includes(arg)) ids.push(arg);
+    return text + "k.a" + String(ids.indexOf(arg)) + part;
+  }, first);
+  return {
+    sql:
+      "(SELECT " +
+      sql +
+      " FROM (SELECT " +
+      ids.map((_, i) => "? AS a" + String(i)).join(", ") +
+      ") k)",
+    args: [...lists, ...ids],
+  };
+}
+
+/**
  * The lowest rank over a principal and each link of its chain, as SQL over a `repos` row `r` (a
  * list computes it per row). One account's is its own rank; MIN over several is SQLite's scalar
  * MIN, which a single argument would make an aggregate.
@@ -359,8 +317,11 @@ function lowestRank(
   const links = accounts.map((_, i) => chainLinkRank(accounts, i, options));
   const args = links.flatMap((l) => l.args);
   const [only] = links;
-  if (only !== undefined && links.length === 1) return only;
-  return { sql: "MIN(" + links.map((l) => l.sql).join(", ") + ")", args };
+  return idsOnce(
+    only !== undefined && links.length === 1
+      ? only
+      : { sql: "MIN(" + links.map((l) => l.sql).join(", ") + ")", args },
+  );
 }
 
 /** A signed-out reader's rank: read on a public repository, nothing else. */
@@ -1516,45 +1477,62 @@ function loginsWindowEnd(
 }
 
 /**
- * Who of the logins in (after, through] holds a role on the repository that `scope` lists, by
- * login, at most `limit`: a direct grant (`outside`: to a non-member), and for `all` also a member
- * the org's rule reaches it with (`members`: every member under a base role, only owners without
- * one, none for a repository no org owns) and a member of a team granted it.
+ * What can give an agent a role on the repository, as a predicate over a `logins` row `l`: an agent
+ * another agent made, through the agent above it whose grants reach it (made_agents, directly or by
+ * a team), and an organization's agent whose grant names the repository (GRANT_RANK). A superset,
+ * which the caller ranks. access-1 replaces this one function: its own row, or "all of <owner>'s
+ * repositories", never a team.
  */
-function peopleByLogin(
-  sql: SqlStorage,
+function agentCandidates(repoId: number): {
+  readonly direct: readonly string[];
+  readonly all: readonly string[];
+  readonly args: { readonly direct: number[]; readonly all: number[] };
+} {
+  return {
+    direct: [
+      "EXISTS (SELECT 1 FROM made_agents d JOIN access a ON a.account_id = d.anchor_id " +
+        "AND a.repo_id = ? WHERE d.account_id = l.account_id)",
+    ],
+    all: [
+      "EXISTS (SELECT 1 FROM repos r WHERE r.repo_id = ? AND " +
+        GRANTED_HERE.replace("?", "l.account_id") +
+        " AND " +
+        GRANT_RANK.replace("?", "l.account_id") +
+        " > 0)",
+      "EXISTS (SELECT 1 FROM made_agents d JOIN team_members tm ON tm.account_id = d.anchor_id " +
+        "JOIN team_grants g ON g.team_id = tm.team_id AND g.repo_id = ? " +
+        "WHERE d.account_id = l.account_id)",
+    ],
+    args: { direct: [repoId], all: [repoId, repoId] },
+  };
+}
+
+/**
+ * Whether a `logins` row `l` holds a role on the repository that `scope` lists: a direct grant
+ * (`outside`: to a non-member), and for `all` also a member the org's rule reaches it with
+ * (`members`: every member under a base role, only owners without one, none for a repository no org
+ * owns), a member of a team granted it, and what agentCandidates names.
+ */
+function peopleWhere(
   repoId: number,
   scope: "all" | "direct" | "outside",
   members: "all" | "owners" | "none",
-  after: LoginKey | null,
-  through: LoginKey | null,
-  limit: number,
-): LoginKey[] {
+): { readonly where: string[]; readonly args: (string | number)[] } {
   const direct =
     "EXISTS (SELECT 1 FROM access a WHERE a.repo_id = ? AND a.account_id = l.account_id)";
-  // An agent another agent made, through the agent above it whose grants reach it (made_agents): a
-  // superset, which the caller ranks.
-  const made =
-    "EXISTS (SELECT 1 FROM made_agents d JOIN access a ON a.account_id = d.anchor_id " +
-    "AND a.repo_id = ? WHERE d.account_id = l.account_id)";
-  // An organization's agent whose grant names the repository: its grant is its role (GRANT_RANK).
-  const granted =
-    "EXISTS (SELECT 1 FROM repos r WHERE r.repo_id = ? AND " +
-    GRANTED_HERE.replace("?", "l.account_id") +
-    " AND " +
-    GRANT_RANK.replace("?", "l.account_id") +
-    " > 0)";
-  const terms: string[] = [direct, made];
-  const args: (string | number)[] = [repoId, repoId];
-
-  if (scope === "outside")
-    terms[0] =
-      direct +
-      " AND NOT EXISTS (SELECT 1 FROM members m WHERE m.account_id = l.account_id)";
+  const agents = agentCandidates(repoId);
+  const terms: string[] = [
+    scope === "outside"
+      ? direct +
+        " AND NOT EXISTS (SELECT 1 FROM members m WHERE m.account_id = l.account_id)"
+      : direct,
+    ...agents.direct,
+  ];
+  const args: (string | number)[] = [repoId, ...agents.args.direct];
   if (scope === "all") {
     // The organization's own agents, as its members are: never outside, nor on a trimmed page.
-    terms.push(granted);
-    args.push(repoId);
+    terms.push(...agents.all);
+    args.push(...agents.args.all);
     if (members !== "none")
       terms.push(
         "EXISTS (SELECT 1 FROM members m WHERE m.account_id = l.account_id" +
@@ -1564,11 +1542,8 @@ function peopleByLogin(
     terms.push(
       "EXISTS (SELECT 1 FROM team_members tm JOIN team_grants g ON g.team_id = tm.team_id " +
         "AND g.repo_id = ? WHERE tm.account_id = l.account_id)",
-      "EXISTS (SELECT 1 FROM made_agents d JOIN team_members tm ON tm.account_id = d.anchor_id " +
-        "JOIN team_grants g ON g.team_id = tm.team_id AND g.repo_id = ? " +
-        "WHERE d.account_id = l.account_id)",
     );
-    args.push(repoId, repoId);
+    args.push(repoId);
   }
   const where = ["(" + terms.join(" OR ") + ")"];
   // An organization's own agent here holds its grant's role, whatever else names it (peopleOf ranks it
@@ -1582,6 +1557,20 @@ function peopleByLogin(
     );
     args.push(repoId);
   }
+  return { where, args };
+}
+
+/** Who of the logins in (after, through] holds a role on the repository (peopleWhere), by login. */
+function peopleByLogin(
+  sql: SqlStorage,
+  repoId: number,
+  scope: "all" | "direct" | "outside",
+  members: "all" | "owners" | "none",
+  after: LoginKey | null,
+  through: LoginKey | null,
+  limit: number,
+): LoginKey[] {
+  const { where, args } = peopleWhere(repoId, scope, members);
   if (after !== null) {
     where.push(LOGIN_KEY + " > (?, ?)");
     args.push(after.login, after.accountId);
@@ -1601,6 +1590,62 @@ function peopleByLogin(
       limit,
     )
     .toArray();
+}
+
+/** A place in the Members order: people (0) before agents (1), then by login. */
+type GroupKey = LoginKey & { readonly agent: 0 | 1 };
+
+// Agents' ids are AGENT_IDS and up (the older ones from LEGACY_AGENT_IDS, above it), and an
+// organization's or a person's below it, so one comparison sorts people before agents.
+const GROUP_KEY =
+  "(l.account_id >= " +
+  String(AGENT_IDS) +
+  ", ifnull(l.login_lc, ''), l.account_id)";
+const GROUP_ORDER =
+  "l.account_id >= " +
+  String(AGENT_IDS) +
+  ", ifnull(l.login_lc, ''), l.account_id";
+
+/**
+ * Who holds a role on the repository (peopleWhere), people before agents, each by login, after
+ * `after`, at most `limit`: the order Members groups its roles in, so a repository's people come
+ * first however many agents it has.
+ */
+function peopleInOrder(
+  sql: SqlStorage,
+  repoId: number,
+  scope: "all" | "direct" | "outside",
+  members: "all" | "owners" | "none",
+  after: GroupKey | null,
+  limit: number,
+): GroupKey[] {
+  const { where, args } = peopleWhere(repoId, scope, members);
+  if (after !== null) {
+    where.push(GROUP_KEY + " > (?, ?, ?)");
+    args.push(after.agent, after.login, after.accountId);
+  }
+  return sql
+    .exec<{
+      readonly agent: number;
+      readonly login: string;
+      readonly accountId: number;
+    }>(
+      "SELECT l.account_id >= " +
+        String(AGENT_IDS) +
+        " AS agent, ifnull(l.login_lc, '') AS login, l.account_id AS accountId FROM logins l WHERE " +
+        where.join(" AND ") +
+        " ORDER BY " +
+        GROUP_ORDER +
+        " LIMIT ?",
+      ...args,
+      limit,
+    )
+    .toArray()
+    .map((r) => ({
+      agent: r.agent === 0 ? 0 : 1,
+      login: r.login,
+      accountId: r.accountId,
+    }));
 }
 
 /**
@@ -2288,6 +2333,7 @@ function selectGrant(sql: SqlStorage, accountId: number): GrantRow | undefined {
 
 export type {
   LoginKey,
+  GroupKey,
   RankSql,
   RankedGrant,
   CountsRow,
@@ -2376,6 +2422,7 @@ export {
   administrators,
   loginsWindowEnd,
   peopleByLogin,
+  peopleInOrder,
   loginsBetween,
   directAbove,
   teamAbove,

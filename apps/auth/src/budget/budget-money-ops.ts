@@ -207,8 +207,8 @@ function landHere(
 }
 
 /**
- * What an entry already here was answered when it was written; undefined when it isn't here. Another
- * amount or agent under its id is refused.
+ * The answer to an entry that's already here: the budget as it stands now, and nothing moved. Undefined
+ * when it isn't here. Another amount or agent under its id is refused.
  */
 function replayOf(
   context: Account.Context,
@@ -218,11 +218,9 @@ function replayOf(
   if (was === undefined) return undefined;
   if (was.microUsd !== entry.microUsd || was.agentId !== entry.agentId)
     throw keyReused();
-  const state = Ledger.stateOf(LedgerSql.booksAt(context, was, true));
-  const before = LedgerSql.booksAt(context, was, false);
   return {
-    state,
-    resumed: before.exhaustedAt !== null && state.exhaustedAt === null,
+    state: Ledger.stateOf(LedgerSql.booksOf(context)),
+    resumed: false,
     replayed: true,
   };
 }

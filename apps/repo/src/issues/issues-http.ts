@@ -16,17 +16,15 @@ import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import { actingOf, actingWithJob, readerOf } from "../repo/acting.ts";
 import type { Action } from "../repo/actions.ts";
-import { allows, can } from "../repo/can.ts";
+import { allows, can, canNow } from "../repo/can.ts";
 import { MAX_PAGE } from "../repo/repo.ts";
 import type * as Repo from "../repo/repo.ts";
-import * as RecordNumbers from "../record/record-numbers.ts";
+import * as IssuesSimilar from "./issues-similar.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as Issues from "./issues.ts";
-import * as DecisionsOps from "../decisions/decisions-ops.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as Path from "../merge-queue/merge-queue-path.ts";
 import * as NotifyTeams from "../notify/notify-teams.ts";
-import * as IssuesImport from "./issues-import.ts";
 import * as IssuesOps from "./issues-ops.ts";
 import * as Parse from "./issues-parse.ts";
 import { ISSUES_ROUTES } from "./issues-routes.ts";
@@ -95,8 +93,7 @@ async function writerOrJob(
 /**
  * Main's check of whom a write names: each must be someone the Tenant says it may name here (POST
  * /reach/roles, 1; none when nobody is named). `assignable`, for assignees: never an organization;
- * one who writes, or a member who reads. `people`, for whom a decision asks: a person or an agent
- * who reads this repository. `reviewers`: a person or an agent given any role here, read included,
+ * one who writes, or a member who reads. `reviewers`: a person or an agent given any role here, read included,
  * as GitHub asks readers for reviews; a public repository's openness gives nobody a role, so a
  * stranger isn't asked. 422 naming those who aren't.
  */
@@ -104,7 +101,7 @@ async function mustReach(
   access: Repo.ContextAccess,
   field: string,
   ids: readonly Repo.AccountId[] | undefined,
-  only: "assignable" | "people" | "reviewers",
+  only: "assignable" | "reviewers",
 ): Promise<void> {
   if (ids === undefined || ids.length === 0) return;
   const { entity, ports } = access.context;
@@ -128,7 +125,6 @@ async function mustReach(
         refused.map((id) => "account " + String(id)).join(", ") +
         {
           assignable: " cannot be assigned in this repository",
-          people: " isn't a person or agent who reads this repository",
           reviewers: " isn't a person or agent with access to this repository",
         }[only],
     });
@@ -219,213 +215,6 @@ function versionsOf(
   });
 }
 
-/**
- * An issues route whose number, or comment id, is an issue file's (record/record-numbers.ts):
- * undefined when it isn't, and the route is the issues aspect's own.
- */
-async function routeFile(
-  access: Repo.ContextAccess,
-  { request, url }: Routing<Env>,
-  key: string,
-  params: Readonly<Record<string, string>>,
-  now: number,
-): Promise<Response | undefined> {
-  const onComment = key.includes(" /issues/comments/:commentId");
-  if (onComment) {
-    const id = Parse.numberParam(params, "commentId");
-    if (!RecordNumbers.isFileComment(id)) return undefined;
-    switch (key) {
-      case "GET /issues/comments/:commentId(\\d+)":
-        return json(
-          IssuesSql.withMentioned(access.context.sql, [
-            await RecordNumbers.readComment(access, id),
-          ])[0],
-        );
-      case "PATCH /issues/comments/:commentId(\\d+)": {
-        const { body } = Parse.parseText(await readBody(request));
-        return json(await RecordNumbers.editComment(access, id, body, now));
-      }
-      case "DELETE /issues/comments/:commentId(\\d+)":
-        await RecordNumbers.deleteComment(access, id, now);
-        return noContent();
-      case "GET /issues/comments/:commentId(\\d+)/reactions":
-        await RecordNumbers.readComment(access, id);
-        return json({ items: [], next: null });
-      default:
-        throw new HttpError({
-          status: 422,
-          type: "validation",
-          message: "this comment is a file, which takes no reactions",
-        });
-    }
-  }
-  if (!key.includes(" /issues/:number")) return undefined;
-  const f = RecordNumbers.fileAt(
-    access.context.sql,
-    Parse.numberParam(params, "number"),
-  );
-  if (f === undefined) return undefined;
-  const limit = (): number => Parse.queryLimit(url, DEFAULT_LIMIT);
-  switch (key) {
-    case "GET /issues/:number(\\d+)":
-      return json(await RecordNumbers.read(access, f));
-    case "GET /issues/:number(\\d+)/page":
-      return json(
-        IssuesSql.withMentionedPage(
-          access.context.sql,
-          await RecordNumbers.page(access, f, pageParams(url)),
-        ),
-      );
-    case "PATCH /issues/:number(\\d+)": {
-      const { patch } = Parse.parseIssuePatch(await readBody(request));
-      return json(await RecordNumbers.edit(access, f, patch, now));
-    }
-    case "POST /issues/:number(\\d+)/promote": {
-      const { promotion } = Parse.parsePromotion(await readBody(request));
-      return json(await RecordNumbers.promote(access, f, promotion, now), 201);
-    }
-    case "GET /issues/:number(\\d+)/comments": {
-      const last = lastOf(url);
-      const page = await RecordNumbers.comments(
-        access,
-        f,
-        last === undefined
-          ? {
-              offset: Parse.queryAfter(url) + skipParam(url),
-              limit: limit(),
-            }
-          : { last },
-      );
-      return json({
-        ...page,
-        items: IssuesSql.withMentioned(access.context.sql, page.items),
-      });
-    }
-    case "POST /issues/:number(\\d+)/comments": {
-      const { body, mentions } = Parse.parseText(await readBody(request));
-      return json(
-        await RecordNumbers.comment(access, f, { body, mentions }, now),
-        201,
-      );
-    }
-    case "GET /issues/:number(\\d+)/timeline":
-      return json(
-        await RecordNumbers.timeline(
-          access,
-          f,
-          Parse.timelineCursor(url, "cursor")?.offset ?? 0,
-          limit(),
-        ),
-      );
-    // What changed in a file is its history, in git: no events of ours, and no reactions.
-    case "GET /issues/:number(\\d+)/events":
-    case "GET /issues/:number(\\d+)/reactions":
-      await RecordNumbers.read(access, f);
-      return json({ items: [], next: null });
-    case "POST /issues/:number(\\d+)/labels":
-    case "DELETE /issues/:number(\\d+)/labels/:name": {
-      const add = request.method === "POST";
-      const names = add
-        ? Parse.parseLabelNames(await readBody(request))
-        : [Parse.param(params, "name")];
-      return json(
-        await RecordNumbers.label(
-          access,
-          f,
-          names,
-          add ? "add" : "remove",
-          now,
-        ),
-      );
-    }
-    case "PUT /issues/:number(\\d+)/labels": {
-      const names = Parse.parseLabelNames(await readBody(request));
-      return json(await RecordNumbers.edit(access, f, { labels: names }, now));
-    }
-    case "POST /issues/:number(\\d+)/assignees":
-    case "DELETE /issues/:number(\\d+)/assignees": {
-      const accounts = Parse.parseAccounts(await readBody(request));
-      const how = request.method === "POST" ? "add" : "remove";
-      return json(
-        await RecordNumbers.change(
-          access,
-          f,
-          { assignees: { accounts, how } },
-          now,
-        ),
-      );
-    }
-    case "POST /issues/:number(\\d+)/cross-references":
-    case "DELETE /issues/:number(\\d+)/sub-issue-link":
-    case "GET /issues/:number(\\d+)/sub-issue-of":
-    case "GET /issues/:number(\\d+)/lists":
-    case "GET /subscriptions":
-      return undefined;
-    // An issue file's parent and children are in its front matter, not sub-issues here.
-    case "GET /issues/:number(\\d+)/sub_issues":
-      await RecordNumbers.read(access, f);
-      return json({
-        items: [],
-        order: [],
-        next: null,
-      } satisfies Issues.SubIssuePage);
-    // Nor dependencies: those are numbered issues'.
-    case "GET /issues/:number(\\d+)/dependencies/blocked_by":
-    case "GET /issues/:number(\\d+)/dependencies/blocking":
-      await RecordNumbers.read(access, f);
-      return json({
-        items: [],
-        next: null,
-        elsewhere: [],
-      } satisfies Issues.DependencyPage);
-    case "PUT /issues/:number(\\d+)/dependencies-elsewhere":
-    case "DELETE /issues/:number(\\d+)/dependencies-elsewhere":
-    case "POST /issues/:number(\\d+)/dependencies/blocked_by":
-    case "PUT /issues/:number(\\d+)/dependencies/blocked_by":
-    case "DELETE /issues/:number(\\d+)/dependencies/blocked_by/:by(\\d+)":
-      return RecordNumbers.notOfAFile(f, "it has no dependencies");
-    case "GET /issues/:number(\\d+)/family":
-      await RecordNumbers.read(access, f);
-      return json({
-        parent: null,
-        subIssues: [],
-        blockedBy: [],
-        blocking: [],
-      } satisfies Issues.Family);
-    case "GET /issues/:number(\\d+)/parent":
-      await RecordNumbers.read(access, f);
-      throw new HttpError({
-        status: 404,
-        type: "not-found",
-        message: "#" + String(f.number) + " has no parent",
-      });
-    case "POST /issues/:number(\\d+)/sub_issues":
-    case "DELETE /issues/:number(\\d+)/sub_issue":
-    case "PATCH /issues/:number(\\d+)/sub_issues/priority":
-    case "PUT /issues/:number(\\d+)/parent-elsewhere":
-    case "DELETE /issues/:number(\\d+)/parent-elsewhere":
-    case "POST /issues/:number(\\d+)/sub-issues-elsewhere":
-    case "DELETE /issues/:number(\\d+)/sub-issues-elsewhere":
-      return RecordNumbers.notOfAFile(
-        f,
-        "its parent and children are in its front matter, not sub-issues",
-      );
-    case "GET /issues/:number(\\d+)/subscription":
-    case "PUT /issues/:number(\\d+)/subscription":
-      return RecordNumbers.notOfAFile(
-        f,
-        "an issue file has no subscriptions yet",
-      );
-    default:
-      return RecordNumbers.notOfAFile(
-        f,
-        key.includes("/lock")
-          ? "a file can't be locked"
-          : "a file takes no reactions",
-      );
-  }
-}
-
 /** GET …/page's parameters, checked here (400) and read again by the window. */
 function pageParams(url: URL): Issues.PageParams {
   return {
@@ -486,22 +275,11 @@ async function routeIssues(
     actionFor(access, number(), issues, pulls);
 
   const key = route.method + " " + route.path;
-  const onFile = await routeFile(access, routing, key, params, now);
-  if (onFile !== undefined) return onFile;
   switch (key) {
     case "GET /issues": {
       await allows(access, "issues:read");
       await IssuesTypes.freshTypes(access, now);
       const query = Parse.parseIssueQuery(url);
-      if (query.files === true)
-        return json(
-          await RecordNumbers.list(
-            access,
-            query,
-            Parse.queryLimit(url, DEFAULT_LIMIT),
-            skipParam(url),
-          ),
-        );
       return json(
         IssuesSql.list(
           sql,
@@ -522,42 +300,28 @@ async function routeIssues(
           message:
             "title must have 1 to " + String(Issues.MAX_TITLE) + " characters",
         });
-      return json(
-        await RecordNumbers.similar(
-          access,
-          title,
-          Parse.queryInt(url, "except"),
-        ),
-      );
+      const except = Parse.queryInt(url, "except");
+      const newest = IssuesSql.selectOpenTitles(
+        sql,
+        Issues.SIMILAR_READ,
+      ).filter((i) => i.number !== except);
+      return json({
+        items: IssuesSimilar.closest(title, newest, Issues.SIMILAR_MAX),
+      } satisfies Issues.Similar);
     }
     case "POST /issues": {
       const open = Parse.parseIssueOpen(await readBody(request));
       const answer = await can(access, "issues:write");
       const acting = actingWithJob(access, answer);
       await mustAssign(access, "assignees", open.create.assignees);
-      const filed = await RecordNumbers.open(access, answer, open.create, now);
       await IssuesTypes.typesFor(access, open.create.type, now);
-      if (!("kept" in filed))
-        return json(
-          { ...filed, kept: "file", refused: null } satisfies Issues.Opened,
-          201,
-        );
       const teamMentions = await NotifyTeams.expand(
         access.context,
         open.teams,
         acting.actor.accountId,
       );
       return json(
-        {
-          ...IssuesOps.openIssue(
-            access,
-            acting,
-            { ...open, teamMentions },
-            now,
-          ),
-          kept: filed.kept,
-          refused: filed.refused,
-        } satisfies Issues.Opened,
+        IssuesOps.openIssue(access, acting, { ...open, teamMentions }, now),
         201,
       );
     }
@@ -638,9 +402,6 @@ async function routeIssues(
             base,
             now,
           );
-        // Closed: its open decisions are withdrawn (decisions-ops).
-        if (patch.state === "closed")
-          DecisionsOps.withdraw(access, acting, e.number, null, now);
         return e;
       });
       return json(edited);
@@ -718,21 +479,6 @@ async function routeIssues(
         subscriptions: page,
         next: page.length === limit && last !== undefined ? last.number : null,
       });
-    }
-    case "POST /issues/import": {
-      const { path } = Parse.parseImport(await readBody(request));
-      const acting = await writer(access, "members:admin");
-      const { issue, outcome } = await IssuesImport.importIssue(
-        access,
-        acting,
-        path,
-        now,
-      );
-      // 201 made it, 202 walked one more commit of its file (call again), 200 the walk is done.
-      return json(
-        issue,
-        outcome === "made" ? 201 : outcome === "walked" ? 202 : 200,
-      );
     }
     case "PUT /issues/:number(\\d+)/lock": {
       const lock = Parse.parseLock(await readBody(request));
@@ -877,7 +623,7 @@ async function routeIssues(
         tell.open === null
           ? IssuesDepsAway.dropAway(
               access,
-              "told",
+              { told: tell.actor },
               number(),
               tell.side,
               tell.other,
@@ -1012,7 +758,9 @@ async function routeIssues(
       return json(IssuesOps.mustIssue(access, number()));
     }
     case "DELETE /issues/:number(\\d+)/sub-issue-link": {
-      const { end, other } = Parse.parseSubLinkDrop(await readBody(request));
+      const { end, other, actor } = Parse.parseSubLinkDrop(
+        await readBody(request),
+      );
       if (IssuesSql.selectRow(sql, number()) === undefined)
         throw new HttpError({
           status: 404,
@@ -1020,11 +768,17 @@ async function routeIssues(
           message: "issue " + String(number()) + " not found",
         });
       if (end === "sub")
-        IssuesSubs.dropParentElsewhere(access, "told", number(), other, now);
+        IssuesSubs.dropParentElsewhere(
+          access,
+          { told: actor },
+          number(),
+          other,
+          now,
+        );
       else
         IssuesSubs.removeSubIssueElsewhere(
           access,
-          "told",
+          { told: actor },
           number(),
           other,
           now,
@@ -1106,13 +860,37 @@ async function routeIssues(
       const heard = Parse.parseMentionsHeard(await readBody(request));
       return json({ kept: IssuesSql.insertMentionsHeard(sql, heard) });
     }
+    case "POST /issues/:number(\\d+)/picked-up": {
+      const { claims } = access;
+      // The route takes only auth's claim; one acting for no account has no agent to react as.
+      if (claims?.kind !== "service" || claims.acting.kind !== "for")
+        throw new HttpError({
+          status: 403,
+          type: "forbidden",
+          message: "Only for an agent githost started",
+        });
+      const agent = {
+        accountId: claims.acting.id,
+        ownerId: Parse.parsePickedUp(await readBody(request)),
+      };
+      IssuesOps.react(
+        access,
+        actingOf(access, await canNow(access, agent, "issues:write")),
+        { subject: "issue", subjectId: number(), content: "eyes" },
+        now,
+      );
+      return noContent();
+    }
     case "GET /issues/comments": {
-      const page = await RecordNumbers.repoComments(access, {
-        after: Parse.queryAfter(url),
-        since: Parse.queryInt(url, "since") ?? 0,
-        limit: Parse.queryLimit(url, DEFAULT_LIMIT),
-        skip: skipParam(url),
-      });
+      await allows(access, "issues:read");
+      const page = IssuesSql.selectRepoComments(
+        sql,
+        repoId,
+        Parse.queryAfter(url),
+        Parse.queryLimit(url, DEFAULT_LIMIT),
+        skipParam(url),
+        Parse.queryInt(url, "since") ?? 0,
+      );
       return json({ ...page, items: IssuesSql.withMentioned(sql, page.items) });
     }
     case "GET /issues/:number(\\d+)/events": {

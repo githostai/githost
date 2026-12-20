@@ -9,6 +9,7 @@ import type * as Issues from "../issues/issues.ts";
 import type * as Merge from "../merge/merge.ts";
 import type * as MergeQueue from "../merge-queue/merge-queue.ts";
 import type * as Repo from "../repo/repo.ts";
+import { MAX_REVIEW_COMMENTS } from "./pulls-routes.ts";
 
 type PullMergeMethod = "merge" | "squash" | "rebase";
 
@@ -18,8 +19,6 @@ const MAX_REVIEWERS = 15;
 const MAX_REQUESTED = 100;
 /** Open pulls one branch may head (one per base): a push to it moves each, all in that push. */
 const MAX_TRACKING = 100;
-/** The most line comments one review submits at once. */
-const MAX_REVIEW_COMMENTS = 100;
 
 /**
  * The most refs/for refs one push carries: each opens or updates a pull request in the push's one
@@ -380,8 +379,6 @@ interface ReviewVal extends ReviewRef, Repo.Versioned {
   readonly revision: number | null;
   /** null while pending. */
   readonly submittedAt: Repo.Millis | null;
-  /** The accounts that handed the review on, in order, when it was given through a decision. */
-  readonly delegatedBy: readonly Repo.AccountId[];
   /** The agents its summary asked to look now; absent when it asked none. */
   readonly reach?: readonly Issues.ReachMark[];
 }

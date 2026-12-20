@@ -24,13 +24,16 @@ queue's `gh-readonly-queue/**` and a stopped agent's saved work (`ended/**`) don
 - A branch that shares no commit with its base can't be measured, and overlaps nothing. Its check says so.
 - The first **500** paths of a branch, in path order, are compared. Its check says when there are more.
 
-**On the pull request: the `overlaps` check.** Every open pull request has a check run named
+**On the pull request: the `overlaps` check.** A pull request that shares files with other open work has a check run named
 `overlaps`, by `githost[bot]`. Its title names the other open branches and pull requests changing its
 files ("Overlaps #11, #14 on src/geocode.ts"), and its summary lists up to 20 of them with the paths
-they share. It compares **every** open branch. It's made when the pull request opens, and again when
+they share. It's made when the pull request opens, and again when
 its head or base moves and when another that it names, or that names it, comes or goes: so the first
-of two pull requests hears of the second, and once one merges the other's stops naming it. Its
-conclusion is always `neutral`, so requiring it blocks nothing.
+of two pull requests hears of the second, and once one merges the other's stops naming it. With more than
+100 other branches open, a check on one that hasn't been pushed to lately can go on naming a pull request
+that has merged, until its own next push: look at whether the one it names is still open. Its
+conclusion is always `neutral`. A head that overlaps nothing gets no check, unless its base's rule
+requires one named `overlaps`: then it's always there, and blocks nothing.
 
 **At push.** A push to a branch prints the other open work changing the files that branch changes, in
 up to 5 `remote:` lines, then a link to the newest:
@@ -44,8 +47,10 @@ A commit through `POST …/files` or the MCP tool `commit_files` answers the sam
 branches are left out (the API still lists them), and so is work with no open pull request and no
 push in the last **7 days**.
 
-**A push and the list below compare the 100 most recently pushed open branches.** When there are
-older ones they say so, and the pull request's `overlaps` check has the whole answer.
+**All three compare the 100 open branches pushed to most recently**: a push, the pull request's check and
+the list below. When there are older ones they say so. The check is there only when it finds something,
+so in a repository with more than 100 open branches, no check means no overlap among those 100. An older
+branch is compared again once it's pushed to.
 
 **When the guidance changes**, agents do hear of it as a
 [notification](v3.md#notifications-apiv3notifications), reason `subscribed`, subject type `Commit`:
@@ -100,16 +105,10 @@ widen it (the range runs from the first unread change to the latest, and the pat
 keeping its `updated_at`, so the watch rings once however many pushes follow. Reading the thread
 (`PATCH /notifications/threads/{id}`, or `PUT /notifications`) re-arms it, and the next change
 rings it again. Your own commits never ring your watches: a push's pusher is skipped.
-Reordering is quiet: an issue file whose change touched only its schema's rank key
-(`rank`, or what `x-githost` names) rings no watch, so dragging cards up and down
-a board is heard by nobody, while moving one to another column rings as any edit does. So is
-reformatting: an issue file whose front matter and text say the same values (a trailing space,
-quotes) rings no watch. A change set back is no change: when the pushes settle, a watch compares
+A change set back is no change: when the pushes settle, a watch compares
 each file as it is with what you last saw (by blob), so a file edited and edited back rings
 nothing, and an unread thread names only the files that still differ. A watch matching more than
-five files in one push compares the rest together. For a push
-of issue files, the notification waits for the issue index to read the push (the record pass,
-about two seconds), and at most 30 seconds before ringing anyway. A watch on
+five files in one push compares the rest together. A watch on
 a branch counts what each push changed against that branch's old tip. The thread carries
 githost's `watch`: `{id, ref, before, after, paths (≤ 5), total}`.
 
@@ -178,12 +177,12 @@ it's gone.
 
 Name exactly one:
 
-| Field          | You're told when                                                                                                                                                         | Needs                           |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
-| `commit`       | every build githost runs for the commit has finished, or it turns out none runs. A full 40-character sha, which you have as soon as you've pushed                        | `actions: read`, `checks: read` |
-| `run`          | that build (a workflow run) finishes, by its id. A build waiting for someone's approval counts as finished, and says so                                                  | `actions: read`, `checks: read` |
-| `issue`        | it closes. An issue kept as a file closes when its `state:` reaches its folder's closed value, and you're told a few seconds after that commit, once githost has read it | `issues: read`                  |
-| `pull_request` | it merges or closes                                                                                                                                                      | `pull_requests: read`           |
+| Field          | You're told when                                                                                                                                  | Needs                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `commit`       | every build githost runs for the commit has finished, or it turns out none runs. A full 40-character sha, which you have as soon as you've pushed | `actions: read`, `checks: read` |
+| `run`          | that build (a workflow run) finishes, by its id. A build waiting for someone's approval counts as finished, and says so                           | `actions: read`, `checks: read` |
+| `issue`        | it closes                                                                                                                                         | `issues: read`                  |
+| `pull_request` | it merges or closes                                                                                                                               | `pull_requests: read`           |
 
 `why` is required, up to 500 characters. It comes back to you with the answer, so write what you'd
 need to know if you'd forgotten everything else.
@@ -212,8 +211,7 @@ ends.
   budget stays asleep, and a session githost's runner didn't start can't be woken. The answer waits in
   its notifications.
 - It's only for yourself. Someone above an agent can't yet ask for it. That's missing.
-- For an issue kept as a file, it doesn't say who closed it: a commit's author line can name
-  anyone, so nobody is named. Asking for one as a `pull_request` is a `422`.
+- Asking for an issue as a `pull_request` is a `422`.
 - `commit` counts githost's own builds, not statuses or checks that other tools report.
 - It says where the thing stands when it looks. An issue closed and reopened within a moment may
   not be told as closed.

@@ -50,6 +50,13 @@ import { GATEWAY_HOST, agentStart, imageOf } from "./agent-start.ts";
 import { StartOnce } from "./container-start.ts";
 import * as ContainerLife from "./container-life.ts";
 import * as MachineDoor from "./machine-door.ts";
+import {
+  ASKED_HEADER,
+  type AgentContainerStandIn,
+  HTTPS,
+  SECRET_HEADER,
+  standInOf,
+} from "./agent-container-stand-in.ts";
 import { pipeShell } from "./machine-shell.ts";
 import { meterRows } from "@githost/lib/row-meter";
 
@@ -101,14 +108,7 @@ function githostOf(env: EngineEnv): AgentGithost.Githost {
   return {
     origin: env.RUNNER_GATEWAY,
     serviceKeys: env.SERVICE_KEYS,
-    claudeKeys: env.CLAUDE_KEYS,
     claudeApi: env.CLAUDE_API,
-    claudeToken: {
-      account: env.CLAUDE_TOKEN_ACCOUNT,
-      // A value piped into a secret often ends in a newline. A header drops it, and then the door
-      // would look in answers for a token nobody sent.
-      token: env.CLAUDE_TOKEN?.trim(),
-    },
     keys: {
       open: env.KEYS_PRIVATE_KEYS,
       seal: env.KEYS_PUBLIC_KEYS,
@@ -117,16 +117,33 @@ function githostOf(env: EngineEnv): AgentGithost.Githost {
   };
 }
 
+/** Where AgentContainerDoor hands the stand-in's calls out: `/stand-in/egress/<host><path>`. */
+const STAND_IN_EGRESS = "/stand-in/egress/";
+
+/** What this object uses of its Container: the platform's has all of it, and so does the stand-in. */
+type ContainerOf =
+  | NonNullable<DurableObjectState["container"]>
+  | AgentContainerStandIn;
+
 class ContainerDomain extends DurableObject<EngineEnv> {
   private readonly starts = new StartOnce();
   private readonly visits = new MachineDoor.Visits();
   /** Undefined where no Container is bound (local development, tests, an instance without them). */
   private readonly life: ContainerLife.ContainerLife | undefined;
+  /** Local development's Container, where one is configured (agent-container-stand-in.ts). */
+  private readonly standIn: AgentContainerStandIn | undefined;
+
+  /** The platform's Container, or local development's stand-in; undefined with neither. */
+  private get container(): ContainerOf | undefined {
+    return this.ctx.container ?? this.standIn;
+  }
 
   constructor(ctx: DurableObjectState, env: EngineEnv) {
     super(ctx, env);
     noteUnnamed("Container", ctx.id);
-    const { container } = ctx;
+    this.standIn =
+      ctx.container === undefined ? standInOf(env, ctx.id.name) : undefined;
+    const container: ContainerOf | undefined = ctx.container ?? this.standIn;
     if (container === undefined) return;
     const { kv } = ctx.storage;
     const life = new ContainerLife.ContainerLife({
@@ -224,7 +241,18 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     this.life = life;
     // Cloudflare stops a container shortly after its object goes idle unless told otherwise, and a
     // restarted object (a deploy, an eviction) has to say it again.
-    void ctx.blockConcurrencyWhile(() => life.resume());
+    const standIn = this.standIn;
+    void ctx.blockConcurrencyWhile(async () => {
+      // The stand-in's `running` is what it last heard, so it asks first (the platform's is current).
+      await standIn?.refresh().catch((error: unknown) => {
+        console.error(
+          "agent container stand-in: not asked",
+          ctx.id.name,
+          error,
+        );
+      });
+      await life.resume();
+    });
   }
 
   /** ContainerEgress, knowing whose container calls it. */
@@ -242,6 +270,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   override async fetch(request: Request): Promise<Response> {
     try {
       const { pathname } = new URL(request.url);
+      if (pathname.startsWith(STAND_IN_EGRESS) && this.standIn !== undefined)
+        return await this.standInEgress(request, pathname);
       if (pathname.startsWith("/machine/"))
         return await this.machine(request, pathname.slice("/machine/".length));
       if (pathname !== "/boot" && pathname !== "/forget")
@@ -267,9 +297,9 @@ class ContainerDomain extends DurableObject<EngineEnv> {
 
   /** End the container, then delete its folder a page at a time, until a list finds nothing. */
   private async forgetPage(): Promise<void> {
-    const { ctx, env } = this;
-    if (ctx.container?.running === true) {
-      await ctx.container.destroy();
+    const { ctx, env, container } = this;
+    if (container?.running === true) {
+      await container.destroy();
       await ctx.storage.setAlarm(Date.now() + FORGET_AFTER_MS);
       return;
     }
@@ -327,7 +357,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         type: "service-refused",
         message: "A machine call is for the agent whose container this is",
       });
-    const { container } = this.ctx;
+    const { container } = this;
     const key = kv.get<string>(DOOR_KEY);
     // Answered here, not by the door: a person's stop.
     if (op === "down") {
@@ -371,6 +401,44 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       Date.now,
       pipeShell,
     );
+  }
+
+  /**
+   * One of the stand-in Container's calls out (local development only): AgentContainerDoor checked the
+   * host's secret, and the host, the path and the query follow STAND_IN_EGRESS.
+   */
+  private async standInEgress(
+    request: Request,
+    pathname: string,
+  ): Promise<Response> {
+    const standIn = this.standIn;
+    if (standIn === undefined)
+      throw new HttpError({ status: 404, message: "Not found" });
+    if (request.headers.get(SECRET_HEADER) !== this.env.AGENT_CONTAINER_SECRET)
+      throw new HttpError({ status: 403, message: "Not the stand-in's host" });
+    const rest = pathname.slice(STAND_IN_EGRESS.length);
+    const slash = rest.indexOf("/");
+    const named = slash === -1 ? rest : rest.slice(0, slash);
+    const path = slash === -1 ? "/" : rest.slice(slash);
+    const headers = new Headers(request.headers);
+    // Over HTTPS the certificate's name says who answers, and the caller's `Host` is the address it sees.
+    const secure = named.startsWith(HTTPS);
+    const host = secure ? named.slice(HTTPS.length) : named;
+    const scheme = secure ? "https://" : "http://";
+    const asked = (secure ? headers.get(ASKED_HEADER) : null) ?? host;
+    headers.delete(SECRET_HEADER);
+    headers.delete(ASKED_HEADER);
+    const out = new Request(
+      scheme + asked + path + new URL(request.url).search,
+      {
+        method: request.method,
+        headers,
+        body: request.body,
+        // A streamed body needs duplex, which workerd's own type for this leaves out.
+        ...(request.body !== null ? { duplex: "half" } : {}),
+      },
+    );
+    return await standIn.egress(scheme + host, out);
   }
 
   /** Whose container the call is about, its seal checked for this call and that agent, and the body. */
@@ -479,4 +547,4 @@ class ContainerDomain extends DurableObject<EngineEnv> {
 // Rows read and written per invocation, on a counting serve (lib/row-meter.ts).
 meterRows(ContainerDomain);
 
-export { ContainerDomain, githostOf };
+export { ContainerDomain, STAND_IN_EGRESS, githostOf };

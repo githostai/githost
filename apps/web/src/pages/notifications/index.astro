@@ -22,7 +22,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Inbox from "../../lib/inbox/read";
 import { myOrgs } from "../../lib/account/orgs";
 import CouldntRead from "../../components/CouldntRead.astro";
-import { readyOrder, readyTier, threadKind } from "../../lib/ready-list";
+import { asksWhenArchived, readyOrder, readyTier, threadKind } from "../../lib/ready-list";
 import { READY_WORDS } from "../../lib/ready";
 import { notificationsPath, ownerObvious, repoPath } from "../../lib/format";
 import { flash, load } from "../../lib/page";
@@ -102,7 +102,7 @@ const data = await load(Astro, () =>
       waiting:
         cursor === undefined && view !== "ready" && view !== "participating"
           ? await Inbox.waitingOnYou(s, new Set([Astro.locals.me?.name ?? "", ...orgs.map((o) => o.org)].map((x) => x.toLowerCase())))
-          : [],
+          : { items: [], full: false },
     })),
   ]),
 );
@@ -138,8 +138,15 @@ const shown = [...listed.items, ...readyRead.items.filter((t) => !onPage.has(t.i
 const tierOf = (t: Inbox.Thread): number => readyTier(threadKind(t), true);
 const sinceOf = (t: Inbox.Thread): number => (t.updated_at === null ? 0 : Date.parse(t.updated_at));
 const isMessage = (t: Inbox.Thread): boolean => t.repository === null && t.subject.type === "Message";
-const ready = shown.filter((t) => !aside(t) && (t.tier === "ready_for_you" || isNotice(t)) && !isMessage(t));
-const info = shown.filter((t) => (aside(t) || (t.tier !== "ready_for_you" && !isNotice(t))) && !isMessage(t));
+const asks = shown.filter((t) => !aside(t) && (t.tier === "ready_for_you" || isNotice(t)) && !isMessage(t));
+/**
+ * What waits in a repository since archived asks nothing (asksWhenArchived): it's information, with no
+ * button. One more read, of the asks' repositories; where it fails, they stay ready.
+ */
+const archivedRepos = await Inbox.archivedAmong(s, asks.flatMap((t) => (t.repository === null ? [] : [t.repository.id]))).catch((): ReadonlySet<number> => new Set());
+const over = new Set(asks.filter((t) => t.repository !== null && archivedRepos.has(t.repository.id) && !asksWhenArchived(t.subject)).map((t) => t.id));
+const ready = asks.filter((t) => !over.has(t.id));
+const info = shown.filter((t) => (over.has(t.id) || aside(t) || (t.tier !== "ready_for_you" && !isNotice(t))) && !isMessage(t));
 /**
  * Messages, one line per sender: a team of agents sends enough that a line each would bury
  * everything below them on a phone. An agent's report is information; what it asks of a person belongs on its issue, where
@@ -205,7 +212,9 @@ function fold(list: readonly Inbox.Thread[]): [Inbox.Thread, Inbox.Thread[]][] {
 const readyLines = fold(ready);
 /** Each subject once: a pull request a notification already names isn't listed again from the index. */
 const notified = new Set(ready.flatMap((t) => (t.repository === null ? [] : [`${t.repository.full_name}#${Inbox.numberOf(t) ?? ""}`])));
-const waiting = (waitingRead ?? []).filter((w) => !notified.has(`${w.repo}#${String(w.number)}`));
+/** The read stopped at its size: a folded line's count is then only a floor, and says so. */
+const waitingFull = waitingRead?.full ?? false;
+const waiting = (waitingRead?.items ?? []).filter((w) => !notified.has(`${w.repo}#${String(w.number)}`));
 /**
  * Folded by repository and act, as repeats are: a run of agents' trials in one repository is one line
  * that opens its pull requests, not a screen of them. The longest waiting leads its line.
@@ -324,7 +333,7 @@ const self = here();
                 <li class="nt-row nt-waiting">
                   <span class="n-kind" aria-hidden="true"><Icon name="git-pull-request" /></span>
                   <div class="n-body">
-                    <p class="n-said-by"><Who name={w.author} kind="Bot" size={16} {...whose({ login: w.author })} /> {others === 0 ? "has" : `and ${String(others)} more of your agents have`} {more + 1} pull requests {w.kind === "merge" ? "ready to merge" : "ready for your review"} in <a class="n-title" href={`${repoPath(w.repo)}/pulls`}>{handle(w.repo)}</a></p>
+                    <p class="n-said-by"><Who name={w.author} kind="Bot" size={16} {...whose({ login: w.author })} /> {others === 0 ? "has" : `and ${String(others)} more of your agents have`} {waitingFull ? `${String(more + 1)} or more` : more + 1} pull requests {w.kind === "merge" ? "ready to merge" : "ready for your review"} in <a class="n-title" href={`${repoPath(w.repo)}/pulls`}>{handle(w.repo)}</a></p>
                     <p class="n-meta"><span class="n-where">The longest waiting, #{w.number}: {w.title}</span><span class="n-dot"><Time at={w.since} /></span></p>
                   </div>
                   <div class="n-actions"><Button href={`${repoPath(w.repo)}/pulls`} size="sm" class="n-ask" aria-label={`Open the pull requests in ${handle(w.repo)}`}>Open them</Button></div>
@@ -381,7 +390,7 @@ const self = here();
             <span class="nt-group-n">{infoLines.length}</span>
           </div>
           <ul class="nt-rows">
-            {infoLines.map(([t, also]) => <NoticeRow thread={t} also={also} back={self} whose={whose} short={short} mutable={t.repository !== null || t.repository_hidden !== undefined} />)}
+            {infoLines.map(([t, also]) => <NoticeRow thread={t} also={also} back={self} whose={whose} short={short} archived={over.has(t.id)} mutable={t.repository !== null || t.repository_hidden !== undefined} />)}
           </ul>
         </section>
       )}
@@ -534,7 +543,8 @@ const self = here();
   .nt-waiting .n-said-by {
     margin: 0;
     color: var(--fg-muted);
-    line-height: 1.45;
+    /* As NoticeRow's: wrapped lines' 24px targets don't overlap. */
+    line-height: 1.7;
     overflow-wrap: anywhere;
     text-wrap: pretty;
   }
@@ -543,8 +553,8 @@ const self = here();
   }
   .nt-waiting .n-title,
   .nt-waiting .n-said-by :global(.who a) {
-    padding-block: 2px;
-    margin-block: -2px;
+    padding-block: 3px;
+    margin-block: -3px;
   }
   .nt-waiting .n-title {
     color: var(--fg-default);
@@ -564,8 +574,10 @@ const self = here();
     font-size: var(--text-meta);
     color: var(--fg-muted);
   }
-  .nt-waiting .n-dot::before {
-    content: "· ";
+  /* The dot ends the item it follows, so a wrapped line ends with one and never starts with one. */
+  .nt-waiting .n-meta > :has(+ .n-dot)::after {
+    content: "·" / "";
+    margin-inline-start: var(--space-2);
     color: var(--fg-subtle);
   }
   .nt-waiting .n-actions :global(.n-ask) {

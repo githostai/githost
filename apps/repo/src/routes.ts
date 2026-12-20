@@ -20,7 +20,6 @@ import {
 import { ISSUES_ROUTES } from "./issues/issues-routes.ts";
 import { PROJECT_ITEMS_ROUTES } from "./project-items/project-items-routes.ts";
 import { SPEND_ROUTES } from "./spend/spend-routes.ts";
-import { DECISIONS_ROUTES } from "./decisions/decisions-routes.ts";
 import { SAID_ROUTES } from "./said/said-routes.ts";
 import { PROVENANCE_ROUTES } from "./provenance/provenance-routes.ts";
 import { PUSH_HOOKS_ROUTES } from "./pushhooks/pushhooks-routes.ts";
@@ -35,6 +34,7 @@ import {
 import { CODESPACES_CLAUDE_ROUTES } from "./codespaces/codespaces-claude-routes.ts";
 import { KEYS_ROUTES, REPO_KEYS_ROUTES } from "./keys/keys-routes.ts";
 import { MIRROR_ROUTES } from "./mirror/mirror-routes.ts";
+import { SEARCH_ROUTES } from "./search/search-routes.ts";
 import { NETWORK_ROUTES } from "./network/network-routes.ts";
 import {
   PROJECTS_ROUTES,
@@ -78,7 +78,6 @@ const OBJECT_ROUTES: Readonly<Record<string, readonly Route[]>> = {
     ...CODE_OBJECT_ROUTES,
     ...MERGE_ROUTES,
     ...MERGE_QUEUE_ROUTES,
-    ...DECISIONS_ROUTES,
     ...SAID_ROUTES,
     ...RECORD_ROUTES,
     ...PROVENANCE_ROUTES,
@@ -100,6 +99,7 @@ const OBJECT_ROUTES: Readonly<Record<string, readonly Route[]>> = {
     ...REPO_KEYS_ROUTES,
     ...REPO_CODESPACES_ROUTES,
     ...MIRROR_ROUTES,
+    ...SEARCH_ROUTES,
   ],
   TenantDomain: TENANT_ROUTES,
   InboxDomain: INBOX_ROUTES,
@@ -137,17 +137,19 @@ const SERVICE_ROUTES: readonly Route[] = [
  */
 const ALARM_BUDGETS = {
   /**
-   * Its costliest message is the merge queue's landing, merge-queue/land (30): MergePath's prepare
+   * Its costliest message is the merge queue's landing, merge-queue/land (35): MergePath's prepare
    * for each of at most MAX_LAND_TOGETHER (5) entries landing together (merge-queue-ops.ts
-   * LAND_SUBREQUESTS), none of it growing with the queue. Then a hook's comment on an issue file,
-   * pushhooks/comment-file (25): whoever landed the hook (1) and a commit's calls
-   * (pushhooks-effects.ts). Then record/close and merge/auto; the rest wait for the next alarm.
+   * LAND_SUBREQUESTS), none of it growing with the queue. Then merge/auto; the rest
+   * wait for the next alarm.
    */
-  RepoDomain: 30,
-  /** Its views' deliveries (1 each). */
-  TenantDomain: 4,
-  /** Its outbox's sends (1 each). */
-  RunnerQueueDomain: 4,
+  RepoDomain: 35,
+  /** reach/forget's page (4) or its views' deliveries (1 each), and a collaborator's change told (1). */
+  TenantDomain: 5,
+  /**
+   * One ask for its container (5, boot-actor.ts; it never holds two), and three of its other
+   * messages (1 each or none), so what an ask leads to is sent by the same alarm.
+   */
+  RunnerQueueDomain: 8,
   /** Settle 1, judge 1, and the push drain's 8 (src/inbox/inbox-domain.ts). */
   InboxDomain: 10,
   /**
@@ -208,6 +210,8 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
     // A long-poll's socket closing (webSocketClose).
     other: { read: 40, written: 10 },
   },
+  // Its alarms past these only once, while a Project older than its items' history has that past seeded:
+  // 500 items each (projects-sql.ts fillItemStates), about 2,500 read and 2,000 written.
   ProjectDomain: {
     request: { read: 10, written: 1 },
     alarm: { read: 30, written: 6 },

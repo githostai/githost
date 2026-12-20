@@ -3,16 +3,16 @@ import type { OpenedClaims } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
+import type * as Issues from "../issues/issues.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as IssuesTypes from "../issues/issues-types.ts";
 import * as Projects from "../projects/projects.ts";
-import * as RecordNumbers from "../record/record-numbers.ts";
+import { actingOf } from "../repo/acting.ts";
 import { can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import { PROJECT_ITEMS_ROUTES } from "./project-items-routes.ts";
-import * as ProjectItemsGate from "./project-items-gate.ts";
 import * as ProjectItemsOps from "./project-items-ops.ts";
 import * as ProjectItemsClient from "./project-items-client.ts";
 import * as ProjectItemsSql from "./project-items-sql.ts";
@@ -54,21 +54,6 @@ async function bodyOf(request: Request): Promise<object> {
   if (typeof body !== "object" || body === null)
     return contract("Body is not an object");
   return body;
-}
-
-/** A folder as a Project links it: `projects/hooks`, no slash at either end, no `.` or `..`. */
-function folderPath(body: object): string {
-  const raw = "path" in body ? body.path : undefined;
-  if (typeof raw !== "string") return contract("path is a folder");
-  const path = raw.replace(/^\/+|\/+$/g, "");
-  const parts = path.split("/");
-  if (
-    path === "" ||
-    path.length > 1024 ||
-    parts.some((x) => x === "" || x === "." || x === "..")
-  )
-    return contract("path is a folder, as `projects/hooks`");
-  return path;
 }
 
 /** POST's body: the Project and the item it is there. */
@@ -142,14 +127,105 @@ async function batchOf(request: Request): Promise<Projects.BatchJoin> {
   };
 }
 
-/** PUT's body: the item and its Status. */
-async function statusOf(request: Request): Promise<{
-  readonly itemId: number;
-  readonly status: ProjectItemsSql.ItemStatus;
-}> {
-  return itemStatusOf(await bodyOf(request));
+/** An issue (not a pull request) that's this Project's item, or undefined. */
+function itemIssue(
+  access: Repo.ContextAccess,
+  number: number,
+  projectId: number,
+): IssuesSql.IssueRow | undefined {
+  const { sql } = access.context;
+  const row = IssuesSql.selectRow(sql, number);
+  return row !== undefined &&
+    row.isPull === 0 &&
+    ProjectItemsSql.memberships(sql, number, {
+      first: 1,
+      after: projectId - 1,
+    }).rows[0]?.projectId === projectId
+    ? row
+    : undefined;
 }
 
+/** The issue closed or reopened as the person, through the edit its own buttons make, so who may is one rule. */
+function editState(
+  access: Repo.ContextAccess,
+  acting: Issues.Acting,
+  number: number,
+  patch: Pick<Issues.Patch, "state" | "stateReason">,
+  now: number,
+): Projects.IssueState {
+  const { state, stateReason, updatedAt, closedAt } = IssuesOps.editIssue(
+    access,
+    acting,
+    { number, patch, mentions: [] },
+    now,
+  );
+  return { state, stateReason, updatedAt, closedAt };
+}
+
+/** Whether can() or the edit said they may not. */
+const isRefusal = (e: unknown): boolean =>
+  e instanceof HttpError && (e.status === 403 || e.status === 404);
+
+/**
+ * The issue closed as the person who set its Status: `refused` when they may not, with nothing
+ * changed. Null when there's nothing to close: not here, not that Project's item, a pull request, or
+ * closed already.
+ */
+async function autoClose(
+  access: Repo.ContextAccess,
+  number: number,
+  projectId: number,
+  now: number,
+): Promise<Pick<Projects.StatusTold, "autoClose" | "issue">> {
+  const nothing = { autoClose: null, issue: null };
+  const open = (): boolean =>
+    itemIssue(access, number, projectId)?.state === "open";
+  if (!open()) return nothing;
+  try {
+    const acting = actingOf(access, await can(access, "issues:write"));
+    // As it is after can() asked: closed meanwhile, there's nothing to do.
+    if (!open()) return nothing;
+    const patch = { state: "closed", stateReason: "completed" } as const;
+    return {
+      autoClose: "closed",
+      issue: editState(access, acting, number, patch, now),
+    };
+  } catch (e) {
+    if (isRefusal(e)) return { autoClose: "refused", issue: null };
+    throw e;
+  }
+}
+
+/**
+ * That close taken back, as the person: only while the issue is as the close at `closedAt` left it, so
+ * nothing anyone did since is undone with it. Null when there's nothing to reopen.
+ */
+async function reopen(
+  access: Repo.ContextAccess,
+  number: number,
+  projectId: number,
+  closedAt: number,
+  now: number,
+): Promise<Pick<Projects.StatusTold, "reopened" | "issue">> {
+  try {
+    const acting = actingOf(access, await can(access, "issues:write"));
+    const row = itemIssue(access, number, projectId);
+    if (row?.state !== "closed") return { reopened: null, issue: null };
+    // Closed again since, or given another reason (not planned): someone decided since, so it stays.
+    // A rename, a label or a comment isn't about whether it's done.
+    if (row.closedAt !== closedAt || row.stateReason !== "completed")
+      return { reopened: "changed", issue: null };
+    return {
+      reopened: "reopened",
+      issue: editState(access, acting, number, { state: "open" }, now),
+    };
+  } catch (e) {
+    if (isRefusal(e)) return { reopened: "refused", issue: null };
+    throw e;
+  }
+}
+
+/** PUT's body: the item and its Status. */
 function itemStatusOf(body: object): {
   readonly itemId: number;
   readonly status: ProjectItemsSql.ItemStatus;
@@ -172,19 +248,17 @@ function itemStatusOf(body: object): {
   return { itemId, status: { optionId, name } };
 }
 
-/** A restored Project's items here, its folder, and whether it auto-adds from here. */
+/** A restored Project's items here, and whether it auto-adds from here. */
 async function restoredOf(request: Request): Promise<{
   readonly items: readonly {
     readonly number: number;
     readonly itemId: number;
     readonly status: ProjectItemsSql.ItemStatus;
   }[];
-  readonly folder: string | null;
   readonly autoAdd: boolean;
 }> {
   const body = await bodyOf(request);
   const items: unknown = "items" in body ? body.items : undefined;
-  const folder = "folder" in body ? body.folder : undefined;
   const autoAdd = "autoAdd" in body ? body.autoAdd : undefined;
   if (!Array.isArray(items)) return contract("items is a list");
   if (typeof autoAdd !== "boolean") return contract("autoAdd is true or false");
@@ -201,7 +275,6 @@ async function restoredOf(request: Request): Promise<{
         return contract("number is an issue's");
       return { number, ...itemStatusOf(i) };
     }),
-    folder: folder === null ? null : folderPath({ path: folder }),
     autoAdd,
   };
 }
@@ -222,25 +295,12 @@ async function routeProjectItems(
   switch (route.method + " " + route.path) {
     case "POST /project-items/:number(\\d+)": {
       const m = await membershipOf(request);
-      // An issue file isn't an item until it's imported as an issue: its front matter and an item's
-      // Status would disagree (projects-ux's wording, product-head agreed).
-      const file = RecordNumbers.fileAt(sql, number());
-      if (file !== undefined)
-        throw new HttpError({
-          status: 422,
-          type: "validation",
-          message:
-            file.path +
-            " is an issue file that isn't imported yet; once it is, add it as an issue",
-        });
-      const answer = await can(
+      await can(
         access,
         IssuesSql.selectRow(sql, number())?.isPull === 1
           ? "pulls:read"
           : "issues:read",
       );
-      // Added to a folder's Project: judged on its folder (the path rule).
-      ProjectItemsGate.mayMoveItem(sql, answer.paths, m.projectId);
       await IssuesTypes.freshTypes(access, now);
       return json(
         storage.transactionSync((): Projects.JoinAnswer => {
@@ -276,17 +336,13 @@ async function routeProjectItems(
     }
     case "POST /project-items/batch": {
       const b = await batchOf(request);
-      // Each kind is asked once, and only when the batch holds one. Refused, its numbers are unread;
-      // granted, the path rule judges the Project's folder, and refuses the whole batch.
+      // Each kind is asked once, and only when the batch holds one. Refused, its numbers are unread.
       const asked = new Map<"issues:read" | "pulls:read", Promise<boolean>>();
       const may = (action: "issues:read" | "pulls:read"): Promise<boolean> => {
         let p = asked.get(action);
         if (p === undefined) {
           p = can(access, action).then(
-            (answer) => {
-              ProjectItemsGate.mayMoveItem(sql, answer.paths, b.projectId);
-              return true;
-            },
+            () => true,
             (e: unknown) => {
               if (
                 e instanceof HttpError &&
@@ -306,7 +362,6 @@ async function routeProjectItems(
         const row = IssuesSql.selectRow(sql, x.number);
         if (
           row === undefined ||
-          RecordNumbers.fileAt(sql, x.number) !== undefined ||
           !(await may(row.isPull === 1 ? "pulls:read" : "issues:read"))
         )
           unreadable.push(x.number);
@@ -364,7 +419,6 @@ async function routeProjectItems(
           sql,
           idParam(params, "projectId"),
           told.items,
-          told.folder,
           now,
         );
         // As an auto-add that's on registers (projects-ops.ts): new issues here are offered to it.
@@ -374,24 +428,33 @@ async function routeProjectItems(
       return new Response(null, { status: 204 });
     }
     case "PUT /project-items/:number(\\d+)/:projectId(\\d+)": {
-      const told = await statusOf(request);
+      const body = await bodyOf(request);
+      const told = itemStatusOf(body);
+      const close = "close" in body && body.close === true;
+      const closedAt = "reopen" in body ? body.reopen : null;
+      if (closedAt !== null && typeof closedAt !== "number")
+        return contract("reopen is the issue's closedAt, or null");
+      const projectId = idParam(params, "projectId");
       storage.transactionSync(() => {
         ProjectItemsSql.rejoin(sql, number(), {
-          projectId: idParam(params, "projectId"),
+          projectId,
           ...told,
         });
       });
-      return new Response(null, { status: 204 });
+      const answer: Projects.StatusTold = {
+        autoClose: null,
+        reopened: null,
+        issue: null,
+        ...(close
+          ? await autoClose(access, number(), projectId, now)
+          : closedAt === null
+            ? {}
+            : await reopen(access, number(), projectId, closedAt, now)),
+      };
+      return json(answer);
     }
     case "DELETE /project-items/:number(\\d+)/:projectId(\\d+)": {
       const projectId = idParam(params, "projectId");
-      // Taken from a folder's Project: judged on its folder, as an add is.
-      if (ProjectItemsSql.folderOf(sql, projectId) !== undefined)
-        ProjectItemsGate.mayMoveItem(
-          sql,
-          (await can(access, "issues:read")).paths,
-          projectId,
-        );
       storage.transactionSync(() => {
         ProjectItemsSql.leave(sql, number(), projectId);
       });
@@ -400,9 +463,8 @@ async function routeProjectItems(
     case "PUT /project-items/auto/:projectId(\\d+)": {
       // What's offered is every issue and pull request here, so the person must read both.
       const projectId = idParam(params, "projectId");
-      const answer = await can(access, "issues:read");
+      await can(access, "issues:read");
       await can(access, "pulls:read");
-      ProjectItemsGate.mayMoveItem(sql, answer.paths, projectId);
       storage.transactionSync(() => {
         if (
           ProjectItemsSql.countAutoAddsBut(sql, projectId) >=
@@ -422,51 +484,6 @@ async function routeProjectItems(
         ProjectItemsSql.setAutoAdd(sql, idParam(params, "projectId"), false);
       });
       return new Response(null, { status: 204 });
-    case "PUT /project-items/folders/:projectId(\\d+)": {
-      // A link, and a relink here: judged on the new folder and on the one it replaces, since
-      // lifting a folder's narrowing is a write to that folder too (rev-auth).
-      const projectId = idParam(params, "projectId");
-      const path = folderPath(await bodyOf(request));
-      const answer = await can(access, "contents:write");
-      ProjectItemsGate.mayRelink(sql, answer.paths, projectId, path);
-      storage.transactionSync(() => {
-        ProjectItemsSql.setFolder(sql, projectId, path);
-      });
-      return new Response(null, { status: 204 });
-    }
-    case "DELETE /project-items/folders/:projectId(\\d+)": {
-      // An unlink lifts the folder's narrowing: judged on that folder.
-      const projectId = idParam(params, "projectId");
-      if (ProjectItemsSql.folderOf(sql, projectId) !== undefined) {
-        const answer = await can(access, "contents:write");
-        ProjectItemsGate.mayRelink(sql, answer.paths, projectId, undefined);
-        storage.transactionSync(() => {
-          ProjectItemsSql.setFolder(sql, projectId, null);
-        });
-      }
-      return new Response(null, { status: 204 });
-    }
-    case "POST /project-items/folders/:projectId(\\d+)/writes": {
-      // A write to an item of a folder's Project (its values, Status, position, a draft): judged on
-      // the folder, as a commit to the folder's board was (5c7b1667b). Someone who can't read this
-      // repository has no role here for its paths to narrow: their write is the Project's to judge.
-      const projectId = idParam(params, "projectId");
-      if (ProjectItemsSql.folderOf(sql, projectId) !== undefined) {
-        const answer = await can(access, "issues:read").catch(
-          (error: unknown) => {
-            if (
-              error instanceof HttpError &&
-              (error.status === 404 || error.status === 403)
-            )
-              return undefined;
-            throw error;
-          },
-        );
-        if (answer !== undefined)
-          ProjectItemsGate.mayMoveItem(sql, answer.paths, projectId);
-      }
-      return new Response(null, { status: 204 });
-    }
     default:
       throw new HttpError({
         status: 404,

@@ -29,7 +29,6 @@ import { routeCodespaces } from "../codespaces/codespaces-repo-http.ts";
 import { routeKeys } from "../keys/keys-http.ts";
 import { routeMirror } from "../mirror/mirror-http.ts";
 import * as MirrorSql from "../mirror/mirror-sql.ts";
-import { REPO_RETIRED } from "../retired-migrations.ts";
 import { routeProtection } from "../protection/protection-http.ts";
 import { routePushHooks } from "../pushhooks/pushhooks-http.ts";
 import { routeSpend } from "../spend/spend-http.ts";
@@ -45,11 +44,12 @@ import { routeWatches } from "../watches/watches-http.ts";
 import { routeForks } from "../forks/forks-http.ts";
 import { routeWiki } from "../wiki/wiki-http.ts";
 import * as WikiOps from "../wiki/wiki-ops.ts";
-import * as WikiSql from "../wiki/wiki-sql.ts";
 import * as WikiIndexSql from "../wiki/wiki-index-sql.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import { routeExport } from "../export/export-http.ts";
 import { routeRestore } from "../export/restore-http.ts";
+import * as RestoreOps from "../export/restore-ops.ts";
+import * as RestoreSql from "../export/restore-sql.ts";
 import * as ExportSql from "../export/export-sql.ts";
 import * as ExportOps from "../export/export-ops.ts";
 import { routeImports } from "../imports/imports-http.ts";
@@ -57,11 +57,10 @@ import * as ImportsSql from "../imports/imports-sql.ts";
 import { routeOverlaps } from "../overlaps/overlaps-http.ts";
 import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as DefaultChecksSql from "../default-checks/default-checks-sql.ts";
+import * as ForksOps from "../forks/forks-ops.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
-import { routeDecisions } from "../decisions/decisions-http.ts";
-import * as DecisionsSql from "../decisions/decisions-sql.ts";
 import { routeSaid } from "../said/said-http.ts";
 import * as SaidSql from "../said/said-sql.ts";
 import { routeProvenance } from "../provenance/provenance-http.ts";
@@ -99,7 +98,6 @@ import {
   requireService,
   type OpenedClaims,
 } from "@githost/lib/claims";
-import { codeVersionOf } from "@githost/lib/code-version";
 import { errorText, HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { type Migration, Schema } from "@githost/lib/migrate";
@@ -114,6 +112,8 @@ import * as AgentWorkOps from "../agent-work/agent-work-ops.ts";
 import * as Messages from "./repo-messages.ts";
 import { REPO_ROUTES } from "./repo-routes.ts";
 import { can, forgetRoles } from "./can.ts";
+import * as MembersOps from "./members-ops.ts";
+import * as Members from "./members.ts";
 import * as RepoOps from "./repo-ops.ts";
 import type * as Repo from "./repo.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
@@ -135,11 +135,10 @@ const MIGRATIONS: readonly Migration[] = [
   // Before every aspect whose triggers write to it.
   ...AuditSql.migrations,
   ...RepoSql.migrations,
-  // On the repository's row: after the repo aspect's.
-  ...WikiSql.migrations,
   ...WikiIndexSql.migrations,
   ...ActsSql.migrations,
   ...EventsSql.migrations,
+  ...PacksSql.rootsLogMigrations,
   ...RefsSql.migrations,
   ...ProtectionSql.migrations,
   ...IssuesSql.migrations,
@@ -147,9 +146,6 @@ const MIGRATIONS: readonly Migration[] = [
   ...PullsSql.migrations,
   ...MergeSql.migrations,
   ...MergeQueueSql.migrations,
-  ...DecisionsSql.migrations,
-  // Aspects that are gone, their lists kept and ending in a drop (retired-migrations.ts).
-  ...REPO_RETIRED,
   ...SaidSql.migrations,
   ...RecordSql.migrations,
   ...CiSql.migrations,
@@ -183,7 +179,7 @@ type AspectRouter = (
 
 /**
  * Aspects by their first path segment (design/repo.md, "Routes"). collab's aspects (issues,
- * comments, labels, milestones, pulls, reviews, threads, merge-queue, decisions, record, projects,
+ * comments, labels, milestones, pulls, reviews, threads, merge-queue, record, projects,
  * watches, overlaps) and the shell's (ci, push-hooks, webhooks, deliveries, provenance, tree,
  * search, exports, releases, assets, forks, network, git, packs) add their entries as they land.
  */
@@ -203,7 +199,6 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
         ? routeMergeQueue(access, routing)
         : routePulls(access, routing),
   "merge-queue": routeMergeQueue,
-  decisions: routeDecisions,
   statuses: routeSaid,
   agents: routeSaid,
   record: routeRecord,
@@ -318,14 +313,53 @@ class RepoDomain extends DurableObject<Env> {
       }
       return response;
     } finally {
-      if (this.context !== undefined)
-        await QueueOps.scheduleNextAlarm(this.context, Date.now());
+      if (this.context !== undefined) await this.arm(this.context);
+    }
+  }
+
+  /**
+   * Arm the alarm: for the queue's next message; or, while a restore's commit has the repository
+   * (restore-sql.ts committing), for its end, when one left unfinished is undone, and at once for
+   * each step of undoing one; or at `retry`, after one failed. Meanwhile the queue waits: its work
+   * would see the repository half made.
+   */
+  async arm(context: Repo.Context, retry?: number): Promise<void> {
+    const held = RestoreSql.committing(context.sql);
+    if (held === undefined)
+      return QueueOps.scheduleNextAlarm(context, Date.now());
+    const at = retry ?? (held.phase === "undo" ? Date.now() : held.until);
+    const memory = QueueSql.memory(context.sql);
+    memory.armed ??= await context.storage.getAlarm();
+    if (memory.armed !== at) {
+      await context.storage.setAlarm(at);
+      memory.armed = at;
     }
   }
 
   override async alarm(alarmInfo?: AlarmInvocationInfo): Promise<void> {
     const context = this.initContext();
     if (context === undefined) return;
+    // A restore's commit has the repository: no drain, but its end, and undoing one a step at a time.
+    const held = RestoreSql.committing(context.sql);
+    if (held !== undefined) {
+      let failed = false;
+      try {
+        if (held.phase === "undo") await RestoreOps.undo(context);
+        else if (held.until <= Date.now())
+          await RestoreOps.expire(context, held.id);
+      } catch (error) {
+        failed = true;
+        console.error(
+          `restore ${held.id}: ending or undoing its commit failed: ${errorText(error)}`,
+          error,
+        );
+      } finally {
+        // Armed whatever happened, so the repository never sits answering 503 with no alarm; after a
+        // failure, a minute on, so a lasting fault is tried at a steady pace.
+        await this.arm(context, failed ? Date.now() + 60_000 : undefined);
+      }
+      return;
+    }
     try {
       await QueueOps.drain<Repo.Context, Messages.Message>(context, {
         retrying: alarmInfo?.isRetry,
@@ -345,9 +379,11 @@ class RepoDomain extends DurableObject<Env> {
         // goes last (backend-domain), the alarm and the queue with it.
         await this.ctx.storage.deleteAll();
         QueueOps.forget(context);
+        OverlapsSql.forget(context.sql);
+        RefsSql.forget(context.sql);
         this.context = undefined;
         this.schema.forget();
-      } else await QueueOps.scheduleNextAlarm(context, Date.now());
+      } else await this.arm(context);
     }
   }
 
@@ -373,6 +409,8 @@ class RepoDomain extends DurableObject<Env> {
     };
     // Once a wake: branches open before overlaps kept rows get theirs. A fetch or alarm arms the alarm.
     OverlapsOps.backfill(this.context, Date.now());
+    // And the one recount of its fork count, where it has forks (forks migration 9).
+    ForksOps.recountBackfill(this.context, Date.now());
     return this.context;
   }
 
@@ -399,15 +437,6 @@ class RepoDomain extends DurableObject<Env> {
     });
     const [segment, rest] = nextPathSegment(routing.path);
     if (segment === undefined) return this.routeRoot(routing, opened);
-    // Which code answers (serving.ts), whatever the repository's state and before it's read.
-    if (segment === "version" && isPathEnd(rest)) {
-      requireAccepted(
-        matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
-          .route,
-        opened,
-      );
-      return json(codeVersionOf(this.env.VERSION, this.env.GITHOST_COMMIT));
-    }
     if ((segment === "restore" || segment === "purge") && isPathEnd(rest))
       return this.routeDeleted(routing, opened, segment);
     // Point-in-time recovery (S(api, admin)): before the object reads its own state, which may be
@@ -429,6 +458,18 @@ class RepoDomain extends DurableObject<Env> {
         throw new HttpError({ status: 410, type: "gone", message: "Gone" });
       return notFound();
     }
+    // A restore's commit has the repository until it's done or undone: nobody sees it half made, and
+    // its client asks again until then (the restore's own routes alone go on).
+    if (
+      segment !== "export-restore" &&
+      RestoreSql.committing(context.sql) !== undefined
+    )
+      throw new HttpError({
+        status: 503,
+        type: "restoring",
+        message:
+          "This repository is being restored from a backup: try again in a minute",
+      });
     // Between a repository and its wiki, whatever the state: a deleted one's wiki has to hear it, and
     // hear that it's back, or gone for good. The table's row decides who may call.
     if (BETWEEN_WIKI.has(routing.path))
@@ -482,7 +523,16 @@ class RepoDomain extends DurableObject<Env> {
             .route,
           opened,
         );
-        forgetRoles(context);
+        if (routing.path === "/roles/changed") {
+          const change = Members.parse(await routing.request.json());
+          if (change === null)
+            throw new HttpError({
+              status: 400,
+              type: "validation",
+              message: "the body is a collaborator's change",
+            });
+          MembersOps.changed(context, change, Date.now());
+        } else forgetRoles(context);
         return new Response(null, { status: 204 });
       case "facts":
         requireAccepted(

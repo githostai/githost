@@ -1,14 +1,15 @@
 // Claude's two paths in an account's keys object (codespaces-claude-ops.ts), in the Workers runtime: the owner's
 // runtime credential (CLAUDE_CODE_OAUTH_TOKEN, else ANTHROPIC_API_KEY), and the lease on a person's
 // REMOTE_CONTROL_CREDENTIALS_JSON: given once per (boot, version), one holder, reseeded once to the holder when the
-// person sets it anew, written back only by the holder and only while the version holds, gone when deleted, and the
-// one-time carry that never overrides the person's own. Only api's claim reaches them. Every value is made up.
+// person sets it anew, written back only by the holder and only while the version holds, and gone when deleted. Only
+// api's claim reaches them. Every value is made up.
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { openBox } from "@githost/lib/sealed-box";
 import type * as CodespacesClaude from "../src/codespaces/codespaces-claude.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+import { sealValue } from "../src/ci/secret-seal.ts";
 
 let next = 9700;
 const fresh = (): number => (next += 1);
@@ -60,6 +61,23 @@ const auth = (
     sub: { kind: "service", purpose, for: id },
   });
 
+/** `value` as a PUT to keys object `name` carries it: sealed to that level's public key, as `gh` seals it. */
+async function sealedAt(
+  name: string,
+  token: string,
+  value: string,
+): Promise<{ encrypted: string; keyId: string }> {
+  const k = await call<{ keyId: string; key: string }>(
+    name,
+    token,
+    "GET",
+    "/public-key",
+  );
+  const encrypted = sealValue(value, k.body.key);
+  if (encrypted === undefined) throw new Error("no public key");
+  return { encrypted, keyId: k.body.keyId };
+}
+
 /** A person's account object, and a way to set and delete its secrets as auth would. */
 async function person() {
   const id = fresh();
@@ -71,7 +89,7 @@ async function person() {
     set: async (secret: string, value: string) =>
       await call(name, token, "PUT", "/secrets/" + secret, {
         by: id,
-        value: { value },
+        value: await sealedAt(name, token, value),
       }),
     remove: async (secret: string) =>
       await call(name, token, "DELETE", "/secrets/" + secret),
@@ -177,10 +195,19 @@ describe("the runtime credential", () => {
   it("is only of those chosen for the agent, read afresh each time", async () => {
     const p = await person();
     const token = await auth(p.id, "codespaces-user");
-    const put = async (secret: string, body: unknown) =>
+    // A value goes sealed to the person's key, as gh sends it.
+    const put = async (
+      secret: string,
+      body: { value?: { value: string } } & Record<string, unknown>,
+    ) => {
+      const sealed =
+        body.value === undefined
+          ? body
+          : { ...body, value: await sealedAt(p.name, token, body.value.value) };
       expect([200, 201, 204]).toContain(
-        (await call(p.name, token, "PUT", "/secrets/" + secret, body)).status,
+        (await call(p.name, token, "PUT", "/secrets/" + secret, sealed)).status,
       );
+    };
     const of = async (agentId: number) =>
       (await claude<CodespacesClaude.Runtime>(p.name, "/runtime", { agentId }))
         .body;
@@ -292,27 +319,36 @@ describe("the login's lease", () => {
     });
   });
 
-  it("carries the old store's login once, at its generation and with its holder, never over the person's own", async () => {
+  it("tells auth which agent holds it while the lease runs, and nobody else", async () => {
     const p = await person();
-    const carry = (box: string) =>
-      claude<CodespacesClaude.LoginCarried>(p.name, "/login/carry", {
-        box,
-        expiresAt: 5_000,
-        generation: 7,
-        by: p.id,
-        holder: { boot: BOOT_1, agentId: AGENT, until: Date.now() + 60_000 },
+    const claim = (id: number) =>
+      testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: { kind: "service", purpose: "codespaces-claude", for: id },
       });
-    expect((await carry("b1.carried")).body).toEqual({ carried: true });
-    // The holder renews at its old generation and keeps it.
-    expect((await hold(p.name, 7)).body).toMatchObject({ kind: "held" });
-    // Its boot was given generation 7: never again.
-    expect((await ask(p.name, BOOT_1)).body).toEqual({ kind: "refused" });
-    expect((await carry("b1.again")).body).toEqual({ carried: false });
-    // The person sets their own: the holder is reseeded at 8.
-    await p.set(LOGIN, "theirs");
-    expect((await hold(p.name, 7)).body).toMatchObject({
-      kind: "reseeded",
-      generation: 8,
+    const holder = async (token: string) =>
+      await call<CodespacesClaude.LoginHolding>(
+        p.name,
+        token,
+        "POST",
+        "/claude/login/holder",
+        {},
+      );
+    const mine = async () => (await holder(await claim(p.id))).body;
+    expect(await mine()).toEqual({ kept: false, holder: null });
+    await p.set(LOGIN, "made-up");
+    expect(await mine()).toEqual({ kept: true, holder: null });
+    const given = (await ask(p.name, BOOT_1)).body;
+    if (given.kind !== "given") throw new Error(given.kind);
+    expect(await mine()).toEqual({
+      kept: true,
+      holder: { agentId: AGENT, until: given.until },
     });
+    // Taken from the agent: nobody holds it.
+    await claude(p.name, "/login/refuse", { agentId: AGENT });
+    expect(await mine()).toEqual({ kept: true, holder: null });
+    expect([401, 403]).toContain((await holder(await claim(fresh()))).status);
+    expect([401, 403]).toContain((await holder(await api())).status);
   });
 });

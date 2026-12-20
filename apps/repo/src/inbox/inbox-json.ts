@@ -24,7 +24,6 @@ const SUBJECT_TYPES: readonly Inbox.SubjectType[] = [
   "Release",
   "CheckSuite",
   "Discussion",
-  "File",
   "AccountNotice",
   "Session",
   "Message",
@@ -44,7 +43,6 @@ const INVOLVED_KINDS: readonly Inbox.Involved["kind"][] = [
   "issue",
   "pull",
   "commit",
-  "file",
   "session",
 ];
 
@@ -90,9 +88,8 @@ function subjectOf(v: unknown): Inbox.Subject | undefined {
   if (!isObject(v) || !isSubjectType(v.type)) return undefined;
   if (!isStr(v.title) || !isStr(v.url)) return undefined;
   const number = optional(v.number, isInt);
-  const path = optional(v.path, isStr);
   const id = optional(v.id, isStr);
-  if (!number.ok || !path.ok || !id.ok) return undefined;
+  if (!number.ok || !id.ok) return undefined;
   const many = manyOf(v.many);
   if (many === null) return undefined;
   const folded = optional(v.folded, isFolded);
@@ -102,7 +99,6 @@ function subjectOf(v: unknown): Inbox.Subject | undefined {
     title: v.title,
     url: v.url,
     ...(number.value === undefined ? {} : { number: number.value }),
-    ...(path.value === undefined ? {} : { path: path.value }),
     ...(id.value === undefined ? {} : { id: id.value }),
     ...(many === undefined ? {} : { many }),
     ...(folded.value === undefined ? {} : { folded: folded.value }),
@@ -220,6 +216,8 @@ function changeOf(v: unknown): Inbox.Change | undefined {
     case "draft":
     case "next":
       return on === undefined ? undefined : { kind: v.kind, on };
+    case "base":
+      return isStr(v.to) ? { kind: "base", to: v.to } : undefined;
     case "comments":
       return isInt(v.count) ? { kind: "comments", count: v.count } : undefined;
     case "referenced":
@@ -410,35 +408,6 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
   };
 }
 
-/**
- * One decision asked of the principal (Inbox.DecisionEntry), as `POST /feed` and Repo's stream
- * carry it: a string says what doesn't fit. The card is opaque here: its own fields, copied.
- */
-function decisionEntryOf(e: unknown): Inbox.DecisionEntry | string {
-  const shape = "each decision is {repoId, path, v, open, askedAt, card}";
-  if (!isObject(e)) return shape;
-  const card = e.card;
-  if (
-    !isInt(e.repoId) ||
-    !isStr(e.path) ||
-    !isInt(e.v) ||
-    typeof e.open !== "boolean" ||
-    !isInt(e.askedAt) ||
-    !isObject(card)
-  )
-    return shape;
-  const fields: Record<string, unknown> = {};
-  for (const [k, x] of Object.entries(card)) fields[k] = x;
-  return {
-    repoId: e.repoId,
-    path: e.path,
-    v: e.v,
-    open: e.open,
-    askedAt: e.askedAt,
-    card: fields,
-  };
-}
-
 /** A stored JSON column read with `read`; undefined when it's null or doesn't read. */
 function stored<T>(
   text: string | null,
@@ -493,7 +462,6 @@ export {
   SUBJECT_TYPES,
   actorOf,
   changeOf,
-  decisionEntryOf,
   deliveryOf,
   doneOf,
   facetsOf,

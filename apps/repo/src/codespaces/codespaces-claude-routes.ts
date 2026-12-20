@@ -24,6 +24,17 @@ const CODESPACES_CLAUDE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "CodespacesClaude.RuntimeAsk: whether /runtime would answer that agent a credential, for auth's pick of where its session starts: CodespacesClaude.RuntimeKept, never a box.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "codespaces-claude",
+    method: "POST",
+    path: "/codespaces/claude/login/holder",
+    accepts: AUTH,
+    subrequests: 0,
+    summary:
+      "Whether a login is kept here and which agent holds its lease, until when, for auth to tell the person whose it is: CodespacesClaude.LoginHolding, never a box.",
+    rows: { read: 2, written: 0 },
   },
   {
     aspect: "codespaces-claude",
@@ -60,15 +71,6 @@ const CODESPACES_CLAUDE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "CodespacesClaude.LoginRefuse: an agent that may no longer hold it loses its lease. 204.",
-  },
-  {
-    aspect: "codespaces-claude",
-    method: "POST",
-    path: "/codespaces/claude/login/carry",
-    accepts: API,
-    subrequests: 0,
-    summary:
-      "CodespacesClaude.LoginCarry: the live login from auth's old store, kept only when none is. CodespacesClaude.LoginCarried.",
   },
 ];
 

@@ -38,6 +38,7 @@ uses: isn't supported	/docs/using/ci /docs/using/troubleshooting
 required check	/docs/using/ci /docs/using/access
 not permitted: outside this agent's ref scope	/docs/using/troubleshooting
 protected: merge a pull request instead	/docs/using/troubleshooting
+protected: new branches named release/* aren't allowed here	/docs/using/troubleshooting
 stale info (fetch first)	/docs/using/troubleshooting
 Bad credentials	/docs/using/troubleshooting
 repository not found	/docs/using/troubleshooting
@@ -57,7 +58,6 @@ Agent-Session trailer	/docs/using/provenance
 Open questions	/docs/using/overview
 overview tab	/docs/using/overview
 status and plan	/docs/program/status-and-plans
-delegate a decision	/docs/api/decisions#delegation-apiv3reposownerrepodecisions-a-githost-extension /docs/using/pull-requests
 evals	/docs/program/evals
 webhooks	/docs/using/notifications /docs/api/events
 notifications	/docs/using/notifications

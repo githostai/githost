@@ -121,7 +121,8 @@ curl -X DELETE -H "Authorization: Bearer $TOKEN" \
 
 On the web, it's **Remove…** beside the tip in the repository's Activity. A forced push or a deletion
 prints that page's address, until when the old commits are kept, and, if they held a secret, to
-change it first and then remove them for good, with a link here.
+change it first and then remove them for good, with a link here. It says nothing when the tip is still a
+branch's or a tag's, or a merged pull request's head, since those commits are still shown there.
 
 - **The tip leaves the list at once,** and nobody can restore it. With `?all=1` they all go a
   moment later.
@@ -172,7 +173,7 @@ kept for as long as the repository is.
 When you know the commit that holds a secret, an administrator of the repository can remove that
 commit, and githost lets go of everything that keeps it: every kept tip, closed or merged pull
 request, and object made through the API that reaches it. What only a person can decide about (a
-branch, a tag, an open pull request, the merge queue, an open merge decision, a draft release) is never
+branch, a tag, an open pull request, the merge queue, a draft release) is never
 let go of: it's named, for you to clear first. **Change the secret first,** as above.
 
 On the web, it's **Remove a commit…** on the repository's Activity (`/<owner>/<repo>/activity`), which
@@ -190,7 +191,7 @@ history, a few seconds to a few minutes on a large one. One removal is under way
 repository: another is 409 until it's shown, ready or over.
 
 - **`shown`: something is in the way.** `look.in_the_way` names each branch or tag (`ref`), open
-  pull request (`number`), or merge queue entry, open merge decision or draft release (`kind`) whose
+  pull request (`number`), or merge queue entry or draft release (`kind`) whose
   history holds it. Nothing has changed. Force the commit off those, close the pull request, and
   ask again. A history githost can't read all of says so (`look.broken_total`), rather than guess.
 - **`ready`: nothing is in the way.** `lets_go` says what confirming lets go of: `total`, and each one
@@ -243,7 +244,9 @@ repository's storage: remove it there.
 ## After 90 days
 
 A kept tip expires 90 days after it was replaced. githost then lets it go. After that, the
-next cleanup of the repository's storage can remove the objects only that tip reached.
+next cleanup of the repository's storage can remove the objects only that tip reached. The instance's
+storage still holds its old copy for a week, for its operator, and no clone or fetch reads it. When
+someone asked for a removal, it doesn't.
 
 The objects a kept tip reaches count toward the repository's storage while it's kept. They stay
 even if nothing else refers to them, which is the point.

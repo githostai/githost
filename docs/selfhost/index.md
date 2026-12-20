@@ -10,8 +10,7 @@ githost runs entirely on Cloudflare, on an account of yours: Workers, Durable Ob
 Queues and Containers. Containers need the Workers Paid plan. githost answers on a hostname of
 yours, so its domain has to be a zone on the same account.
 
-One command, `pnpm selfhost`, creates what an instance needs and deploys it, and
-`pnpm selfhost --plan` checks all of it first without creating anything.
+One command, `pnpm selfhost`, creates what an instance needs and deploys it.
 [Deploying](deploy.md) has the steps, from a fresh clone. In short, you need:
 
 - Node 24.15 or later, and pnpm 12.29.0 through corepack;
@@ -37,7 +36,7 @@ say so at the top.
 
 - [Deploying](deploy.md): the steps, then what an instance runs, what limits it, what it costs, and plans and billing.
 - [Sign-in](signin.md): GitHub, Google or your organization's provider.
-- [Upgrading](upgrading.md): how githost's storage changes from one release to the next.
+- [Upgrading](upgrading.md): deploying a newer githost over yours, which no test covers from one release to the next, and the way back.
 - [Backups](backup.md): exporting a repository whole, and restoring it.
 - [Watching an instance](watch.md): knowing within minutes when it stops serving, from outside it.
 - [Data retention](retention.md): what's kept forever, and what expires.

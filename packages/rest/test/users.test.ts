@@ -251,6 +251,21 @@ void describe("userRepos", () => {
     assert.equal(second.next, null);
     within(again.counts, BOUNDS.userRepos, 2);
   });
+  void it("asks its Tenant for the order GitHub's sort and direction name", async () => {
+    const { deps, counts } = world();
+    const oldest = await userRepos(
+      deps,
+      "hubber",
+      {},
+      { sort: "created", direction: "asc" },
+    );
+    // By name it's secret, then web; web was made first.
+    assert.deepEqual(
+      oldest.items.map((r) => r.id),
+      [WEB, SECRET],
+    );
+    within(counts, BOUNDS.userRepos, 2);
+  });
   void it("answers an org's repositories too, as GitHub does", async () => {
     const { deps, counts } = world();
     const p = await userRepos(deps, "octo-org", {});

@@ -1,13 +1,13 @@
 // The jobs aspect's tables: the jobs githost asks of the runner, their leases, and the retention
 // mark. Only this module writes them. Every read is bounded.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/runner-queue/jobs/0001-jobs.sql";
+import migration0001 from "../../../migrations/runner-queue/jobs/0001-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as RunnerQueue from "../runner-queue.ts";
 import { readResult, readSpec } from "../stored.ts";
 
 const jobsMigrations: readonly Migration[] = [
-  { aspect: "jobs", version: 1, name: "jobs", sql: migration0001 },
+  { aspect: "jobs", version: 1, name: "tables", sql: migration0001 },
 ];
 
 /** How long a taken job is the runner's before it's offered again. */
@@ -207,6 +207,15 @@ function busy(sql: SqlStorage): number {
     .exec<{ readonly n: number }>(
       "SELECT (SELECT count(*) FROM sessions WHERE state = 'running') + " +
         "(SELECT count(*) FROM jobs WHERE state = 'leased' AND kind IN ('start', 'resume')) AS n",
+    )
+    .one().n;
+}
+
+/** Starts queued for a place, not taken yet. `state != 'done'` is said so the open jobs' index is read, not every job. */
+function countWaiting(sql: SqlStorage): number {
+  return sql
+    .exec<{ readonly n: number }>(
+      "SELECT count(*) AS n FROM jobs WHERE state != 'done' AND state = 'queued' AND kind IN ('start', 'resume')",
     )
     .one().n;
 }
@@ -423,6 +432,7 @@ export {
   SILENT_MS,
   jobsMigrations as migrations,
   busy,
+  countWaiting,
   countOpen,
   countOpenFor,
   countQueued,

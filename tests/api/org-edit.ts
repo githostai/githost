@@ -64,7 +64,9 @@ async function run(system: System): Promise<void> {
   const milo = await system.person("milo");
   const org = "geo";
   const path = `/api/v3/orgs/${org}`;
-  await want(201, ines.token, "POST", "/api/orgs", { login: org });
+  await want(201, ines.token, "POST", "/api/v3/admin/organizations", {
+    login: org,
+  });
   await want(200, ines.token, "PUT", `${path}/memberships/${milo.login}`, {
     role: "member",
   });

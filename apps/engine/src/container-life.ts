@@ -13,9 +13,8 @@
 //   githostd that's stuck: a container is billed by the second whatever it does.
 // - one that has run for `maxMs` is stopped the same way, working or not, so that nothing stuck spends
 //   for ever. Its session is asleep then, and a message wakes it.
-// - the same check says since when its agent has been revoked, retired, stopped or out of
-//   budget, and one past
-//   its time is stopped whatever is running in it: a command that never ends, or something that keeps
+// - the same check says since when its agent has been revoked, retired, stopped, out of budget or past
+//   its account's machine time for the month, and one past its time is stopped whatever is running in it: a command that never ends, or something that keeps
 //   the session busy, would hold it up otherwise. Nothing inside can put this off.
 // - when it's gone, githost is told its runner runs nothing, so a session that was running there is
 //   asleep, and a wake starts it again. Unless this asked it to stop, githost is told how it stopped
@@ -26,6 +25,7 @@
 // record's `start` numbers each container, and an end tells githost only while the record is still its
 // own; boot tells an end it finds untold before it starts the next, so a late telling never puts the
 // next one's session to sleep.
+import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import * as AgentGithost from "./agent-githost.ts";
 
 /** How often a running container's work is checked. */
@@ -45,8 +45,6 @@ const REVOKED_STOP_CHECKS = 2;
 const REFUSED_CALLS = 3;
 /** How long a command still running has once the agent's budget is spent: most builds and deploys. */
 const SPENT_MS = 30 * 60_000;
-/** How long githostd has to finish with a stopped or retired agent: its last push, its save. */
-const FINISH_MS = 10 * 60_000;
 /** When telling githost of an end failed, the next try. */
 const TELL_AGAIN_MS = 30_000;
 /** The container outlives this object's absence from memory this long: several checks. */
@@ -105,6 +103,8 @@ interface LifeRecord {
    * started between that ask and the container's end is cut, and so woken, as for an end nobody asked for.
    */
   readonly visitStop?: true | undefined;
+  /** The month's limit (LifeView's limitedAt) githost has heard will stop this container, ms. */
+  readonly limitTold?: number | undefined;
 }
 
 /** What it needs of the Durable Object and the platform. */
@@ -147,6 +147,11 @@ interface LifeView {
   readonly retiredAt: number | null;
   readonly stoppedAt: number | null;
   readonly spentAt: number | null;
+  /**
+   * When the machine time its account has for the month runs out, ms: githost works it out ahead, so it
+   * may be still to come, and counts only once it's past.
+   */
+  readonly limitedAt: number | null;
   /** When githostd was last heard, reporting or asking for work, ms; null when it never has been. */
   readonly seenAt: number | null;
   /** When it last asked for work, ms; null when it never has. */
@@ -159,6 +164,7 @@ const NO_WORK: LifeView = {
   retiredAt: null,
   stoppedAt: null,
   spentAt: null,
+  limitedAt: null,
   seenAt: null,
   askedAt: null,
 };
@@ -171,11 +177,16 @@ function overdue(view: LifeView, at: number, now: number): string | undefined {
   const past = (since: number | null, ms: number): boolean =>
     since !== null && now - Math.max(since, at) >= ms;
   if (past(view.revokedAt, 0)) return "revoked";
-  if (past(view.retiredAt, FINISH_MS)) return "retired";
-  if (past(view.stoppedAt, FINISH_MS)) return "stopped";
+  if (past(view.retiredAt, MACHINE_FINISH_MS)) return "retired";
+  if (past(view.stoppedAt, MACHINE_FINISH_MS)) return "stopped";
   if (past(view.spentAt, SPENT_MS)) return "budget";
+  if (past(view.limitedAt, MACHINE_FINISH_MS)) return "machine-time";
   return undefined;
 }
+
+/** Whether the month's machine time has run out by `now`. */
+const limited = (view: LifeView, now: number): boolean =>
+  view.limitedAt !== null && view.limitedAt <= now;
 
 const textOf = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).slice(0, 200);
@@ -259,13 +270,17 @@ class ContainerLife {
     if (!spend.may) return { kind: "refused", message: spend.message };
     // Asked here, where every container starts, because a new one has SPENT_MS of its own: whatever
     // asked for it, such as a job taken and never answered, would otherwise get past the budget. One
-    // that's stopping or retiring is started to keep its work, and has FINISH_MS.
-    if (
-      view.spentAt !== null &&
-      view.stoppedAt === null &&
-      view.retiredAt === null
-    )
-      return { kind: "refused", message: "its budget is spent" };
+    // that's stopping or retiring is started to keep its work, and has MACHINE_FINISH_MS.
+    if (view.stoppedAt === null && view.retiredAt === null) {
+      if (view.spentAt !== null)
+        return { kind: "refused", message: "its budget is spent" };
+      if (limited(view, ports.now()))
+        return {
+          kind: "refused",
+          message:
+            "its account's cloud machines reached their limit for the month",
+        };
+    }
     const refusedKey = await AgentGithost.keyRefused(ports.githost, spend);
     if (refusedKey !== undefined)
       return { kind: "refused", message: refusedKey };
@@ -364,7 +379,8 @@ class ContainerLife {
         view.revokedAt === null &&
         view.retiredAt === null &&
         view.stoppedAt === null &&
-        view.spentAt === null;
+        view.spentAt === null &&
+        !limited(view, ports.now());
       const response =
         view === "refused"
           ? undefined
@@ -376,6 +392,12 @@ class ContainerLife {
               // When it ran: its minutes, charged to its owner's once.
               {
                 ...(cut ? { cut: how } : {}),
+                // Only one seen to end says how: `failed` is the last start's until then.
+                ...(cut &&
+                record.endedAt !== undefined &&
+                record.failed !== null
+                  ? { failed: true }
+                  : {}),
                 ran_start: record.at,
                 ran_from: record.chargedTo ?? record.at,
                 ran_to: record.endedAt ?? ports.now(),
@@ -421,6 +443,33 @@ class ContainerLife {
     }
     const after = ports.read();
     if (after?.start === record.start) ports.write({ ...after, chargedTo: to });
+  }
+
+  /**
+   * Tell githost, once, that the month's machine time has run out and when this container stops for it,
+   * so whoever is working in it hears while there's time to finish. Each container says it for itself:
+   * githost would otherwise have an account's every running agent to tell at once. One call; one
+   * githost doesn't take is made again at the next check.
+   */
+  async #tellLimit(record: LifeRecord, limitedAt: number): Promise<void> {
+    const ports = this.#ports;
+    try {
+      const response = await AgentGithost.callAs(
+        ports.githost,
+        record.of,
+        "POST",
+        "/api/runner/limited",
+        { ends_at: Math.max(limitedAt, record.at) + MACHINE_FINISH_MS },
+      );
+      await response.body?.cancel();
+      if (!response.ok) return;
+    } catch (error) {
+      console.error("container limit", record.of.agentId, error);
+      return;
+    }
+    const after = ports.read();
+    if (after?.start === record.start)
+      ports.write({ ...after, limitTold: limitedAt });
   }
 
   /**
@@ -541,6 +590,13 @@ class ContainerLife {
     ports.write({ ...now, idle, stopping, refused });
     await ports.alarmAt(ports.now() + CHECK_MS);
     await this.#charge(now);
+    if (
+      view.limitedAt !== null &&
+      limited(view, ports.now()) &&
+      stopping === null &&
+      now.limitTold !== view.limitedAt
+    )
+      await this.#tellLimit(now, view.limitedAt);
     if (!running()) return;
     if (ask) {
       console.log(
@@ -600,6 +656,7 @@ class ContainerLife {
       retiredAt: since("retired_at"),
       stoppedAt: since("stopped_at"),
       spentAt: since("spent_at"),
+      limitedAt: since("limited_at"),
       seenAt: at("seen_at"),
       askedAt: at("asked_at"),
     };
@@ -610,7 +667,6 @@ export type { LifeBooted as Booted, LifePorts as Ports, LifeRecord as Record };
 export {
   CHARGE_MS,
   CHECK_MS,
-  FINISH_MS,
   ContainerLife,
   IDLE_CHECKS,
   INACTIVE_MS,

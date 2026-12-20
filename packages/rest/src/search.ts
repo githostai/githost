@@ -448,14 +448,26 @@ export async function searchIndex(
   deps: Deps,
   owner: string,
   name: string,
-): Promise<Readonly<Record<string, unknown>>> {
-  const a = codeAnswered<CodeActions["searchIndex"]["answer"]>(
+): Promise<IndexBody> {
+  const a = codeAnswered<IndexAnswer>(
     await codeClient.read(await deps.code(), {
       repo: { owner, name },
       action: "searchIndex",
       params: {},
     }),
   );
+  return indexShape(owner, name, a);
+}
+
+type IndexAnswer = CodeActions["searchIndex"]["answer"];
+type IndexBody = Readonly<Record<string, unknown>>;
+
+/** What a repository's code index holds, as `/api/v3/search/index` gives it. */
+export function indexShape(
+  owner: string,
+  name: string,
+  a: IndexAnswer,
+): IndexBody {
   return {
     repository: owner + "/" + name,
     indexed: a.indexed,
@@ -697,6 +709,7 @@ export function narrowOf(
     draft: q.draft,
     // GitHub's search includes archived repositories unless archived: says otherwise.
     archived: q.archived ?? "any",
+    inTitle: q.inTitle ? true : undefined,
     comments: q.comments,
     updated: q.updated,
     created: q.created,
@@ -849,7 +862,12 @@ export async function searchIssues(
     total_count: Math.min(total, MAX_RESULTS),
     // A sort other than the read's own orders only the window read: said so when more matched.
     incomplete_results:
-      answers.some((a) => a.total?.capped === true || (a.omitted ?? 0) > 0) ||
+      answers.some(
+        (a) =>
+          a.total?.capped === true ||
+          (a.omitted ?? 0) > 0 ||
+          a.incomplete === true,
+      ) ||
       (sorted !== read && total > read.length),
     // githost's own: a search that finds nothing for want of a permission isn't taken for "none".
     ...(withheld.length === 0 ? {} : { withheld }),

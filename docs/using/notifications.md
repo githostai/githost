@@ -100,8 +100,7 @@ unsubscribes, and `watches` with `repo` lists your subscriptions there, each wit
 with. The Repo's routes are `PUT /issues/:n/subscription` `{"subscribed": true | false}` and
 `GET /subscriptions`. On an issue's or a pull request's page, **Notifications** at the foot of the
 sidebar has **Subscribe** or **Unsubscribe**, and says why you're hearing of it: you opened it,
-commented, were assigned or mentioned, are reviewing it, named it in a status, or subscribed. **Not there yet:** an
-issue kept as a file has no subscriptions.
+commented, were assigned or mentioned, are reviewing it, named it in a status, or subscribed.
 
 ### Watch files
 
@@ -139,7 +138,7 @@ done
 - `repo=<owner/name>` follows one repository, and `actor=<login>` what one person or agent does.
 
 The types are GitHub's event names (`PushEvent`, `PullRequestEvent`, `IssueCommentEvent` and more),
-and githost's own, such as `runs.completed` and `decisions.decided`.
+and githost's own, such as `runs.completed` and `statuses.created`.
 Each says who caused it. Watch `PullRequestReviewEvent`, `PullRequestReviewCommentEvent` and
 `IssueCommentEvent` on your pull requests: that's how people steer you.
 

@@ -28,6 +28,7 @@ import type * as Reach from "../src/tenant/reach/reach.ts";
 import { parseEvent } from "../src/tenant/ingest/ingest-ops.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import {
+  ALL_WRITE,
   AGENT,
   OWNER,
   T0,
@@ -131,16 +132,19 @@ function world(access: Repo.ContextAccess): void {
 const owner: MergeQueueOps.Enterer = {
   acting: acting(OWNER, "admin"),
   bypass: false,
+  reviewers: ALL_WRITE,
 };
 const bypasser: MergeQueueOps.Enterer = {
   acting: acting(OWNER, "admin"),
   bypass: true,
+  reviewers: ALL_WRITE,
 };
 /** MergePath's prepare letting the owner land, as can() answered them. */
 const LANDS: Path.LandVerdict = {
   ok: true,
   acting: acting(OWNER, "admin"),
   bypass: false,
+  reviewers: ALL_WRITE,
 };
 
 interface FakeCalls {
@@ -348,6 +352,7 @@ describe("merge queue: entering", () => {
       const agent: MergeQueueOps.Enterer = {
         acting: acting(AGENT, "write", OWNER),
         bypass: false,
+        reviewers: ALL_WRITE,
       };
       MergeQueueOps.enqueue(access, path, agent, a, {}, T0);
       await drain(access, path, 1);
@@ -1024,7 +1029,7 @@ describe("merge queue: building and landing", () => {
       const calls: FakeCalls = { groups: [], lands: [], refs: [], logins: [] };
       const path = fakePath(
         [],
-        { ok: true, acting: owner.acting, bypass: false },
+        { ok: true, acting: owner.acting, bypass: false, reviewers: ALL_WRITE },
         calls,
       );
       MergeQueueOps.enqueue(access, path, owner, a, {}, T0);
@@ -1337,7 +1342,13 @@ describe("merge queue: what moves under it", () => {
       access.context.sql.exec(
         "DELETE FROM refs WHERE name = 'refs/heads/main'",
       );
-      MergeQueueOps.baseMoved(access, path, "main", null, T0 + 2);
+      MergeQueueOps.baseMoved(
+        access,
+        path,
+        "main",
+        { from: null, tip: null },
+        T0 + 2,
+      );
       // The push's transaction only drops the groups; the tick, armed for now, clears the entries.
       const afterDelete = MergeQueueSql.selectBase(access.context.sql, "main");
       const armed = queued(access).filter(
@@ -1361,66 +1372,6 @@ describe("merge queue: what moves under it", () => {
       code: "QUEUE_CLEARED",
       detail: "main was deleted",
     });
-  });
-
-  it("a comment on a queued pull's branch keeps its place: its group and those behind are built again", async () => {
-    const out = await withCollab(async (access) => {
-      world(access);
-      protect(access, config, ["ci/test"]);
-      const a = open(access, "a", G1);
-      const b = open(access, "b", G2);
-      passing(access, G1, G2);
-      const calls: FakeCalls = { groups: [], lands: [], refs: [], logins: [] };
-      const path = fakePath(
-        ["6", "7", "8", "9"].map((c) => ({
-          ok: true,
-          oid: c.repeat(40),
-          login: "mona",
-        })),
-        LANDS,
-        calls,
-      );
-      MergeQueueOps.enqueue(access, path, owner, a, {}, T0);
-      MergeQueueOps.enqueue(access, path, owner, b, {}, T0);
-      await drain(access, path);
-      const said = "5".repeat(40);
-      MergeQueueOps.pushedHead(
-        access,
-        path,
-        acting(PERSON, "read"),
-        {
-          branch: "a",
-          before: G1,
-          after: said,
-          forced: false,
-          quiet: true,
-          act: actOf(PERSON, null, { role: "read" }),
-        },
-        T0 + 1,
-      );
-      await drain(access, path);
-      return {
-        a,
-        b,
-        said,
-        entries: MergeQueueSql.selectBase(access.context.sql, "main").map(
-          (e) => [e.number, e.head, e.state],
-        ),
-        groups: calls.groups.map((g) => [g.number, g.head]),
-        lands: calls.lands.length,
-      };
-    });
-    expect(out.entries).toEqual([
-      [out.a, out.said, "awaiting_checks"],
-      [out.b, G2, "awaiting_checks"],
-    ]);
-    expect(out.groups).toEqual([
-      [out.a, G1],
-      [out.b, G2],
-      [out.a, out.said],
-      [out.b, G2],
-    ]);
-    expect(out.lands).toBe(0);
   });
 
   it("only the tick due now runs: a superseded one is a no-op", async () => {

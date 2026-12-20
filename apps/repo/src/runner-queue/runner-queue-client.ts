@@ -61,12 +61,33 @@ async function viewRunnerQueue(
   ).json<RunnerQueue.ViewAnswer>();
 }
 
+/**
+ * `GET /placement` (auth's start): whether a computer can take a start now, connected and with room.
+ * Its owner's Account hears of its connection a few seconds late, and of a silent one minutes late.
+ */
+async function placementOf(
+  access: RunnerQueue.DomainAccess,
+  ref: RunnerQueue.Ref,
+): Promise<RunnerQueue.Placement> {
+  return (
+    await callRunnerQueue(access, ref, "GET", "/placement")
+  ).json<RunnerQueue.Placement>();
+}
+
 /** `POST /revoke` (the owner, or auth's `runner-removed` seal acting for the owner). Idempotent. */
 async function revokeRunnerQueue(
   access: RunnerQueue.DomainAccess,
   ref: RunnerQueue.Ref,
 ): Promise<void> {
   await callRunnerQueue(access, ref, "POST", "/revoke");
+}
+
+/** `POST /limit/lifted` (repo `places`): the month's limit on cloud machines holds it back no more. */
+async function tellLimitLifted(
+  access: RunnerQueue.DomainAccess,
+  ref: RunnerQueue.Ref,
+): Promise<void> {
+  await callRunnerQueue(access, ref, "POST", "/limit/lifted", {});
 }
 
 /** `PUT /capacity` (the owner). */
@@ -238,8 +259,10 @@ async function machineCall(
 export {
   machineCall as machine,
   runnerRan as ran,
+  tellLimitLifted as limitLifted,
   ackRunnerJob as ack,
   createRunnerQueue as create,
+  placementOf as placement,
   enqueueRunnerJob as enqueue,
   runnerEnded as ended,
   reportRunner as report,

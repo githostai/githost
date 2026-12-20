@@ -201,13 +201,6 @@ function resultText(c: unknown): string {
 /** The runner's first words (crates/githostd runner.rs `prompt`): its own instructions, then the brief. */
 const BEGIN =
   /^(?:Begin\. You are |You were stopped, and you're started again)/;
-const BRIEF = /\n\nFrom (.+?), who started you( again)?:\n/;
-/**
- * The paragraph githostd adds after the brief about the clones it's making, word for word (runner.rs
- * `plan_behind`): anything else at a brief's end is the words of whoever wrote it, and shown.
- */
-const CLONING =
-  /\n\ngithostd is cloning these for you now, in the background, so you can begin meanwhile:(?:\n- https?:\/\/\S+ into \S+)+\nEach folder appears only when its clone is complete \(it's made elsewhere and moved into place\), so one that's there is whole\. A clone that fails is tried again; one that can't be made leaves why in <folder>\.clone-failed beside it, and you can clone it yourself\.$/;
 /** githost's plugin (plugins/githost/hooks/register.ts `render`, `renderGoal`). */
 const DELIVERY = /^githost delivery ([0-9a-zA-Z_-]+):[^\n]*/;
 const GOAL = /^githost goal \S+: /;
@@ -241,10 +234,9 @@ const keptBack = (text: string): string =>
       "(What a command printed here was kept on the machine.)",
     );
 
-/** What githostd says first, from when it quotes what others wrote (runner.rs `QUOTED`). */
+/** How its first line ends: what others wrote is quoted (runner.rs `QUOTED`). */
 const QUOTED =
   "What others wrote for you is quoted below, each line after a >.";
-const NOBODY_WATCHES = "\nNo one watches this terminal.";
 const FROM = /^From (.+?), who started you( again)?:$/;
 
 type Brief = {
@@ -254,21 +246,24 @@ type Brief = {
   text: string;
 };
 
-/** The runner's first prompt: who started it, its goal, and their words; null when it isn't one. */
+/**
+ * The runner's first prompt: who started it, its goal, and their words; null when it isn't one. Without
+ * the line that says others' words are quoted, nothing tells whose are whose: it's whole, naming nobody.
+ */
 export function briefOf(text: string): Brief | null {
   if (!BEGIN.test(text)) return null;
   const again = text.startsWith("You were stopped");
   const lines = text.split("\n");
   return (lines[0] ?? "").endsWith(QUOTED)
     ? quotedBrief(lines, again)
-    : savedBrief(text, again);
+    : { by: null, again, goal: null, text: text.trim() };
 }
 
 /**
  * A prompt whose others' words are each line after a `>`: what isn't quoted is the runner's own, so a
  * goal or a brief is the quote after the runner's line that says whose it is.
  */
-function quotedBrief(lines: readonly string[], again: boolean): Brief | null {
+function quotedBrief(lines: readonly string[], again: boolean): Brief {
   const quote = (at: number): string => {
     const out: string[] = [];
     for (let i = at; i < lines.length && /^>( |$)/.test(lines[i] ?? ""); i++)
@@ -294,35 +289,6 @@ function quotedBrief(lines: readonly string[], again: boolean): Brief | null {
   };
 }
 
-/**
- * A prompt saved before githostd quoted others' words: the goal's words run to the runner's next line,
- * and the brief is what follows the last line saying who started it. Where somebody's words could have
- * said either (a line saying who started it before the runner's, or the runner's lines twice), it
- * can't be told who wrote which, so it's shown whole and names nobody.
- */
-function savedBrief(text: string, again: boolean): Brief {
-  const starts = [...text.matchAll(new RegExp(BRIEF.source, "g"))];
-  const after = text.indexOf(NOBODY_WATCHES);
-  const m = starts[0];
-  if (
-    starts.length > 1 ||
-    text.indexOf(NOBODY_WATCHES, after + 1) >= 0 ||
-    (m !== undefined && m.index < after)
-  )
-    return { by: null, again, goal: null, text: text.trim() };
-  const g = text.indexOf("\nYour goal: ");
-  const goal =
-    g >= 0 && after > g
-      ? text.slice(g + "\nYour goal: ".length, after).trim()
-      : null;
-  if (m === undefined) return { by: null, again, goal, text: "" };
-  const words = text
-    .slice(m.index + m[0].length)
-    .replace(CLONING, "")
-    .trim();
-  return { by: m[1] ?? null, again: m[2] !== undefined, goal, text: words };
-}
-
 /** A line of githost's own words, with control characters made spaces: "> " quoting removed. */
 const unquote = (line: string): string => line.replace(/^\s*>\s?/, "");
 
@@ -346,7 +312,7 @@ export function deliveryOf(
   };
   for (const line of text.slice(head[0].length).split("\n")) {
     const from =
-      /^- Message from (.+?) \(([^)]*)\)(?: \(meant for [^)]*\))?:\s*$/.exec(
+      /^- Message from (.+?) \(([^)]*)\)(?: \(meant for [^)]*\))?(?:, sent (.+))?:\s*$/.exec(
         line,
       );
     if (from !== null) {
@@ -395,10 +361,22 @@ function goalOf(text: string): string | null {
     .trim();
 }
 
+/**
+ * What a plugin's prompt said, out of the words Claude Code puts around it. That's how a delivery that wakes
+ * an idle session, or reaches one between its steps, arrives. Null for anything else, the same words partly
+ * there included: somebody may have written them.
+ */
+const PLUGIN =
+  /^The [\w.-]+ plugin sent a message[^\n]*:\s*\n([\s\S]*?)\n\s*This is how Claude Code surfaces [\s\S]*$/;
+
 /** A row for words the session was given at line `n`, or null for machinery. */
 function toldRow(text: string, n: number, at: number | null): Row | null {
-  const words = unreminded(text);
+  const given = unreminded(text);
+  const plugin = PLUGIN.exec(given)?.[1]?.trim();
+  const words = plugin ?? given;
   if (words === "" || MACHINE.test(words)) return null;
+  // The plugin asking what it's on, or saying its role: between the two of them, and its answer shows.
+  if (plugin?.startsWith("githost: ") === true) return null;
   // What it printed is its person's: the command is shown.
   if (TYPED.test(words))
     return {
@@ -610,7 +588,7 @@ export function into(at: number | null, start: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
 }
 
-/** An act of the session's, placed on the transcript: the line it follows. */
+/** An act of the session's, placed on the transcript after the row it follows (placeActs). */
 export interface Act {
   at: number;
   /** "pushed", "commented on", … */
@@ -629,24 +607,6 @@ export interface Act {
     | "issue-opened"
     | "check-circle"
     | "git-merge";
-}
-
-/** The line each act follows: the last row at or before its time (by githost's clock). */
-export function anchor<A extends Act>(
-  rows: Row[],
-  acts: A[],
-): Map<number, A[]> {
-  const out = new Map<number, A[]>();
-  for (const a of acts) {
-    let n: number | null = null;
-    for (const r of rows) {
-      // A tool's act (a push from Bash) happens while it runs: it follows the tool's start.
-      if (r.at !== null && r.at <= a.at) n = r.n;
-    }
-    if (n === null) continue;
-    out.set(n, [...(out.get(n) ?? []), a]);
-  }
-  return out;
 }
 
 /**
@@ -683,4 +643,48 @@ const pathOf = (url: string): string => {
 export function sameSession(url: string, page: string): boolean {
   const p = pathOf(url);
   return p !== "" && p === pathOf(page);
+}
+
+/**
+ * Most of a transcript one page holds, read on from where it starts: past it the island stops reading
+ * and links the page that goes on from there, so no page grows with its session.
+ */
+export const HOLD_BYTES = 4 << 20;
+
+/** Whether a page that starts at byte `from` takes the chunk at byte `at`. */
+export const holds = (from: number, at: number): boolean =>
+  at - from < HOLD_BYTES;
+
+/**
+ * Where a page shows a session's acts, oldest first: each after the last row before it, by githost's
+ * clock. `first`: those before the page's first row, from `since` on (the page before this one ended
+ * there; null for none, since what came earlier is that page's). `more`: there are rows past these, so
+ * an act after the last one waits for them rather than gathering at the end.
+ */
+export function placeActs<A extends { readonly at: number }>(
+  rows: readonly Row[],
+  acts: readonly A[],
+  { since, more }: { readonly since: number | null; readonly more: boolean },
+): { readonly first: A[]; readonly after: Map<Row, A[]> } {
+  const sorted = [...acts].sort((a, b) => a.at - b.at);
+  const first: A[] = [];
+  const after = new Map<Row, A[]>();
+  let i = 0;
+  let last: Row | null = null;
+  const put = (act: A) => {
+    if (last === null) {
+      if (since !== null && act.at >= since) first.push(act);
+      return;
+    }
+    const there = after.get(last);
+    if (there === undefined) after.set(last, [act]);
+    else there.push(act);
+  };
+  for (const r of rows) {
+    if (r.at === null) continue;
+    while (i < sorted.length && sorted[i]!.at < r.at) put(sorted[i++]!);
+    last = r;
+  }
+  if (last !== null && !more) while (i < sorted.length) put(sorted[i++]!);
+  return { first, after };
 }

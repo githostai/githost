@@ -32,6 +32,20 @@ const S = (name: string, cost: number, calls: string): GraphqlSource => ({
 const COMMIT_INFO =
   "message messageHeadline messageBody committedDate authoredDate author committer authors";
 
+/**
+ * The most calls one request makes for its issues' links to other repositories, however many issues
+ * and however deep (graphql-data.ts `elsewhere`).
+ */
+const LINKS_ELSEWHERE = 9;
+
+/** The fields that show an issue's links, so read those in other repositories: `linksElsewhere`, once a request. */
+const LINK_FIELDS: ReadonlySet<string> = new Set([
+  "Issue.parent",
+  "Issue.subIssues",
+  "Issue.blockedBy",
+  "Issue.blocking",
+]);
+
 const SOURCE_LIST: readonly GraphqlSource[] = [
   S("issue", 2, "Repo GET /issues/:n, names"),
   S(
@@ -41,8 +55,8 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   ),
   S(
     "issueList",
-    3,
-    "the directory's accounts a filter names (assignee, author, mentioned), Repo GET /issues, names",
+    2,
+    "Repo GET /issues, names (the accounts a filter names come with the repositories' batch)",
   ),
   S("pullList", 2, "Repo GET /pulls, names and head forks"),
   S("comments", 2, "Repo GET /issues/:n/comments, names"),
@@ -50,6 +64,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "issueFamily",
     1,
     "Repo GET /issues/:n/family: its parent, its sub-issues (at most 100) and its dependencies (at most 50 each way), each's number, title and state",
+  ),
+  S(
+    "linksElsewhere",
+    LINKS_ELSEWHERE,
+    "for the whole request, the issues its links name in at most 4 other repositories: repo's merged readable by id, their names, and each one's Repo GET /issues?numbers= (or GET /issues/:n/sub-issue-of for a parent)",
   ),
   S(
     "changeBlockedBy",
@@ -66,8 +85,8 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   S("checks", 1, "Repo GET /ci/commits/:oid/rollup"),
   S(
     "pullCommits",
-    4,
-    "the engine's compare of the pull's commits, every one in one page (rest listPullCommits: the code read, the authors' accounts 2, the chains' names)",
+    3,
+    "the engine's compare of the pull's commits, every one in one page (rest listPullCommits without its chains' names: the code read, the authors' accounts 2)",
   ),
   S(
     "pullFiles",
@@ -102,9 +121,19 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "repo's merged readable by id on the caller's seal, the directory's names",
   ),
   S(
+    "projectItemRepos",
+    2,
+    "repo's merged readable by id on the caller's seal and the directory's names, for every Project item's repository the request asks more than its names of, read together",
+  ),
+  S(
     "labelList",
     2,
     "Repo GET /labels (a page by name or by when made), and its picker GET /labels?q= for the total when the page alone doesn't give it, or for the labels `query` finds, with their count",
+  ),
+  S(
+    "assignableUsers",
+    3,
+    "rest listCollaborators: the directory's row, the owner's Tenant GET /reach/people (a page), the page's names",
   ),
   S(
     "milestoneList",
@@ -204,6 +233,17 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   // Projects (graphql-projects.ts): each Project's object `p<id>` on the caller's seal.
   S("account", 1, "the directory's account by login"),
   S(
+    "userStatus",
+    6,
+    "an agent's home from the directory, its Tenant's GET /statuses/newest, and at most 4 repositories' copies (said/) that leaves to ask",
+  ),
+  S("statusOrganization", 1, "the directory's account by id"),
+  S(
+    "changeUserStatus",
+    7,
+    "the repositories its words name as the viewer reads them, its home's PUT /user-status (or DELETE, to clear), and the copies, at most 5",
+  ),
+  S(
     "ownerRepos",
     1,
     "the owner's Tenant GET /directory/repos: a page of its own repositories the caller reaches, with the owner's count",
@@ -301,6 +341,26 @@ const LEVEL_SOURCE: ReadonlyMap<string, string> = new Map([
  * them (the `forkRepo` source). Every other Repository is opened before execution, so these are
  * free there; graphql-resolvers.ts reads the fork's view exactly when one of them is selected.
  */
+/**
+ * What a Project item's repository answers from the facts the item copied. Asked for anything else,
+ * the repository is read, every item's in the request together (`projectItemRepos`, under the
+ * `itemRepo` level).
+ */
+const ITEM_REPO_FIELDS: ReadonlySet<string> = new Set([
+  "id",
+  "databaseId",
+  "name",
+  "nameWithOwner",
+  "url",
+]);
+
+/** Where a Repository is a Project item's: the item's content, or its Repository field's value. */
+const ITEM_REPO_PARENTS: ReadonlySet<string> = new Set([
+  "Issue.repository",
+  "PullRequest.repository",
+  "ProjectV2ItemFieldRepositoryValue.repository",
+]);
+
 const FORK_VIEW_FIELDS: ReadonlySet<string> = new Set(
   "isPrivate visibility isArchived hasIssuesEnabled hasWikiEnabled hasProjectsEnabled mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed viewerPermission description defaultBranchRef updatedAt pushedAt".split(
     " ",
@@ -471,6 +531,7 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Repository.issues", "issueList"],
   ["Repository.pullRequests", "pullList"],
   ["Repository.labels", "labelList"],
+  ["Repository.assignableUsers", "assignableUsers"],
   ["Repository.milestones", "milestoneList"],
   ["Repository.releases", "releaseList"],
   ["Repository.release", "release"],
@@ -516,6 +577,9 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Mutation.enqueuePullRequest", "enqueuePullRequest"],
   ["Mutation.dequeuePullRequest", "dequeuePullRequest"],
   ["Query.user", "account"],
+  ["User.status", "userStatus"],
+  ["UserStatus.organization", "statusOrganization"],
+  ["Mutation.changeUserStatus", "changeUserStatus"],
   ["Query.repositoryOwner", "account"],
   ["User.repositories", "ownerRepos"],
   ["Organization.repositories", "ownerRepos"],
@@ -579,6 +643,8 @@ const ZERO_FREE: ReadonlyMap<string, string> = new Map([
  */
 const NEEDED_UNLESS: ReadonlyMap<string, string> = new Map([
   ...fields("Issue", "title state closed stateReason", "issueHead"),
+  // A Project item's repository is read whole with every other item's (projectItemRepos).
+  ...fields("Repository", [...FORK_VIEW_FIELDS].join(" "), "itemRepo"),
   // A Project item's linked pull requests are what its Repo last told of them (linkedPull).
   ...fields("PullRequest", "title state closed merged isDraft", "linkedPull"),
 ]);
@@ -658,10 +724,14 @@ export {
   CALLS_AFTER,
   CALLS_LAST,
   FORK_VIEW_FIELDS,
+  ITEM_REPO_FIELDS,
+  ITEM_REPO_PARENTS,
   FREE_WITH,
   LEVEL_IMPLIES,
   NEEDED_UNLESS,
   LEVEL_WITHIN,
+  LINKS_ELSEWHERE,
+  LINK_FIELDS,
   NEEDS,
   PAGE_CALLS,
   PROVIDES,

@@ -19,6 +19,7 @@ import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS, type Account as Named } from "../fixtures/fixture.ts";
 import {
   construct,
+  keeps,
   makeWorld,
   principalSeal,
   sentTo,
@@ -26,8 +27,6 @@ import {
   stubOf,
 } from "./replay.ts";
 
-/** A stand-in, never a real key. */
-const KEY = "sk-ant-stand-in-a-for-tests";
 const AGENT = ACCOUNTS.agent;
 
 async function world(): Promise<void> {
@@ -111,9 +110,7 @@ async function countAgentRows(): Promise<
 
 /** Start the agent in githost's own container, at `size`. */
 async function startInContainer(size: string): Promise<void> {
-  expect(
-    (await call("person", "person", "PUT", "/claude-key", { key: KEY })).status,
-  ).toBe(200);
+  await keeps(ACCOUNTS.person);
   const started = await call("agent", "person", "POST", "/session", {
     goal: null,
     message: null,
@@ -124,6 +121,7 @@ async function startInContainer(size: string): Promise<void> {
     size,
   });
   expect(started.status, JSON.stringify(started.body)).toBe(202);
+  expect(started.body).toMatchObject({ place: "codespace" });
   await runDurableObjectAlarm(stubOf("agent"));
 }
 

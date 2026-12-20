@@ -21,7 +21,6 @@ import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import type * as Issues from "../src/issues/issues.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
-import * as RecordSql from "../src/record/record-sql.ts";
 import type { Answer as CanAnswer } from "../src/repo/can.ts";
 import { pathGate } from "../src/repo/path-gate.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -246,6 +245,59 @@ const set = (w: World, path: string, enabled: boolean, now: number) =>
     CiControlOps.enableWorkflow(a, { workflow: path, enabled }, now),
   );
 
+/** A new pull's event of `type`, and every dispatch but a push's there is after it, in order. */
+async function pullEvents(
+  w: World,
+  type: Events.Type,
+  payload: Events.Def["payload"],
+): Promise<string[]> {
+  await withAccess(w, (a) => {
+    const { sql } = a.context;
+    const n = IssuesSql.allocateNumber(sql, "pull", 1);
+    IssuesSql.insert(sql, {
+      repoId: w.repoId,
+      number: n,
+      title: "t",
+      body: "",
+      author: { accountId: 77, ownerId: null },
+      isPull: true,
+      authorRelation: "owner",
+      milestone: null,
+      createdAt: 1,
+    });
+    PullsSql.insert(sql, {
+      number: n,
+      head: { ref: "refs/heads/fix", oid: B, repoId: w.repoId },
+      base: { ref: "refs/heads/main", oid: A, repoId: w.repoId },
+      draft: false,
+      maintainerCanModify: true,
+      waitingOn: { kind: "reviewers", accounts: [] },
+      topic: null,
+      act: actOf(77),
+    });
+    a.context.storage.transactionSync(() =>
+      RecordEvent.event(
+        a.context,
+        {
+          type,
+          actor: { accountId: 77, ownerId: null },
+          subject: { kind: "pull", id: String(n) },
+          payload,
+        },
+        Date.now(),
+        byOf(a.context.sql, "writer"),
+      ),
+    );
+  });
+  const events = await withAccess(w, (a) =>
+    a.context.sql
+      .exec<{ body: string }>("SELECT body FROM ci_dispatches ORDER BY rowid")
+      .toArray()
+      .map((r) => (JSON.parse(r.body) as Dispatch.Body).event),
+  );
+  return events.filter((e) => e !== "push");
+}
+
 const acting = (accountId: number): Issues.Acting =>
   recorded({
     actor: { accountId, ownerId: null },
@@ -267,74 +319,6 @@ const open = (w: World, title: string, by = 77) =>
   );
 
 describe("the default branch's events", () => {
-  it("starts them for an issue kept as a file, with the file as GitHub's issue", async () => {
-    const w = await withFiles([
-      {
-        path: TRIAGE,
-        content: "name: Triage\non:\n  issues:\n    types: [closed]",
-      },
-    ]);
-    await drain(w, Date.now());
-    const path = "issues/wrap.md";
-    const number = await withAccess(w, (a) => {
-      const { sql } = a.context;
-      RecordSql.putFile(sql, "record_files", {
-        path,
-        project: "",
-        kind: "issue",
-        issue: null,
-        title: "Wrap the header",
-        front: JSON.stringify({ state: "done" }),
-        state: "done",
-        body: "# Wrap the header\n\nIt overflows.",
-        body_truncated: 0,
-        branch: null,
-        diverged: 0,
-        oid: null,
-        added_sha: null,
-        added_at: null,
-        added_by: null,
-        changed_sha: null,
-        changed_at: null,
-        changed_by: null,
-        built_from: A,
-        parent: null,
-        parent_written: null,
-        parent_rel: null,
-        parent_top: null,
-        changed_keys: null,
-      });
-      const n = IssuesSql.allocateNumber(sql, "file", path, Date.now());
-      // As the record pass raises a push's close of it (record-events.ts), as its pusher's.
-      RecordEvent.event(
-        a.context,
-        {
-          type: "issues.closed",
-          actor: { accountId: 77, ownerId: null },
-          subject: { kind: "issue", id: String(n) },
-          payload: {},
-        },
-        Date.now(),
-        byOf(a.context.sql),
-      );
-      return n;
-    });
-    await drain(w, Date.now());
-    expect(await made(w)).toMatchObject([
-      {
-        event: "issues",
-        actor: 77,
-        workflows: [TRIAGE],
-        title: "Wrap the header",
-        payload: {
-          action: "closed",
-          issue: { number, title: "Wrap the header", state: "closed" },
-          sender: { login: "u77" },
-        },
-      },
-    ]);
-  });
-
   it("says which workflows nothing starts, as the default branch's files stand", async () => {
     const follow = ".github/workflows/follow.yml";
     const w = await withFiles([{ path: follow, content: "on: workflow_run" }]);
@@ -358,15 +342,6 @@ describe("the default branch's events", () => {
     w.files = [];
     await moveMain(w, A);
     await drain(w, Date.now());
-    expect(await of()).toMatchObject({ canStart: true, unsupportedEvents: [] });
-    // Where issues are kept as files, a change to one's file starts them too (record-events.ts).
-    w.files = [{ path: follow, content: "on: [issues, push]" }];
-    await moveMain(w, B);
-    await drain(w, Date.now());
-    expect(await of()).toMatchObject({ canStart: true, unsupportedEvents: [] });
-    await withAccess(w, (a) =>
-      RecordSql.putSummary(a.context.sql, true, null, 1, Date.now()),
-    );
     expect(await of()).toMatchObject({ canStart: true, unsupportedEvents: [] });
   });
 
@@ -826,7 +801,7 @@ describe("the default branch's events", () => {
     w.planned.length = 0;
     const number = await withAccess(w, (a) => {
       const { sql } = a.context;
-      const n = IssuesSql.allocateNumber(sql, "pull", null, 1);
+      const n = IssuesSql.allocateNumber(sql, "pull", 1);
       IssuesSql.insert(sql, {
         repoId: w.repoId,
         number: n,
@@ -905,7 +880,12 @@ describe("the default branch's events", () => {
     await runInDurableObject(w.stub, async (instance: RepoDomain) => {
       const context = instance.context;
       if (context === undefined) throw new Error("not constructed");
-      await CiSecretsOps.putSecret(context, "token", { value: "s3cr3t" }, 1);
+      await CiSecretsOps.putSecret(
+        context,
+        "token",
+        await CiSecretsOps.sealedFor(context, "s3cr3t"),
+        1,
+      );
     });
     await drain(w, Date.now());
     await step(w); // the push
@@ -916,7 +896,7 @@ describe("the default branch's events", () => {
         const { sql } = a.context;
         let number = n;
         if (number === null) {
-          number = IssuesSql.allocateNumber(sql, "pull", null, 1);
+          number = IssuesSql.allocateNumber(sql, "pull", 1);
           IssuesSql.insert(sql, {
             repoId: w.repoId,
             number,
@@ -1030,51 +1010,49 @@ describe("the default branch's events", () => {
     ]);
     await drain(w, Date.now());
     await step(w);
-    await withAccess(w, (a) => {
-      const { sql } = a.context;
-      const n = IssuesSql.allocateNumber(sql, "pull", null, 1);
-      IssuesSql.insert(sql, {
-        repoId: w.repoId,
-        number: n,
-        title: "t",
-        body: "",
-        author: { accountId: 77, ownerId: null },
-        isPull: true,
-        authorRelation: "owner",
-        milestone: null,
-        createdAt: 1,
-      });
-      PullsSql.insert(sql, {
-        number: n,
-        head: { ref: "refs/heads/fix", oid: B, repoId: w.repoId },
-        base: { ref: "refs/heads/main", oid: A, repoId: w.repoId },
-        draft: false,
-        maintainerCanModify: true,
-        waitingOn: { kind: "reviewers", accounts: [] },
-        topic: null,
-        act: actOf(77),
-      });
-      a.context.storage.transactionSync(() =>
-        RecordEvent.event(
-          a.context,
-          {
-            type: "pulls.opened",
-            actor: { accountId: 77, ownerId: null },
-            subject: { kind: "pull", id: String(n) },
-            payload: {},
-          },
-          Date.now(),
-          byOf(a.context.sql, "writer"),
-        ),
-      );
-    });
-    const events = await withAccess(w, (a) =>
-      a.context.sql
-        .exec<{ body: string }>("SELECT body FROM ci_dispatches")
-        .toArray()
-        .map((r) => (JSON.parse(r.body) as Dispatch.Body).event),
-    );
-    expect(events.filter((e) => e !== "push")).toEqual(["pull_request"]);
+    expect(await pullEvents(w, "pulls.opened", {})).toEqual(["pull_request"]);
+  });
+
+  it("runs the default branch's pull_request_target for a head with no workflow file, and nothing of the head's", async () => {
+    const w = await withFiles([
+      {
+        path: ".github/workflows/target.yml",
+        content: "on: pull_request_target",
+      },
+    ]);
+    await drain(w, Date.now());
+    await step(w);
+    expect(
+      await pullEvents(w, "pulls.synchronized", { workflows: false }),
+    ).toEqual(["pull_request_target"]);
+    // Not known, as a fork's push is: the head's are asked for too.
+    expect(await pullEvents(w, "pulls.synchronized", {})).toEqual([
+      "pull_request_target",
+      "pull_request",
+      "pull_request_target",
+    ]);
+  });
+
+  it("stops a schedule whose workflow file a push took away, and then reads nothing for pushes with none", async () => {
+    const t0 = at("2031-03-01T00:00:00Z");
+    const w = await withFiles([
+      { path: NIGHTLY, content: nightly("30 2 * * *") },
+    ]);
+    await drain(w, t0);
+    expect(await nextRuns(w)).toHaveLength(1);
+    w.files = [];
+    const none = { workflows: false };
+    await setRef(w, "refs/heads/main", B, person);
+    await pushed(w, "refs/heads/main", A, B, person, undefined, none);
+    expect(await drain(w, t0)).toBe(1);
+    expect(await nextRuns(w)).toEqual([]);
+    const calls = w.engineCalls.length;
+    await setRef(w, "refs/heads/main", C, person);
+    await pushed(w, "refs/heads/main", B, C, person, undefined, none);
+    expect(await drain(w, t0)).toBe(0);
+    expect(w.engineCalls).toHaveLength(calls);
+    expect(await drain(w, at("2031-03-01T02:30:10Z"))).toBeLessThan(2);
+    expect(await made(w)).toEqual([]);
   });
 
   it("gives an issue's run the secrets: it runs the default branch's own workflow, whoever opened it", async () => {
@@ -1084,8 +1062,13 @@ describe("the default branch's events", () => {
       TRIAGE,
     );
     const w = await withFiles([file]);
-    await withAccess(w, ({ context }) =>
-      CiSecretsOps.putSecret(context, "token", { value: "s3cr3t" }, 1),
+    await withAccess(w, async ({ context }) =>
+      CiSecretsOps.putSecret(
+        context,
+        "token",
+        await CiSecretsOps.sealedFor(context, "s3cr3t"),
+        1,
+      ),
     );
     await drain(w, Date.now());
     await open(w, "It breaks");

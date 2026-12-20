@@ -12,6 +12,7 @@ import {
   byThePerson,
   mark,
   parseElsewhere,
+  parseDelivery,
   renderWaiting,
 } from "../hooks/register.ts";
 
@@ -90,7 +91,7 @@ void describe("a person's own session", () => {
     f.waits = answer("d1", [message(1, "ada/price-tables", "hi")], 2);
     await d.tick();
     assert.deepEqual(f.lines, [
-      "githost: ada/price-tables wrote to you; Claude reads it with your next prompt · 2 more for you on githost, in your notifications",
+      "githost: ada/price-tables wrote to you; Claude passes it on after its next answer · 2 more for you on githost, in your notifications",
     ]);
     // Not read again until it's due, and the same line isn't drawn twice.
     now += LOOK_MS - 1;
@@ -150,6 +151,30 @@ void describe("a person's own session", () => {
     assert.deepEqual(f.acks, ["d1"]);
   });
 
+  void test("each agent's line says how long ago it was written, in the order githost gave them", async () => {
+    const now = Date.parse("2026-12-18T15:20:00Z");
+    const f = new Fake();
+    const d = new Desk(f, () => now);
+    const sent = (thread: number, from: string, at: string): unknown =>
+      Object.assign({}, message(thread, from, "hi"), { updated_at: at });
+    f.takes.push(
+      answer("d1", [
+        sent(1, "ada/night", "2026-12-18T09:14:00Z"),
+        sent(2, "ada/now", "2026-12-18T15:15:00Z"),
+      ]),
+    );
+    const words = (await d.beside()) ?? "";
+    assert.deepEqual(
+      [...words.matchAll(/Message from (\S+) \(agent\), sent (.+?) \(/g)].map(
+        (m) => [m[1], m[2]],
+      ),
+      [
+        ["ada/night", "6 hours ago"],
+        ["ada/now", "5 minutes ago"],
+      ],
+    );
+  });
+
   void test("only counted: acknowledged at once, and nothing goes to Claude", async () => {
     const f = new Fake();
     const d = new Desk(f, () => 0);
@@ -206,6 +231,40 @@ void describe("a person's own session", () => {
       renderWaiting([], 0, 1),
       "githost: 1 more for you on githost, in your notifications",
     );
+    // Only who wrote is said to have written: an assignment, and what isn't read yet, are counted.
+    const lines = (...l: unknown[]) =>
+      parseDelivery(answer("d1", l))?.lines ?? [];
+    const assigned = {
+      thread: 9,
+      reason: "assign",
+      subject: {
+        type: "Issue",
+        repo: "ada/shop",
+        number: 7,
+        title: "#7",
+        url: "",
+      },
+      change: "assigned to you",
+    };
+    const [a, b, c] = ["ada/a", "ada/b", "ada/c"].map((n, i) =>
+      message(i, n, "hi"),
+    );
+    const passes = "; Claude passes it on after its next answer";
+    for (const [said, more, line] of [
+      [[a, a], 0, "ada/a wrote to you"],
+      [[a, b], 0, "ada/a and ada/b wrote to you"],
+      [[a, b, c], 0, "ada/a and 2 others wrote to you"],
+      [
+        [a, b, assigned],
+        1,
+        "ada/a and ada/b wrote to you, and 2 other things from your agents",
+      ],
+      [[assigned], 0, "1 thing from your agents"],
+    ] as const)
+      assert.equal(
+        renderWaiting(lines(...said), more, 0),
+        `githost: ${line}${passes}`,
+      );
     assert.deepEqual(
       parseElsewhere({ elsewhere: { count: 0, id: "a" } }),
       undefined,

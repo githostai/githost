@@ -3,31 +3,34 @@ import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/merge/0001-merge.sql";
-import migration0002 from "../../migrations/merge/0002-auto-merge-decision.sql";
-import migration0003 from "../../migrations/merge/0003-merge-base.sql";
+import migration0003 from "../../migrations/merge/0003-tables.sql";
+import walk0001 from "../../migrations/merge-walk/0001-walks.sql";
+import checkBase0001 from "../../migrations/check-base/0001-base-oid.sql";
 import ownersAsked0001 from "../../migrations/owners-asked/0001-owners-asked.sql";
-import * as ProvenanceSql from "../provenance/provenance-sql.ts";
+import issueCommits0001 from "../../migrations/issue-commits/0001-dropped.sql";
 import type * as Pulls from "../pulls/pulls.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Merge from "./merge.ts";
 import { MAX_CONFLICT_PATHS } from "./merge.ts";
 
 const mergeMigrations: readonly Migration[] = [
-  { aspect: "merge", version: 1, name: "merge", sql: migration0001 },
-  {
-    aspect: "merge",
-    version: 2,
-    name: "auto-merge-decision",
-    sql: migration0002,
-  },
-  { aspect: "merge", version: 3, name: "merge-base", sql: migration0003 },
+  { aspect: "merge", version: 3, name: "tables", sql: migration0003 },
   {
     aspect: "owners-asked",
     version: 1,
     name: "owners-asked",
     sql: ownersAsked0001,
   },
+  // After refs', pulls' and merge's own: it drops a column from each.
+  {
+    aspect: "issue-commits",
+    version: 1,
+    name: "dropped",
+    sql: issueCommits0001,
+  },
+  { aspect: "merge-walk", version: 1, name: "walks", sql: walk0001 },
+  // After issue-commits', which dropped an earlier merge_checks.base_oid: this one adds it again.
+  { aspect: "check-base", version: 1, name: "base-oid", sql: checkBase0001 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -198,6 +201,56 @@ function putCheck(sql: SqlStorage, number: number, check: Merge.Check): void {
   );
 }
 
+function deleteCheck(sql: SqlStorage, number: number): void {
+  sql.exec("DELETE FROM merge_checks WHERE number = ?", number);
+}
+
+// ---- a moved base's walk ----
+
+function selectWalk(sql: SqlStorage, baseRef: string): Merge.Walk | undefined {
+  return sql
+    .exec<{
+      covered: string | null;
+      began: number;
+      tip: string | null;
+      tipBegan: number | null;
+      after: number;
+    }>(
+      "SELECT covered, began, tip, tip_began AS tipBegan, after FROM merge_walks WHERE base_ref = ?",
+      baseRef,
+    )
+    .toArray()[0];
+}
+
+/** Base `baseRef`'s row, if it has none: no walk has covered it, and what was made at `from` stood there. */
+function beginWalks(
+  sql: SqlStorage,
+  baseRef: string,
+  from: Repo.Oid | null,
+): void {
+  sql.exec(
+    "INSERT INTO merge_walks (base_ref, covered) VALUES (?, ?) ON CONFLICT DO NOTHING",
+    baseRef,
+    from,
+  );
+}
+
+function putWalk(sql: SqlStorage, baseRef: string, walk: Merge.Walk): void {
+  sql.exec(
+    "UPDATE merge_walks SET covered = ?, began = ?, tip = ?, tip_began = ?, after = ? WHERE base_ref = ?",
+    walk.covered,
+    walk.began,
+    walk.tip,
+    walk.tipBegan,
+    walk.after,
+    baseRef,
+  );
+}
+
+function deleteWalk(sql: SqlStorage, baseRef: string): void {
+  sql.exec("DELETE FROM merge_walks WHERE base_ref = ?", baseRef);
+}
+
 // ---- code owners asked ----
 
 /** Note that pull `number`'s owners are asked at `head`; false when they already were at it. */
@@ -276,7 +329,7 @@ function putAutoMerge(
       "act, enabled_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (number) DO UPDATE SET method = excluded.method, " +
       "commit_title = excluded.commit_title, commit_message = excluded.commit_message, " +
       "enabled_by_id = excluded.enabled_by_id, enabled_by_owner_id = excluded.enabled_by_owner_id, " +
-      "act = excluded.act, enabled_at = excluded.enabled_at, decision = NULL",
+      "act = excluded.act, enabled_at = excluded.enabled_at",
     number,
     auto.method,
     auto.commitTitle,
@@ -320,34 +373,6 @@ function selectEnabledAt(sql: SqlStorage, number: number): number | undefined {
     .toArray()[0]?.at;
 }
 
-/** The merge decision that turned pull `number`'s auto-merge on, or null (on directly, or off). */
-function selectAutoMergeDecision(
-  sql: SqlStorage,
-  number: number,
-): number | null {
-  return (
-    sql
-      .exec<{ decision: number | null }>(
-        "SELECT decision FROM auto_merge WHERE number = ?",
-        number,
-      )
-      .toArray()[0]?.decision ?? null
-  );
-}
-
-/** Link pull `number`'s auto-merge to the merge decision that turned it on. */
-function setAutoMergeDecision(
-  sql: SqlStorage,
-  number: number,
-  decision: number,
-): void {
-  sql.exec(
-    "UPDATE auto_merge SET decision = ? WHERE number = ?",
-    decision,
-    number,
-  );
-}
-
 /** Turn auto-merge off; whether it was on. */
 function deleteAutoMerge(sql: SqlStorage, number: number): boolean {
   return (
@@ -367,8 +392,8 @@ function selectAutoMergeAtHead(
     .exec<{ number: number }>(
       "SELECT a.number FROM auto_merge a JOIN pulls p ON p.number = a.number " +
         "JOIN issues i ON i.number = a.number " +
-        "WHERE p.code_oid = ? AND p.merged_at IS NULL AND i.state = 'open' ORDER BY a.number LIMIT ?",
-      ProvenanceSql.codeOf(sql, oid),
+        "WHERE p.head_oid = ? AND p.merged_at IS NULL AND i.state = 'open' ORDER BY a.number LIMIT ?",
+      oid,
       limit,
     )
     .toArray()
@@ -430,40 +455,49 @@ function selectOpenPage(
 }
 
 /**
- * The open pulls by base, built again from the pulls a restore brought, and the bases they're into:
- * an export leaves merge_open out as derived. Into an empty table.
+ * merge_open built again from the pulls a restore brought, a page past pull `after` at a time: an
+ * export leaves it out as derived. How many pulls it looked at, and the last.
  */
-function rebuildOpen(sql: SqlStorage): string[] {
-  sql.exec(
-    "INSERT INTO merge_open (number, base_ref) SELECT p.number, p.base_ref FROM pulls p " +
-      "JOIN issues i ON i.number = p.number WHERE i.state = 'open' AND p.merged_at IS NULL",
-  );
+function keepOpenFrom(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): { readonly taken: number; readonly last: number | undefined } {
+  const page = sql
+    .exec<{ number: number; baseRef: string; open: number }>(
+      "SELECT p.number, p.base_ref AS baseRef, i.state = 'open' AND p.merged_at IS NULL AS open " +
+        "FROM pulls p JOIN issues i ON i.number = p.number WHERE p.number > ? ORDER BY p.number LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray();
+  for (const p of page)
+    if (p.open === 1)
+      sql.exec(
+        "INSERT INTO merge_open (number, base_ref) VALUES (?, ?) ON CONFLICT DO NOTHING",
+        p.number,
+        p.baseRef,
+      );
+  return { taken: page.length, last: page.at(-1)?.number };
+}
+
+/** The branches open pulls go into, a page past `after`, in order. */
+function selectOpenBases(
+  sql: SqlStorage,
+  after: string,
+  limit: number,
+): string[] {
   return sql
     .exec<{ baseRef: string }>(
-      "SELECT DISTINCT base_ref AS baseRef FROM merge_open ORDER BY base_ref",
+      "SELECT DISTINCT base_ref AS baseRef FROM merge_open WHERE base_ref > ? ORDER BY base_ref LIMIT ?",
+      after,
+      limit,
     )
     .toArray()
     .map((r) => r.baseRef);
 }
 
-// ---- the coalescing marks ----
-
-/** Mark a compute queued for `number`; whether it wasn't (the caller then enqueues merge/compute). */
-function markCompute(sql: SqlStorage, number: number, at: number): boolean {
-  return (
-    sql
-      .exec(
-        "INSERT INTO merge_compute (number, at) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING number",
-        number,
-        at,
-      )
-      .toArray().length > 0
-  );
-}
-
-function clearCompute(sql: SqlStorage, number: number): void {
-  sql.exec("DELETE FROM merge_compute WHERE number = ?", number);
-}
+// ---- the coalescing mark ----
 
 /** Mark an auto-merge attempt queued for `number`; whether it wasn't. */
 function markAttempt(sql: SqlStorage, number: number, at: number): boolean {
@@ -513,6 +547,11 @@ export {
   VERSIONS_TABLE,
   selectCheck,
   putCheck,
+  deleteCheck,
+  selectWalk,
+  beginWalks,
+  putWalk,
+  deleteWalk,
   selectAutoMerge,
   selectArmedBy,
   selectEnabledAt,
@@ -520,15 +559,12 @@ export {
   selectAutoMergeAct,
   deleteAutoMerge,
   selectAutoMergeAtHead,
-  selectAutoMergeDecision,
-  setAutoMergeDecision,
   putOpen,
   deleteOpen,
-  rebuildOpen,
+  keepOpenFrom,
+  selectOpenBases,
   selectOpenPage,
   selectOpenAfter,
-  markCompute,
-  clearCompute,
   markOwnersAsked,
   ownersAskedAt,
   markAttempt,

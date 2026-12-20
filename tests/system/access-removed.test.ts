@@ -2,7 +2,7 @@
 // "When a change of access takes effect"), on the whole system with real credentials. Each case reads
 // first, so the repository holds its owner's yes, then takes it away and reads again at once, with no
 // wait and no retry: a collaborator removed, a role lowered, a member leaving an organization, and
-// someone taken off a team; and the event feed, read from a cursor held from before. The
+// someone taken off a team; an approval whose giver can't write any more; and the event feed, read from a cursor held from before. The
 // many-repositories case is apps/repo/test/tenant-domain.test.ts's.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -17,6 +17,7 @@ import {
   signInByLink,
 } from "../signin/claim.ts";
 import { countSubrequests } from "./subrequests.ts";
+import { holdSuiteRows } from "./rows.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const CODE = randomBytes(32).toString("base64url");
@@ -44,6 +45,7 @@ void describe("access taken away holds on the next request", () => {
   let ada = "";
   let bob = "";
   let cal = "";
+  let bobCookie = "";
   let calCookie = "";
   let scout = "";
   let ready = 0;
@@ -172,7 +174,9 @@ void describe("access taken away holds on the next request", () => {
       return signInByLink(base, url, login, login);
     };
     // The organization is a person's own: an administrator's has only the owners it names.
-    bob = (await person(KEEPER)).token;
+    const keeper = await person(KEEPER);
+    bob = keeper.token;
+    bobCookie = "githost_session=" + keeper.session;
     const member = await person(MEMBER);
     cal = member.token;
     calCookie = "githost_session=" + member.session;
@@ -186,7 +190,7 @@ void describe("access taken away holds on the next request", () => {
       name: "den",
       private: true,
     });
-    await did(bob, "POST", "/api/orgs", { login: ORG, baseRole: "read" });
+    await did(bob, "POST", "/api/v3/admin/organizations", { login: ORG });
     await did(bob, "POST", `/api/v3/orgs/${ORG}/repos`, {
       name: "vault",
       private: true,
@@ -229,6 +233,135 @@ void describe("access taken away holds on the next request", () => {
     strictEqual(await pushes(), false);
     strictEqual(await git(scout, DEN, "git-receive-pack"), 403);
     deepStrictEqual(await reads(scout, DEN), READS);
+  });
+
+  // Asked of the repository's Tenant as the merge is judged (apps/repo/src/merge/merge-reviewers.ts).
+  void it("an approval counts while whoever gave it can write, and again once they can", async () => {
+    const loft = `${OWNER}/loft`;
+    const at = `/api/v3/repos/${loft}`;
+    await did(ada, "POST", "/api/v3/user/repos", {
+      name: "loft",
+      private: true,
+      auto_init: true,
+    });
+    const role = (login: string, permission: string): Promise<unknown> =>
+      did(ada, "PUT", `${at}/collaborators/${login}`, { permission });
+    for (const [login, credential] of [
+      [KEEPER, bob],
+      [MEMBER, cal],
+    ] as const) {
+      await role(login, "push");
+      const invited = await did(
+        credential,
+        "GET",
+        "/api/v3/user/repository_invitations",
+      );
+      for (const invite of Array.isArray(invited) ? invited : [])
+        await did(
+          credential,
+          "PATCH",
+          `/api/v3/user/repository_invitations/${String(field(invite, "id"))}`,
+        );
+    }
+    await did(ada, "PUT", `${at}/branches/main/protection`, {
+      required_status_checks: null,
+      enforce_admins: true,
+      required_pull_request_reviews: { required_approving_review_count: 1 },
+      restrictions: null,
+    });
+    const main = field(
+      await did(bob, "GET", `${at}/git/ref/heads/main`),
+      "object",
+      "sha",
+    );
+    await did(bob, "POST", `${at}/git/refs`, {
+      ref: "refs/heads/ladder",
+      sha: main,
+    });
+    await did(bob, "PUT", `${at}/contents/ladder.md`, {
+      message: "Say where the ladder is",
+      content: Buffer.from("Behind the door.\n").toString("base64"),
+      branch: "ladder",
+    });
+    const opened = await did(bob, "POST", `${at}/pulls`, {
+      title: "Say where the ladder is",
+      head: "ladder",
+      base: "main",
+    });
+    const pull = `${at}/pulls/${String(field(opened, "number"))}`;
+
+    /** Where it stands on every surface that says so: REST, a list's GraphQL, and its page. */
+    const stands = async (): Promise<readonly unknown[]> => {
+      const view = await did(bob, "POST", "/api/graphql", {
+        query: `{ repository(owner: "${OWNER}", name: "loft") { pullRequests(first: 5, states: OPEN) { nodes { reviewDecision mergeStateStatus } } } }`,
+      });
+      const row = field(
+        view,
+        "data",
+        "repository",
+        "pullRequests",
+        "nodes",
+        "0",
+      );
+      const page = await fetch(
+        `${base}/${loft}/pull/${String(field(opened, "number"))}`,
+        { headers: { Cookie: bobCookie } },
+      );
+      const text = await page.text();
+      strictEqual(page.status, 200, text.slice(0, 300));
+      return [
+        field(await did(bob, "GET", pull), "mergeable_state"),
+        field(row, "reviewDecision"),
+        field(row, "mergeStateStatus"),
+        /id="merge-h"[^>]*>([^<]*)</.exec(text)?.[1],
+      ];
+    };
+    const READY = ["clean", "APPROVED", "CLEAN", "Ready to merge"];
+    const WAITS = ["blocked", "REVIEW_REQUIRED", "BLOCKED", "Review required"];
+
+    await did(cal, "POST", `${pull}/reviews`, { event: "APPROVE" });
+    // Whether it merges cleanly is worked out a moment after it opens.
+    const until = Date.now() + 60_000;
+    while (
+      field(await did(bob, "GET", pull), "mergeable") !== true &&
+      Date.now() < until
+    )
+      await new Promise((r) => setTimeout(r, 250));
+    deepStrictEqual(await stands(), READY);
+
+    const refused = async (): Promise<void> => {
+      const res = await call(bob, "PUT", `${pull}/merge`, {});
+      const text = await res.text();
+      strictEqual(res.status, 405, text);
+      ok(
+        text.includes(
+          "1 approval is by someone who no longer has write access",
+        ),
+        text,
+      );
+    };
+    await role(MEMBER, "pull");
+    deepStrictEqual(await stands(), WAITS);
+    await refused();
+    await did(ada, "DELETE", `${at}/collaborators/${MEMBER}`);
+    deepStrictEqual(await stands(), WAITS);
+    await refused();
+
+    await role(MEMBER, "push");
+    const again = await did(cal, "GET", "/api/v3/user/repository_invitations");
+    for (const invite of Array.isArray(again) ? again : [])
+      await did(
+        cal,
+        "PATCH",
+        `/api/v3/user/repository_invitations/${String(field(invite, "id"))}`,
+      );
+    deepStrictEqual(await stands(), READY);
+    strictEqual(
+      field(await did(bob, "PUT", `${pull}/merge`, {}), "merged"),
+      true,
+    );
+    // The event feed, below, counts on cal reading nothing but what the organization shows them.
+    await did(ada, "DELETE", `${at}/collaborators/${MEMBER}`);
   });
 
   // Anyone may message anyone (#105): a message never waited on a repository in common, so taking
@@ -494,6 +627,13 @@ void describe("access taken away holds on the next request", () => {
     strictEqual(gone.status, 404);
   });
 
+  void it("kept every Durable Object use within its rows ceiling", async () => {
+    const over = await holdSuiteRows(base);
+    ok(
+      over.length === 0,
+      `rows over their ceilings (routes.ts OBJECT_ROWS, a route's or a message policy's rows):\n${over.join("\n")}`,
+    );
+  });
   void it("kept every invocation within its bound", async () => {
     const count = await countSubrequests(base);
     ok(count.invocations.some((i) => i.start >= ready));

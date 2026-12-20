@@ -88,8 +88,8 @@ const K = kinds.find((k) => k.key === type) ?? kinds[0]!;
 const result = (code ?? repos ?? commits ?? issues ?? pages) as { total_count: number; incomplete_results: boolean; items: readonly unknown[] } | null;
 const total = result?.total_count ?? 0;
 const waiting = (code?.unindexed ?? pages?.unindexed ?? []).map((r) => r.replace(/^acceptance\//, ""));
-/** A wiki's search from before its newest edits were read: what it doesn't find may still be there. */
-const early = pages !== null && (waiting.length > 0 || pages.incomplete_results);
+/** A search of code not indexed yet, or of a wiki whose newest edits aren't read: what it doesn't find may still be there. */
+const early = waiting.length > 0 || (pages !== null && pages.incomplete_results);
 const lastPage = Math.max(1, Math.min(most, Math.ceil(Math.min(total, 1000) / perPage)));
 function pieces(fragment: string, matches: { indices: [number, number] }[]): [string, boolean][] {
   const out: [string, boolean][] = [];
@@ -151,8 +151,8 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
         {error && <Flash variant="danger" title="Can't search that." live>{errorWords(error)}</Flash>}
         {waiting.length > 0 && pages !== null && <Flash variant="attention" title="Not ready yet.">This wiki is being read so it can be searched. Reload in a moment.</Flash>}
         {waiting.length > 0 && pages === null && (
-          <Flash variant="attention" title="Not indexed yet.">
-            {waiting.length === 1 ? `${waiting[0]} isn't` : `${waiting.slice(0, 3).join(", ")}${waiting.length > 3 ? ` and ${waiting.length - 3} more` : ""} aren't`} indexed yet, so {waiting.length === 1 ? "it isn't" : "they aren't"} in these results. Indexing starts a few seconds after a push to the default branch; reload in a moment.
+          <Flash variant="attention" title="Still being indexed.">
+            The code in {waiting.length > 3 ? `${waiting.slice(0, 3).join(", ")} and ${waiting.length - 3} more` : waiting.length === 1 ? waiting[0] : `${waiting.slice(0, -1).join(", ")} and ${waiting.at(-1)}`} is being indexed, so it isn't in these results yet. It will be once that's done.
           </Flash>
         )}
         {result?.incomplete_results && waiting.length === 0 && (
@@ -182,7 +182,7 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
       <div class="sr-start">
         <Icon name="search" size={24} />
         <p class="sr-start-h">{early ? "Nothing found yet" : `No ${K.noun[1]} matched`}</p>
-        <p class="sr-start-t">{early ? <>The pages read so far don't have <span class="mono">{q}</span>.</> : q ? <>Nothing matched <span class="mono">{q}</span>.</> : "Nothing here yet."} {(code !== null || commits !== null) && "Indexing runs a few seconds after each push to a default branch."}</p>
+        <p class="sr-start-t">{early && pages === null ? <><span class="mono">{q}</span> may be in the code that's still being indexed.</> : early ? <>The pages read so far don't have <span class="mono">{q}</span>.</> : q ? <>Nothing matched <span class="mono">{q}</span>.</> : "Nothing here yet."} {!early && (code !== null || commits !== null) && "Indexing runs a few seconds after each push to a default branch."}</p>
       </div>
     )}
 
@@ -383,7 +383,7 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
     .sr-hit { grid-template-columns: 1.25rem minmax(0, 1fr); }
     .sr-side { grid-column: 2; padding-top: 0; }
   }
-  .pager { display: flex; justify-content: center; gap: var(--space-2); }
+  .pager { display: flex; justify-content: space-between; gap: var(--space-2); }
   /* A match is a fill, never an outline: an outline on a code line's tight inline box cuts through
      the letters. No padding either, so the code's columns stay put. */
   mark { background: color-mix(in oklab, var(--fg-attention) 24%, transparent); color: inherit; border-radius: 2px; }

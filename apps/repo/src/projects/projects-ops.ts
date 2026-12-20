@@ -4,6 +4,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import type * as Issues from "../issues/issues.ts";
 import * as Projects from "./projects.ts";
+import * as ProjectsBurnup from "./projects-burnup.ts";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as ProjectsGrid from "./projects-grid.ts";
 import * as ProjectsSql from "./projects-sql.ts";
@@ -17,8 +18,9 @@ import * as ProjectsAudit from "./projects-audit.ts";
 /** What a Project reaches beyond itself, each one subrequest, on the caller's own seal. */
 interface ProjectPorts {
   /**
-   * The caller's standing with the owner, and which of `repos` (items' repositories) it reads there
-   * (the owner's Tenant, POST /projects/standing).
+   * The caller's standing with the owner, and which of `repos` (items' repositories) it reads, each
+   * as its own owner's Tenant says (POST /projects/standing): the directory says whose each is (1),
+   * then the Project's owner's Tenant and those of up to two others (3).
    */
   readonly standing: (
     ownerId: number,
@@ -47,6 +49,16 @@ interface ProjectPorts {
       readonly assignees: readonly number[];
     },
   ) => Promise<{ readonly number: number }>;
+  /**
+   * People put on an issue or pull request, or taken off it, as the caller in its Repo (POST or
+   * DELETE /issues/:n/assignees), which decides whether the caller may. Answers it as it is then.
+   */
+  readonly assign: (
+    repoId: number,
+    number: number,
+    people: readonly number[],
+    mode: "add" | "remove",
+  ) => Promise<Issues.Val>;
   /** A new Project made by its owner's Tenant (POST /projects), as the caller: a copy. */
   readonly makeProject: (
     ownerId: number,
@@ -56,12 +68,6 @@ interface ProjectPorts {
       readonly template: Projects.ProjectTemplate;
     },
   ) => Promise<Projects.ProjectVal>;
-  /** A repository told the Project is its folder `path`'s board (PUT /project-items/folders/:id). */
-  readonly folder: (
-    repoId: number,
-    projectId: number,
-    path: string,
-  ) => Promise<void>;
   /**
    * A repository told the Project adds from it by itself, judged as the caller reads it, or no
    * longer does (PUT or DELETE /project-items/auto/:id).
@@ -71,10 +77,6 @@ interface ProjectPorts {
     projectId: number,
     on: boolean,
   ) => Promise<void>;
-  /** The folder's repository judging a write to this folder-Project's items (the path rule). */
-  readonly folderWrites: (repoId: number, projectId: number) => Promise<void>;
-  /** A repository told the Project is no longer a folder's board there. */
-  readonly unfolder: (repoId: number, projectId: number) => Promise<void>;
   /** Its Repo told the item's Status (PUT /project-items/:n/:projectId). */
   readonly status: (
     repoId: number,
@@ -83,8 +85,12 @@ interface ProjectPorts {
       readonly projectId: number;
       readonly itemId: number;
       readonly status: Projects.ItemStatus;
+      /** The Status is the one "Auto-close issue" closes at: close the issue, as the person may. */
+      readonly close: boolean;
+      /** Reopen the issue this closed at this time, as the person may (ItemPatch.reopen). */
+      readonly reopen: number | null;
     },
-  ) => Promise<void>;
+  ) => Promise<Projects.StatusTold>;
   /** Its Repo forgets that it's an item here (DELETE /project-items/:n/:projectId). */
   readonly leave: (
     repoId: number,
@@ -126,7 +132,7 @@ interface ProjectPorts {
   readonly agentsGone: (
     ids: readonly number[],
   ) => Promise<ReadonlyMap<number, "retired" | "revoked">>;
-  /** The directory's row: title, visibility, state and folder now. */
+  /** The directory's row: title, visibility and state now. */
   readonly indexSet: (p: Projects.ProjectVal) => Promise<void>;
   /** The directory's counts: items not archived, and fields. */
   readonly indexCounts: (
@@ -174,7 +180,10 @@ function projectOf(ctx: ProjectContext): Projects.ProjectVal {
 }
 
 /** The repositories of the items a caller is about to be shown, which the caller must read to see them. */
-type Readable = ReadonlySet<number>;
+/** The repositories the caller reads, and those whose owners weren't asked (Projects.MAX_OWNERS_ASKED). */
+type Readable = ReadonlySet<number> & {
+  readonly unasked?: ReadonlySet<number>;
+};
 
 /**
  * The caller's role here: the owner's owners admin; an organization's members its base role; anyone
@@ -192,12 +201,14 @@ async function roleOf(
 }> {
   const answer: Projects.StandingAnswer =
     ctx.caller === undefined && repos.length === 0
-      ? { standing: "outside", readable: [], cap: null }
+      ? { standing: "outside", readable: [], unasked: [], cap: null }
       : await ctx.ports.standing(
           p.ownerId,
           repos.slice(0, Projects.MAX_STANDING_REPOS),
         );
-  const readable = new Set(answer.readable);
+  const readable: Readable = Object.assign(new Set(answer.readable), {
+    unasked: new Set(answer.unasked),
+  });
   const standing = answer.standing;
   const role: Projects.ProjectRole | "none" =
     standing === "owner"
@@ -259,7 +270,21 @@ function seen(readable: Readable, item: Projects.ItemVal): Projects.ItemVal {
   const c = item.content;
   if (c.type !== "Issue" && c.type !== "PullRequest") return item;
   if (readable.has(c.facts.repoId)) return item;
-  return { ...item, content: { type: "Redacted" }, values: [] };
+  return {
+    ...item,
+    content:
+      readable.unasked?.has(c.facts.repoId) === true
+        ? { type: "Redacted", unasked: true }
+        : { type: "Redacted" },
+    values: [],
+  };
+}
+
+/** The Project, the caller's role on it, and which of the repositories asked about they read. */
+interface Access {
+  readonly project: Projects.ProjectVal;
+  readonly role: Projects.ProjectRole;
+  readonly readable: Readable;
 }
 
 /** At least `need`, or 404 for one who can't read it and 403 for one who reads but can't do this. */
@@ -267,11 +292,7 @@ async function allowed(
   ctx: ProjectContext,
   need: Projects.ProjectRole,
   repos: readonly number[] = [],
-): Promise<{
-  project: Projects.ProjectVal;
-  role: Projects.ProjectRole;
-  readable: Readable;
-}> {
+): Promise<Access> {
   const project = projectOf(ctx);
   const { role, readable } = await roleOf(ctx, project, repos);
   if (role === "none") return notFound();
@@ -324,19 +345,6 @@ const fieldsWith = (
 
 const callerOf = (ctx: ProjectContext): Projects.ProjectPerson =>
   ctx.caller ?? forbidden("Sign in to change a Project");
-
-/**
- * The path rule on a folder's Project: a write to its items is a write to the folder, judged by the
- * folder's repository on the person's paths (1). Nothing asked for a Project that's no folder's.
- */
-async function mayWriteItems(
-  ctx: ProjectContext,
-  project: Projects.ProjectVal,
-): Promise<void> {
-  const folder = folderOf(project.folder);
-  if (folder !== undefined)
-    await ctx.ports.folderWrites(folder.repoId, project.id);
-}
 
 // ---- the Project ----
 
@@ -796,9 +804,7 @@ async function patch(
 }
 
 /**
- * deleteProjectV2: an admin's. A folder's Project lets go of its folder first, judged by the folder's
- * repository on the person's paths as any unlinking is; then the index forgets it, and the caller
- * empties the object. The answer is the Project as it was, counted (GitHub's payload).
+ * deleteProjectV2: an admin's. The index forgets it, and the caller empties the object. The answer is the Project as it was, counted (GitHub's payload).
  */
 async function remove(ctx: ProjectContext): Promise<Projects.ProjectView> {
   const { project, role } = await allowed(ctx, "admin");
@@ -809,14 +815,6 @@ async function remove(ctx: ProjectContext): Promise<Projects.ProjectView> {
     fields: ProjectsSql.countFields(ctx.sql),
     fieldVals: ProjectsSql.selectFields(ctx.sql),
   };
-  const folder = folderOf(project.folder);
-  if (folder !== undefined)
-    // A repository that's gone has no folder left to guard.
-    await ctx.ports
-      .unfolder(folder.repoId, project.id)
-      .catch((error: unknown) => {
-        if (!(error instanceof HttpError && error.status === 404)) throw error;
-      });
   await ctx.ports.indexRelease(project.id);
   return was;
 }
@@ -1132,23 +1130,9 @@ async function deleteField(
 
 const cursorOf = Projects.itemCursor;
 
-function parseCursor(raw: string): {
-  readonly position: number;
-  readonly itemId: number;
-} {
-  let s: string;
-  try {
-    s = atob(raw.replace(/-/g, "+").replace(/_/g, "/"));
-  } catch {
-    return invalid("after isn't a cursor this list gave");
-  }
-  const m = /^(-?[\d.e+-]+):(\d+)$/.exec(s);
-  const position = Number(m?.[1]);
-  const itemId = Number(m?.[2]);
-  if (m === null || !Number.isFinite(position) || !Number.isSafeInteger(itemId))
-    return invalid("after isn't a cursor this list gave");
-  return { position, itemId };
-}
+const parseCursor = (raw: string) =>
+  Projects.parseItemCursor(raw) ??
+  invalid("after isn't a cursor this list gave");
 
 async function items(
   ctx: ProjectContext,
@@ -1282,12 +1266,11 @@ async function setArchived(
   ctx: ProjectContext,
   p: Projects.ArchiveSet,
 ): Promise<Projects.FramedArchived> {
-  const { project, readable } = await allowed(
+  const { readable } = await allowed(
     ctx,
     "write",
     reposOf(ProjectsSql.selectItemsById(ctx.sql, p.items)),
   );
-  await mayWriteItems(ctx, project);
   // Read again after the waits: another write may have come between.
   const ids: number[] = [];
   for (const had of ProjectsSql.selectItemsById(ctx.sql, p.items)) {
@@ -1388,7 +1371,7 @@ function roomForItem(sql: SqlStorage): void {
 /**
  * addProjectV2ItemById: an issue or pull request the caller reads, its facts read once from its Repo,
  * which records the membership in the same call. Already an item here, it's that item, as GitHub
- * answers. Its Repo refuses an issue file (422) until the cutover.
+ * answers.
  */
 async function addItem(
   ctx: ProjectContext,
@@ -1586,8 +1569,21 @@ async function contentChanged(
   // As it is after the read: deleted meanwhile, it's gone.
   const now = find() ?? notFound();
   const was = Projects.contentFacts(now.content) ?? notFound();
-  ProjectsSql.setFacts(ctx.sql, now.itemId, facts, ctx.now);
-  if (was.state === "open" && facts.state === "closed")
+  // Told before the state this copy has: the Project's own write took a newer one (restated) while the
+  // telling was on its way, and the Repo tells that one next.
+  if (facts.updatedAt < was.updatedAt)
+    return { itemId: now.itemId, status: statusOf(ctx, now.itemId) };
+  // Already as told (the Project's own write put it there): the item hasn't changed, so what a page
+  // read of it still holds.
+  if (JSON.stringify(was) !== JSON.stringify(facts))
+    ProjectsSql.setFacts(ctx.sql, now.itemId, facts, ctx.now);
+  // Closed while it's at the Status auto-close closes at: that Status is why, so it stays.
+  const closedAt = autoCloseAt(ctx);
+  const byStatus =
+    !facts.isPull &&
+    closedAt !== null &&
+    statusOf(ctx, now.itemId)?.optionId === closedAt;
+  if (was.state === "open" && facts.state === "closed" && !byStatus)
     runWorkflow(
       ctx,
       now.itemId,
@@ -2038,8 +2034,7 @@ async function addDraft(
   ctx: ProjectContext,
   d: Projects.DraftAdd,
 ): Promise<WithItem> {
-  const { project } = await allowed(ctx, "write");
-  await mayWriteItems(ctx, project);
+  await allowed(ctx, "write");
   const creator = callerOf(ctx);
   roomForItem(ctx.sql);
   const itemId = ProjectsSql.insertItem(
@@ -2066,8 +2061,8 @@ async function addDraft(
  * convertProjectV2DraftIssueItemToIssue: a writer's. The draft's title, body and assignees open an
  * issue in the repository, as the caller (its Repo decides whether they may), which then records
  * the membership; the item keeps its id, place and values, and is that issue from then on. 422 for
- * an item that isn't a draft. Subrequests: the Tenant (1), a folder's repository judging the write
- * (1), the issue opened (1), its membership (1), the directory's logins (1).
+ * an item that isn't a draft. Subrequests: the Tenant (1), the issue opened (1), its membership (1), the
+ * directory's logins (1).
  */
 async function convertDraft(
   ctx: ProjectContext,
@@ -2075,7 +2070,6 @@ async function convertDraft(
   to: Projects.ItemConvert,
 ): Promise<WithItem> {
   const { project } = await allowed(ctx, "write");
-  await mayWriteItems(ctx, project);
   const item = ProjectsSql.selectItem(ctx.sql, itemId) ?? notFound();
   if (item.content.type !== "DraftIssue")
     return invalid("Only a draft converts to an issue");
@@ -2276,6 +2270,23 @@ function itemExpected(
   return had;
 }
 
+/** A 409 with the item as it is, unless it still holds each of `holds` (null: no value). */
+function itemHolds(
+  ctx: ProjectContext,
+  had: Projects.ItemVal,
+  holds: readonly Projects.ValueSet[],
+  readable: Readable,
+): void {
+  // By key, as a form sends it: an option or an iteration comes as its id, `{raw}`.
+  const held = (h: Projects.ValueSet): boolean => {
+    const v = had.values.find((x) => x.fieldId === h.fieldId);
+    return heldKey(v === undefined ? null : valueSetOf(v)) === heldKey(h.value);
+  };
+  if (holds.every(held)) return;
+  const item = seen(readable, had);
+  throw new ItemConflict({ ...framed(ctx, [item]), item });
+}
+
 /**
  * The item after a write that changed its row and set `sets`, built from what was read before it
  * (`had`) and its row read again: one row, where reading the item whole reads every value it holds
@@ -2299,6 +2310,17 @@ function itemAfter(
 }
 
 /** A stored value as the ValueSet that puts it back. */
+/** A value as one string, whichever way it was written; null for none. */
+function heldKey(v: Projects.ValueSet["value"]): string | null {
+  if (v === null) return null;
+  if ("raw" in v) return String(v.raw);
+  if ("optionId" in v) return v.optionId;
+  if ("iterationId" in v) return v.iterationId;
+  if ("text" in v) return v.text;
+  if ("date" in v) return v.date;
+  return String(v.number);
+}
+
 function valueSetOf(v: Projects.ItemValue): Projects.ValueSet["value"] {
   switch (v.kind) {
     case "text":
@@ -2342,8 +2364,70 @@ function moveTo(
 }
 
 /**
+ * The item with its issue or pull request assigned as `change` says, in its Repo, as the caller. The
+ * copy here takes the Repo's answer at once, so the page drawn next shows it. Whether it's open is
+ * left for the Repo to tell (contentChanged), whose change of state runs the workflows.
+ */
+async function assigned(
+  ctx: ProjectContext,
+  had: Projects.ItemVal,
+  readable: Readable,
+  change: Projects.AssigneesChange,
+): Promise<Projects.ItemVal> {
+  const facts =
+    Projects.contentFacts(seen(readable, had).content) ??
+    invalid("only an issue or a pull request can be assigned from a Project");
+  let issue: Issues.Val | undefined;
+  for (const mode of ["add", "remove"] as const)
+    if (change[mode].length > 0)
+      issue = await ctx.ports.assign(
+        facts.repoId,
+        facts.number,
+        change[mode],
+        mode,
+      );
+  if (issue === undefined) return had;
+  // As it is after those calls: deleted meanwhile, it's gone.
+  const now = ProjectsSql.selectItem(ctx.sql, had.itemId) ?? notFound();
+  const was = Projects.contentFacts(now.content) ?? notFound();
+  const named = new Map(
+    [...was.assignees, ...(was.author === null ? [] : [was.author])].map(
+      (p) => [p.id, p],
+    ),
+  );
+  const unnamed = issue.assignees.filter((p) => !named.has(p));
+  if (unnamed.length > 0)
+    for (const p of await ctx.ports.people(unnamed)) named.set(p.id, p);
+  ProjectsSql.setFacts(
+    ctx.sql,
+    had.itemId,
+    {
+      ...factsNamed(
+        was,
+        issue,
+        {
+          parentTitle: was.parentTitle ?? null,
+          draft: was.draft ?? false,
+          linkedPulls: was.linkedPulls ?? [],
+          reviewers: [],
+        },
+        named,
+      ),
+      state: was.state,
+      stateReason: was.stateReason,
+      merged: was.merged,
+      closedAt: was.closedAt,
+      reviewers: was.reviewers,
+    },
+    ctx.now,
+  );
+  return now;
+}
+
+/**
  * PATCH /items/:id: values, archived, a draft's own title and body; for githost's web, a move in the
- * same write (a board's drop) and `expect`. The answer says what it changed, as it was.
+ * same write (a board's drop), who its issue is assigned to, and `expect`. The answer says what it
+ * changed, as it was.
  */
 async function patchItem(
   ctx: ProjectContext,
@@ -2351,13 +2435,13 @@ async function patchItem(
   p: Projects.ItemPatch,
 ): Promise<Projects.ChangedItem> {
   const found = ProjectsSql.selectItem(ctx.sql, itemId);
-  const { project, readable } = await allowed(
+  const { readable } = await allowed(
     ctx,
     "write",
     found === undefined ? [] : reposOf([found]),
   );
-  await mayWriteItems(ctx, project);
-  const had = itemExpected(ctx, found, p.expect, readable);
+  let had = itemExpected(ctx, found, p.expect, readable);
+  if (p.holds !== undefined) itemHolds(ctx, had, p.holds, readable);
   const fields = ProjectsSql.selectFields(ctx.sql);
   const values = [...p.values, ...p.named.map((n) => namedSetOf(fields, n))];
   const before = beforeOf(
@@ -2376,6 +2460,16 @@ async function patchItem(
     }
     return { fieldId: v.fieldId, stored: storedOf(ctx.sql, field, v.value) };
   });
+  if (
+    p.position !== null &&
+    p.position.after !== null &&
+    ProjectsSql.selectItem(ctx.sql, p.position.after) === undefined
+  )
+    invalid(`no item ${String(p.position.after)} here`);
+  // Its Repo may refuse, so this comes before anything here is written.
+  const people = Projects.contentFacts(had.content)?.assignees;
+  if (p.assignees !== undefined)
+    had = await assigned(ctx, had, readable, p.assignees);
   for (const s of sets)
     ProjectsSql.setValue(ctx.sql, itemId, s.fieldId, s.stored, ctx.now);
   if (p.archived !== null) archiveByHand(ctx, had, p.archived);
@@ -2405,15 +2499,61 @@ async function patchItem(
   ProjectsSql.touchProject(ctx.sql, ctx.now);
   if (p.archived !== null && p.archived !== (had.archivedAt !== null))
     await recount(ctx);
-  const now = itemAfter(ctx, had, sets);
+  let now = itemAfter(ctx, had, sets);
   const statusId = ProjectsSql.fieldNamed(ctx.sql, "Status");
-  if (statusId !== undefined && sets.some((x) => x.fieldId === statusId)) {
+  const reopen = p.reopen ?? null;
+  let autoClose: Projects.AutoClose | null = null;
+  let reopened: Projects.Reopened | null = null;
+  if (
+    reopen !== null ||
+    (statusId !== undefined && sets.some((x) => x.fieldId === statusId))
+  ) {
     const facts = Projects.contentFacts(had.content);
-    if (facts !== undefined)
-      await tellStatus(ctx, facts, itemId, statusIn(ctx, now.values));
+    if (facts !== undefined) {
+      const status = statusIn(ctx, now.values);
+      const told = await tellStatus(ctx, facts, itemId, status, {
+        reopen,
+        close:
+          reopen === null &&
+          status !== null &&
+          status.optionId !== statusIn(ctx, had.values)?.optionId &&
+          !facts.isPull &&
+          facts.state === "open" &&
+          status.optionId === autoCloseAt(ctx),
+      });
+      // An issue they can't read is hidden from them (seen), so nothing says it's one, or open.
+      if (readable.has(facts.repoId)) ({ autoClose, reopened } = told);
+      if (told.issue !== null) now = restated(ctx, now, told.issue);
+    }
   }
   const item = seen(readable, now);
-  return { ...framed(ctx, [item]), item, before };
+  return {
+    ...framed(ctx, [item]),
+    item,
+    before:
+      p.assignees === undefined ? before : { ...before, assignees: people },
+    autoClose,
+    reopened,
+  };
+}
+
+/**
+ * The item with its issue's state as this write just left it in its Repo. Its copy takes it at once, so
+ * when the Repo tells it too (contentChanged) nothing has changed: no workflow answers the person's own
+ * close or reopen with another Status, and the time Undo expects the item at still holds. Written
+ * meanwhile, or gone, it's left for the Repo to tell.
+ */
+function restated(
+  ctx: ProjectContext,
+  now: Projects.ItemVal,
+  issue: Projects.IssueState,
+): Projects.ItemVal {
+  const kept = ProjectsSql.selectItemRow(ctx.sql, now.itemId);
+  if (kept?.content.type !== "Issue" || kept.updatedAt !== now.updatedAt)
+    return now;
+  const facts = { ...kept.content.facts, ...issue };
+  ProjectsSql.setFacts(ctx.sql, now.itemId, facts, ctx.now);
+  return { ...now, content: { type: "Issue", facts } };
 }
 
 /** The item's Status option now, by its id and name; null for none. */
@@ -2436,27 +2576,49 @@ function statusIn(
   return o === undefined ? null : { optionId: o.id, name: o.name };
 }
 
+/** The Status option "Auto-close issue" closes an issue at; null when it's off or names none. */
+function autoCloseAt(ctx: ProjectContext): string | null {
+  const w = workflowsOf(ctx).find((x) => x.kind === "issue_auto_close");
+  return w?.enabled === true ? w.optionId : null;
+}
+
 /**
- * An issue's Repo told its item's new Status, for the issue's `projectItems` (1). If that call
- * fails, the write stands, and the Repo learns it at the issue's next change (contentChanged).
+ * An issue's Repo told its item's new Status, for the issue's `projectItems` (1), and, with `close`
+ * or `reopen`, to close the issue or take that close back, as the person who set it: only a person's write asks (patchItem), never a
+ * workflow's own Status, so closing and setting Done can't chase each other. If that call fails, the
+ * write stands, and the Repo learns the Status at the issue's next change (contentChanged).
  */
 async function tellStatus(
   ctx: ProjectContext,
   facts: Projects.ContentFacts,
   itemId: number,
   status: Projects.ItemStatus = statusOf(ctx, itemId),
-): Promise<void> {
-  await ctx.ports
+  {
+    close,
+    reopen,
+  }: { readonly close: boolean; readonly reopen: number | null } = {
+    close: false,
+    reopen: null,
+  },
+): Promise<Projects.StatusTold> {
+  return ctx.ports
     .status(facts.repoId, facts.number, {
       projectId: projectOf(ctx).id,
       itemId,
       status,
+      close,
+      reopen,
     })
     .catch((error: unknown) => {
       console.error(
         "project-items status failed; the Repo learns it at its next change:",
         error instanceof Error ? error.message : String(error),
       );
+      return {
+        autoClose: close ? "failed" : null,
+        reopened: reopen === null ? null : "failed",
+        issue: null,
+      };
     });
 }
 
@@ -2467,25 +2629,29 @@ async function moveItem(
   move: Projects.ItemMove,
 ): Promise<Projects.ChangedItem> {
   const found = ProjectsSql.selectItem(ctx.sql, itemId);
-  const { project, readable } = await allowed(
+  const { readable } = await allowed(
     ctx,
     "write",
     found === undefined ? [] : reposOf([found]),
   );
-  await mayWriteItems(ctx, project);
   const had = itemExpected(ctx, found, move.expect, readable);
   const before = beforeOf(ctx, had, []);
   moveTo(ctx, itemId, move.after);
   ProjectsSql.touchItem(ctx.sql, itemId, ctx.now);
   ProjectsSql.touchProject(ctx.sql, ctx.now);
   const item = seen(readable, itemAfter(ctx, had, []));
-  return { ...framed(ctx, [item]), item, before };
+  return {
+    ...framed(ctx, [item]),
+    item,
+    before,
+    autoClose: null,
+    reopened: null,
+  };
 }
 
 /**
- * deleteProjectV2Item. An issue's or pull request's Repo forgets the membership first: it refuses
- * (403) a person whose paths don't cover a folder-Project's folder (the path rule), and that stops
- * the delete. Another failure doesn't: the item goes all the same, and the Repo forgets it at the
+ * deleteProjectV2Item. An issue's or pull request's Repo forgets the membership first. A
+ * failure there doesn't stop the delete: the item goes all the same, and the Repo forgets it at the
  * issue's next change, when this Project answers 404 (contentChanged). It answers the item as it
  * was, as the caller may see it, so whoever deleted it can say what went without reading it first.
  */
@@ -2502,14 +2668,10 @@ async function deleteItem(
   const content =
     ProjectsSql.selectItem(ctx.sql, itemId)?.content ?? notFound();
   const facts = Projects.contentFacts(content);
-  // The folder's repository judges the leave itself; a draft, or an issue elsewhere, is judged here.
-  if (facts === undefined || facts.repoId !== folderOf(project.folder)?.repoId)
-    await mayWriteItems(ctx, project);
   if (facts !== undefined)
     await ctx.ports
       .leave(facts.repoId, facts.number, project.id)
       .catch((error: unknown) => {
-        if (error instanceof HttpError && error.status === 403) throw error;
         console.error(
           "project-items leave failed; the Repo forgets it at its next change:",
           error instanceof Error ? error.message : String(error),
@@ -2519,52 +2681,6 @@ async function deleteItem(
   ProjectsSql.touchProject(ctx.sql, ctx.now);
   await recount(ctx);
   return { ...framed(ctx), item: was };
-}
-
-/** A folder link, `<repoId>:<path>`, read back. */
-function folderOf(
-  link: string | null,
-): { readonly repoId: number; readonly path: string } | undefined {
-  const m = link === null ? null : /^(\d+):(.+)$/.exec(link);
-  return m === null || m[1] === undefined || m[2] === undefined
-    ? undefined
-    : { repoId: Number(m[1]), path: m[2] };
-}
-
-/**
- * The Project becomes the board of a folder (`PUT /folder`), or of none (`DELETE /folder`): its
- * admin's, and the folder's repository judges the person (contents:write, within their paths) on
- * the new folder and on the old one: lifting a folder's narrowing is a write to that folder too.
- * The Tenant (1), the new folder's Repo (1), the old one's (1), the directory (1).
- */
-async function setFolder(
-  ctx: ProjectContext,
-  to: { readonly repoId: number; readonly path: string } | null,
-): Promise<Projects.ProjectVal> {
-  const { project } = await allowed(ctx, "admin");
-  const was = folderOf(project.folder);
-  if (was !== undefined && was.repoId !== to?.repoId) {
-    // Another repository: the old folder's lets go first, judging the person on the old folder, so
-    // a refusal there leaves the link as it was; a refusal at the new one puts the old one back.
-    await ctx.ports.unfolder(was.repoId, project.id);
-    if (to !== null)
-      await ctx.ports
-        .folder(to.repoId, project.id, to.path)
-        .catch(async (error: unknown) => {
-          await ctx.ports.folder(was.repoId, project.id, was.path);
-          throw error;
-        });
-  } else if (to !== null)
-    // The same repository judges the new folder and the one it replaces together.
-    await ctx.ports.folder(to.repoId, project.id, to.path);
-  const next: Projects.ProjectVal = {
-    ...project,
-    folder: to === null ? null : String(to.repoId) + ":" + to.path,
-    updatedAt: ctx.now,
-  };
-  ProjectsSql.updateProject(ctx.sql, next, ctx.now);
-  await ctx.ports.indexSet(next);
-  return next;
 }
 
 // ---- views ----
@@ -3054,6 +3170,191 @@ async function gridInOrder(
 }
 
 /**
+ * The field whose columns a board's read can page down on their own (open_values): a board by one
+ * single select or iteration, in the Project's order, with no filter, rows, slice or sums, its
+ * columns filled. Undefined for any other, which the copy answers.
+ */
+function pagedColumns(
+  ctx: ProjectContext,
+  view: Projects.ViewVal,
+  q: Projects.GridQuery,
+): Projects.FieldVal | undefined {
+  const fields = ProjectsSql.selectFields(ctx.sql);
+  const applied = ProjectsGrid.appliedOf(view, q, fields);
+  const sums = q.fieldSums ?? view.fieldSums;
+  const [by, second] = applied.verticalGroupBy;
+  if (
+    applied.layout !== "board" ||
+    (applied.filter ?? "").trim() !== "" ||
+    applied.sortBy.length > 0 ||
+    applied.groupBy.length > 0 ||
+    second !== undefined ||
+    (q.sliceBy === null ? view.sliceBy : q.sliceBy.field) !== null ||
+    sums.count ||
+    sums.fields.length > 0 ||
+    // A cursor the copy gave counts from the column's start: the copy goes on from it.
+    ("cell" in q.page && Projects.parseItemCursor(q.page.cell.after) === null)
+  )
+    return undefined;
+  const field = fields.find((f) => f.fieldId === by);
+  return field !== undefined &&
+    (field.dataType === "SINGLE_SELECT" || field.dataType === "ITERATION") &&
+    ProjectsSql.openValuesFilled(ctx.sql, field.fieldId)
+    ? field
+    : undefined;
+}
+
+/**
+ * The columns a board draws cards in, at most MAX_DRAWN_COLUMNS of `columns`: "No <field>", then
+ * the options in order, or the iterations running or to come, the soonest first, then those over,
+ * the latest first. `by` names every one of them (fieldsNaming).
+ */
+function drawnFirst(
+  by: Projects.FieldVal,
+  columns: readonly string[],
+  now: number,
+): string[] {
+  const its = by.iteration?.iterations ?? [];
+  const over = (it: Projects.FieldIteration): boolean =>
+    Date.parse(it.startDate + "T00:00:00Z") + it.duration * 86_400_000 <= now;
+  const held = new Set(columns);
+  return [
+    "",
+    ...by.options.map((o) => o.id),
+    ...its.filter((it) => !over(it)).map((it) => it.id),
+    ...its
+      .filter(over)
+      .reverse()
+      .map((it) => it.id),
+  ]
+    .filter((value) => held.has(value))
+    .slice(0, Projects.MAX_DRAWN_COLUMNS);
+}
+
+/**
+ * A board in the Project's order: a page of each column (or of the one asked for) read down
+ * open_values, drawn by the grid as it draws any board, with the counts kept beside them. Undefined
+ * when the Project holds an item the caller can't read: redacted, it shows under "No <field>"
+ * (seen), so neither these columns nor their counts are what the caller may know. Nothing here
+ * awaits, so what the caller reads is checked on the very items counted and drawn.
+ */
+function boardInOrder(
+  ctx: ProjectContext,
+  { project, role, readable }: Access,
+  number: number,
+  query: Projects.GridQuery,
+): Projects.Grid | undefined {
+  // Asked again: an item may have come from another repository since the caller's reach was asked.
+  if (!ProjectsSql.selectRepos(ctx.sql).every((id) => readable.has(id)))
+    return undefined;
+  const views = ProjectsSql.selectViews(ctx.sql);
+  const view = views.find((v) => v.number === number) ?? notFound();
+  const by = pagedColumns(ctx, view, query);
+  if (by === undefined) return undefined;
+  const cell = "cell" in query.page ? query.page.cell : null;
+  const hidden = new Set(view.columns.hidden);
+  const keyOf = (value: string) => (value === "" ? ProjectsGrid.NONE : value);
+  const columns = ProjectsSql.openColumns(ctx.sql, by.fieldId);
+  // An older iteration is a column because an item has it, whether or not its cards are drawn.
+  const named = ProjectsSql.fieldsNaming(
+    ctx.sql,
+    ProjectsSql.selectFields(ctx.sql),
+    [],
+    {
+      fieldId: by.fieldId,
+      ids: [...columns.keys()].filter((value) => value !== ""),
+    },
+  );
+  const shown = [...columns.keys()].filter((value) =>
+    cell === null ? !hidden.has(keyOf(value)) : keyOf(value) === cell.column,
+  );
+  const drawnColumns = new Map(
+    drawnFirst(
+      named.find((f) => f.fieldId === by.fieldId) ?? by,
+      shown,
+      ctx.now,
+    ).flatMap((value) => {
+      const c = columns.get(value);
+      return c === undefined ? [] : [[value, c] as const];
+    }),
+  );
+  const pages = new Map(
+    [
+      ...ProjectsSql.selectOpenPages(
+        ctx.sql,
+        by.fieldId,
+        drawnColumns,
+        Math.max(1, Math.min(Projects.MAX_PER_CELL, query.perCell)),
+        cell === null
+          ? undefined
+          : (Projects.parseItemCursor(cell.after) ?? undefined),
+      ),
+    ].map(([value, page]) => [keyOf(value), page]),
+  );
+  const counts = new Map(
+    [...columns].map(([value, c]) => [keyOf(value), c.count]),
+  );
+  const items = [...pages.values()]
+    .flatMap((c) => c.items)
+    .sort((a, b) =>
+      a.position === b.position ? a.itemId - b.itemId : a.position - b.position,
+    );
+  const fields = ProjectsSql.fieldsNaming(ctx.sql, named, items);
+  checkView(fields, {
+    ...view,
+    verticalGroupBy: query.verticalGroupBy ?? view.verticalGroupBy,
+  });
+  const drawn = ProjectsGrid.grid({
+    project,
+    fields,
+    view,
+    // Each cell holds its page already, so every one is asked from its start.
+    query: { ...query, page: { groups: { after: null } } },
+    items,
+    callerLogin: ctx.caller?.login,
+    now: ctx.now,
+    role,
+    views,
+  });
+  const total = ProjectsSql.countOpenItems(ctx.sql);
+  const afterOf = (key: string): string | null => {
+    const page = pages.get(key);
+    const last = page?.items.at(-1);
+    // Counted, its cards not drawn: they're all after this.
+    if (page === undefined)
+      return counts.has(key) ? Projects.START_CURSOR : null;
+    return page.more && last !== undefined ? cursorOf(last) : null;
+  };
+  const groups = drawn.groups.map((g) => ({
+    ...g,
+    count: total,
+    cells: g.cells.map((c) => ({
+      ...c,
+      count: counts.get(c.column) ?? 0,
+      after: afterOf(c.column),
+    })),
+  }));
+  return {
+    ...drawn,
+    total,
+    columns: drawn.columns.map((c) => ({
+      ...c,
+      count: counts.get(c.key) ?? 0,
+    })),
+    // "Load more": the one cell asked for, or no group when there's none, as the grid answers it.
+    groups:
+      cell === null
+        ? groups
+        : groups.flatMap((g) => {
+            const cells = g.cells.filter((c) => c.column === cell.column);
+            return g.key === cell.group && cells.length > 0
+              ? [{ ...g, cells }]
+              : [];
+          }),
+  };
+}
+
+/**
  * A board's or a table's one read (projects-grid.ts): the view, the caller's unsaved overrides, its
  * items filtered, grouped, sorted and paged in this object. The Tenant (1), whatever the items.
  */
@@ -3062,14 +3363,25 @@ async function grid(
   number: number,
   query: Projects.GridQuery,
 ): Promise<Projects.Grid> {
+  // What the caller may read, when a board's columns asked it first: asked once.
+  let access: Access | undefined;
   {
     const views = ProjectsSql.selectViews(ctx.sql);
     const view = views.find((v) => v.number === number);
     if (view !== undefined && inOrderOnly(view, query))
       return gridInOrder(ctx, view, views, query);
+    if (view !== undefined && pagedColumns(ctx, view, query) !== undefined) {
+      const repos = ProjectsSql.selectRepos(ctx.sql);
+      if (repos.length <= Projects.MAX_STANDING_REPOS) {
+        access = await allowed(ctx, "read", repos);
+        const board = boardInOrder(ctx, access, number, query);
+        if (board !== undefined) return board;
+      }
+    }
   }
   const live = copied(ctx);
-  const { project, role, readable } = await allowed(ctx, "read", reposOf(live));
+  const { project, role, readable } =
+    access ?? (await allowed(ctx, "read", reposOf(live)));
   const views = ProjectsSql.selectViews(ctx.sql);
   const view = views.find((v) => v.number === number) ?? notFound();
   // Redacted before filtering, so a filter can't find what the caller can't read.
@@ -3339,6 +3651,69 @@ async function insights(
   };
 }
 
+/**
+ * GitHub's burn-up: the filter's items open, completed, not planned and closed over the range, as
+ * projects-burnup.ts walks them back. Redacted before filtering, as insights() is. Rows read: the copy
+ * of the open items (MAX_COPIED_ITEMS at most), and the changes in range, MAX_STATE_ROWS at most down
+ * item_states_at. The Tenant (1), whatever the items.
+ */
+async function burnup(
+  ctx: ProjectContext,
+  q: Projects.BurnupQuery,
+): Promise<Projects.Burnup> {
+  const live = copied(ctx);
+  const { project, role, readable } = await allowed(ctx, "read", reposOf(live));
+  const readableItems = live
+    .map((i) => seen(readable, i))
+    .filter((i) => i.content.type !== "Redacted");
+  const named = fieldsWith(ctx.sql, readableItems);
+  const fields = ProjectsSql.fieldsTitled(ctx.sql, named, [q.filter]);
+  const { match, errors } = ProjectsFilter.compile(q.filter ?? "", {
+    fields,
+    callerLogin: ctx.caller?.login,
+    now: ctx.now,
+  });
+  const items = readableItems.filter(match);
+  const asked = ProjectsBurnup.rangeFrom(q.range, items, ctx.now);
+  const states = ProjectsSql.selectStates(
+    ctx.sql,
+    asked,
+    Projects.MAX_STATE_ROWS,
+  );
+  // Past the most read, the chart starts at the oldest change read: before it, a state is a guess.
+  const cut =
+    states.length >= Projects.MAX_STATE_ROWS
+      ? (states[states.length - 1]?.at ?? null)
+      : null;
+  const from = cut ?? asked;
+  const drawn = ProjectsBurnup.burnupPoints({
+    items,
+    states,
+    from,
+    to: ctx.now,
+  });
+  const reading = ProjectsSql.itemStatesPending(ctx.sql);
+  return {
+    project,
+    fields,
+    role,
+    range: q.range,
+    charts: ProjectsSql.selectCharts(ctx.sql).map((c) =>
+      resolveChart(named, c),
+    ),
+    step: drawn.step,
+    points: reading ? [] : drawn.points,
+    reading,
+    from,
+    to: ctx.now,
+    historyFrom: ProjectsSql.statesFrom(ctx.sql),
+    cut,
+    total: items.length,
+    unread: live.length - readableItems.length,
+    filterErrors: errors,
+  };
+}
+
 /** POST /charts: a writer's, as GitHub's charts are (MAX_CHARTS at most). Returns its number. */
 async function createChart(
   ctx: ProjectContext,
@@ -3425,6 +3800,7 @@ export {
   deleteAutoAdd,
   offered,
   insights,
+  burnup,
   createChart,
   patchChart,
   deleteChart,
@@ -3449,7 +3825,6 @@ export {
   patchItem,
   remove,
   setArchived,
-  setFolder,
   roleOf,
   view,
 };

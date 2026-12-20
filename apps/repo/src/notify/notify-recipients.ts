@@ -35,7 +35,7 @@ interface RecipientsInput {
    * is told all the same (docs/api/accounts.md), since githost did it, not that account.
    */
   readonly handedBack?: boolean;
-  /** Whom an event tells by name, and why (a decision's holder and delegators). */
+  /** Whom an event tells by name, and why. */
   readonly told: readonly {
     readonly accountId: number;
     readonly reason: Inbox.Reason;
@@ -60,6 +60,8 @@ const AUTHOR_REASON: Partial<Readonly<Record<Events.Type, Inbox.Reason>>> = {
   "pulls.merged": "state_change",
   "pulls.ready_for_review": "state_change",
   "pulls.converted_to_draft": "state_change",
+  // What it changes, and where it lands, is another thing now, and its approvals went.
+  "pulls.base_changed": "state_change",
   "pulls.synchronized": "author",
   "issues.edited": "author",
   "pulls.edited": "author",
@@ -85,16 +87,10 @@ const NAMED_REASON: Partial<Readonly<Record<Events.Type, Inbox.Reason>>> = {
 };
 
 /**
- * Event types that tell exactly whom they name (`told`), and nobody else: a decision's events
- * tell its holder, its asker and its delegators, never the item's author for being the author.
+ * Event types that tell exactly whom they name (`told`), and nobody else, never the item's author
+ * for being the author.
  */
 const TELLS_BY_NAME: ReadonlySet<Events.Type> = new Set<Events.Type>([
-  "decisions.asked",
-  "decisions.delegated",
-  "decisions.taken_back",
-  "decisions.decided",
-  "decisions.reopened",
-  "decisions.withdrawn",
   "record.file_changed",
   // Its agent's, when stopping it turned this off; anyone else's doing tells nobody.
   "merge.auto_merge_disabled",

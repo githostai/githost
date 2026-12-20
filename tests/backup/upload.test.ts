@@ -233,7 +233,7 @@ void test("a backup goes up with packs once and its index entry last, and comes 
       ],
     );
 
-    // The newest comes back as it went up, ready for restore-all.
+    // The newest comes back as it went up, as it was.
     const back = join(root, "back");
     const d = await download("git.example.com", back, target, whole);
     assert.equal(d.entry.at, "2026-12-17T10:00:00.000Z");
@@ -252,6 +252,12 @@ void test("a backup goes up with packs once and its index entry last, and comes 
     );
     assert.deepEqual(tree(join(root, "older")), tree(first));
     assert.equal(older.entry.at, "2026-12-16T10:00:00.000Z");
+    // Never over another backup's folder: the older one, with the newest in it, is left as it is.
+    await assert.rejects(
+      download("git.example.com", join(root, "older"), target, whole),
+      /holds another backup \(taken 2026-12-16T10:00:00\.000Z\)/,
+    );
+    assert.deepEqual(tree(join(root, "older")), tree(first));
   } finally {
     await b.close();
     rmSync(root, { recursive: true, force: true });
@@ -275,7 +281,7 @@ void test("a backup that doesn't verify sends nothing", async () => {
       upload(dir, "git.example.com", SHA, target, async () => [
         "tables/issues.jsonl has changed",
       ]),
-      /1 repositories or Projects don't verify, so nothing was uploaded/,
+      /1 parts of the backup don't verify, so nothing was uploaded/,
     );
     assert.equal(b.seen.length, 0);
     await assert.rejects(
@@ -689,6 +695,16 @@ void test("a backup reads back from its bucket, a few repositories at a time eac
       [2, 2, []],
     );
     assert.equal(r.files, 8);
+    // Every byte of every file, though they're fetched several at once.
+    const listed = JSON.parse(
+      b.objects
+        .get(`git.example.com/${u.entry.dir}/files.json`)!
+        .toString("utf8"),
+    ) as { files: { size: number }[] };
+    assert.equal(
+      r.bytes,
+      listed.files.reduce((n, f) => n + f.size, 0),
+    );
     assert.deepEqual(seen.sort(), ["acme/api", "acme/web"]);
     assert.deepEqual(readdirSync(root).includes("scratch"), false);
 
