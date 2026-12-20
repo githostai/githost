@@ -775,6 +775,111 @@ fn a_wake_that_loses_the_mcp_is_reported_and_a_copy_is_followed() {
     );
 }
 
+/// Stopped and started again at once, with Claude Code still taking the session for running: it makes
+/// a copy, which is ended, and the resume asked again goes on with the conversation.
+#[test]
+fn a_session_started_again_before_claude_code_sees_it_stopped_keeps_its_conversation() {
+    let fake = Fake::start();
+    fake.agent("gail", "x");
+    let r = start_runner(&fake, json!({}), json!({ "stopLags": 2 }));
+    fake.push_job(
+        json!({ "id": "g1", "kind": "start", "agent": { "login": "gail" }, "session": "s-gail-1" }),
+    );
+    let first = ack_of(&fake, "g1", 60);
+    assert_eq!(first["ok"], true, "{first}");
+    fake.push_job(
+        json!({ "id": "g2", "kind": "stop", "agent": { "login": "gail" }, "session": "s-gail-1" }),
+    );
+    assert_eq!(ack_of(&fake, "g2", 60)["ok"], true);
+    fake.push_job(json!({
+        "id": "g3", "kind": "resume", "agent": { "login": "gail" }, "session": "s-gail-2",
+        "native_id": first["native_id"], "resumes": "s-gail-1"
+    }));
+    let again = ack_of(&fake, "g3", 60);
+    assert_eq!(
+        (&again["ok"], &again["resumed"], &again["native_id"]),
+        (&json!(true), &json!(true), &first["native_id"]),
+        "{again}"
+    );
+    // Two copies, neither left running.
+    let rows: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(r.home.join("claude/fake/roster.json")).unwrap())
+            .unwrap();
+    let copies: Vec<_> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|x| x["sessionId"] != first["native_id"])
+        .collect();
+    assert_eq!(copies.len(), 2, "{rows}");
+    assert!(copies.iter().all(|x| x["state"] == "stopped"), "{rows}");
+}
+
+/// A stopped session whose conversation is still there is never started fresh in its place: the start
+/// fails, says why, and the next one goes on with it. Somebody's own window on that conversation is
+/// left alone, by the stop and by the start.
+#[test]
+fn a_start_that_cant_go_on_with_a_conversation_keeps_it_and_leaves_a_persons_window_alone() {
+    let fake = Fake::start();
+    fake.agent("hana", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    let knobs = |k: serde_json::Value| {
+        std::fs::write(r.home.join("claude/fake/knobs.json"), k.to_string()).unwrap();
+    };
+    fake.push_job(
+        json!({ "id": "h1", "kind": "start", "agent": { "login": "hana" }, "session": "s-hana-1" }),
+    );
+    let first = ack_of(&fake, "h1", 60);
+    assert_eq!(first["ok"], true, "{first}");
+    let native = first["native_id"].clone();
+    let mut window = std::process::Command::new("sleep")
+        .arg("600")
+        .spawn()
+        .unwrap();
+    knobs(json!({ "window": { "sessionId": native, "pid": window.id() } }));
+
+    fake.push_job(
+        json!({ "id": "h2", "kind": "stop", "agent": { "login": "hana" }, "session": "s-hana-1" }),
+    );
+    assert_eq!(ack_of(&fake, "h2", 60)["ok"], true);
+    let again = |id: &str, session: &str| {
+        fake.push_job(json!({
+            "id": id, "kind": "resume", "agent": { "login": "hana" }, "session": session,
+            "native_id": native, "resumes": "s-hana-1"
+        }));
+        ack_of(&fake, id, 60)
+    };
+    let a = again("h3", "s-hana-2");
+    assert_eq!(a["ok"], false, "{a}");
+    assert!(
+        a["error"].as_str().unwrap().contains("open in a terminal"),
+        "{a}"
+    );
+    assert!(
+        window.try_wait().unwrap().is_none(),
+        "the person's window was ended"
+    );
+    window.kill().unwrap();
+    window.wait().unwrap();
+
+    // Claude Code goes on taking it for running, however often it's asked.
+    knobs(json!({ "stopLags": 1000 }));
+    let a = again("h4", "s-hana-3");
+    assert_eq!(a["ok"], false, "{a}");
+    assert!(
+        a["error"].as_str().unwrap().contains("already running"),
+        "{a}"
+    );
+
+    knobs(json!({}));
+    let a = again("h5", "s-hana-4");
+    assert_eq!(
+        (&a["ok"], &a["resumed"], &a["native_id"]),
+        (&json!(true), &json!(true), &native),
+        "{a}"
+    );
+}
+
 #[test]
 fn a_finished_session_sleeps_once_idle_but_not_during_a_long_tool_call() {
     // Claude Code keeps a finished background session's process for about an hour; githostd
@@ -1484,6 +1589,16 @@ fn a_turn_its_computer_stopped_under_is_told_apart_from_an_agent_at_rest() {
         ),
         (&json!(true), &json!(false)),
     );
+    // Woken, each goes on with its own conversation, not a copy of it.
+    for (login, session, job) in [("erin", "s-erin", "e2"), ("fern", "s-fern", "f2")] {
+        let was = st["sessions"][session]["native"]["session_id"].clone();
+        fake.push_job(
+            json!({ "id": job, "kind": "wake", "agent": { "login": login }, "session": session }),
+        );
+        let woken = ack_of(&fake, job, 60);
+        assert_eq!(woken["ok"], true, "{woken}");
+        assert_eq!(woken["native_id"], was, "{woken}");
+    }
 }
 
 /// On a socket, githost hands what it holds unanswered the moment it's accepted. A job done here whose

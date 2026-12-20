@@ -4231,11 +4231,17 @@ impl Runner {
                 )
             }
             Err(e) => {
-                // claude couldn't continue it: start fresh in the same folder, and say why.
                 self.with_state(|st| {
                     st.sessions.remove(&session);
                 });
                 self.tokens.lock().unwrap().remove(&session);
+                // Its conversation is still here: the start fails and says why, and the next one goes
+                // on with it. Started fresh, the agent would lose it for good.
+                if !e.contains("No conversation found") {
+                    return Err(format!(
+                        "it couldn't go on with its conversation, which is kept for its next start: {e}"
+                    ));
+                }
                 if let Some(f) = &s.files_of {
                     let _ = std::fs::remove_dir_all(self.home.join("sessions").join(f));
                     self.remove_tmp(f);

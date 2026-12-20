@@ -12,10 +12,13 @@ import { capPerms } from "@githost/lib/claims";
 import * as Queue from "@githost/lib/queue";
 import { HttpError } from "@githost/lib/http-error";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import { readWorkflows } from "./ci-checkout.ts";
 import type * as Events from "../events/events.ts";
 import type * as Issues from "../issues/issues.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
+import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
+import * as MergeQueuePath from "../merge-queue/merge-queue-path.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Pulls from "../pulls/pulls.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
@@ -50,6 +53,17 @@ import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
  * webhook's send beside them; a full batch arms the next step at once.
  */
 const DISPATCH_BATCH = 2;
+/**
+ * The most jobs a step registers for one dispatch, a run with none counting as one. A run is never
+ * split, so whoever reads one sees all of it: a run that would pass this waits for the next step.
+ */
+const STEP_JOBS = CiJobsOps.MAX_JOBS;
+/** What a run costs to register besides its jobs, in jobs: its row has more indexes, and its counts. */
+const RUN_ITEMS = 3;
+/** What a run that can't start costs to register and fail, in jobs. */
+const FAILED_RUN_ITEMS = 5;
+/** The most a step registers, in jobs: a dispatch's, and every one of its 100 files a run of its own. */
+const DISPATCH_ITEMS = DISPATCH_BATCH * (STEP_JOBS + FAILED_RUN_ITEMS * 100);
 /** The most subrequests a ci/dispatch step makes. */
 const DISPATCH_COST = 1 + DISPATCH_BATCH * 7;
 /** A dispatch nothing could plan for this long fails. */
@@ -473,8 +487,8 @@ const GROUP_GONE =
 
 /**
  * The group at `ref` is gone (rebuilt, removed or landed), in the transaction that drops its ref:
- * what it started ends cancelled. A dispatch not planned yet ends here; its runs are cancelled as a
- * person would (ci-cancel-ops.ts). SQL only, over the group's dispatches.
+ * what it started ends cancelled. A dispatch with workflows still to register ends here; its runs are
+ * cancelled as a person would (ci-cancel-ops.ts). SQL only, over the group's dispatches.
  */
 function groupGone(access: Repo.ContextAccess, ref: string, now: number): void {
   const { sql } = access.context;
@@ -482,7 +496,6 @@ function groupGone(access: Repo.ContextAccess, ref: string, now: number): void {
     if (d.state === "pending") {
       CiDispatchSql.markEnded(sql, d, "cancelled", GROUP_GONE);
       WatchesOnceArm.dispatchMoved(sql, d.body);
-      continue;
     }
     for (const runId of CiDispatchSql.selectOpenRuns(sql, d))
       CiCancelOps.cancelRun(access, runId, now, { kind: "group" });
@@ -514,9 +527,19 @@ function armDispatch(sql: Repo.Context["sql"], due: number): void {
 /**
  * One ci/dispatch step: plan what's due, at most DISPATCH_BATCH, and arm the next. Subrequests: one
  * directory read for the logins, then each dispatch's own (planOne).
+ *
+ * A dispatch with more than STEP_JOBS jobs takes several steps, and the ones after it wait: a newer
+ * push's run registered before an older one's would be taken for the older in their concurrency group,
+ * and cancelled. That order isn't a promise: a dispatch that couldn't be planned is tried again later,
+ * and newer ones go ahead of it meanwhile, so that one that keeps failing holds up no other.
  */
 async function sendDue(context: Repo.Context, now: number): Promise<void> {
   const { sql, ports, storage } = context;
+  const access: Repo.ContextAccess = {
+    context,
+    claims: undefined,
+    iss: undefined,
+  };
   // Only the message the mark names goes on. Arming replaces the one waiting, but not one that threw
   // and is held: that one ends here if a sooner step has run since.
   const armed = CiDispatchSql.selectArmed(sql);
@@ -525,18 +548,21 @@ async function sendDue(context: Repo.Context, now: number): Promise<void> {
     CiDispatchSql.disarm(sql);
     return CiDispatchSql.selectDue(sql, now, DISPATCH_BATCH);
   });
+  // Those a step before this one began.
+  const begun = due.filter(
+    (d) => CiDispatchSql.registeredPaths(sql, d).size > 0,
+  );
   const live: Dispatch.Val[] = [];
   for (const d of due) {
     if (d.createdAt <= now - DISPATCH_HORIZON_MS)
-      CiDispatchSql.markEnded(
-        sql,
+      fail(
+        access,
         d,
-        "failed",
+        now,
         "It couldn't be started in 6 hours" +
           (d.error !== null ? " (last: " + d.error + ")" : ""),
       );
-    else if (d.actorId === null)
-      CiDispatchSql.markEnded(sql, d, "failed", "No one to run it as");
+    else if (d.actorId === null) fail(access, d, now, "No one to run it as");
     else live.push(d);
   }
   if (live.length > 0) {
@@ -559,12 +585,7 @@ async function sendDue(context: Repo.Context, now: number): Promise<void> {
           actor === undefined &&
           d.tries >= NAME_TRIES
         ) {
-          CiDispatchSql.markEnded(
-            sql,
-            d,
-            "failed",
-            "The account it would run as doesn't exist",
-          );
+          fail(access, d, now, "The account it would run as doesn't exist");
           continue;
         }
         if (owner === undefined || actor === undefined) {
@@ -577,12 +598,13 @@ async function sendDue(context: Repo.Context, now: number): Promise<void> {
           continue;
         }
         try {
-          await planOne(
-            context,
+          const all = await planOne(
+            access,
             d,
             { repo: owner + "/" + repo.name, actor },
             now,
           );
+          if (!all) break;
         } catch (error) {
           retry(sql, d, now, messageOf(error));
         }
@@ -591,6 +613,15 @@ async function sendDue(context: Repo.Context, now: number): Promise<void> {
   storage.transactionSync(() => {
     // One refused, failed, or found to start nothing records no event: its watchers look again.
     for (const d of due) WatchesOnceArm.dispatchMoved(sql, d.body);
+    // The commit's required checks waited for the rest of it (CiSql.checkStates): look again.
+    for (const d of begun)
+      if (CiDispatchSql.select(sql, d)?.state !== "pending")
+        MergeQueueOps.checksChanged(
+          access,
+          MergeQueuePath.domainPath,
+          d.body.sha,
+          now,
+        );
     const next = CiDispatchSql.selectNextDue(sql);
     if (next !== null) armDispatch(sql, Math.max(next, now));
   });
@@ -637,18 +668,14 @@ async function eventBodyOf(
  * again later.
  */
 async function planOne(
-  context: Repo.Context,
+  access: Repo.ContextAccess,
   d: Dispatch.Val,
   names: { readonly repo: string; readonly actor: string },
   now: number,
-): Promise<void> {
+): Promise<boolean> {
+  const { context } = access;
   const { sql, ports } = context;
   const { repoId, tenantId } = context.entity;
-  const access: Repo.ContextAccess = {
-    context,
-    claims: undefined,
-    iss: undefined,
-  };
   const admitted = await ports.tenant.admitCi(tenantId, { repoId });
   const author = admitted.ok ? forkAuthorOf(sql, d) : null;
   const forkWaits = author !== null && !(await writesHere(access, author));
@@ -663,13 +690,13 @@ async function planOne(
   if (!found.ok && !admitted.ok)
     throw new Error("the commit's workflows couldn't be read");
   if (!found.ok) {
-    CiDispatchSql.markEnded(
-      sql,
+    fail(
+      access,
       d,
-      "failed",
+      now,
       "The commit's workflow files can't be read: " + found.message,
     );
-    return;
+    return true;
   }
   const { files, truncated, head, changed } = found.value;
   // A run started by hand names its one workflow, whose `on:` says whether it may be; a re-run's
@@ -751,17 +778,21 @@ async function planOne(
       : [];
   const sources = new Map(files.map((f) => [f.path, f.content]));
   const at = Math.max(now, Date.now());
-  context.storage.transactionSync(() => {
+  return context.storage.transactionSync(() => {
     for (const f of others) CiRunsSql.registerWorkflow(sql, repoId, f, at);
     // Cancelled while it was planned: a merge group that went.
-    if (CiDispatchSql.select(sql, d)?.state !== "pending") return;
+    if (CiDispatchSql.select(sql, d)?.state !== "pending") return true;
     if (groupIsGone(sql, d)) {
       CiDispatchSql.markEnded(sql, d, "cancelled", GROUP_GONE);
-      return;
+      return true;
     }
+    // What the steps before this one registered isn't registered again.
+    const done = CiDispatchSql.registeredPaths(sql, d);
+    const rest = runs.filter((r) => !done.has(r.path));
     if (!admitted.ok) {
       const why = overLimitWords(admitted);
-      for (const r of runs) {
+      countItems(rest.length * FAILED_RUN_ITEMS);
+      for (const r of rest) {
         const run = insertQueued(
           context,
           d,
@@ -777,10 +808,19 @@ async function planOne(
           );
       }
       CiDispatchSql.markEnded(sql, d, "refused", why);
-      return;
+      return true;
     }
-    const made = runs.filter((r) =>
-      registerRun(
+    let made = done.size > 0;
+    let jobs = 0;
+    for (const r of rest) {
+      const starts = r.error === undefined && r.jobs.length <= STEP_JOBS;
+      const its = !starts || forkWaits ? 1 : Math.max(r.jobs.length, 1);
+      // Only this keeps it pending: what registers nothing (a disabled workflow) is passed over.
+      if (jobs > 0 && jobs + its > STEP_JOBS) {
+        CiDispatchSql.markPartly(sql, d);
+        return false;
+      }
+      const registered = registerRun(
         access,
         d,
         r,
@@ -788,10 +828,15 @@ async function planOne(
         own,
         { forkWaits, approvers },
         at,
-      ),
-    );
-    if (made.length > 0) CiDispatchSql.markSent(sql, d, at);
+      );
+      if (!registered) continue;
+      made = true;
+      jobs += its;
+      countItems(starts ? RUN_ITEMS + its : FAILED_RUN_ITEMS);
+    }
+    if (made) CiDispatchSql.markSent(sql, d, at);
     else CiDispatchSql.markEnded(sql, d, "cancelled", NOTHING_STARTS);
+    return true;
   });
 }
 
@@ -1354,6 +1399,44 @@ function insertQueued(
   );
 }
 
+/**
+ * Dispatch `d` can't be planned, for good. If some of its workflows are registered already, their
+ * runs alone would make the commit look finished, so one more shows, failed, saying the rest didn't
+ * start. The merge gate doesn't see what the rest held: a required check that passed reads as passed,
+ * though a job that never registered had its name too. The failed run is what says so on the commit.
+ */
+function fail(
+  access: Repo.ContextAccess,
+  d: Dispatch.Val,
+  now: number,
+  why: string,
+): void {
+  const { context } = access;
+  const { sql, storage } = context;
+  storage.transactionSync(() => {
+    if (CiDispatchSql.registeredPaths(sql, d).size > 0) {
+      countItems(FAILED_RUN_ITEMS);
+      const run = insertQueued(
+        context,
+        d,
+        { path: WORKFLOWS_DIR, name: null },
+        now,
+      );
+      if (run !== undefined)
+        CiJobsOps.failRun(
+          access,
+          run.runId,
+          {
+            title: "Not started",
+            why: "The rest of this commit's workflows didn't start. " + why,
+          },
+          now,
+        );
+    }
+    CiDispatchSql.markEnded(sql, d, "failed", why);
+  });
+}
+
 function retry(
   sql: Repo.Context["sql"],
   d: Dispatch.Val,
@@ -1364,6 +1447,7 @@ function retry(
 }
 
 export {
+  DISPATCH_ITEMS,
   groupBuilt,
   groupGone,
   APPROVAL_JOB,

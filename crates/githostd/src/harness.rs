@@ -43,6 +43,19 @@ pub struct Native {
     pub session_id: String,
 }
 
+/// What a resume came to.
+enum Woke {
+    /// The conversation goes on.
+    Itself(Native),
+    /// Claude Code made a copy nobody asked for, which has been stopped.
+    Copy {
+        id: String,
+        said: String,
+        /// It made one because it takes the session for running.
+        running: bool,
+    },
+}
+
 /// One row of `claude agents --json --all`.
 #[derive(Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
@@ -75,6 +88,12 @@ impl Row {
             },
             _ => false,
         }
+    }
+
+    /// A conversation somebody has open in a terminal of their own, which has the session's id too. It's
+    /// theirs: never the agent's process, to be waited for or ended.
+    fn is_a_persons(&self) -> bool {
+        self.kind.as_deref() == Some("interactive")
     }
 
     /// Whether the session, its transcript quiet for `quiet` seconds, may be put to sleep after
@@ -521,7 +540,47 @@ impl Claude {
     /// resume makes a copy with a new one (agent-programs' E36). It takes no prompt, and it needs
     /// the session's record in `~/.claude/jobs`; failing (a new container whose saved memory lacks
     /// it), it's a resume, and a new link.
+    ///
+    /// Just after a stop, Claude Code can still take the session for running and go on in a copy (3 of
+    /// 160 on Linux with 2.1.348, each within 0.3 s of the stop). That copy is ended and the resume
+    /// asked again, a few times: the conversation is there as soon as Claude Code has caught up.
+    ///
+    /// One somebody has open in a terminal here isn't resumed at all: it could only be a copy, and
+    /// their window is theirs to close.
     pub fn wake(&self, n: &Native, l: &Launch) -> Res<Native> {
+        if self.every(&l.env).is_ok_and(|rows| {
+            rows.iter().any(|r| {
+                r.is_a_persons()
+                    && r.alive()
+                    && r.session_id.as_deref() == Some(n.session_id.as_str())
+            })
+        }) {
+            return Err(
+                "its conversation is open in a terminal on this computer: close it there first"
+                    .into(),
+            );
+        }
+        let mut tries = 5;
+        loop {
+            tries -= 1;
+            match self.wake_once(n, l)? {
+                Woke::Itself(next) => return Ok(next),
+                Woke::Copy { id, said, running } => {
+                    if !running || tries == 0 {
+                        return Err(format!(
+                            "Claude Code opened a copy of the conversation ({id}) instead of going on with it: {said}"
+                        ));
+                    }
+                }
+            }
+            eprintln!(
+                "githost-runner: Claude Code took a stopped session for running; asking again"
+            );
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+
+    fn wake_once(&self, n: &Native, l: &Launch) -> Res<Woke> {
         if l.remote_control {
             self.no_caps
                 .store(true, std::sync::atomic::Ordering::Relaxed);
@@ -538,9 +597,10 @@ impl Claude {
                     true,
                 )
             {
-                return Ok(n.clone());
+                return Ok(Woke::Itself(n.clone()));
             }
         }
+        self.stop_the_dead(n, &l.env);
         let mut args = vec!["--resume".to_string(), n.session_id.clone(), "--bg".into()];
         // A resume given any flag goes on in a copy (below), so a new model or effort comes with the
         // rest rather than alone.
@@ -602,13 +662,14 @@ impl Claude {
         }
         if !next.id.is_empty() && !next.session_id.starts_with(&next.id) {
             let _ = self.stop(&next, &l.env);
-            return Err(format!(
-                "Claude Code opened a copy of the conversation ({}) instead of going on with it: {}",
-                next.id,
-                last_lines(&out, &err)
-            ));
+            return Ok(Woke::Copy {
+                running: all.contains("already running"),
+                // Why, where it says so: its note goes to stderr.
+                said: last_lines(&err, &out),
+                id: next.id,
+            });
         }
-        Ok(next)
+        Ok(Woke::Itself(next))
     }
 
     /// Claude Code's background sessions are started by its daemon, not by the command that asks
@@ -675,6 +736,35 @@ impl Claude {
         remote_seen(&out)
     }
 
+    /// Tells Claude Code that a session about to be resumed is over. One whose process died with
+    /// nobody stopping it (a crash, a computer that restarted) stays "working" in its list, and it
+    /// goes on with that one only as a copy under another id, without githost's plugin. Stopped
+    /// first, it goes on with the conversation itself (2.1.348 on Linux: 10 of 10, where taking its
+    /// process files away, waiting, or trying again never did).
+    ///
+    /// Only one Claude Code lists with no process alive: with a list that can't be read, it's left as
+    /// it is.
+    fn stop_the_dead(&self, n: &Native, env: &[(String, String)]) {
+        let Ok(rows) = self.list(env) else { return };
+        let its: Vec<&Row> = rows
+            .iter()
+            .filter(|r| r.session_id.as_deref() == Some(n.session_id.as_str()))
+            .collect();
+        if its.iter().any(|r| r.alive()) {
+            return;
+        }
+        for id in its.iter().filter_map(|r| r.id.clone()) {
+            // Refused, there's only the resume to try, which says what came of it.
+            let _ = self.stop(
+                &Native {
+                    id,
+                    session_id: n.session_id.clone(),
+                },
+                env,
+            );
+        }
+    }
+
     pub fn stop(&self, n: &Native, env: &[(String, String)]) -> Res<()> {
         let (code, out, err) = run_as(
             &self.program,
@@ -693,7 +783,14 @@ impl Claude {
         Ok(())
     }
 
+    /// The sessions here, but for the ones people have open in terminals of their own.
     pub fn list(&self, env: &[(String, String)]) -> Res<Vec<Row>> {
+        let mut rows = self.every(env)?;
+        rows.retain(|r| !r.is_a_persons());
+        Ok(rows)
+    }
+
+    fn every(&self, env: &[(String, String)]) -> Res<Vec<Row>> {
         let (code, out, err) = run_as(
             &self.program,
             &["agents".into(), "--json".into(), "--all".into()],

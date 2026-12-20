@@ -1,6 +1,6 @@
 // The web Worker's bindings (config/workers.ts: web → auth, repo; apps/web/resources.ts), named as
 // config/worker-config.ts names them: a named interface, imported where it's used (the backend
-// skill's Environment section). Web holds no gateway binding: every read and write goes through
+// skill's Environment section). Every read and write goes through
 // auth's and repo's typed clients, carrying the viewer's seal or web's own service claim.
 
 import type { Fetcher, RateLimit } from "@cloudflare/workers-types";
