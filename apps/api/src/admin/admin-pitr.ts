@@ -15,11 +15,15 @@
 // have recovered an object nobody names). The object's `POST /pitr` refusing the moment (local
 // development keeps no history; Cloudflare, nothing past 30 days) is 422 with its reason. Then
 // `POST /pitr/restart` ends the object's session, a call that always fails, and an account's
-// `POST /pitr/ended`, on the recovered one, ends the totals it was sending the budgets above it. Tried
-// twice; when neither gets there the answer's `warning` says so.
+// `POST /pitr/ended`, on the recovered one, ends the totals it was sending the budgets above it and
+// tells its home what it is now. Tried twice; when neither gets there the answer's `warning` says so.
+// An account's answer has a `note` too: what going back undid. A repository's `POST /pitr/ended` keeps it
+// private where it's private now, and tells its owner's lists what it is again; one that had another
+// owner at that moment, or wasn't there, is put back as it was, and the answer is 422; 500 where that
+// failed twice, with the command that does it.
 //
 // Subrequests: the caller's (CALLER_CALLS), auth's site-admin (1), the directory's primary (1), the
-// object's /pitr and /pitr/restart (2), an account's /pitr/ended (at most 2).
+// object's /pitr and /pitr/restart (2), its /pitr/ended (at most 2), and a repository put back (3: tried twice).
 import {
   endPitr,
   pitrAccount,
@@ -31,7 +35,7 @@ import {
   primary,
   repoByNameQuery,
 } from "@githost/directory/read";
-import { HttpError } from "@githost/lib/http-error";
+import { HttpError, errorText } from "@githost/lib/http-error";
 import type { PitrAnswer, PitrTarget } from "@githost/lib/pitr";
 import * as RepoClient from "@githost/repo/repo-client";
 import { serviceClaim } from "../claims/service-claims.ts";
@@ -113,7 +117,33 @@ const noSuch = (object: string): never => {
 };
 
 const NOT_ENDED =
-  "The account is recovered, but it couldn't be told to start new totals of what it spends, so some of what it spends next may not be counted in a budget above it. Run the same recovery again";
+  "The account is recovered, but it hasn't finished: some of what it spends next may not be counted in a budget above it, and its owner's side may still go by what it was before. An agent may be refused until then. It keeps trying by itself; if this is still so in a few minutes, run the same recovery again";
+
+const REPO_NOT_ENDED =
+  "The repository is recovered, but it hasn't finished. If it was made private since that moment, it may be public: check its visibility now. Its owner's lists and search may still show it as it was before. Run the same recovery again";
+
+const KEPT_NARROWER =
+  "More people could read the repository at that moment than may now, so it stays as it is now. Change who can read it in its settings if that's not what you want";
+
+/** It's another owner's, or nobody's, and couldn't be put back: what it is now, and how to finish. */
+const notPutBack = (name: string, undo: string): HttpError =>
+  new HttpError({
+    status: 500,
+    type: "pitr-not-undone",
+    message:
+      "The repository had another owner at that moment, or wasn't there, and putting it back as it was failed twice. Until it's put back, that owner may be able to open it, and decide who else can. Put it back now: pnpm backup pitr repo " +
+      name +
+      " --bookmark " +
+      undo,
+  });
+
+/** Whether a recovered repository can't stay so: it's another owner's there, or isn't there at all. */
+const unrecoverable = (error: unknown): boolean =>
+  error instanceof HttpError && (error.status === 422 || error.status === 404);
+
+/** What going back undoes, which whoever asked may have to do again. */
+const BACK =
+  "The account is as it was at that moment. Tokens and keys revoked since work again, and a stop, a revocation, a retirement or a narrower grant given since is undone: do again any you still want";
 
 /**
  * @route POST /api/admin/pitr
@@ -150,13 +180,50 @@ async function postPitr(call: AdminCall): Promise<Response> {
 
   let done: PitrAnswer;
   let warning: string | undefined;
+  let note: string | undefined;
   let name: string;
   if (ask.object === "repo") {
     const repo = repos[0] ?? noSuch("repo");
     name = repo.owner + "/" + repo.name;
     const access = { RepoDomain: env.RepoDomain, token: await claim("repo") };
-    done = await RepoClient.pitr(access, repo.id, ask.to);
+    const set = await RepoClient.pitr(access, repo.id, ask.to);
+    done = set;
     await RepoClient.restart(access, repo.id).catch(() => {});
+    const ended = {
+      at: Date.now(),
+      ownerId: repo.owner_id,
+      name: repo.name,
+      was: set.was,
+    };
+    const end = () => RepoClient.endPitr(access, repo.id, ended);
+    try {
+      const { keptNarrower } = await end().catch((error: unknown) =>
+        unrecoverable(error) ? Promise.reject(error) : end(),
+      );
+      if (keptNarrower) note = KEPT_NARROWER;
+    } catch (error) {
+      if (unrecoverable(error)) {
+        // Back to just before, whose streams never stopped.
+        const back = () =>
+          RepoClient.pitr(access, repo.id, { bookmark: set.undo });
+        try {
+          await back().catch(back);
+        } catch (failed) {
+          console.error(
+            "pitr: " + name + " couldn't be put back: " + errorText(failed),
+          );
+          throw notPutBack(name, set.undo);
+        }
+        await RepoClient.restart(access, repo.id).catch(() => {});
+        throw new HttpError({
+          status: 422,
+          type: "pitr-refused",
+          message:
+            "The repository had another owner at that moment, or wasn't there, so it's back as it was. Choose a later moment, or restore it from a backup",
+        });
+      }
+      warning = REPO_NOT_ENDED;
+    }
   } else {
     const person = accounts[0];
     const agent = agents[0];
@@ -172,10 +239,13 @@ async function postPitr(call: AdminCall): Promise<Response> {
       token: await claim("auth"),
     };
     const ref = { accountId: account.id };
+    note = BACK;
     done = await pitrAccount(access, ref, ask.to);
     await restartAccount(access, ref).catch(() => {});
-    warning = await endPitr(access, ref)
-      .catch(() => endPitr(access, ref))
+    // The same moment in both, so a second that follows a lost answer changes nothing.
+    const at = Date.now();
+    warning = await endPitr(access, ref, at)
+      .catch(() => endPitr(access, ref, at))
       .then(
         () => undefined,
         () => NOT_ENDED,
@@ -186,6 +256,7 @@ async function postPitr(call: AdminCall): Promise<Response> {
     name,
     bookmark: done.bookmark,
     undo: done.undo,
+    ...(note === undefined ? {} : { note }),
     ...(warning === undefined ? {} : { warning }),
   });
 }

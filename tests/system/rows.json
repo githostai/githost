@@ -40,10 +40,8 @@
     "AccountDomain DELETE /tokens/:tokenId": "It ends the web sessions the token opened, about 13 rows read and 1 written each (credential-sql.ts deleteSessionsOpenedBy, by TokenOpenedBy). A session opens only at a sign-in with the token, and each sign-in sweeps the expired ones first, so they're bounded by its sign-ins within one session's life, by use and not by a count.",
     "AccountDomain POST /tokens/:tokenId/rotate": "As DELETE /tokens/:tokenId: the web sessions the old token opened end with it, bounded by its sign-ins within one session's life.",
     "AccountDomain GET /tokens/ending": "It reads every agent in the person's list, about 4 rows each, to sort them before it cuts at 200 (ending-sql.ts selectEnding): its order (soonest, then made with a token since gone, then never used) is no index's. The list holds the agents answering to the person whose tokens end within a week or ended in the last 90 days, which nothing caps.",
-    "AccountDomain POST /connector/token": "A code's exchange counts the standing connections (at most 100) by reading every connection the person ever made, a row each (connector-sql.ts countStanding), and ended connections are never removed.",
-    "AccountDomain GET /connector/grants": "It reads every connection the person ever made, a row each, to find the at most 100 that stand (connector-sql.ts selectStanding), and ended connections are never removed.",
-    "AccountDomain DELETE /connector/grants/:id": "It ends every token the connection ever issued, about 4 rows read and 1 written each (connector-sql.ts revokeGrant). A refresh adds a pair, so a connection used for a year has issued thousands, and rotated tokens are kept, unrevoked, to catch a reused refresh token.",
-    "AccountDomain POST /connector/revoke": "As DELETE /connector/grants/:id: it ends every token the connection ever issued, which grows with its refreshes."
+    "AccountDomain DELETE /connector/grants/:id": "It ends every token the connection issued, about 4 rows read and 1 written each (connector-sql.ts revokeGrant). A standing connection keeps its rotated refresh tokens, a pair for each refresh, so a reused one is caught and ends it; a connection used for a year has thousands. Once it has ended, connector/prune removes them a page at a time.",
+    "AccountDomain POST /connector/revoke": "As DELETE /connector/grants/:id: it ends every token the connection issued, which grows with its refreshes while it stands."
   },
   "left": {
     "git push, one commit": {

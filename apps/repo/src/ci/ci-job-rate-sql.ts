@@ -40,9 +40,19 @@ function upsertJobRate(sql: SqlStorage, v: JobRateVal): void {
   );
 }
 
-/** Drop the rows whose hour ended by `nowS`: each is a fresh hour when its job asks again. */
+/**
+ * The most ended rows one charge drops. A charge writes at most one row, so dropping more than one
+ * keeps up with them, and none reads more than this however many ended.
+ */
+const ENDED_DROPPED = 4;
+
+/** Drop rows whose hour ended by `nowS`, ENDED_DROPPED at most: each is a fresh hour when its job asks again. */
 function deleteEndedJobRates(sql: SqlStorage, nowS: number): void {
-  sql.exec("DELETE FROM ci_job_rates WHERE reset <= ?", nowS);
+  sql.exec(
+    "DELETE FROM ci_job_rates WHERE job_id IN (SELECT job_id FROM ci_job_rates WHERE reset <= ? LIMIT ?)",
+    nowS,
+    ENDED_DROPPED,
+  );
 }
 
 export type { JobRateVal as Val };

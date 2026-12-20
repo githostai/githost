@@ -2,6 +2,7 @@
 // No reads, so a test runs it as it is.
 import type { Listing } from "@githost/repo/tenant";
 import { causeWords } from "./cause-words.ts";
+import { whoDid } from "../format.ts";
 import type { ShownCompact } from "./people-index.ts";
 
 /** How an agent stands, in one word, and whether that's something to look at. */
@@ -10,7 +11,7 @@ export interface Condition {
   readonly state: ShownCompact["state"] | "stopped";
   /** The word, where it isn't StateLabel's own. */
   readonly label: string | null;
-  /** Why, lower case for a page to start a sentence with (so never with a login, which is written as it is), where it's gone wrong or someone stopped it; null otherwise. */
+  /** Why, lower case for a page to start a sentence with (so never with a login, which is written as it is), where it's gone wrong; where someone stopped it, who ("by you", "by ines") and their reason, for a page to put after its own word for stopped. Null otherwise. */
   readonly why: string | null;
   /** Someone stopped it: a state they chose, with who and why, and nothing gone wrong. */
   readonly chosen: boolean;
@@ -19,8 +20,11 @@ export interface Condition {
   readonly session: string | null;
 }
 
-/** An agent's state, with why where something's wrong or someone stopped it. */
-export function conditionOf(a: Listing.Listed): Condition {
+/** An agent's state, with why where something's wrong or someone stopped it; `viewer` reads their own stop as "you". */
+export function conditionOf(
+  a: Listing.Listed,
+  viewer: string | null,
+): Condition {
   const { since, session } = a.run;
   if (a.creatorLeft)
     return {
@@ -38,8 +42,8 @@ export function conditionOf(a: Listing.Listed): Condition {
       label: "Stopped",
       why:
         a.stop.why === undefined
-          ? `stopped by ${a.stop.by}`
-          : `stopped by ${a.stop.by}: ${a.stop.why}`,
+          ? `by ${whoDid(a.stop.by, viewer)}`
+          : `by ${whoDid(a.stop.by, viewer)}: ${a.stop.why}`,
       chosen: true,
       since: a.stop.at,
       session,

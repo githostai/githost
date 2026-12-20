@@ -664,20 +664,15 @@ void describe("server rendering", () => {
     assert.match(may, /and can change code there/);
     assert.match(may, /Can make agents, and start and steer them/);
     assert.match(may, /href="[^"]*\?starts=1#starts"[^>]*>\s*Change…/);
-    // With the form open, its Save is the page's one primary button: the message box's Send goes quiet.
+    // With the form open, its Save is the page's one loud button: the form awaits an answer, so
+    // button.css draws the message box's Send as an ordinary one (docs/contributing/ui.md).
     const open = await (await get("/agents/ada/builder-1?starts=1")).text();
     assert.match(
       open,
       /class="btn btn-primary"[^>]*name="action" value="starts"|name="action" value="starts"[^>]*class="btn btn-primary"/,
     );
-    assert.doesNotMatch(
-      open,
-      /btn-primary[^>]*value="message"|value="message"[^>]*btn-primary/,
-    );
-    assert.match(
-      page,
-      /btn-primary[^>]*value="message"|value="message"[^>]*btn-primary/,
-    );
+    assert.match(open, /<form id="starts"[^>]*data-awaits/);
+    assert.doesNotMatch(page, /<form id="starts"/);
     assert.match(may, /Can read and change contents\./);
     assert.match(
       may,
@@ -1368,8 +1363,10 @@ void describe("server rendering", () => {
     // Her organizations (2), the team, which of their repositories she reads, plus the shell's.
     assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 7);
     const page = await res.text();
-    // A login reads as it's written, never with a capital it doesn't have.
-    assert.match(page, /Stopped by ada: the ledger moved to books/);
+    // A stop she made herself is hers: "you", never her login. Its chip says stopped, so the
+    // line under it starts "By", and doesn't say stopped twice.
+    assert.match(page, /By you: the ledger moved to books/);
+    assert.doesNotMatch(page, /Stopped by you/);
     // Words however old; where she may not read them, that, and never that there are none.
     assert.match(page, /Reading\./);
     assert.match(
@@ -4362,6 +4359,22 @@ void describe("server rendering", () => {
       /The key for rack was in a push by scout to acme\/atlas, and it still works\.[\s\S]*githost-runner leave[\s\S]*confirm=remove#danger/,
     );
     assert.doesNotMatch(one, /The key for/);
+    // What the laptop runs, and that both are out of date; the rack, which hasn't said, shows neither.
+    assert.match(one, /<dt[^>]*>githost-runner<\/dt><dd[^>]*>0\.1\.0<\/dd>/);
+    assert.match(one, /<dt[^>]*>Claude Code<\/dt><dd[^>]*>2\.1\.300<\/dd>/);
+    assert.match(
+      one,
+      /githost-runner 0\.2\.0 is installed on this computer, but 0\.1\.0 is still running\. It goes on as the new one once no job is under way\. If this stays, run <code[^>]*>githost-runner start<\/code> there\./,
+    );
+    assert.match(
+      one,
+      /Claude Code 2\.1\.300 on this computer is older than githost-runner needs \(2\.1\.348 or later\), so agents may stop starting there\. Run <code[^>]*>claude update<\/code> on it\./,
+    );
+    const unsaid = await get("/orgs/acceptance/settings/runners/r2");
+    assert.doesNotMatch(
+      unsaid,
+      />githost-runner<\/dt>|>Claude Code<\/dt>|is still running\. It goes on/,
+    );
     // An agent holds no runners, and signed in by its session it can't manage its tokens: each page
     // says whose they are, a 403 in words, and its settings list neither.
     const asAgent = (path: string, session = RUN_SESSION) =>
@@ -5864,10 +5877,10 @@ void describe("server rendering", () => {
       theirs,
       /That didn(&#39;|')t go through: it may not be yours to set now\./,
     );
-    // A stop ada chose is said as hers, and nothing went wrong.
+    // A stop ada chose is said to her as hers ("you"), and nothing went wrong.
     assert.match(
       part("quiet"),
-      /Stopped by ada[\s\S]*the ledger moved to books/,
+      /Stopped by you[\s\S]*the ledger moved to books/,
     );
     assert.doesNotMatch(part("quiet"), /Stopped by itself|Restart…/);
     // No list of what's ready for her.
@@ -6874,6 +6887,52 @@ void describe("server rendering", () => {
       { asks_held: "1", agents: "selected" },
     );
     assert.equal(login.status, 303);
+  });
+
+  void test("a secret's form names only repositories its person reads, and saves for no other", async () => {
+    const cookie = `githost_session=${SESSION}`;
+    const at = "/settings/codespaces/secrets";
+    const form = await (
+      await fetch(`${base}${at}/DEPLOY_TOKEN/edit`, { headers: { cookie } })
+    ).text();
+    assert.match(form, /acceptance\/atlas/);
+    assert.doesNotMatch(form, /diary/);
+    assert.doesNotMatch(form, /name="repo" value="9"/);
+    assert.match(form, /And 1 more, past the first 100 or in a repository/);
+    const save = (path: string, more: Record<string, string>) =>
+      fetch(`${base}${at}${path}`, {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          cookie,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          action: "save",
+          sealing: "1",
+          encrypted_value: "sealed",
+          key_id: "1",
+          agents: "all",
+          ...more,
+        }),
+      });
+    // hopper's private diary (9) and an id nothing has are refused in the same words.
+    const refused = async (id: string) => {
+      const r = await save("/new", { name: "OTHER_TOKEN", repo: id });
+      const html = await r.text();
+      assert.equal(r.status, 422);
+      assert.doesNotMatch(html, /diary/);
+      const said = new RegExp(`[^<>]*\\b${id} isn[^<>]*`).exec(html)?.[0];
+      assert.ok(said !== undefined, html.slice(0, 500));
+      return said.replace(id, "ID");
+    };
+    assert.equal(await refused("9"), await refused("424242"));
+    const read = await save("/new", { name: "OTHER_TOKEN", repo: "7" });
+    assert.equal(read.status, 303);
+    // One chosen that they can't open any more doesn't stop another change.
+    const kept = await save("/DEPLOY_TOKEN/edit", { repos_kept: "1" });
+    assert.equal(kept.status, 303);
   });
 
   void test("Watching lists the viewer's Inbox watches by repository, and unwatches one in its repository", async () => {

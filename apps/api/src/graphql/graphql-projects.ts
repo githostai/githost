@@ -37,8 +37,9 @@ import {
 } from "@githost/github-shapes/ids";
 import { repoHtmlUrl } from "@githost/github-shapes/repos";
 import { iso } from "@githost/github-shapes/time";
-import { accountNodeId } from "@githost/github-shapes/users";
+import { accountNodeId, graphqlDatabaseId } from "@githost/github-shapes/users";
 import type { Principal } from "@githost/lib/claims";
+import { readmeHtml } from "@githost/lib/project-markdown";
 import * as Projects from "@githost/repo/projects";
 import * as ProjectsClient from "@githost/repo/projects-client";
 import * as ProjectItemsClient from "@githost/repo/project-items-client";
@@ -342,16 +343,25 @@ class PersonNode {
   readonly __typename: "User" | "Organization" | "Bot";
   private readonly ctx: ProjectsContext;
   private readonly p: Projects.ProjectPerson;
-  constructor(ctx: ProjectsContext, p: Projects.ProjectPerson) {
+  /**
+   * `as` is the type it answers as where GitHub's union has no Bot (ProjectV2Actor is User | Team): an
+   * agent there is a User, so a client asking `... on User` sees it. Its id stays its own.
+   */
+  constructor(
+    ctx: ProjectsContext,
+    p: Projects.ProjectPerson,
+    as: "User" | "Organization" | "Bot" = p.type,
+  ) {
     this.ctx = ctx;
     this.p = p;
-    this.__typename = p.type;
+    this.__typename = as;
   }
   id(): string {
     return accountNodeId(this.p.type, this.p.id);
   }
-  databaseId(): number {
-    return this.p.id;
+  /** Null for an agent's id past GraphQL's `Int` (github-shapes graphqlDatabaseId). */
+  databaseId(): number | null {
+    return graphqlDatabaseId(this.p.id);
   }
   login(): string {
     return this.p.login;
@@ -1088,6 +1098,10 @@ class StatusUpdateNode {
   }
   body(): string {
     return this.u.body;
+  }
+  /** Its body as the status update page shows it (project-markdown.ts); "" for none, as GitHub's. */
+  bodyHTML(): string {
+    return readmeHtml(this.u.body) ?? "";
   }
   creator(): PersonNode {
     return new PersonNode(this.ctx, this.u.creator);
@@ -2888,7 +2902,10 @@ const projectMutations = {
     const got = await failing(
       ProjectsClient.updateCollaborators(ctx.projects.access, projectId, sets),
     );
-    const nodes = got.collaborators.map((c) => new PersonNode(ctx, c.person));
+    // GitHub's ProjectV2Actor is User | Team: an agent answers as a User (githost/githost#535).
+    const nodes = got.collaborators.map(
+      (c) => new PersonNode(ctx, c.person, "User"),
+    );
     const cursor = (n: number) => btoa("cursor:" + String(n));
     return {
       clientMutationId: mutationId(i),

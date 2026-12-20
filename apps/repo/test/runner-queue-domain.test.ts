@@ -1927,6 +1927,78 @@ describe("sessions", () => {
     expect(await written(body(40e9, 11e6))).toBeGreaterThan(0);
   });
 
+  it("keeps what the computer runs, writes it only when it changes, and shows it", async () => {
+    await buildWorld();
+    const body = (
+      versions: RunnerQueue.Report["versions"],
+    ): RunnerQueue.Report => ({
+      sessions: [],
+      folders: [],
+      disk_free: 50e9,
+      budgets: true,
+      conditions: [],
+      versions,
+    });
+    const said = { running: "0.1.0", installed: "0.2.0", claude: "2.1.350" };
+    expect(await written(body(said))).toBeGreaterThan(0);
+    expect(await ok(RN1, "GET", "/", runnerSeal)).toMatchObject({
+      runner: {
+        runnerVersion: "0.1.0",
+        runnerInstalledVersion: "0.2.0",
+        claudeCodeVersion: "2.1.350",
+      },
+    });
+    // The same again writes nothing.
+    expect(await written(body(said))).toBe(0);
+    // A change is written: the new one started, and the view says so.
+    const started = { ...said, running: "0.2.0" };
+    expect(await written(body(started))).toBeGreaterThan(0);
+    expect(await written(body(started))).toBe(0);
+    expect(await ok(RN1, "GET", "/", runnerSeal)).toMatchObject({
+      runner: { runnerVersion: "0.2.0", runnerInstalledVersion: "0.2.0" },
+    });
+    // Left out, as an older githostd does, none is known: written once, then nothing.
+    expect(await written(body(undefined))).toBeGreaterThan(0);
+    expect(await written(body(undefined))).toBe(0);
+    expect(await ok(RN1, "GET", "/", runnerSeal)).toMatchObject({
+      runner: {
+        runnerVersion: null,
+        runnerInstalledVersion: null,
+        claudeCodeVersion: null,
+      },
+    });
+  });
+
+  it("drops a version that isn't one from a report, and keeps the rest of it", async () => {
+    await buildWorld();
+    const answer = await ok(RN1, "POST", "/report", runnerSeal, {
+      sessions: [],
+      folders: [],
+      disk_free: 7,
+      versions: {
+        running: "0.1.0-dev",
+        installed: "<script>",
+        claude: "2".repeat(41),
+      },
+    });
+    expect(answer).toEqual({ stop: [], unknown: [] });
+    expect(await ok(RN1, "GET", "/", runnerSeal)).toMatchObject({
+      runner: {
+        diskFree: 7,
+        runnerVersion: "0.1.0-dev",
+        runnerInstalledVersion: null,
+        claudeCodeVersion: null,
+      },
+    });
+    // Versions that aren't an object are none, and the report still stands.
+    const odd = await call(RN1, "POST", "/report", runnerSeal, {
+      sessions: [],
+      folders: [],
+      versions: "0.1.0",
+    });
+    expect(odd.status).toBe(200);
+  });
+
   it("refuses a report past its caps", async () => {
     await buildWorld();
     const res = await call(RN1, "POST", "/report", runnerSeal, {

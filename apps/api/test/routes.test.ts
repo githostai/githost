@@ -5873,7 +5873,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/admin/repos/:repo/makers": 6 + FOUND_RETRIES,
       "PUT /api/admin/accounts/:login/grant": 8 + FOUND_RETRIES,
       "PUT /api/admin/accounts/:name": 6 + FOUND_RETRIES,
-      "POST /api/admin/pitr": 9 + FOUND_RETRIES,
+      "POST /api/admin/pitr": 12 + FOUND_RETRIES,
       "GET /api/admin/backup": 5 + FOUND_RETRIES,
       "GET /api/admin/projects": 5 + FOUND_RETRIES,
       "POST /api/admin/projects/:id/export": 6 + FOUND_RETRIES,

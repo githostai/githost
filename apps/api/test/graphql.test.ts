@@ -9,6 +9,7 @@ import {
   nodeId,
   projectNodeId,
 } from "@githost/github-shapes/ids";
+import { accountNodeId } from "@githost/github-shapes/users";
 import * as RestCollaborators from "@githost/rest/collaborators";
 import * as RestPulls from "@githost/rest/pulls";
 import * as RestRepos from "@githost/rest/repos";
@@ -942,6 +943,57 @@ describe("a Project item's repository", () => {
   });
 });
 
+describe("a Project's collaborators (GitHub's ProjectV2Actor)", () => {
+  // GitHub's ProjectV2Actor is User | Team, so a client asks `... on User`: an agent given a role
+  // answers as one, with its own id (githost/githost#535).
+  it("answers an agent collaborator as a User", async () => {
+    const scout = 2 ** 40 + 1025;
+    const w = fakeWorld({
+      repo: graphqlRepo,
+      tenant: graphqlTenant,
+      project: (s) =>
+        s.path === "/collaborators" && s.method === "PUT"
+          ? {
+              status: 200,
+              body: {
+                ...FRAMED,
+                collaborators: [
+                  {
+                    person: { id: scout, login: "mona/scout", type: "Bot" },
+                    role: "write",
+                  },
+                ],
+                teams: [],
+              } satisfies Projects.FramedCollaborators,
+            }
+          : graphqlProject(s),
+    });
+    const r = await gql(
+      w,
+      `mutation{updateProjectV2Collaborators(input:{projectId:"${projectNodeId("ProjectV2", PROJECT.id)}",collaborators:[{userId:"${btoa("BOT_" + String(scout))}",role:WRITER}]}){collaborators(first:10){totalCount nodes{__typename ... on User{login id databaseId}}}}}`,
+    );
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({
+      data: {
+        updateProjectV2Collaborators: {
+          collaborators: {
+            totalCount: 1,
+            nodes: [
+              {
+                __typename: "User",
+                login: "mona/scout",
+                id: accountNodeId("Bot", scout),
+                // Made before agents' ids were kept under 2^31: past GraphQL's Int, so null.
+                databaseId: null,
+              },
+            ],
+          },
+        },
+      },
+    });
+  });
+});
+
 describe("a Project's status updates (GitHub's ProjectV2StatusUpdate)", () => {
   const UPDATE: Projects.StatusUpdateVal = {
     id: 4,
@@ -976,7 +1028,7 @@ describe("a Project's status updates (GitHub's ProjectV2StatusUpdate)", () => {
     });
   const ID = projectNodeId("ProjectV2StatusUpdate", PROJECT.id, 4);
   const ALL =
-    "id databaseId status startDate targetDate body creator{login} createdAt updatedAt";
+    "id databaseId status startDate targetDate body bodyHTML creator{login} createdAt updatedAt";
   const shown = {
     id: ID,
     databaseId: 4,
@@ -984,6 +1036,7 @@ describe("a Project's status updates (GitHub's ProjectV2StatusUpdate)", () => {
     startDate: null,
     targetDate: "2027-01-15",
     body: "The ferry slip is **late**.",
+    bodyHTML: "<p>The ferry slip is <strong>late</strong>.</p>\n",
     creator: { login: "mona" },
     createdAt: expect.any(String) as string,
     updatedAt: expect.any(String) as string,

@@ -62,10 +62,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/pitr/ended",
     accepts: [service(["api"], "admin")],
-    subrequests: 0,
+    subrequests: 2,
     summary:
-      "After /pitr/restart, on the recovered account: nothing more is added to the running totals it sends the budgets above it, so what it spends next isn't taken for what they have already (1 W). 204; again, it changes nothing.",
-    rows: { read: 10, written: 6 },
+      "{at}: after /pitr/restart, on the recovered account: nothing more is added to the running totals it sends the budgets above it, so what it spends next isn't taken for what they have already; and its stream starts over, telling its home what it is now (2: the grant version held there, the delivery). 204; again for the same recovery, it changes nothing; 503 while its home can't be reached, which it retries.",
+    rows: { read: 130, written: 100 },
   },
   {
     aspect: "account",
@@ -278,6 +278,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "web's /login/device: the pending grant a typed code names (signin D1, 1), with where and when it was asked for, on the person's own web session's text; charged to the person (CredentialLimiter, 1). 404 \"No such code\" for anything else.",
+    // The grant is signin D1's; measured over auth's tests (rows-from-units).
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "device",
@@ -287,6 +289,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "web's /login/device approves a code {code, repositories}: on a session the person signed in to themselves (never a token, nor a session a token opened: 403), gh's token is made here (DEVICE_PERMISSIONS, 90 days) and held sealed in the grant (signin D1: the read and the approval, 2) for the poll to take once; charged to the person (1). A grant gone meanwhile revokes the token and is 404.",
+    // The token gh's grant holds, made here as POST /tokens makes one; measured over auth's tests
+    // (rows-from-units).
+    rows: { read: 30, written: 32 },
   },
   {
     aspect: "device",
@@ -296,6 +301,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "web's /login/device denies a code {code}: the client's next poll is access_denied (signin D1, 2); charged to the person (1).",
+    // The grant is signin D1's; measured over auth's tests (rows-from-units).
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "credential",
@@ -452,7 +459,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "POST",
     path: "/connector/token",
-    // A code's exchange counts the standing connections by reading every connection the person ever made, a row each, which nothing removes (tests/system/rows.json): 207 R, 12 W beside 200. A refresh: 9 R, 10 W.
+    // A code's exchange counts the standing connections, a row for each the person holds: at most the 100 that may
+    // stand, and those ended since the last connector/prune step, which the end queued. 207 R, 12 W beside 200 ended
+    // and not yet removed; it queues that step itself. A refresh: 9 R, 10 W.
     rows: { read: 260, written: 15 },
     accepts: [raw],
     subrequests: 0,
@@ -474,7 +483,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "GET",
     path: "/connector/grants",
-    // Reads every connection the person ever made, a row each, which nothing removes (tests/system/rows.json): 202 R beside 200.
+    // A row for each connection the person holds: at most the 100 that may stand, and those ended since the last
+    // connector/prune step. 202 R beside 200 ended and not yet removed.
     rows: { read: 260, written: 0 },
     accepts: [service(["auth"], "connections")],
     subrequests: 0,
@@ -484,7 +494,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "DELETE",
     path: "/connector/grants/:id",
-    // Ends every token the connection ever issued, about 4 rows read and 1 written each, and its refreshes add a pair an hour, which nothing removes (tests/system/rows.json): 820 R, 205 W beside 200.
+    // Ends every token the connection issued, about 4 rows read and 1 written each. A standing connection keeps its
+    // rotated tokens, a pair for each refresh, so a reused one is caught (tests/system/rows.json): 820 R, 205 W
+    // beside 200. connector/prune removes them after.
     rows: { read: 1030, written: 260 },
     accepts: [service(["auth"], "connections")],
     subrequests: 0,
@@ -822,6 +834,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The account's runners: the person itself, or an org member (whichMembers).",
+    // The live computers by RunnerLive, a row each, and those removed within the month by RunnerRemoved,
+    // 2 each, at most Runner.MAX_RUNNERS (the runners ceiling, 1,000) of each: 301 R beside 100 live
+    // and 100 removed (runner-rows.test.ts), priced at the ceiling.
+    rows: { read: 3760, written: 0 },
   },
   {
     aspect: "runner",
@@ -830,6 +846,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary: "One runner.",
+    // One runner by its key: 2 R beside one or 100 (runner-rows.test.ts).
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "runner",
@@ -838,6 +856,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary: "Size a runner (1 to 64 sessions).",
+    // The runner and its new capacity: 5 R, 1 W beside one or 100 (runner-rows.test.ts).
+    rows: { read: 10, written: 3 },
   },
   {
     aspect: "runner",
@@ -847,6 +867,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Remove a runner; its credential stops working at once. Its RunnerQueue's revoke is queued with it (runner/removed), tried until the queue has it.",
+    // The runner moved between its indexes and its queued revoke (runner/removed): 7 R, 4 W beside
+    // one or 100 (runner-rows.test.ts).
+    rows: { read: 10, written: 7 },
   },
   {
     aspect: "runner",
@@ -856,6 +879,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Who may start agents on a computer: whoever registered it (createdBy) and its list. The runners' readers (whichMembers, 1).",
+    // Its list by its key, about 2 R an account, at most MAX_ALLOWED (100): 201 R beside 99 (runner-rows.test.ts).
+    rows: { read: 270, written: 0 },
   },
   {
     aspect: "runner",
@@ -865,6 +890,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Let an account start agents on a computer: only whoever registered it, whatever their role (whichMembers, 1). Recorded with who, through what and when.",
+    // The list is counted against MAX_ALLOWED (100) and the change recorded, about 3 R an account:
+    // 306 R, 5 W adding the 100th (runner-rows.test.ts).
+    rows: { read: 400, written: 9 },
   },
   {
     aspect: "runner",
@@ -874,6 +902,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Take an account off a computer's list: whoever registered it, or an org owner (whichMembers, 1, and again for an owner, 1). What it started there goes on.",
+    // The list read for whom it takes off, about 2 R an account, at most MAX_ALLOWED (100): 204 R,
+    // 4 W beside 99 (runner-rows.test.ts).
+    rows: { read: 270, written: 7 },
   },
   {
     aspect: "runner",
@@ -905,6 +936,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The engine's claim for one agent's container, signed for this call, to runner claims for its RunnerQueue.",
+    // Measured over auth's tests (rows-from-units).
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "codespaces",
@@ -914,6 +947,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "{write, name?}: may the caller read or change this account's Codespaces secrets: the person itself or an org owner, on a full credential (whichMembers, 1); CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator (their Account, 1), the second only at a person's account. {token, by}: auth's `codespaces` claim for this account, for its keys object.",
+    // Rows: none of its own past the floor in auth's tests (codespaces.test.ts, claude.test.ts, claude-login.test.ts, GITHOST_ROW_METER); what it asks elsewhere is that route's. With room.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "runner",
@@ -943,6 +978,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "May the agent the engine's claim names call Claude now. Read at the agent (GET /session/ends, 1). With a message call in the body ({call, model, effort}), the agent asks the budget it spends from instead (POST /budget/ask, 1): `ended` once it was stopped or retired, `model` when what it names lies past its session's limit, `budget` when nothing is left, else `budgetId`, the budget that takes what the call costs (POST /usage/claude).",
+    // Rows: none of its own past the floor in auth's tests (codespaces.test.ts, claude.test.ts, claude-login.test.ts, GITHOST_ROW_METER); what it asks elsewhere is that route's. With room.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "claude",
@@ -952,6 +989,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Whether this person keeps a Remote Control login (their REMOTE_CONTROL_CREDENTIALS_JSON), and which agent holds its lease now, until when ({kept, holder: {agentId, until} | null}), as an agent's page shows it. Never anything of the login. The person themself, from their keys object (1); an organization keeps none, and its members hear that (whichMembers, 1); 403 for an agent or a connector.",
+    // Rows: none of its own past the floor in auth's tests (codespaces.test.ts, claude.test.ts, claude-login.test.ts, GITHOST_ROW_METER); what it asks elsewhere is that route's. With room.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "claude",
@@ -961,6 +1000,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "May the agent the engine's claim names hold its person's Remote Control login now (no body): its own account's, live, a container runner, not stopped or retired, and its Remote Control turned on by the person it answers to (GET /session/ends, 1). {may: true, agentId, personId} or {may: false, agent: {agentId, personId} | null}.",
+    // Rows: none of its own past the floor in auth's tests (codespaces.test.ts, claude.test.ts, claude-login.test.ts, GITHOST_ROW_METER); what it asks elsewhere is that route's. With room.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "runner",
@@ -1212,6 +1253,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "A person in the agent's machine (program#394): whoever may steer it (mayRun, an administrator's check 1), a person only, and only the login's person where it runs on a Claude login; its running session's runner's queue carries it to the container (1). A shell is a WebSocket passed through as it comes.",
+    // mayRun's check and the session it reaches, fixed; measured over auth's tests (rows-from-units).
+    rows: { read: 20, written: 19 },
   },
   {
     aspect: "session",
@@ -1221,6 +1264,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Wake an asleep agent's machine for a visit, not the agent (program#394): by GET /machine's rule (an administrator's check never: chain membership 1), its runner's queue gets an `open` job (1), which boots its container and serves githostd's door without starting a session. 202.",
+    // mayRun's check and the session it wakes, fixed; measured over auth's tests (rows-from-units).
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "session",
@@ -1230,6 +1275,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "A file put into the agent's machine, by the same rule: its body streamed through its runner's queue (1).",
+    // mayRun's check and the session it reaches, fixed; measured over auth's tests (rows-from-units).
+    rows: { read: 20, written: 16 },
   },
   {
     aspect: "session",
@@ -1555,6 +1602,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At a person's object, from one of their agents' (auth `machine`): that agent connected from a machine. Its answer for the machine's transcripts; the first time, kept as unasked, which makes it ready for them (1 W). An organization's object answers unasked: no one person to ask.",
+    // A new machine past MAX_MACHINES (100) counts them and reads them all for the oldest to let go,
+    // about 2 R a machine: 202 R, 3 W beside 100 (runner-rows.test.ts); 10 R, 4 W over auth's tests
+    // otherwise.
+    rows: { read: 270, written: 5 },
   },
   {
     aspect: "machine",
@@ -1564,6 +1615,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The person's machines that their agents connected from through githost's plugin, those waiting for their answer first: the person themselves only (404 to anyone else).",
+    // The person's machines by the key, a row each, sorted in memory, at most MAX_MACHINES (100): 101 R
+    // beside 100 (runner-rows.test.ts).
+    rows: { read: 140, written: 0 },
   },
   {
     aspect: "machine",
@@ -1573,6 +1627,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{answer: githost|machine}: the person's answer for a machine's transcripts, which later agents on it follow (1 W when it changed). The person themselves only (404 to anyone else).",
+    // The machine and its answer: 6 R, 1 W beside one or 100 (runner-rows.test.ts).
+    rows: { read: 10, written: 3 },
   },
   {
     aspect: "machine",

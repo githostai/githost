@@ -4,6 +4,7 @@
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import { isEffortName, isModelName, ranOnOf } from "@githost/lib/agent-model";
 import { remoteControlLinkOf } from "@githost/lib/remote-control";
+import { versionsOf } from "@githost/lib/runner-versions";
 import { agentSizesSaid, isAgentSize } from "@githost/lib/agent-size";
 import {
   jobDevcontainerOf,
@@ -489,6 +490,8 @@ function parseReport(body: Json): Report {
     // Not said is no: a budget nothing keeps is worse than a refusal.
     budgets: body.budgets === true,
     conditions: conditionsOf(body.conditions),
+    // Never refused: a field that isn't a version is dropped.
+    versions: versionsOf(body.versions),
     machine: machineSaid(body.machine),
   };
 }

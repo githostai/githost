@@ -91,7 +91,7 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
           <div class="at-on">
             {why(a) !== null ? (
               <>
-                <span class:list={["at-why", { "at-chosen": a.condition.chosen }]}>{capital(why(a)!)}</span>
+                <span class:list={["at-why", { "at-chosen": a.condition.chosen }]}>{capital(why(a)!)}{a.condition.chosen && a.condition.since !== null && <> · <Time at={a.condition.since} format="words" /></>}</span>
                 {a.said !== null && <> · last said <Time at={a.said.at} format="words" />: {full ? <StatusText text={a.said.text} home={a.said.issue?.repo} run /> : statusWords(a.said.text)}</>}
               </>
             ) : a.said !== null && live(a) ? (

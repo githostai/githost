@@ -28,6 +28,7 @@ import {
   WRITE_METER,
   callerOf,
   type RestCall,
+  type RestCaller,
 } from "./rest-ops.ts";
 import { json } from "./rest-http.ts";
 
@@ -48,6 +49,7 @@ interface Resolved {
   readonly login: string;
   readonly type: "User" | "Organization";
   readonly seal: string;
+  readonly caller: RestCaller & { readonly seal: string };
 }
 
 async function resolve(
@@ -68,6 +70,7 @@ async function resolve(
       login: caller.principal.login,
       type: "User",
       seal: caller.seal,
+      caller: { ...caller, seal: caller.seal },
     };
   const org = await accountByLogin(call.directory, owner.login);
   if (org === undefined || org.type !== "Organization") throw notFound();
@@ -76,6 +79,7 @@ async function resolve(
     login: org.login,
     type: "Organization",
     seal: caller.seal,
+    caller: { ...caller, seal: caller.seal },
   };
 }
 
@@ -197,6 +201,10 @@ async function show(
     online: RunnerQueueClient.isOnline(v, r),
     seen_at: iso(v.runner.seenAt),
     disk_free: v.runner.diskFree,
+    // What it runs, as githost-runner last reported it: null where it hasn't said.
+    runner_version: v.runner.runnerVersion,
+    runner_installed_version: v.runner.runnerInstalledVersion,
+    claude_code_version: v.runner.claudeCodeVersion,
     sessions: v.sessions.map((s) => ({
       id: s.id,
       agent: login(s.agentId),

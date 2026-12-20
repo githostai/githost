@@ -5570,9 +5570,7 @@ const secretsKept = [
   updatedBy: 101,
   version: 1,
   visibility: "selected",
-  selectedCount: 1,
   agents: i === 0 ? "selected" : "all",
-  selectedAgentsCount: i === 0 ? 1 : 0,
   ...x,
 }));
 /** A level's secrets, at `path` past its own prefix: `/public-key`, `/secrets[/NAME[/repositories|/agents]]`. */
@@ -5590,7 +5588,11 @@ function secretsAnswer(method: string, path: string): Response {
   const secret = secretsKept.find((x) => x.name === name);
   if (secret === undefined)
     return json({ type: "not-found", message: "Not Found" }, 404);
-  if (rest === "repositories") return json({ totalCount: 1, repoIds: [7] });
+  // DEPLOY_TOKEN was also chosen for hopper's private diary (9), which ada can't see.
+  if (rest === "repositories")
+    return name === "DEPLOY_TOKEN"
+      ? json({ totalCount: 2, repoIds: [7, 9] })
+      : json({ totalCount: 1, repoIds: [7] });
   if (rest === "agents")
     return json({ totalCount: 1, agentIds: [2 ** 40 + 1] });
   return json(secret);
@@ -5685,6 +5687,11 @@ export class RunnerQueueDomain {
         seenAt: this.name === "rr2" ? Date.now() : now - H,
         diskFree: 120e9,
         conditions: [],
+        // The laptop's githost-runner was upgraded but not started again, and its Claude Code is old; the
+        // rack hasn't said what it runs.
+        runnerVersion: this.name === "rr1" ? "0.1.0" : null,
+        runnerInstalledVersion: this.name === "rr1" ? "0.2.0" : null,
+        claudeCodeVersion: this.name === "rr1" ? "2.1.300" : null,
       },
       // The rack's socket is open; the laptop's isn't.
       online: this.name === "rr2",

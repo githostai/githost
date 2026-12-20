@@ -104,12 +104,19 @@ async function restartAccount(
   await Client.callAccount(access, ref, "POST", "/pitr/restart", null);
 }
 
-/** `POST /pitr/ended` (S(api, admin)), after the restart: its running totals end. Safe twice. */
+/**
+ * `POST /pitr/ended` (S(api, admin)), after the restart: its running totals end, and its home is told
+ * what it is now. `at`: when the recovery was made, the same each time it's sent. Safe twice. 503
+ * while its home can't be reached, which the account retries itself.
+ */
 async function endPitr(
   access: Client.AccountAccess,
   ref: Account.Ref,
+  at: number,
 ): Promise<void> {
-  await Client.callAccount(access, ref, "POST", "/pitr/ended", null);
+  await Client.callAccount(access, ref, "POST", "/pitr/ended", {
+    json: { at },
+  });
 }
 
 export {
