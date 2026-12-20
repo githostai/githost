@@ -65,9 +65,18 @@ export function statusFormOf(
     return { bad: "the start date is on or before the target date" };
   const body = get("body").replace(/\r\n/g, "\n").trim();
   if (body.length > MAX_BODY)
-    return { bad: `a note is at most ${MAX_BODY.toLocaleString("en-US")} characters` };
-  if (status === null && startDate === null && targetDate === null && body === "")
-    return { bad: "a status update says something: a status, a date or a note" };
+    return {
+      bad: `a note is at most ${MAX_BODY.toLocaleString("en-US")} characters`,
+    };
+  if (
+    status === null &&
+    startDate === null &&
+    targetDate === null &&
+    body === ""
+  )
+    return {
+      bad: "a status update says something: a status, a date or a note",
+    };
   const save: StatusUpdateSave = { status, startDate, targetDate, body };
   return op === "status-edit" && id !== undefined
     ? { op, id, save }

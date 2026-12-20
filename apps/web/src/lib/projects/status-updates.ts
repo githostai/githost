@@ -103,7 +103,11 @@ export async function statusWrite(
       await onProject(s, "project status edit", (a) =>
         ProjectsClient.patchStatusUpdate(a, found.id, form.id, form.save),
       );
-      return back("done", "Saved the status update.", `#update-${String(form.id)}`);
+      return back(
+        "done",
+        "Saved the status update.",
+        `#update-${String(form.id)}`,
+      );
     }
     const made = await onProject(s, "project status post", (a) =>
       ProjectsClient.createStatusUpdate(a, found.id, form.save),
@@ -127,9 +131,7 @@ export async function statusWrite(
 }
 
 /** A status in words, GitHub's; undefined for none. */
-export function statusWords(
-  s: StatusUpdateStatus | null,
-): string | undefined {
+export function statusWords(s: StatusUpdateStatus | null): string | undefined {
   return s === null ? undefined : WORDS[s];
 }
 
