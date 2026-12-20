@@ -479,9 +479,7 @@ describe("images", () => {
           now: now - 1000,
         });
     });
-    const last = await (
-      await upload(STRANGER, repoId, PNG)
-    ).json<Images.Val>();
+    const last = await (await upload(STRANGER, repoId, PNG)).json<Images.Val>();
     expect(await remove(stub, STRANGER, last.imageId)).toBe(204);
     const capped = await upload(STRANGER, repoId, PNG);
     expect(capped.status).toBe(429);
@@ -552,12 +550,8 @@ describe("images", () => {
     const f = fakes(new Map([[TRIAGER, "triage"]]));
     const repoId = nextRepo++;
     const stub = await repo(repoId, f);
-    const mine = await (
-      await upload(STRANGER, repoId, PNG)
-    ).json<Images.Val>();
-    const theirs = await (
-      await upload(OTHER, repoId, PNG)
-    ).json<Images.Val>();
+    const mine = await (await upload(STRANGER, repoId, PNG)).json<Images.Val>();
+    const theirs = await (await upload(OTHER, repoId, PNG)).json<Images.Val>();
     const ids = [mine.imageId, theirs.imageId, crypto.randomUUID()];
     const ask = async (auth: string, body: unknown): Promise<Response> =>
       stub.fetch("https://repo/images/deletable", {

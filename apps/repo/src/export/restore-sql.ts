@@ -915,8 +915,7 @@ function adjust(
       return get("state") === "uploading" ? undefined : out;
     case "images":
       // A gone image's bytes were deleted; its row only held a place under the uploader's cap.
-      return get("state") === "uploading" ||
-        (get("gone_at") ?? null) !== null
+      return get("state") === "uploading" || (get("gone_at") ?? null) !== null
         ? undefined
         : out;
     case "ci_checks":

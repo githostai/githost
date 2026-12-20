@@ -47,7 +47,7 @@ async function downloadImage(
   access: ImagesServiceAccess,
   repoId: number,
   imageId: string,
-  ifNoneMatch?: string | undefined,
+  ifNoneMatch?: string,
 ): Promise<WorkersResponse> {
   const response = await fetchDomainStream(
     access.RepoService,

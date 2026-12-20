@@ -46,7 +46,9 @@ function fromRow(r: ImageRow): Images.Val {
 function selectImage(sql: SqlStorage, imageId: string): Images.Val | undefined {
   const row = sql
     .exec<ImageRow>(
-      "SELECT " + COLUMNS + " FROM images WHERE image_id = ? AND gone_at IS NULL",
+      "SELECT " +
+        COLUMNS +
+        " FROM images WHERE image_id = ? AND gone_at IS NULL",
       imageId,
     )
     .toArray()[0];
@@ -125,12 +127,11 @@ function markUploaded(
  */
 function markGone(sql: SqlStorage, imageId: string, now: number): boolean {
   return (
-    sql
-      .exec(
-        "UPDATE images SET gone_at = ? WHERE image_id = ? AND gone_at IS NULL",
-        now,
-        imageId,
-      ).rowsWritten > 0
+    sql.exec(
+      "UPDATE images SET gone_at = ? WHERE image_id = ? AND gone_at IS NULL",
+      now,
+      imageId,
+    ).rowsWritten > 0
   );
 }
 
