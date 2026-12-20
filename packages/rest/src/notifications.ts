@@ -612,8 +612,8 @@ export async function takeWithin(
 /** The longest a take waits, in seconds. */
 export const WAIT_MAX_S = 50;
 
-/** A delivery's id as the Inbox makes them: 16 hex digits. */
-const DELIVERY_ID = /^[0-9a-f]{16}$/;
+/** A delivery's id as the Inbox makes them: 12 hex digits a line, at most 20 lines. */
+export const DELIVERY_ID = /^(?:[0-9a-f]{12}){1,20}$/;
 
 /** `POST /notifications/deliveries/:id/ack` (ours): idempotent; 404 for an id that can't be one. Calls: Inbox ack (1). */
 export async function ackDelivery(

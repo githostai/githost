@@ -573,7 +573,7 @@ void describe("deliveryShape", () => {
   void it("links a commit's line to its page by the repository's name, not its id", () => {
     const d = deliveryShape(
       {
-        deliveryId: "0123456789abcdef",
+        deliveryId: "0123456789ab",
         more: 0,
         threads: [
           {

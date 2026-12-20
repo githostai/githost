@@ -380,7 +380,7 @@ interface SubjectsReadBody {
 }
 
 /**
- * One delivery on the agents' channel: what was ready, oldest first, leased together and acked
+ * One delivery on the agents' channel: what was ready, oldest first, handed over together and acked
  * together by its one id.
  */
 interface Taken {
@@ -392,7 +392,7 @@ interface Taken {
   readonly threads: readonly Thread[];
   /** Ready threads past this delivery's: they come in the next one. */
   readonly more: number;
-  /** The lease's end: unacked past it, they're takeable again. */
+  /** Unacked past it, they're takeable again. */
   readonly leaseUntil: number;
 }
 
@@ -419,7 +419,7 @@ interface Withheld {
   readonly withheld?: readonly string[];
 }
 
-/** `POST /deliveries/take`: what was ready, leased to the taker; null when nothing is. */
+/** `POST /deliveries/take`: what was ready, handed to the taker; null when nothing is. */
 interface TakeAnswer extends Withheld {
   readonly delivery: Taken | null;
 }

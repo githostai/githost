@@ -1236,7 +1236,7 @@ export function pullCommitOf(c: {
 
 /**
  * A pull's viewer as abilities() reads it: the issue part's, and whether they may give a verdict
- * (the Repo's `approve`: pulls:review's write, never on their own pull request). Commenting is the
+ * (the Repo's `approve`: whoever may comment, never on their own pull request). Commenting is the
  * issue part's can_comment.
  */
 export function pullViewerOf(v: Pulls.Viewer, p: Pulls.Stored): Viewer {
