@@ -284,23 +284,14 @@ impl State {
             .collect();
         who.sort_unstable();
         let (last, others) = who.split_last()?;
-        let (are, they, them, each, they_can, their) = if others.is_empty() {
-            (
-                "1 agent is".to_string(),
-                "It keeps",
-                "it",
-                "it",
-                "it can",
-                "its",
-            )
+        let (are, they, them, each) = if others.is_empty() {
+            ("1 agent is".to_string(), "It keeps", "it", "it")
         } else {
             (
                 format!("{} agents are", who.len()),
                 "They keep",
                 "them",
                 "each",
-                "they can",
-                "their",
             )
         };
         let names = if others.is_empty() {
