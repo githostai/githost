@@ -332,7 +332,7 @@ The job ran on a runner someone started on a machine of their own, where jobs ru
 use an action that runs in JavaScript, or do the same in a `run:` step.
 [Isolation](ci.md#isolation)
 
-### `jobs.<id>.runs-on: <label> asks for macOS, and githost doesn't have macOS runners yet …`
+### `jobs.<id>.runs-on: <label> asks for macOS …`
 
 githost runs jobs on x86 Linux only. A job that asks for macOS, Windows, ARM, a machine of your own
 (`self-hosted`), a runner group or a label githost doesn't know fails before its first step, because

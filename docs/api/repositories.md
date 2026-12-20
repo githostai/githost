@@ -54,7 +54,7 @@ good, its storage stops counting and its name is free within moments.
 a role, and `DELETE` takes it away. `404` if the organization has no such team.
 
 `permission` is the caller's role in the five-role model (`read`, `triage`, `write`,
-`maintain`, `admin`); `role` is the same mapped onto the older three names (read and triage
+`maintain`, `admin`); `role` is the same in three coarser names (read and triage
 are `reader`, write and maintain `writer`). `permissions` is the same as GitHub's object,
 `{pull, triage, push, maintain, admin}`, each true at and below the caller's role.
 
@@ -208,8 +208,8 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
   `required_status_checks` (`strict`, `contexts` and/or `checks: [{context, app_id}]`),
   `enforce_admins`, `required_linear_history`, `allow_force_pushes`, `allow_deletions`,
   `lock_branch`, `block_creations`, `required_conversation_resolution`. An absent field means null or false,
-  but an absent `block_creations` leaves the pattern's as it is. GitHub turns it off; here older rules have
-  it on, and a tool that doesn't know it shouldn't open what an owner closed. Send `false` to turn it off.
+  but an absent `block_creations` leaves the pattern's as it is, so a tool that doesn't know it can't open
+  what an owner closed. Send `false` to turn it off.
   `restrictions` must be null, and `dismissal_restrictions` and the bypass list's `apps` empty, or it's
   422: limit who may push with a role's or a token's refs instead. `bypass_pull_request_allowances.teams` names teams of the organization that
   owns the repository, by slug: each is kept by the organization's id for it, so a team deleted
@@ -246,9 +246,8 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
   that name counts. Its `app.id` is 15368, it carries the job's run, and only the runner can
   change it. A check run or commit status posted through the API is _reported_: it is shown,
   with who posted it, and doesn't count. That includes a check run a workflow step posts with
-  its `GITHUB_TOKEN`. `null` (or absent, or -1, or a name in the legacy `contexts` list) means
-  any source, which was the only behavior before 15368, and is still the default for API
-  callers. Any other id is refused with 422: githost has no other apps. To require one agent's
+  its `GITHUB_TOKEN`. `null` (or absent, or -1, or a name in the `contexts` list) means
+  any source, the default for API callers. Any other id is 422. To require one agent's
   report, name a context only that agent posts. When only a report exists for a context whose
   rule wants 15368, the merge is blocked by `required_check_source`, whose hint names the
   context and its reporter. The merge queue applies the same rule to a group's checks. Use
@@ -273,9 +272,7 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
   `enforce_admins` off). Without it, the branch can start with commits nobody reviewed, and a workflow
   that runs on it (`on: push` with `branches: [release/*]`) runs their code, with the secrets
   [its run gets](../using/ci.md#secrets-and-forks). A new branch isn't held to the rule's required
-  checks either: they hold its pull requests. A rule saved before this setting reads as it behaved then:
-  on where it required pull requests, off where it didn't. A later change to the rule that doesn't name
-  `block_creations` leaves that as it was.
+  checks either: they hold its pull requests.
 - **Pushes** to a branch under a rule: refused if it requires pull requests, unless the pusher is
   in its bypass list (or an admin with `enforce_admins` off); deletions need
   `allow_deletions`, for everyone (admins and bypass actors included, as on GitHub); `lock_branch` refuses everything; force pushes need `allow_force_pushes`;
@@ -291,8 +288,8 @@ without `refs/` is taken as a branch: `main` = `refs/heads/main`.
 
 Every repository endpoint and git itself ask one function, `can(subject, repo, action, ref?)`,
 with one table of what each action needs: roles are
-`read < triage < write < maintain < admin`, and today's grants map `reader` to `read` and
-`writer` to `write`. What each old role allows:
+`read < triage < write < maintain < admin`, and a grant's `reader` is `read` and its
+`writer` is `write`. What each allows:
 
 - **Outsider** (no grant): every repo endpoint answers 404; git answers 403/404.
 - **Reader**: reads everything in the repo; can comment on pull requests; cannot push,
@@ -336,4 +333,4 @@ These are GitHub's routes, under `/api/v3/repos/:owner/:repo`, in GitHub's shape
 | `GET …/readme`, `GET …/readme/:dir`        | Rendered with `Accept: application/vnd.github.html`                                                                                                   |
 | `GET …/tarball/:ref`, `GET …/zipball/:ref` | Up to 100,000 files and 1 GiB; past that, 413                                                                                                         |
 
-Blame is [`GET …/blame/{path}`](code.md). Highlighted source is on the file's pages, not in the API.
+Blame is [`GET …/blame/{path}`](code.md).

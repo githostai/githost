@@ -517,10 +517,11 @@ const tenantRepos = new Map<number, readonly Directory.RepoEntry[]>([
   // The Tenant ranks its reader: Mona owns the org, so she's admin on its repositories.
   [ORG, [entry(DOCS, "docs", ORG, "octo-org", "private", "admin")]],
 ]);
-const orgMembers: readonly Reach.Member[] = [
-  { accountId: MONA, role: "owner", state: "active" },
-  { accountId: HUBOT, role: "member", state: "active" },
-  { accountId: INVITEE, role: "member", state: "pending" },
+/** Hubot alone has made his membership public. */
+const orgMembers: readonly Reach.ListedMember[] = [
+  { accountId: MONA, role: "owner", state: "active", public: false },
+  { accountId: HUBOT, role: "member", state: "active", public: true },
+  { accountId: INVITEE, role: "member", state: "pending", public: false },
 ];
 const orgTeams: readonly Reach.Team[] = [
   { teamId: ORG * 1_000_000 + 1, slug: "core", name: "Core", members: 2 },
@@ -722,6 +723,27 @@ function tenantHandler(
       caller,
     } satisfies Reach.WhichAnswer;
   }
+  // The public members, to anyone: those who made theirs public, by id, as the Tenant pages them.
+  if (path === "GET /reach/public-members" && id === ORG) {
+    const role = url.searchParams.get("role");
+    const asked = orgMembers.filter(
+      (m) => m.public && (role === null || m.role === role),
+    );
+    const p = idPage(asked, (m) => m.accountId, url);
+    return {
+      members: p.items,
+      next: p.next,
+      cursor: null,
+      total: asked.length,
+    } satisfies Reach.MembersAnswer;
+  }
+  const shown = /^\/reach\/public-members\/(\d+)$/.exec(url.pathname);
+  if (method === "GET" && shown !== null)
+    return {
+      public:
+        id === ORG &&
+        orgMembers.some((m) => m.public && m.accountId === Number(shown[1])),
+    } satisfies Reach.PublicAnswer;
   if (path === "GET /reach/members" && id === ORG) {
     // The role filter is the Tenant's, in its read, so a page stays full.
     const role = url.searchParams.get("role");
