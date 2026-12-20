@@ -1053,6 +1053,11 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Charge CI seconds once per key, in their period. The 80% and 100% notices go out through notify, once a period each.",
+    // The charge kept once per key, and a page of old ones pruned (100). The 80% and 100% notices,
+    // at most two a period, also sum the payer's live storage reservations: uploads in flight, each
+    // gone when it settles or expires; nothing caps how many are in flight at once, so 1,000 is an
+    // allowance, not a cap. 1 R / 4 W past the floor measured.
+    rows: { read: 30 + 1000, written: 10 },
   },
   {
     aspect: "usage",
@@ -1101,6 +1106,8 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/projects",
     accepts: [principal],
     subrequests: 3,
+    // The caller's standing and the owner's numbering: 5 read (projects-rows.test.ts).
+    rows: { read: 12, written: 2 },
     summary:
       "{title, ownerLogin}: createProjectV2, for anyone inside. The directory numbers it (1), the Project is made (1), and on a failure there its row goes again (1). 201 Projects.ProjectVal; 404 for one outside.",
   },
@@ -1176,6 +1183,17 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "What a holder (a repository for its CI jobs, or an agent's session) has running and wants to start, {kind, holder, holds, wants, machine?}: renews, gives back and takes places in one call. {granted, places, taken, until}. `machine`, {agentId, size}, is the cloud machine a session runs on: its time counts while it has its place. What isn't granted waits its turn, and is told when a place is free.",
+    // Each name sent (at most MAX_NAMES, 2,000), read, held and kept. And the payer's places
+    // counted twice, at most its limit (MAX_PLACES, 10,000, 20 by default); and its holders waiting
+    // ahead, a row each: its repositories and sessions waiting at once, the quiet ones dropped
+    // after 15 minutes. Nothing caps those, so 1,000 is an allowance, not a cap. What it drops is
+    // written: places that lapsed and those the holder let go (at most what was held, MAX_PLACES),
+    // and the quiet waits, a row and its index each. 1,824 R / 517 W measured placing a 256-job run.
+    rows: {
+      read: 100 + 2 * 10_000 + 1000,
+      written: 20 + 2 * (10_000 + 1000),
+      each: { read: 7, written: 2, most: 2000 },
+    },
   },
   {
     aspect: "places",
@@ -1185,6 +1203,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The operator's number of jobs or sessions at once for this payer, {kind, places}; null goes back to the default, 20. What runs goes on. The state, as GET.",
+    // The setting written, and the state read as GET's.
+    rows: { read: 20 + 2 * (10_000 + 1000), written: 10 + 10_000 + 1000 },
   },
   {
     aspect: "places",
@@ -1194,6 +1214,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Jobs and sessions at once: {job, session}, each {places, taken, waiting}. For the owner (an org's owners), or a front showing why something waits.",
+    // For each kind: places that lapsed and waits that went quiet dropped (at most what was held,
+    // MAX_PLACES, 10,000, and the waits, 1,000 allowed as POST's), then the places counted and the
+    // wants summed. 1 R past the floor measured.
+    rows: { read: 20 + 2 * (10_000 + 1000), written: 10 + 10_000 + 1000 },
   },
   // feed
   {
@@ -1214,6 +1238,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "(seq, at, epoch): what the merge's head cache holds. A principal must be inside the Tenant (404 otherwise): it says when a private org last acted.",
+    // Measured 7 R, beside 600 events and 3,000 (tenant-domain.test.ts).
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "feed",
@@ -1223,6 +1249,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The home's own and pushed events, paged (?cursor=&limit=&actorId=); 410 cursor-gone outside the window.",
+    // A page of 100 measured 605 R, by itself or one actor's, beside 600 events and 3,000. A reader
+    // who sees few scans at most MAX_SCAN (2,000) rows, each read as a page's are before it's left out.
+    rows: { read: 12_500, written: 0 },
   },
   {
     aspect: "listing",
@@ -1245,6 +1274,18 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: { read: 90, written: 0 },
     summary:
       "Home's reads 1 and 2 in one call: {incidents, spend}, as GET /agents/incidents and GET /agents/spend?at= answer them, at the two's rows together. Whoever reads the Tenant's people.",
+  },
+  {
+    aspect: "listing",
+    method: "GET",
+    path: "/agents/said",
+    accepts: [principal],
+    subrequests: 1,
+    // GET /statuses/latest's, then the agents the caller leads, at most MAX_LED: each its place, its
+    // row and whether the caller reads it (listing.test, "answers who the caller leads").
+    rows: { read: 60, written: 0, each: { read: 3, written: 0, most: 100 } },
+    summary:
+      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, whoever spoke last first, each as GET /agents/listing has it, and whether there are more.",
   },
   {
     aspect: "listing",
@@ -1301,6 +1342,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Per-agent activity counts, for the agents page: the owner's, and an org's members' (read-only).",
+    // For each of at most MAX_AGENTS: its latest event and push (a row each), and its grants counted
+    // to REPOS_COUNTED here and from other Tenants. Measured 106 R for one past the cap, the same with
+    // 305 grants and 1,305 (tenant-domain.test.ts).
+    rows: { read: 20 + 100 * 220, written: 5 },
   },
   {
     aspect: "feed",
@@ -1322,6 +1367,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Pull requests and issues (?filter=&state=&repoId=&cursor=&limit=), newest update first; a search's qualifiers narrow them (?authorId=&involvedId=&noAssignee=true&requestedId=&mentionedId=&commenterId=&involvesId=&ownerId=&labels=<JSON groups of names>&notLabels=<the same>&noLabel=true&parent=&type=&hasParent=&typed=&subIssues=&merged=&draft=&base=&review=&status=&comments=a..b&updated=a..b&created=a..b&closed=a..b&mergedAt=a..b), and ?count=1 counts a first page's matches (at most 1,000).",
+    // Most 8,170 R measured (tenant-domain.test.ts, a common word across repositories with its count),
+    // and a fifth. A page walks at most MAX_SCAN entries of its order, a search whose own index names
+    // at most FEW entries reads only those, and the count stops at MAX_COUNT: none of it grows (#489).
+    rows: { read: 10000, written: 0 },
   },
   // views
   {
@@ -1346,6 +1395,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary: "Hide an item, at the reader's own home only.",
+    // Not built yet: answers 501 before reading anything of its own.
+    rows: { read: 2, written: 0 },
   },
   {
     aspect: "views",
@@ -1363,6 +1414,8 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/stops/:accountId",
     accepts: [principal],
     subrequests: 20,
+    // Measured in repo's own tests (rows-from-units.ts): at most 1 read and 0 written past the floor.
+    rows: { read: 20, written: 0 },
     summary:
       "What an agent had going, at its home, while it's stopped, revoked or retired: {done, merging, pulls, running, runs}: how many pull requests it had set to merge by themselves, none of which will, and how many CI runs it had started haven't ended yet (at most 20 of each named), from the 20 repositories it last worked in, each asked (GET /agent-work/:agentId). `done` is false when it worked in more, or one didn't answer. For the agent, anyone in the chain the home keeps, or the Tenant's owners; the reader re-checks that it reads the repositories named. 404 for an agent that isn't stopped.",
   },
@@ -1395,6 +1448,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "An agent's activity, at its home (?accountId=&kinds=&cursor=&limit=; kinds: comma-separated, at most 20, each its own index range): every event it acted in at any Tenant, newest first, from the last 90 days (retainedSince); for the agent, anyone in the chain the home keeps, or the Tenant's owners.",
+    // Each kind asked (≤ MAX_ACTIVITY_KINDS, 20) reads its own range, a page (≤ 100) + 1 at most;
+    // none asked reads one. From the code, not measured.
+    rows: { read: 50 + 20 * 101, written: 0 },
   },
   {
     aspect: "views",
@@ -1413,6 +1469,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["repo"], "reads")],
     subrequests: 1,
     summary: "Record the (sig, epoch) a source answered, after a miss.",
+    // One row by its key, updated. From the code, not measured.
+    rows: { read: 5, written: 3 },
   },
   // timeline
   {

@@ -13,7 +13,7 @@ import type * as Issues from "@githost/repo/issues";
 import * as IssuesClient from "@githost/repo/issues-client";
 import * as SaidClient from "@githost/repo/said-client";
 import * as Tenant from "@githost/repo/tenant";
-import type { DirectoryAgent } from "@githost/directory/read";
+import { namedByIds, type DirectoryAgent } from "@githost/directory/read";
 import { DONE_SHOWN } from "../repo/at-work-words";
 import { repoNames } from "../reviews/read";
 import type { Services } from "../services/request";
@@ -21,8 +21,10 @@ import { readStatusLinks } from "../status-links";
 import type { RefsNow, SaidStatus } from "../status-refs";
 
 /** Something it finished: a pull request it brought that was merged, or an issue it closed. */
-export interface DoneThere extends Issues.FinishedItem {
+export interface DoneThere extends Omit<Issues.FinishedItem, "for"> {
   readonly repo: string;
+  /** Whose work it was, where that isn't this agent's; null where it is, or the directory doesn't know them. */
+  readonly for: string | null;
 }
 
 export interface ToStrangers {
@@ -40,7 +42,8 @@ export interface ToStrangers {
  * What a stranger may know of `agent`'s work.
  *
  * Bounds, in subrequests: its home 2; at most 4 repositories (Status.NEWEST_REPOS) asked for a status and
- * 4 (Views.PUBLIC_WORKED) for what it finished; their names 1; what the words point to 1: 12 at most.
+ * 4 (Views.PUBLIC_WORKED) for what it finished; their names 1; whose work an item was, where it wasn't its
+ * own, 1; what the words point to 1: 13 at most.
  */
 export async function agentToStrangers(
   s: Services,
@@ -115,13 +118,30 @@ export async function agentToStrangers(
     (ends !== null && ends <= now)
       ? null
       : { text: last.text, at: last.at, issue: last.issue };
-  const done = closed
-    .flatMap(({ repoId, x }): DoneThere[] => {
+  const shownDone = closed
+    .flatMap(({ repoId, x }) => {
       const repo = name(repoId);
       return repo === undefined ? [] : [{ ...x, repo }];
     })
     .sort((a, b) => b.at - a.at)
     .slice(0, DONE_SHOWN);
+  const others = [
+    ...new Set(shownDone.flatMap((x) => (x.for === null ? [] : [x.for]))),
+  ];
+  if (others.length > 0) s.budget.spend("directory names by id");
+  const named =
+    others.length === 0
+      ? undefined
+      : await namedByIds(await s.directory(), others);
+  const done = shownDone.map((x): DoneThere => ({
+    ...x,
+    for:
+      x.for === null
+        ? null
+        : (named?.agents.get(x.for)?.login ??
+          named?.accounts.get(x.for)?.login ??
+          null),
+  }));
   const there = [
     ...done,
     ...(said === null || last?.repo === undefined

@@ -25,6 +25,7 @@ import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Listing from "../src/tenant/listing/listing.ts";
+import * as DirectorySql from "../src/tenant/directory/directory-sql.ts";
 import * as StatusSql from "../src/tenant/status/status-sql.ts";
 import * as ListingFillOps from "../src/tenant/listing/listing-fill-ops.ts";
 import * as IncidentSql from "../src/tenant/listing/incident-sql.ts";
@@ -744,6 +745,9 @@ describe("the owner's listing row", () => {
         stopped: { at: 3, by: "mona", why: "" },
       },
     ]);
+    // A stop with no reason is kept as "", and read as none: there's one form for "no reason".
+    const stop = await within((sql) => ListingSql.select(sql, AGENT)?.stop);
+    expect(stop).toStrictEqual({ at: 3, by: "mona", why: undefined });
     await deliver(AGENT + 1, [
       { type: "account/revoked", seq: 3, at: 3, accountId: AGENT + 1 },
       runOf(AGENT + 1, 4, {
@@ -1480,6 +1484,74 @@ describe("the owner's listing row", () => {
         await personSeal(),
       ),
     ).toEqual({ agents: [], next: null, total: 0 });
+  });
+
+  it("answers who the caller leads beside everyone's newest words, and follows a handoff, in rows that don't grow with the team", async () => {
+    const id = (i: number): number => AGENT + 1 + i;
+    const chained = (i: number, seq: number, chain: readonly number[]) =>
+      deliver(id(i), [
+        { type: "account/chain", seq, at: seq, accountId: id(i), chain },
+      ]);
+    for (const i of [0, 1, 2, 3, 4, 5, 6, 7]) {
+      await deliver(id(i), [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 1,
+          accountId: id(i),
+          login: i === 7 ? "mona/below" : "mona/lead-" + String(i),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+      ]);
+      await chained(i, 2, i === 7 ? [id(0), A.person] : [A.person]);
+    }
+    const ask = async (): Promise<Listing.Said> => {
+      const res = await call("GET", "/agents/said?limit=3", await personSeal());
+      expect(res.status).toBe(200);
+      return await res.json<Listing.Said>();
+    };
+    const spoke = async (i: number, text: string): Promise<void> => {
+      await within((sql) => {
+        const seq = 100 + Number(text);
+        DirectorySql.setSaid(sql, id(i), seq);
+        ListingSql.setStatus(
+          sql,
+          id(i),
+          { id: seq, text, issue: null, at: seq },
+          seq,
+        );
+      });
+    };
+    await spoke(3, "1");
+    await spoke(7, "2");
+    const first = await ask();
+    // The words are everyone's, and the one below a lead spoke last; only the leads are led.
+    expect(first.said.agents.map((a) => a.agentId).slice(0, 2)).toEqual([
+      id(7),
+      id(3),
+    ]);
+    expect(first.led.agents).toHaveLength(6);
+    expect(first.led.agents[0]).toMatchObject({
+      accountId: id(3),
+      status: { text: "1" },
+      statusWithheld: false,
+    });
+    expect(first.led.agents.map((a) => a.accountId)).not.toContain(id(7));
+    expect(first.led.more).toBe(true);
+    // Handed to the person, it's theirs to lead; handed away, it isn't.
+    await chained(7, 3, [A.person]);
+    await chained(3, 3, [id(0), A.person]);
+    const after = (await ask()).led.agents.map((a) => a.accountId);
+    expect(after[0]).toBe(id(7));
+    expect(after).not.toContain(id(3));
+    // Within the rows it declares.
+    const used = await routeRows(env.TenantDomain.getByName(T), ask);
+    const most = declared(TENANT_ROUTES, "GET", "/agents/said");
+    console.log("SAID ROWS", JSON.stringify(used));
+    expect(used.read).toBeLessThanOrEqual(most.read);
+    expect(used.written).toBe(0);
   });
 
   it("lists agents by when each spoke whichever range their ids are from, and an agent reads all those below it", async () => {

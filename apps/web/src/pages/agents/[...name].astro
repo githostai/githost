@@ -766,7 +766,7 @@ const haltRunner = live === undefined ? null : (() => {
           <div class="pf-head"><h2 id="below-h">What needs you below it</h2><a class="pf-more" href="/#ready-h">Reviews ready for you</a></div>
           {a.needsYou.length > 0 && (
             <ol class="said-list">
-              {a.needsYou.map((b) => <AgentStatus agent={b} links={a.links} mayAct={answersFor} goals={me.name === null ? undefined : { viewer: me.name.toLowerCase(), action: here, acted: goalActed }} />)}
+              {a.needsYou.map((b) => <AgentStatus agent={b} viewer={me.name} links={a.links} mayAct={answersFor} goals={me.name === null ? undefined : { viewer: me.name.toLowerCase(), action: here, acted: goalActed }} />)}
             </ol>
           )}
           {a.belowMore && <p class="pf-quiet">{a.needsYou.length > 0 ? "These are from" : "Nothing needs you among"} the first 100 agents below it. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>All of them, in its team</a></p>}

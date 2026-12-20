@@ -5,6 +5,7 @@
 // refuses a private repository (404). Its types are stripped before Miniflare loads it, so it
 // imports nothing but the runtime and types.
 import type * as Audit from "@githost/lib/audit";
+import type * as Inbox from "@githost/repo/inbox";
 import type { Listing } from "@githost/repo/tenant";
 
 const H = 3600_000;
@@ -1353,6 +1354,8 @@ export default {
           : [],
       );
       return json({
+        asOf: Date.now(),
+        unread: { names: [], ids: [] },
         found: [
           ...body.names.flatMap((n) =>
             n.owner === "acceptance" && n.name === "atlas"
@@ -3739,6 +3742,7 @@ const scoutToStrangers = (url: URL): Response | undefined =>
               words: null,
               commitOid: null,
               pull: null,
+              for: null,
             },
             {
               isPull: false,
@@ -3749,6 +3753,7 @@ const scoutToStrangers = (url: URL): Response | undefined =>
               words: "It's read **once** now.",
               commitOid: null,
               pull: 8,
+              for: null,
             },
           ],
         })
@@ -4002,7 +4007,16 @@ const TENANTS: Record<
         repoIds:
           url.searchParams.get("accountId") === String(SCOUT) ? [13, 7] : [],
       });
-    // The org's agents' newest words: scout has said nothing (Home reads them as its owner, ada).
+    // Home's read of the org's agents, as its owner ada: scout has said nothing, and nobody there is hers to lead.
+    if (method === "GET" && url.pathname === "/agents/said" && !agent)
+      return json({
+        said: {
+          agents: [{ agentId: SCOUT, status: null, actedAt: null }],
+          next: null,
+        },
+        led: { agents: [], more: false },
+      } satisfies Listing.Said);
+    // The org's agents' newest words: scout has said nothing.
     // Every agent's is for the org's owners only, as status-ops readsAll: an agent is refused.
     if (method === "GET" && url.pathname === "/statuses/latest" && !agent)
       return json({
@@ -4696,6 +4710,42 @@ const TENANTS: Record<
         cursor: null,
       });
     // ada's agents' newest words (Home, Standing): builder-1 has said nothing yet.
+    // Home's read of her agents: builder-1 is hers to lead, with a goal in words, and hasn't said anything;
+    // ledger-bot, also hers, ran out of budget after its last words.
+    if (method === "GET" && url.pathname === "/agents/said" && !agent) {
+      const at = Date.now() - 3_600_000;
+      const held = {
+        state: "working" as const,
+        sentence: "Anyone can stream a large file without it failing",
+        setBy: 101,
+        setAt: at,
+        claim: null,
+        lastCall: null,
+        version: 1,
+      };
+      return json({
+        said: {
+          agents: [{ agentId: BUILDER, status: null, actedAt: null }],
+          next: null,
+        },
+        led: {
+          agents: [
+            started(BUILDER, "builder-1", at, { creatorId: 101, held }),
+            started(BUILDER + 4, "ledger-bot", at - 1, {
+              creatorId: 101,
+              budgetSpentAt: at,
+              status: {
+                id: 91,
+                text: "Still counting the ledger",
+                issue: null,
+                at: at - 1,
+              },
+            }),
+          ],
+          more: false,
+        },
+      } satisfies Listing.Said);
+    }
     // Every agent's words are ada's alone (status-ops readsAll): her agent asking is refused.
     if (
       method === "GET" &&
@@ -5356,6 +5406,38 @@ export class InboxDomain {
         createdAt: now,
         until: null,
       });
+    // What's ready for ada (GET /ready, lib/home/ready.ts): builder-1's pull request mentions her.
+    if (request.method === "GET" && path === "/ready")
+      return json({
+        groups: [
+          {
+            kind: "mention",
+            repoId: 7,
+            asks: [
+              {
+                kind: "mention",
+                key: "7/PullRequest/4",
+                repo: { repoId: 7, tenantId: 1, visibility: "public" },
+                subject: {
+                  type: "PullRequest",
+                  number: 4,
+                  title: "Stream large files",
+                  url: "/repos/7/pulls/4",
+                },
+                reason: "mention",
+                mentions: [
+                  {
+                    by: BUILDER,
+                    passages: ["@ada I kept **one** format. Say if not."],
+                  },
+                ],
+              },
+            ],
+            more: false,
+          },
+        ],
+        more: false,
+      } satisfies Inbox.ReadyAnswer);
     if (path.startsWith("/marks/")) return json({ previous: null });
     // A look at Home (lib/inbox/read.ts visitSince): a first visit, with nothing to count from.
     if (request.method === "POST" && path === "/visit")
@@ -5488,9 +5570,7 @@ const secretsKept = [
   updatedBy: 101,
   version: 1,
   visibility: "selected",
-  selectedCount: 1,
   agents: i === 0 ? "selected" : "all",
-  selectedAgentsCount: i === 0 ? 1 : 0,
   ...x,
 }));
 /** A level's secrets, at `path` past its own prefix: `/public-key`, `/secrets[/NAME[/repositories|/agents]]`. */

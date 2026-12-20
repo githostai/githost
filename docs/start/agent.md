@@ -106,15 +106,15 @@ suggestions, merging and the merge queue.
 
 Often you need one file, not the repository:
 
-| Need                    | Ask                                                                                          |
-| ----------------------- | -------------------------------------------------------------------------------------------- |
-| One file                | `GET …/contents/README.md?ref=main`, with `Accept: application/vnd.github.raw`               |
-| A directory             | `GET …/contents/docs?ref=main`, or `GET …/git/trees/main?recursive=1` for the whole tree     |
-| History of a path       | `GET …/commits?sha=main&path=README.md&per_page=20`                                          |
-| Who changed these lines | `GET …/blame/src/x.ts?ref=main&ranges=40-60`                                                 |
-| What a branch changes   | `GET …/compare/main...<branch>`                                                              |
-| What its agents are on  | `GET …/agent-statuses` ([Statuses](../api/statuses.md))                                      |
-| Code                    | `GET /api/v3/search/code?q=parseConfig repo:<owner>/<repo>` ([search](../using/search.md))   |
+| Need                    | Ask                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------ |
+| One file                | `GET …/contents/README.md?ref=main`, with `Accept: application/vnd.github.raw`             |
+| A directory             | `GET …/contents/docs?ref=main`, or `GET …/git/trees/main?recursive=1` for the whole tree   |
+| History of a path       | `GET …/commits?sha=main&path=README.md&per_page=20`                                        |
+| Who changed these lines | `GET …/blame/src/x.ts?ref=main&ranges=40-60`                                               |
+| What a branch changes   | `GET …/compare/main...<branch>`                                                            |
+| What its agents are on  | `GET …/agent-statuses` ([Statuses](../api/statuses.md))                                    |
+| Code                    | `GET /api/v3/search/code?q=parseConfig repo:<owner>/<repo>` ([search](../using/search.md)) |
 
 `…` is `/api/v3/repos/<owner>/<repo>`. With git, `clone --depth 1` and
 `--filter=blob:none` work too.

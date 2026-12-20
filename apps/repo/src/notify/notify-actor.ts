@@ -183,11 +183,19 @@ const notifyPolicies: Queue.Policies<NotifyMessage> = {
     kind: "must-not-be-lost",
     why: "A page of a mentioned team's members, queued so a team's size never grows the write that names it. Lost, everyone past the pages told so far never hears. It retries itself, later each time.",
     cost: 1,
+    // A page of up to 100 members, answered by the Tenant: the event, the item, and which of those
+    // members it subscribed (a row for each to look up, and one more for each found: the page bounds
+    // both), then one log row for them all and the next page queued. Its words' pass, after an edit,
+    // is the costlier. The same for an issue 10 follow and 1,000 (notify.test.ts "notify's pages").
+    rows: { read: 400, written: 20 },
   },
   "notify/participant-page": {
     kind: "must-not-be-lost",
     why: "A page of an item's earlier commenters, queued so a thread's length never grows the write that tells them. Lost, everyone past the pages told so far never hears. It reads DO SQL only and calls nothing, so it has nothing to retry.",
     cost: 0,
+    // A page of 25: the event, the item, one page of its subscribers, then one log row for them all
+    // and the next page queued. The same for a thread of 60 and 600 (notify.test.ts "notify's pages").
+    rows: { read: 80, written: 10 },
   },
   "notify/watcher-page": {
     kind: "must-not-be-lost",
