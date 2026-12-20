@@ -106,13 +106,12 @@ export const CEILINGS: Record<string, number> = {
   // The Projects tab (lib/projects/repo-projects.ts): the repository's linked Projects. The shell's 2,
   // the repository (2), the caller's standing with its owner (1, signed in and not the owner: whether
   // the owner's private Projects show), then one directory batch, a page of 30 with the Open and
-  // Closed counts (1); beside them the record's first page of project folders (1)
-  // and, for a writer, the owner's Projects Link a project offers (1): 8 whatever the number linked.
+  // Closed counts (1) and,
+  // for a writer, the owner's Projects Link a project offers (1): 8 whatever the number linked.
   // A link that's refused draws the page after its write (+1); one that's made redirects first. New
   // project makes the Project at the owner's Tenant (1) and links it (1), then redirects to it before
   // any read (6); refused, the page after the make (+1). An organization's templates, for New project
-  // (1). New
-  // project folder commits (1), then redirects; refused, the page after it (+1).
+  // (1).
   "[owner]/[repo]/projects/index.astro": 10,
   "[owner]/[repo]/issues/[n].astro": 13, // +2 a refused relationship, drawn with what was typed: the title search that found it (repo reads reviews) and its refused write; repo, …/issues/:n/page (issue, its timeline's window: head, Load more slice, tail), …/issues/:n/lists (menus), what agents said they're on about it (1), plus the shell's and page's fixed calls
   "[owner]/[repo]/issues/index.astro": 11,

@@ -1,7 +1,7 @@
 // What agents spent on a repository's issues (program #389), counting only agents whose budget the
 // viewer may read. The Repo keeps each agent's totals per issue, unfiltered, with the agent's owner
 // (GET /spend). Each owner's Account then answers once for all of its agents on the page: which ones the
-// viewer may read (auth GET /budget/readers, requireBudgetReader for each, as rev-auth set it on
+// viewer may read (auth GET /budget/readers, requireBudgetReader for each,
 // githost#51). A row is counted only when its own owner said yes. A row from an owner that wasn't
 // asked, from an agent that owner doesn't hold, or with no owner is never counted, and the page says
 // "of what you can see" when anything was left out.
@@ -38,7 +38,7 @@ export async function spentHere(
   if (s.viewerId === null) return NOTHING;
   const env = await s.env();
   // GET /spend takes only the fronts' S(web, collab) on the viewer's seal, never the seal itself
-  // (rev-auth on githost#51): unfiltered rows go to a page that filters them, and to nothing else.
+  // (githost#51): unfiltered rows go to a page that filters them, and to nothing else.
   const read = await unlessRefused(
     s.withSeal(async (on) => {
       s.budget.spend("repo spend");

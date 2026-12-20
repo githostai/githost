@@ -15,7 +15,7 @@
 // would: there's nothing to merge, so a fork that isn't public stores what the branch reaches
 // beyond its default branch through the engine's adopt instead.
 //
-// It holds what a push of the result would (rev-git F4): a path-limited writer's change stays in
+// It holds what a push of the result would: a path-limited writer's change stays in
 // its grants (the engine's dry run of the change's paths, as a pull's merge checks), and a branch
 // that requires linear history takes no merge commit, and the push hooks judge the sync as a push
 // of it by the caller (PushHooksWrite.judgeWrite, main's mergeUpstream through judgeWrite): a
