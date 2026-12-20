@@ -31,6 +31,9 @@ interface ListingStop {
   readonly why: string;
 }
 
+/** As much of a message as a row carries, in characters: what a line shows. */
+const MAX_SAID = 1_200;
+
 /** Most incidents one answer names, the ones with most agents first. */
 const MAX_INCIDENTS = 20;
 
@@ -174,14 +177,11 @@ interface ListingMachineListed extends Omit<ListingMachine, "loginOf"> {
 interface ListingStatus {
   readonly id: number;
   readonly text: string;
-  readonly issue:
-    | {
-        readonly repo: string;
-        readonly repoId: number;
-        readonly number: number;
-      }
-    | { readonly repo: string; readonly repoId: number; readonly path: string }
-    | null;
+  readonly issue: {
+    readonly repo: string;
+    readonly repoId: number;
+    readonly number: number;
+  } | null;
   readonly at: number;
 }
 
@@ -226,6 +226,34 @@ interface ListingRow {
   readonly readyForYou: boolean;
 }
 
+/** A message on a row: its text to MAX_SAID, and whether that cut it. */
+interface ListingMessage {
+  readonly at: number;
+  readonly text: string;
+  readonly cut: boolean;
+}
+
+/**
+ * The reader's own conversation with a row's agent, and who else reads it. Only ever the reader's:
+ * an owner of the organization outside the agent's chain has their own here, and nobody else's.
+ */
+interface ListingWithMe {
+  /**
+   * Everyone above the agent now, nearest first, as its home keeps it: who reads what it's sent. Null
+   * where its home has none yet.
+   */
+  readonly chain: readonly number[] | null;
+  /** The newest message the reader sent it, and when its session heard that; null when there's none. */
+  readonly last:
+    | (ListingMessage & {
+        /** Null while it waits, and for one taken in by something other than a session. */
+        readonly heardAt: number | null;
+      })
+    | null;
+  /** The first message it sent the reader after that one. Nothing says it's an answer to it. */
+  readonly next: ListingMessage | null;
+}
+
 /** GET /agents/listing's question. */
 interface ListingQuery {
   /**
@@ -244,6 +272,8 @@ interface ListingQuery {
   readonly creator: number | string | null;
   /** Only machines last started for this repository, by id. Machine order only. */
   readonly repo: number | null;
+  /** Each row with the reader's own conversation with it (`withMe`). */
+  readonly withMe: boolean;
   /** The previous page's `next`. */
   readonly after: string | null;
   readonly limit: number;
@@ -269,6 +299,8 @@ interface ListingListed extends Omit<ListingRow, "machine"> {
    * the chain: over whoever set it, and over a call that still stands. False with no `held`.
    */
   readonly mayCall: boolean;
+  /** Absent unless it was asked for. */
+  readonly withMe?: ListingWithMe | undefined;
 }
 
 /** GET /agents/listing's answer. */
@@ -285,7 +317,7 @@ interface ListingRows {
   readonly agents: readonly ListingListed[];
 }
 
-export { MAX_INCIDENTS, MAX_PAGE };
+export { MAX_INCIDENTS, MAX_PAGE, MAX_SAID };
 export type {
   ListingChoice as Choice,
   ListingIncident as Incident,
@@ -298,6 +330,7 @@ export type {
   ListingListed as Listed,
   ListingMachine as Machine,
   ListingMachineListed as MachineListed,
+  ListingMessage as Message,
   ListingPage as Page,
   ListingQuery as Query,
   ListingRow as Row,
@@ -309,4 +342,5 @@ export type {
   ListingSpending as Spending,
   ListingStatus as Status,
   ListingStop as Stop,
+  ListingWithMe as WithMe,
 };

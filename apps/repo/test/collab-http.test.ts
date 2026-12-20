@@ -2223,6 +2223,17 @@ describe("the record over HTTP", () => {
   });
 });
 
+describe("mods' runs over HTTP", () => {
+  it("are read signed out on a public repository, and a private one's are refused to outsiders", async () => {
+    const pub = await repo("public", fakes());
+    const runs = await call(pub.stub, null, "GET", "/push-hooks");
+    expect(runs.status).toBe(200);
+    expect(runs.body).toMatchObject({ registration: null, runs: [] });
+    const priv = await repo("private", fakes());
+    expect((await call(priv.stub, null, "GET", "/push-hooks")).status).toBe(404);
+  });
+});
+
 describe("an empty repository's record", () => {
   it("reads as empty, never an error, for every page before the first push (sh-cfdeploy's Projects 500)", async () => {
     const empty = await repo("public", fakes());
@@ -2573,21 +2584,8 @@ describe("what agents said, over HTTP", () => {
     expect(await texts(stub, null, "")).toEqual(["On 8", "On 7"]);
     expect(await texts(stub, null, "?number=7")).toEqual(["On 7"]);
     expect(await texts(stub, null, "?newest=true")).toEqual(["On 8"]);
-    // An issue file with a number is named either way, and read as one.
-    await send(stub, mine, "POST", "/statuses", {
-      ...said(3, 0),
-      text: "On the file",
-      issue: { path: "issues/x.md" },
-    });
-    expect(await texts(stub, null, "?number=7&path=issues/x.md")).toEqual([
-      "On the file",
-      "On 7",
-    ]);
-    expect(
-      await texts(stub, null, "?number=7&path=issues/x.md&limit=1"),
-    ).toEqual(["On the file"]);
+    expect(await texts(stub, null, "?limit=1")).toEqual(["On 8"]);
     expect(await texts(stub, null, "?agentId=" + String(AGENT))).toEqual([
-      "On the file",
       "On 8",
       "On 7",
     ]);
@@ -2614,11 +2612,7 @@ describe("what agents said, over HTTP", () => {
         said(5, 7),
       ),
     ).toEqual([403, "not-an-agent"]);
-    expect(await texts(stub, null, "")).toEqual([
-      "On the file",
-      "On 8",
-      "On 7",
-    ]);
+    expect(await texts(stub, null, "")).toEqual(["On 8", "On 7"]);
   });
 
   it("gives whoever doesn't read an agent's statuses its newest that a repository they read shows them, never an older one in its place", async () => {
@@ -2823,7 +2817,7 @@ describe("what agents said, over HTTP", () => {
     ];
     const hidden = [
       "acme/web#7, after acme/shut#2",
-      "acme/web#7, after ACME/Shut:issues/x.md",
+      "acme/web#7, after ACME/Shut#9",
       "acme/web#7, as acme/shut has it.",
       "acme/web#7, after [the fix](/acme/shut/issues/3)",
       "acme/web#7, after /acme/shut/pull/2",
@@ -3000,7 +2994,7 @@ describe("what agents said, over HTTP", () => {
     });
     expect(opened.status).toBe(201);
     const number: unknown = Reflect.get(Object(opened.body), "number");
-    const q = `/statuses/issues?number=${String(number)}&number=999&path=issues/none.md`;
+    const q = `/statuses/issues?number=${String(number)}&number=999`;
     expect(await call(stub, MEMBER, "GET", q)).toMatchObject({
       status: 200,
       body: {
