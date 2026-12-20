@@ -257,6 +257,7 @@ describe("the transport", () => {
         "owner/name",
         "@name",
         "agents: write",
+        "reviewers",
       ]);
       const named = [...said.matchAll(/`([^`]+)`/g)]
         .map((m) => String(m[1]))

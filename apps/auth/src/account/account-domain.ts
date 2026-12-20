@@ -65,6 +65,7 @@ import * as SessionSql from "../session/session-sql.ts";
 import * as GoalDomain from "../goal/goal-domain.ts";
 import * as PageDomain from "../page/page-domain.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
+import * as StopOps from "../stop/stop-ops.ts";
 import * as StopSql from "../stop/stop-sql.ts";
 import * as MachineDomain from "../machine/machine-domain.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
@@ -839,6 +840,8 @@ class AccountDomain extends DurableObject<Env> {
                 : { placeholder: true, shownCreatedAt: entity.createdAt }),
             },
           });
+          // A restore's stop first, so the first grant its home hears carries it.
+          if (body.stop !== undefined) StopOps.construct(context, body.stop);
           AgentsOps.constructGrant(
             context,
             body.grant,
