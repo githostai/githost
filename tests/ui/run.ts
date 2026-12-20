@@ -956,7 +956,7 @@ try {
     );
     for (const l of loud) console.log(`  ${l}`);
   } else if (RULE !== "overflow")
-    say(`loud: one loud button at most on every page view`);
+    say(`loud: one loud act at most on every page view`);
   if (refused.length > 0) {
     console.log(
       `\nFAIL csp: ${refused.length} things the Content-Security-Policy refused (apps/web/astro.config.ts):`,
