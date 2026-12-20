@@ -58,6 +58,10 @@ const TENANT_TABLES: OwnerTables = {
       "each repository's keys.json: who was given which key there; this says only which repositories to ask",
     limits: "accounts.jsonl: the account's plan, which these come from",
     status: "_statuses/tables/<owner>.jsonl: every status, whole",
+    audit_log:
+      "_audit/tables/<owner>.jsonl: every entry, whole, with what the ids it holds were called",
+    audit_names:
+      "_audit/tables/<owner>.names.jsonl: every name the log kept, with when",
     issue_types:
       "accounts.jsonl: the organization's issue types, under the numbers its issues carry them by",
     usage_caps:
@@ -79,7 +83,6 @@ const TENANT_TABLES: OwnerTables = {
       "every message between agents, and between people and agents, whole: nothing else keeps them",
     timeline_session:
       "when each agent's sessions started, waited, failed and ended, and why",
-    ...AUDIT.missing,
     // What an administrator or an owner decided about an account.
     agent_all:
       "which agents work on all of the owner's repositories, and at what role: each has to be given again",

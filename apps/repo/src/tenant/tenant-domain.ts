@@ -39,6 +39,7 @@ import * as Queue from "@githost/lib/queue";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "./audit-acts.ts";
+import * as AuditBackupOps from "./audit-backup-ops.ts";
 import * as AuditCopies from "./audit-copies.ts";
 import * as AuditRead from "./audit-read.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -832,6 +833,28 @@ class TenantDomain extends DurableObject<Env> {
           ? json(IngestOps.replay(context, await readObject(request)))
           : json(IngestOps.deliver(context, await readObject(request)));
       case "audit":
+        if (key === "GET /audit/backup")
+          return json(
+            await AuditBackupOps.entriesPage(access, {
+              after: url.searchParams.has("after")
+                ? requiredIntParam(url, "after")
+                : undefined,
+              through: url.searchParams.has("through")
+                ? requiredIntParam(url, "through")
+                : undefined,
+            }),
+          );
+        if (key === "GET /audit/backup/names")
+          return json(
+            await AuditBackupOps.namesPage(access, intParam(url, "after", 0)),
+          );
+        if (key === "POST /audit/backup")
+          return json(
+            await AuditBackupOps.restore(
+              access,
+              AuditBackupOps.parseRestore(await readObject(request)),
+            ),
+          );
         if (request.method === "GET")
           return json(await AuditRead.list(access, url));
         AuditCopies.keep(access, await readObject(request), Date.now());

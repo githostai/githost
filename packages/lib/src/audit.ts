@@ -421,4 +421,18 @@ export type {
   AuditListed as Listed,
   AuditPage as Page,
 };
-export { NOBODY, actorOf, actorOfClaims, causeOf, parseActor, parseCause };
+/**
+ * The origin of an entry a restore of the instance put back from its backup (repo's audit-backup-ops.ts):
+ * no object's copies can have it, since theirs are a letter and a number.
+ */
+const RESTORED_ORIGIN = "restored";
+
+export {
+  NOBODY,
+  RESTORED_ORIGIN,
+  actorOf,
+  actorOfClaims,
+  causeOf,
+  parseActor,
+  parseCause,
+};

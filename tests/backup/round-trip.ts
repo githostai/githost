@@ -34,6 +34,8 @@ import {
   statusOwners,
 } from "../../scripts/backup-statuses.ts";
 import { makeProject, projectFacts } from "./project.ts";
+import { backupAudit } from "../../scripts/backup-audit.ts";
+import { compareAudit } from "../../scripts/backup-compare.ts";
 import { compare, snapshot } from "./snapshot.ts";
 import type { Snapshot } from "./snapshot.ts";
 import { signInByLink } from "../signin/claim.ts";
@@ -51,6 +53,8 @@ interface AccountLine {
   agentsAll?: unknown[];
   /** A person's choice for an agent (#105): {by: login | null, at, grant}. */
   chosen?: unknown;
+  /** An organization's base role: none, read, write or admin. */
+  baseRole?: string | null;
   /** An organization's that nobody has answered (#197). */
   invitations?: { login: string }[] | undefined;
   identities?: unknown[] | undefined;
@@ -1512,6 +1516,38 @@ export async function exportRestoreCheck({
         `statuses differ:\n    was   ${saidHere}\n    is    ${saidThere}`,
       );
 
+    // Every audit entry, as backed up again from there: each one the backup held, when, by whom, what
+    // and why, beside the entries the restore wrote itself.
+    await backupAudit(o, again);
+    const audited = compareAudit(all, again);
+    if (audited.entries === 0)
+      problems.push("audit: the backup held no entries");
+    problems.push(...audited.differs.map((d) => `audit: ${d}`));
+    // And uporg's owners read them there, below the restore's own, each said to be from a backup.
+    let restoredSeen = 0;
+    for (
+      let path: string | null = "/api/v3/orgs/uporg/audit-log?per_page=100";
+      path !== null && restoredSeen === 0;
+    ) {
+      const r = await o.req("GET", path);
+      const rows = (await r.json()) as {
+        _document_id: string;
+        origin: string | null;
+      }[];
+      restoredSeen += rows.filter(
+        (e) => e.origin === "restored" && Number(e._document_id) < 0,
+      ).length;
+      const next = /<([^>]+)>;\s*rel="next"/.exec(
+        r.headers.get("link") ?? "",
+      )?.[1];
+      path =
+        next === undefined
+          ? null
+          : new URL(next).pathname + new URL(next).search;
+    }
+    if (restoredSeen === 0)
+      problems.push("audit: uporg's log there shows nothing from the backup");
+
     // The accounts, as exported again from there: the same, but for ids and creation times.
     const lines = (f: string): AccountLine[] =>
       readFileSync(f, "utf8")
@@ -1551,6 +1587,16 @@ export async function exportRestoreCheck({
 
     // The tree came back no wider: each agent's creator, chain and grant as they were (the accounts
     // compare above holds creator, grant and a person's choice by name), and tr-kid reaches upa alone.
+    // An organization's base role, which the accounts' compare above holds as it was: the backup has
+    // uporg's (the seed's organizations are made with read), not a null that would restore as none.
+    const uporgWas = lines(join(all, "accounts.jsonl")).find(
+      (a) => a.login === "uporg",
+    );
+    if (uporgWas?.baseRole !== "read")
+      problems.push(
+        `accounts: the backup has uporg's base role as ${String(uporgWas?.baseRole)}, not read`,
+      );
+
     const chosen = theirs.get(trLead)?.chosen;
     if (
       typeof chosen !== "object" ||
