@@ -39,3 +39,15 @@ a.ref:is(:hover, :focus-visible) {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
 }
+a.oid.quiet:not(:hover) {
+  color: var(--fg-default);
+  text-decoration: none;
+}
+a.oid.quiet:hover {
+  color: var(--fg-accent);
+  text-decoration: underline;
+}
+.ref-wrap > .ref-t {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

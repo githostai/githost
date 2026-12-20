@@ -243,7 +243,7 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "which of this instance's Projects add issues from here by themselves: the Projects aren't exported",
   auto_add_waiting: "offers to those Projects in flight (project-items/offer)",
   // Spend: what each agent spent on each issue here, told by auth (program #389). Read only through
-  // the budget-read filter (rev-auth): a copy would hand it to whoever reads the export.
+  // the budget-read filter: a copy would hand it to whoever reads the export.
   costs:
     "what each agent spent here, on each issue and for each rule that started it (githost#114): shown only to whoever may read that agent's budget, so never copied out",
   cost_days:

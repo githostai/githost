@@ -1,7 +1,7 @@
 // What each agent spent on each issue here (program #389), told by auth after the agent's usage reports
 // and kept for "where the work stands" and the issue sidebar.
 //
-// rev-auth's conditions on keeping it here:
+// The conditions on keeping it here:
 // - Only auth tells it (the route's `usage/goal` claim), acting for the agent: the agent is the
 //   claim's, never the body's.
 // - Only for an issue that exists here, and only while the agent can read this repository

@@ -328,7 +328,7 @@ describe("RepoService /export", () => {
     ).toBe(2);
   });
 
-  it("never copies what each agent spent on each issue here (rev-auth, program #389)", async () => {
+  it("never copies what each agent spent on each issue here (program #389)", async () => {
     const r = await repository("private");
     await sql(r.repoId, (s) => {
       s.exec(
@@ -440,7 +440,7 @@ describe("RepoService /export", () => {
     expect(await collectable()).toEqual([]);
     expect((await call(r.name, "DELETE", "/" + m.id)).status).toBe(204);
     // Unpinned, it's collectable once a grace from the unpin has passed, however long it was
-    // garbage before: a download begun under the snapshot has the grace to finish (rev-wire).
+    // garbage before: a download begun under the snapshot has the grace to finish.
     const after = (dt: number): Promise<string[]> =>
       sql(r.repoId, (s) => PacksSql.selectCollectable(s, Date.now() + dt, 10));
     expect(await after(0)).toEqual([]);
@@ -470,7 +470,7 @@ describe("RepoService /export", () => {
     });
     const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
     // A deploy mid-backup (githost.ai, 2026-12-17: issues/21 dropped githost/githost's snapshot
-    // mid-download). The fill fires the snapshot's trigger inside the migration (rev-wire).
+    // mid-download). The fill fires the snapshot's trigger inside the migration.
     const backfill: Migration = {
       aspect: "later",
       version: 1,
@@ -566,7 +566,7 @@ describe("RepoService /export", () => {
     });
   });
 
-  it("a migration that rebuilds a table the snapshot holds drops it: its rowids may be others now (rev-wire)", async () => {
+  it("a migration that rebuilds a table the snapshot holds drops it: its rowids may be others now", async () => {
     const r = await repository("private");
     await sql(r.repoId, (s) => {
       for (const n of ["a", "b", "c"])
