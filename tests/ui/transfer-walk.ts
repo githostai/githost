@@ -90,6 +90,21 @@ try {
       "# Harbor\n\nBooking for berths, cranes and tugs.\n",
     ).toString("base64"),
   });
+  // What the confirmation counts as staying behind: a webhook and two Actions variables.
+  await api("POST", "/api/v3/repos/mara/harbor/hooks", mara.token, {
+    config: { url: "https://hooks.example.com/harbor", content_type: "json" },
+    events: ["push"],
+  });
+  for (const name of ["BERTHS", "CRANES"])
+    await api(
+      "POST",
+      "/api/v3/repos/mara/harbor/actions/variables",
+      mara.token,
+      {
+        name,
+        value: "4",
+      },
+    );
   const people = { mara: mara.session };
 
   browser = await chromium.launch({ channel: "chrome" });
@@ -199,6 +214,14 @@ try {
         "it asks the act and the thing",
         (await p.locator("#transfer-t").innerText()) ===
           "Transfer mara/harbor to tidewater?",
+      );
+      const deleted = await p
+        .locator(".confirm-facts li", { hasText: "Deleted:" })
+        .innerText();
+      check(
+        "it counts what's deleted",
+        deleted === "Deleted: 1 webhook and 2 Actions variables.",
+        deleted,
       );
     },
     full: false,
