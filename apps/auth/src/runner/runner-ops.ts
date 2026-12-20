@@ -134,6 +134,14 @@ async function requireRunnerRole(
   access: Account.ContextAccess,
   role: RunnerRole,
 ): Promise<number> {
+  return (await requireRunnerPerson(access, role)).id;
+}
+
+/** The same, and whether they're an owner here: a person always is, of their own. */
+async function requireRunnerPerson(
+  access: Account.ContextAccess,
+  role: RunnerRole,
+): Promise<{ readonly id: number; readonly owner: boolean }> {
   const { context } = access;
   const { entity } = context;
   const principal = AccountOps.principalOf(access);
@@ -147,18 +155,23 @@ async function requireRunnerRole(
   if (role === "owner") AccountOps.requireFullCredential(access);
   if (entity.type === "User") {
     if (!AccountOps.isSelf(access)) throw forbidden();
-    return principal.id;
+    return { id: principal.id, owner: true };
   }
-  if (!(await isMember(access, principal.id, role))) throw forbidden();
-  return principal.id;
+  const which = await standing(access, principal.id);
+  if (!isAmong(which, principal.id, role)) throw forbidden();
+  return { id: principal.id, owner: isAmong(which, principal.id, "owner") };
 }
 
-/** Whether this organization's Tenant has them as one of its owners, or its members (1 call). */
-async function isMember(
+type Standing = Awaited<ReturnType<typeof TenantClient.membersWhich>>;
+
+const isAmong = (which: Standing, id: number, role: RunnerRole): boolean =>
+  (role === "owner" ? which.owners : which.members).includes(id);
+
+/** Whether this organization's Tenant has them among its members, and its owners (1 call). */
+async function standing(
   { context, rid }: Account.ContextAccess,
   personId: number,
-  role: RunnerRole,
-): Promise<boolean> {
+): Promise<Standing> {
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
     purpose: "members",
@@ -166,12 +179,11 @@ async function isMember(
     acting: { for: personId },
     rid,
   });
-  const which = await TenantClient.membersWhich(
+  return await TenantClient.membersWhich(
     { TenantDomain: context.env.TenantDomain, token },
     { tenantId: context.entity.accountId },
     { ids: [personId] },
   );
-  return (role === "owner" ? which.owners : which.members).includes(personId);
 }
 
 /**
@@ -186,7 +198,8 @@ async function ownsNow(
   const { accountId, type } = context.entity;
   if (type === "Bot") return false;
   if (type === "User") return personId === accountId;
-  if (!(await isMember(access, personId, "owner"))) return false;
+  if (!isAmong(await standing(access, personId), personId, "owner"))
+    return false;
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
     purpose: "join",
@@ -258,19 +271,25 @@ async function listRunners(
   };
 }
 
-/** GET /runners/:id: one runner not removed. */
+/**
+ * GET /runners/:id: one runner not removed. Where its credential was found is for its owners, who can
+ * end it: to any other member it would say where a live one may be read.
+ */
 async function getRunner(
   access: Account.ContextAccess,
   id: string,
-): Promise<Runner.View> {
-  await requireRunnerRole(access, "member");
+): Promise<Runner.Detail> {
+  const { owner } = await requireRunnerPerson(access, "member");
   const { context } = access;
   const runner = RunnerSql.select(context.sql, {
     accountId: context.entity.accountId,
     id,
   });
   if (runner === undefined || runner.revokedAt !== null) throw noSuchRunner();
-  return Runner.viewOf(runner, Date.now());
+  return {
+    ...Runner.viewOf(runner, Date.now()),
+    keyFound: owner ? RunnerSql.selectKeyFound(context.sql, runner) : null,
+  };
 }
 
 /** POST /runner/link: a computer's socket opened or closed, as its RunnerQueue says. None removed since. */
@@ -435,7 +454,10 @@ function revokeRow(
 ): Runner.Val | undefined {
   return context.storage.transactionSync(() => {
     const runner = RunnerSql.revoke(context.sql, ref, now, by);
-    if (runner !== undefined) queueRemoved(context, { runnerId: runner.id });
+    if (runner !== undefined) {
+      RunnerSql.dropKeyFound(context.sql, ref);
+      queueRemoved(context, { runnerId: runner.id });
+    }
     return runner;
   });
 }
@@ -870,14 +892,30 @@ async function pickRunner(
       };
     return Runner.pickedOf(named, now);
   }
-  // The computer chosen, or the one its conversation is on; else one beside the agent that starts it.
-  const kept = chosen ?? loadOf(body.resumes ?? null);
+  // The computer a person chose: a start waits for it, and says so at once.
+  const conversation = loadOf(body.resumes ?? null);
   const home = loadOf(beside ?? null);
+  const online = (load: Runner.Load): boolean =>
+    Runner.isOnline(load.runner, now);
+  const allowed = loads.filter(may);
+  // Another computer the starter may use that's on and has room, for one whose own is offline (githost#237).
+  const elsewhere = (): Runner.Pick | undefined => {
+    const other = Runner.choose(allowed, now);
+    return other.picked && other.online && other.live < other.capacity
+      ? { ...other, moved: "offline" }
+      : undefined;
+  };
   const pick = ((): Runner.Pick => {
-    if (kept !== undefined) return one(kept);
-    if (home !== undefined && home.live < home.runner.capacity)
+    if (chosen !== undefined) return one(chosen);
+    // The one its conversation is on, while it's there; gone, a new conversation on another goes on
+    // with its role and goal sooner than this one waits for a computer that may not come back.
+    if (conversation !== undefined)
+      return !may(conversation) || online(conversation)
+        ? one(conversation)
+        : (elsewhere() ?? one(conversation));
+    // Beside the agent that starts it, while that computer is on and has room.
+    if (home !== undefined && online(home) && home.live < home.runner.capacity)
       return Runner.pickedOf(home, now);
-    const allowed = loads.filter(may);
     const first = loads[0];
     return allowed.length === 0 && first !== undefined
       ? notAllowed(context, first.runner)

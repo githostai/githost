@@ -7,6 +7,7 @@ import {
   MAX_CLAIMS_CHAIN,
   MAX_GRANT_PATHS,
   checkGrantVersion,
+  type Principal,
   type Token as ClaimsToken,
 } from "@githost/lib/claims";
 import {
@@ -25,7 +26,11 @@ import { countItems } from "@githost/lib/row-meter-part";
 import { HttpError } from "@githost/lib/http-error";
 import { skipParam } from "@githost/lib/page-skip";
 import { reads } from "@githost/directory/d1";
-import { AGENT_IDS, accountByLogin, isAgentId } from "@githost/directory/read";
+import {
+  AGENT_IDS,
+  accountByLoginNow,
+  isAgentId,
+} from "@githost/directory/read";
 import { putAgent, markAgent, takeIdBlock } from "@githost/directory/accounts";
 import * as TenantClient from "@githost/repo/tenant";
 import * as AccountClient from "../account/account-client.ts";
@@ -514,6 +519,31 @@ const grantChanged = (message: string): HttpError =>
   new HttpError({ status: 409, type: "grant-changed", message });
 
 /**
+ * The person who may choose this agent's grant: its person owner, or an owner of its organization (its
+ * Tenant says, 1), with the token that manages the organization's agents where that's how they came.
+ * Anyone else is refused, an agent included: one sets a grant within a person's choice (setGrantAsAgent).
+ */
+async function requireGrantChooser(access: Account.ContextAccess): Promise<{
+  readonly principal: Principal;
+  readonly within: ClaimsToken | undefined;
+}> {
+  const { entity } = access.context;
+  if (entity.type !== "Bot") throw notAnAgent();
+  const principal = AccountOps.principalOf(access);
+  AccountOps.requireNotSession(access);
+  const within = AccountOps.agentsTokenOf(access, entity.ownerId);
+  if (
+    principal === undefined ||
+    principal.kind !== "user" ||
+    // The token manages an organization's agents, never its person's own.
+    ((within !== undefined || !AccountOps.isPersonOwner(access)) &&
+      !(await AccountOps.isOrgOwner(access)))
+  )
+    throw forbidden("Only an agent's owner sets its grant");
+  return { principal, within };
+}
+
+/**
  * PUT /grant: an agent's owner sets its grant, wider or narrower. Its person owner, or an owner of
  * its organization (its Tenant says, 1), on a full credential or the token that manages the
  * organization's agents: then the grant it has and the one it's given both fit inside the token, so
@@ -544,23 +574,10 @@ async function setGrant(
   // A person's choice is made by setting the grant, never written as such: a restore puts one back.
   if (body.chosen !== undefined && body.chosen !== null)
     throw invalid("chosen: only a restore puts back a person's choice");
-  const principal = AccountOps.principalOf(access);
-  if (principal?.kind === "agent")
-    return await setGrantAsAgent(access, principal.id, body, now);
-  AccountOps.requireNotSession(access);
-  const within = AccountOps.agentsTokenOf(access, entity.ownerId);
-  if (
-    principal === undefined ||
-    principal.kind !== "user" ||
-    // The token manages an organization's agents, never its person's own.
-    ((within !== undefined || !AccountOps.isPersonOwner(access)) &&
-      !(await AccountOps.isOrgOwner(access)))
-  )
-    throw new HttpError({
-      status: 403,
-      type: "forbidden",
-      message: "Only an agent's owner sets its grant",
-    });
+  const caller = AccountOps.principalOf(access);
+  if (caller?.kind === "agent")
+    return await setGrantAsAgent(access, caller.id, body, now);
+  const { principal, within } = await requireGrantChooser(access);
   const { version } = body;
   if (version === null) throw invalid("version: the grant's version you read");
   if (within !== undefined) requireWithinToken(within, body.grant);
@@ -1368,6 +1385,13 @@ interface Maker extends Lineage {
   readonly tokenEnd: number | null;
   /** A restore's: the stop that stood on it, made with it (restoreOwned). Absent: none. */
   readonly stop?: Stop.Mark | undefined;
+  /**
+   * A restore's: it was the owner's already, so the most agents an owner may have, or its plan allows,
+   * doesn't refuse it. Either can have been set below what the owner had. Absent: a new agent.
+   */
+  readonly restored?: true | undefined;
+  /** A restore's: when it was made, as the backup has it (never ahead). Absent: now. */
+  readonly createdAt?: number | undefined;
 }
 
 /** An owned agent made, with its first token when one was asked for. */
@@ -1641,7 +1665,10 @@ async function makeOwned(
   const inserted = held === undefined;
   if (held === undefined) {
     const most = CapsOps.capOf(context, "agents");
-    if (AgentsSql.selectLiveCount(context.sql) >= most)
+    if (
+      lineage.restored !== true &&
+      AgentsSql.selectLiveCount(context.sql) >= most
+    )
       throw new HttpError({
         status: 422,
         type: "too_many_agents",
@@ -1661,7 +1688,7 @@ async function makeOwned(
           login +
           " was a retired agent's name: a name isn't given to another agent",
       });
-    PlanOps.requireAgentRoom(context);
+    if (lineage.restored !== true) PlanOps.requireAgentRoom(context);
     if (owner.type === "Organization") await requireNoTeam(access, body.name);
     const accountId = await nextId(context);
     // After the await: the name may have been taken meanwhile.
@@ -1676,7 +1703,7 @@ async function makeOwned(
       name: body.name,
       displayName: body.displayName ?? body.name,
       creatorId,
-      createdAt: now,
+      createdAt: lineage.createdAt ?? now,
       placeholder: false,
     });
   }
@@ -1725,6 +1752,7 @@ async function makeOwned(
         budget: body.budget,
         budgetId,
         ...(lineage.stop === undefined ? {} : { stop: lineage.stop }),
+        createdAt: lineage.createdAt,
       },
     );
   } catch (error) {
@@ -1762,6 +1790,7 @@ async function makeOwned(
       name: body.name,
       makerId: creatorId,
     },
+    lineage.createdAt ?? now,
   );
   // For its creator, who the token is recorded as made by (it ends if they leave its org).
   const token = firstToken
@@ -1837,7 +1866,7 @@ function parseStandingLost(body: unknown): Agents.MemberLeftBody {
 /** POST /agents/restore's body: main's restore fields (scripts/backup.ts), 422 when malformed. */
 function parseRestoreBody(body: unknown): Agents.RebuildBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { name, displayName, creator, grant, token, stopped } = body;
+  const { name, displayName, creator, grant, token, stopped, createdAt } = body;
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
   if (typeof name !== "string" || !validAgentName(name))
@@ -1854,7 +1883,14 @@ function parseRestoreBody(body: unknown): Agents.RebuildBody {
   if (grant !== null && grant !== "pending" && grant !== "empty")
     throw invalid('grant: null, "pending" or "empty"');
   if (typeof token !== "boolean") throw invalid("token: true or false");
+  if (
+    createdAt !== undefined &&
+    createdAt !== null &&
+    (!isId(createdAt) || createdAt > Date.now())
+  )
+    throw invalid("createdAt: null or a time in ms, not ahead");
   return {
+    createdAt: createdAt ?? null,
     name,
     displayName,
     creator: creator === "" ? null : creator,
@@ -1968,7 +2004,8 @@ async function restoredLineage(
     return creator.toLowerCase() === owner.login.toLowerCase()
       ? { creatorId: owner.accountId, chain: [owner.accountId] }
       : undefined;
-  const person = await accountByLogin(reads(context.env.directory), creator);
+  // Whether they may make an agent is decided from them as they stand now.
+  const person = await accountByLoginNow(reads(context.env.directory), creator);
   return person !== undefined &&
     person.type === "User" &&
     !person.revoked &&
@@ -2023,6 +2060,8 @@ async function restoreOwned(
       ...lineage,
       tokenId: null,
       tokenEnd: null,
+      restored: true,
+      ...(body.createdAt === null ? {} : { createdAt: body.createdAt }),
       ...(body.stopped === null
         ? {}
         : {
@@ -2193,7 +2232,8 @@ async function makePlaceholder(
         name: body.name,
         displayName: body.name,
         creatorId: org.accountId,
-        createdAt: now,
+        // The identity's time, as its own Account shows it.
+        createdAt: body.createdAt ?? now,
         placeholder: true,
       });
   }
@@ -2624,6 +2664,7 @@ export {
   requireInReach,
   requireStartsAgents,
   requireChoiceWithin,
+  requireGrantChooser,
   recordChoice,
   selfKey,
   tokenUsed,

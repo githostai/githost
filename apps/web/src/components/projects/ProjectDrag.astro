@@ -524,6 +524,8 @@ import Icon from "../Icon.astro";
   document.addEventListener("submit", (e) => {
     const form = e.target instanceof HTMLFormElement && e.target.matches("form[data-pj-op]") ? e.target : null;
     if (form === null || (boardOf(form) === null && form.closest("[data-pj-flash]") === null)) return;
+    // A button with its own formaction goes to its page (Add item's "Create new issue…").
+    if (e.submitter?.hasAttribute("formaction") === true) return;
     e.preventDefault();
     const body = new URLSearchParams();
     for (const [k, v] of new FormData(form, e.submitter)) if (typeof v === "string") body.append(k, v);

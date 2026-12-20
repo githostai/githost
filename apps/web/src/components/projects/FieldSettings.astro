@@ -115,7 +115,7 @@ const owner = project === undefined ? [] : [{ label: project.ownerLogin, href: p
                       </div>
                     )}
                     {part === o.id && options.length > 1 && (
-                      <Confirm id="pfs-part" title={`Delete ${o.name}?`} action={here} name="op" value="option-delete" confirm="Yes, delete this option" cancel={`${here}#option-${o.id}`}>
+                      <Confirm id="pfs-part" title={`Delete ${o.name}?`} action={here} name="op" value="option-delete" confirm={`Delete ${o.name}`} cancel={`${here}#option-${o.id}`}>
                         {lost(uses(o.id))}{status && " A workflow that sets it will set nothing until you choose another."}
                         <input slot="fields" type="hidden" name="option" value={o.id} />
                       </Confirm>
@@ -201,7 +201,7 @@ const owner = project === undefined ? [] : [{ label: project.ownerLogin, href: p
                         </form>
                       )}
                       {part === it.id && iterations.length > 1 && (
-                        <Confirm id="pfs-part" title={`Delete ${it.title}?`} action={here} name="op" value="iteration-delete" confirm="Yes, delete this iteration" cancel={`${here}#iteration-${it.id}`}>
+                        <Confirm id="pfs-part" title={`Delete ${it.title}?`} action={here} name="op" value="iteration-delete" confirm={`Delete ${it.title}`} cancel={`${here}#iteration-${it.id}`}>
                           {lost(uses(it.id))} The others keep their dates.
                           <input slot="fields" type="hidden" name="iteration" value={it.id} />
                         </Confirm>
@@ -228,7 +228,7 @@ const owner = project === undefined ? [] : [{ label: project.ownerLogin, href: p
             <h2 id="pfs-del-h">Danger zone</h2>
             <div class="set-sheet danger">
               {confirm === "delete" ? (
-                <Confirm id="pfs-del" title={`Delete ${field.name}?`} action={here} name="op" value="delete" confirm="Yes, delete this field" cancel={`${here}#delete`}>
+                <Confirm id="pfs-del" title={`Delete ${field.name}?`} action={here} name="op" value="delete" confirm={`Delete ${field.name}`} cancel={`${here}#delete`}>
                   {read.used === 0 ? "No item has a value in it." : `${used(read.used, "item loses its", "items lose their")} ${field.name}, and it can't be brought back.`} Views and charts that use it go on without it.
                 </Confirm>
               ) : (

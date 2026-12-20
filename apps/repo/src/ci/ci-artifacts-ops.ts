@@ -500,16 +500,22 @@ function shown(
 }
 
 /**
- * GET /ci/artifacts[?run=&name=&per_page=&page=]: ready and expired artifacts, newest first, the
- * repository's or one run's (404 for a run it doesn't have), and how many there are. The repository's
- * are of its newest MAX_SKIP, as far as a page's number reaches.
+ * GET /ci/artifacts[?run=&name=&per_page=&page=&cursor=]: ready and expired artifacts, newest
+ * first, the repository's or one run's (404 for a run it doesn't have), how many there are, and the
+ * cursor of the next page. The total is of the repository's newest MAX_SKIP, as far as a page's
+ * number reaches; a cursor goes on past them, and carries the first page's total.
  */
 function listArtifacts(
   access: Repo.ContextAccess,
   f: { readonly runId: number | undefined; readonly name: string | undefined },
   perPage: number,
   page: number,
-): { readonly total: number; readonly artifacts: Ci.ArtifactVal[] } {
+  after: Ci.ArtifactsAfter | undefined,
+): {
+  readonly total: number;
+  readonly artifacts: Ci.ArtifactVal[];
+  readonly next: Ci.ArtifactsAfter | null;
+} {
   const { context } = access;
   if (
     f.runId !== undefined &&
@@ -517,15 +523,16 @@ function listArtifacts(
       undefined
   )
     notFound("workflow run not found");
-  const { total, rows, looked } = ArtifactsSql.selectListed(
+  const { total, rows, looked, next } = ArtifactsSql.selectListed(
     context.sql,
     f,
     perPage,
     (page - 1) * perPage,
     MAX_SKIP,
+    after,
   );
   countItems(looked);
-  return { total, artifacts: rows.map((r) => ArtifactsSql.valOf(r, r)) };
+  return { total, artifacts: rows.map((r) => ArtifactsSql.valOf(r, r)), next };
 }
 
 /** A listed artifact (ready or expired), else 404. */

@@ -64,6 +64,7 @@
     "./code-version": "./src/code-version.ts",
     "./presign": "./src/presign.ts",
     "./pitr": "./src/pitr.ts",
+    "./quiet": "./src/quiet.ts",
     "./runtime": {
       "types": "./src/runtime.d.ts"
     },

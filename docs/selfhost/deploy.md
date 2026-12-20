@@ -191,23 +191,30 @@ trial's folder, `~/.config/githost/<prefix>`, as private as what you put on the 
 that no other instance in the account uses. [Remove it](#removing-an-instance) when
 you're done, which takes the sign-in provider too, then delete the folder.
 
+To rehearse [giving an instance another's address](#giving-an-instance-another-ones-address), put up two trials and let the
+second one's sign-in work at the first one's address too: `--also-at <the first one's host>`. `--saved-keys-from <folder>`
+passes on to `pnpm selfhost` ([below](#giving-an-instance-another-ones-address)).
+
 ## `pnpm selfhost`'s flags
 
-| Flag                  | What                                                                                                                                                                                                         |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--host <hostname>`   | Required. The instance's hostname, in a zone on the account.                                                                                                                                                 |
-| `--prefix <name>`     | Required. Names its Workers (`<prefix>-web`, …) and resources (`<prefix>-packs`, …).                                                                                                                         |
-| `--env prod`          | `prod` (the default) or `staging`: which files in the secrets folder it reads and keeps, `githost-auth.<env>.env` (sign-in providers, and Stripe's secrets if billing is on) and `githost-system.<env>.env`. |
-| `--secrets-dir <dir>` | The secrets folder, outside the checkout. Default `~/.config/githost/secrets`.                                                                                                                               |
-| `--config <file>`     | The settings file. Default `githost.config.jsonc` at the checkout's root (gitignored; optional).                                                                                                             |
-| `--namespace <n>`     | The first of eight rate limiters' namespace ids, `n` to `n+7`. Default 3001. Two instances in one account need different ones.                                                                               |
-| `--keep-live`         | Deploys over a live instance without the secrets folder: each Worker keeps the secrets and settings it has. A secret new in this version is refused by name, and needs a deploy from the secrets folder.     |
-| `--keep-images`       | With `--keep-live`: keeps the container images that are running.                                                                                                                                             |
-| `--new-images <keys>` | With `--keep-images`: the images to take from this commit instead, such as `engine,backup`. They have to be in the account's registry already.                                                               |
-| `--new-signing-keys`  | Replaces the keys the Workers sign with ([below](#replacing-the-signing-keys)).                                                                                                                              |
-| `--acceptance`        | Also makes `ACCEPTANCE_TOKEN`, which githost's own acceptance tests use.                                                                                                                                     |
-| `--remove`            | Lists the instance's Workers and resources; with `--confirm <prefix>`, deletes them ([above](#removing-an-instance)).                                                                                        |
-| `--confirm <prefix>`  | With `--remove`, the prefix again: deletes what it lists.                                                                                                                                                    |
+| Flag                           | What                                                                                                                                                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--host <hostname>`            | Required. The instance's hostname, in a zone on the account.                                                                                                                                                 |
+| `--prefix <name>`              | Required. Names its Workers (`<prefix>-web`, …) and resources (`<prefix>-packs`, …).                                                                                                                         |
+| `--env prod`                   | `prod` (the default) or `staging`: which files in the secrets folder it reads and keeps, `githost-auth.<env>.env` (sign-in providers, and Stripe's secrets if billing is on) and `githost-system.<env>.env`. |
+| `--secrets-dir <dir>`          | The secrets folder, outside the checkout. Default `~/.config/githost/secrets`.                                                                                                                               |
+| `--config <file>`              | The settings file. Default `githost.config.jsonc` at the checkout's root (gitignored; optional).                                                                                                             |
+| `--namespace <n>`              | The first of eight rate limiters' namespace ids, `n` to `n+7`. Default 3001. Two instances in one account need different ones.                                                                               |
+| `--keep-live`                  | Deploys over a live instance without the secrets folder: each Worker keeps the secrets and settings it has. A secret new in this version is refused by name, and needs a deploy from the secrets folder.     |
+| `--keep-images`                | With `--keep-live`: keeps the container images that are running.                                                                                                                                             |
+| `--new-images <keys>`          | With `--keep-images`: the images to take from this commit instead, such as `engine,backup`. They have to be in the account's registry already.                                                               |
+| `--new-signing-keys`           | Replaces the keys the Workers sign with ([below](#replacing-the-signing-keys)).                                                                                                                              |
+| `--acceptance`                 | Also makes `ACCEPTANCE_TOKEN`, which githost's own acceptance tests use.                                                                                                                                     |
+| `--remove`                     | Lists the instance's Workers and resources; with `--confirm <prefix>`, deletes them ([above](#removing-an-instance)).                                                                                        |
+| `--confirm <prefix>`           | With `--remove`, the prefix again: deletes what it lists. With `--take-address-from`, the instance that stops.                                                                                               |
+| `--take-address-from <prefix>` | Gives this instance the address `--host` names, which that instance has now ([below](#giving-an-instance-another-ones-address)). Without `--confirm` it only looks.                                          |
+| `--undo`                       | With `--take-address-from`: gives the address back.                                                                                                                                                          |
+| `--saved-keys-from <dir>`      | On an instance's first deploy: takes the key that opens people's saved keys and Codespaces secrets from another instance's secrets folder ([below](#giving-an-instance-another-ones-address)).               |
 
 `githost.config.jsonc` holds the settings that aren't secrets: `signin` ([Sign-in](signin.md)),
 `vars` (Worker settings by name, such as `PLANS`; each goes to the Workers that declare it), and
@@ -393,6 +400,62 @@ It's a hard change, so expect some minutes of failures:
 - **The git engine's containers start again** on the new key.
 
 This hasn't been tried on a running instance yet.
+
+## Giving an instance another one's address
+
+When an instance's data is damaged, a backup is restored onto a second one ([In place of a damaged instance](backup.md#in-place-of-a-damaged-instance)).
+Once you've looked at what came back, the second one can take the first one's address, so people carry on where they were:
+
+```sh
+pnpm selfhost --host git.example.com --prefix new --take-address-from gh \
+  --secrets-dir <new's folder> --config <new's settings> --namespace <new's>
+```
+
+Without `--confirm gh` it changes nothing. It says what stands in the way, which Worker has each of the address's hostnames,
+what each answers, and what people would lose. With `--confirm gh`:
+
+1. **The old instance goes quiet.** Each of its Workers gets a version that answers everything `503` with `Retry-After: 60`,
+   and does no work: due alarms are set again for an hour later, schedules do nothing, its queues are paused, and its
+   running containers are stopped. Its data and its Durable Object classes stay exactly as they are.
+2. **Its routes are parked** at `parked-<prefix>.<zone>`, a name with no DNS record, since a Worker can't take a route
+   another has.
+3. **The new instance is deployed at the address,** web last, which takes each hostname from the old one.
+4. **Every address is asked** and has to answer as it did at the new instance's own address, then a sign-in is tried with
+   the token git has for that address.
+
+The move is written down in the new instance's secrets folder (`move.json`) before anything changes. If it stops, the
+same command carries on from there. Until it's finished or undone, no other deploy of the new instance goes ahead, and a
+deploy of a quiet instance is always refused, so neither starts working beside the other.
+
+**What people see.** In a rehearsal on two trial instances, the address answered `503` for about nine and a half
+minutes, almost all of it while the new instance was built and deployed, after about 15 seconds of some requests
+reaching the old code and some the quiet one. The new instance stops answering at its own address.
+
+**What doesn't come across:**
+
+- **Anything done on the old instance since the backup.**
+- **Credentials.** Tokens and sessions are the old instance's. People sign in again and agents get new tokens, as after
+  any [restore](backup.md#a-brand-new-instance). The new instance's sign-in apps have to allow callbacks under the old
+  address, which the command can't check.
+- **Unfinished work.** Jobs and agents' sessions running on the old instance are stopped, and what they hadn't pushed
+  stays there.
+- **Backups.** Both instances back up under the address's name, so from now on the new one's backups go beside the old
+  one's. Name a backup by its `dir` when restoring one.
+
+**Publish restored repositories first** ([Make repositories public again](backup.md#make-repositories-public-again)):
+once somebody has worked in one at the address, only its owner can.
+
+**Undo it** with `--undo --confirm gh`. The new instance goes quiet, the address goes back, and the old one is on its own
+versions again, queues delivering. In the rehearsal its Workers, queues, consumers and container settings were as they had
+been, and its scheduled workflow ran again once it woke. What people did on the new instance at the address stays there,
+quiet, until it's deployed at its own address again.
+
+**Saved keys and Codespaces secrets** are sealed to a key of the old instance's. Give the new one that key on its first
+deploy, before the restore, with `--saved-keys-from <the old instance's secrets folder>`. It takes that key and nothing
+else: with the old one's signing keys, the new one would accept what the old one signed. Don't if the old instance's
+secrets may have leaked; then people save their keys again. Nobody has yet used a key carried across this way.
+
+The old instance isn't deleted. Once you're sure, [remove it](#removing-an-instance).
 
 ## Limits on requests
 

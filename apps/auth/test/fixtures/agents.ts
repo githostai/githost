@@ -466,6 +466,8 @@ const rebuild = {
     grant: "pending",
     token: false,
     stopped: null,
+    // When it was made on the instance the backup came from: what its page and lists show.
+    createdAt: 1_700_000_000_000,
   },
   status: 201,
   answer: {
