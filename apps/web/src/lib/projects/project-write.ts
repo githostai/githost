@@ -962,26 +962,32 @@ export async function projectWrite(
     outcome =
       "bad" in form
         ? refused(`Nothing changed: ${form.bad}.`)
-        : form.op === "move"
-          ? await move(s, found.id, form)
-          : form.op === "set"
-            ? await set(s, found.id, form)
-            : form.op === "field"
-              ? await newFields(s, found.id, form)
-              : form.op === "add"
-                ? await add(s, found.id, form)
-                : form.op === "add-batch"
-                  ? await addBatch(s, found.id, form)
-                  : form.op === "archive" || form.op === "restore"
-                    ? await archive(s, found.id, form)
-                    : form.op === "delete"
-                      ? {
-                          kind: "deleted",
-                          item: undefined,
-                          said: await deleteFromProject(s, found.id, form.item),
-                          undo: undefined,
-                        }
-                      : refused("Nothing changed: the form names no view.");
+        : form.op === "check-owners"
+          ? await checkOwners(s, found.id)
+          : form.op === "move"
+            ? await move(s, found.id, form)
+            : form.op === "set"
+              ? await set(s, found.id, form)
+              : form.op === "field"
+                ? await newFields(s, found.id, form)
+                : form.op === "add"
+                  ? await add(s, found.id, form)
+                  : form.op === "add-batch"
+                    ? await addBatch(s, found.id, form)
+                    : form.op === "archive" || form.op === "restore"
+                      ? await archive(s, found.id, form)
+                      : form.op === "delete"
+                        ? {
+                            kind: "deleted",
+                            item: undefined,
+                            said: await deleteFromProject(
+                              s,
+                              found.id,
+                              form.item,
+                            ),
+                            undo: undefined,
+                          }
+                        : refused("Nothing changed: the form names no view.");
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     outcome = refusedBy(e);
@@ -989,6 +995,22 @@ export async function projectWrite(
   // Back to the view as it was asked for, its overrides kept (a cell's Load more isn't: the board
   // is drawn again from its first pages).
   return withOutcome(href.with({}), outcome);
+}
+
+/** Check the next owners whose items this page hasn't shown (POST /owners/check), saying what's left. */
+async function checkOwners(s: Services, projectId: number): Promise<Outcome> {
+  const { left } = await onProject(s, "project owners check", (a) =>
+    ProjectsClient.checkOwners(a, projectId),
+  );
+  return {
+    kind: "checked",
+    item: undefined,
+    said:
+      left === 0
+        ? "Checked the other owners. What you can read of theirs shows for the next 30 seconds."
+        : `Checked three more owners. ${String(left)} more to check: check again to see their items.`,
+    undo: undefined,
+  };
 }
 
 /** `to`, with the outcome in its address for the page to say. */

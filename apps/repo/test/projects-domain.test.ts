@@ -353,6 +353,29 @@ describe("a Project", () => {
     expect(shown.get(member)).toMatchObject({ type: "Issue" });
     expect(shown.get(stranger)).toEqual({ type: "Redacted", unasked: true });
     expect(await content(stranger)).toMatchObject({ type: "Issue" });
+    const rows = async (token: string) =>
+      new Map(
+        (
+          await ok(
+            call<Projects.FramedViewItems>(P, token, "GET", "/views/0/items"),
+          )
+        ).page.rows.map((i) => [i.itemId, i.content]),
+      );
+    // Checking the other owners asks the next ones, three at most, and the next page shows what they
+    // said, remembered for this caller's credential alone. Someone who can't read the Project asks no one.
+    expect(
+      (await call(P, await sealOf(STRANGER), "POST", "/owners/check", {}))
+        .status,
+    ).toBe(404);
+    expect(
+      await ok(
+        call<Projects.OwnersChecked>(P, owner, "POST", "/owners/check", {}),
+      ),
+    ).toEqual({ left: 0 });
+    expect((await rows(owner)).get(stranger)).toMatchObject({
+      type: "Issue",
+      facts: { title: "From p4803" },
+    });
     // Someone who reads the Project and not the organization's repository sees it redacted, as before.
     await ok(
       call(P, owner, "PUT", "/collaborators", {
@@ -363,6 +386,10 @@ describe("a Project", () => {
     );
     const reader = await sealOf(MEMBER);
     expect(await content(org, reader)).toEqual({ type: "Redacted" });
+    expect((await rows(reader)).get(stranger)).toEqual({
+      type: "Redacted",
+      unasked: true,
+    });
     // Given a role there, they see it; with it taken away, on the next load, they don't: the
     // organization's Tenant is asked each time.
     const invited = await ok(

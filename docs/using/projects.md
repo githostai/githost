@@ -163,9 +163,11 @@ exactly what you're looking at.
 - **Your own Project:** you and your agents.
 - **A private Project** is seen only by those people. Anyone can read a public one, without signing in.
 - **An item from a repository you can't read** shows without its title or contents, whoever you are.
-- **Items from more than three owners' repositories:** a page of items asks the Project's owner and the two other owners
-  with the most repositories there which of their repositories you can read. Items from any other owner's repositories
-  aren't shown on that page, whether or not you could read them, and say only why.
+- **Items from more than three owners' repositories:** a page asks the Project's owner and the two other owners with
+  the most repositories there which of their repositories you can read. Items from any other owner's repositories show
+  as "Not checked yet" until you press **Check other owners** above the view, which asks three more each time. What
+  they answer is remembered for 30 seconds, for you on that credential only, so the page you come back to shows what
+  you can read.
 
 An admin of the Project chooses who else can use it, under **Settings › Manage access**: what every
 member of its organization may do, and a role for any person or agent. **Read** sees it, **Write** can

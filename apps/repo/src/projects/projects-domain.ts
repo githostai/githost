@@ -120,20 +120,90 @@ async function membershipAccess(
 }
 
 /**
+ * Another owner's answer for one caller's credential (Projects.OWNER_ANSWER_MS): the repositories it
+ * was asked about, and those of them the caller reads.
+ */
+interface OwnerAnswer {
+  readonly at: number;
+  readonly asked: ReadonlySet<number>;
+  readonly readable: ReadonlySet<number>;
+}
+
+/** Other owners' answers, remembered for this request's caller on its credential alone. */
+interface Remembered {
+  readonly get: (ownerId: number) => OwnerAnswer | undefined;
+  readonly put: (
+    ownerId: number,
+    asked: readonly number[],
+    readable: readonly number[],
+  ) => void;
+}
+
+/**
+ * The key a caller's remembered answers go by: its claims whole (who, the credential, a token's limits,
+ * an agent's session and grant version), so one credential's never serve another's. A visitor's are
+ * the same for every visitor.
+ */
+function callerKeyOf(opened: OpenedClaims | undefined): string {
+  const c = underMcp(opened)?.claims ?? opened?.claims;
+  return c === undefined ? "visitor" : JSON.stringify(c);
+}
+
+/**
+ * `answers` for one caller: kept OWNER_ANSWER_MS from when the owner answered (reading doesn't extend
+ * it; a new answer replaces it), at most MAX_OWNER_ANSWERS in all, the oldest dropped.
+ */
+function rememberedFor(
+  answers: Map<string, OwnerAnswer>,
+  caller: string,
+): Remembered {
+  const key = (ownerId: number) => caller + "\u0000" + String(ownerId);
+  return {
+    get: (ownerId) => {
+      const k = key(ownerId);
+      const a = answers.get(k);
+      if (a === undefined) return undefined;
+      const age = Date.now() - a.at;
+      if (age >= 0 && age < Projects.OWNER_ANSWER_MS) return a;
+      answers.delete(k);
+      return undefined;
+    },
+    put: (ownerId, asked, readable) => {
+      const k = key(ownerId);
+      answers.delete(k);
+      answers.set(k, {
+        at: Date.now(),
+        asked: new Set(asked),
+        readable: new Set(readable),
+      });
+      for (const oldest of answers.keys()) {
+        if (answers.size <= Projects.MAX_OWNER_ANSWERS) break;
+        answers.delete(oldest);
+      }
+    },
+  };
+}
+
+/**
  * The caller's standing with the Project's owner, and which of `repos` it reads, each answered by its
  * own owner's Tenant, since a Tenant reads only its own repositories: the directory says whose each is
- * (1, one batch), then the Project's owner's Tenant is asked, and those of the
- * Projects.MAX_OWNERS_ASKED - 1 others with the most of them (at most 3, at once). A Tenant's answer
- * counts only for its own repositories. The rest are `unasked`; one the directory doesn't have (gone)
- * is neither.
+ * (1, one batch), then the Project's owner's Tenant is asked, always fresh, and of the others, those
+ * whose remembered answer covers all their repositories here count as it says, and the next ones,
+ * those with the most of them, are asked at once: MAX_OWNERS_ASKED - 1 for a read, and remembered
+ * only by a `round` (POST /owners/check), MAX_OWNERS_ASKED. A read remembers nothing, so a role given
+ * or taken shows on the next page unless the caller checked that owner in the last OWNER_ANSWER_MS. A Tenant's answer counts only for
+ * its own repositories. The rest are `unasked`, and `left` counts their owners; one the directory
+ * doesn't have (gone) is neither.
  */
 async function standingOf(
   env: Env,
   seal: string | undefined,
   directory: Reads,
+  remembered: Remembered,
   ownerId: number,
   repos: readonly number[],
-): Promise<Projects.StandingAnswer> {
+  round: boolean,
+): Promise<Projects.StandingAnswer & Projects.OwnersChecked> {
   const ask = (tenantId: number, ids: readonly number[]) =>
     TenantClient.standingWith(
       { TenantDomain: env.TenantDomain, token: seal },
@@ -141,7 +211,7 @@ async function standingOf(
       ids,
     );
   const unique = [...new Set(repos)];
-  if (unique.length === 0) return ask(ownerId, []);
+  if (unique.length === 0) return { ...(await ask(ownerId, [])), left: 0 };
   const chunks: number[][] = [];
   for (let i = 0; i < unique.length; i += MAX_LOOKUP)
     chunks.push(unique.slice(i, i + MAX_LOOKUP));
@@ -159,48 +229,81 @@ async function standingOf(
     .sort(([a, x], [b, y]) =>
       y.length !== x.length ? y.length - x.length : a - b,
     );
-  const asked = others.slice(0, Projects.MAX_OWNERS_ASKED - 1);
+  const known = new Map<number, OwnerAnswer>();
+  for (const [id, ids] of others) {
+    const a = remembered.get(id);
+    if (a !== undefined && ids.every((r) => a.asked.has(r))) known.set(id, a);
+  }
+  const unknown = others.filter(([id]) => !known.has(id));
+  const asked = unknown.slice(
+    0,
+    round ? Projects.MAX_OWNERS_ASKED : Projects.MAX_OWNERS_ASKED - 1,
+  );
   const own = byOwner.get(ownerId) ?? [];
   // Another owner's Tenant failing leaves its repositories unasked; only the Project's owner's fails the read.
   const [mine, ...theirs] = await Promise.all([
     ask(ownerId, own),
     ...asked.map(([id, ids]) =>
-      ask(id, ids).catch((e: unknown) => {
-        console.error(
-          "an item owner's standing failed; its items are hidden:",
-          e instanceof Error ? e.message : String(e),
-        );
-        return undefined;
-      }),
+      ask(id, ids).then(
+        (answer) => {
+          const readable = answer.readable.filter((r) => ids.includes(r));
+          if (round) remembered.put(id, ids, readable);
+          return readable;
+        },
+        (e: unknown) => {
+          console.error(
+            "an item owner's standing failed; its items are hidden:",
+            e instanceof Error ? e.message : String(e),
+          );
+          return undefined;
+        },
+      ),
     ),
   ]);
-  const of = (ids: readonly number[], answer: Projects.StandingAnswer) =>
-    answer.readable.filter((id) => ids.includes(id));
+  const rest = unknown.slice(asked.length);
   return {
     standing: mine.standing,
     cap: mine.cap,
     readable: [
-      ...of(own, mine),
-      ...asked.flatMap(([, ids], i) => {
-        const answer = theirs[i];
-        return answer === undefined ? [] : of(ids, answer);
+      ...mine.readable.filter((id) => own.includes(id)),
+      ...others.flatMap(([id, ids]) => {
+        const a = known.get(id);
+        return a === undefined ? [] : ids.filter((r) => a.readable.has(r));
       }),
+      ...theirs.flatMap((readable) => readable ?? []),
     ],
     unasked: [
       ...asked.flatMap(([, ids], i) => (theirs[i] === undefined ? ids : [])),
-      ...others.slice(asked.length).flatMap(([, ids]) => ids),
+      ...rest.flatMap(([, ids]) => ids),
     ],
+    left: rest.length,
   };
 }
 
 /** The ports a request reaches through, on the caller's seal. */
-function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
+function portsOf(
+  env: Env,
+  seal: string | undefined,
+  remembered: Remembered,
+): ProjectsOps.ProjectPorts {
   const directory = reads(env.directory);
   const writer = { reads: directory, expected: DIRECTORY_MIGRATIONS.length };
   const repo = { RepoDomain: env.RepoDomain, token: seal };
   return {
     standing: (ownerId, repos) =>
-      standingOf(env, seal, directory, ownerId, repos),
+      standingOf(env, seal, directory, remembered, ownerId, repos, false),
+    checkOwners: async (ownerId, repos) => {
+      const { left } = await standingOf(
+        env,
+        seal,
+        directory,
+        remembered,
+        ownerId,
+        repos,
+        true,
+      );
+      return { left };
+    },
     issue: (repoId, number) => IssuesClient.get(repo, repoId, number),
     texts: async (repoId, numbers) =>
       (await IssuesClient.texts(repo, repoId, numbers)).texts,
@@ -314,6 +417,9 @@ class ProjectDomain extends DurableObject<Env> {
    */
   readonly sql: SqlStorage;
 
+  /** Other owners' answers to callers, remembered briefly (rememberedFor): memory only, gone when it sleeps. */
+  readonly ownerAnswers = new Map<string, OwnerAnswer>();
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     noteUnnamed("Project", ctx.id);
@@ -351,7 +457,8 @@ class ProjectDomain extends DurableObject<Env> {
       try {
         await ProjectsOps.archiveDue(
           storage.sql,
-          portsOf(env, undefined).indexCounts,
+          portsOf(env, undefined, rememberedFor(new Map(), "visitor"))
+            .indexCounts,
           Date.now(),
         );
       } catch (error) {
@@ -562,7 +669,11 @@ class ProjectDomain extends DurableObject<Env> {
       sql,
       storage: this.ctx.storage,
       actor: Audit.actorOf(opened),
-      ports: portsOf(this.env, sealOf(request, opened)),
+      ports: portsOf(
+        this.env,
+        sealOf(request, opened),
+        rememberedFor(this.ownerAnswers, callerKeyOf(opened)),
+      ),
       caller: callerOf(opened),
       now,
     };
@@ -673,6 +784,8 @@ class ProjectDomain extends DurableObject<Env> {
         return json(
           await ProjectsOps.archive(ctx, ProjectsParse.parseArchiveQuery(url)),
         );
+      case "POST /owners/check":
+        return json(await ProjectsOps.checkOwners(ctx));
       case "POST /archive":
         return json(
           await ProjectsOps.setArchived(

@@ -325,8 +325,7 @@ function sorted(
 /** A redacted item's title, as GitHub's own board words it. */
 const REDACTED_TITLE = "You don't have permission to access this item";
 /** An item hidden because its repository's owner wasn't asked (Projects.MAX_OWNERS_ASKED): only why. */
-const UNASKED_TITLE =
-  "Not shown: this Project has items from more than three owners' repositories, and a page checks only three";
+const UNASKED_TITLE = "Not checked yet: from another owner's repository";
 
 function rowOf(
   i: Projects.ItemVal,
@@ -362,6 +361,7 @@ function rowOf(
       itemId: i.itemId,
       position: i.position,
       type: "Redacted",
+      ...(i.content.unasked === true ? { unasked: true as const } : {}),
       title: i.content.unasked === true ? UNASKED_TITLE : REDACTED_TITLE,
       number: null,
       repo: null,
