@@ -427,8 +427,8 @@ function parseEvent(v: unknown): StreamEvent | null {
       const repoId: unknown = Reflect.get(m, "repoId");
       const loginOf: unknown = Reflect.get(m, "loginOf");
       return isAgentSize(size) &&
-        (state === null || isMachineState(state)) &&
-        isIntOrNull(since) &&
+        isMachineState(state) &&
+        isInt(since) &&
         (idle === null || isIdleMinutes(idle)) &&
         isIntOrNull(repoId) &&
         isIntOrNull(loginOf)
