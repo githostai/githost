@@ -91,11 +91,11 @@ export function nameRefused(name: string): string | null {
   if (name.length > 100)
     return "A name is at most 100 characters. Nothing was changed.";
   if (name.startsWith("."))
-    return "A name can’t start with a dot. Nothing was changed.";
+    return "A name can't start with a dot. Nothing was changed.";
   if (!/^[A-Za-z0-9._-]+$/.test(name))
     return "A name is letters, digits, “.”, “-” and “_” only. Nothing was changed.";
   if (/\.(git|wiki)$/i.test(name))
-    return "A name can’t end in .git or .wiki. Nothing was changed.";
+    return "A name can't end in .git or .wiki. Nothing was changed.";
   return null;
 }
 

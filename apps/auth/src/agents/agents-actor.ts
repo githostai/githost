@@ -58,6 +58,10 @@ const agentsPolicies: Queue.Policies<AgentsMessage> = {
     kind: "must-not-be-lost",
     why: "Queued with the move's mark: nothing else brings the paths below a moved agent under its new one, and the tree reads them in path order. A page per alarm, so a subtree of any size costs a fixed amount per invocation; the receiver queues its own successor while a page comes back full, and never throws (rows only).",
     cost: 0,
+    // A full page of REPATH_PAGE (50), measured at 301 read and 102 written (agents-making-agents.test.ts):
+    // each path found by the path index and rewritten with its entry there, about 6 read and 2 written
+    // apiece, then the next page queued. The same at any subtree's size.
+    rows: { read: 360, written: 120 },
   },
 };
 
