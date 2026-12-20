@@ -1,12 +1,13 @@
 // PUT /pulls/:n/update-branch (update-branch.ts): the base's tip into the head branch, judged as a
 // push of it. The world is collab-world's: repository 1001, owned by OWNER, whose pull 1 (the
 // agent's) is `feature` at B into main at A.
-import type { CodeActions } from "@githost/engine/contract";
+import { REBASE_LIMIT, type CodeActions } from "@githost/engine/contract";
 import type { Claims } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import { describe, expect, it } from "vitest";
 import * as EventsSql from "../src/events/events-sql.ts";
 import type * as Merge from "../src/merge/merge.ts";
+import { REBASE_COMMITS } from "../src/merge/merge-routes.ts";
 import { updateBranch } from "../src/merge/update-branch.ts";
 import { OBJECT_ROUTES, OBJECT_ROWS } from "../src/routes.ts";
 import * as Protection from "../src/protection/protection.ts";
@@ -470,5 +471,8 @@ describe("update-branch", () => {
     expect((many.written - one.written) / 200).toBeLessThanOrEqual(
       each.written,
     );
+  });
+  it("counts a rebase's commits up to the engine's own limit", () => {
+    expect(REBASE_COMMITS).toBe(REBASE_LIMIT);
   });
 });

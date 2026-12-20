@@ -223,72 +223,28 @@ function selectLowSeq(sql: SqlStorage): number {
 }
 
 /**
- * The repositories here an account holds a grant on, directly or through a team, each once: those
- * `only` names (null: every one).
+ * The repositories here an account holds a grant on, directly or through a team, each once, counted
+ * to at most `cap`: those `only` names (null: every one).
  */
 function grantedRepos(
   sql: SqlStorage,
   accountId: number,
   only: readonly number[] | null,
+  cap: number,
 ): number {
   return sql
     .exec<{ readonly n: number }>(
       "SELECT COUNT(*) AS n FROM (SELECT repo_id FROM access WHERE account_id = ? " +
         "UNION SELECT g.repo_id FROM team_members AS m " +
-        "JOIN team_grants AS g ON g.team_id = m.team_id WHERE m.account_id = ?)" +
-        (only === null
-          ? ""
-          : " WHERE repo_id IN (SELECT value FROM json_each(?))"),
+        "JOIN team_grants AS g ON g.team_id = m.team_id WHERE m.account_id = ?" +
+        (only === null ? "" : " INTERSECT SELECT value FROM json_each(?)") +
+        " LIMIT ?)",
       accountId,
       accountId,
       ...(only === null ? [] : [JSON.stringify(only)]),
+      cap,
     )
     .one().n;
-}
-
-/** A repository here an account holds a grant on, as the reader sees it named. */
-type SharedRepoRow = {
-  readonly repoId: number;
-  readonly name: string;
-  readonly owner: string;
-  /** Its strongest grant: 3 admin, 2 write or maintain, 1 read or triage. */
-  readonly level: number;
-};
-
-/**
- * The repositories here `accountId` holds a grant on, directly or through a team, that the reader
- * sees (`rank` above 0, and among `granted` unless that's null), by name, at most `limit`, each once
- * with its strongest grant. Local SQL: an index walk of the account's grants.
- */
-function sharedRepos(
-  sql: SqlStorage,
-  accountId: number,
-  rank: ReachSql.RankSql,
-  granted: readonly number[] | null,
-  limit: number,
-): SharedRepoRow[] {
-  return sql
-    .exec<SharedRepoRow>(
-      "SELECT r.repo_id AS repoId, r.name, o.login AS owner, MAX(CASE g.role " +
-        "WHEN 'admin' THEN 3 WHEN 'maintain' THEN 2 WHEN 'write' THEN 2 ELSE 1 END) AS level " +
-        "FROM (SELECT repo_id, role FROM access WHERE account_id = ? " +
-        "UNION ALL SELECT t.repo_id, t.role FROM team_members AS m " +
-        "JOIN team_grants AS t ON t.team_id = m.team_id WHERE m.account_id = ?) AS g " +
-        "JOIN repos AS r ON r.repo_id = g.repo_id JOIN accounts AS o ON o.account_id = r.owner_id " +
-        "WHERE (" +
-        rank.sql +
-        ") > 0" +
-        (granted === null
-          ? ""
-          : " AND r.repo_id IN (SELECT value FROM json_each(?))") +
-        " GROUP BY r.repo_id ORDER BY r.name, r.repo_id LIMIT ?",
-      accountId,
-      accountId,
-      ...rank.args,
-      ...(granted === null ? [] : [JSON.stringify(granted)]),
-      limit,
-    )
-    .toArray();
 }
 
 /**
@@ -340,14 +296,13 @@ function anyEvents(sql: SqlStorage): boolean {
   return sql.exec("SELECT 1 FROM feed_events LIMIT 1").toArray().length > 0;
 }
 
-export type { EventRow, SharedRepoRow };
+export type { EventRow };
 export {
   ALL_TAGS,
   feedMigrations as migrations,
   markReplaced,
   selectReplaced,
   grantedRepos,
-  sharedRepos,
   anyEvents,
   eventsPage,
   pruneEvents,
