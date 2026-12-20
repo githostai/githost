@@ -32,4 +32,12 @@ void test("a field sent empty is there; one not sent is named", () => {
     unsent(form({}), { name: "name", bio: "bio" }),
     "That form had no name or bio, so nothing changed.",
   );
+  assert.equal(
+    unsent(form({}), { name: "name", bio: "bio", url: "website" }),
+    "That form had no name, bio or website, so nothing changed.",
+  );
+  assert.equal(
+    unsent(form({ name: "" }), { name: "name", bio: "bio" }),
+    "That form had no bio, so nothing changed.",
+  );
 });

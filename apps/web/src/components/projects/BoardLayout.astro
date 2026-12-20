@@ -27,6 +27,7 @@ import type { Grid, GridCell, GridColumn, GridGroup, GridRow } from "@githost/re
 import { settable, type KeySet } from "../../lib/projects/moves";
 import { parse } from "@githost/repo/projects-filter";
 import { fillsOf } from "../../lib/projects/filter-fills";
+import { filterWith } from "../../lib/projects/filter-suggest";
 import { movesOf, steerOf, type Steer } from "../../lib/projects/steer";
 import type { LayoutProps } from "../../lib/projects/layout";
 import { fieldsById, spansRepos } from "../../lib/projects/rows";
@@ -65,6 +66,8 @@ const steer = (g: GridGroup, cell: GridCell | undefined, r: GridRow): Steer | un
 const sliced: KeySet[] = grid.slice === null || grid.slice.applied === null || grid.slice.applied === "none" || !settable(grid.slice.applied) ? [] : [{ fieldId: grid.slice.field, key: grid.slice.applied }];
 // What the view's filter says a new item is, where its column and lane say nothing of that field.
 const terms = parse(grid.applied.filter ?? "");
+// A value clicked on a card filters the view by it too, as on GitHub: the term after the filter's.
+const filterBy = (term: string): string => href.with({ filter: filterWith(grid.applied.filter, term) });
 const now = Date.now();
 const presets = (c: GridColumn, g: GridGroup): KeySet[] => {
   const placed: KeySet[] = [
@@ -127,7 +130,7 @@ const boardData =
                     {rows.map((r, ri) => (
                       <>
                         {ri === gapAt && <li class="pj-gap small muted">Earlier items here are on the page before. <a href={href.with({})}>Back to the first ones</a></li>}
-                        <ItemCard row={r} fields={fields} shown={builtIn} spans={spans} omit={omit} steer={steer(g, cell, r)} marked={r.itemId === marked} open={paneHref(href, r.itemId)} />
+                        <ItemCard row={r} fields={fields} shown={builtIn} spans={spans} omit={omit} steer={steer(g, cell, r)} marked={r.itemId === marked} open={paneHref(href, r.itemId)} filterBy={filterBy} />
                       </>
                     ))}
                   </ol>
@@ -170,7 +173,7 @@ const boardData =
                   {rows.map((r, ri) => (
                     <>
                       {ri === gapAt && <li class="pj-gap small muted">Earlier items in this column are on the page before. <a href={href.with({})}>Back to the first ones</a></li>}
-                      <ItemCard row={r} fields={fields} shown={builtIn} spans={spans} omit={omit} steer={g === undefined ? undefined : steer(g, cell, r)} marked={r.itemId === marked} open={paneHref(href, r.itemId)} />
+                      <ItemCard row={r} fields={fields} shown={builtIn} spans={spans} omit={omit} steer={g === undefined ? undefined : steer(g, cell, r)} marked={r.itemId === marked} open={paneHref(href, r.itemId)} filterBy={filterBy} />
                     </>
                   ))}
                 </ol>

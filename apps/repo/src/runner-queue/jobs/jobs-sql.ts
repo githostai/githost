@@ -3,6 +3,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../../migrations/runner-queue/jobs/0001-tables.sql";
 import migration0002 from "../../../migrations/runner-queue/jobs/0002-one-index.sql";
+import migration0003 from "../../../migrations/runner-queue/jobs/0003-waiting.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as RunnerQueue from "../runner-queue.ts";
 import { readResult, readSpec } from "../stored.ts";
@@ -10,6 +11,7 @@ import { readResult, readSpec } from "../stored.ts";
 const jobsMigrations: readonly Migration[] = [
   { aspect: "jobs", version: 1, name: "tables", sql: migration0001 },
   { aspect: "jobs", version: 2, name: "one-index", sql: migration0002 },
+  { aspect: "jobs", version: 3, name: "waiting", sql: migration0003 },
 ];
 
 /** How long a taken job is the runner's before it's offered again. */
@@ -376,13 +378,12 @@ function selectTakeable(sql: SqlStorage, now: number): JobRow[] {
 
 /** When the first lease still held lapses; undefined when none is held. */
 function selectNextLapse(sql: SqlStorage): number | undefined {
-  return (
-    sql
-      .exec<{ readonly at: number | null }>(
-        "SELECT min(lease_until) AS at FROM " + OPEN + " AND state = 'leased'",
-      )
-      .one().at ?? undefined
-  );
+  return sql
+    .exec<{ readonly at: number }>(
+      "SELECT lease_until AS at FROM jobs INDEXED BY jobs_leased " +
+        "WHERE state = 'leased' ORDER BY lease_until LIMIT 1",
+    )
+    .toArray()[0]?.at;
 }
 
 function markDone(
@@ -445,22 +446,55 @@ function countQueued(sql: SqlStorage, now: number): number {
     .one().n;
 }
 
-/** Jobs waiting to be taken that end a session (stop, retire): a container is started for those always. */
-function countQueuedEnds(sql: SqlStorage, now: number): number {
-  return sql
-    .exec<{ readonly n: number }>(
-      "SELECT count(*) AS n FROM " +
-        OPEN +
-        " AND kind IN ('stop', 'retire', 'remove') AND " +
-        "(state = 'queued' OR (state = 'leased' AND lease_until <= ?))",
-      now,
-    )
-    .one().n;
+/** Whether any job is open: a row at most. */
+function anyOpen(sql: SqlStorage): boolean {
+  return sql.exec("SELECT 1 FROM " + OPEN + " LIMIT 1").toArray().length > 0;
+}
+
+/**
+ * Whether any job waits to be taken, as countQueued counts them (queued, or its lease run out). The
+ * first such in seq order ends the read, so it reads past only the leases still held, which a runner's
+ * capacity bounds.
+ */
+function anyQueued(sql: SqlStorage, now: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM " +
+          OPEN +
+          " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?)) LIMIT 1",
+        now,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** The kinds of job that end a session (stop, retire, remove): a container is started for those always. */
+const ENDING =
+  "jobs INDEXED BY jobs_ending WHERE state != 'done' AND kind IN ('stop', 'retire', 'remove')";
+
+/** Whether any job that ends a session waits to be taken: a row or two, however many are open. */
+function anyQueuedEnd(sql: SqlStorage, now: number): boolean {
+  return (
+    sql
+      .exec("SELECT 1 FROM " + ENDING + " AND state = 'queued' LIMIT 1")
+      .toArray().length > 0 ||
+    sql
+      .exec(
+        "SELECT 1 FROM " +
+          ENDING +
+          " AND state = 'leased' AND lease_until <= ? LIMIT 1",
+        now,
+      )
+      .toArray().length > 0
+  );
 }
 
 export type { JobRow };
 export {
-  countQueuedEnds,
+  anyOpen,
+  anyQueued,
+  anyQueuedEnd,
   selectAgent,
   holdsAnything,
   renewHeld,

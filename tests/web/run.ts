@@ -7523,6 +7523,43 @@ jobs:
         const v2 = await audit(path, p.html);
         expect(v2.length === 0, `${path}: ${v2.join("\n    ")}`);
       }
+      // Resolved from the page (githost#358): it folds behind who resolved it, on both tabs, and
+      // Unresolve opens it again; REST agrees each time.
+      const threadOf = async (): Promise<boolean | undefined> =>
+        (
+          await api<{ id: number; thread_resolved?: boolean }[]>(
+            "GET",
+            `/api/v3/repos/acceptance/atlas/pulls/${r2.number}/comments`,
+          )
+        ).find((c) => c.id === root.id)?.thread_resolved;
+      const pr = `/acceptance/atlas/pull/${r2.number}`;
+      r = await b.post(pr, { action: "resolve", comment: String(root.id) });
+      expect(
+        said(r, "done") === "Conversation resolved." &&
+          (r.location ?? "").endsWith(`#thread-${String(root.id)}`) &&
+          (await threadOf()) === true,
+        `resolve: ${r.location}`,
+      );
+      for (const path of [pr, files]) {
+        const p = await b.get(path);
+        expect(
+          /<details class="thread-fold[^"]*"[^>]*>\s*<summary class="thread-resolved[\s\S]*?Resolved by[\s\S]*?Unresolve conversation/.test(
+            p.html,
+          ),
+          `${path}: the resolved thread doesn't fold with Unresolve`,
+        );
+        const v3 = await audit(path, p.html);
+        expect(v3.length === 0, `${path}: ${v3.join("\n    ")}`);
+      }
+      r = await b.post(files, {
+        action: "unresolve",
+        comment: String(root.id),
+      });
+      expect(
+        said(r, "done") === "Conversation unresolved." &&
+          (await threadOf()) === false,
+        `unresolve: ${r.location}`,
+      );
     },
   );
 

@@ -139,7 +139,7 @@ pub fn launch_env(env: Env, base: &[(String, String)], pass_env: &[String]) -> E
 }
 
 /// The lifecycle's steps, in order: what the runner reports as each is done.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Phase {
     /// Features installed and `onCreateCommand` run.
     Created,
@@ -159,6 +159,17 @@ impl Phase {
             Phase::PostCreated => "post-created",
             Phase::Started => "started",
         }
+    }
+
+    pub fn of_name(name: &str) -> Option<Phase> {
+        [
+            Phase::Created,
+            Phase::Updated,
+            Phase::PostCreated,
+            Phase::Started,
+        ]
+        .into_iter()
+        .find(|p| p.name() == name)
     }
 }
 
@@ -1100,6 +1111,7 @@ pub fn create(
     cache: &Path,
     registry: &Registry,
     log: &Log,
+    done: Option<(Phase, Env)>,
     at: &mut dyn FnMut(Phase, &Env),
 ) -> Res<Env> {
     header(dc, log);
@@ -1107,7 +1119,16 @@ pub fn create(
         log.line("This is a recovery container: nothing of devcontainer.json is applied.");
         return Ok(Vec::new());
     }
-    let feature_env = features(dc, place, cache, registry, log)?;
+    let (feature_env, done) = match done {
+        Some((phase, fe)) => {
+            log.line(&format!(
+                "The setup stopped after its {} step: it goes on from there.",
+                phase.name()
+            ));
+            (fe, Some(phase))
+        }
+        None => (features(dc, place, cache, registry, log)?, None),
+    };
     let env = env_of(dc, place, &feature_env);
     for (name, cmd, phase) in [
         ("onCreateCommand", &dc.on_create_command, Phase::Created),
@@ -1122,6 +1143,9 @@ pub fn create(
             Phase::PostCreated,
         ),
     ] {
+        if done.is_some_and(|d| phase <= d) {
+            continue;
+        }
         if let Some(c) = cmd {
             run(
                 name,
@@ -1560,6 +1584,7 @@ mod tests {
                 &dir.join("cache"),
                 &Registry::new(),
                 &log,
+                None,
                 &mut |ph, _| phases.push(ph),
             )
             .unwrap();
@@ -1571,6 +1596,7 @@ mod tests {
                 &dir.join("cache"),
                 &Registry::new(),
                 &log,
+                None,
                 &mut |ph, _| phases.push(ph),
             )
             .unwrap();
@@ -1621,6 +1647,7 @@ mod tests {
             &dir.join("cache"),
             &Registry::new(),
             &log,
+            None,
             &mut |ph, _| seen.push(ph),
         )
         .unwrap_err();
