@@ -137,10 +137,7 @@ void describe("organizations' owners in the directory", () => {
     const [ann, ben] = [await person(w, "ann"), await person(w, "ben")];
     const acme = await org(w, "acme");
     let id = AGENT_IDS;
-    const agent = async (
-      ownerId: number,
-      makerId: number | undefined,
-    ): Promise<number> =>
+    const agent = async (ownerId: number, makerId: number): Promise<number> =>
       (
         await putAgent(w, {
           id: ++id,
@@ -151,7 +148,7 @@ void describe("organizations' owners in the directory", () => {
       ).id;
     assert.deepEqual(await agentsBelow(w.reads, ann), []);
     const own = await agent(ann, ann);
-    await agent(ann, undefined); // from before makers were kept
+    await agent(ann, own);
     const lead = await agent(acme, ann);
     const below = await agent(acme, lead);
     await agent(acme, below);

@@ -74,12 +74,12 @@ performed_via_github_app`.
 An environment's fields are GitHub's: `id, node_id, name, url, html_url, created_at, updated_at,
 protection_rules` (always `[]`) and `deployment_branch_policy` (always null).
 
-## Not yet
+## Where githost differs
 
 - **Protection rules.** `PUT` with `wait_timer`, `prevent_self_review`, `reviewers` or
-  `deployment_branch_policy` asking for a rule answers 422, since nothing would enforce it yet.
+  `deployment_branch_policy` asking for a rule answers 422: githost enforces none.
 - **`auto_merge`** is taken and never merges: the deployment is of the ref as it stands.
 - **Webhooks.** The `deployment` and `deployment_status` events aren't sent, and workflows
   can't be triggered by them.
-- **Actions' `environment:`.** A job naming an environment doesn't make a deployment yet.
+- **Actions' `environment:`.** A job naming an environment makes no deployment.
 - **Retention.** GitHub drops statuses after 90 days; githost keeps them (at most 1,000 a deployment).

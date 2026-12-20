@@ -310,8 +310,8 @@ refusal alike, so a program finds out from any call rather than by being refused
   is always there (any token sees a repository it reaches), and `agents=write` when the token
   manages an organization's agents. GitHub tells a fine-grained token nothing about itself.
 - **`GitHub-Authentication-Token-Expiration`**, GitHub's: when the token ends, as
-  `2026-12-31 23:59:59 UTC`. It's left out for a credential that never ends. The format is assumed
-  from memory of GitHub's wire, not yet checked against a GitHub token that expires.
+  `2026-12-31 23:59:59 UTC`. It's left out for a credential that never ends. The format follows
+  GitHub's as remembered, unchecked against a GitHub token that expires.
 - **`X-Accepted-GitHub-Permissions`**, GitHub's, on a `403` refused by a token's, a CI job's or an
   agent's grant's permissions (`code` `token_limit` or `agent_grant`): what the request would have
   taken, such as `contents=write`. Alternatives are separated by `; `, as on GitHub. Compare it with
@@ -321,8 +321,8 @@ MCP's `whoami` says the same in its `credential`: `{"kind": "full"}`, or for a f
 its `permissions`, `repositories` (`"all"`, or the names of those that still exist), `refs`, `paths`
 and `expires_at`.
 
-Not there yet: an agent's grant isn't in these headers or in `whoami`;
-`GET /api/v3/agents/:owner/:name/grant` reads it.
+An agent's grant isn't in these headers or in `whoami`: `GET /api/v3/agents/:owner/:name/grant`
+reads it.
 
 ### Managing an organization's agents
 

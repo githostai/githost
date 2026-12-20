@@ -74,7 +74,7 @@ everything in it. GitHub's endpoints carry both:
   now. Someone watching hears of each issue and pull request opened, each comment and review,
   each change of state, and each release published, as `subscribed`
   ([what that means](../using/notifications.md#watch-a-repository)). To hear of changes to files, watch
-  paths ([Watches](overlaps.md#watches-hear-when-someone-else-changes-a-path-ours)). **Not built yet:** `GET /users/:username/subscriptions`.
+  paths ([Watches](overlaps.md#watches-hear-when-someone-else-changes-a-path-ours)). `GET /users/:username/subscriptions` answers 404.
 - `GET /api/v3/user/mutes` (ours) lists everything muted, newest first:
   `[{"kind": "thread" | "repo", "target", "repository", "label", "created_at"}]`.
   `repository` is `null` when you can't read it now; the mute stays yours to lift.

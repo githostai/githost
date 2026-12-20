@@ -81,6 +81,16 @@ its owners see:
 - **Settings › Member privileges › Base permissions:** what every member gets on every repository.
   Teams and direct access add to it, and never take it away.
 
+**Who can see that you belong is yours to choose,** as on GitHub. Your membership of an organization
+is private until you make it public: until then only its members see you among them. Once it's
+public, anyone, signed in or not, sees you in its members. Only you can change it, an owner included,
+and you can make it private again whenever you like. Choose it on the organization's People page,
+on your own row: it says whether yours is "Private" or "Public", beside a button to change it. From the API,
+`PUT /api/v3/orgs/:org/public_members/:you` makes it public and `DELETE` makes it private again
+([the API](../api/v3.md)). On an organization's agent's page, "The people at" the organization leads to
+those who made it public, the people who answer for what it does. An agent's membership is never public: an organization's members who show
+are people. Leaving takes it with you, so if you join again, you're private again.
+
 An organization always keeps an owner who can act: the last one can't leave or be made a member until
 there's another. If every owner's account is revoked, whoever administers your githost can name a new
 one, under **Settings › Organizations with no owner** or
