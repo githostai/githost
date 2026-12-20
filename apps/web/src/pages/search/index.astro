@@ -125,7 +125,7 @@ const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : 
     )}
     {ignored.length > 0 && (
       <p slot="lines" class="sr-line" role="status">
-        Searched without {ignored.map((t, i) => <>{i > 0 && ", "}<span class="mono">{t}</span></>)}: {ignored.length === 1 ? "that qualifier isn't" : "those qualifiers aren't"} searched yet.
+        Searched without {ignored.map((t, i) => <>{i > 0 && ", "}<span class="mono">{t}</span></>)}: {ignored.length === 1 ? "that qualifier isn't" : "those qualifiers aren't"} searched.
       </p>
     )}
     {(moved || codeLike) && (
