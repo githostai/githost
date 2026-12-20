@@ -8970,7 +8970,7 @@ jobs:
       const many = Array.from(
         { length: 101 },
         (_, i) =>
-          `![Screen ${String(i + 1)}](/acceptance/atlas/images/00000000-0000-4000-8000-${String(i).padStart(12, "0")})`,
+          `![Screen ${String(i + 1)}](/acceptance/atlas/images/5c1ee7a2-9b4d-4e3f-8a6c-${(0xabcdef000000 + i).toString(16)})`,
       ).join("\n");
       await api(
         "POST",
