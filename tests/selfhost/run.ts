@@ -476,9 +476,11 @@ await check(
       );
     assert(
       wf.includes(
-        "images.ts tag ${{ matrix.dockerfile }} ${{ matrix.target }}",
-      ) && wf.includes("target: ${{ matrix.target }}"),
-      "images.yml doesn't tag and build a stage as images.ts does",
+        'images.ts tag ${{ matrix.dockerfile }} "${{ matrix.target }}" "$digest"',
+      ) &&
+        wf.includes("target: ${{ matrix.target }}") &&
+        wf.includes("format('BASE={0}', steps.tag.outputs.base)"),
+      "images.yml doesn't tag and build a stage, on its base's digest, as images.ts does",
     );
     assert(
       wf.includes("node scripts/selfhost/images.ts tag") &&
