@@ -6,11 +6,5 @@
 -- update: waiting_since moves only when whom it waits on changes.
 ALTER TABLE review_people ADD COLUMN waiting_since INTEGER;
 
-UPDATE review_people SET waiting_since = (
-  SELECT v.waiting_since FROM reviews v
-  WHERE v.repo_id = review_people.repo_id AND v.number = review_people.number
-    AND v.kind = 'pull' AND v.state = 'open'
-);
-
 CREATE INDEX review_people_waiting ON review_people (account_id, waiting_since, repo_id, number)
   WHERE waiting_since IS NOT NULL;
