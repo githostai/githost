@@ -50,13 +50,11 @@ const tenant: Tenant.Port = {
   }),
   chargeCi: () => Promise.resolve(),
   places: () => Promise.reject(new Error("no places here")),
-  isPublic: () => Promise.reject(new Error("no visibility read here")),
   admitCi: () => Promise.resolve({ ok: true as const }),
   settle: async () => {},
   deliver: async (_t, b) => ({ acked: b.events.at(-1)?.seq ?? 0, refused: [] }),
   removeStatus: () => Promise.resolve(),
   audit: () => Promise.resolve(),
-  isPublic: async () => true,
   unlist: () => Promise.resolve(),
   usage: () =>
     Promise.resolve({
