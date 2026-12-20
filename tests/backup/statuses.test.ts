@@ -46,7 +46,10 @@ function instance(): { c: Client; put: unknown[][] } {
     if (method === "POST") {
       const { statuses } = (opts ?? {}).body as { statuses: unknown[] };
       put.push(statuses);
-      return { restored: statuses.length };
+      return {
+        restored: statuses.length,
+        unfound: { speakers: 0, repositories: 0 },
+      };
     }
     if (url.pathname !== "/api/admin/accounts/mona/statuses")
       return { statuses: [], next: null };
