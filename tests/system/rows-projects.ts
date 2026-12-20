@@ -180,6 +180,11 @@ export async function projectActions({
   // §4 prices a draft added, and a view saved, through MCP whole: the act and the 7 rows every Project
   // act pays besides (the person's standing at the Tenant, the rate charge), at most 40 read.
   const MCP_WHOLE = 40;
+  // A use can find the Project just woken, whose first request reads its fields, options, kept
+  // iterations and views whole once (rows.json grows, ProjectDomain GET /): in this world, about 26
+  // fields by the last round, with Priority's and Status's options, and two views, 40 read measured
+  // (views-work's rows run, 2026-12-20). Each action may pay it once, beside its warm figure.
+  const COLD = 40;
   // Grown through GraphQL, several mutations a document: MCP's own rate limit stops a person adding
   // hundreds of items one call at a time, and a document's subrequests are bounded, so MUTATIONS a
   // document.
@@ -424,7 +429,11 @@ export async function projectActions({
         ),
     },
     paste,
-  ];
+  ].map((a) =>
+    a.rows === undefined
+      ? a
+      : { ...a, rows: { ...a.rows, read: a.rows.read + COLD } },
+  );
   return { actions, grow };
 }
 
