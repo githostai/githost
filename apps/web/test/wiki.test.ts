@@ -28,7 +28,13 @@ const index = new WikiIndex([
   "design/shot.png",
   "archive/Principles.md",
   "product/_Footer.md",
+  "images/logo.png",
+  "product/chart.png",
 ]);
+
+const RAW = "/acme/x.wiki/raw?ref=HEAD&path={path}";
+const images = { raw: RAW, file: "product/Product-Status.md" };
+const raw = (path: string) => `/acme/x.wiki/raw?ref=HEAD&amp;path=${path}`;
 
 void test("a page's URL is its name, Home the wiki's root", () => {
   assert.equal(wikiPath("acme/x"), "/acme/x/wiki");
@@ -134,7 +140,12 @@ void test("[[links]] resolve by name, as GitHub's do", () => {
 void test("[[links]] in rendered HTML, never inside code or a link", () => {
   const html =
     '<p>See [[Product Plan]] and [[Mapping draft|the draft]]. <code>[[Plan]]</code> <a href="/x">[[Plan]]</a></p>';
-  const out = wikiLinks(html, { repo: "acme/x", index, canWrite: true });
+  const out = wikiLinks(html, {
+    repo: "acme/x",
+    index,
+    canWrite: true,
+    images,
+  });
   assert.match(
     out,
     /<a class="wk-link" href="\/acme\/x\/wiki\/Product-Plan">Product Plan<\/a>/,
@@ -143,13 +154,90 @@ void test("[[links]] in rendered HTML, never inside code or a link", () => {
     out,
     /<a class="wk-link wk-new" href="\/acme\/x\/wiki\/_new\?name=Mapping-draft" title="Not written yet: create it">the draft<\/a>/,
   );
-  const read = wikiLinks(html, { repo: "acme/x", index, canWrite: false });
+  const read = wikiLinks(html, {
+    repo: "acme/x",
+    index,
+    canWrite: false,
+    images,
+  });
   assert.match(
     read,
     /<a class="wk-link wk-new" href="\/acme\/x\/wiki\/Mapping-draft" title="Not written yet">the draft<\/a>/,
   );
   assert.match(out, /<code>\[\[Plan\]\]<\/code>/);
   assert.match(out, /<a href="\/x">\[\[Plan\]\]<\/a>/);
+});
+
+void test("[[ops/Release Process]] is the page Release-Process: a folder in a link is left out", () => {
+  assert.deepEqual(resolveLink("product/Product Plan", index), {
+    name: "Product-Plan",
+  });
+  assert.deepEqual(resolveLink("elsewhere/Product Plan", index), {
+    name: "Product-Plan",
+  });
+});
+
+void test("[[image.png]] shows the image: beside the page first, then from the wiki's root", () => {
+  const out = wikiLinks(
+    '<p>[[chart.png]] [[images/logo.png|alt=Our logo]] [[/chart.png]] [[https://example.com/a.gif|alt=A &quot;gif&quot;]] [[missing.jpg]] [[evil.png|alt=x" onerror="y]]</p>',
+    { repo: "acme/x", index, canWrite: true, images },
+  );
+  assert.ok(
+    out.includes(`<img src="${raw("product/chart.png")}" alt="">`),
+    out,
+  );
+  assert.ok(
+    out.includes(`<img src="${raw("images/logo.png")}" alt="Our logo">`),
+    out,
+  );
+  // A leading slash is the root's only: not there, so missing as written.
+  assert.ok(out.includes(`<img src="${raw("chart.png")}" alt="">`), out);
+  assert.ok(
+    out.includes(
+      '<img src="https://example.com/a.gif" alt="A &quot;gif&quot;">',
+    ),
+    out,
+  );
+  assert.ok(
+    out.includes(`<img src="${raw("product/missing.jpg")}" alt="">`),
+    out,
+  );
+  assert.ok(!out.includes('" onerror'), out);
+  // Not an image: still a page.
+  assert.match(
+    wikiLinks("<p>[[Product Plan]]</p>", {
+      repo: "acme/x",
+      index,
+      canWrite: true,
+      images,
+    }),
+    /wk-link/,
+  );
+});
+
+void test("Markdown images: the engine's raw address kept when it's there, else the root's; a preview's resolved", () => {
+  const out = wikiLinks(
+    `<p><img src="${raw("product/chart.png")}" alt="a"><img src="${raw("product/images/logo.png")}" alt="b"><img src="images/logo.png" alt="c"><img src="https://example.com/x.png" alt="d"><img src="../../x.png" alt="e"></p>`,
+    { repo: "acme/x", index, canWrite: true, images },
+  );
+  assert.ok(
+    out.includes(`<img src="${raw("product/chart.png")}" alt="a">`),
+    out,
+  );
+  assert.ok(out.includes(`<img src="${raw("images/logo.png")}" alt="b">`), out);
+  assert.ok(out.includes(`<img src="${raw("images/logo.png")}" alt="c">`), out);
+  assert.ok(out.includes('<img src="https://example.com/x.png" alt="d">'), out);
+  assert.ok(out.includes('<img src="../../x.png" alt="e">'), out);
+  const home = wikiLinks('<p><img src="images/logo.png" alt="c"></p>', {
+    repo: "acme/x",
+    index,
+    canWrite: true,
+    images: { raw: RAW, file: undefined },
+  });
+  assert.ok(
+    home.includes(`<img src="${raw("images/logo.png")}" alt="c">`),
+    home,
+  );
 });
 
 void test("_Sidebar.md as navigation: headings group, links are entries, a nested list opens", () => {
