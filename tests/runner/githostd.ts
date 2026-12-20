@@ -1242,7 +1242,7 @@ async function main(): Promise<void> {
   // The other way off: the person removes the computer on githost while an agent is at work there. The
   // same folder joins again as a new computer, githostd having taken its own things off it.
   await check(
-    "removed on githost while an agent works: its session ends there at once, its push is refused, and githost-runner stops it here by itself",
+    "removed on githost while an agent works: its session ends there at once, no push of its lands, and githost-runner stops it here by itself",
     async () => {
       const again = await joinComputer(BASE, {
         session: webSession,
@@ -1339,20 +1339,23 @@ async function main(): Promise<void> {
           ended.ending.why === "its computer was removed",
         `its ending: ${JSON.stringify(ended.ending)}`,
       );
-      // It goes on where it is, and can't push.
+      // It's told to push. githost-runner may stop it before it tries, and a push it tries is refused.
       writeFileSync(join(secondFolder, "go"), "");
-      await until("its push tried", 60, async () => inFolder("push.code"));
-      must(
-        inFolder("push.code") !== "0" &&
-          git(tmp, "ls-remote", authed(url, owner), "refs/heads/second") === "",
-        `its push after the removal: ${String(inFolder("push.out"))}`,
-      );
       // githost refuses the computer's credential from then on, so githost-runner stops the agent
       // itself, keeps its folder, and goes: it exits cleanly, so its service doesn't start it again.
       await until("its process gone", 90, async () =>
         alive() ? undefined : true,
       );
       console.log(`    stopped here ${String(Date.now() - at)} ms after`);
+      const pushed = inFolder("push.code");
+      console.log(
+        `    its push: ${pushed === undefined ? "stopped before it ended" : `exit ${pushed}`}`,
+      );
+      must(
+        pushed !== "0" &&
+          git(tmp, "ls-remote", authed(url, owner), "refs/heads/second") === "",
+        `its push after the removal: ${String(inFolder("push.out"))}`,
+      );
       const exited = await until("githost-runner gone", 30, async () =>
         proc.exitCode === null ? undefined : proc.exitCode,
       );
