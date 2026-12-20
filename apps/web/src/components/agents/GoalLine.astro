@@ -100,7 +100,7 @@ const claims = goal?.state === "says_done";
   .goal-line > summary::-webkit-details-marker { display: none; }
   .goal-says { color: var(--fg-default); font-weight: var(--fw-medium); }
   /* Under its goal, not a section of its own: it takes back the column's gap, as the goal's buttons do. */
-  .goal-call { margin: calc(var(--space-2) - var(--space-6)) 0 0; }
+  .goal-call { margin: calc(var(--space-inline) - var(--gap-section)) 0 0; }
   .goal-label { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
   .goal-sentence { min-width: 0; text-decoration: underline dotted; text-underline-offset: 0.2em; }
   .goal-line[open] .goal-sentence { text-decoration: none; }
