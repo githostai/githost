@@ -3895,8 +3895,10 @@ describe("RepoService POST /git/receive", () => {
         ...engine.domain,
         receivePack: async (access, head, pack) => {
           await sql(r.repoId, (s) => {
-            s.exec("UPDATE receives SET exp = ?", Date.now() - 1);
-            ReceivesOps.sweepReceives(s, Date.now());
+            const { exp } = s
+              .exec<{ exp: number }>("SELECT exp FROM receives")
+              .one();
+            ReceivesOps.sweepReceives(s, exp + 1);
           });
           await drain(r.repoId);
           return engine.domain.receivePack(access, head, pack);
