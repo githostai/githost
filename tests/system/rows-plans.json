@@ -19,7 +19,7 @@
     "ProjectDomain scan: SELECT field_id, state, stale_after FROM open_fields WHERE state != 'filled' OR stale_after IS NOT NULL UNION ALL SELECT field_id, 'options', after FROM stale_options": "stale_options holds a row only for a multi-select field whose options changed and aren't swept yet: none nearly always, one per field at most (MAX_FIELDS); open_fields' half reads its pending index",
     "ProjectDomain scan: SELECT items_all AS n FROM project": "one row: the object's own record (by convention; CHECK on its key would exempt it)",
     "ProjectDomain scan: SELECT items_open AS n FROM project": "one row: the object's own record (by convention; CHECK on its key would exempt it)",
-    "ProjectDomain scan: SELECT kind, enabled, option_id, updated_at FROM workflows": "a fixed handful: one row per kind, its key CHECKed to 5 values",
+    "ProjectDomain scan: SELECT kind, enabled, option_id, updated_at, by_id, by_login, by_type FROM workflows": "a fixed handful: one row per kind, its key CHECKed to 9 values",
     "ProjectDomain scan: UPDATE project SET updated_at = ?": "one row: the object's own record (by convention; CHECK on its key would exempt it)",
     "ProjectDomain scan: UPDATE views SET position = (SELECT key + 1 FROM json_each(?) WHERE value = views.number)": "a fixed handful: a move rewrites every view's position, at most MAX_VIEWS (50)",
     "RepoDomain group: SELECT DISTINCT author_id AS accountId FROM issue_comments WHERE number = ? AND deleted_at IS NULL AND author_id <> ? AND created_at > ? AND created_at <= ?": "to sweep",

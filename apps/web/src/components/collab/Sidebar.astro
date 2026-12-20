@@ -192,6 +192,7 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
 <script>
   // The Projects section's Status menus (components/collab/SideProjects.astro): that section comes
   // later, as a server island, so its presses are listened for here, on the page that holds it.
-  import { fieldMenus } from "../../lib/side-field-menu";
+  import { fieldMenus, projectsSaveLimit } from "../../lib/side-field-menu";
   fieldMenus(document);
+  projectsSaveLimit(document);
 </script>
