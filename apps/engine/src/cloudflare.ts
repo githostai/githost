@@ -65,6 +65,8 @@ interface EngineEnv {
   readonly AGENT_CONTAINER_SECRET: string;
   /** The instance's public origin: where JobEgress sends a job's own calls. */
   readonly RUNNER_GATEWAY: string;
+  /** Every host the instance answers on, comma-separated (config's ownHostsOf); "" locally. */
+  readonly OWN_HOSTS?: string | undefined;
   /**
    * api's default entrypoint (config/workers.ts: engine → api, the one edge outside the graph): what a
    * Container that acts for the instance calls through (api-egress.ts), never the public origin.
