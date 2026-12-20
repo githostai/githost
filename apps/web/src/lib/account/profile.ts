@@ -1717,7 +1717,9 @@ export type AgentAct =
   /** Say what it's for, in a line anyone can read; empty says nothing. */
   | { readonly kind: "bio"; readonly bio: string }
   | { readonly kind: "wake" }
-  | { readonly kind: "revoke" };
+  | { readonly kind: "revoke" }
+  /** For good: its work goes back to its owner, the agents it made to its creator; why, when given. */
+  | { readonly kind: "retire"; readonly reason: string | null };
 
 /** What an act did, for the page's flash: a fund's resume, a start's session. */
 export interface Acted {
@@ -1984,6 +1986,11 @@ export async function agentAct(
     case "revoke":
       await onAccount(s, "auth revoke agent", (a) =>
         AgentsClient.revokeAccount(a, ref),
+      );
+      return none;
+    case "retire":
+      await onAccount(s, "auth retire agent", (a) =>
+        AgentsClient.retireAgent(a, ref, { reason: act.reason }),
       );
       return none;
   }

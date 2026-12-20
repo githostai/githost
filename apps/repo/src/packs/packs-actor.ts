@@ -427,6 +427,13 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "must-not-be-lost",
     why: "A suspended rest's reach check, after a clone ref moved away from a tip it holds: lost, the rest stays suspended, never served, and full clones wait on it and then have the engine build theirs. At most MAX_REACH (8) engine reach calls, one per tip that moved away; an error drops the rest, never thrown.",
     cost: 8,
+    // Measured at 37 read and 2 written with ten branches (cover.test.ts), and two reads more for
+    // each clone ref (its name index's entry and its row): whether a tip moved away from is still
+    // reached is judged against every ref a clone is given, as the advertisement and a cover's start
+    // read them. It's asked only when a ref moves away from what a ready rest holds, and the other
+    // way out, dropping the rest, costs the repository a new cover's build. The fixed part only; the
+    // per-ref part is in tests/system/rows.json's `grows`.
+    rows: { read: 56, written: 5 },
   },
   "packs/check": {
     kind: "must-not-be-lost",

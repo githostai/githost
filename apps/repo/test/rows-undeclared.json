@@ -341,7 +341,6 @@
   "RepoDomain message notify/team-page",
   "RepoDomain message objects/expire",
   "RepoDomain message packs/check",
-  "RepoDomain message packs/cover-reach",
   "RepoDomain message packs/mirror",
   "RepoDomain message packs/orphans",
   "RepoDomain message packs/receive-expire",

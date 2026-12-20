@@ -7,7 +7,11 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { reads } from "@githost/directory/d1";
-import type { DurableObjectStub } from "@cloudflare/workers-types";
+import type {
+  DurableObjectStub,
+  SqlStorage,
+  SqlStorageValue,
+} from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import {
   type CodeActions,
@@ -25,11 +29,13 @@ import * as GitSql from "../src/git/git-sql.ts";
 import * as CoverOps from "../src/packs/cover-ops.ts";
 import * as CoverSql from "../src/packs/cover-sql.ts";
 import * as JobsOps from "../src/packs/jobs-ops.ts";
+import * as PacksActor from "../src/packs/packs-actor.ts";
 import * as ReclaimOps from "../src/packs/reclaim-ops.ts";
 import type { FetchHead } from "../src/packs/packs.ts";
 import { HttpError } from "@githost/lib/http-error";
 import type { CoverFollow } from "../src/git/git.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
+import * as RefsSql from "../src/refs/refs-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { handleRepoService } from "../src/service.ts";
@@ -1554,6 +1560,140 @@ describe("what a fetch reads and writes as a repository's refs grow (githost#220
       ]);
       expect(cursors.reduce((n, x) => n + x.rowsRead, 0)).toBeLessThan(10);
     });
+  });
+});
+
+describe("what a fetch reads of the ref log as pushes go on (githost#220)", () => {
+  /** What movedAwaySince reads from ref_log row `seq` on: the rows it read, and its answer. */
+  function readFrom(
+    sql: SqlStorage,
+    seq: number,
+  ): { readonly read: number; readonly moved: boolean } {
+    const cursors: { readonly rowsRead: number }[] = [];
+    const counting = new Proxy(sql, {
+      get: (target, name) =>
+        name === "exec"
+          ? (query: string, ...args: (string | number | null)[]) => {
+              const cursor = target.exec(query, ...args);
+              cursors.push(cursor);
+              return cursor;
+            }
+          : (Reflect.get(target, name, target) as unknown),
+    });
+    const moved = RefsSql.movedAwaySince(
+      counting,
+      seq,
+      ["refs/heads/", "refs/tags/"],
+      false,
+    );
+    return {
+      read: cursors.reduce((n, x) => n + x.rowsRead, 0),
+      moved: moved !== undefined,
+    };
+  }
+
+  it("moves a ready rest's mark up as refs move on, so a fetch reads a few rows of the log however long it grows", async () => {
+    await messy(945, []);
+    const { rest } = await baseAndRest(945);
+    await inRepo(945, (c) => {
+      // 200 pushes of a branch moving on, none moving a clone ref away from what the rest holds.
+      for (let i = 0; i < 200; i++) {
+        c.sql.exec(
+          "INSERT INTO ref_log (ref, old, new, at, replaced, act) VALUES ('refs/heads/work', ?, ?, 3, 0, 0)",
+          String(i).padStart(40, "a"),
+          String(i + 1).padStart(40, "a"),
+        );
+        CoverOps.refsMoved(c, Date.now());
+      }
+      const after = CoverSql.selectCoverByJob(c.sql, rest.jobId);
+      expect(after).toMatchObject({ state: "ready", checkingSeq: null });
+      const newest = RefsSql.selectNewestSeq(c.sql);
+      const mark = Math.max(after?.logSeq ?? 0, after?.clearedSeq ?? 0);
+      expect(newest - mark).toBeLessThanOrEqual(32);
+      // From the mark, the rows since it; from where the rest was built, every push since.
+      const now = readFrom(c.sql, mark);
+      const built = readFrom(c.sql, after?.logSeq ?? 0);
+      expect(now).toEqual({ read: newest - mark, moved: false });
+      expect(built.read).toBeGreaterThanOrEqual(200);
+      // A queue ref moved away after it is still found, from the mark.
+      queued(c);
+      expect(readFrom(c.sql, mark).moved).toBe(true);
+    });
+  });
+});
+
+describe("what a rest's reach check reads and writes as a repository's refs grow (githost#220)", () => {
+  /** A suspended rest's reach check, with `branches` more branches than the fixture has: its rows. */
+  async function measured(
+    repoId: number,
+    branches: number,
+  ): Promise<{ read: number; written: number }> {
+    await messy(repoId, []);
+    const { rest } = await baseAndRest(repoId);
+    await inRepo(repoId, (c) => {
+      for (let i = 0; i < branches; i++)
+        c.sql.exec(
+          "INSERT INTO refs (name, oid) VALUES (?, ?)",
+          `refs/heads/b${String(i)}`,
+          MAIN,
+        );
+      queued(c);
+      CoverOps.refsMoved(c, Date.now());
+      expect(
+        CoverSql.selectCoverByJob(c.sql, rest.jobId)?.checkingSeq,
+      ).not.toBeNull();
+    });
+    reaching(repoId, true, []);
+    return inRepo(repoId, async (c) => {
+      const cursors: {
+        readonly rowsRead: number;
+        readonly rowsWritten: number;
+      }[] = [];
+      const bound = (target: object, name: string | symbol): unknown => {
+        const value: unknown = Reflect.get(target, name, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      };
+      const sql = new Proxy(c.sql, {
+        get: (target, name) =>
+          name === "exec"
+            ? (query: string, ...args: SqlStorageValue[]) => {
+                const cursor = target.exec(query, ...args);
+                cursors.push(cursor);
+                return cursor;
+              }
+            : bound(target, name),
+      });
+      const storage = new Proxy(c.storage, {
+        get: (target, name) => (name === "sql" ? sql : bound(target, name)),
+      });
+      await CoverOps.reach(
+        { ...c, sql, storage },
+        { type: "packs/cover-reach", jobId: rest.jobId },
+      );
+      expect(CoverSql.selectCoverByJob(c.sql, rest.jobId)).toMatchObject({
+        state: "ready",
+        checkingSeq: null,
+      });
+      return {
+        read: cursors.reduce((n, x) => n + x.rowsRead, 0),
+        written: cursors.reduce((n, x) => n + x.rowsWritten, 0),
+      };
+    });
+  }
+
+  it("reads two rows more for each clone ref, and writes the same however many there are", async () => {
+    const few = await measured(943, 10);
+    const many = await measured(944, 1000);
+    // Whether a tip moved away from is still reached is judged against every clone ref, as a
+    // clone's advertisement and a cover's start read them: two rows each (its name index's entry and
+    // its row), and nothing else grows. Nothing caps it but the repository's refs (rows.json's
+    // `grows`): a cap would need the engine to read the refs itself.
+    expect(many.read - few.read, JSON.stringify({ few, many })).toBe(2 * 990);
+    expect(many.written).toBe(few.written);
+    const declared = PacksActor.policies["packs/cover-reach"].rows;
+    expect(declared).toBeDefined();
+    expect(few.read).toBeLessThanOrEqual(declared?.read ?? 0);
+    expect(few.written).toBeLessThanOrEqual(declared?.written ?? 0);
   });
 });
 

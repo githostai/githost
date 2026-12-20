@@ -12,6 +12,7 @@ import migration0023 from "../../migrations/projects/0023-no-seeding.sql";
 import migration0024 from "../../migrations/projects/0024-charts-over-time.sql";
 import migration0025 from "../../migrations/projects/0025-multi-select.sql";
 import migration0026 from "../../migrations/projects/0026-state-log.sql";
+import migration0027 from "../../migrations/projects/0027-more-workflows.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -34,6 +35,12 @@ const projectsMigrations: readonly Migration[] = [
   },
   { aspect: "projects", version: 25, name: "multi-select", sql: migration0025 },
   { aspect: "projects", version: 26, name: "state-log", sql: migration0026 },
+  {
+    aspect: "projects",
+    version: 27,
+    name: "more-workflows",
+    sql: migration0027,
+  },
 ];
 
 // ---- the Project ----
@@ -3118,19 +3125,27 @@ type WorkflowRow = {
   enabled: number;
   option_id: string | null;
   updated_at: number;
+  by_id: number | null;
+  by_login: string | null;
+  by_type: Projects.ProjectPerson["type"] | null;
 };
+
+/** A workflow as someone changed it: on or off, its option, and who last changed it (none for a copy's). */
+interface WorkflowSet {
+  readonly enabled: boolean;
+  readonly optionId: string | null;
+  readonly updatedAt: number;
+  readonly by: Projects.ProjectPerson | undefined;
+}
 
 /** The workflows someone has changed, by kind; a kind not here runs as GitHub's default. */
 function selectWorkflows(
   sql: SqlStorage,
-): Map<
-  Projects.WorkflowKind,
-  { enabled: boolean; optionId: string | null; updatedAt: number }
-> {
+): Map<Projects.WorkflowKind, WorkflowSet> {
   return new Map(
     sql
       .exec<WorkflowRow>(
-        "SELECT kind, enabled, option_id, updated_at FROM workflows",
+        "SELECT kind, enabled, option_id, updated_at, by_id, by_login, by_type FROM workflows",
       )
       .toArray()
       .map((r) => [
@@ -3139,26 +3154,36 @@ function selectWorkflows(
           enabled: r.enabled === 1,
           optionId: r.option_id,
           updatedAt: r.updated_at,
+          by:
+            r.by_id === null || r.by_login === null || r.by_type === null
+              ? undefined
+              : { id: r.by_id, login: r.by_login, type: r.by_type },
         },
       ]),
   );
 }
 
+/** A workflow set; `by` undefined keeps whoever last changed it (a copy's, or Status's rename). */
 function setWorkflow(
   sql: SqlStorage,
   kind: Projects.WorkflowKind,
   enabled: boolean,
   optionId: string | null,
   at: number,
+  by?: Projects.ProjectPerson,
 ): void {
   sql.exec(
-    "INSERT INTO workflows (kind, enabled, option_id, updated_at) VALUES (?, ?, ?, ?) " +
+    "INSERT INTO workflows (kind, enabled, option_id, updated_at, by_id, by_login, by_type) VALUES (?, ?, ?, ?, ?, ?, ?) " +
       "ON CONFLICT (kind) DO UPDATE SET enabled = excluded.enabled, option_id = excluded.option_id, " +
-      "updated_at = excluded.updated_at",
+      "updated_at = excluded.updated_at, by_id = coalesce(excluded.by_id, by_id), " +
+      "by_login = coalesce(excluded.by_login, by_login), by_type = coalesce(excluded.by_type, by_type)",
     kind,
     enabled ? 1 : 0,
     optionId,
     at,
+    by?.id ?? null,
+    by?.login ?? null,
+    by?.type ?? null,
   );
 }
 
