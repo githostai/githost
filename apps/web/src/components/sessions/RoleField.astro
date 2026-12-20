@@ -35,7 +35,7 @@ const said = why ?? (here !== null && role !== "" ? (roleWrong(here, role) ?? un
       {role !== "" && !known && <option value={role} selected data-wrong={said}>{role}</option>}
     </select>
     <span class="rf-why" id="start-role-why" aria-live="polite">{said}</span>
-    <span class="hint" id="start-role-hint">The file it works from, read when it starts and whenever its context is compacted.</span>
+    <span class="hint" id="start-role-hint">Standing instructions for this kind of work, from a file in the repository. It reads them each time it starts.</span>
   </div>
   <details class="rf-from" open={here !== null && here.wrong !== null}>
     <summary>From <a data-rf-from href={here === null || here.wrong !== null ? undefined : treePath(here.repo, "HEAD", here.folder)} target="_blank" rel="noopener">{here?.repo}</a> <span class="rf-c">Change</span></summary>

@@ -22,8 +22,6 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { CodeActions } from "@githost/engine/contract";
 import {
-  EFFORT_SAID,
-  MODEL_SAID,
   isEffortName,
   isModelName,
   type ModelChoice,
@@ -245,23 +243,29 @@ function roleOf(
   const named = (
     key: "model" | "effort",
     is: (v: unknown) => v is string,
-    said: string,
+    said: (v: string) => string,
   ): string | null => {
     const v = front[key];
     if (v === undefined || v === "") return null;
     if (!is(v))
-      throw fail(
-        422,
-        "no-role",
-        path + ": " + JSON.stringify(v) + " isn't one: " + said,
-      );
+      throw fail(422, "no-role", `${path} asks for ${said(JSON.stringify(v))}`);
     return v;
   };
   return {
     text: body,
     runsOn: {
-      model: named("model", isModelName, MODEL_SAID),
-      effort: named("effort", isEffortName, EFFORT_SAID),
+      model: named(
+        "model",
+        isModelName,
+        (v) =>
+          `the model ${v}, which isn't a model's name. Change it in the file to one such as "claude-opus-5-5"`,
+      ),
+      effort: named(
+        "effort",
+        isEffortName,
+        (v) =>
+          `${v} effort, which isn't a level. Change it in the file to one such as "medium" or "high"`,
+      ),
     },
   };
 }

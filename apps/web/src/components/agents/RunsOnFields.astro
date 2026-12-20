@@ -23,8 +23,10 @@ interface Props {
   open?: boolean;
   /** The line under the fields. */
   hint?: string;
+  /** Said before it only while nothing is picked. */
+  unpicked?: string | undefined;
 }
-const { id, next, base, sent = null, open = false, hint = "Simple work costs less on a smaller model, or at lower effort." } = Astro.props;
+const { id, next, base, sent = null, open = false, hint = "Simple work costs less on a smaller model, or at lower effort.", unpicked } = Astro.props;
 const models = choicesOf(next.model, MODELS, modelLabel);
 const efforts = choicesOf(next.effort, EFFORTS, (e) => e);
 // A refused form's own words come back, else what's chosen for it, else what it gets anyway ("").
@@ -51,7 +53,7 @@ const fromRole = next.model.role || next.effort.role;
       </select>
     </div>
   </div>
-  <p class="hint" id={`${id}-runs-hint`}>{hint}<span data-ro-role hidden={!fromRole}> What its role’s file says is read again at the start.</span>{someChosen && " With no choice, it gets what its role’s file says, else what its creator runs on, else githost’s default."}</p>
+  <p class="hint" id={`${id}-runs-hint`}>{unpicked !== undefined && <span data-ro-unpicked hidden={changed}>{unpicked} </span>}{hint}<span data-ro-role hidden={!fromRole}> What its role’s file says is read again at the start.</span>{someChosen && " With no choice, it gets what its role’s file says, else what its creator runs on, else githost’s default."}</p>
   <div class="field ro-name">
     <label for={`${id}-model-name`}>Another model, by name <span class="muted">(optional)</span></label>
     <input id={`${id}-model-name`} name="model-name" type="text" class="mono" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value={sent?.modelName ?? ""} aria-describedby={`${id}-name-hint`} />
@@ -70,7 +72,9 @@ const fromRole = next.model.role || next.effort.role;
     const named = ro.querySelector<HTMLInputElement>('input[name="model-name"]');
     if (said === null || model === null || effort === null || named === null) continue;
     const pick = (s: HTMLSelectElement) => ({ value: s.value, label: s.selectedOptions[0]?.text ?? "" });
+    const unpicked = ro.querySelector<HTMLElement>("[data-ro-unpicked]");
     const say = () => {
+      if (unpicked !== null) unpicked.hidden = model.value !== "" || effort.value !== "" || named.value.trim() !== "";
       said.textContent = pickedWords(pick(model), pick(effort), named.value.trim());
     };
     // What the person picked of each, kept while a role changes what leaving it alone gives.

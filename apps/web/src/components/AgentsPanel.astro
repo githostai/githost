@@ -94,7 +94,7 @@ const QUIET_MS = 90 * 86_400_000;
           <label for="agent-name">Display name <span class="hint">(optional)</span></label>
           <input id="agent-name" name="name" type="text" maxlength="255" autocomplete="off" placeholder="Review bot" />
         </div>
-        <RunsOnFields id="agent" next={NEW_RUNS_ON} hint="This is what your agents get unless you choose. Simple work costs less on a smaller model." />
+        <RunsOnFields id="agent" next={NEW_RUNS_ON} unpicked="This is what your agents get unless you choose." />
       </div>
       <div class="set-foot">
         <p class="set-foot-note">Its first token is shown once, when it's created; then add it to a repository or a team.</p>

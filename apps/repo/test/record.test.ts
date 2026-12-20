@@ -980,7 +980,9 @@ describe("a role's guide (GET /record/guide)", () => {
     });
     expect(() =>
       RecordGuide.roleOf(path, "---\neffort: very high\n---\n"),
-    ).toThrow(/roles\/lead\.md: "very high" isn't one: effort is/);
+    ).toThrow(
+      /roles\/lead\.md asks for "very high" effort, which isn't a level\. Change it in the file/,
+    );
   });
 
   it("is cut on a line, never inside a character, with the note saying so", () => {

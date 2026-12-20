@@ -54,7 +54,13 @@ export default async function walk(w: Walk): Promise<void> {
   /** What the Role field says is wrong, beside it: not words the model line may repeat. */
   const why = async (what: string): Promise<void> => {
     const now = await page.locator("#start-role-why").innerText();
-    check(what, /roles\/night\.md: "very high" isn't one/.test(now), now);
+    check(
+      what,
+      /roles\/night\.md asks for "very high" effort, which isn't a level\./.test(
+        now,
+      ),
+      now,
+    );
   };
   const line = async (what: string, words: string): Promise<void> => {
     const now = await said();
@@ -215,7 +221,12 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByLabel("Login").fill("sounder");
   await line("new says what it gets", "Opus 5.5, medium effort");
   await page.locator("details[data-ro] > summary").click();
+  const unpicked = page.getByText(
+    "This is what your agents get unless you choose.",
+  );
+  check("it says that's what agents get", await unpicked.isVisible());
   await page.locator("#agent-model").selectOption("claude-haiku-5-5");
+  check("and no longer once a model is picked", !(await unpicked.isVisible()));
   await page.locator("#agent-effort").selectOption("high");
   await four("new-agent-model-picked");
   await page.getByRole("button", { name: "Create agent" }).click();
