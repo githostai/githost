@@ -101,8 +101,8 @@ goal…** gives it a new one. Either works whether or not it has a session. A ru
 the step it's on, an asleep one wakes to read it, and one with no session starts on it when it's next
 started.
 
-While an agent has a session running, **Change goal** is at the top of its page, and the rest is under
-**More** there. Stop… is there whether it has a session or not.
+While an agent has a session running, the rest is under **More** at the top of its page. Stop… is there
+whether it has a session or not.
 
 - **Renew…** carries on the same work in a new session, with a clean context. If its computer refuses
   the new session or doesn't answer, the old one carries on as it was, working or asleep, and you're told.
