@@ -985,44 +985,6 @@ describe("Repo shell", () => {
     expect(aborted).toBe(true);
   });
 
-  it("deletes a purged repository's images, release files and CI objects, and nobody else's", async () => {
-    const f = fakes();
-    const { stub, repoId } = await repo("private", f);
-    const id = String(repoId);
-    const own = [
-      ...Array.from({ length: 3 }, (_, i) => `images/${id}/i${String(i)}`),
-      `releases/${id}/7`,
-      `ci/r${id}/logs/1/parts/0`,
-      `ci/r${id}/caches/k`,
-    ];
-    const others = [
-      `images/${id}0/i`,
-      `releases/${id}0/7`,
-      `ci/r${id}0/logs/1`,
-    ];
-    for (const key of [...own, ...others]) await env.packs.put(key, "x");
-    await stub.fetch("https://repo/", {
-      method: "DELETE",
-      headers: await as(OWNER),
-    });
-    await drain(stub);
-    // Restorable through the window: nothing goes yet, as its packs don't.
-    for (const key of own)
-      expect(await env.packs.head(key), key).not.toBeNull();
-    expect(
-      (
-        await stub.fetch("https://repo/purge", {
-          method: "POST",
-          headers: await as(OWNER),
-        })
-      ).status,
-    ).toBe(202);
-    await drain(stub);
-    for (const key of own) expect(await env.packs.head(key), key).toBeNull();
-    for (const key of others)
-      expect(await env.packs.head(key), key).not.toBeNull();
-  });
-
   it("is deleted for good only by an owner signed in: never an admin, an agent, a token or a connected app", async () => {
     const ADMIN = 41;
     const ORG_OWNER = 42;

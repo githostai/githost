@@ -5,7 +5,6 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0003 from "../../migrations/repo/0003-tables.sql";
 import migration0004 from "../../migrations/repo/0004-deletion-told.sql";
 import migration0005 from "../../migrations/repo/0005-archived-at.sql";
-import migration0007 from "../../migrations/repo/0007-objects-purged.sql";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Migration } from "@githost/lib/migrate";
@@ -17,8 +16,6 @@ const repoMigrations: readonly Migration[] = [
   { aspect: "repo", version: 3, name: "tables", sql: migration0003 },
   { aspect: "repo", version: 4, name: "deletion-told", sql: migration0004 },
   { aspect: "repo", version: 5, name: "archived-at", sql: migration0005 },
-  // repo/6 is archived-at, renumbered on page-fixes' fix/395-repo-6 with deploy 41.
-  { aspect: "repo", version: 7, name: "objects-purged", sql: migration0007 },
 ];
 
 /** The row as SQL holds it: settings as JSON, the version as a counter. */
@@ -358,8 +355,6 @@ interface RepoDeletion {
   readonly purgeDrained: boolean;
   readonly unlisted: boolean;
   readonly released: boolean;
-  /** How many of the R2 prefixes outside the packs the purge has emptied, in order. */
-  readonly objectsPurged: number;
   readonly failures: number;
   readonly lastError: string | null;
   /** When site administrators last heard that the purge is waiting. */
@@ -391,7 +386,6 @@ type RepoDeletionRow = {
   readonly purgeDrained: number;
   readonly unlisted: number;
   readonly released: number;
-  readonly objectsPurged: number;
   readonly failures: number;
   readonly lastError: string | null;
   readonly toldAt: number | null;
@@ -436,7 +430,7 @@ function selectRepoDeletion(sql: SqlStorage): RepoDeletion | undefined {
     .exec<RepoDeletionRow>(
       "SELECT repo_id AS repoId, started_at AS startedAt, restorable_until AS restorableUntil, by_id AS byId, " +
         "last_seq AS lastSeq, marked, drained, uncounted, purged_at AS purgedAt, purged_by AS purgedBy, " +
-        "purge_drained AS purgeDrained, unlisted, released, objects_purged AS objectsPurged, failures, last_error AS lastError, told_at AS toldAt, cause " +
+        "purge_drained AS purgeDrained, unlisted, released, failures, last_error AS lastError, told_at AS toldAt, cause " +
         "FROM repo_deletion LIMIT 1",
     )
     .toArray()[0];
@@ -458,14 +452,6 @@ function selectRepoDeletion(sql: SqlStorage): RepoDeletion | undefined {
 function markRepoDeletionPart(sql: SqlStorage, part: RepoDeletionPart): void {
   // The column name comes from the closed union above, never from input.
   sql.exec("UPDATE repo_deletion SET " + part + " = 1, last_error = NULL");
-}
-
-/** One more of the purge's R2 prefixes outside the packs emptied. */
-function markRepoObjectsPurged(sql: SqlStorage, done: number): void {
-  sql.exec(
-    "UPDATE repo_deletion SET objects_purged = ?, last_error = NULL",
-    done,
-  );
 }
 
 /** The purge begins (an admin's, or the window's end): its parts may run from here. */
@@ -711,7 +697,6 @@ export {
   insertRepoDeletion as insertDeletion,
   selectRepoDeletion as selectDeletion,
   markRepoDeletionPart as markDeletionPart,
-  markRepoObjectsPurged as markObjectsPurged,
   startRepoPurge as startPurge,
   deleteRepoDeletion as deleteDeletion,
   failRepoDeletion as failDeletion,
