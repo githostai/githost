@@ -1,5 +1,5 @@
 // The wiki-text aspect's types: the Tenant's repositories' wiki pages, as their streams send them, for
-// searches across wikis (program#442, notebooks/wiki-search.md).
+// searches across wikis (program#442).
 
 /** One page as its repository's stream carries it. */
 interface Page {

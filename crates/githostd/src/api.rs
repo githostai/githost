@@ -31,6 +31,11 @@ pub struct Agent {
     pub model: Option<String>,
     #[serde(default)]
     pub effort: Option<String>,
+    /// The model Claude Code makes its own small calls on (titles, summaries), where githost holds
+    /// the session to models that don't include its usual one: the session's own, so none of those
+    /// calls is refused at githost's door. Not said: Claude Code's own.
+    #[serde(default)]
+    pub small_model: Option<String>,
 }
 
 fn yes() -> bool {

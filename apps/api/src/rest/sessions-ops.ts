@@ -26,6 +26,7 @@
 // Subrequests, past the caller's (CALLER_CALLS): the agent by login (1); then list 2 (the page, the
 // names), start 2 (the start, the names), PATCH 3 (the live session, the set, the names), renew 3,
 // cancel 2, suspend 2, remove 2, wake 2, transcript 1, usage 1.
+import { updateProfile } from "@githost/auth/account-client";
 import * as Budget from "@githost/auth/budget";
 import * as Session from "@githost/auth/session";
 import * as Ending from "@githost/auth/ending";
@@ -1249,6 +1250,22 @@ async function budgetRoute(call: RestCall, agent: string): Promise<Response> {
 }
 
 /**
+ * {bio}: what the agent is for, in a line on its page, "" for none: auth's PATCH / at its Account (1),
+ * which decides who may (the agent itself, an owner of its organization, or whoever may set its goal).
+ *
+ * @route PUT /api/v3/users/:agent/bio
+ */
+async function bioRoute(call: RestCall, agent: string): Promise<Response> {
+  if (call.request.method !== "PUT") throw notAllowed();
+  const { bio } = await bodyOf(call.request);
+  if (typeof bio !== "string")
+    throw fail(422, 'bio is what the agent is for, in a line; "" for none');
+  const r = await resolve(call, agent, true);
+  const view = await updateProfile(access(call, r), ref(r), { bio });
+  return json({ login: r.agent, bio: view.bio === "" ? null : view.bio });
+}
+
+/**
  * What the agent used and spent by day, newest first: auth's GET /usage/days (1), which decides who
  * may read.
  *
@@ -1449,6 +1466,7 @@ export {
   budgetOut,
   causeOut,
   personWebSession,
+  bioRoute,
   budgetRoute,
   ownUsage,
   ownWebSession,

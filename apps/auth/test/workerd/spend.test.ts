@@ -3183,7 +3183,7 @@ describe("a call to Claude in githost's container", () => {
       await serviceSeal("auth", "budget", { for: ACCOUNTS.person }),
     );
     const calls = await counted(MID, auth, (access) =>
-      BudgetSpendOps.ask(access),
+      BudgetSpendOps.ask(access, { model: null, effort: null }),
     );
     expect(calls).toEqual(["a" + String(ACCOUNTS.agent)]);
     await spendMicros(ACCOUNTS.agent, 1e6);

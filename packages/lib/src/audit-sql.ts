@@ -127,6 +127,29 @@ function removeAuditNames(
   );
 }
 
+/** An account's latest name: null once it was removed. */
+type AuditNamedRow = {
+  readonly id: string;
+  readonly name: string | null;
+  readonly since: number;
+};
+
+/** The accounts named here, by id as text after `after`, at most `limit`: a removed name's too. */
+function selectNamedAccounts(
+  sql: SqlStorage,
+  after: string,
+  limit: number,
+): AuditNamedRow[] {
+  return sql
+    .exec<AuditNamedRow>(
+      "SELECT id, name, since FROM audit_names " +
+        "WHERE kind = 'account' AND id > ? AND until IS NULL ORDER BY id LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray();
+}
+
 interface AuditRow {
   readonly seq: number;
   readonly entry: Audit.Entry;
@@ -211,7 +234,7 @@ function selectAuditPage(sql: SqlStorage, q: AuditPageQuery): Audit.Page {
   let last: number | undefined;
   for (const r of rows) {
     last = r.seq;
-    // Written by the audit_entry trigger, or kept as sent by insertCopy.
+    // Written by the audit_entry trigger, or kept as sent by insertCopies.
     const entry = JSON.parse(r.entry) as Audit.Entry;
     if (
       (q.what === undefined || entry.what === q.what) &&
@@ -337,23 +360,41 @@ function selectAuditNamed(sql: SqlStorage, id: number): boolean {
   );
 }
 
-/** Keep a copy from the object `origin`. One that's here already changes nothing. */
-function insertAuditCopy(
+/** What insertAuditCopies did with the accounts its copies name: how many, and how many were new here. */
+interface AuditNamesKept {
+  readonly named: number;
+  readonly heard: number;
+}
+
+/**
+ * Keep copies from the object `origin`. One that's here already changes nothing. Each account they
+ * name is looked up once, however many of the copies name it.
+ */
+function insertAuditCopies(
   sql: SqlStorage,
   origin: string,
-  copy: Omit<Audit.Copy, "home">,
+  copies: readonly Omit<Audit.Copy, "home">[],
   now: number,
-): void {
+): AuditNamesKept {
+  const names = new Map<number, string>();
+  for (const copy of copies)
+    for (const { id, name } of copy.names)
+      if (!names.has(id)) names.set(id, name);
   // Only for an account this object has no name for: what it heard itself is dated better.
-  for (const { id, name } of copy.names)
-    if (!selectAuditNamed(sql, id))
+  let heard = 0;
+  for (const [id, name] of names)
+    if (!selectAuditNamed(sql, id)) {
       noteAuditName(sql, "account", id, name, now);
-  sql.exec(
-    "INSERT INTO audit_log (origin, origin_seq, entry) VALUES (?, ?, ?) ON CONFLICT (origin, origin_seq) DO NOTHING",
-    origin,
-    copy.seq,
-    copy.entry,
-  );
+      heard++;
+    }
+  for (const copy of copies)
+    sql.exec(
+      "INSERT INTO audit_log (origin, origin_seq, entry) VALUES (?, ?, ?) ON CONFLICT (origin, origin_seq) DO NOTHING",
+      origin,
+      copy.seq,
+      copy.entry,
+    );
+  return { named: names.size, heard };
 }
 
 /** What `id` was called at `at`; its first known name for a time before that. Null: not known, or removed. */
@@ -392,6 +433,7 @@ export {
   insertAuditEntry as entry,
   noteAuditName as noteName,
   removeAuditNames as removeNames,
+  selectNamedAccounts as selectNamed,
   MAX_PAGE,
   selectAuditAfter as selectAfter,
   selectAuditPage as selectPage,
@@ -399,6 +441,6 @@ export {
   selectAuditOut as selectOut,
   ackAuditOut as ackOut,
   auditDrained as drained,
-  insertAuditCopy as insertCopy,
+  insertAuditCopies as insertCopies,
   selectAuditName as nameAt,
 };

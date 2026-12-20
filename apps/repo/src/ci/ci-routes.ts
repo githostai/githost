@@ -1,7 +1,7 @@
 // The ci aspect's routes within the repository's object `r<repoId>`: checks, statuses, and the reads
-// of workflows, runs and jobs, run control (re-run, cancel), and the runner's side (design/repo.md's
-// ci table; logs, artifacts and caches join with their tables).
-// Each: can() once (1), then the aspect's own rows in one transaction.
+// of workflows, runs and jobs, run control (re-run, cancel), and the runner's side (logs, artifacts
+// and caches join with their tables). Each: can() once (1), then the aspect's own rows in one
+// transaction.
 import {
   anonymous,
   FRONTS,
@@ -19,6 +19,12 @@ const read = [anonymous, principal, job, COLLAB];
 const write = [principal, COLLAB];
 /** The writes a job's token may make too, within its `permissions`: never secrets, variables or settings. */
 const jobWrite = [principal, job, COLLAB];
+
+/**
+ * A page of a run's jobs: the attempt's jobs read once for its counts (at most 256, MAX_JOBS), then at
+ * most 100 shown, each with its plan, its summary and whether its run is held.
+ */
+const JOBS_PAGE_ROWS = { read: 256 + 100 * 5 + 10, written: 0 };
 
 /** What a run attempt's logs download says it does, latest attempt or a given one. */
 const RUN_LOGS_SUMMARY =
@@ -555,7 +561,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A run's jobs at its latest attempt, in the order they were made (actions:read): Ci.CheckVal of kind job, paged by `cursor` (at most 100), with `total` (at most 256).",
-    rows: { read: 10, written: 0 },
+    rows: JOBS_PAGE_ROWS,
   },
   {
     aspect: "ci",
@@ -565,7 +571,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A run's jobs at one attempt, as GET /ci/runs/:id/jobs (actions:read).",
-    rows: { read: 10, written: 0 },
+    rows: JOBS_PAGE_ROWS,
   },
   {
     aspect: "ci",

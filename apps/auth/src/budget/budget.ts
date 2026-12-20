@@ -383,12 +383,22 @@ type BudgetBelowAnswer = BudgetAsk | BudgetStanding;
 /**
  * POST /budget/ask's answer, before a call to Claude. `go`: it may, and its cost goes to `budgetId`.
  * `spent`: nothing is left. `ended`: the agent was stopped, or has retired, and no call of its goes,
- * whatever is left.
+ * whatever is left. `beyond`: it asks for a model or effort its session's starter may not start agents on.
  */
 type BudgetAsked =
   | { readonly kind: "go"; readonly budgetId: number }
   | { readonly kind: "spent" }
-  | { readonly kind: "ended"; readonly by: "stop" | "retire" };
+  | { readonly kind: "ended"; readonly by: "stop" | "retire" }
+  | { readonly kind: "beyond"; readonly message: string };
+
+/**
+ * POST /budget/ask's body: what a message call asks for, as the engine read it; null in either, it
+ * named none. Each is held to the limit its session's starter set.
+ */
+interface BudgetAskBody {
+  readonly model: string | null;
+  readonly effort: string | null;
+}
 
 /** GET /budget/used's `by`: what an agent used from this budget, summed over each of these. */
 type BudgetUsedBy = "total" | "session" | "goal" | "day";
@@ -532,6 +542,7 @@ export type {
   BudgetBelowAnswer as BelowAnswer,
   BudgetStanding as Standing,
   BudgetAsked as Asked,
+  BudgetAskBody as AskBody,
   BudgetReader as Reader,
   BudgetReaders as Readers,
 };

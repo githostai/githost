@@ -82,16 +82,20 @@ function pageChanged(sql: SqlStorage, limit: number): FactsChange[] {
     .toArray();
 }
 
-/** Written: each change goes unless a newer one, or a rewrite, came meanwhile. */
+/**
+ * Written: each change goes unless a newer one, or a rewrite, came meanwhile. A statement each, by key:
+ * a row read for each one gone, where one statement over the list reads several.
+ */
 function clearChanged(sql: SqlStorage, written: readonly FactsChange[]): void {
-  if (written.length === 0) return;
-  sql
-    .exec(
-      "DELETE FROM facts_out WHERE repo_id IN (SELECT c.value->>0 FROM json_each(?) c " +
-        "WHERE c.value->>1 >= facts_out.version AND c.value->>2 >= facts_out.rewrite) RETURNING repo_id",
-      JSON.stringify(written.map((c) => [c.repoId, c.version, c.rewrite])),
-    )
-    .toArray();
+  for (const { repoId, version, rewrite } of written)
+    sql
+      .exec(
+        "DELETE FROM facts_out WHERE repo_id = ? AND version <= ? AND rewrite <= ? RETURNING repo_id",
+        repoId,
+        version,
+        rewrite,
+      )
+      .toArray();
 }
 
 function selectState(sql: SqlStorage): FactsState {

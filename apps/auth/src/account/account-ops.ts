@@ -1,4 +1,4 @@
-// The account aspect's ops (design/account.md, "The contract"): construction, the profile, and the
+// The account aspect's ops: construction, the profile, and the
 // caller checks every aspect's routes share. A check reads who is asking from the opened claims,
 // never from a field of the request; authority (an administrator, an owner) is read from rows: this
 // Account's, or the caller's own Account's, asked by auth.
@@ -676,7 +676,7 @@ function isConstructed(error: unknown): boolean {
 }
 
 /**
- * The account's resources in repo, made before its row (design/account.md, "Construction"): a
+ * The account's resources in repo, made before its row: a
  * person's or an organization's Tenant (an agent's home is its owner's), then its Inbox. Each is
  * idempotent, so a create retried after a crash between them finishes the rest.
  */
@@ -773,8 +773,8 @@ function setProfile(
 }
 
 /**
- * May the caller change this profile? The account itself, on a full credential and never a session's
- * token; or, for an
+ * May the caller change this profile, a person's or an organization's? The account itself, on a full
+ * credential and never a session's token; or, for an
  * organization, one of its owners (its Tenant says, 1), whose description (bio) and name it is.
  */
 async function requireProfileEditor(
