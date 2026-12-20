@@ -16,6 +16,6 @@ const parts = note === null || href === undefined ? undefined : quotedIn(note.te
 ---
 {note !== null && (
   <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>
-    {parts === undefined ? note.text : <>{parts.before}<a href={href}>{parts.name}</a>{parts.after}</>}
+    {parts === undefined ? note.text : <>{parts.before}“<a href={href}>{parts.name}</a>”{parts.after}</>}
   </Flash>
 )}
