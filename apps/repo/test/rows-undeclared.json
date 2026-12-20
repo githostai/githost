@@ -310,7 +310,6 @@
   "TenantDomain GET /feed/head",
   "TenantDomain GET /ingest/refused",
   "TenantDomain GET /places",
-  "TenantDomain GET /reviews",
   "TenantDomain GET /statuses",
   "TenantDomain GET /statuses/:id",
   "TenantDomain GET /statuses/beside",
