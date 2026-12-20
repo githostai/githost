@@ -15887,14 +15887,91 @@ describe("the record of who was given access", () => {
       .bind(A.person)
       .run();
     expect(await step()).toBe("mona");
-    // A day on, it was asked before, and still has no such account.
+    // Heard days ago, and the directory still has no such account.
     await runInDurableObject(
       env.TenantDomain.getByName(t()),
       (_: TenantDomain, state: DurableObjectState) => {
-        state.storage.sql.exec("UPDATE logins SET refreshed_at = 1");
+        state.storage.sql.exec("UPDATE audit_names SET since = 1");
       },
     );
     expect(await step()).toBeNull();
+  });
+
+  it("follows the name of somebody only a copied entry names, until their account is deleted", async () => {
+    const ids = Array.from({ length: 102 }, (_, i) => 5_000_001 + i);
+    const [first = 0] = ids;
+    const last = ids.at(-1) ?? 0;
+    await env.directory.batch(
+      ids.map((id) =>
+        env.directory
+          .prepare(
+            "INSERT INTO accounts (id, login, login_lc, type, created_at) VALUES (?1, ?2, ?2, 'User', 1)",
+          )
+          .bind(id, "p" + String(id)),
+      ),
+    );
+    // An agent of another owner's: the directory's accounts never hold one, and its name stays.
+    const agent = AGENT_IDS + 900 * BLOCK_SIZE;
+    await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+      origin: "r" + String(REPOS.orgRepo),
+      copies: [...ids, agent]
+        .map((id, i) => ({
+          seq: 1 + i,
+          entry: JSON.stringify({ v: 1, what: "visibility" }),
+          names: [{ id, name: "p" + String(id) }],
+        }))
+        .slice(0, 100),
+    });
+    await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+      origin: "r" + String(REPOS.orgRepo),
+      copies: [...ids.slice(100), agent].map((id, i) => ({
+        seq: 200 + i,
+        entry: JSON.stringify({ v: 1, what: "visibility" }),
+        names: [{ id, name: "p" + String(id) }],
+      })),
+    });
+    /** A day's walk: every page of it, and the one walk it leaves for the next day. */
+    const walk = (): Promise<(string | null)[]> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t()),
+        async (instance: TenantDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          const waiting = () =>
+            sql
+              .exec<{ payload: string; scheduled: number }>(
+                "SELECT payload, scheduled FROM actor_queue WHERE type = 'reach/audit-names'",
+              )
+              .toArray();
+          expect(waiting()).toHaveLength(1);
+          sql.exec(
+            "UPDATE actor_queue SET scheduled = 0 WHERE type = 'reach/audit-names'",
+          );
+          for (let i = 0; i < 5; i++) await instance.alarm();
+          const left = waiting();
+          expect(left).toHaveLength(1);
+          expect(left[0]?.payload).toContain('"after":""');
+          expect(left[0]?.scheduled).toBeGreaterThan(Date.now() + 3600_000);
+          return [first, last, agent].map((id) =>
+            AuditSql.nameAt(sql, "account", id, Date.now() + 1000),
+          );
+        },
+      );
+    const agentName = "p" + String(agent);
+    expect(await walk()).toEqual([
+      "p" + String(first),
+      "p" + String(last),
+      agentName,
+    ]);
+    // One renamed, and one deleted: the directory keeps its row, marked.
+    await env.directory.batch([
+      env.directory
+        .prepare("UPDATE accounts SET login = 'renamed' WHERE id = ?")
+        .bind(first),
+      env.directory
+        .prepare("UPDATE accounts SET retired_at = 2, revoked = 1 WHERE id = ?")
+        .bind(last),
+    ]);
+    expect(await walk()).toEqual(["renamed", null, agentName]);
   });
 
   it("says what a purge took away, and that nobody did it by hand", async () => {

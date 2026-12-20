@@ -248,7 +248,9 @@ Words match repository names and descriptions, as whole words or prefixes. Quali
 and `pushed:` with GitHub's date syntax (`>2026-01-01`, `>=`, `<`,
 `<=`, `2026-01-01..2026-02-01`, `2026-01-01`). Qualifiers alone are a valid query
 (`q=org:acceptance`). `sort=updated` orders by last push; otherwise best match. Any other qualifier is ignored.
-Only the first 100 results are available (422 past that). A repository is
+Best match, and `sort=updated` newest first, page to GitHub's 1,000 results by `page=` as
+usual. `sort=stars`, `forks` or `help-wanted-issues`, and `order=asc`, give only the first 100
+(422 past that): they'd need an index of their own to go further. A repository is
 searchable by name as soon as it's created, before anything is pushed; a new description is
 found a few seconds after it's saved. `pushed_at` moves in steps of an hour: a repository pushed
 to every minute shows the first push of each hour (the cost of not writing the shared list on
@@ -290,9 +292,14 @@ titles. Qualifiers:
 `has:` and `no:` with `parent-issue`, `type` or `sub-issues` (issues only; a type its organization deleted is none),
 `comments:` (`>3`, `1..5`), `created:`, `updated:`, `closed:`, `merged:` (date syntax as
 above), and `repo:` (at most one; without it, every repository you can read). Any other qualifier is ignored.
-Only the first 100 results are available (422 past that). `sort=created` or `comments`, or
-`order=asc`, orders the 100 most recently updated matches, so `incomplete_results` is `true` when
-more matched. Without
+Newest update first (no `sort`, or `sort=updated`), it pages to GitHub's 1,000 results: follow
+the `Link` header's `next`, as `gh` and Octokit do. Past the first page its `page=` is a long
+number naming where the last page stopped, kept for ten minutes; an older one is refused (422),
+and a search started again from page 1 goes on. If the next page couldn't be kept, you still get
+this one, with no `next` and `incomplete_results: true`. Plain `page=2`, `3` and so on work within the
+first 100. `sort=created` or `comments`, or `order=asc`, orders the 100 most recently updated
+matches, so `incomplete_results` is `true` when more matched, and two `repo:` repositories keep to
+the first 100 too: going further would need an index per sort. Without
 `is:issue` or `is:pr` it answers both (GitHub now asks for one; we don't).
 
 In a private repository, a token or an agent's grant finds issues only with its `issues`

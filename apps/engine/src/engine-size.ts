@@ -174,9 +174,8 @@ export function grown(known: EngineSize, headers: Headers): EngineSize {
 
 /**
  * Push bytes an engine takes in before it is restarted: half its memory. On macOS the engine's
- * anonymous memory grew by about a pack's size per push and stayed (program notebook
- * engine-ceiling.md, "Unexplained: anonymous memory that stays"), so a run of big pushes inside one
- * idle window could exhaust a basic engine. Until the first deploy's RssAnon check says whether
+ * anonymous memory grew by about a pack's size per push and stayed, so a run of big pushes inside
+ * one idle window could exhaust a basic engine. Until the first deploy's RssAnon check says whether
  * Linux keeps it too, the Engine DO restarts an engine past this, between requests.
  */
 export function restartAfter(c: EngineClass): number {

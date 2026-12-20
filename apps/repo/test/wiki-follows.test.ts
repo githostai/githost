@@ -409,6 +409,81 @@ describe("a wiki follows its repository", () => {
     ).toBe(404);
   });
 
+  it("its kept tips are listed, restored and removed by whoever may the repository's", async () => {
+    const { repoId, wikiId } = await withWiki("public");
+    const asks = [
+      ["GET", "/refs/kept"],
+      ["GET", "/refs/kept/removed"],
+      ["POST", "/refs/kept/99/restore", {}],
+      // Not a full id, so it's let through (400) without starting a removal.
+      ["POST", "/refs/kept/removals", { commit: "short" }],
+      ["GET", "/refs/kept/removals/1"],
+      ["POST", "/refs/kept/removals/1/confirm", {}],
+      ["DELETE", "/refs/kept/99"],
+      ["DELETE", "/refs/kept"],
+    ] as const;
+    const all = async (id: number): Promise<readonly number[]> => {
+      const out: number[] = [];
+      for (const [method, path, body] of asks)
+        out.push(await status(HELPER, id, method, path, body));
+      return out;
+    };
+    // Reads: listed for a writer. 404 is a tip or removal that isn't there, told to who may ask.
+    const may = {
+      none: [403, 403, 403, 403, 403, 403, 403, 403],
+      read: [403, 403, 403, 403, 403, 403, 403, 403],
+      write: [200, 200, 404, 403, 403, 403, 403, 403],
+      admin: [200, 200, 404, 400, 404, 404, 404, 202],
+    } as const;
+    for (const role of ["none", "read", "write", "admin"] as const) {
+      // A role named for the wiki itself decides nothing: its repository's does.
+      roles.set(roleKey(wikiId, HELPER.id), "admin");
+      if (role !== "none") roles.set(roleKey(repoId, HELPER.id), role);
+      await wire(repoId);
+      await wire(wikiId);
+      expect([role, await all(repoId)]).toEqual([role, may[role]]);
+      expect([role, await all(wikiId)]).toEqual([role, may[role]]);
+    }
+  });
+
+  it("a private one's kept tips say nothing of it to someone with no role: the same 404 as no repository", async () => {
+    const { wikiId } = await withWiki("private");
+    const reads = [
+      ["GET", "/refs/kept"],
+      ["GET", "/refs/kept/removed"],
+      ["GET", "/refs/kept/removals/1"],
+    ] as const;
+    const writes = [
+      ["POST", "/refs/kept/99/restore"],
+      ["POST", "/refs/kept/removals"],
+      ["POST", "/refs/kept/removals/1/confirm"],
+      ["DELETE", "/refs/kept/99"],
+      ["DELETE", "/refs/kept"],
+    ] as const;
+    const asks = [
+      ...[...reads, ...writes].map((ask) => [HELPER, ...ask] as const),
+      // A signed-out write is 401 at the API, before any name is looked up.
+      ...reads.map((ask) => [null, ...ask] as const),
+    ];
+    for (const [who, method, path] of asks) {
+      const res = await call(
+        who,
+        wikiId,
+        method,
+        path,
+        method === "POST" ? {} : undefined,
+      );
+      const body: unknown = await res.json();
+      expect([who?.login, method, path, res.status, body]).toEqual([
+        who?.login,
+        method,
+        path,
+        404,
+        { type: "not-found", message: "Not Found" },
+      ]);
+    }
+  });
+
   it("its repository can't be asked: closed to everyone, a public one too", async () => {
     const p = await withWiki("public");
     answers = false;

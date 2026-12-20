@@ -1,4 +1,4 @@
-// Every route the RunnerQueue Domain serves (program design/runner-queue.md, "Routes"). Paths are
+// Every route the RunnerQueue Domain serves. Paths are
 // within the object, `r<runnerId>`. "Principal" is the runner row's owner (a person, or a member
 // acting for the org on the row), checked against the row. "Runner" is the runner seal auth's
 // runner verify mints, meeting the notebook's five conditions. The fetch path makes no outside
@@ -40,7 +40,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     accepts: [principal, runner, service(["auth"], "runner-removed")],
     subrequests: 1,
     summary:
-      "Revoke: the runner takes nothing more, and its socket is closed. The owner's; the runner's own as it removes itself (githostd's `leave`, its seal naming this runner and its owner); or auth's `runner-removed` seal acting for the owner on the row, which auth's actor queue sends after the runner's row is revoked there, until it lands. Idempotent.",
+      "Revoke: the runner takes nothing more, its socket is closed, and every session it has ends. The owner's; the runner's own as it removes itself (githostd's `leave`, its seal naming this runner and its owner); or auth's `runner-removed` seal acting for the owner on the row, which auth's actor queue sends after the runner's row is revoked there, until it lands. Idempotent.",
   },
   {
     aspect: "runner-queue",

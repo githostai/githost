@@ -1,12 +1,12 @@
-// Contract replay (system-design.md, "How a route changes shape", rule 7): repo's Inbox and reads
+// Contract replay: repo's Inbox and reads
 // fixtures, the ones a registered tool's call stands for, replayed through the tool. The fake answers
 // the fixture's status and answer; the test checks the tool's client sent exactly the fixture's
 // request (object, method, path and query, body) and that the tool answered from the fixture.
 //
 // The caller differs on purpose: repo's Inbox fixtures name a bare principal seal, and mcp sends
-// S(mcp, inbox) on the seal, as every Domain call from a front does (system-design.md, "Claims on a
-// call"). Until Inbox's routes accept service(FRONTS, "inbox"), that's recorded in design/mcp.md's
-// open questions rather than papered over here: the test checks mcp's claim, not the fixture's.
+// S(mcp, inbox) on the seal, as every Domain call from a front does.
+// Until Inbox's routes accept service(FRONTS, "inbox"), that stays rather than being papered over
+// here: the test checks mcp's claim, not the fixture's.
 import { describe, expect, it } from "vitest";
 import { ACCOUNTS } from "../../auth/test/fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../../auth/test/fixtures/session.ts";

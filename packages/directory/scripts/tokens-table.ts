@@ -1,6 +1,6 @@
 // Writes src/tokens-table.ts: the fact stores' FTS5 tokenizer (`unicode61 remove_diacritics 2`)
 // read back from SQLite itself, one codepoint at a time, so search's root can tokenize exactly as
-// the stores do (notebooks/search-ranking.md, "Reads"). test/tokens.test.ts checks the table
+// the stores do. test/tokens.test.ts checks the table
 // against SQLite on every codepoint; run this again only if that test fails after an upgrade:
 //   node packages/directory/scripts/tokens-table.ts
 import { writeFileSync } from "node:fs";

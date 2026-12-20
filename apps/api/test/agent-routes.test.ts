@@ -72,6 +72,24 @@ describe("REST v3 an agent's budget", () => {
   });
 });
 
+describe("REST v3 what an agent is for", () => {
+  it("writes its bio, and takes it away; without one, 422 before any call", async () => {
+    const w = world();
+    const auth = "Bearer " + w.accounts.person.token;
+    const put = async (body: unknown) =>
+      await call(w, "PUT", "/api/v3/users/mona/scout/bio", { auth, body });
+    const r = await put({ bio: "Keeps clones fast." });
+    expect([r.status, r.body]).toEqual([
+      200,
+      { login: "mona/scout", bio: "Keeps clones fast." },
+    ]);
+    expect((await put({ bio: "" })).body).toMatchObject({ bio: null });
+    const before = w.sent.filter((s) => s.method === "PATCH").length;
+    expect((await put({ name: "Scout" })).status).toBe(422);
+    expect(w.sent.filter((s) => s.method === "PATCH")).toHaveLength(before);
+  });
+});
+
 describe("REST v3 adopt", () => {
   it("makes the caller the agent's creator, answering its creator and chain by login", async () => {
     const w = world();

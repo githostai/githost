@@ -292,7 +292,7 @@ fn a_wave_of_clones_builds_each_pack_once_and_bounds_the_builds_it_runs() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// Followed from R2 (`x-githost-follow`, program clone-via-r2.md): the answer is the protocol lines
+/// Followed from R2 (`x-githost-follow`): the answer is the protocol lines
 /// and the flight's name; the pack is in the parts the engine stores, the same bytes a streamed
 /// clone gets; the follow says each part as it's stored, then the end. A clone that asks again
 /// gets the same flight.
@@ -353,8 +353,8 @@ fn a_followed_clone_is_answered_at_once_and_its_pack_is_in_r2() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// A reader (`GITHOST_ENGINE_READER=1`, program design/engine-reads.md) serves reads alone. It builds from the
-/// packs a request lists and no others, whatever else it holds (I3). Full, it turns a try with a
+/// A reader (`GITHOST_ENGINE_READER=1`) serves reads alone. It builds from the
+/// packs a request lists and no others, whatever else it holds. Full, it turns a try with a
 /// second choice away before reading it, as `reader-busy`, while a last choice queues for room.
 #[test]
 fn a_reader_serves_what_it_is_granted_and_turns_tries_away_when_full() {

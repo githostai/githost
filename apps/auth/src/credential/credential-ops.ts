@@ -1,4 +1,4 @@
-// The credential aspect's ops (design/account.md, "Verify"): verify, the one place a principal seal is
+// The credential aspect's ops: verify, the one place a principal seal is
 // minted, and sealRunner, the one place a runner's is; tokens; and web sessions. A raw credential is
 // hashed and found by its hash: its text is never stored. Every refusal of a credential is the same
 // 401, so none says more than another, but for one: a token an ended agent really held is told that

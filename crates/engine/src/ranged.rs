@@ -673,8 +673,8 @@ pub(crate) fn index_key(key: &str) -> Option<String> {
 }
 
 /// Store the index at `idx` of the pack under `key`, beside it in R2, trying twice, 400 ms apart. Every listed
-/// pack needs its index there, or each cold reader downloads and indexes the whole pack
-/// (engine-reads.md I1), so a caller that stores a pack fails, and takes the pack back, when this
+/// pack needs its index there, or each cold reader downloads and indexes the whole pack,
+/// so a caller that stores a pack fails, and takes the pack back, when this
 /// does. A key that isn't a pack's has no index, and is Ok.
 pub(crate) fn store_index(cfg: &Cfg, key: &str, idx: &Path) -> Res<()> {
     let Some(k) = index_key(key) else { return Ok(()) };
@@ -1106,7 +1106,7 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
-    /// A pack already in R2 (push-via-r2.md): read from there, only its index written, nothing
+    /// A pack already in R2: read from there, only its index written, nothing
     /// deleted, and asked again (a retry after a cut) the same answer, with one index.
     #[test]
     fn a_stored_pack_is_received_from_r2_and_answers_the_same_when_asked_again() {

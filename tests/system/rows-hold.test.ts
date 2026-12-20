@@ -21,6 +21,7 @@ import {
   leastEach,
   wholeRows,
   wholeShares,
+  batchSenders,
   causedUses,
   formatLeft,
   leftQueued,
@@ -683,6 +684,57 @@ void describe("causedUses", () => {
     const all = (us: readonly Use[]): number =>
       us.reduce((a, u) => a + u.read, 0);
     deepStrictEqual(all(caused) + all(left), all(uses));
+  });
+
+  // A Workers Queue's batch, in a trace of its own (b1), reaches the account its message names.
+  const batch = (sentBy: string | null): Use =>
+    use({
+      class: "AccountDomain",
+      trace: "b1",
+      sentBy,
+      path: "/session/wake-check",
+      read: 21,
+      start: 6,
+    });
+
+  void it("counts a queue's batch whose message the action sent, itself or through an alarm that ran for it", () => {
+    for (const by of ["t1", "a1", "a-request-that-reached-no-object"])
+      deepStrictEqual(
+        causedUses([...uses, batch(by)]).filter((u) => u.trace === "b1").length,
+        1,
+        by,
+      );
+  });
+
+  void it("leaves a batch to the background when a background alarm sent its message, or it was sent before", () => {
+    for (const by of ["a3", null]) {
+      const all = [...uses, batch(by)];
+      const caused = causedUses(all);
+      deepStrictEqual(caused.filter((u) => u.trace === "b1").length, 0);
+      deepStrictEqual(
+        notCaused(all, caused).filter((u) => u.trace === "b1").length,
+        1,
+      );
+    }
+  });
+
+  void it("takes a batch's message to be the nearest sent before it", () => {
+    deepStrictEqual(
+      [
+        ...batchSenders([
+          { name: "queue", trace: "b0" },
+          { name: "queue_send", trace: "t1" },
+          { name: "queue", trace: "b1" },
+          { name: "queue_send", trace: "a3" },
+          { name: "queue", trace: "b2" },
+        ]),
+      ],
+      [
+        ["b0", null],
+        ["b1", "t1"],
+        ["b2", "a3"],
+      ],
+    );
   });
 });
 
