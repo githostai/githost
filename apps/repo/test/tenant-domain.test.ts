@@ -14269,8 +14269,8 @@ describe("search facts", () => {
   beforeEach(buildWorld);
   const t = (): string => tenantName("person");
   // The write waits COALESCE_MS for more changes; here it's due at once.
-  const settle = async (): Promise<void> => {
-    const stub = env.TenantDomain.getByName(t());
+  const settle = async (tenant = t()): Promise<void> => {
+    const stub = env.TenantDomain.getByName(tenant);
     for (let i = 0; i < 6; i++) {
       await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) =>
         state.storage.sql
@@ -14288,7 +14288,7 @@ describe("search facts", () => {
         "SELECT id, tenant, name, full_name AS fullName, public, description, state_v AS stateV FROM repo_facts WHERE id = ?",
       )
       .bind(REPOS.personRepo)
-      .first();
+      .first<{ public: number; stateV: number }>();
   const stream = { kind: "repo" as const, id: REPOS.personRepo };
   const facts = (seq: number, description: string) => ({
     type: "repo/facts" as const,
@@ -14316,7 +14316,7 @@ describe("search facts", () => {
     });
     await deliver(t(), stream, [facts(2, "A kiosk")]);
     await settle();
-    expect(await row()).toMatchObject({ description: "A kiosk", stateV: 2 });
+    expect(await row()).toMatchObject({ description: "A kiosk" });
     // Ranked on D1's own FTS5: the row's token counts are its index's, and fts_stats sums them.
     expect(
       await env.facts
@@ -14348,7 +14348,7 @@ describe("search facts", () => {
       },
     ]);
     await settle();
-    expect(await row()).toMatchObject({ fullName: "octo/kiosk", stateV: 2 });
+    expect(await row()).toMatchObject({ fullName: "octo/kiosk" });
     expect(await sums()).toEqual({ docs: 0, names: 0, descriptions: 0 });
     // Made private: the row stays as the mark, with nothing search shows.
     await deliver(t(), stream, [
@@ -14378,7 +14378,7 @@ describe("search facts", () => {
       },
     ]);
     await settle();
-    expect(await row()).toMatchObject({ name: "", fullName: "/", stateV: 4 });
+    expect(await row()).toMatchObject({ name: "", fullName: "/" });
     expect(await sums()).toEqual({ docs: 0, names: 0, descriptions: 0 });
     // Removed from this Tenant: its row goes.
     await deliver(t(), stream, [
@@ -14402,6 +14402,177 @@ describe("search facts", () => {
           .one().n,
     );
     expect(left).toBe(0);
+  });
+
+  const listed = (tenant: string) =>
+    runInDurableObject(
+      env.TenantDomain.getByName(tenant),
+      (_i: unknown, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ name: string; visibility: string }>(
+            "SELECT name, visibility FROM repos WHERE repo_id = ?",
+            REPOS.personRepo,
+          )
+          .toArray(),
+    );
+
+  it("hears what a repository a retired agent handed back says next, whose epoch is when it retired", async () => {
+    await settle();
+    const back = { ...stream, epoch: 1_790_000_000_123 };
+    const at = { at: 0, repoId: REPOS.personRepo };
+    const hears = async (event: Ingest.StreamEvent): Promise<unknown> => {
+      const answer = await deliver(t(), back, [event]);
+      expect(answer).toEqual({ acked: event.seq, refused: [] });
+      await settle();
+      return await row();
+    };
+    expect(
+      await hears({ ...at, type: "repo/renamed", seq: 1_024, name: "stand" }),
+    ).toMatchObject({ fullName: "mona/stand", public: 1 });
+    expect(await hears({ ...facts(2_048, "A stand"), ...at })).toMatchObject({
+      description: "A stand",
+    });
+    expect(
+      await hears({
+        ...at,
+        type: "repo/visibility",
+        seq: 3_072,
+        visibility: "private",
+      }),
+    ).toMatchObject({ public: 0, name: "", description: null });
+    expect(await listed(t())).toEqual([
+      { name: "stand", visibility: "private" },
+    ]);
+    expect(
+      await hears({
+        ...at,
+        type: "repo/visibility",
+        seq: 4_096,
+        visibility: "public",
+      }),
+    ).toMatchObject({ public: 1, fullName: "mona/stand" });
+    // Its owner's new name reaches its row too.
+    expect(
+      await deliver(t(), { kind: "account", id: A.person }, [
+        {
+          type: "account/renamed",
+          seq: 3,
+          at: 0,
+          accountId: A.person,
+          login: "lisa",
+        },
+      ]),
+    ).toEqual({ acked: 3, refused: [] });
+    await settle();
+    expect(await row()).toMatchObject({ fullName: "lisa/stand" });
+    expect(
+      await hears({
+        ...at,
+        type: "repo/removed",
+        seq: 5_120,
+        why: "repository-purged",
+        cause: null,
+      }),
+    ).toBeNull();
+    expect(await listed(t())).toEqual([]);
+  });
+
+  it("goes by the Tenant a repository moved to, whatever the one before says later", async () => {
+    await deliver(t(), stream, [facts(900_000, "At the person's")]);
+    await settle();
+    const first = await row();
+    expect(first).toMatchObject({ tenant: A.person });
+    // Its new Tenant's stream starts again at 1.
+    const org = tenantName("org");
+    await deliver(org, { ...stream, epoch: 1 }, [
+      {
+        type: "repo/created",
+        seq: 1,
+        at: 0,
+        repoId: REPOS.personRepo,
+        name: "kiosk",
+        ownerId: A.org,
+        visibility: "private",
+      },
+    ]);
+    await settle(org);
+    const moved = await row();
+    expect(moved).toMatchObject({ tenant: A.org, public: 0, name: "" });
+    expect(moved?.stateV).toBeGreaterThan(first?.stateV ?? Infinity);
+    await deliver(t(), stream, [
+      {
+        type: "repo/removed",
+        seq: 900_001,
+        at: 0,
+        repoId: REPOS.personRepo,
+        why: "repository-transferred",
+        cause: null,
+      },
+    ]);
+    await settle();
+    expect(await row()).toEqual(moved);
+  });
+
+  it("marks what changes while a write is under way past what it sends, whatever the clock says", async () => {
+    await settle();
+    await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      (_i: unknown, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        const ahead = Date.now() + 60_000;
+        FactsSql.setSent(sql, ahead);
+        FactsSql.setSent(sql, 5);
+        expect(FactsSql.selectState(sql).sent).toBe(ahead);
+      },
+    );
+    const { sent } = await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      (_i: unknown, state: DurableObjectState) =>
+        FactsSql.selectState(state.storage.sql),
+    );
+    await deliver(t(), stream, [facts(2, "Later")]);
+    await settle();
+    expect(await row()).toMatchObject({
+      description: "Later",
+      stateV: sent + 1,
+    });
+  });
+
+  it("puts a row right that says public of a private repository, at any version, by the backfill", async () => {
+    await deliver(t(), stream, [
+      {
+        type: "repo/visibility",
+        seq: 2,
+        at: 0,
+        repoId: REPOS.personRepo,
+        visibility: "private",
+      },
+    ]);
+    await settle();
+    await env.facts
+      .prepare(
+        "INSERT OR REPLACE INTO repo_facts (id, tenant, owner_lc, name, full_name, created_at, state_v, " +
+          "vis_seq, public, description, name_tokens, description_tokens) " +
+          "VALUES (?, ?, 'mona', 'kiosk', 'mona/kiosk', 1, 7.7e21, 7.7e21, 1, 'A kiosk', 1, 2) RETURNING id",
+      )
+      .bind(REPOS.personRepo, A.person)
+      .all();
+    await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      async (_i: unknown, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        FactsSql.setBackfill(sql, 0);
+        QueueSql.ensure(
+          sql,
+          { type: "facts/write" },
+          { priority: Queue.PRIORITY_IDLE, scheduled: 0 },
+        );
+        // As the drain arms it: nothing here goes through a request. settle runs it.
+        await state.storage.setAlarm(Date.now() + 60_000);
+      },
+    );
+    await settle();
+    expect(await row()).toBeNull();
   });
 
   it("reads as many rows for each repository it clears however many wait", async () => {

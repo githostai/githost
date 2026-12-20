@@ -4,8 +4,8 @@
 // derived: a lost write is redone by the next run, and a Tenant can rebuild its rows.
 //
 // Each repository's row moves forward only: its facts by state_v, its visibility by vis_seq, so a
-// late or repeated write can't move it back. The Tenant's writer sends one version for both, its
-// Repo stream's epoch × 2³² + seq at the change, which is why one number orders facts and visibility
+// late or repeated write can't move it back. The Tenant's writer sends one version for both, the
+// time of the change in ms (repo's facts-ops.ts), which is why one number orders facts and visibility
 // alike, across a transfer too. A privatized repository keeps its row, with public = 0 and no description, branch
 // or push time, as the mark that stops an older publicize; searches read public = 1 only.
 
@@ -34,9 +34,9 @@ export interface RepoFacts {
   readonly owner: string;
   readonly name: string;
   readonly createdAt: number;
-  /** The version these facts are from (the writer sends its stream version, epoch × 2³² + seq). */
+  /** The version these facts are from (the writer sends the time they changed, in ms). */
   readonly stateV: number;
-  /** The version its visibility is from: the same stream version as stateV, from the writer. */
+  /** The version its visibility is from: the same as stateV, from the writer. */
   readonly visSeq: number;
   readonly public: boolean;
   readonly description?: string | undefined;

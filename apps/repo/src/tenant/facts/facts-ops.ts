@@ -3,13 +3,13 @@
 // a repo event changes what search shows (its name, visibility, description, branch, push, or its
 // listing), and marks all an owner's repositories to rewrite when its account arrives, is renamed or
 // goes. facts/write forgets what's gone or rewritten (FactsD1.forgetFacts, 1), then sends a page of
-// marks as one coalesced batch (FactsD1.indexFacts, 1). Each row carries its Repo stream's version (epoch
-// and seq), so the store keeps the newest whatever order writes land in, across a transfer too.
+// marks as one coalesced batch (FactsD1.indexFacts, 1). Each row carries a version, the time it
+// changed (stampOf), so the store keeps the newest whatever order writes land in, across a transfer too.
 //
 // A Tenant records its store at its first write and keeps it: today the one store, `facts`
 // (NEW_STORE). The first write also starts the backfill, which marks every repository this Tenant
 // lists a page at a time, so the ones from before the writer get rows. Its marks rewrite (forget,
-// then index), so running it again rebuilds the Tenant's rows even at the versions already written.
+// then index), so running it again rebuilds the Tenant's rows whatever versions the store holds.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { reads, type Writer } from "@githost/directory/d1";
 import * as FactsD1 from "@githost/directory/facts";
@@ -19,7 +19,6 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { countItems } from "@githost/lib/row-meter-part";
 import * as DirectorySql from "../directory/directory-sql.ts";
-import * as IngestSql from "../ingest/ingest-sql.ts";
 import type * as Tenant from "../tenant.ts";
 import * as FactsSql from "./facts-sql.ts";
 
@@ -33,9 +32,6 @@ const NEW_STORE = 0;
 const FACTS_PRIORITY = Queue.PRIORITY_IDLE;
 /** How long a mark waits for others before its write: a burst of changes goes in one batch. */
 const COALESCE_MS = 2_000;
-/** A seq's room in a version: epoch × 2³² + seq stays a safe integer to epoch 2²⁰. */
-const EPOCH_SHIFT = 2 ** 32;
-
 /** The repo events that change what search shows of a repository. */
 const SEARCHED: ReadonlySet<string> = new Set([
   "repo/created",
@@ -53,9 +49,15 @@ const OWNER_EVENTS: ReadonlySet<string> = new Set([
   "account/deleted",
 ]);
 
-/** A repository's version: its stream's epoch and the seq applied, rising across a transfer. */
-function versionOf(epoch: number, seq: number): number {
-  return epoch * EPOCH_SHIFT + seq;
+/**
+ * The version of what changes now, in ms: past every version sent, so a change made while a write is
+ * under way is newer than what it sends. Marks between two writes may share one, since a write sends
+ * each repository as it stands. A time, so it rises whatever becomes of the stream that brought the
+ * change. It's when this Tenant applied it, not when it happened: after a transfer, the old owner's
+ * Tenant can still mark the repository later than the new one did, until it hears that it left.
+ */
+function stampOf(sql: SqlStorage, now: number): number {
+  return Math.max(now, FactsSql.selectState(sql).sent + 1);
 }
 
 /** Queue facts/write for `at`, or join the one waiting; in the caller's transaction. */
@@ -79,15 +81,12 @@ function resume(context: Tenant.Context, now: number): void {
 }
 
 /**
- * Ingest applied `type` at `seq` of repository `repoId`'s stream (epoch `epoch`): mark it when
- * search shows the change. In ingest's transaction.
+ * Ingest applied `type` from repository `repoId`'s stream: mark it when search shows the change. In ingest's transaction.
  */
 function changed(
   context: Tenant.Context,
   type: string,
   repoId: number,
-  epoch: number,
-  seq: number,
   now: number,
 ): void {
   if (!SEARCHED.has(type)) return;
@@ -98,13 +97,13 @@ function changed(
     DirectorySql.selectRepo(context.sql, repoId)?.visibility !== "public"
   )
     return;
-  FactsSql.markChanged(context.sql, repoId, versionOf(epoch, seq));
+  FactsSql.markChanged(context.sql, repoId, stampOf(context.sql, now));
   queueWrite(context.sql, now + COALESCE_MS);
 }
 
 /**
  * Ingest applied an owner's account/created, renamed or deleted: its repositories here are
- * written afresh, since no repository version records an owner's login (a row sent before its
+ * written afresh, since no change of a repository's own records an owner's login (a row sent before its
  * owner arrived was forgotten; a renamed owner's rows hold the old login). In ingest's transaction.
  */
 function ownerChanged(
@@ -114,7 +113,7 @@ function ownerChanged(
   now: number,
 ): void {
   if (!OWNER_EVENTS.has(type)) return;
-  if (FactsSql.markOwned(context.sql, accountId, EPOCH_SHIFT) > 0)
+  if (FactsSql.markOwned(context.sql, accountId, stampOf(context.sql, now)) > 0)
     queueWrite(context.sql, now + COALESCE_MS);
 }
 
@@ -129,31 +128,32 @@ function writerOf(env: Tenant.Context["env"], store: number): Writer {
 /**
  * One facts/write: the store recorded (and the backfill started) at the first; a backfill page
  * marked if one runs; then a page of marks sent (≤ 2 subrequests: the forgotten, then the indexed)
- * and cleared unless they changed again meanwhile. A public row to rewrite is forgotten and then
- * indexed afresh; a private one carries no names to refresh. A private repository's name and owner
- * are never sent: its row stays only as the mark that stops an older publicize. Throws on a failed
+ * and cleared unless they changed again meanwhile. A row to rewrite is forgotten and then indexed
+ * afresh, a private repository's too: the store may hold it as public. A private repository's name
+ * and owner are never sent: its row stays only as the mark that stops an older publicize. Throws on a failed
  * write, and the drain tries again; what's left queues the next.
  */
 async function write(context: Tenant.Context): Promise<void> {
   const { sql } = context;
   const tenant = context.entity.tenantId;
-  context.storage.transactionSync(() => {
+  const page = context.storage.transactionSync(() => {
     FactsSql.recordStore(sql, NEW_STORE);
     const { backfillAfter } = FactsSql.selectState(sql);
-    if (backfillAfter === null) return;
-    const ids = FactsSql.repoIdsAfter(sql, backfillAfter, BACKFILL_PAGE);
-    countItems(ids.length);
-    for (const repoId of ids) {
-      const s = IngestSql.selectStream(sql, { kind: "repo", id: repoId });
-      FactsSql.markRewrite(sql, repoId, versionOf(s.epoch, s.ackedSeq));
+    if (backfillAfter !== null) {
+      const ids = FactsSql.repoIdsAfter(sql, backfillAfter, BACKFILL_PAGE);
+      countItems(ids.length);
+      const version = stampOf(sql, Date.now());
+      for (const repoId of ids) FactsSql.markRewrite(sql, repoId, version);
+      FactsSql.setBackfill(
+        sql,
+        ids.length < BACKFILL_PAGE ? null : (ids.at(-1) ?? null),
+      );
     }
-    FactsSql.setBackfill(
-      sql,
-      ids.length < BACKFILL_PAGE ? null : (ids.at(-1) ?? null),
-    );
+    const changes = FactsSql.pageChanged(sql, FACTS_PAGE);
+    FactsSql.setSent(sql, Math.max(0, ...changes.map((c) => c.version)));
+    return changes;
   });
   const { store } = FactsSql.selectState(sql);
-  const page = FactsSql.pageChanged(sql, FACTS_PAGE);
   countItems(page.length);
   const facts: FactsD1.RepoFacts[] = [];
   const gone: number[] = [];
@@ -168,7 +168,7 @@ async function write(context: Tenant.Context): Promise<void> {
       continue;
     }
     const isPublic = repo.visibility === "public";
-    if (isPublic && change.rewrite === 1) gone.push(change.repoId);
+    if (change.rewrite === 1) gone.push(change.repoId);
     facts.push({
       id: repo.repoId,
       tenant,
@@ -216,12 +216,4 @@ async function write(context: Tenant.Context): Promise<void> {
   });
 }
 
-export {
-  BACKFILL_PAGE,
-  FACTS_PAGE,
-  changed,
-  ownerChanged,
-  resume,
-  versionOf,
-  write,
-};
+export { BACKFILL_PAGE, FACTS_PAGE, changed, ownerChanged, resume, write };

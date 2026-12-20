@@ -1476,7 +1476,6 @@ const STATES: ReadonlySet<StreamEvent["type"]> = new Set<StreamEvent["type"]>([
 function refusal(
   context: Tenant.Context,
   stream: StreamRef,
-  epoch: number,
   event: StreamEvent,
   now: number,
 ): string | undefined {
@@ -1490,7 +1489,7 @@ function refusal(
       IngestSql.setLatest(context.sql, stream, event.type, event.seq);
     // Search's facts follow what this changed (facts-ops.ts), from this Tenant's queue.
     if (stream.kind === "repo")
-      FactsOps.changed(context, event.type, stream.id, epoch, event.seq, now);
+      FactsOps.changed(context, event.type, stream.id, now);
     else FactsOps.ownerChanged(context, event.type, stream.id, now);
     return true;
   });
@@ -1619,7 +1618,7 @@ function applyBatch(
         );
         break;
       }
-      const why = refusal(context, batch.stream, epoch, event, now);
+      const why = refusal(context, batch.stream, event, now);
       if (why !== undefined) reject(seq, raw, event.type + ": " + why);
       last = seq;
     }
@@ -1775,7 +1774,7 @@ function replayKept(
       ? "unreadable"
       : (() => {
           try {
-            return refusal(context, { ...stream, epoch }, epoch, event, now);
+            return refusal(context, { ...stream, epoch }, event, now);
           } catch (error) {
             // An authority event that can't apply and can't deny its agent: kept, and nothing changed.
             return errorText(error);
