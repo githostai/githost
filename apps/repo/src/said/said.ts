@@ -13,7 +13,9 @@ const MAX_PAGE = 100;
 const RESTORED = 2 ** 40;
 
 /** The issue a status named here. */
-type SaidIssue = { readonly number: number } | { readonly path: string };
+interface SaidIssue {
+  readonly number: number;
+}
 
 /** Which status: the agent's home (its owner) and the status's id there. */
 interface SaidRef {
@@ -58,17 +60,9 @@ interface SaidVal extends SaidRef {
   readonly removed: Removed | null;
 }
 
-/**
- * Which statuses: those that named one issue, one agent's here, each agent's newest, or all. An issue
- * file with a number is one issue an agent may name either way, so both are asked for together.
- */
+/** Which statuses: those that named one issue, one agent's here, each agent's newest, or all. */
 type SaidOf =
-  | { readonly kind: "issue"; readonly number: number; readonly path?: string }
-  | {
-      readonly kind: "issue";
-      readonly number?: undefined;
-      readonly path: string;
-    }
+  | { readonly kind: "issue"; readonly number: number }
   | { readonly kind: "agent"; readonly agentId: number }
   | { readonly kind: "newest" }
   | { readonly kind: "all" };
@@ -98,7 +92,7 @@ interface SaidNow {
 /** The most issues one `GET /statuses/issues` names. */
 const MAX_ISSUES = 100;
 
-/** An issue or pull request a status named, as it stands now. One named by number is answered by it, file or not. */
+/** An issue or pull request a status named, as it stands now. */
 interface SaidIssueNow {
   readonly issue: SaidIssue;
   readonly title: string;

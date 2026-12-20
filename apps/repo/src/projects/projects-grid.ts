@@ -326,7 +326,7 @@ function sorted(
 const REDACTED_TITLE = "You don't have permission to access this item";
 /** An item hidden because its repository's owner wasn't asked (Projects.MAX_OWNERS_ASKED): only why. */
 const UNASKED_TITLE =
-  "Hidden: this item is from more owners than this Project reads at once";
+  "Not shown: this Project has items from more than three owners' repositories, and a page checks only three";
 
 function rowOf(
   i: Projects.ItemVal,

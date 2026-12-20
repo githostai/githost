@@ -17,11 +17,8 @@ export const TEAM_READ = 100;
 export interface Said {
   readonly text: string;
   readonly at: number;
-  /** `owner/name#12`, or an issue file's repository and name. */
-  readonly issue:
-    | { readonly repo: string; readonly number: number }
-    | { readonly repo: string; readonly path: string }
-    | null;
+  /** `owner/name#12`. */
+  readonly issue: { readonly repo: string; readonly number: number } | null;
 }
 
 /** How an agent stands, in one word, and whether that's something to look at. */
@@ -127,7 +124,8 @@ export function conditionOf(a: Listing.Listed): Condition {
       since: a.stop.at,
       session,
     };
-  const exhaustedAt = a.spend?.exhaustedAt ?? null;
+  // Said to every reader, without the figures, which go with its words.
+  const exhaustedAt = a.spend?.exhaustedAt ?? a.budgetSpentAt;
   if (exhaustedAt !== null)
     return {
       state: "exhausted",
@@ -256,9 +254,7 @@ export async function readMembers(
                 issue:
                   st.issue === null || !reads.has(st.issue.repo.toLowerCase())
                     ? null
-                    : "number" in st.issue
-                      ? { repo: st.issue.repo, number: st.issue.number }
-                      : { repo: st.issue.repo, path: st.issue.path },
+                    : { repo: st.issue.repo, number: st.issue.number },
               },
         withheld: a.statusWithheld,
         spent: a.spend === null ? null : micro(a.spend.spent),

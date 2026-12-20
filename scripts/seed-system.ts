@@ -209,7 +209,7 @@ async function firstAdmin(): Promise<FirstAdmin> {
     process.env.ADMIN_CLAIM,
     "ADMIN_CLAIM (or SEED_ADMIN_TOKEN)",
   );
-  const claimed = await claimFirstAdminSession(BASE, code, name);
+  const claimed = await claimFirstAdminSession(BASE, code, name, "laptop");
   adminSession = claimed.session;
   return { name, token: claimed.token, session: claimed.session };
 }

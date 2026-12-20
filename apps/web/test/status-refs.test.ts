@@ -29,14 +29,6 @@ void test("links owner/name#12, #12 in the indexed issue's repository, and @ment
       { text: "." },
     ],
   );
-  assert.deepEqual(statusParts("Reading acceptance/stand:issues/ferry.md."), [
-    { text: "Reading " },
-    {
-      text: "acceptance/stand:issues/ferry.md",
-      href: "/acceptance/stand/issues/ferry.md",
-    },
-    { text: "." },
-  ]);
 });
 
 void test("leaves #12 alone without a repository, and what's inside a word, a path, a URL or an address", () => {
@@ -90,7 +82,7 @@ void test("what's hidden and what isn't there read alike: words, and no row", ()
 void test("each is listed once, the issue it's indexed by too when its words don't name it, by the repository's name now", () => {
   const said = {
     text: "ada/old#2, and Ada/Old#2 again",
-    issue: { repo: "ada/maps", path: "issues/roads.md" },
+    issue: { repo: "ada/maps", number: 5 },
   };
   assert.equal(statusRefs(said).length, 2);
   assert.deepEqual(
@@ -98,18 +90,18 @@ void test("each is listed once, the issue it's indexed by too when its words don
       said,
       new Map([
         ["ada/old#2", now("Draw the roads")],
-        ["ada/maps:issues/roads.md", now("Roads")],
+        ["ada/maps#5", now("Roads")],
       ]),
     ).map((l) => [l.href, l.repo + l.short]),
     [
       ["/ada/maps/issues/2", "ada/maps#2"],
-      ["/ada/maps/issues/roads.md", "ada/maps roads.md"],
+      ["/ada/maps/issues/5", "ada/maps#5"],
     ],
   );
   // Not looked up: the words link it, so only the one they don't name has a row.
   assert.deepEqual(
     statusLinks(said, new Map()).map((l) => [l.repo + l.short, l.now]),
-    [["ada/maps roads.md", null]],
+    [["ada/maps#5", null]],
   );
 });
 
