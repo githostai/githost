@@ -11,6 +11,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import migration0024 from "../../migrations/issues/0024-tables.sql";
 import migration0025 from "../../migrations/issues/0025-no-paths.sql";
 import migration0026 from "../../migrations/issues/0026-no-imports.sql";
+import migration0027 from "../../migrations/issues/0027-by-time.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
 import type * as Repo from "../repo/repo.ts";
@@ -22,6 +23,7 @@ const issuesMigrations: readonly Migration[] = [
   { aspect: "issues", version: 24, name: "tables", sql: migration0024 },
   { aspect: "issues", version: 25, name: "no-paths", sql: migration0025 },
   { aspect: "issues", version: 26, name: "no-imports", sql: migration0026 },
+  { aspect: "issues", version: 27, name: "by-time", sql: migration0027 },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -406,7 +408,7 @@ function sentenceFrom(
     naming("SELECT body FROM issues WHERE number = ?", source) ??
     naming(
       "SELECT body FROM (SELECT body FROM issue_comments WHERE number = ? AND deleted_at IS NULL " +
-        "ORDER BY comment_id LIMIT ?) WHERE body || ' ' GLOB '*#' || ? || '[^0-9]*'",
+        "ORDER BY created_at, comment_id LIMIT ?) WHERE body || ' ' GLOB '*#' || ? || '[^0-9]*'",
       source,
       NAMING_COMMENTS,
       String(target),
@@ -2659,7 +2661,7 @@ function selectComments(
           ? ""
           : "AND (created_at, comment_id) > (" +
             "COALESCE((SELECT created_at FROM issue_comments WHERE comment_id = ?2), " +
-            "(SELECT MAX(created_at) FROM issue_comments WHERE number = ?1 AND comment_id <= ?2), 0), ?2) ") +
+            "(SELECT MAX(created_at) FROM issue_comments WHERE number = ?1 AND deleted_at IS NULL AND comment_id <= ?2), 0), ?2) ") +
         "ORDER BY created_at, comment_id LIMIT ?3 OFFSET ?4",
       number,
       after,
@@ -3415,7 +3417,7 @@ function selectCrossReferenceText(
   return row === undefined ? undefined : (row.commentId ?? null);
 }
 
-/** One page of an issue's timeline events, oldest first, after event `after`. */
+/** One page of an issue's timeline events, oldest first by when each happened, after event `after`. */
 function selectEvents(
   sql: SqlStorage,
   repoId: number,
@@ -3428,7 +3430,12 @@ function selectEvents(
     .exec<EventRow>(
       "SELECT " +
         EVENT_COLUMNS +
-        " FROM issue_events WHERE number = ? AND event_id > ? ORDER BY event_id LIMIT ? OFFSET ?",
+        " FROM issue_events WHERE number = ?1 " +
+        // Added only for a later page, as in selectComments.
+        (after === 0
+          ? ""
+          : "AND (at, event_id) > (COALESCE((SELECT at FROM issue_events WHERE event_id = ?2), 0), ?2) ") +
+        "ORDER BY at, event_id LIMIT ?3 OFFSET ?4",
       number,
       after,
       limit + 1,
