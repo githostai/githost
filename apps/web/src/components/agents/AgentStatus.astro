@@ -43,6 +43,11 @@ interface Props {
   mention?: Mention | null | undefined;
   /** Where an agent its words mention leads; that agent's page, unless said. Its own name always leads to its page. */
   mentionHref?: AgentHref | undefined;
+  /**
+   * Everything after its first sentence waits under "More", however short: on a page anyone may read, where what
+   * follows the first sentence is usually for those it works with.
+   */
+  restUnderMore?: boolean;
   /** The viewer may start and fund it. */
   mayAct?: boolean;
   /** Its goal's line under the words, where the list shows goals: the viewer, lowercase, where its answers post, and what came of one just given. */
@@ -56,7 +61,7 @@ interface Props {
     | { readonly viewer: string; readonly writerAgent: boolean; readonly action: string; readonly href: string; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: boolean }
     | undefined;
 }
-const { agent: a, viewer, links, within, whose = null, mention, mentionHref, mayAct = false, goals, steer } = Astro.props;
+const { agent: a, viewer, links, within, whose = null, mention, mentionHref, restUnderMore = false, mayAct = false, goals, steer } = Astro.props;
 const owner = a.login.slice(0, a.login.indexOf("/"));
 const shown = agentShown(a.login, owner);
 const { said, trouble } = a;
@@ -64,7 +69,7 @@ const home = said?.issue?.repo ?? null;
 const inTwo = statusInTwo(said?.text ?? "", { home, links, agentHref: mentionHref, within });
 const { lead, rest, restWords } = inTwo;
 /** Past this much, or this many lines, the rest folds. */
-const long = restWords.length > 330 || restWords.split("\n").length > 5;
+const long = !(restUnderMore && lead !== "") && (restWords.length > 330 || restWords.split("\n").length > 5);
 const inView = long ? foldedWords(inTwo) : undefined;
 const named = said === null ? 0 : statusLinks(said, links).length;
 /** How many of those show while it's folded. */
@@ -100,7 +105,9 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     ) : (
       <div class:list={["sr-words", { "sr-past": a.retired }]}>
         {lead !== "" && <p class="sr-lead markdown status-md" set:html={lead} />}
-        {rest !== "" && <div class:list={["sr-rest markdown status-md", { "status-fold": long }]} set:html={rest} />}
+        {rest !== "" && (restUnderMore && lead !== ""
+          ? <details class="sr-later"><summary>More<span class="sr-only"> of what {shown} said</span></summary><div class="sr-rest markdown status-md" set:html={rest} /></details>
+          : <div class:list={["sr-rest markdown status-md", { "status-fold": long }]} set:html={rest} />)}
         {long && <details class="sr-all"><summary><span class="sr-more">Show all</span><span class="sr-less">Show less</span><span class="sr-only"> of what {shown} said</span></summary></details>}
       </div>
     )}
@@ -163,6 +170,8 @@ const by = trouble?.kind === "chosen" ? trouble : null;
   /* A retired agent's words are its last, never what it's on: plain and quiet. */
   .sr-past .sr-lead { font-weight: var(--fw-normal); color: var(--fg-muted); }
   .sr-lead + .sr-rest { margin-top: var(--space-line); }
+  .sr-later > summary { width: fit-content; cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
+  .sr-later[open] > summary { margin-block-end: var(--space-line); }
   .sr-words :global(a) { font-weight: var(--fw-semibold); text-decoration: underline; text-decoration-color: var(--link-underline); text-underline-offset: 3px; }
   /* Folded, it's one run (content.css, status-fold), so a list or blank lines don't use up the lines it has. Open, all of it as a comment reads. */
   .status-fold:not(:has(+ [open])) { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

@@ -35,6 +35,8 @@ const PROTECTION_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Every protected pattern with its rule, in the order they were protected (rules:admin): at most 100 Protection.Val.",
+    // Every rule, one row each, and rules are capped at MAX_RULES (100): its floor and 100 rows.
+    rows: { read: 120, written: 0 },
   },
   {
     aspect: "protection",

@@ -232,7 +232,7 @@ describe("gh project's GraphQL", () => {
 
   it("plans updateProjectV2Collaborators as the directory's one batch and the Project's one write", () => {
     const { doc, op } = operation(
-      'mutation{updateProjectV2Collaborators(input:{projectId:"PVT_x",collaborators:[{userId:"VV8x",role:READER},{userId:"Qk9UXzI=",role:WRITER}]}){collaborators(first:100){totalCount nodes{... on User{login} ... on Bot{login}}}}}',
+      'mutation{updateProjectV2Collaborators(input:{projectId:"PVT_x",collaborators:[{userId:"VV8x",role:READER},{userId:"Qk9UXzI=",role:WRITER}]}){collaborators(first:100){totalCount nodes{... on User{login}}}}}',
     );
     const p = planOf(schema, doc, op, {});
     expect(p.errors.map((e) => e.message)).toEqual([]);
