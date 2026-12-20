@@ -492,6 +492,7 @@ void describe("server rendering", () => {
       /Stream large files<[\s\S]*?<a class="item-title" href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Transcripts from Ada(&#39;|')s laptop<[\s\S]*?>Choose<span class="sr-only"[^>]*> for Ada(&#39;|')s laptop</,
     );
     assert.doesNotMatch(section("ready-h"), /method="post"[^>]*computers/);
+    assert.match(section("ready-h"), /stay on it until you choose whether they come to githost/);
     assert.doesNotMatch(
       section("ready-h"),
       />Review<span class="sr-only"[^>]*> Stream large files/,
