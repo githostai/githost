@@ -1479,8 +1479,8 @@ describe("a clone's cover", () => {
 
 describe("what a fetch reads and writes as a repository's refs grow (githost#220)", () => {
   it("keeps a cover's heads in a row for every HEADS_PER_PART, whole and in order", async () => {
-    await messy(981, []);
-    await inRepo(981, (c) => {
+    await messy(941, []);
+    await inRepo(941, (c) => {
       const heads = Array.from(
         { length: CoverSql.HEADS_PER_PART + 1 },
         (_, i) => i.toString(16).padStart(40, "0"),
@@ -1493,7 +1493,7 @@ describe("what a fetch reads and writes as a repository's refs grow (githost#220
           ref: null,
           tip: null,
           baseId: null,
-          key: "r981/cover-1-many.pack",
+          key: "r941/cover-1-many.pack",
           flightSize: null,
           reheaded: false,
           packs: [],
@@ -1515,8 +1515,8 @@ describe("what a fetch reads and writes as a repository's refs grow (githost#220
   });
 
   it("finds the annotated tags without reading the branches", async () => {
-    await messy(982, []);
-    await inRepo(982, (c) => {
+    await messy(942, []);
+    await inRepo(942, (c) => {
       for (let i = 0; i < 500; i++)
         c.sql.exec(
           "INSERT INTO refs (name, oid) VALUES (?, ?)",
