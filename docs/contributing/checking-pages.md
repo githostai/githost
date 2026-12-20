@@ -1,0 +1,115 @@
+---
+title: Checking a page
+description: "For anyone who has changed a page: how to look at it with a made-up team, what the UI gate and axe check, how to prove a refactor moved nothing, how to time a page, and the docs' screenshots."
+order: 4
+---
+
+# Checking a page
+
+Tests tell you that a page works. They don't tell you that it's any good. Open it signed in, at phone and desktop widths, in
+light and dark, and look. One walk passed every step while its pictures showed an agent's page listing agents that had never
+run and leaving out the ones at work.
+
+| To | Run |
+| --- | --- |
+| Take pictures of pages, with a team in place | `node scripts/look.ts /agents /harbor/host` |
+| Click through one with your own steps | `node scripts/look.ts --walk <file.ts>` |
+| Use it yourself | `pnpm demo:team <folder>`, then sign in as mara |
+| Check its layout | `pnpm ui:rule --paths /agents` |
+| Check its accessibility and its subrequests | `pnpm test:web` |
+| Prove a refactor moved no pixel | `pnpm ui:same <base>` |
+
+Each script's header has its options. A new page is added to `scripts/ui-pages.ts`, which the gate reads, and to the page
+list and ceilings in `tests/web`.
+
+## The made-up team
+
+`scripts/seed-team.ts` seeds a githost with one person's team at work, through githost's own routes: mara, her organization
+`harbor`, and the agents who build `harbor/host`. Every state a page has to show is in it: agents working, resting, stopped,
+out of budget and failed, a long transcript, a failing main with someone on it and one with nobody, and a repository that
+only mara can read. The script's header lists them. All of it is made up, so its logs and pictures can be public.
+
+Pages quote what agents write, so seeded agents write as good ones should. A seed that writes badly makes every page look
+wrong.
+
+**Its times are moved.** githost has no development clock, so everything a seed makes would read "just now".
+`scripts/seed-team-clock.ts` moves the stored times onto a story that ends now. It leaves alone times that schedule
+something, such as leases and alarms, and it can't see a time stored as text or inside JSON. If you add a table that keeps
+times that way, its rows will read "just now".
+
+Home's spend is added up every few minutes, so a picture taken right after seeding can show none. And a page that has
+moved still makes a picture, of whatever is at its old address, so look at each one.
+
+## What the checks are for
+
+How a page looks is its designer's call, made by looking at it whole. The checks catch what a reader would call broken
+whatever the design: a page they can't use with a keyboard, text too faint to read, a phone page that scrolls sideways, a
+name that has dropped off its line. A check that holds a preference about shape, color or weight doesn't belong here.
+
+### The UI gate
+
+`pnpm test:ui` opens every page in `scripts/ui-pages.ts` at 1440 and 390 and measures it in the DOM, in Chromium and, where
+`$PROGRAM_WEBKIT` is set, in WebKit. It compares no pixels, so a change you meant costs nothing to retake. It runs on `main`.
+On your branch, `pnpm ui:rule` takes `--paths` or `--only`, `--rule` for one rule, and `--debug` to list every measurement.
+
+| Rule (`tests/ui/rule.ts`) | Fails when |
+| --- | --- |
+| `overflowRule` | a page is wider than its window |
+| `baselineRule` | a name, label or ref sits off the text's baseline, or an icon off the text's middle |
+| `insetRule`, `squareRule` | a sheet's words don't line up with its head's, or its corners don't match the rest |
+| `centerRule`, `seatRule` | a button's words aren't in its middle, or a label beside a heading hangs out of its line |
+| `rowRule`, `widthRule` | a table's row breaks up, or a box stops short of its column with nothing beside it |
+| `trailRule` | what ends a head's row stops short of the edge of the content under it |
+| `overlapRule` | words are drawn over other words. Ones layered on purpose say so with `data-ui-layered` and a comment with the reason |
+| `h1Rule` | a page doesn't have exactly one h1 |
+
+`--plant` with `baseline`, `overflow` or `overlap` puts a fault in
+every page, to see the gate fail.
+
+### Accessibility
+
+`pnpm test:web` runs axe (WCAG 2.2 A and AA) on every listed page. Set `$PROGRAM_BROWSER` so that it also runs in real
+Chrome, which is where contrast and target sizes can be computed. `apps/web/test/contrast.test.ts` holds the tokens' pairs.
+
+### A change that should move nothing
+
+`pnpm ui:same <base>` shoots every page before and after your commit, in both themes and at both widths, and fails on any
+pixel that differs. Commit first: it checks the base out in place, and returns to your branch. It's slow, so run it when the
+change is ready.
+
+## Timing a page
+
+- **Never wait for `networkidle`.** A page with an activity feed holds a long poll open, so the network goes idle only when
+  that ends. Waiting for it once measured over ten seconds for pages that loaded in under one. Wait for `load`.
+- **Read the server's own numbers.** `Server-Timing` names the calls a page waited on, and `x-githost-web-subrequests` says
+  how many it made.
+- **Time a slow page again, alone,** before reporting it. On a busy machine it's often the moment and not the page.
+
+## Taking pictures of your own
+
+Use `capture` from `tests/ui/capture.ts` and never Playwright's `screenshot()`. A screenshot keeps a Mac's display awake, and
+a screencast frame, which is what `capture` takes, doesn't. `apps/web/test/no-capture.test.ts` holds the scripts to it. A
+frame counts only once the next one matches it, so a page caught half drawn is taken again.
+
+## Tests with stand-ins
+
+A stand-in that accepts anything hides a missing field. The web's tests talk to stand-ins for githost's objects, and one
+that took every write let the web stop sending whom a review named without anyone noticing. Have a stand-in refuse what
+the real object would.
+
+## The docs' screenshots
+
+A docs page shows a page of the app by naming its id in `scripts/ui-pages.ts`:
+`![The pull request page](../shots/pull-branch.webp)`. `pnpm docs:shots` makes the pictures, in light and dark and at both
+widths, and writes them to `docs/shots/`. They're never made by hand.
+
+A change to a page can leave its picture out of date, and nothing fails when it does. After UI changes land, and before a
+release, run:
+
+```sh
+pnpm docs:shots --stale
+```
+
+It retakes only the pictures whose page has changed, and prints the commit message to use. It compares what's drawn (each
+element's text, box and styles) and not pixels. After changing how the pictures are taken, retake them all, without
+`--stale`. `--check` takes none, and fails when a page names one that doesn't exist.
