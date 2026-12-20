@@ -117,7 +117,7 @@ const queued = open ? (pull.merge_queue_entry ?? null) : null;
   .ink-meta:hover { color: var(--fg-accent); text-decoration-color: currentColor; }
   .pull-header :global(.underline-nav) { border-bottom: 1px solid var(--border-default); }
   /* The merge commit's id is a meta link: ink, regular, a hairline underline; clay on hover (as
-     design-system's .ink-links, which this span also carries). */
+     .ink-links, which this span also carries). */
   .merge-oid :global(a) { color: var(--fg-default); font-weight: var(--fw-normal); text-decoration-line: underline; text-decoration-color: var(--border-default); }
   .merge-oid :global(a:is(:hover, :focus-visible)) { color: var(--fg-accent); text-decoration-color: currentColor; }
 </style>

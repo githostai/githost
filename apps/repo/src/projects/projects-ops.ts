@@ -1,6 +1,7 @@
 // What a Project does (projects.ts): who may, then the change, over the object's own tables. Every
 // call reaches beyond the object only through its ports, each one subrequest: the owner's Tenant for
 // the caller's standing, an item's Repo for its facts, the directory for logins and the index.
+import type { StatusFacts } from "@githost/directory/projects";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Issues from "../issues/issues.ts";
 import * as Projects from "./projects.ts";
@@ -153,6 +154,12 @@ interface ProjectPorts {
     id: number,
     counts: { readonly items: number; readonly fields: number },
   ) => Promise<void>;
+  /** The directory's word of where the Project stands: its newest status update, changed at `at`. */
+  readonly indexStatus: (
+    id: number,
+    newest: StatusFacts,
+    at: number,
+  ) => Promise<void>;
   /** The directory forgets the Project. */
   readonly indexRelease: (id: number) => Promise<void>;
   /** The directory links or unlinks a repository. */
@@ -302,6 +309,8 @@ function seen(readable: Readable, item: Projects.ItemVal): Projects.ItemVal {
       readable.unasked?.has(c.facts.repoId) === true
         ? { type: "Redacted", unasked: true }
         : { type: "Redacted" },
+    // When its Status changed or its issue closed is the issue's news too.
+    movedAt: null,
     values: [],
   };
 }
@@ -2145,6 +2154,7 @@ async function offered(
         archivedAt: null,
         createdAt: ctx.now,
         updatedAt: ctx.now,
+        movedAt: null,
         values: [],
       })
     );
@@ -3903,24 +3913,30 @@ async function burnup(
     now: ctx.now,
   });
   const items = readableItems.filter(match);
-  const asked = ProjectsBurnup.rangeFrom(q.range, items, ctx.now);
+  const { since, from: asked, to } = ProjectsBurnup.askedSpan(q, ctx.now);
   const states = ProjectsSql.selectStates(
     ctx.sql,
-    asked,
+    since,
     Projects.MAX_STATE_ROWS,
   );
+  // Days before the first item have nothing to draw, so a range that reads every change starts there.
+  const begins =
+    since > 0
+      ? asked
+      : Math.min(
+          Math.max(asked, ProjectsBurnup.firstAdd(items, states, ctx.now)),
+          to,
+        );
   // Past the most read, the chart starts at the oldest change read: before it, a state is a guess.
-  const cut =
+  const oldest =
     states.length >= Projects.MAX_STATE_ROWS
       ? (states[states.length - 1]?.at ?? null)
       : null;
-  const from = cut ?? asked;
-  const drawn = ProjectsBurnup.burnupPoints({
-    items,
-    states,
-    from,
-    to: ctx.now,
-  });
+  const cut = oldest !== null && oldest > begins ? oldest : null;
+  const from = cut ?? begins;
+  // A custom range may end before the oldest change read: nothing in it is known.
+  const unknown = from > to;
+  const drawn = ProjectsBurnup.burnupPoints({ items, states, from, to });
   const reading = ProjectsSql.itemStatesPending(ctx.sql);
   return {
     project,
@@ -3931,10 +3947,10 @@ async function burnup(
       resolveChart(named, c),
     ),
     step: drawn.step,
-    points: reading ? [] : drawn.points,
+    points: reading || unknown ? [] : drawn.points,
     reading,
     from,
-    to: ctx.now,
+    to,
     historyFrom: ProjectsSql.statesFrom(ctx.sql),
     cut,
     total: items.length,
@@ -4007,7 +4023,11 @@ async function statusUpdates(
     project,
     role,
     updates: got.updates,
-    total: ProjectsSql.countStatusUpdates(ctx.sql),
+    // The count reads every update, so a first page that holds them all is its own count.
+    total:
+      q.after === null && !got.more
+        ? got.updates.length
+        : ProjectsSql.countStatusUpdates(ctx.sql),
     after: got.more && last !== undefined ? String(last.id) : null,
   };
 }
@@ -4033,6 +4053,16 @@ function checkStatusUpdate(
   return { ...s, body };
 }
 
+/** A status update written: the Project touched, and the directory told the newest as it is now (1). */
+async function statusWritten(ctx: ProjectContext): Promise<void> {
+  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  await ctx.ports.indexStatus(
+    projectOf(ctx).id,
+    ProjectsSql.newestStatus(ctx.sql),
+    ctx.now,
+  );
+}
+
 /** POST /status-updates: a writer's, as the caller. */
 async function createStatusUpdate(
   ctx: ProjectContext,
@@ -4046,7 +4076,7 @@ async function createStatusUpdate(
     creator,
     ctx.now,
   );
-  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  await statusWritten(ctx);
   return made;
 }
 
@@ -4083,7 +4113,7 @@ async function patchStatusUpdate(
       }),
       ctx.now,
     ) ?? notFound();
-  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  await statusWritten(ctx);
   return saved;
 }
 
@@ -4094,7 +4124,7 @@ async function deleteStatusUpdate(
 ): Promise<void> {
   await ownStatusUpdate(ctx, id);
   ProjectsSql.deleteStatusUpdate(ctx.sql, id);
-  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  await statusWritten(ctx);
 }
 
 export type {

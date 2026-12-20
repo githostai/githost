@@ -67,6 +67,7 @@ import {
   SCOUT_ID,
   reportSeal,
   fakeWorld,
+  instanceExportSeal,
   keyUseSeal,
   update,
   type FakeWorld,
@@ -2829,7 +2830,13 @@ const CASES: readonly Case[] = [
       const w = fakeWorld({
         engine: () => ({
           status: 200,
-          body: { running: null, last: null, failed: [], wasPublic: [] },
+          body: {
+            running: null,
+            last: null,
+            failed: [],
+            wasPublic: [],
+            joinWas: null,
+          },
         }),
       });
       await call(w, "GET", "/api/admin/restore", {
@@ -2889,6 +2896,35 @@ const CASES: readonly Case[] = [
         auth: "Bearer " + w.accounts.admin.token,
         body: { object: "repo", name: "acceptance/pin", bookmark: "b" },
       });
+      return w;
+    },
+  },
+  {
+    method: "POST",
+    route: "/api/admin/repos/:repo/statuses/names",
+    name: "the instance's restore says what a repository's statuses name",
+    exact: false,
+    async run() {
+      const w = fakeWorld({
+        engine: () => ({ status: 200, body: { running: true } }),
+      });
+      await call(
+        w,
+        "POST",
+        "/api/admin/repos/acceptance%2Fpin/statuses/names",
+        {
+          auth:
+            "Bearer " +
+            (await instanceExportSeal({
+              purpose: `instance-restore/${PROJECT_HANDLE}`,
+              forId: 101,
+            })),
+          body: {
+            seqs: [4],
+            repositories: [{ was: 9, name: "acceptance/pin" }],
+          },
+        },
+      );
       return w;
     },
   },
@@ -5581,6 +5617,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/admin/repos/:repo/reclaim": 6,
       "GET /api/admin/repos/:repo/check": 6,
       "PUT /api/admin/repos/:repo/grants/:login": 7,
+      "POST /api/admin/repos/:repo/statuses/names": 6,
       "POST /api/admin/orgs": 3 + AdminOrgs.ROUTE_CALLS.create,
       "GET /api/admin/orgs/:org/members": 3 + AdminOrgs.ROUTE_CALLS.members,
       "GET /api/admin/orgs/:org/teams": 3 + AdminOrgs.ROUTE_CALLS.teams,

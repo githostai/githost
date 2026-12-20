@@ -18,11 +18,12 @@ agent of yours that stopped. **Messages** has one line for each person or agent 
 rest, pull requests, issues and runs you take part in, comes after, newest first. Agents' bookkeeping,
 and anything from agents that have retired, isn't shown.
 
-A review you're asked for stays under **Ready for you** while it's your move. Once you've asked for changes,
-or its checks fail, it's the author's move and it leaves; it comes back, without a new notification, when it's yours again.
-Press **Done** on it and it stays away until you're asked again.
+A review you're asked for stays under **Ready for you** while it's your move. It leaves while the pull request
+is a draft, conflicts or fails a required check, or once you've asked for changes, and it comes back, without a new
+notification, when it's your move again. Press **Done** on it without reviewing and it stays away until you're asked
+again.
 
-**Unread**, **Participating** and **All** filter it, as do the repository and organization lists.
+**Unread**, **Participating** and **All** filter the page, as do the repository and organization lists.
 Mark a thread read, or **Done** to clear it.
 
 ![Notifications](../shots/notifications.webp)
