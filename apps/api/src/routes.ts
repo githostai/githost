@@ -6003,7 +6003,7 @@ const RUNNER_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: 2,
     summary:
-      "The engine's count of what one call of a container's agent to Claude used, read from Claude's answer, with the budget that let it go, on its claim for that container alone: auth's POST /usage/claude at the agent (1), its spend (or the limiter, 1, for a claim that doesn't verify).",
+      "The engine's count of what one call of a container's agent to Claude used, read from Claude's answer, with the budget that let it go, told until it's answered and numbered so it's counted once ({over} once the container's reports are over), on its claim for that container alone: auth's POST /usage/claude at the agent (1), its spend (or the limiter, 1, for a claim that doesn't verify).",
   },
   {
     aspect: "runner",
