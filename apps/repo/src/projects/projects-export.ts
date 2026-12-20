@@ -55,7 +55,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   item_ids: {},
   views: {},
   collaborators: { account_id: "account" },
-  workflows: {},
+  workflows: { by_id: "account" },
   charts: {},
   status_updates: {},
   auto_adds: { repo_id: "repo", by_id: "account" },
