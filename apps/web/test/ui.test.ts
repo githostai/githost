@@ -4116,7 +4116,10 @@ void describe("server rendering", () => {
       /This computer is offline, so githost can’t save its/,
     );
     assert.doesNotMatch(leaving, /To save it first/);
-    assert.match(leaving, /githost-runner leave --without-saving/);
+    assert.match(
+      leaving,
+      /githost-runner stops it on the computer as soon as it hears, once the computer is on again/,
+    );
     assert.match(leaving, /can be started on another computer/);
     // One that's online offers both ways to save the work, and counts a sleeping agent.
     const rack = (
