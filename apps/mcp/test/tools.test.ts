@@ -2471,6 +2471,35 @@ describe("each tool", () => {
     ]);
   });
 
+  it("statuses leaves out an issue whose repository the caller doesn't read, and keeps the words", async () => {
+    const w = fakeWorld({
+      reads: answerFor,
+      tenant: () => ({
+        status: 200,
+        body: {
+          statuses: [
+            SAID,
+            {
+              ...SAID,
+              id: 3,
+              text: "In the den",
+              issue: { repoId: 900, repo: "hubot/den", number: 1 },
+            },
+          ],
+          next: null,
+        },
+      }),
+    });
+    const r = await callTool(w, w.accounts.person.token, "statuses", {});
+    expect(at(r.body, "result", "structuredContent")).toMatchObject({
+      statuses: [
+        { id: 4, issue: "mona/kiosk#7" },
+        { id: 3, text: "In the den", issue: null },
+      ],
+    });
+    expect(JSON.stringify(r.body)).not.toContain("hubot/den");
+  });
+
   it("statuses under an agent's own maker reads those beside it, without what it can't read", async () => {
     const w = fakeWorld({
       reads: answerFor,
