@@ -15,6 +15,7 @@ import { matchRoute, requireAccepted } from "../route-guard.ts";
 import type * as Ci from "./ci.ts";
 import * as CiArtifactsOps from "./ci-artifacts-ops.ts";
 import * as CiControlOps from "./ci-control-ops.ts";
+import * as CiDeleteOps from "./ci-delete-ops.ts";
 import * as CiDispatchSql from "./ci-dispatch-sql.ts";
 import * as CiJobRateOps from "./ci-job-rate-ops.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
@@ -1159,6 +1160,11 @@ async function routeCi(
         ),
         201,
       );
+    }
+    case "DELETE /ci/runs/:id(\\d+)": {
+      await can(access, "actions:write");
+      CiDeleteOps.deleteRun(access, Parse.numberParam(params, "id"), now);
+      return new Response(null, { status: 204 });
     }
     case "POST /ci/runs/:id(\\d+)/cancel": {
       const answer = await can(access, "actions:write");

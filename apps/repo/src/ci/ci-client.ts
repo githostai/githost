@@ -412,6 +412,15 @@ async function cancelRun(
   ).json<Ci.RunVal>();
 }
 
+/** `DELETE /ci/runs/:id`: a finished run and what it stored. */
+async function deleteRun(
+  access: CollabAccess,
+  repoId: number,
+  runId: number,
+): Promise<void> {
+  await callRepo(access, repoId, "DELETE", "/ci/runs/" + seg(runId));
+}
+
 /** `POST /ci/runs/:id/approve`: a fork's run waiting for approval starts its next attempt. */
 async function approveRun(
   access: CollabAccess,
@@ -1157,6 +1166,7 @@ export {
   logStored,
   logUpload,
   cancelRun,
+  deleteRun,
   rerun,
   workflowDispatch,
   combinedStatus,

@@ -14,7 +14,7 @@
 //   answers its item's id and Status, which the membership keeps.
 //
 // How stale an item's copy can be: one queue hop, normally under a second after the write; while a
-// Project is unreachable, as long as the queue's retries (Queue.QUEUE_RETRY, about two minutes).
+// Project is unreachable, as long as the queue's retries (Queue.QUEUE_RETRY, about a minute).
 // What changes elsewhere and not on the issue (a label's color, a milestone's title, a person's
 // login) reaches an item at the issue's next change; a parent's new title is sent to its
 // sub-issues' Projects at once, since the Parent issue column and its groups show it.
