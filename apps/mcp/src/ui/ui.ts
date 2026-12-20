@@ -1,13 +1,11 @@
-// The MCP Apps views' pages: two ui:// resources,
-// each one self-contained page that views/build.ts bundles. Static, the same for everyone, and
+// The MCP Apps views' pages: one ui:// resource, a
+// self-contained page that views/build.ts bundles. Static, the same for everyone, and
 // listed only to a person's connection whose client draws views. Moved as they were: the mime, and
 // a CSP that lets a view fetch nothing itself (everything comes from its tool's result or the
 // host's tools/call).
 import openView from "../views/open.html";
-import projectView from "../views/project.html";
 
 const OPEN_VIEW = "ui://githost/open";
-const PROJECT_VIEW = "ui://githost/project";
 
 /** The MCP Apps page type. */
 const VIEW_MIME = "text/html;profile=mcp-app";
@@ -50,7 +48,6 @@ const view = (
 
 const VIEWS: readonly View[] = [
   view(OPEN_VIEW, "open", "What's open", openView),
-  view(PROJECT_VIEW, "project", "A project", projectView),
 ];
 
 /** resources/list's entries: each view without its page. */
@@ -70,4 +67,4 @@ function viewAt(uri: string): View | undefined {
 }
 
 export type { View, ViewResource };
-export { OPEN_VIEW, PROJECT_VIEW, VIEW_META, VIEW_MIME, viewAt, viewResources };
+export { OPEN_VIEW, VIEW_META, VIEW_MIME, viewAt, viewResources };

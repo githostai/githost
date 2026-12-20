@@ -48,7 +48,7 @@ import {
   MAX_PER_CELL,
 } from "@githost/repo/projects";
 import type { Services } from "../services/request";
-import { openIssue } from "../repo/collab-writes";
+import type { ViewBack } from "./view-back";
 import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
 import { viewHref } from "./view-href";
@@ -589,48 +589,7 @@ async function add(
   if ("bad" in v) return refused(`Nothing was added: ${v.bad}.`);
   const what = form.what;
   let made: Awaited<ReturnType<typeof ProjectsClient.addDraft>>;
-  // What the answer calls the new item: its title, or a new issue's place and number as well.
-  let opened = "";
-  if ("issue" in what) {
-    // GitHub's "Create new issue": opened in its repository as the viewer (who must be able to open
-    // issues there), then added to the Project as any issue is.
-    const { owner, repo, title, body } = what.issue;
-    s.budget.spend("directory repo by name");
-    const found = await repoByName(await s.directory(), owner, repo);
-    if (found === undefined)
-      return refused(
-        `Nothing was added: there's no repository ${owner}/${repo} you can see.`,
-      );
-    const full = `${found.owner}/${found.name}`;
-    const number = await openIssue(
-      s,
-      { repoId: found.id, full },
-      {
-        title,
-        body,
-        labels: [],
-        assignees: [],
-        milestone: undefined,
-        type: undefined,
-      },
-    );
-    opened = `${full}#${String(number)}`;
-    try {
-      made = await onProject(s, "project item add", (a) =>
-        ProjectsClient.addItem(a, projectId, {
-          repoId: found.id,
-          owner: found.owner,
-          repo: found.name,
-          number,
-        }),
-      );
-    } catch (e) {
-      if (!(e instanceof HttpError) || e.status >= 500) throw e;
-      return refused(
-        `Opened issue ${opened}, but it wasn't added to this project: ${e.message.replace(/\.$/, "")}.`,
-      );
-    }
-  } else if ("ref" in what) {
+  if ("ref" in what) {
     // An issue or pull request it names: its repository from the directory, then the Project adds it
     // (and answers 404 for one the viewer can't read).
     const { owner, repo, number } = what.ref;
@@ -660,12 +619,23 @@ async function add(
       ProjectsClient.addDraft(a, projectId, { title: what.draft, body: "" }),
     );
   }
-  const title =
-    opened === ""
-      ? `“${itemTitle(made.item)}”`
-      : `new issue “${itemTitle(made.item)}” (${opened})`;
-  const itemId = made.item.itemId;
-  if (v.sets.length === 0)
+  return withValues(s, projectId, made.item, v.sets, form.field);
+}
+
+/**
+ * An item just added, given the column's or group's values it was added from (one write), and the
+ * outcome that marks it: "Added “X” to Todo."
+ */
+async function withValues(
+  s: Services,
+  projectId: number,
+  item: ItemVal,
+  sets: Parameters<typeof patchOf>[0],
+  fieldId: number | undefined,
+): Promise<Outcome> {
+  const title = `“${itemTitle(item)}”`;
+  const itemId = item.itemId;
+  if (sets.length === 0)
     return {
       kind: "added",
       item: itemId,
@@ -678,12 +648,12 @@ async function add(
         a,
         projectId,
         itemId,
-        patchOf(v.sets, null, undefined),
+        patchOf(sets, null, undefined),
       ),
     );
     const now = ProjectsClient.changed(w);
     const fields = fieldsOf(now.fields);
-    const field = form.field === undefined ? undefined : fields.get(form.field);
+    const field = fieldId === undefined ? undefined : fields.get(fieldId);
     const to =
       field === undefined
         ? ""
@@ -703,6 +673,48 @@ async function add(
       undo: undefined,
     };
   }
+}
+
+/**
+ * GitHub's "Create new issue" from a Project, its last step: an issue the repository's New issue just
+ * opened, added to the Project it was started from with that column's or group's values (2
+ * subrequests at most). Where the view goes back to, with the new card marked.
+ */
+export async function addOpenedTo(
+  s: Services,
+  back: ViewBack,
+  issue: {
+    readonly repoId: number;
+    readonly owner: string;
+    readonly repo: string;
+    readonly number: number;
+  },
+): Promise<string> {
+  const v = valueSets(back.values);
+  let outcome: Outcome;
+  if ("bad" in v)
+    outcome = refused(
+      `Opened ${issue.owner}/${issue.repo}#${String(issue.number)}, but not added: ${v.bad}.`,
+    );
+  else
+    try {
+      const made = await onProject(s, "project item add", (a) =>
+        ProjectsClient.addItem(a, back.projectId, issue),
+      );
+      outcome = await withValues(
+        s,
+        back.projectId,
+        made.item,
+        v.sets,
+        back.field,
+      );
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      outcome = refused(
+        `Opened ${issue.owner}/${issue.repo}#${String(issue.number)}, but it wasn't added to this project: ${e.message.replace(/\.$/, "")}.`,
+      );
+    }
+  return withOutcome(back.path, outcome);
 }
 
 /** A roadmap's date fields, made: it uses them from the next read, so it says what to do next. */
