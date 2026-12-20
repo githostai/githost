@@ -36,7 +36,7 @@ void test("a repository is owner/name", () => {
 void test("why a role can't be started in", () => {
   assert.equal(roleWrong(here, "worker"), null);
   assert.equal(roleWrong(here, "bad"), "roles/bad.md is empty.");
-  assert.match(roleWrong(here, "gone") ?? "", /^There’s no gone\.md in maya/);
+  assert.match(roleWrong(here, "gone") ?? "", /^There's no gone\.md in maya/);
   // Past what's listed, the start decides.
   assert.equal(roleWrong({ ...here, more: true }, "gone"), null);
   assert.match(roleWrong({ ...here, roles: [] }, "worker") ?? "", /no roles/);

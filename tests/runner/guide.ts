@@ -334,7 +334,7 @@ const REASONS: readonly { why: string; of: RegExp }[] = [
   },
   {
     why: "Claude Code does this on any day: its background service, its lists of sessions, its caches",
-    of: /^\.claude\/(daemon|daemon\.log|daemon\.lock|daemon\.status\.json|jobs|cache|backups|history\.jsonl|sessions|session-env|shell-snapshots|statsig|telemetry|todos|file-history|debug|tasks|ide|dev-mods|plugins|paste-cache|stats-cache\.json|\.last-[a-z-]+\.json)(\/|$)/,
+    of: /^\.claude\/(daemon|daemon\.log|daemon\.lock|daemon\.status\.json|jobs|cache|backups|history\.jsonl|sessions|session-env|shell-snapshots|statsig|telemetry|todos|file-history|debug|tasks|ide|dev-mods|plugins|paste-cache|stats-cache\.json|\.last-[a-z-]+(\.json)?)(\/|$)/,
   },
   {
     why: "Claude Code's own record of a conversation",

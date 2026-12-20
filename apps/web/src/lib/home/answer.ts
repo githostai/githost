@@ -72,13 +72,13 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
         title: `${one !== null ? shortOf(one) : who} ${is} out of budget`,
         detail:
           bot !== null
-            ? `The money comes from ${shortOf(bot)}. ${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there’s more.`
+            ? `The money comes from ${shortOf(bot)}. ${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`
             : i.about.login !== null && i.about.login === viewer
-              ? `The money comes from you. ${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there’s more.`
+              ? `The money comes from you. ${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`
               : i.about.login !== null
                 ? // Another person or an organization: named, so two budgets that ran out read apart.
-                  `The money comes from ${i.about.login}. ${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there’s more.`
-                : `${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there’s more.`,
+                  `The money comes from ${i.about.login}. ${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`
+                : `${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`,
         // Whoever funds it funds it: the agent whose budget it spends, or the reader's own agent.
         act:
           bot !== null
@@ -94,7 +94,7 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
         title: `${who} ${is} out of Claude usage`,
         detail: i.next.by_itself
           ? `${cap(it)} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when it resets.`
-          : `${cap(it)} won’t start again by ${n === 1 ? "itself" : "themselves"}.`,
+          : `${cap(it)} won't start again by ${n === 1 ? "itself" : "themselves"}.`,
         act: i.next.by_itself ? null : many,
       };
     case "machine-lost":
@@ -122,14 +122,14 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
     case "credential":
       return {
         ...base,
-        title: `${who} can’t use ${n === 1 ? "its" : "their"} Claude login`,
-        detail: `The computer ${n === 1 ? "it’s" : "they’re"} on isn’t signed in to Claude.`,
+        title: `${who} can't use ${n === 1 ? "its" : "their"} Claude login`,
+        detail: `The computer ${n === 1 ? "it's" : "they're"} on isn't signed in to Claude.`,
         act: many,
       };
     case "key-refused":
       return {
         ...base,
-        title: `${who} couldn’t start: Claude refused ${n === 1 ? "its" : "their"} key`,
+        title: `${who} couldn't start: Claude refused ${n === 1 ? "its" : "their"} key`,
         detail: `Save a new one, then start ${n === 1 ? "it" : "them"} again.`,
         act: n === 1 && bot !== null ? { kind: "restart", agent: bot } : many,
       };
@@ -137,13 +137,13 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
       return {
         ...base,
         title: `${who} stopped on a full disk`,
-        detail: `The computer ${n === 1 ? "it’s" : "they’re"} on has no room left.`,
+        detail: `The computer ${n === 1 ? "it's" : "they're"} on has no room left.`,
         act: many,
       };
     case "machine-limit":
       return {
         ...base,
-        title: `${who} stopped: this month’s cloud machine time is used up`,
+        title: `${who} stopped: this month's cloud machine time is used up`,
         detail: `${cap(it)} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when the month turns or the limit is raised.`,
         // Only whoever runs this githost raises it.
         act: null,
@@ -151,18 +151,18 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
     case "machine-minutes":
       return {
         ...base,
-        title: `${who} stopped: this month’s runner minutes are used up`,
+        title: `${who} stopped: this month's runner minutes are used up`,
         detail:
           i.about.login === null
             ? null
-            : `They’re ${i.about.login === viewer ? "your own" : `${i.about.login}’s`}.`,
+            : `They're ${i.about.login === viewer ? "your own" : `${i.about.login}'s`}.`,
         act: many,
       };
     case "no-machine":
     case "never-taken":
       return {
         ...base,
-        title: `${who} couldn’t start`,
+        title: `${who} couldn't start`,
         detail:
           i.cause === "no-machine"
             ? "No computer was free."
@@ -176,7 +176,7 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
         : {
             ...base,
             agent: bot,
-            title: `${shortOf(bot)} ${(OWN[i.cause] ?? "stopped").replaceAll("'", "’")}`,
+            title: `${shortOf(bot)} ${OWN[i.cause] ?? "stopped"}`,
             detail: null,
             act: { kind: "restart", agent: bot },
           };
@@ -305,17 +305,17 @@ export function answerOf(i: {
   const costly = usual?.high === true ? timesWords(usual.times) : null;
   if (stops === null)
     return {
-      lead: "Home couldn’t read how your agents are doing just now.",
+      lead: "Home couldn't read how your agents are doing just now.",
       rest: costly === null ? "" : `Spend is ${costly}.`,
       bad: true,
     };
   const unread = stops.left_out
     .filter((l) => l.reason === "unread")
-    .map((l) => `${l.owner}’s`);
+    .map((l) => `${l.owner}'s`);
   const gap =
     unread.length === 0
       ? ""
-      : `${listWords(unread)} agents couldn’t be read just now.`;
+      : `${listWords(unread)} agents couldn't be read just now.`;
   if (troubles.length > 0 || failing.length > 0) {
     // A failing branch first: it holds up everyone's work in that repository, as GitHub's red ✗ does.
     // One clause for them all, so what stopped agents still has its place in the line.

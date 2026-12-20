@@ -9,6 +9,7 @@ import { env } from "cloudflare:workers";
 import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectStub,
+  SqlStorage,
   SqlStorageValue,
 } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
@@ -34,6 +35,7 @@ import type { FetchHead } from "../src/packs/packs.ts";
 import { HttpError } from "@githost/lib/http-error";
 import type { CoverFollow } from "../src/git/git.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
+import * as RefsSql from "../src/refs/refs-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { handleRepoService } from "../src/service.ts";
@@ -1566,6 +1568,65 @@ describe("what a fetch reads and writes as a repository's refs grow (githost#220
         { oid: NEXT, peeled: MAIN },
       ]);
       expect(cursors.reduce((n, x) => n + x.rowsRead, 0)).toBeLessThan(10);
+    });
+  });
+});
+
+describe("what a fetch reads of the ref log as pushes go on (githost#220)", () => {
+  /** What movedAwaySince reads from ref_log row `seq` on: the rows it read, and its answer. */
+  function readFrom(
+    sql: SqlStorage,
+    seq: number,
+  ): { readonly read: number; readonly moved: boolean } {
+    const cursors: { readonly rowsRead: number }[] = [];
+    const counting = new Proxy(sql, {
+      get: (target, name) =>
+        name === "exec"
+          ? (query: string, ...args: (string | number | null)[]) => {
+              const cursor = target.exec(query, ...args);
+              cursors.push(cursor);
+              return cursor;
+            }
+          : (Reflect.get(target, name, target) as unknown),
+    });
+    const moved = RefsSql.movedAwaySince(
+      counting,
+      seq,
+      ["refs/heads/", "refs/tags/"],
+      false,
+    );
+    return {
+      read: cursors.reduce((n, x) => n + x.rowsRead, 0),
+      moved: moved !== undefined,
+    };
+  }
+
+  it("moves a ready rest's mark up as refs move on, so a fetch reads a few rows of the log however long it grows", async () => {
+    await messy(945, []);
+    const { rest } = await baseAndRest(945);
+    await inRepo(945, (c) => {
+      // 200 pushes of a branch moving on, none moving a clone ref away from what the rest holds.
+      for (let i = 0; i < 200; i++) {
+        c.sql.exec(
+          "INSERT INTO ref_log (ref, old, new, at, replaced, act) VALUES ('refs/heads/work', ?, ?, 3, 0, 0)",
+          String(i).padStart(40, "a"),
+          String(i + 1).padStart(40, "a"),
+        );
+        CoverOps.refsMoved(c, Date.now());
+      }
+      const after = CoverSql.selectCoverByJob(c.sql, rest.jobId);
+      expect(after).toMatchObject({ state: "ready", checkingSeq: null });
+      const newest = RefsSql.selectNewestSeq(c.sql);
+      const mark = Math.max(after?.logSeq ?? 0, after?.clearedSeq ?? 0);
+      expect(newest - mark).toBeLessThanOrEqual(32);
+      // From the mark, the rows since it; from where the rest was built, every push since.
+      const now = readFrom(c.sql, mark);
+      const built = readFrom(c.sql, after?.logSeq ?? 0);
+      expect(now).toEqual({ read: newest - mark, moved: false });
+      expect(built.read).toBeGreaterThanOrEqual(200);
+      // A queue ref moved away after it is still found, from the mark.
+      queued(c);
+      expect(readFrom(c.sql, mark).moved).toBe(true);
     });
   });
 });

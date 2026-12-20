@@ -49,6 +49,7 @@ import { routeForks } from "../forks/forks-http.ts";
 import { routeWiki } from "../wiki/wiki-http.ts";
 import * as WikiOps from "../wiki/wiki-ops.ts";
 import * as WikiIndexSql from "../wiki/wiki-index-sql.ts";
+import * as ObjectPurgeSql from "../object-purge/object-purge-sql.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import { routeExport } from "../export/export-http.ts";
 import { routeRestore } from "../export/restore-http.ts";
@@ -139,6 +140,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...AuditSql.migrations,
   ...RepoSql.migrations,
   ...WikiIndexSql.migrations,
+  ...ObjectPurgeSql.migrations,
   ...ActsSql.migrations,
   ...EventsSql.migrations,
   ...PacksSql.rootsLogMigrations,
