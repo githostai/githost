@@ -3721,6 +3721,9 @@ void describe("server rendering", () => {
     assert.match(form, /name="assignee" value="ada"/);
     assert.match(form, /name="assignee" value="ada\/builder-1"/);
     assert.doesNotMatch(form, /id="assignees_text"/);
+    // The organization's types that can be set, and not one that's disabled (githost#351).
+    assert.match(form, /name="type" value="Task"/);
+    assert.doesNotMatch(form, /name="type" value="Bug"/);
     // The title's hint asks the page's own read of repo's similar open issues.
     assert.match(
       form,
@@ -3774,10 +3777,20 @@ void describe("server rendering", () => {
     // The same person ticked and typed counts once against the cap.
     const twice = await open({ assignee: "ada", assignees_text: "ada, ADA" });
     assert.equal(twice.status, 303);
-    // An agent named alone is refused with how to name it.
-    const bare = await open({ assignees_text: "builder-1" });
+    // An agent named alone is refused with how to name it, and the form keeps what was chosen.
+    const bare = await open({ assignees_text: "builder-1", type: "Task" });
     const said = await bare.text();
     assert.match(said, /Name an agent as owner\/name/);
+    assert.match(said, /name="type" value="Task" checked/);
+    const many = new URLSearchParams({ title: "Everywhere", body: "" });
+    for (let id = 1; id <= 6; id++) many.append("project", String(id));
+    const tooMany = await fetch(`${base}/acceptance/atlas/issues/new`, {
+      method: "POST",
+      body: many,
+      headers: { origin: base, cookie: `githost_session=${SESSION}` },
+      redirect: "manual",
+    });
+    assert.match(await tooMany.text(), /Choose at most 5 projects/);
   });
 
   void test("a file page's Watch says when the viewer already watches the file", async () => {

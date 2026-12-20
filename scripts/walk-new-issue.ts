@@ -1,0 +1,87 @@
+// New issue, signed in as mara on the seeded team (scripts/look.ts --walk): a type and a Project chosen on
+// the form are on the issue it opens, and the type changes from the sidebar. Made-up names only.
+import type { Walk } from "./look.ts";
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check, seed } = w;
+  page.setDefaultTimeout(20_000);
+  for (const type of [
+    { name: "Chore", description: "Upkeep nobody asked for", color: "gray" },
+    {
+      name: "Outage",
+      description: "Something people rely on is down",
+      color: "red",
+    },
+  ]) {
+    const r = await fetch(`${base}/api/v3/orgs/harbor/issue-types`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ ...type, is_enabled: true }),
+    });
+    if (!r.ok)
+      throw new Error(`issue type: ${String(r.status)} ${await r.text()}`);
+  }
+  for (const title of ["Kiosk launch", "Spring upkeep"]) {
+    await page.goto(`${base}/harbor/host/projects`);
+    await page.getByText("New project", { exact: true }).first().click();
+    await page.getByLabel("Project name").fill(title);
+    await page.getByRole("button", { name: "Create project" }).click();
+    await page.waitForURL(/\/projects\/\d+/);
+  }
+
+  const fill = async (): Promise<void> => {
+    await page.goto(`${base}/harbor/host/issues/new`);
+    await page.getByLabel("Title").fill("The lobby kiosk lost its network");
+    await page
+      .getByLabel("Description")
+      .fill("It shows **Offline** since this morning.");
+    await page.getByRole("radio", { name: "Outage" }).check();
+    await page.getByRole("checkbox", { name: "Kiosk launch" }).check();
+  };
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await fill();
+      const wide = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`the form fits ${String(width)}`, wide <= 0, wide);
+      await shot(`new-issue-${String(width)}-${colorScheme}`, true);
+    }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.getByRole("button", { name: "Open issue" }).click();
+  await page.waitForURL(/\/issues\/\d+/);
+  const type = page.getByRole("region", { name: "Type" });
+  check(
+    "the issue has its type",
+    (await type.innerText()).includes("Outage"),
+    await type.innerText(),
+  );
+  check(
+    "nothing was refused",
+    !(await page.locator("main").innerText()).includes("wasn't added"),
+  );
+  await shot("new-issue-opened", true);
+
+  await type.getByText("Edit").click();
+  await type.getByRole("radio", { name: "Chore" }).check();
+  await type.getByRole("button", { name: "Apply type" }).click();
+  await page.waitForURL(/done=|\/issues\/\d+$/);
+  check(
+    "the sidebar changes the type",
+    (await page.getByRole("region", { name: "Type" }).innerText()).includes(
+      "Chore",
+    ),
+  );
+
+  await page.goto(`${base}/harbor/host/projects`);
+  await page.getByRole("link", { name: "Kiosk launch" }).first().click();
+  await page.getByText("The lobby kiosk lost its network").first().waitFor();
+  check("the project lists the issue", true);
+  await shot("new-issue-project", true);
+}
