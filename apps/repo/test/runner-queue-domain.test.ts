@@ -2523,8 +2523,7 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     });
     expect(
       f.sent.some(
-        (s) =>
-          Reflect.get(Object(s), "why") === LinkActor.lostWhy("studio"),
+        (s) => Reflect.get(Object(s), "why") === LinkActor.lostWhy("studio"),
       ),
     ).toBe(false);
   });
