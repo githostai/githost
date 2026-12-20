@@ -63,11 +63,7 @@ export default async function walk(w: Walk): Promise<void> {
     check(what, ok, `${String(Date.now() - from)} ms`);
   };
 
-  await send("POST", "/api/principals", seed.token, {
-    name: "ines",
-    kind: "user",
-    token: false,
-  });
+  await send("PUT", "/api/admin/accounts/ines", seed.token, { token: false });
   const link = await send<{ url: string }>(
     "POST",
     "/api/admin/signin/links",

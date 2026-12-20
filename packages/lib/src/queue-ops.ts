@@ -273,6 +273,7 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
             QueueSql.ack(context.sql, message);
           },
           policy.rows,
+          { type: message.type, key: message.key },
         );
         done++;
       } catch (error) {

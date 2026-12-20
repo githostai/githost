@@ -54,14 +54,14 @@ CREATE UNIQUE INDEX RunnerAgent ON Runner (accountId, agentId) WHERE agentId IS 
 -- What GET /runners lists of the removed: the owner's, removed in the last 30 days.
 CREATE INDEX RunnerRemoved ON Runner (accountId, revokedAt) WHERE revokedAt IS NOT NULL;
 
--- Who may start agents on a computer (program projects/product/notebooks/runners.md, "Where a new agent
--- runs, and who decides"): whoever registered it always, and the accounts on its list, which only they
--- add to. Kept with the machine, not in a grant, because a start costs the computer's person their
--- machine, and an agent with no grant may do all its owner's roles allow.
+-- Who may start agents on a computer (the wiki's Where-an-agent-runs): whoever registered it always,
+-- and the accounts on its list, which only they add to. Kept with the machine, not in a grant, because
+-- a start costs the computer's person their machine, and an agent with no grant may do all its owner's
+-- roles allow.
 --
 -- RunnerAllowed: the list as it stands. RunnerAllowedChange: every add and removal, who made it,
 -- through what (a personal token's id, or "session"), and when, so the history can move to the record
--- of access (projects/product/issues/who-gave-access.md).
+-- of access.
 CREATE TABLE RunnerAllowed (
   accountId INTEGER NOT NULL,
   runnerId TEXT NOT NULL,

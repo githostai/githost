@@ -21,6 +21,11 @@ import {
   leastEach,
   wholeRows,
   wholeShares,
+  causedUses,
+  formatLeft,
+  leftQueued,
+  mostOf,
+  notCaused,
 } from "./rows.ts";
 
 /** receive-pack's declared ceiling: EngineDomain's request floor plus the route's own. */
@@ -588,6 +593,150 @@ void describe("statements whose plans sort or scan without an index", () => {
         fresh: [],
         unseen: [],
       },
+    );
+  });
+});
+
+void describe("causedUses", () => {
+  // An action's request (trace t1) queues message h1; an alarm (trace a1) runs it and a stranger's h9;
+  // h1 queues h2, which a later alarm (a2) runs and which calls the Tenant there; a third alarm (a3)
+  // runs only background.
+  const part = (ran: string[], queued: string[] = [], read = 5): Part => ({
+    read,
+    written: 1,
+    statements: 2,
+    runs: 1,
+    items: 0,
+    ceiling: undefined,
+    ran,
+    queued,
+  });
+  const request = use({ trace: "t1", queued: ["h1"], read: 10, written: 2 });
+  const alarm = (
+    trace: string,
+    parts: Record<string, Part>,
+    start: number,
+  ): Use =>
+    use({
+      kind: "alarm",
+      method: undefined,
+      path: undefined,
+      class: "RepoDomain",
+      trace,
+      parts,
+      read: 3 + Object.values(parts).reduce((a, p) => a + p.read, 0),
+      written: 1 + Object.values(parts).reduce((a, p) => a + p.written, 0),
+      statements:
+        1 + Object.values(parts).reduce((a, p) => a + p.statements, 0),
+      start,
+    });
+  const a1 = alarm(
+    "a1",
+    {
+      "message mine": part(["h1"], ["h2"]),
+      "message theirs": part(["h9"], [], 7),
+    },
+    1,
+  );
+  const a2 = alarm("a2", { "message next": part(["h2"]) }, 2);
+  const tenant = use({
+    class: "TenantDomain",
+    trace: "a2",
+    path: "/views/receive",
+    start: 3,
+  });
+  const a3 = alarm("a3", { "message other": part(["h7"]) }, 4);
+  const elsewhere = use({
+    class: "TenantDomain",
+    trace: "a3",
+    path: "/views/receive",
+    start: 5,
+  });
+  const uses = [request, a1, a2, tenant, a3, elsewhere];
+
+  void it("keeps the action's requests, and follows what they queued through the alarms that ran it", () => {
+    const caused = causedUses(uses);
+    deepStrictEqual(
+      caused.map((u) => [u.trace, Object.keys(u.parts)]),
+      [
+        ["t1", []],
+        ["a1", ["message mine"]],
+        ["a2", ["message next"]],
+        ["a2", []],
+      ],
+    );
+    // a1 without the stranger's message: its own share (3 R) and the action's message (5 R).
+    deepStrictEqual(caused[1]?.read, 8);
+  });
+
+  void it("leaves out the background, whole or by message, and nothing else", () => {
+    const caused = causedUses(uses);
+    const left = notCaused(uses, caused);
+    deepStrictEqual(
+      left.map((u) => [u.trace, Object.keys(u.parts), u.read]),
+      [
+        ["a1", ["message theirs"], 7],
+        ["a3", ["message other"], 8],
+        ["a3", [], 1],
+      ],
+    );
+    const all = (us: readonly Use[]): number =>
+      us.reduce((a, u) => a + u.read, 0);
+    deepStrictEqual(all(caused) + all(left), all(uses));
+  });
+});
+
+void describe("leftQueued", () => {
+  void it("counts what waits after a window past what waited before it, by type, over the objects it ran in", () => {
+    const before = new Map([["RepoDomain r1", { "packs/receive-expire": 1 }]]);
+    const uses = [
+      use({
+        class: "RepoDomain",
+        object: "r1",
+        start: 1,
+        waiting: { "packs/receive-expire": 3, "merge/compute": 1 },
+      }),
+      use({
+        class: "RepoDomain",
+        object: "r1",
+        start: 2,
+        waiting: { "packs/receive-expire": 2 },
+      }),
+      use({
+        class: "TenantDomain",
+        object: "t",
+        start: 3,
+        waiting: { "views/deliver": 1 },
+      }),
+      use({ class: "EngineDomain", object: "e", start: 4 }),
+    ];
+    const left = leftQueued(before, uses);
+    deepStrictEqual(left, { "packs/receive-expire": 1, "views/deliver": 1 });
+    deepStrictEqual(
+      formatLeft(left),
+      "packs/receive-expire ×1, views/deliver ×1",
+    );
+    deepStrictEqual(formatLeft({}), "nothing");
+  });
+});
+
+void describe("mostOf", () => {
+  void it("holds each dimension at the most any run cost, with the costliest run's shares", () => {
+    const s = (key: string, read: number, written: number) => ({
+      key,
+      runs: 1,
+      read,
+      written,
+    });
+    const most = mostOf([
+      [s("a", 10, 1)],
+      [s("a", 4, 5), s("b", 1, 0)],
+      [s("a", 12, 2)],
+    ]);
+    deepStrictEqual([most.read, most.written], [12, 5]);
+    deepStrictEqual(
+      most.shares.map((x) => x.key),
+      ["a"],
     );
   });
 });

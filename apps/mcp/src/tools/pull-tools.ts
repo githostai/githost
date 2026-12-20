@@ -402,7 +402,7 @@ const openPullRequest: Tool = {
   name: "open_pull_request",
   title: "Open a pull request",
   description:
-    "Opens a pull request as you, from a branch of this repository (`head`: push it first) into `base`. `head` may be `owner:branch` for a branch of your fork. `draft` opens it as a draft, which can't merge until marked ready (update_pull_request). Refused if one is already open for the same branches, or a branch doesn't exist. @mentions in the body notify who they name.",
+    "Opens a pull request as you, from a branch of this repository (`head`: push it first) into `base`. `head` may be `owner:branch` for a branch of your fork. `draft` opens it as a draft, which can't merge until marked ready (update_pull_request). Refused if one is already open for the same branches, or a branch doesn't exist. @mentions in the body notify who they name. Opening it asks only the code owners for a review: when you want someone to look at it, or to merge it because you can't, name them in update_pull_request's `reviewers`.",
   inputSchema: object(
     {
       repo: S.repo,

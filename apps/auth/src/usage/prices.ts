@@ -1,7 +1,6 @@
-// Spend (V9, program projects/runner/notebooks/server.md "Spend (V9)"): what reported tokens cost, in
-// notional USD at Anthropic's list prices. Notional: githost bills nobody for it. Amounts are
-// integer micro-dollars (1 USD = 1_000_000), so sums never drift. Ported from the gateway's
-// src/runners/prices.ts.
+// Spend (V9; the wiki's How-budgets-and-spend-work): what reported tokens cost, in notional USD at
+// Anthropic's list prices. Notional: githost bills nobody for it. Amounts are integer micro-dollars
+// (1 USD = 1_000_000), so sums never drift. Ported from the gateway's src/runners/prices.ts.
 import type * as Session from "../session/session.ts";
 
 /** One USD in micro-dollars. */

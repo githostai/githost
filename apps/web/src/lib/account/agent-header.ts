@@ -61,7 +61,7 @@ export interface AgentHead {
   readonly stateKnown: boolean;
   readonly mayRevoke: boolean;
   readonly personRevoked: boolean;
-  readonly restore: string;
+  readonly mayRestore: boolean;
   readonly goalAt: string | null;
 }
 
@@ -172,10 +172,9 @@ export function headerOf(
     mayRevoke: !isSelf && !gone && may.revoke,
     // Said to those who may revoke it: to the rest, it's revoked.
     personRevoked: a.personRevoked && may.revoke,
-    restore:
-      a.agent.ownerType === "Organization"
-        ? `/orgs/${encodeURIComponent(a.agent.owner)}/agents`
-        : "/settings/agents",
+    // Revoked and not retired: Restore… for its person, an owner of its organization or a site
+    // administrator (only an administrator where one revoked it), as auth's own check says.
+    mayRestore: !isSelf && !retired && a.revoked && may.restore,
     // Its goal, known, is changed under its goal line on the overview (GoalForms), asleep or not.
     goalAt:
       a.goal !== null && may.goal && !isSelf

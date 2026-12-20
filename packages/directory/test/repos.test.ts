@@ -39,7 +39,7 @@ const MIGRATIONS = join(import.meta.dirname, "..", "migrations", "directory");
 async function fresh(): Promise<{ d1: SqliteD1; w: Writer; octo: number }> {
   const d1 = new SqliteD1();
   d1.migrate(MIGRATIONS);
-  const w = { reads: reads(d1), expected: DIRECTORY_MIGRATIONS.length };
+  const w = { reads: reads(d1), expected: DIRECTORY_MIGRATIONS };
   const { id } = await createAccount(w, { login: "octo", type: "User" });
   return { d1, w, octo: id };
 }

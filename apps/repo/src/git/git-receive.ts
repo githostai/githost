@@ -3,8 +3,8 @@
 // pack passes through here.
 //
 // - start: authorize the write and each ref (can(): the role, ref scopes, protection's lock and
-//   deletions, the merge queue's refs), reserve the bytes at the Tenant, open the receive (its row
-//   and its expiry, in one transaction), and grant the engine the push. ≤ 2 subrequests: the
+//   deletions, the merge queue's refs), reserve the bytes at the Tenant, open the receive (its row,
+//   and a page of expired ones swept: receives-ops.ts), and grant the engine the push. ≤ 2 subrequests: the
 //   Tenant's role (once, however many refs) and the reservation.
 // - commit: in one transactionSync, with no call: the receive taken (gone or past `exp`: the
 //   client is told to push again), the engine's answer checked (packs it relied on still live, or
@@ -35,7 +35,6 @@ import { requireService } from "@githost/lib/claims";
 import { HttpError, type RefusalCode } from "@githost/lib/http-error";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
-import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as RecordEvent from "../events/record.ts";
 import type { Command } from "../packs/packs.ts";
@@ -44,6 +43,7 @@ import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
+import * as ReceivesOps from "../packs/receives-ops.ts";
 import { holdsUnreadable } from "../packs/plan.ts";
 import * as Protection from "../protection/protection.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
@@ -477,11 +477,7 @@ async function openReceive(
       listed: listed.map((p) => p.key),
       uploadId: null,
     });
-    QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
-      context.sql,
-      { type: "packs/receive-expire", id },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: exp },
-    );
+    ReceivesOps.sweepReceives(context.sql, now);
     return listed;
   });
   const keys = packs.map((p) => p.key);

@@ -796,7 +796,7 @@ async function join(access: FlowAccess, request: Request): Promise<Response> {
   const signin = reads(env.signin);
   const directory = {
     reads: reads(env.directory),
-    expected: DIRECTORY_MIGRATIONS.length,
+    expected: DIRECTORY_MIGRATIONS,
   };
   const name = external.name.slice(0, 200);
 
