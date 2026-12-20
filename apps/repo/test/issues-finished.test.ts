@@ -70,11 +70,17 @@ describe("what agents finished", () => {
       closed(access, taken, at + 2);
       const id = said(access, taken, "Not so.", at + 3);
       IssuesOps.deleteComment(access, agent, id, at + 4);
+      const both = opened(access, "Both sides");
+      said(access, both, "Nearly.", at - 9_000);
+      closed(access, both, at + 4);
+      said(access, both, "It prints now.", at + 3_000);
+      said(access, both, "Onward.", at + 8_000);
       const silent = opened(access, "Silent");
       said(access, silent, "Perhaps tomorrow.", at - 2 * MINUTE);
       closed(access, silent, at + 5);
       expect(all(access).map((x) => [x.title, x.words, x.by])).toEqual([
         ["Silent", null, AGENT],
+        ["Both sides", "It prints now.", AGENT],
         ["Taken back", null, AGENT],
         ["After", "It sorts now.", AGENT],
         ["Before", "It pages now.", AGENT],

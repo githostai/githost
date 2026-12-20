@@ -3920,19 +3920,35 @@ function selectWordsAt(
     readonly length: number;
   },
 ): string | undefined {
-  return sql
-    .exec<{ words: string }>(
-      "SELECT substr(body, 1, ?) AS words FROM issue_comments " +
-        "WHERE number = ? AND deleted_at IS NULL AND created_at BETWEEN ? AND ? AND author_id = ? " +
-        "ORDER BY abs(created_at - ?), comment_id DESC LIMIT 1",
-      q.length,
-      q.number,
-      q.at - q.within,
-      q.at + q.within,
-      q.author,
-      q.at,
-    )
-    .toArray()[0]?.words;
+  // The nearest on each side, each the first its index gives, so nothing is sorted.
+  const near = (side: string, from: number, to: number) =>
+    sql
+      .exec<{ words: string; createdAt: number }>(
+        "SELECT substr(body, 1, ?) AS words, created_at AS createdAt FROM issue_comments " +
+          "WHERE number = ? AND deleted_at IS NULL AND created_at BETWEEN ? AND ? AND author_id = ? " +
+          side,
+        q.length,
+        q.number,
+        from,
+        to,
+        q.author,
+      )
+      .toArray()[0];
+  const before = near(
+    "ORDER BY created_at DESC, comment_id DESC LIMIT 1",
+    q.at - q.within,
+    q.at,
+  );
+  const after = near(
+    "ORDER BY created_at, comment_id LIMIT 1",
+    q.at + 1,
+    q.at + q.within,
+  );
+  if (before === undefined || after === undefined)
+    return (before ?? after)?.words;
+  return q.at - before.createdAt <= after.createdAt - q.at
+    ? before.words
+    : after.words;
 }
 
 /** Whether `commit` has already closed issue `number` (a page read again closes nothing twice). */
