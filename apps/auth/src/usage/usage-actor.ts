@@ -13,11 +13,13 @@ const usagePolicies: Queue.Policies<UsageMessage> = {
     kind: "may-be-dropped",
     why: "It sends running totals, read when it runs: a dropped one is made good by the agent's next spend on that goal, which queues another with the totals so far. Queued so a spend answers without waiting on the repository; one waiting takes in the spends after it.",
     cost: UsageGoalOps.GOAL_COST,
+    rows: { read: 20, written: 4 },
   },
   "usage/cause": {
     kind: "may-be-dropped",
     why: "It sends running totals, read when it runs: a dropped one is made good by the agent's next spend in a session that rule started, which queues another with the totals so far. Queued so a spend answers without waiting on the repository; one waiting takes in the spends after it.",
     cost: UsageCauseOps.CAUSE_COST,
+    rows: { read: 20, written: 4 },
   },
 };
 
