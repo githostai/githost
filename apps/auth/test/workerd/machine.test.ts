@@ -50,6 +50,7 @@ const stranger = (): Promise<string> => principalSeal("stranger", "session");
 async function begin(nativeId = NATIVE): Promise<{
   session: string;
   transcripts: string;
+  earlier: boolean;
   again: boolean;
 }> {
   const r = await call(AGENT, await agent(), "POST", "/session/machine", {
@@ -57,7 +58,12 @@ async function begin(nativeId = NATIVE): Promise<{
     machine: MACHINE,
   });
   expect(r.status, JSON.stringify(r.body)).toBe(200);
-  return r.body as { session: string; transcripts: string; again: boolean };
+  return r.body as {
+    session: string;
+    transcripts: string;
+    earlier: boolean;
+    again: boolean;
+  };
 }
 
 async function append(
@@ -156,6 +162,7 @@ describe("an agent's session on a person's own machine", () => {
     expect(again).toEqual({
       session: first.session,
       transcripts: "githost",
+      earlier: false,
       again: true,
     });
     expect(await append(first.session, 0, '{"a":1}\n')).toEqual({
@@ -229,6 +236,55 @@ describe("an agent's session on a person's own machine", () => {
       bytes: 16,
       final: false,
     });
+    // A yes says whether what was said before it may go too: off unless chosen with it, and
+    // never kept with a no (githost/githost#479).
+    const asked = async (): Promise<unknown> =>
+      (
+        await call(
+          AGENT,
+          await agent(),
+          "PUT",
+          "/transcripts/" + first.session,
+          {
+            start: 16,
+            length: 0,
+          },
+        )
+      ).body;
+    expect(await asked()).toEqual({ ok: true, earlier: false });
+    const withEarlier = await call(
+      PERSON,
+      await person(),
+      "PUT",
+      "/machines/" + MACHINE.id,
+      { answer: "githost", earlier: true },
+    );
+    expect(withEarlier.body).toMatchObject({
+      answer: "githost",
+      earlier: true,
+    });
+    expect(await asked()).toEqual({ ok: true, earlier: true });
+    expect((await begin()).earlier).toBe(true);
+    const no = await call(
+      PERSON,
+      await person(),
+      "PUT",
+      "/machines/" + MACHINE.id,
+      {
+        answer: "machine",
+        earlier: true,
+      },
+    );
+    expect(no.body).toMatchObject({ answer: "machine", earlier: false });
+    expect(
+      (
+        await call(PERSON, await person(), "PUT", "/machines/" + MACHINE.id, {
+          answer: "githost",
+          earlier: "yes",
+        })
+      ).status,
+    ).toBe(422);
+    await answer("githost");
 
     // No runner's seal appends to it.
     await storeRunner("person", false);
@@ -370,14 +426,21 @@ describe("a person's machines", () => {
             1_000 + i,
           );
         // m0 and m1, the oldest, are answered; m2 is the oldest still waiting.
-        MachineSql.setAnswer(sql, PERSON, "m0", "githost", 5_000);
-        MachineSql.setAnswer(sql, PERSON, "m1", "machine", 5_000);
+        MachineSql.setAnswer(sql, PERSON, "m0", "githost", false, 5_000);
+        MachineSql.setAnswer(sql, PERSON, "m1", "machine", false, 5_000);
         const listed = ids();
         MachineSql.ensureMachine(sql, PERSON, { id: "new", name: "m" }, 9_000);
         const afterOne = ids();
         for (let i = 2; i < Machine.MAX_MACHINES; i++)
-          MachineSql.setAnswer(sql, PERSON, "m" + String(i), "githost", 5_000);
-        MachineSql.setAnswer(sql, PERSON, "new", "githost", 5_000);
+          MachineSql.setAnswer(
+            sql,
+            PERSON,
+            "m" + String(i),
+            "githost",
+            false,
+            5_000,
+          );
+        MachineSql.setAnswer(sql, PERSON, "new", "githost", false, 5_000);
         MachineSql.ensureMachine(
           sql,
           PERSON,

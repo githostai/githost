@@ -109,20 +109,28 @@ async function ownerNamed(deps: Deps, id: number): Promise<Owner> {
   return { login: o.login, type: o.type };
 }
 
-/** What each agent reaches and did, from the owner's Tenant; none where it refuses. 1 call. */
+/**
+ * What each agent reaches and did, from the owner's Tenant; none where it refuses. A call for each
+ * Feed.MAX_AGENTS of `ids`, at once: 2 for a page of 100.
+ */
 async function statsOf(
   deps: Deps,
   ownerId: number,
   ids: readonly number[],
 ): Promise<ReadonlyMap<number, Tenant.Feed.AgentStats>> {
   if (ids.length === 0) return new Map();
+  const pieces: (readonly number[])[] = [];
+  for (let i = 0; i < ids.length; i += Tenant.Feed.MAX_AGENTS)
+    pieces.push(ids.slice(i, i + Tenant.Feed.MAX_AGENTS));
   try {
-    const answer = await Tenant.feedAgents(
-      deps.tenant,
-      { tenantId: ownerId },
-      ids,
+    const answers = await Promise.all(
+      pieces.map((piece) =>
+        Tenant.feedAgents(deps.tenant, { tenantId: ownerId }, piece),
+      ),
     );
-    return new Map(answer.agents.map((s) => [s.agentId, s]));
+    return new Map(
+      answers.flatMap((answer) => answer.agents.map((s) => [s.agentId, s])),
+    );
   } catch (e) {
     if (e instanceof HttpError && (e.status === 403 || e.status === 404))
       return new Map();
@@ -133,7 +141,7 @@ async function statsOf(
 /**
  * `GET /user/agents`: a person's agents, by name, with what each reaches and when it last acted;
  * an agent's, the agents it made (main's listMade), at its owner's Account. Link-paged by name.
- * Calls: a person's directory name, the Account's list and the Tenant's stats (3); an agent's own
+ * Calls: a person's directory name, the Account's list and the Tenant's stats (3, or 4 for a page past Feed.MAX_AGENTS); an agent's own
  * Account (its owner), the owner's name and the owner's Account's list by creator (3).
  */
 export async function listOwnAgents(
@@ -184,7 +192,7 @@ const ACCEPTANCE_ORG = "acceptance";
 /**
  * `GET /orgs/:org/agents`: the org's agents, by name, with what each reaches and when it last
  * acted, for its members (the org's Account decides: anyone else 404, anonymous 401). Link-paged
- * by name. Calls: the org from the directory, its Account's list, its Tenant's stats (3).
+ * by name. Calls: the org from the directory, its Account's list, its Tenant's stats (3, or 4 for a page past Feed.MAX_AGENTS).
  */
 export async function listOrgAgents(
   deps: Deps,
@@ -501,7 +509,8 @@ function runOf(r: Tenant.Listing.Run) {
   if (r.state === "none" || r.session === null) return null;
   return {
     id: r.session,
-    status: RUN_STATUS[r.state],
+    // Between turns, a running session waits for what comes next, as an asleep one does.
+    status: r.resting === null ? RUN_STATUS[r.state] : "waiting",
     conclusion: null,
     cause: null,
     until: null,

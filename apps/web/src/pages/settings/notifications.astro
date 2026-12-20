@@ -125,7 +125,7 @@ const mobile = (d: PushDevice) => /iphone|ipad|android|phone|pixel|galaxy/i.test
       <div class="set-sheet">
         <div class="set-body">
           {!enabled || key === null ? (
-            <p class="set-row-d">Push notifications aren't set up on this instance yet. Whoever runs it turns them on with a VAPID key (<a href="/docs/selfhost/push">how</a>). Your notifications are still in your <a href="/notifications">inbox</a>.</p>
+            <p class="set-row-d">Push notifications aren't set up on this instance. Whoever runs it turns them on with a VAPID key (<a href="/docs/selfhost/push">how</a>). Your notifications are still in your <a href="/notifications">inbox</a>.</p>
           ) : devices.length >= max ? (
             <p class="set-row-d">You have {max} devices, the most githost keeps. Remove one below to add this one.</p>
           ) : (

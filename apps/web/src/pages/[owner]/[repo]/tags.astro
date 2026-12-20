@@ -49,7 +49,7 @@ const at = (p: number) => (p === 1 ? tagsPath(name) : `${tagsPath(name)}?page=${
                 <td data-label="Commit" class="small"><Oid oid={t.oid} href={commitPath(name, t.oid)} /></td>
                 <td data-label="Date" class="nowrap small"><Time at={t.committedAt} /> <span class="muted">by <Who name={t.account?.login ?? t.author.name} kind={t.account?.type ?? "unknown"} link={false} size={16} you="within" /></span></td>
                 {/* A tag without a release leaves the fact out: an empty cell on the desktop row, nothing on a card. */}
-                <td data-label="Release" class:list={["small rel", !t.release && "nil"]}>{t.release && <a href={releasePath(name, t.name)} title={t.release.name || t.name}>{t.release.name || t.name}{t.release.prerelease && " (pre-release)"}</a>}</td>
+                <td data-label="Release" class:list={["small rel", !t.release && "nil"]}>{t.release && <a href={releasePath(name, t.name)} title={t.release.name || t.name}><span class="rel-t">{t.release.name || t.name}{t.release.prerelease && " (pre-release)"}</span></a>}</td>
                 <td data-label="Download" class="nowrap small">
                   <a href={archivePath(name, `refs/tags/${t.name}`, "zip")}>zip<span class="sr-only"> of {t.name}</span></a> ·{" "}
                   <a href={archivePath(name, `refs/tags/${t.name}`, "tar.gz")}>tar.gz<span class="sr-only"> of {t.name}</span></a>
@@ -69,6 +69,8 @@ const at = (p: number) => (p === 1 ? tagsPath(name) : `${tagsPath(name)}?page=${
     tbody th { inline-size: 100%; max-inline-size: 0; }
     /* A release's title keeps to one line, up to a long one's ellipsis (its title has it whole). */
     .rel { white-space: nowrap; }
-    .rel a { display: inline-block; max-inline-size: 20rem; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+    /* The link carries the line's baseline, so it doesn't clip (ui.md "Baselines"): its words do. */
+    .rel a { display: inline-flex; max-inline-size: 20rem; }
+    .rel-t { min-inline-size: 0; overflow: clip; text-overflow: ellipsis; white-space: nowrap; }
   }
 </style>

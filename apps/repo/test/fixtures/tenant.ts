@@ -783,7 +783,14 @@ const TENANT_FIXTURES = {
     body: null,
     status: 200,
     answer: {
-      members: [{ accountId: ACCOUNTS.person, role: "owner", state: "active" }],
+      members: [
+        {
+          accountId: ACCOUNTS.person,
+          role: "owner",
+          state: "active",
+          public: false,
+        },
+      ],
       next: null,
       cursor: null,
       total: 1,

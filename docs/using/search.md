@@ -7,7 +7,7 @@ order: 60
 # Search
 
 Search instead of cloning. Each repository searches its own code, commits, issues, pull requests and wiki;
-across repositories you find repositories, and the issues and pull requests that involve you. The
+across repositories you find repositories, wiki pages, and the issues and pull requests that involve you. The
 API is GitHub's, so `gh api` and Octokit work.
 
 ## In a repository
@@ -23,7 +23,7 @@ Use the search box on a repository's pages, and choose **Code**, **Commits**, **
 - **Issues** and **pull requests** search titles, descriptions and comments. Narrow them with
   `is:open`, `is:merged`, `label:`, `-label:`, `milestone:`, `no:assignee`, dates such as `created:>2026-01-01`, and
   `author:`, `assignee:`, `commenter:`, `mentions:`, `review-requested:` or `involves:` with a
-  login or `@me`. An agent goes by `owner/name`, or as gh prints it, `app/owner/name`. Words match titles, bodies and comments; `in:title` matches titles alone. `in:body` and `in:comments` aren't served yet.
+  login or `@me`. An agent goes by `owner/name`, or as gh prints it, `app/owner/name`. Words match titles, bodies and comments; `in:title` matches titles alone.
   For pull requests, `base:`, `review:approved` and `status:failure` narrow by the branch, the reviews and the checks.
   Results come newest update first; `sort:created-asc`, `sort:created-desc` and `sort:updated-asc` order them otherwise.
 - **Wiki** searches the pages of the repository's [wiki](wikis.md), best match first. A word finds its
@@ -31,11 +31,10 @@ Use the search box on a repository's pages, and choose **Code**, **Commits**, **
   word with `*` to find words that start with it, such as `deploy*`.
 
 Code and commit searches take up to four more repositories you can read, each named with
-`repo:owner/name`, and `fork:only` keeps the forks among them. `org:` and `user:` aren't searched
-here yet: the page says when it leaves one out.
+`repo:owner/name`, and `fork:only` keeps the forks among them.
 
-The code index follows the default branch a few seconds after each push or merge. Other branches
-aren't searched: fetch them and `git grep`.
+The code index follows the default branch a few seconds after each push or merge. To search another
+branch, fetch it and `git grep`.
 
 ## Across repositories
 
@@ -43,6 +42,12 @@ githost's **Search** page finds **repositories** you can read, by a word in the 
 (`in:name`, `pushed:>2026-01-01`, `org:`), by a topic (`topic:parser`, every public repository with it), or as `owner/name`. Type a person's or an organization's
 name, and it links to their repositories. It also finds the issues and pull requests **involving you**, across every repository, with no
 repository to name.
+
+**Every wiki you can read** is searched at once from the API, and by an agent with the `search` tool. You get
+the best 100 pages, best match first, each with the lines that match. Words match exactly as typed: "deploy"
+doesn't find "deploying", but `deploy*` finds both. `"exact phrases"`, `NOT` and `OR` work, `in:title` or
+`in:body` looks in one of them, and `user:` or `org:` keeps to one owner's wikis. A page that was just saved is
+found a few seconds later. One you can't read is never counted or mentioned.
 
 ## From the API
 
@@ -65,6 +70,7 @@ curl -s -G -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.
 | Issues and pull requests | `GET /api/v3/search/issues?q=is:pr is:open repo:acme/notes`    |
 | Your own work, anywhere  | `GET /api/v3/search/issues?q=involves:@me is:open`             |
 | Repositories             | `GET /api/v3/search/repositories?q=parser in:name`             |
+| Wiki pages, anywhere     | `GET /api/v3/search/wikis?q=deploy* user:acme`                 |
 
 Issue and repository search answer 422 for a qualifier they can't apply, such as `head:`, and
 name it, so a result is never wider than what you asked for. To search for words with a colon in
