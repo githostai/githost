@@ -218,7 +218,7 @@ passes on to `pnpm selfhost` ([below](#giving-an-instance-another-ones-address))
 
 `githost.config.jsonc` holds the settings that aren't secrets: `signin` ([Sign-in](signin.md)),
 `vars` (Worker settings by name, such as `PLANS`; each goes to the Workers that declare it), and
-`accountId`, which makes a run stop if the host's zone is on another account.
+`accountId`, which makes a run stop if the host's zone is on another account, and `readReplicas` ([below](#read-replicas)).
 
 ## Before a deploy
 
@@ -324,6 +324,16 @@ Beside them:
 
 An API token too, `<prefix>-packs-s3`, which signs links to the packs bucket. Cloudflare can list it as never used,
 because signing a link doesn't count as use. Imports and CI logs need it, so don't delete it.
+
+### Read replicas
+
+Almost every page and API call reads the directory. A deploy turns on D1's read replicas for `<prefix>-directory` and
+`<prefix>-facts`, so a reader far from the databases' region is answered from a copy near them. They cost nothing beyond
+the rows read. A copy can be a moment behind; githost reads the primary wherever a read has to see a write just made,
+such as a repository just created. `<prefix>-signin` stays on its primary alone: signing in writes there anyway.
+
+To keep them off, set `"readReplicas": false` in `githost.config.jsonc` and deploy. Every deploy applies the setting.
+Turning them off can take some hours to finish, so it isn't a quick way back.
 
 ### The packs bucket's rules
 
