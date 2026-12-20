@@ -626,8 +626,26 @@ void describe("server rendering", () => {
       on,
       /class="on-before"[^>]*><time[^>]*>[^<]*<\/time>: Making the index load faster/,
     );
-    // What it may do: its grant in sentences, its limit on pushes as it's written.
+    // What it may do: where it works and whether it starts agents, each with its limits, the second
+    // changed in place; then its whole grant in sentences, its limit on pushes as it's written.
     const may = page.split('id="may-h"')[1]?.split("</section>")[0] ?? "";
+    assert.match(may, /and can change code there/);
+    assert.match(may, /Can make agents, and start and steer them/);
+    assert.match(may, /href="[^"]*\?starts=1#starts"[^>]*>\s*Change…/);
+    // With the form open, its Save is the page's one primary button: the message box's Send goes quiet.
+    const open = await (await get("/agents/ada/builder-1?starts=1")).text();
+    assert.match(
+      open,
+      /class="btn btn-primary"[^>]*name="action" value="starts"|name="action" value="starts"[^>]*class="btn btn-primary"/,
+    );
+    assert.doesNotMatch(
+      open,
+      /btn-primary[^>]*value="message"|value="message"[^>]*btn-primary/,
+    );
+    assert.match(
+      page,
+      /btn-primary[^>]*value="message"|value="message"[^>]*btn-primary/,
+    );
     assert.match(may, /Can read and change contents\./);
     assert.match(
       may,
@@ -3926,9 +3944,31 @@ void describe("server rendering", () => {
       redirect: "manual",
     });
     assert.equal(posted.status, 303);
+    // The issue it opened is the answer, with no line above it saying so (design-chief).
+    assert.equal(posted.headers.get("location"), "/acceptance/atlas/issues/6");
+    // Add to a project, from the issue's sidebar: a post naming no project is refused on the page.
+    const unnamed = await fetch(`${base}/acceptance/atlas/issues/5`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "project-add", project: "" }),
+      headers: { origin: base, cookie: `githost_session=${SESSION}` },
+      redirect: "manual",
+    });
+    assert.equal(unnamed.status, 303);
     assert.match(
-      posted.headers.get("location")!,
-      /^\/acceptance\/atlas\/issues\/6\?done=Opened\+issue\+%236\./,
+      unnamed.headers.get("location")!,
+      /failed=Not\+added%3A\+Choose\+a\+project\..*#side-projects$/,
+    );
+    // The same from a pull request's sidebar, which comes back to the pull request.
+    const unnamedPull = await fetch(`${base}/acceptance/atlas/pull/3`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "project-add", project: "" }),
+      headers: { origin: base, cookie: `githost_session=${SESSION}` },
+      redirect: "manual",
+    });
+    assert.equal(unnamedPull.status, 303);
+    assert.match(
+      unnamedPull.headers.get("location") ?? "",
+      /^\/acceptance\/atlas\/pull\/3\?.*failed=Not\+added%3A\+Choose\+a\+project\..*#side-projects$/,
     );
     const open = (fields: Record<string, string>) =>
       fetch(`${base}/acceptance/atlas/issues/new`, {

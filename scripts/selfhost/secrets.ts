@@ -192,6 +192,11 @@ const KNOWN: { match: RegExp; what: string; readBy: string }[] = [
     readBy: "`pnpm selfhost` (prod, staging) and local runs (dev).",
   },
   {
+    match: /^move\.json$/,
+    what: "A move of another instance's address to this one: what was there before, which is the only way back.",
+    readBy: "`pnpm selfhost --take-address-from`. It holds no secret.",
+  },
+  {
     match: /^google-oauth-(dev|staging|prod)\.json$/,
     what: "Google's OAuth client, as downloaded from Google Cloud.",
     readBy:

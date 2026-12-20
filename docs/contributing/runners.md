@@ -30,7 +30,7 @@ A report is compared with the first and written to the second. A session goes `s
 - **githost's machines cost money,** so unless a person chose that, nothing moves to them because a computer is off, was removed, or won't let the starter on.
 - **A form never preselects another place** when it can't show the one that was chosen. "On your computer" would quietly become githost.
 
-When the choice is a computer or else githost, a start asks that computer's own queue whether it's online and has room, because the answer decides who pays. Otherwise it goes by the owner's list, which may be a few seconds old. The start reaches the computer either way, and only what it says about waiting can be out of date. A session is placed once, at its start, and never moved.
+When the choice is a computer or else githost, a start asks that computer's own queue whether it's online and has room, because the answer decides who pays. Otherwise it goes by the owner's list, which may be a few seconds old. The start reaches the computer either way, and only what it says about waiting can be out of date. A resume goes back to the computer its conversation is on, unless that computer is offline and another the starter may use is on and has room. Then it starts there with a new conversation, and the session's `overflowed` says why (githost#237). A computer a person chose is waited for instead. "Offline" here is the owner's list, which counts a computer as gone once it's outlasted the grace. A session is placed once, at its start, and never moved.
 
 ## Joining a computer
 

@@ -3,7 +3,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { makeKeys, withNewSigningKeys } from "../../config/keys.ts";
+import {
+  makeKeys,
+  withNewSigningKeys,
+  withSavedKeysOf,
+} from "../../config/keys.ts";
 import { stripeCredentials } from "./secrets.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "githost-secrets-test-"));
@@ -70,4 +74,21 @@ void test("new signing keys replace every one, both halves, and no key that open
   assert.deepEqual(Object.keys(next.service), Object.keys(kept.service));
   for (const [role, ring] of Object.entries(next.service))
     assert.notEqual(ring, Reflect.get(kept.service, role), role);
+});
+
+void test("an instance takes only what opens saved keys from another's, and signs with its own", () => {
+  const mine = makeKeys("new.example.com");
+  const theirs = makeKeys("git.example.com");
+  const next = withSavedKeysOf(mine, theirs);
+  const { KEYS_PRIVATE_KEYS, KEYS_PUBLIC_KEYS } = theirs.shared;
+  assert.deepEqual(next, {
+    ...mine,
+    shared: { ...mine.shared, KEYS_PRIVATE_KEYS, KEYS_PUBLIC_KEYS },
+  });
+  assert.notEqual(next.shared.KEYS_PRIVATE_KEYS, mine.shared.KEYS_PRIVATE_KEYS);
+  const { KEYS_PUBLIC_KEYS: _, ...half } = theirs.shared;
+  assert.throws(
+    () => withSavedKeysOf(mine, { ...theirs, shared: half }),
+    /no key for what people saved/,
+  );
 });

@@ -256,14 +256,34 @@ export function pickAskOf(text: string): PickAsk | undefined {
   };
 }
 
-/** Adding an item: an issue or pull request it names (itemRefOf), else a draft by its title. */
+/**
+ * Adding an item: an issue or pull request it names (itemRefOf), a draft by its title, or a new issue
+ * opened in a repository (`in=owner/name`, GitHub's "Create new issue"), with its body.
+ */
 export interface AddForm {
   readonly op: "add";
-  readonly what: { readonly draft: string } | { readonly ref: ItemRef };
+  readonly what:
+    | { readonly draft: string }
+    | { readonly ref: ItemRef }
+    | { readonly issue: NewIssue };
   /** Preset to the column and lane it was added in. */
   readonly values: readonly KeySet[];
   readonly field: number | undefined;
 }
+
+/** A new issue to open and add: where, and what it says. */
+export interface NewIssue {
+  readonly owner: string;
+  readonly repo: string;
+  readonly title: string;
+  readonly body: string;
+}
+
+/** The most a new issue's body holds, as an issue's own form takes it. */
+export const MAX_BODY = 65_536;
+
+const REPO_NAME =
+  /^([A-Za-z0-9][A-Za-z0-9._-]{0,99})\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})$/;
 
 /**
  * New date fields, as a roadmap with none offers them (GitHub's Date fields › New field): a start and
@@ -708,6 +728,23 @@ export function writeFormOf(
   }
   if (op === "add") {
     const title = get("title").trim();
+    const where = get("in").trim();
+    if (where !== "") {
+      const m = REPO_NAME.exec(where);
+      if (m === null) return { bad: "choose a repository as owner/name" };
+      if (title === "") return { bad: "a new issue needs a title" };
+      if (title.length > MAX_TITLE)
+        return { bad: `a title is at most ${MAX_TITLE} characters` };
+      const body = get("body");
+      if (body.length > MAX_BODY)
+        return { bad: `a body is at most ${MAX_BODY} characters` };
+      return {
+        op,
+        what: { issue: { owner: m[1] ?? "", repo: m[2] ?? "", title, body } },
+        values,
+        field,
+      };
+    }
     if (title === "") return { bad: "a draft needs a title" };
     if (title.length > MAX_TITLE)
       return { bad: `a title is at most ${MAX_TITLE} characters` };
