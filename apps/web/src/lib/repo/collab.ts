@@ -423,7 +423,7 @@ export interface IssueRow {
 }
 
 /** Who opened an issue: an account, or nobody's ("ghost"), with no login. */
-type Opener =
+export type Opener =
   | { readonly login: string; readonly kind: "user" | "agent" }
   | { readonly login: null; readonly name: string };
 

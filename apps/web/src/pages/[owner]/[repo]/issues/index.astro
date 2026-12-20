@@ -2,6 +2,8 @@
 // A repository's issues (repo's GET /issues, which the API and MCP read too): open or closed, filtered
 // by label, assignee, milestone and opener (each a link, so every view has a URL), 50 to a page,
 // newest first unless the reader picks another order, as GitHub's list is. Pull requests have their own tab.
+// The filter box above it takes search's query (`q`: words and qualifiers, lib/search/issue-filter.ts),
+// and then the list is search's, 20 to a page, and each menu and tab rewrites its own qualifier in it.
 import Blankslate from "../../../../components/Blankslate.astro";
 import Button from "../../../../components/Button.astro";
 import Icon from "../../../../components/Icon.astro";
@@ -31,11 +33,18 @@ import { assignable } from "../../../../lib/repo/assignable";
 import { accountIds, labelOf, milestoneOf, onRepo, people as named, issueIds, issueRowOf } from "../../../../lib/repo/collab";
 import { repoPage } from "../../../../lib/repo/page";
 import * as IssuesClient from "@githost/repo/issues-client";
+import { issueQuery, leftOut, searchIssues } from "../../../../lib/search/read";
+import { FILTER_MAX, OWNS, qualifier, requalify, searchRowOf, type Requalify } from "../../../../lib/search/issue-filter";
 
 const name = repoParam(Astro.params);
 const s = Astro.locals.services;
 const sp = Astro.url.searchParams;
-const state: "open" | "closed" | "all" = sp.get("state") === "closed" ? "closed" : sp.get("state") === "all" ? "all" : "open";
+// What was typed in the filter box, if anything: then the list is search's, and the query says it all.
+const typed = (sp.get("q") ?? "").trim().slice(0, FILTER_MAX);
+const q = typed === "" ? undefined : typed;
+// An issues list lists issues, whatever the query says; with no state in it, both states, as GitHub's.
+const parsed = q === undefined ? undefined : { ...issueQuery(q, { filter: "all", kind: "issue", state: "all" }), kind: "issue" as const };
+const state: "open" | "closed" | "all" = parsed !== undefined ? parsed.state : sp.get("state") === "closed" ? "closed" : sp.get("state") === "all" ? "all" : "open";
 // The orders GitHub's Sort menu offers, as `sort=<field>-<direction>`; the first is the default and
 // never in the URL.
 const ORDERS = [
@@ -46,16 +55,31 @@ const ORDERS = [
   { key: "updated-desc", label: "Recently updated", caption: "recently updated first" },
   { key: "updated-asc", label: "Least recently updated", caption: "least recently updated first" },
 ] as const;
-const order = ORDERS.find((o) => o.key === sp.get("sort")) ?? ORDERS[0];
+// Search can't order by comments, so a query offers the others; with no sort: in it, newest first, as the list.
+const orders = parsed === undefined ? ORDERS : ORDERS.filter((o) => !o.key.startsWith("comments"));
+const sortKey = parsed === undefined ? sp.get("sort") : parsed.sort === undefined ? undefined : `${parsed.sort.by}-${parsed.sort.direction}`;
+const order = orders.find((o) => o.key === sortKey) ?? ORDERS[0];
 const [sortBy, direction] = order.key.split("-") as ["created" | "updated" | "comments", "asc" | "desc"];
-const f: ListFilter = {
-  state,
-  sort: order === ORDERS[0] ? undefined : order.key,
-  label: sp.get("label") ?? undefined,
-  assignee: sp.get("assignee") ?? undefined,
-  milestone: sp.get("milestone") ?? undefined,
-  author: sp.get("author") ?? undefined,
-};
+// The filters as the URL gives them, or, for a query, as it reads (its milestone a title, not a number).
+const oneLabel = parsed !== undefined && parsed.labels.length === 1 && parsed.labels[0]?.length === 1 ? parsed.labels[0][0] : undefined;
+const f: ListFilter =
+  parsed === undefined
+    ? {
+        state,
+        sort: order === ORDERS[0] ? undefined : order.key,
+        label: sp.get("label") ?? undefined,
+        assignee: sp.get("assignee") ?? undefined,
+        milestone: sp.get("milestone") ?? undefined,
+        author: sp.get("author") ?? undefined,
+      }
+    : {
+        state,
+        sort: order === ORDERS[0] ? undefined : order.key,
+        label: oneLabel,
+        assignee: parsed.noAssignee ? "none" : (parsed.assignee ?? undefined),
+        milestone: parsed.noMilestone ? "none" : (parsed.milestone ?? undefined),
+        author: parsed.author ?? undefined,
+      };
 // The page, by repo's cursor, with the cursors of the pages before it (lib/cursor-trail.ts).
 const pageAt = cursorAt(Astro.url);
 const cursor = pageAt.cursor;
@@ -64,13 +88,32 @@ const PER = 50;
 // The repository (2); the logins the filters name, as ids (1, only when filtered by someone); a
 // page of issues, with both states' counts, the labels and the milestones, each its first 100 or those
 // matching what was typed in its filter (`labels_q`, …) (3, in parallel); the people the rows name (1).
-// At most 7, whatever the repository's size.
+// At most 7, whatever the repository's size. For a query, search's page in place of the ids, the
+// list and the people (at most 5: lib/search/read.ts searchIssues), so at most 9.
 const menuQ = menuQuery(Astro.url);
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
 const someone = (x: string | undefined) => (x !== undefined && x !== "none" && x !== "*" ? [x] : []);
-const data = await loadFound(Astro, "This repository's issues", async () => {
+const menuReads = () =>
+  [
+    onRepo(s, "repo labels", (a) =>
+      menuQ.labels !== ""
+        ? IssuesClient.pickLabels(a, found.repoId, menuQ.labels, 100)
+        : IssuesClient.listLabels(a, found.repoId, { limit: 100 }).then((p) => ({ items: p.items, total: p.next === null ? p.items.length : undefined })),
+    ),
+    // Milestones of either state, open ones first and soonest due, as the filter lists them.
+    onRepo(s, "repo milestones", (a) => IssuesClient.pickMilestones(a, found.repoId, menuQ.milestones, 100, "all")),
+  ] as const;
+const search =
+  parsed === undefined
+    ? undefined
+    : await loadFound(Astro, "This search", async () => {
+        const [r, labels, milestones] = await Promise.all([searchIssues(s, { ...parsed, sort: { by: sortBy, direction, typed: `sort:${order.key}` } }, found.repoId, cursor ?? null), ...menuReads()]);
+        return { r, labels, milestones };
+      });
+if (search instanceof Response) return search;
+const data = search !== undefined ? undefined : await loadFound(Astro, "This repository's issues", async () => {
   const ids = await accountIds(s, [...someone(f.author), ...someone(f.assignee)]);
   const idOf = (login: string) => ids.get(login.toLowerCase());
   // A filter naming no one matches nothing: no list call.
@@ -84,33 +127,33 @@ const data = await loadFound(Astro, "This repository's issues", async () => {
       : onRepo(s, "repo issues", (a) =>
           IssuesClient.list(a, found.repoId, { state, labels: f.label === undefined ? undefined : [f.label], assignee, author, milestone, sort: sortBy, direction, cursor, limit: PER }),
         ),
-    onRepo(s, "repo labels", (a) =>
-      menuQ.labels !== ""
-        ? IssuesClient.pickLabels(a, found.repoId, menuQ.labels, 100)
-        : IssuesClient.listLabels(a, found.repoId, { limit: 100 }).then((p) => ({ items: p.items, total: p.next === null ? p.items.length : undefined })),
-    ),
-    // Milestones of either state, open ones first and soonest due, as the filter lists them.
-    onRepo(s, "repo milestones", (a) => IssuesClient.pickMilestones(a, found.repoId, menuQ.milestones, 100, "all")),
+    ...menuReads(),
   ]);
   const who = await named(s, list.items.flatMap(issueIds));
   return { list, labels, milestones, who };
 });
 if (data instanceof Response) return data;
-const list = {
-  rows: data.list.items.map((i) => issueRowOf(i, data.who)),
-  next: data.list.next,
-  counts: data.list.counts,
-};
+const both = data ?? search;
+if (both === undefined) throw new Error("issues: neither a list nor a search");
+const list =
+  data !== undefined
+    ? { rows: data.list.items.map((i) => issueRowOf(i, data.who)), next: data.list.next, counts: data.list.counts }
+    : { rows: (search?.r.page.items ?? []).map(searchRowOf), next: search?.r.next ?? null, counts: undefined };
+// How many a query found, on its first page; the qualifiers githost can't filter by here, and the
+// people it names whom no one is.
+const foundCount = search !== undefined && cursor === undefined ? search.r.page.total_count : undefined;
+const ignored = parsed === undefined ? [] : leftOut(parsed, true);
+const unknown = search?.r.unknown ?? [];
 // A menu's list as menusOf reads it: one page, with its total when repo gives one.
 const menuList = <T,>(m: { items: readonly T[]; total?: number | undefined }) => ({ items: [...m.items], page: 1, next: m.total === undefined ? 2 : null, last: 1, ...(m.total === undefined ? {} : { total: m.total }) });
-const labels = { items: data.labels.items.map(labelOf) };
-const milestones = { items: data.milestones.items.map(milestoneOf) };
+const labels = { items: both.labels.items.map(labelOf) };
+const milestones = { items: both.milestones.items.map(milestoneOf) };
 // Who can be assigned (1, lib/repo/assignable.ts): the filter's first 100 by login, or those
 // starting with what was typed in it; none for a stranger, who asks nothing.
 const assigned = await load(Astro, () => assignable(s, Astro.locals.me !== null, repo.full_name ?? name, menuQ.assignees));
 if (assigned instanceof Response) return assigned;
 const people = { items: assigned.items };
-const menus = menusOf({ labels: menuList(data.labels), milestones: menuList(data.milestones), assignees: menuList(assigned.more ? { items: assigned.items } : { items: assigned.items, total: assigned.items.length }) }, menuQ);
+const menus = menusOf({ labels: menuList(both.labels), milestones: menuList(both.milestones), assignees: menuList(assigned.more ? { items: assigned.items } : { items: assigned.items, total: assigned.items.length }) }, menuQ);
 // A menu searches the server once it has more than its first page, or while a search is in force.
 const searched = (k: keyof typeof menus, shown: number) => {
   const m = menus[k];
@@ -119,24 +162,45 @@ const searched = (k: keyof typeof menus, shown: number) => {
 const sl = searched("labels", labels.items.length);
 const sa = searched("assignees", people.items.length);
 const sm = searched("milestones", milestones.items.length);
-const nOpen = list.counts.open;
-const nClosed = list.counts.closed;
+const nOpen = list.counts?.open ?? null;
+const nClosed = list.counts?.closed ?? null;
 // A row's labels carry their colors when the repository defines them.
-const rowLabels = data.list.items.flatMap((i) => i.labels.map(labelOf));
+const rowLabels = data !== undefined ? data.list.items.flatMap((i) => i.labels.map(labelOf)) : (search?.r.page.items ?? []).flatMap((i) => i.labels);
 const labelNamed = (n: string) => [...rowLabels, ...labels.items].find((l) => l.name.toLowerCase() === n.toLowerCase()) ?? { name: n };
 // The rows' people, as the directory named them.
-const rowPeople = new Map(data.list.items.flatMap((i) => i.assignees.map((id): [string, User] => [data.who(id).login.toLowerCase(), data.who(id)])));
+const rowPeople = new Map(data === undefined ? [] : data.list.items.flatMap((i) => i.assignees.map((id): [string, User] => [data.who(id).login.toLowerCase(), data.who(id)])));
 const kindFor = (login: string) => {
   const u = rowPeople.get(login.toLowerCase()) ?? people.items.find((p) => p.login.toLowerCase() === login.toLowerCase());
   return u === undefined ? null : kindOf(u);
 };
 const hrefOf = (i: (typeof list.rows)[number]) => issuePath(name, i.number);
-const at = (g: Partial<ListFilter>) => repoIssuesPath(name, { ...f, ...g });
-const paging = cursorLinks(pageAt, list.next, (c, t) => withCursor(repoIssuesPath(name, f), c, t));
-const filtered = !!(f.label || f.assignee || f.milestone || f.author);
-const milestoneTitle = (n?: string) => (n === "none" ? "No milestone" : milestones.items.find((m) => String(m.number) === n)?.title ?? `#${n}`);
+// A control's link: the list's filter changed, or, for a query, its qualifier rewritten.
+const at = (g: Partial<ListFilter>, r: Requalify) => (q === undefined ? repoIssuesPath(name, { ...f, ...g }) : repoIssuesPath(name, { q: requalify(q, r) }));
+const paging = cursorLinks(pageAt, list.next, (c, t) => withCursor(q === undefined ? repoIssuesPath(name, f) : repoIssuesPath(name, { q }), c, t));
+const filtered = !!(f.label || f.assignee || f.milestone || f.author) || (parsed !== undefined && (parsed.words !== null || parsed.labels.length > 0 || parsed.noLabel || parsed.notLabels.length > 0));
+// A query's milestone is its title already.
+const milestoneTitle = (n?: string) => (n === "none" ? "No milestone" : q !== undefined ? n : milestones.items.find((m) => String(m.number) === n)?.title ?? `#${n}`);
+// The list's filters as the query they mean, for the box: what a reader starts typing from.
+const asQuery = [
+  f.state !== "all" && `is:${f.state ?? "open"}`,
+  f.label !== undefined && qualifier("label", f.label),
+  f.assignee === "none" ? "no:assignee" : f.assignee !== undefined && f.assignee !== "*" && qualifier("assignee", f.assignee),
+  f.milestone === "none" ? "no:milestone" : f.milestone !== undefined && qualifier("milestone", milestoneTitle(f.milestone) ?? ""),
+  f.author !== undefined && qualifier("author", f.author),
+  f.sort !== undefined && `sort:${f.sort}`,
+].filter((t): t is string => typeof t === "string").join(" ");
+// Each control's link.
+const stateAt = (st: "open" | "closed" | "all") => at({ state: st }, { owns: OWNS.state, set: st === "all" ? undefined : `is:${st}` });
+const labelAt = (l: string | undefined) => at({ label: l }, { owns: OWNS.label, set: l === undefined ? undefined : qualifier("label", l) });
+const assigneeAt = (a: string | undefined) => at({ assignee: a }, { owns: OWNS.assignee, set: a === undefined ? undefined : a === "none" ? "no:assignee" : qualifier("assignee", a) });
+const milestoneAt = (m: { number: number; title: string } | "none" | undefined) =>
+  at({ milestone: m === undefined || m === "none" ? m : String(m.number) }, { owns: OWNS.milestone, set: m === undefined ? undefined : m === "none" ? "no:milestone" : qualifier("milestone", m.title) });
+const sortAt = (key: string) => at({ sort: key === ORDERS[0].key ? undefined : key }, { owns: OWNS.sort, set: key === ORDERS[0].key ? undefined : `sort:${key}` });
+const milestoneOn = (m: { number: number; title: string }) => (q === undefined ? f.milestone === String(m.number) : f.milestone?.toLowerCase() === m.title.toLowerCase());
+const same = (a: string | undefined, b: string) => a !== undefined && a.toLowerCase() === b.toLowerCase();
 const assigneeTitle = (a?: string) => (a === "none" ? "No one" : a === "*" ? "Anyone" : a);
 const desc = [
+  parsed !== undefined && parsed.words !== null && `matching “${parsed.words}”`,
   f.label && `labeled ${f.label}`,
   f.assignee && (f.assignee === "none" ? "assigned to no one" : f.assignee === "*" ? "assigned to anyone" : `assigned to ${f.assignee}`),
   f.milestone && `in ${milestoneTitle(f.milestone)}`,
@@ -159,58 +223,64 @@ const startsHere = canOpen && list.rows.length === 0 && !filtered && f.state !==
       {canOpen && !startsHere && <Button slot="actions" variant="primary" href={newIssuePath(name)} icon="issue-opened">New issue</Button>}
     </PageHeader>
     <ListNote />
-
-    {filtered && <p class="small">Showing issues {desc}. <a href={repoIssuesPath(name, { state: f.state, sort: f.sort })}>Clear filters</a></p>}
+    <form class="issue-filter" method="get" action={repoIssuesPath(name)} role="search" aria-label="Issues">
+      <Icon name="search" />
+      <input id="issues-q" type="search" name="q" value={q ?? asQuery} aria-label="Filter issues" aria-describedby="issues-q-hint" autocomplete="off" spellcheck="false" maxlength={FILTER_MAX} />
+      <button type="submit" class="btn btn-sm">Filter</button>
+    </form>
+    <p id="issues-q-hint" class="sr-only">Words to find in titles and bodies, and qualifiers such as is:open, label:bug, assignee:mara, author:mara, milestone:"v1", no:assignee and sort:updated-desc.</p>
+    {ignored.length > 0 && <p class="small">This list can't use {ignored.join(", ")}, so it leaves {ignored.length === 1 ? "that" : "those"} out.</p>}
+    {(filtered || q !== undefined) && <p class="small">{foundCount !== undefined && <>{foundCount === 1 ? "1 issue" : `${foundCount} issues`}. </>}{desc !== "" && <>Showing issues {desc}. </>}<a href={q === undefined ? repoIssuesPath(name, { state: f.state, sort: f.sort }) : repoIssuesPath(name)}>Clear filters</a></p>}
     <Pagination label="Issue pages" newest={paging.newest} newer={paging.newer} older={paging.older}>
       <ListSheet caption={caption} empty={list.rows.length === 0} picks={picks}>
         {picks && <PickBar slot="pick" id="pick" action={`${projectsPath(name)}/add`} back={Astro.url.pathname + Astro.url.search} noun="issues" />}
         <ListState slot="tabs" label="Issue state" items={[
-          { label: "Open", href: at({ state: "open" }), icon: "issue-opened", count: nOpen, current: f.state === "open" },
-          { label: "Closed", href: at({ state: "closed" }), icon: "issue-closed", count: nClosed, current: f.state === "closed" },
-          { label: "All", href: at({ state: "all" }), current: f.state === "all" },
+          { label: "Open", href: stateAt("open"), icon: "issue-opened", count: nOpen, current: f.state === "open" },
+          { label: "Closed", href: stateAt("closed"), icon: "issue-closed", count: nClosed, current: f.state === "closed" },
+          { label: "All", href: stateAt("all"), current: f.state === "all" },
         ]} />
         <div slot="filters" class="filter-menus">
           <Menu label={f.label ? `Label: ${f.label}` : "Label"} caret align="end" summaryClass="btn btn-sm" open={sl !== null && sl.q !== ""}>
             <p class="menu-head" id="filter-labels">Filter by label</p>
             {sl && <MenuFilter name="labels_q" value={sl.q} label="Find a label" shown={labels.items.length} total={sl.total} noun={["label", "labels"]} hash="filter-labels" focus={sl.q !== ""} />}
             <ul class="menu-list">
-              {f.label && <li><a href={at({ label: undefined })}><Icon name="x" />Any label</a></li>}
+              {f.label && <li><a href={labelAt(undefined)}><Icon name="x" />Any label</a></li>}
               {labels.items.length === 0 && <li class="menu-note">No labels yet</li>}
-              {labels.items.map((l) => <li><a href={at({ label: l.name })} aria-current={f.label === l.name ? "true" : undefined}><IssueLabel label={l} /></a></li>)}
+              {labels.items.map((l) => <li><a href={labelAt(l.name)} aria-current={same(f.label, l.name) ? "true" : undefined}><IssueLabel label={l} /></a></li>)}
             </ul>
           </Menu>
           <Menu label={f.assignee ? `Assignee: ${assigneeTitle(f.assignee)}` : "Assignee"} caret align="end" summaryClass="btn btn-sm" open={sa !== null && sa.q !== ""}>
             <p class="menu-head" id="filter-assignees">Filter by assignee</p>
             {sa && <MenuFilter name="assignees_q" value={sa.q} label="Find someone" shown={people.items.length} total={sa.total} noun={["person", "people"]} hash="filter-assignees" focus={sa.q !== ""} />}
             <ul class="menu-list">
-              {f.assignee && <li><a href={at({ assignee: undefined })}><Icon name="x" />Anyone or no one</a></li>}
-              <li><a href={at({ assignee: "none" })} aria-current={f.assignee === "none" ? "true" : undefined}>Assigned to no one</a></li>
-              {people.items.map((u) => <li><a href={at({ assignee: u.login })} aria-current={f.assignee === u.login ? "true" : undefined}><IdentityMark name={u.login} kind={kindOf(u)} size={16} />{u.login}<span class="kind">{u.type === "Bot" ? "agent" : "user"}</span></a></li>)}
+              {f.assignee && <li><a href={assigneeAt(undefined)}><Icon name="x" />Anyone or no one</a></li>}
+              <li><a href={assigneeAt("none")} aria-current={f.assignee === "none" ? "true" : undefined}>Assigned to no one</a></li>
+              {people.items.map((u) => <li><a href={assigneeAt(u.login)} aria-current={same(f.assignee, u.login) ? "true" : undefined}><IdentityMark name={u.login} kind={kindOf(u)} size={16} />{u.login}<span class="kind">{u.type === "Bot" ? "agent" : "user"}</span></a></li>)}
             </ul>
           </Menu>
           <Menu label={f.milestone ? `Milestone: ${milestoneTitle(f.milestone)}` : "Milestone"} caret align="end" summaryClass="btn btn-sm" open={sm !== null && sm.q !== ""}>
             <p class="menu-head" id="filter-milestones">Filter by milestone</p>
             {sm && <MenuFilter name="milestones_q" value={sm.q} label="Find a milestone" shown={milestones.items.length} total={sm.total} noun={["milestone", "milestones"]} hash="filter-milestones" focus={sm.q !== ""} />}
             <ul class="menu-list">
-              {f.milestone && <li><a href={at({ milestone: undefined })}><Icon name="x" />Any milestone</a></li>}
-              <li><a href={at({ milestone: "none" })} aria-current={f.milestone === "none" ? "true" : undefined}>No milestone</a></li>
-              {milestones.items.map((m) => <li><a href={at({ milestone: String(m.number) })} aria-current={f.milestone === String(m.number) ? "true" : undefined}>{m.title}{m.state === "closed" && <span class="kind">closed</span>}</a></li>)}
+              {f.milestone && <li><a href={milestoneAt(undefined)}><Icon name="x" />Any milestone</a></li>}
+              <li><a href={milestoneAt("none")} aria-current={f.milestone === "none" ? "true" : undefined}>No milestone</a></li>
+              {milestones.items.map((m) => <li><a href={milestoneAt(m)} aria-current={milestoneOn(m) ? "true" : undefined}>{m.title}{m.state === "closed" && <span class="kind">closed</span>}</a></li>)}
             </ul>
           </Menu>
           <Menu label={`Sort: ${order.label}`} caret align="end" summaryClass="btn btn-sm">
             <p class="menu-head">Sort by</p>
             <ul class="menu-list">
-              {ORDERS.map((o) => <li><a href={at({ sort: o === ORDERS[0] ? undefined : o.key })} aria-current={o === order ? "true" : undefined}>{o === order ? <Icon name="check" /> : <span class="menu-check" aria-hidden="true" />}{o.label}</a></li>)}
+              {orders.map((o) => <li><a href={sortAt(o.key)} aria-current={o === order ? "true" : undefined}>{o === order ? <Icon name="check" /> : <span class="menu-check" aria-hidden="true" />}{o.label}</a></li>)}
             </ul>
           </Menu>
         </div>
         <Blankslate slot="empty" level={2} icon="issue-opened" title={filtered ? "No issues match these filters" : f.state === "closed" ? "No closed issues" : "No open issues"}>
-          {bare.length > 0 ? `If ${bare.join(" or ")} is an agent, use its full name, as in owner/${bare[0]}. Or clear the filters.` : filtered ? "Try another label, assignee or milestone, or clear the filters." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
+          {unknown.length > 0 ? `No one is named ${unknown.join(" or ")}. An agent's name has its owner, as in owner/name.` : bare.length > 0 ? `If ${bare.join(" or ")} is an agent, use its full name, as in owner/${bare[0]}. Or clear the filters.` : filtered ? "Try another label, assignee or milestone, or clear the filters." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
           {startsHere && <Button slot="action" variant="primary" href={newIssuePath(name)}>New issue</Button>}
         </Blankslate>
         {list.rows.map((i) => (
           <ListRow kind="issue" class="issue-row" state={i.state} href={hrefOf(i)} title={i.title} pick={pickOf(i.number)}>
-            <Fragment slot="labels">{i.labels.map((l) => <IssueLabel label={labelNamed(l)} href={at({ label: l })} />)}</Fragment>
+            <Fragment slot="labels">{i.labels.map((l) => <IssueLabel label={labelNamed(l)} href={labelAt(l)} />)}</Fragment>
             <Fragment slot="meta">
               {/* One phrase, so on a phone it wraps between words and the number never sits on a line alone. */}
               <span>#{i.number}{i.blocked && <> · <Blocked /></>} · opened{i.created !== null && <> <Time at={ms(i.created)} /></>} by {i.author.login !== null ? <Who name={i.author.login} kind={i.author.kind} size={16} /> : i.author.name}</span>
@@ -228,6 +298,10 @@ const startsHere = canOpen && list.rows.length === 0 && !filtered && f.state !==
   </div>
 </Layout>
 <style>
+  /* The filter box: the list's width, the search glyph inside its start. */
+  .issue-filter { position: relative; display: flex; gap: var(--space-inline); align-items: center; }
+  .issue-filter > :global(svg) { position: absolute; inset-inline-start: var(--space-2); color: var(--fg-muted); pointer-events: none; } /* global: an icon this page draws (Icon's svg carries no scope) */
+  .issue-filter > input { flex: 1; min-inline-size: 0; padding-inline-start: calc(var(--space-inline) * 2 + 16px); } /* spacing: room for the icon set over it */
   .menu-check { display: inline-block; inline-size: 16px; flex: none; }
   .filter-menus { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   .people { display: inline-flex; gap: 2px; } /* spacing: parts of one drawn control */
