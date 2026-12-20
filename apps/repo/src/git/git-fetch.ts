@@ -11,6 +11,7 @@
 // - a want that's a fork pull's head (advertised as refs/pull/<n>/head, git-sql.ts) is the engine's
 //   too, with that head's packs lent for the call, as a fork pull's read is (forks.md, fork reads):
 //   this repository's own packs lack the fork's commits.
+import type * as Acts from "../acts/acts.ts";
 import {
   LARGEST_ENGINE_DISK,
   type GrantScope,
@@ -98,6 +99,7 @@ async function planFetch(
   borrowed: readonly string[] = [],
   canWait = false,
   lends = false,
+  reader: Acts.Def | null = null,
 ): Promise<FetchPlan | FetchWait> {
   const { sql } = context;
   const packs = PacksSql.select(sql);
@@ -152,7 +154,7 @@ async function planFetch(
       // which the engine looks up by the grant's repo. Only for a reader nothing is judged for
       // (readable) and no fork's packs are lent to: any flight here holds only what it may read.
       ...(readable === undefined && keys.length === 0
-        ? { follow: await grant("follow") }
+        ? { follow: { ...(await grant("follow")), reader } }
         : {}),
       affinity:
         network === undefined
@@ -254,6 +256,7 @@ async function planFetch(
     if (waits)
       return {
         wait: {
+          reader,
           jobId: asked.jobId,
           stream: { acks: [], ready: true, shallowInfo: NO_SHALLOW },
           // A whole cover built as a flight: followed as it's written (cover-flight.md). Only here,
@@ -263,6 +266,7 @@ async function planFetch(
             ? {}
             : {
                 follow: {
+                  reader,
                   prefix: asked.flight.prefix,
                   plan: await CoverOps.flightPlan(asked.flight),
                   head: {

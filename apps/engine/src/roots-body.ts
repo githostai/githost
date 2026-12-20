@@ -1,6 +1,5 @@
 // A reclaim job's body for the engine: the roots object the Repo stored, with the job's delta from
-// it applied as it streams (projects/platform/notebooks/pack-upkeep.md, step 2b, in the program
-// repository).
+// it applied as it streams (githost's wiki, How-storage-clean-up-works).
 import type { RootsDelta } from "./engine.ts";
 
 const OID = /^[0-9a-f]{40}$/;
