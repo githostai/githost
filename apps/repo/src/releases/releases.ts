@@ -2,11 +2,12 @@
 // asset's bytes live in R2 (the packs bucket) at assetKey(); RepoService streams them in and out,
 // never through the Repo DO, which holds only the rows and decides who may.
 import type * as Repo from "../repo/repo.ts";
+import {
+  LISTED_ASSETS,
+  MAX_ASSETS,
+  MAX_TAGS_ASKED,
+} from "./releases-routes.ts";
 
-/** At most this many assets a release, uploading ones included. */
-const MAX_ASSETS = 1000;
-/** At most this many assets a release's value lists (and `GET /releases/:id/assets` answers). */
-const LISTED_ASSETS = 100;
 /** An asset is 1 byte to 2 GiB (GitHub's limit). */
 const MAX_ASSET_BYTES = 2 * 1024 ** 3;
 /** An asset's parts (uploaded in parts): each at most this, every one but the last this size. */
@@ -203,9 +204,6 @@ interface ReleaseOfTag {
   readonly name: string | null;
   readonly prerelease: boolean;
 }
-
-/** The most tags one `GET /releases/tags` asks about: a tags page's most. */
-const MAX_TAGS_ASKED = 100;
 
 /** The R2 key of an asset's bytes. */
 function assetKey(repoId: number, assetId: number): string {
