@@ -104,6 +104,7 @@ function issue(
     archivedAt: null,
     createdAt: 0,
     updatedAt: 0,
+    movedAt: null,
     values,
   };
 }

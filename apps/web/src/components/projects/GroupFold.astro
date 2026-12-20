@@ -39,20 +39,27 @@ const { name, group } = Astro.props;
     b.closest("[data-fold-box]")?.toggleAttribute("data-folded", on);
     b.setAttribute("aria-expanded", String(!on));
   };
-  for (const b of document.querySelectorAll<HTMLButtonElement>("button[data-fold]")) {
+  const draw = () => {
+    for (const b of document.querySelectorAll<HTMLButtonElement>("button[data-fold]")) {
+      fold(b, folded.has(b.dataset.fold ?? ""));
+      b.hidden = false;
+    }
+  };
+  draw();
+  // A view drawn again in place (ProjectDrag, ProjectOwners) brings new buttons.
+  document.addEventListener("pj:swapped", draw);
+  document.addEventListener("click", (e) => {
+    const b = e.target instanceof Element ? e.target.closest<HTMLButtonElement>("button[data-fold]") : null;
+    if (b === null) return;
     const group = b.dataset.fold ?? "";
-    fold(b, folded.has(group));
-    b.hidden = false;
-    b.addEventListener("click", () => {
-      const on = b.getAttribute("aria-expanded") === "true";
-      fold(b, on);
-      if (on) folded.add(group);
-      else folded.delete(group);
-      try {
-        sessionStorage.setItem(key, JSON.stringify([...folded]));
-      } catch {
-        // Not remembered; it's folded until the page is drawn again.
-      }
-    });
-  }
+    const on = b.getAttribute("aria-expanded") === "true";
+    fold(b, on);
+    if (on) folded.add(group);
+    else folded.delete(group);
+    try {
+      sessionStorage.setItem(key, JSON.stringify([...folded]));
+    } catch {
+      // Not remembered; it's folded until the page is drawn again.
+    }
+  });
 </script>

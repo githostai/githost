@@ -3890,6 +3890,7 @@ describe("push hooks on a push", () => {
     content: false,
     partial: false,
     catches: false,
+    work: false,
   };
 
   /** The hooks leaf: answers per route, and every call it took. */
@@ -4320,6 +4321,8 @@ describe("a push's hooks", () => {
     content: false,
     partial: false,
     catches: false,
+    work: false,
+    from: null,
   };
 
   it("runs a ref's `push` hooks off the write: notices to readers only, a comment it can't make recorded, each hook once", async () => {

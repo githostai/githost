@@ -64,6 +64,16 @@ const ISSUES_ROUTES: readonly Route[] = [
   },
   {
     aspect: "issues",
+    method: "GET",
+    path: "/issues/finished",
+    accepts: read,
+    subrequests: 4,
+    summary:
+      "What agents finished here, newest first (Issues.Finished): pull requests they brought that were merged, and issues they closed as completed, each with what whoever closed it wrote within a minute of it. ?by= one agent's; limit (at most 20). From the 400 issues and pull requests changed last. issues:read and pulls:read.",
+    rows: { read: 500, written: 0 },
+  },
+  {
+    aspect: "issues",
     method: "POST",
     path: "/issues",
     accepts: write,
