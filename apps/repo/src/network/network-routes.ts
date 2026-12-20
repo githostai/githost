@@ -1,9 +1,11 @@
 // The Network Domain's routes. Paths are within the object, `n<rootId>`.
 // Only repo calls them, under S(repo, "network"); each makes no subrequest.
 import { service, type Route } from "@githost/lib/route-table";
-import { MAX_LEDGER_KEYS } from "./network.ts";
 
 const NETWORK = service(["repo"], "network");
+
+/** Most keys one borrow or release names: one bounded call (plat-limits2's choke-points row 10). */
+const MAX_LEDGER_KEYS = 1000;
 
 const NETWORK_ROUTES: readonly Route[] = [
   {
@@ -38,4 +40,4 @@ const NETWORK_ROUTES: readonly Route[] = [
   },
 ];
 
-export { NETWORK, NETWORK_ROUTES };
+export { MAX_LEDGER_KEYS, NETWORK, NETWORK_ROUTES };

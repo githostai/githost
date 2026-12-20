@@ -79,8 +79,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/owner",
     accepts: [MANAGE],
     subrequests: 0,
-    // Rows: Given to someone else, every giving, ask and key goes with its entry: 103,106 read and 103,007 written at MAX_KEYS keys of MAX_USERS agents; the record of use stays. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 129_000, written: 128_800 },
+    // Rows: Given to someone else, every giving, ask and key goes with its entry: 113,109 read and 113,007 written at MAX_KEYS keys of MAX_USERS agents; the record of use stays. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 141_400, written: 141_300 },
     summary:
       "At a transfer: Keys.Owner. Every use given before it ends; an older one than was heard is a no-op. 204.",
   },
@@ -90,8 +90,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/",
     accepts: [MANAGE],
     subrequests: 0,
-    // Rows: Every key and giving goes with its entry: 91,301 read and 80,818 written at MAX_KEYS keys of MAX_USERS agents; the record of use stays. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 114_200, written: 101_100 },
+    // Rows: Every key and giving goes with its entry: 101,102 read and 90,619 written at MAX_KEYS keys of MAX_USERS agents; the record of use stays. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 126_400, written: 113_300 },
     summary: "At the repository's purge: everything here, for good. 204.",
   },
   {
@@ -100,8 +100,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys",
     accepts: [MANAGE],
     subrequests: 0,
-    // Rows: Every key (MAX_KEYS) with every giving read once for its first agents and count: 10,701 read with 100 keys of 100 agents. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 13_400, written: 0 },
+    // Rows: Every key (MAX_KEYS) with its count of agents and its first LISTED_USERS of them, by index: 1,101 read with 100 keys of 100 agents. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 1_400, written: 0 },
     summary:
       "Every key here, with the first few who may use each: Keys.Answer. Never a key.",
   },
@@ -343,8 +343,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/restore/users",
     accepts: [RESTORE],
     subrequests: 0,
-    // A page of EXPORT_PAGE givings, each with its audit entry, each key's count read once: 4,108 read and 5,002 written with a full page, 100 to each of its keys. (keys-domain.test.ts, githost#220)
-    rows: { read: 4_900, written: 6_000 },
+    // A page of EXPORT_PAGE givings, each with its audit entry, each key's count read once: 4,108 read and 6,002 written with a full page, 100 to each of its keys, each giving counted on its key (migrations/keys 0015). (keys-domain.test.ts, githost#220)
+    rows: { read: 4_900, written: 7_500 },
     summary:
       "Keys.RestoreUsersBody: givings of keys restored here; any other's skipped. Keys.RestoredAnswer.",
   },
