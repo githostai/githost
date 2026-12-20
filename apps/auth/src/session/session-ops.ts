@@ -7149,7 +7149,7 @@ async function beginOnMachine(
       ? MachineSql.selectSessionMachine(context.sql, asked.accountId, open.id)
           ?.askedId
       : undefined) ?? MachineOps.askedOf(access, asked);
-  const transcripts = await MachineOps.askPerson(
+  const { answer: transcripts, earlier } = await MachineOps.askPerson(
     access,
     asked,
     askedId,
@@ -7220,7 +7220,7 @@ async function beginOnMachine(
     recompact(context);
     return { session: ref.id, again: false };
   });
-  return { ...begun, transcripts };
+  return { ...begun, transcripts, earlier };
 }
 
 /**
