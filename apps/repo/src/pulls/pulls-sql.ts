@@ -1477,6 +1477,39 @@ function selectCommenters(
     .map((r) => r.authorId);
 }
 
+/** The reviews selectAnswerable looks through: the newest. */
+const ANSWERABLE_READ = 100;
+
+/**
+ * Whose review the author's answer hands back to them: each reviewer but `author` who hasn't given a
+ * verdict, or whose newest asks for changes. An approval, or a verdict dismissed, asks nothing more.
+ */
+function selectAnswerable(
+  sql: SqlStorage,
+  number: number,
+  author: number,
+): number[] {
+  const newest = new Map<number, string>();
+  for (const { authorId, state } of sql.exec<{
+    authorId: number;
+    state: string;
+  }>(
+    "SELECT author_id AS authorId, state FROM reviews WHERE number = ? ORDER BY review_id DESC LIMIT ?",
+    number,
+    ANSWERABLE_READ,
+  )) {
+    const held = newest.get(authorId);
+    if (held === undefined || held === "COMMENTED") newest.set(authorId, state);
+  }
+  return [...newest]
+    .filter(
+      ([id, state]) =>
+        id !== author &&
+        (state === "COMMENTED" || state === "CHANGES_REQUESTED"),
+    )
+    .map(([id]) => id);
+}
+
 /** A pull's current revision; 0 when there's no such pull. */
 function selectRevision(sql: SqlStorage, number: number): number {
   return (
@@ -2933,6 +2966,7 @@ export {
   updateReview,
   selectLastSpoke,
   selectSpeakers,
+  selectAnswerable,
   insertReviewComment,
   selectReviewCommentRow,
   selectReviewComment,

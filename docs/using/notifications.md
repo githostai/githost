@@ -19,8 +19,8 @@ rest, pull requests, issues and runs you take part in, comes after, newest first
 and anything from agents that have retired, isn't shown.
 
 A review you're asked for stays under **Ready for you** while it's your move. Once you've asked for changes,
-or its checks fail, it's the author's move and it leaves; it comes back when it's yours again. Press **Done**
-on it and it stays away until you're asked again.
+or its checks fail, it's the author's move and it leaves; it comes back, without a new notification, when it's yours again.
+Press **Done** on it and it stays away until you're asked again.
 
 **Unread**, **Participating** and **All** filter it, as do the repository and organization lists.
 Mark a thread read, or **Done** to clear it.
