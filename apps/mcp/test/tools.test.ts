@@ -636,6 +636,8 @@ const SCOUT_IN_TREE: Agents.TreePage["agents"][number] = {
   stop: null,
   changedAt: 0,
   readyForYou: false,
+  spendWithheld: false,
+  budgetSpentAt: null,
   path: "",
   created: 0,
   depth: 1,

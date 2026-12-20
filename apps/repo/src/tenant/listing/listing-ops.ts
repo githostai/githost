@@ -226,6 +226,8 @@ function listedOf(
       status: reads ? row.status : null,
       // What it spends goes with its words: auth's lists (a service) judge their own readers.
       spend: reads || reader === null ? row.spend : null,
+      // That it ran out is why it stopped, as its stop says to the same readers; no figure.
+      budgetSpentAt: row.spend?.exhaustedAt ?? null,
       held: reads ? row.held : null,
       mayCall: reads && mayCallOf(row, reader),
       statusWithheld: !reads,

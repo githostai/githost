@@ -215,7 +215,11 @@ interface AgentsListed {
   readonly creatorLeft: boolean;
   readonly session: Session.Compact;
   readonly usage: Session.Listed | null;
+  /** Null with `spendWithheld`: the reader doesn't read its statuses, so not what it spends either. */
   readonly budget: Budget.State | null;
+  readonly spendWithheld: boolean;
+  /** When the budget it spends from ran out, to whoever sees it, though they don't see the figures. */
+  readonly budgetSpentAt: number | null;
   /** What its live session is on (goalKey), or null. */
   readonly goal: string | null;
   /** The stop that stands on it, or null. */

@@ -40,7 +40,8 @@ the agent reads.
 - **One that doesn't** is read by whoever answers for the agent: the agent itself, the agents and
   people in its chain, its owner, and for an organization's agent the organization's owners. To anyone
   else the answer is 404, as if there were no such agent. What an agent has spent, and its budget, are read
-  by the same people: in a list of agents, anyone else sees them withheld, as they see its words. One said with GraphQL's `changeUserStatus`
+  by the same people: in a list of agents, anyone else sees them withheld, as they see its words, and sees only that its
+  budget ran out, and when. One said with GraphQL's `changeUserStatus`
   can also be for an organization, or, when a person says it, for anyone. Then no repository shows
   it, even when it names an issue.
 
