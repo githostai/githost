@@ -1,6 +1,7 @@
 // The notify aspect's actor messages: notify/team-page, the next page of the teams an event mentions
 // (notify-teams.ts), one Tenant call a page, so telling a team of any size never grows a request; and
-// notify/participant-page, the next page of an item's earlier commenters, read from DO SQL.
+// notify/participant-page, the next page of an item's earlier commenters, read from DO SQL; and
+// notify/watcher-page, the next page of those who watch the repository, read from DO SQL too.
 import * as Queue from "@githost/lib/queue";
 import * as EventsSql from "../events/events-sql.ts";
 import * as Words from "../events/words.ts";
@@ -17,7 +18,8 @@ const MAX_TRIES = 20;
 type NotifyMessage =
   | NotifyRecord.TeamPageMessage
   | NotifyRecord.ParticipantPageMessage
-  | NotifyRecord.NamedPageMessage;
+  | NotifyRecord.NamedPageMessage
+  | NotifyRecord.WatcherPageMessage;
 
 /** notify/named-page: tell one page of a named issue's subscribers what its naming text says now. */
 function receiveNamedPage(
@@ -56,6 +58,28 @@ function receiveParticipantPage(
         outbox,
         message.after,
         message.words === true,
+      );
+    });
+  });
+}
+
+/** notify/watcher-page: tell one page of the repository's watchers of an event, and queue the next. */
+function receiveWatcherPage(
+  context: Repo.Context,
+  message: NotifyRecord.WatcherPageMessage,
+): void {
+  const { sql } = context;
+  context.storage.transactionSync(() => {
+    const [event] = EventsSql.selectAfter(sql, message.seq - 1, 1);
+    if (event === undefined || event.seq !== message.seq) return;
+    const repo = RepoSql.select(sql);
+    if (repo === undefined) return;
+    ReplicationOps.batched(context, Date.now(), (outbox) => {
+      NotifyRecord.recordWatcherPage(
+        { sql, entity: repo },
+        event,
+        outbox,
+        message,
       );
     });
   });
@@ -146,6 +170,9 @@ async function receiveNotifyMessage(
     case "notify/named-page":
       receiveNamedPage(access.context, message);
       return;
+    case "notify/watcher-page":
+      receiveWatcherPage(access.context, message);
+      return;
     default:
       return Queue.unknownMessage(message);
   }
@@ -161,6 +188,14 @@ const notifyPolicies: Queue.Policies<NotifyMessage> = {
     kind: "must-not-be-lost",
     why: "A page of an item's earlier commenters, queued so a thread's length never grows the write that tells them. Lost, everyone past the pages told so far never hears. It reads DO SQL only and calls nothing, so it has nothing to retry.",
     cost: 0,
+  },
+  "notify/watcher-page": {
+    kind: "must-not-be-lost",
+    why: "A page of the repository's watchers, queued so how many watch never grows the write they hear of. Lost, everyone past the pages told so far never hears, or keeps a deleted comment's words. It reads DO SQL only and calls nothing, so it has nothing to retry.",
+    cost: 0,
+    // A page of 100: the watchers, which of them the item subscribed, the item and the event, then one
+    // log row for them all and the next page queued. Measured at 314 R / 4 W (subscriptions.test.ts).
+    rows: { read: 380, written: 10 },
   },
   "notify/named-page": {
     kind: "must-not-be-lost",

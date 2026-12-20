@@ -73,6 +73,11 @@ export interface Use extends Rows {
   readonly items: number;
   /** The trace it ran in: an action's requests and every call they made share one; each alarm starts its own. */
   readonly trace?: string | undefined;
+  /**
+   * In the trace of a Workers Queue's batch: the trace its message was sent in, null when that was
+   * before the window (readWindow). Undefined in any other trace.
+   */
+  readonly sentBy?: string | null | undefined;
   /** The messages it asked to run outside its parts, queued or joined (lib row-meter-part messageHash). */
   readonly queued?: readonly string[] | undefined;
   /** What waited in its object's actor queue when it ended, by message type; undefined for an object without one. */
@@ -244,17 +249,23 @@ export function findCeilings(uses: readonly Use[]): Finding[] {
     const had = found.get(id);
     if (had === undefined || costliestFirst(had, f) > 0) found.set(id, f);
   };
-  const top = (u: Use, part?: string): Statement[] =>
+  // Over on reads alone, the statements that read most: the writes beside them explain nothing.
+  const top = (u: Use, rows: RowCeiling, ceiling?: RowCeiling, part?: string) =>
     u.top
       .filter((t) => part === undefined || t.part === part)
-      .sort(costliestFirst)
+      .sort(
+        ceiling !== undefined && rows.written <= ceiling.written
+          ? (a, b) =>
+              b.read === a.read ? b.written - a.written : b.read - a.read
+          : costliestFirst,
+      )
       .slice(0, 3);
   for (const u of uses) {
     const key = useKey(u);
     if (u.migrated) continue;
     const own = OBJECT_ROWS[u.class];
     const wake = u.first ? (own?.wake ?? WAKE) : NONE;
-    const measured = { key, read: u.read, written: u.written, top: top(u) };
+    const measured = { key, read: u.read, written: u.written, top: top(u, u) };
     if (own === undefined) add({ ...measured, kind: "undeclared" });
     else if (u.kind === "fetch") {
       const route = routeFor(u.class, u.method ?? "", u.path ?? "");
@@ -266,7 +277,8 @@ export function findCeilings(uses: readonly Use[]): Finding[] {
           plus(own.request, allowed(route.rows, 1, u.items)),
           wake,
         );
-        if (over(u, ceiling)) add({ ...measured, kind: "over", ceiling });
+        if (over(u, ceiling))
+          add({ ...measured, top: top(u, u, ceiling), kind: "over", ceiling });
       }
     } else if (u.kind === "alarm") {
       const outside = alarmOwn(u);
@@ -277,33 +289,37 @@ export function findCeilings(uses: readonly Use[]): Finding[] {
           key: `${key}, outside its messages`,
           read: outside.read,
           written: outside.written,
+          top: top(u, outside, ceiling),
           kind: "over",
           ceiling,
         });
     } else if (own.other === undefined)
       add({ ...measured, kind: "undeclared" });
     else if (over(u, plus(own.other, wake)))
-      add({ ...measured, kind: "over", ceiling: plus(own.other, wake) });
+      add({
+        ...measured,
+        top: top(u, u, plus(own.other, wake)),
+        kind: "over",
+        ceiling: plus(own.other, wake),
+      });
     for (const [label, p] of Object.entries(u.parts)) {
+      const outside = {
+        read: p.read - wake.read,
+        written: p.written - wake.written,
+      };
+      const ceiling =
+        p.ceiling === undefined
+          ? undefined
+          : allowed(p.ceiling, p.runs, p.items);
       const part = {
         key: `${u.class} ${label}`,
         read: p.read,
         written: p.written,
         runs: p.runs,
-        top: top(u, label),
+        top: top(u, outside, ceiling, label),
       };
-      if (p.ceiling === undefined) add({ ...part, kind: "undeclared" });
-      else if (
-        over(
-          { read: p.read - wake.read, written: p.written - wake.written },
-          allowed(p.ceiling, p.runs, p.items),
-        )
-      )
-        add({
-          ...part,
-          kind: "over",
-          ceiling: allowed(p.ceiling, p.runs, p.items),
-        });
+      if (ceiling === undefined) add({ ...part, kind: "undeclared" });
+      else if (over(outside, ceiling)) add({ ...part, kind: "over", ceiling });
     }
   }
   return [...found.values()];
@@ -773,6 +789,50 @@ export async function readRows(base: string, since = 0): Promise<Use[]> {
   }
 }
 
+/** Each Workers Queue send and batch from `since` on: a batch's root span is `queue`, in a trace of its own. */
+const QUEUE_SQL = `
+SELECT name, trace_id AS trace FROM spans
+WHERE name IN ('queue', 'queue_send') AND start_ms >= ? ORDER BY start_ms, name DESC LIMIT ${String(PAGE)}`;
+
+/**
+ * The trace each batch's message was sent in, by the batch's own. The collector keeps no message's id
+ * and no queue's name, so it's the nearest send before the batch, which starts a few ms after it on a
+ * local serve: two sends within those few ms may be taken for each other.
+ */
+export function batchSenders(
+  spans: readonly { readonly name: string; readonly trace: string }[],
+): Map<string, string | null> {
+  const senders = new Map<string, string | null>();
+  let sent: string | null = null;
+  for (const s of spans)
+    if (s.name === "queue_send") sent = s.trace;
+    else senders.set(s.trace, sent);
+  return senders;
+}
+
+/** readRows for an action's window, with what sent each queue's batch (Use.sentBy), for causedUses. */
+export async function readWindow(base: string, since: number): Promise<Use[]> {
+  const uses = await readRows(base, since);
+  const res = await fetch(base + COUNT_QUERY, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sql: QUEUE_SQL, params: [since] }),
+  });
+  const body: unknown = await res.json();
+  const rows = field(field(body, "result"), "rows");
+  if (!Array.isArray(rows) || rows.length >= PAGE)
+    throw new Error(
+      `the serve's trace answered ${String(res.status)} for a window's queues: ${JSON.stringify(body).slice(0, 300)}`,
+    );
+  const senders = batchSenders(
+    rows.map((row: unknown) => {
+      const cells: readonly unknown[] = Array.isArray(row) ? row : [];
+      return { name: String(cells[0]), trace: String(cells[1]) };
+    }),
+  );
+  return uses.map((u) => ({ ...u, sentBy: senders.get(u.trace ?? "") }));
+}
+
 /** One page of readRows: at most PAGE spans from `since` (trace ms) on, in order of start. */
 async function readPage(base: string, since: number): Promise<Use[]> {
   const res = await fetch(base + COUNT_QUERY, {
@@ -1200,15 +1260,23 @@ export function formatLeft(left: Readonly<Record<string, number>>): string {
  * through the alarms, each queued message one of those asked to run, followed through what those
  * messages ask for in turn. An alarm that ran any such message is counted with the other objects its
  * trace reached; its messages that something else asked for are left out, and so is an alarm none of
- * whose messages the action asked for: background that happened to run in the window. Errs high: a
- * message the action joined counts as its own, and a mixed alarm's calls elsewhere count whole.
+ * whose messages the action asked for: background that happened to run in the window. A Workers Queue's
+ * batch has a trace of its own too, and counts when what sent its message did. Errs high: a
+ * message the action joined counts as its own, and a mixed alarm's calls elsewhere count whole. It can
+ * err low in one way: a batch carries no name for its sender, so it's put to the nearest send before
+ * it, and one put to the wrong send is left out of the action that caused it.
  */
 export function causedUses(uses: readonly Use[]): Use[] {
   const alarmTraces = new Set(
     uses.filter((u) => u.kind === "alarm").map((u) => u.trace),
   );
   const own = (u: Use): boolean =>
-    u.trace !== undefined && !alarmTraces.has(u.trace);
+    u.trace !== undefined &&
+    u.sentBy === undefined &&
+    !alarmTraces.has(u.trace);
+  const batchTraces = new Set(
+    uses.filter((u) => u.sentBy !== undefined).map((u) => u.trace),
+  );
   const asked = new Set<string>();
   const ask = (hs: readonly string[] | undefined): void => {
     for (const h of hs ?? []) asked.add(h);
@@ -1234,6 +1302,19 @@ export function causedUses(uses: readonly Use[]): Use[] {
         causedParts.set(u, mine);
         causedTraces.add(u.trace);
         ask(p.queued);
+        grew = true;
+      }
+    }
+    for (const u of uses) {
+      const by = u.sentBy ?? undefined;
+      if (by === undefined || causedTraces.has(u.trace)) continue;
+      // Sent by a request of the action's, whether or not it reached a metered object itself, or by
+      // an alarm or another batch that counts.
+      if (
+        causedTraces.has(by) ||
+        (!alarmTraces.has(by) && !batchTraces.has(by))
+      ) {
+        causedTraces.add(u.trace);
         grew = true;
       }
     }

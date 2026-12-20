@@ -332,8 +332,9 @@ pub(crate) const PREFIX: &str = "prefix";
 const PREFIX_MAX: usize = 10;
 /// Most prefixes one `prefix` call looks up (a compare names two).
 const PREFIXES_MAX: usize = 10;
-/// Most objects sharing a prefix whose kind is read, to tell its commits: the rest go unread.
-pub(crate) const PREFIX_HEADERS: usize = 64;
+/// Most objects sharing a prefix whose kind is read, to tell its commits: past it, the prefix is
+/// ambiguous and nothing is read.
+const PREFIX_HEADERS: usize = 64;
 
 /// For each of `prefixes` (7 to 39 hex digits, at most PREFIXES_MAX), the commits stored here that
 /// start with it and that a read by id may be given (readable.rs: one nothing here reaches is as if
@@ -358,7 +359,7 @@ fn commits_by_prefix(cfg: &Cfg, repo: &str, view: &View, o: &Value) -> Res<Out> 
 }
 
 /// The `prefix` action's answer, wherever the objects are read: `candidates` lists the ids that
-/// start with a prefix (in any order, at least the first PREFIX_HEADERS of them), `kind` reads
+/// start with a prefix (every one, in any order), `kind` reads
 /// one's kind (an error fails the answer: a candidate left out could make an ambiguous prefix look
 /// unique), and `readable` says whether it may be read by its id. 400 for prefixes that aren't.
 pub(crate) fn prefix_answer(
@@ -380,7 +381,7 @@ pub(crate) fn prefix_answer(
         let ids = candidates(prefix)?;
         let stored = ids.len();
         let found = commits_among(ids, &kind, &readable)?;
-        if found.is_empty() {
+        if found.as_ref().is_some_and(Vec::is_empty) {
             eprintln!("code prefix: no commit for {p}: {stored} stored objects start with it, {} may be read by id", candidates(prefix)?.iter().filter(|id| readable(id)).count());
         }
         commits.insert(p.to_string(), json!(found));
@@ -391,20 +392,25 @@ pub(crate) fn prefix_answer(
 /// Of the ids that share a prefix, the commits `readable` keeps, sorted, at most PREFIX_MAX: one is
 /// the commit, two or more are ambiguous, as git has it. Other objects that share the prefix don't
 /// count, as git's commit-ish lookup doesn't count them. Objects ground onto one prefix are cheap
-/// to push, so only the first PREFIX_HEADERS ids have their kind read.
-fn commits_among(mut ids: Vec<ObjectId>, kind: impl Fn(&ObjectId) -> Res<Option<gix::object::Kind>>, readable: impl Fn(&ObjectId) -> bool) -> Res<Vec<String>> {
+/// to push, so no more than PREFIX_HEADERS have their kind read: None when more share it, since one
+/// commit among those read could look unique. Only the ids `readable` keeps count, so neither answer
+/// says anything of the others.
+fn commits_among(mut ids: Vec<ObjectId>, kind: impl Fn(&ObjectId) -> Res<Option<gix::object::Kind>>, readable: impl Fn(&ObjectId) -> bool) -> Res<Option<Vec<String>>> {
     ids.sort();
     ids.dedup();
-    ids.truncate(PREFIX_HEADERS);
-    let mut commits = Vec::new();
     // Readable first: it's a lookup, a kind may be gets.
-    for id in ids.into_iter().filter(|id| readable(id)) {
+    let ids: Vec<ObjectId> = ids.into_iter().filter(|id| readable(id)).take(PREFIX_HEADERS + 1).collect();
+    if ids.len() > PREFIX_HEADERS {
+        return Ok(None);
+    }
+    let mut commits = Vec::new();
+    for id in ids {
         if kind(&id)? == Some(gix::object::Kind::Commit) {
             commits.push(id.to_string());
         }
     }
     commits.truncate(PREFIX_MAX);
-    Ok(commits)
+    Ok(Some(commits))
 }
 
 /// Every full object id a code body names, outside the fields that aren't the read's (its packs,
@@ -2496,7 +2502,7 @@ mod tests {
         let find = |p: &str, keep: &dyn Fn(&ObjectId) -> bool| {
             let mut ids = HashSet::new();
             g.objects.lookup_prefix(gix::hash::Prefix::from_hex(p).unwrap(), Some(&mut ids)).unwrap();
-            commits_among(ids.into_iter().collect(), |id| Ok(g.find_header(*id).ok().map(|h| h.kind())), keep).unwrap()
+            commits_among(ids.into_iter().collect(), |id| Ok(g.find_header(*id).ok().map(|h| h.kind())), keep).unwrap().unwrap()
         };
         let sharing = |p: &str| {
             let mut v: Vec<String> = all.iter().filter(|c| c.starts_with(p)).cloned().collect();
@@ -2520,6 +2526,15 @@ mod tests {
         assert_eq!(find(&tree[..12], &|_| true), Vec::<String>::new());
         // What the caller can't read isn't there.
         assert_eq!(find(&head[..7], &|_| false), Vec::<String>::new());
+        // More share it than have their kind read, and one is a commit: ambiguous, never that commit
+        // alone, wherever it sorts. Those the caller can't read don't count, nor hide it.
+        for at in [0, PREFIX_HEADERS] {
+            let ids: Vec<ObjectId> = (0..=PREFIX_HEADERS).map(|i| ObjectId::from_hex(format!("abcdef0{i:033x}").as_bytes()).unwrap()).collect();
+            let commit = ids[at];
+            let kind = |id: &ObjectId| Ok(Some(if *id == commit { gix::object::Kind::Commit } else { gix::object::Kind::Blob }));
+            assert_eq!(commits_among(ids.clone(), kind, |_| true).unwrap(), None);
+            assert_eq!(commits_among(ids, kind, |id| *id == commit).unwrap(), Some(vec![commit.to_string()]));
+        }
     }
 
     #[test]
