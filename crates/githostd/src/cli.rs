@@ -72,10 +72,10 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "run",
         takes: "",
-        says: "take agents here while it runs in this terminal",
-        more: "Agents started from githost work on this computer while githost-runner runs. Ctrl-C, or \
-               closing the terminal, stops it, and the agents at work here stop with it, each keeping its \
-               conversation and its folder. Run it again to carry on.",
+        says: "let agents work on this computer while it runs",
+        more: "Agents from githost work on this computer while githost-runner runs, however you run it. \
+               When it stops (Ctrl-C, or any other way it ends), the agents at work here stop with it, each \
+               keeping its conversation and its folder. Run it again to carry on.",
         values: &[],
         flags: &[],
         words: 0,

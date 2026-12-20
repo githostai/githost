@@ -77,12 +77,11 @@ pub fn join(
 
     eprintln!(
         "\nThis code is for the account {account} on {site}.\n\n\
-         If you say yes, this computer joins {account}. Then, while githost-runner runs in a terminal \
-         here, agents started from {account} on {site} can work on this computer. Their commands run as \
-         your user on this computer, so they can read what you can, such as your files and keys. What \
-         they do and read here is kept on {site}, in their conversations, for the people who run those \
-         agents to read. Pressing Ctrl-C where githost-runner runs, or closing that terminal, stops \
-         githost-runner and the agents with it.\n\n\
+         If you say yes, this computer joins {account}. Then, while githost-runner runs on this computer, \
+         agents from {account} that you allow can work here as your user, so they can read what you \
+         can, such as your files and keys. Stop githost-runner and they stop. What they do and read \
+         here is kept on {site}, in their conversations, for the people who run those agents to \
+         read.\n\n\
          {}{}\n\n\
          Say yes only if you made the code on {site} yourself.\n",
         no_sandbox.map(unsandboxed).unwrap_or_default(),

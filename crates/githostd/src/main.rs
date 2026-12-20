@@ -14,9 +14,9 @@
 //! - `githostd trust`: mark the agents' folder trusted in the person's Claude Code state file
 //!   (`.claude.json`), which `claude --bg` requires; says what it changed and keeps a copy.
 //!   `join` does it too, unless given `--no-trust`.
-//! - `githostd run`: take jobs and reconcile, in the person's terminal, until Ctrl-C, SIGTERM or the
-//!   terminal closing. It's the person running it that lets githost start agents here, as with
-//!   `claude rc`: nothing installs it as a service, and nothing starts it but them. When it stops, the
+//! - `githostd run`: take jobs and reconcile until it's stopped (SIGINT, SIGTERM or SIGHUP). It's the
+//!   person running it, however they run it, that lets githost start agents here, as with
+//!   `claude rc` (#164): it installs nothing and depends on no terminal. When it stops, the
 //!   agents' sessions stop with it, asleep (`Runner::put_to_sleep`), and the next run carries them on.
 //!   `join` goes straight on to it.
 //! - `githostd container`: the same, as the main process of a container githost started for one
@@ -370,8 +370,8 @@ fn run(home: PathBuf, in_container: bool) {
     }
     if !in_container {
         println!(
-            "githost-runner is running. While it runs, agents started from githost can work on this \
-             computer. Press Ctrl-C, or close this terminal, to stop it and them."
+            "githost-runner is running. While it runs, agents from githost can work on this computer. \
+             Stop it (Ctrl-C) to stop them too."
         );
     }
     let r2 = r.clone();
@@ -380,7 +380,7 @@ fn run(home: PathBuf, in_container: bool) {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         if !in_container {
-            println!("\nStopping githost-runner, and the agents at work here with it…");
+            println!("Stopping githost-runner, and the agents at work here with it…");
         }
         r2.stop_by_signal();
     });
@@ -395,7 +395,7 @@ fn run(home: PathBuf, in_container: bool) {
 }
 
 /// Run the version now installed at `exe` in this one's place, with the same arguments, as the same
-/// process: the terminal it runs in goes on with that one, and it adopts the sessions this one left
+/// process: whatever runs it (a terminal, tmux, a service of the person's own) goes on with that one, and it adopts the sessions this one left
 /// running. If it can't be run, this ends as having failed, saying why.
 fn switch(exe: &std::path::Path) -> ! {
     use std::os::unix::process::CommandExt;
@@ -493,7 +493,7 @@ fn join(home: &std::path::Path, code: Option<String>, host: Option<String>, trus
         println!();
         run(home.to_path_buf(), false);
     } else {
-        println!("Then run githost-runner in a terminal: githost-runner run");
+        println!("Then run it: githost-runner run");
     }
 }
 

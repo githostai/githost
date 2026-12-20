@@ -2447,6 +2447,18 @@ impl Runner {
                 env.insert(k, v.into());
             }
         }
+        // What the person's own Claude Code settings set in `env` is theirs, not the agent's. The
+        // session doesn't load those settings (`setting_sources`), but Claude Code's daemon, shared
+        // with the person's own sessions, may carry them. Set empty, by name, under anything set above.
+        let var = |k: &str| std::env::var_os(k).map(PathBuf::from);
+        for k in crate::session_env::persons_settings_env(
+            var("CLAUDE_CONFIG_DIR").as_deref(),
+            var("HOME").as_deref(),
+        ) {
+            if !env.contains_key(&k) {
+                env.insert(k, "".into());
+            }
+        }
         // The agent's secrets Claude Code would sign in with: for its commands alone, in a file of
         // the session's temporary folder (never saved, removed when the session ends) that Claude
         // Code sources before each Bash command.
@@ -3364,10 +3376,17 @@ impl Runner {
                 .flatten();
             p += &goal_line(g, by);
         }
-        // Nobody answers this session's terminal (the first run's turns ended in questions and
-        // sat blocked).
-        p += "\nNo one watches this terminal. When you need a person, ask on githost (a comment \
-              on your goal, or a mention), then end your turn: their answer wakes you.";
+        // In a container nobody answers this session's terminal (the first run's turns ended in
+        // questions and sat blocked). On a person's computer, they may be watching it in their own
+        // Claude Code (`claude attach`) and type into it (#164), but nothing says they are.
+        p += if self.cfg.container.is_some() {
+            "\nNo one watches this terminal. When you need a person, ask on githost (a comment \
+             on your goal, or a mention), then end your turn: their answer wakes you."
+        } else {
+            "\nYou're on the computer of the person who runs it, who may be watching this session and \
+             may type into it. When you need something from a person, ask on githost (a comment on \
+             your goal, or a mention), then end your turn: their answer wakes you."
+        };
         // On a person's computer the file tools don't write (WALLED_DENY), and an agent that
         // isn't told tries them and is refused again and again.
         if self.cfg.container.is_none() {
