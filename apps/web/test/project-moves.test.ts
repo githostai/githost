@@ -559,7 +559,7 @@ void test("Create new issue names its repository, a title and its body; a draft'
     ["harbor", "A title"],
     ["rhea/harbor/x", "A title"],
     ["rhea/harbor", " "],
-  ])
+  ] as const)
     assert.ok(
       "bad" in
         writeFormOf(
