@@ -5,7 +5,6 @@
 
 import type { Fetcher, RateLimit } from "@cloudflare/workers-types";
 import type { D1Like } from "@githost/directory/read";
-import type { VersionMetadata } from "@githost/lib/code-version";
 import type { DomainStub } from "@githost/lib/domain-fetch";
 import type { AssetStore } from "./lib/image-proxy/serve";
 
@@ -63,10 +62,6 @@ export interface Env {
   readonly ASSETS: Service;
   /** KV `assets`: images and similar assets (the image proxy's cache; system-design.md "Storage"). */
   readonly assets: AssetStore;
-  /** Which upload this code is (config/workers.ts `version`): its tag is the commit deployed. */
-  readonly VERSION: VersionMetadata;
-  /** The commit a deploy uploaded from, as a plain variable a secret's change keeps when the version loses its tag (lib's code-version.ts). */
-  readonly GITHOST_COMMIT?: string | undefined;
   /** web's own Ed25519 ring, `[{kid, privateJwk}]`: it signs web's service claims. */
   readonly SERVICE_KEYS: string;
   /** The image proxy's HMAC ring, JSON `[{kid, key}]` (lib/image-proxy/sign.ts). Empty: no image is proxied. */

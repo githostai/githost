@@ -21,6 +21,7 @@ import PullHeader from "../../../../../components/collab/PullHeader.astro";
 import Layout from "../../../../../layouts/Layout.astro";
 import { abilities, kindOf, ms } from "../../../../../lib/collab";
 import { commitPath, pullCommitPath, commitsPath, subject, repoParam } from "../../../../../lib/format";
+import { viewerCan } from "../../../../../lib/can";
 import { PULL_COMMITS_PAGE } from "../../../../../lib/code/reads";
 import { flash, load } from "../../../../../lib/page";
 import { repoPage } from "../../../../../lib/repo/page";
@@ -83,7 +84,7 @@ const rows: Row[] = w === null ? [] : [
 ---
 <Layout title={`Commits · ${pull.title} · Pull request #${pull.number} · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
-    <PullHeader me={Astro.locals.me?.name} canWeighIn={abilities(Astro.locals.me, repo, pull).can_review.ok} repo={name} pull={pull} tab="commits" note={flash(Astro.url)} commits={w === null ? undefined : total} />
+    <PullHeader me={Astro.locals.me?.name} canWeighIn={abilities(Astro.locals.me, repo, pull).can_review.ok && viewerCan(repo, "pulls:review")} repo={name} pull={pull} tab="commits" note={flash(Astro.url)} commits={w === null ? null : total} />
     {changes.read !== null && changes.baseGone && <BaseGone repo={name} base={pull.base.ref} oid={stored.base.oid} />}
     {changes.read === null ? (
       <ChangesUnread what="commits" unread={changes.unread} again={Astro.url.pathname + Astro.url.search} />

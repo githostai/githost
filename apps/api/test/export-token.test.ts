@@ -83,7 +83,7 @@ describe("a backup's token on api", () => {
       "/api/admin/export/accounts?limit=500",
       "/api/admin/repos?limit=500",
       "/api/admin/accounts/mona",
-      "/api/orgs/acceptance/members?limit=100&after=",
+      "/api/admin/orgs/acceptance/members?limit=100&after=",
     ]) {
       const w = fakeWorld();
       const r = await call(w, "GET", path, {
@@ -178,6 +178,8 @@ describe("a backup's token on api", () => {
       ["POST", "/api/admin/pitr"],
       ["GET", "/api/admin/backup"],
       ["POST", "/api/admin/backup"],
+      ["GET", "/api/admin/restore"],
+      ["POST", "/api/admin/restore"],
       ["POST", "/api/repos/acme/pin/restore"],
       ["POST", "/api/admin/signin/links"],
       // A Project's export is all a backup has of one: not its own routes, and not a restore.
