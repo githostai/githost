@@ -59,9 +59,9 @@ void test("a githost-runner installed but not yet running says to start it", () 
     }),
     [
       {
-        lead: "githost-runner 0.2.0 is installed on this computer, but 0.1.0 is still running. It goes on as the new one once no job is under way. If this stays, run",
-        command: "githost-runner start",
-        tail: "there.",
+        lead: "githost-runner 0.2.0 is installed on this computer, but 0.1.0 is still running. It goes on as the new one once no job is under way. If this stays, stop githost-runner there (Ctrl-C) and run",
+        command: "githost-runner run",
+        tail: "again.",
       },
     ],
   );
@@ -87,6 +87,6 @@ void test("a Claude Code older than githost-runner needs says to update it, comp
       runnerInstalledVersion: "0.2.0",
       claudeCodeVersion: "2.0.9",
     }).map((n) => n.command),
-    ["githost-runner start", "claude update"],
+    ["githost-runner run", "claude update"],
   );
 });
