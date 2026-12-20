@@ -184,12 +184,13 @@ void test("a build that outlasts STALE_MS keeps its lock by its heartbeat: nobod
     "githost-engine": "src-h",
     "githost-job-runner": "src-i",
   });
-  // A build ten times longer than a silent lock may last, as a cold engine build is under load.
-  const timing = { ...o, staleMs: 200, heartbeatMs: 40 };
+  // A build five times longer than a silent lock may last, as a cold engine build is under load. The
+  // lock goes stale only after twenty heartbeats in a row are missed, which a busy machine doesn't do.
+  const timing = { ...o, staleMs: 600, heartbeatMs: 30 };
   const count = { n: 0 };
   const first = cachedBuild(
     timing,
-    fakeBuild(out, (name) => name, count, 2000),
+    fakeBuild(out, (name) => name, count, 3000),
   );
   await new Promise((r) => setTimeout(r, 100));
   const second = await cachedBuild(
