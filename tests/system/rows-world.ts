@@ -555,12 +555,14 @@ export async function startWorld(): Promise<World> {
       },
       {
         // On the grown repository 48 pull requests are open into it, 3 of them on files it changes.
-        // Today each is checked again. The design asks the engine once a page and checks the 3: a
-        // push's own cost, 3 R for each of the rest, and 80 R and 7 W for each of the 3.
+        // The walk (merge-walk.ts) asks the engine once a page and checks those it can have changed: a
+        // push's own cost, a few rows for each of the rest, and a compute for each of the 3. Measured
+        // 722 R and 79 W, of it 260 R the walk's look at the 48 and 148 R the 3 computes. Without the
+        // walk it was held to 3,900 R and 372 W, a compute for each of the 48.
         name: "git push, one commit to a base with many open pull requests",
         act: pushRelease,
         apart: upkeep,
-        rows: { read: 3900, written: 372 },
+        rows: { read: 870, written: 95 },
         design: { read: 510, written: 60 },
       },
       {
