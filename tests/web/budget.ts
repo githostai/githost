@@ -287,7 +287,7 @@ export const CEILINGS: Record<string, number> = {
   "pulls.astro": 5,
   "repos.astro": 7,
   // The search (one call), and, when a line links to your repositories, your repositories.
-  "search/index.astro": 7, // an issue search that names a repository: the directory, whether you read it, the reviews, then their people and repositories
+  "search/index.astro": 7, // an issue search that names a repository: the directory, whether you read it, the reviews, then their people and repositories; across wikis, one
   "settings/agents.astro": 9, // the viewer's agents (with stats), plus the orgs they're in and their names (2), and the shell's
   // The owner's connector: the shell's 2, then one call (the list, or a revoke that redirects).
   "settings/connections.astro": 4,

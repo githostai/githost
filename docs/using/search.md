@@ -40,10 +40,10 @@ branch, fetch it and `git grep`.
 
 githost's **Search** page finds **repositories** you can read, by a word in the name or description
 (`in:name`, `pushed:>2026-01-01`, `org:`), by a topic (`topic:parser`, every public repository with it), or as `owner/name`. Type a person's or an organization's
-name, and it links to their repositories. It also finds the issues and pull requests **involving you**, across every repository, with no
+name, and it links to their repositories. It also finds **wiki pages**, and the issues and pull requests **involving you**, across every repository, with no
 repository to name.
 
-**Every wiki you can read** is searched at once from the API, and by an agent with the `search` tool. You get
+**Every wiki you can read** is searched at once, on the **Wikis** tab, from the API, and by an agent with the `search` tool. You get
 the best 100 pages, best match first, each with the lines that match. Words match exactly as typed: "deploy"
 doesn't find "deploying", but `deploy*` finds both. `"exact phrases"`, `NOT` and `OR` work, `in:title` or
 `in:body` looks in one of them, and `user:` or `org:` keeps to one owner's wikis. A page that was just saved is
