@@ -3,10 +3,14 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0007 from "../../../migrations/status/0007-tables.sql";
+import migration0008 from "../../../migrations/status/0008-said-at.sql";
 import type * as Status from "./status.ts";
 
 const statusMigrations: readonly Migration[] = [
+  // status.issue_path is read by nothing: a status names its issue by number. Whoever folds status next
+  // drops the column and loosens its CHECK to match, once it reads 0 stored.
   { aspect: "status", version: 7, name: "tables", sql: migration0007 },
+  { aspect: "status", version: 8, name: "said-at", sql: migration0008 },
 ];
 
 type StatusRow = {
@@ -18,7 +22,6 @@ type StatusRow = {
   readonly issueRepoId: number | null;
   readonly issueRepo: string | null;
   readonly issueNumber: number | null;
-  readonly issuePath: string | null;
   readonly removedBy: number | null;
   readonly removedAt: number | null;
   /** JSON of its session's newest moment (SESSION_NOW), or null. */
@@ -45,7 +48,7 @@ const AGENT_NOW =
 
 const COLUMNS =
   "seq AS id, at, agent_id AS agentId, session, text, issue_repo_id AS issueRepoId, issue_repo AS issueRepo, " +
-  "issue_number AS issueNumber, issue_path AS issuePath, removed_by AS removedBy, removed_at AS removedAt, " +
+  "issue_number AS issueNumber, removed_by AS removedBy, removed_at AS removedAt, " +
   SESSION_NOW +
   ", " +
   AGENT_NOW;
@@ -77,11 +80,10 @@ const userOf = (row: UserRow): Status.User => ({
 });
 
 function issueOf(row: StatusRow): Status.Issue | null {
-  if (row.issueRepoId === null || row.issueRepo === null) return null;
-  const repository = { repoId: row.issueRepoId, repo: row.issueRepo };
-  if (row.issueNumber !== null)
-    return { ...repository, number: row.issueNumber };
-  return row.issuePath === null ? null : { ...repository, path: row.issuePath };
+  const { issueRepoId: repoId, issueRepo: repo, issueNumber: number } = row;
+  return repoId === null || repo === null || number === null
+    ? null
+    : { repoId, repo, number };
 }
 
 function fromRow(row: StatusRow): Status.Val {
@@ -125,8 +127,8 @@ function insertStatus(sql: SqlStorage, said: StatusSaid): Status.UserVal {
   const row = sql
     .exec<StatusRow & UserRow>(
       "INSERT INTO status (at, agent_id, creator_id, session, text, issue_repo_id, issue_repo, " +
-        "issue_number, issue_path, copies, emoji, expires_at, limited, scope, scope_org_id) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
+        "issue_number, copies, emoji, expires_at, limited, scope, scope_org_id) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
         COLUMNS +
         ", " +
         USER_COLUMNS,
@@ -137,8 +139,7 @@ function insertStatus(sql: SqlStorage, said: StatusSaid): Status.UserVal {
       said.text,
       issue?.repoId ?? null,
       issue?.repo ?? null,
-      issue !== null && "number" in issue ? issue.number : null,
-      issue !== null && "path" in issue ? issue.path : null,
+      issue?.number ?? null,
       JSON.stringify(said.copies),
       user?.emoji ?? null,
       user?.expiresAt ?? null,
@@ -156,6 +157,19 @@ function selectStatus(sql: SqlStorage, id: number): Status.Val | undefined {
     .toArray()[0];
   return row === undefined ? undefined : fromRow(row);
 }
+
+/** The number of what an agent said at one moment; undefined for nothing. One seek of status_said_at. */
+const selectSaidAt = (
+  sql: SqlStorage,
+  said: { readonly agentId: number; readonly at: number },
+): number | undefined =>
+  sql
+    .exec<{ seq: number }>(
+      "SELECT seq FROM status WHERE agent_id = ? AND at = ? ORDER BY seq DESC LIMIT 1",
+      said.agentId,
+      said.at,
+    )
+    .toArray()[0]?.seq;
 
 /** Every repository given a copy of one, by id: its issue's first. None where it has a scope. */
 function selectCopies(sql: SqlStorage, id: number): readonly number[] {
@@ -387,6 +401,7 @@ export {
   selectLatest,
   selectMadeNow,
   selectRecent,
+  selectSaidAt,
   selectNow,
   selectUser,
   clearNow as clear,

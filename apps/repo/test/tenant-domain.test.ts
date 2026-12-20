@@ -19,14 +19,14 @@ import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IssuerName, Principal } from "@githost/lib/claims";
-import { BLOCK_SIZE, blockOf } from "@githost/directory/read";
+import { AGENT_IDS, BLOCK_SIZE, blockOf } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
 import * as AuditActs from "../src/tenant/audit-acts.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as QueueOps from "@githost/lib/queue-ops";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import { addAccount, applyDirectory } from "./directory.ts";
+import { addAccount, addRepo, applyDirectory } from "./directory.ts";
 import { rowsOf } from "./rows-of.ts";
 import { POSTED_SQL } from "../src/events/excerpt.ts";
 import * as DirectoryCursor from "../src/tenant/directory/directory-cursor.ts";
@@ -49,6 +49,8 @@ import * as ReachOps from "../src/tenant/reach/reach-ops.ts";
 import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
 import * as Reach from "../src/tenant/reach/reach.ts";
 import { within } from "../src/tenant/reach/within.ts";
+import * as ReviewsOps from "../src/tenant/reviews/reviews-ops.ts";
+import * as ReviewsSql from "../src/tenant/reviews/reviews-sql.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import type * as Usage from "../src/tenant/usage/usage.ts";
 import * as ViewsSql from "../src/tenant/views/views-sql.ts";
@@ -7830,6 +7832,215 @@ describe("the feed and reviews, as a reader sees them", () => {
     }
   });
 
+  it("gives a backup every status whole, and takes them back under their numbers, by name", async () => {
+    const scout = AGENT_IDS + 7 * BLOCK_SIZE + 3;
+    const home = tenantName("person");
+    await addRepo(env.directory, {
+      ownerId: A.person,
+      owner: "mona",
+      repoId: REPOS.personRepo,
+      name: "kiosk",
+    });
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, created_at) VALUES (?, ?, 'pump-scout', 'pump-scout', 1)",
+      )
+      .bind(scout, A.person)
+      .run();
+    await ownedBy(scout, A.person);
+    // Another owner's agent, which a backup's login can come to name after a rename.
+    const other = AGENT_IDS + 98 * BLOCK_SIZE + 1;
+    await env.directory.batch([
+      env.directory.prepare(
+        "INSERT OR IGNORE INTO accounts (id, login, login_lc, type, created_at) VALUES (9777, 'pump-org', 'pump-org', 'Organization', 1)",
+      ),
+      env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, created_at) VALUES (?, 9777, 'pump-other', 'pump-other', 1)",
+        )
+        .bind(other),
+    ]);
+    await ownedBy(other, 9777);
+    await deliver(home, { kind: "account", id: scout }, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 0,
+        accountId: scout,
+        login: "mona/pump-scout",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "pump-scout",
+      },
+      {
+        type: "account/chain",
+        seq: 2,
+        at: 0,
+        accountId: scout,
+        chain: [A.person],
+      },
+    ]);
+    const kiosk = { repoId: 9, name: "mona/kiosk" };
+    const gone = { repoId: 12, name: null };
+    const plain = {
+      by: "mona/pump-scout",
+      creator: "mona",
+      session: null,
+      issue: null,
+      copies: [],
+      removed: null,
+      emoji: null,
+      expiresAt: null,
+      limited: false,
+      clearedAt: null,
+      scope: null,
+    };
+    const statuses = [
+      {
+        ...plain,
+        id: 3,
+        at: 30,
+        session: "s1",
+        text: "On the kiosk",
+        issue: { repository: kiosk, repo: "mona/old", number: 4, path: null },
+        copies: [gone],
+      },
+      {
+        ...plain,
+        id: 4,
+        at: 40,
+        text: "",
+        issue: { repository: gone, repo: "x/y", number: null, path: "a.md" },
+        copies: [kiosk],
+        removed: { by: "mona", at: 41 },
+      },
+      { ...plain, id: 8, at: 80, by: "acme/nobody", text: "Not here" },
+      {
+        ...plain,
+        id: 9,
+        at: 90,
+        by: "mona",
+        creator: null,
+        text: "Away",
+        emoji: ":palm_tree:",
+        expiresAt: 900,
+        limited: true,
+        clearedAt: 95,
+        scope: { kind: "org", org: "nowhere" },
+      },
+      // Not this owner's agent: the ghost's, and nobody's to make.
+      {
+        ...plain,
+        id: 10,
+        at: 100,
+        by: "pump-org/pump-other",
+        text: "Elsewhere",
+      },
+      { ...plain, id: 12, at: 120, text: "Testing the pump" },
+    ];
+    const put = (list: unknown) =>
+      call(home, "POST", "/statuses/backup", ADMIN, { statuses: list });
+    const restored = async (list: unknown): Promise<unknown> => {
+      const res = await put(list);
+      return [res.status, await res.json()];
+    };
+    expect(await restored(statuses.slice(0, 2))).toEqual([
+      200,
+      { restored: 2 },
+    ]);
+    // A page whose answer was lost, sent again with what follows: nothing twice.
+    expect(await restored(statuses)).toEqual([200, { restored: 4 }]);
+    expect(await restored(statuses)).toEqual([200, { restored: 0 }]);
+
+    const here = { repoId: REPOS.personRepo, name: "mona/kiosk" };
+    const elsewhere = { repoId: 2 ** 40 + 12, name: null };
+    expect(await ok(home, "GET", "/statuses/backup?after=0", ADMIN)).toEqual({
+      statuses: [
+        {
+          ...statuses[0],
+          issue: { ...statuses[0]?.issue, repository: here },
+          copies: [],
+        },
+        {
+          ...statuses[1],
+          issue: { ...statuses[1]?.issue, repository: elsewhere },
+          copies: [here],
+        },
+        { ...statuses[2], by: null, creator: null },
+        { ...statuses[3], scope: { kind: "org", org: null } },
+        { ...statuses[4], by: null, creator: null },
+        statuses[5],
+      ],
+      next: null,
+    });
+    expect(
+      await ok(home, "GET", "/statuses/backup?after=9", ADMIN),
+    ).toMatchObject({ statuses: [{ id: 10 }, { id: 12 }], next: null });
+
+    // Its owner's lists show where it stands now, and what's said next comes after.
+    expect(
+      JSON.stringify(
+        field(
+          await ok(home, "GET", "/agents/listing?sort=status", as("person")),
+          "agents",
+        ),
+      ),
+    ).toContain('"status":{"id":12,"text":"Testing the pump"');
+    expect(
+      await ok(home, "POST", "/statuses", as("agent"), {
+        text: "Here first",
+        issue: null,
+      }),
+    ).toMatchObject({ id: 13 });
+
+    // An owner with newer statuses of its own keeps them: the page is refused whole.
+    const late = await put([{ ...plain, id: 5, at: 50, text: "Late" }]);
+    expect(late.status).toBe(409);
+    await late.text();
+    // What a copy that came back with a restore names is found by who said it and when.
+    const removal = "?repoId=" + String(REPOS.personRepo) + "&by=102&at=99";
+    await ok(
+      home,
+      "DELETE",
+      "/statuses/" +
+        String(2 ** 40 + 1) +
+        removal +
+        "&agentId=" +
+        String(scout) +
+        "&saidAt=30",
+      repoSvc("status"),
+    );
+    expect(await ok(home, "GET", "/statuses/3", as("person"))).toMatchObject({
+      text: "",
+      removed: { by: 102, at: 99 },
+    });
+    for (const who of [as("person"), repoSvc("status")]) {
+      const refused = await call(home, "GET", "/statuses/backup", who);
+      expect(refused.status).toBe(401);
+      await refused.text();
+    }
+    // What an agent said at one moment is one seek, however much it said since.
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_i: unknown, state: DurableObjectState) => {
+        const plan = state.storage.sql
+          .exec<{ detail: string }>(
+            "EXPLAIN QUERY PLAN SELECT seq FROM status WHERE agent_id = ? AND at = ? ORDER BY seq DESC LIMIT 1",
+            scout,
+            30,
+          )
+          .toArray()
+          .map((r) => r.detail)
+          .join("; ");
+        expect(plan).toContain("status_said_at");
+        expect(plan).not.toContain("TEMP B-TREE");
+      },
+    );
+    const odd = await put([{ ...plain, id: 20, at: 1 }]);
+    expect(odd.status).toBe(422);
+    await odd.text();
+  });
+
   it("tells a front an agent's newest status for whoever reads its statuses, and anyone else only where to ask", async () => {
     const home = tenantName("person");
     const say = async (body: unknown): Promise<number> =>
@@ -11439,6 +11650,149 @@ describe("the feed and reviews, as a reader sees them", () => {
         await ok(t, "GET", "/feed/pull?kind=waiting&filter=all", as("member")),
       ).reviews.map((r) => r.number),
     ).toEqual([1, 3, 2]);
+  });
+
+  it("lists one person's open pull requests from their own rows, longest waiting or newest first, reading as many rows however many others are open", async () => {
+    const t = tenantName("org");
+    const waitsOn = (accounts: number[]): Partial<Reviews.Entry> => ({
+      pull: {
+        baseRef: "main",
+        draft: false,
+        reviewState: "none",
+        mergeable: "clean",
+        waitingOn: { kind: "reviewers", accounts },
+        failingRequired: [],
+        failingUrls: [],
+        checks: null,
+        additions: 1,
+        deletions: 0,
+        changedFiles: 1,
+        revision: 1,
+        verdicts: [],
+      },
+    });
+    const others = (from: number): Ingest.StreamEvent[] =>
+      Array.from({ length: 60 }, (_, i) =>
+        review(from + i, from + i, {
+          requested: [A.member],
+          ...waitsOn([A.member]),
+        }),
+      );
+    await deliver(t, orgStream, [
+      // The stream's first seq is the world's.
+      review(2, 1, { requested: [A.person], ...waitsOn([A.person]) }),
+      review(3, 2, { requested: [A.person], ...waitsOn([A.person]) }),
+      ((e: Ingest.StreamEvent): Ingest.StreamEvent =>
+        e.type === "review/upsert"
+          ? { ...e, added: { mentioned: [A.person], commenter: null } }
+          : e)(review(4, 3, waitsOn([A.member]))),
+      ...others(100),
+    ]);
+    const numbers = async (narrow: string) =>
+      reviewsOf(
+        await ok(t, "GET", "/reviews?sort=waiting" + narrow, as("person")),
+      ).reviews.map((r) => r.number);
+    const requested = "&requestedId=" + String(A.person);
+    expect(await numbers(requested)).toEqual([1, 2]);
+    expect(await numbers("&mentionedId=" + String(A.person))).toEqual([3]);
+    // #1 now waits on someone else, so its wait restarts; #2 closes and leaves the list.
+    await deliver(t, orgStream, [
+      review(200, 1, { requested: [A.person], ...waitsOn([A.member]) }),
+      review(201, 2, { requested: [A.person], state: "closed" }),
+    ]);
+    expect(await numbers(requested)).toEqual([1]);
+    await deliver(t, orgStream, [
+      review(202, 2, { requested: [A.person], ...waitsOn([A.person]) }),
+    ]);
+    // Reopened, #2 waits from then: after #1's restart.
+    expect(await numbers(requested)).toEqual([1, 2]);
+
+    const read = (
+      sort: "waiting" | "updated",
+      limit = 30,
+      cursor: string | null = null,
+    ) =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (tenant: TenantDomain) => {
+          const context = tenant.initContext();
+          if (context === undefined) throw new Error("no Tenant");
+          const exec = context.sql.exec.bind(context.sql);
+          const cursors: ReturnType<SqlStorage["exec"]>[] = [];
+          Object.defineProperty(context.sql, "exec", {
+            configurable: true,
+            value: (query: string, ...bindings: unknown[]) => {
+              const cursor = exec(query, ...bindings);
+              cursors.push(cursor);
+              return cursor;
+            },
+          });
+          const page = ReviewsOps.list(
+            context,
+            { kind: "all" },
+            {
+              filter: "all",
+              state: "open",
+              repoId: null,
+              kind: "pull",
+              q: null,
+              sort,
+              narrow: { requestedId: A.person },
+              cursor,
+              limit,
+            },
+            Date.now(),
+          );
+          Reflect.deleteProperty(context.sql, "exec");
+          return {
+            numbers: page.reviews.map((r) => r.number),
+            read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+            cursor: page.cursor,
+            incomplete: page.incomplete === true,
+          };
+        },
+      );
+    const few = await read("waiting");
+    expect(few.numbers).toEqual([1, 2]);
+    // Newest update first: #2 reopened last.
+    const newest = await read("updated");
+    expect(newest.numbers).toEqual([2, 1]);
+    await deliver(t, orgStream, others(300));
+    expect(await read("waiting")).toEqual(few);
+    expect(await read("updated")).toEqual(newest);
+    // The route's declared 60 holds for these pages. Rows read, with 60 or 360 others open: the
+    // longest waiting 10 either way; the newest first 14 either way, where walking the Tenant's
+    // open pull requests read 135 and 255.
+    expect(few.read).toBeLessThanOrEqual(60);
+    expect(newest.read).toBeLessThanOrEqual(60);
+    expect(newest).toMatchObject({ cursor: null, incomplete: false });
+    // A page at a time, from the last row's place.
+    const first = await read("updated", 1);
+    expect(first.numbers).toEqual([2]);
+    const second = await read("updated", 1, first.cursor);
+    expect(second).toMatchObject({ numbers: [1], cursor: null });
+    // Past the cap, the list says it's incomplete and goes on from where it stopped.
+    const capped = await runInDurableObject(
+      env.TenantDomain.getByName(t),
+      (tenant: TenantDomain) => {
+        const context = tenant.initContext();
+        if (context === undefined) throw new Error("no Tenant");
+        return ReviewsSql.personUpdated(context.sql, {
+          state: "open",
+          repoId: null,
+          kind: "pull",
+          authorId: null,
+          involvedId: null,
+          match: null,
+          narrow: { requestedId: A.person },
+          closed: [],
+          after: null,
+          cap: 1,
+        });
+      },
+    );
+    expect(capped?.keys.length).toBe(1);
+    expect(capped?.capped).toBe(true);
   });
 
   it("searches bodies and comments too, as each update carries them, up to 16,000 characters", async () => {

@@ -355,6 +355,7 @@ describe("open_values: each open item's column in each field", () => {
         Promise.resolve({
           standing: "owner",
           readable: readable(),
+          unasked: [],
           cap: null,
         }),
     };

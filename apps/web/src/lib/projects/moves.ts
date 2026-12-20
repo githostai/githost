@@ -150,6 +150,8 @@ export interface MoveForm {
   readonly assign: Assign | undefined;
   /** Undo of a move that closed its issue: when it did, to reopen it. */
   readonly reopen: number | undefined;
+  /** Undo's: the values the move set, which the item must still hold (in place of `expect`). */
+  readonly holds: readonly KeySet[];
   /** The board's column field, which the outcome names the item's place by. */
   readonly field: number | undefined;
   readonly undo: boolean;
@@ -283,7 +285,8 @@ export type ViewForm =
       readonly after: number | null;
     }
   | ColumnForm
-  | OptionForm;
+  | OptionForm
+  | NewColumnForm;
 
 /** A board column's limit (null for none), or whether the view hides it: the column `key` of the field `fieldId`. */
 export interface ColumnForm {
@@ -302,6 +305,15 @@ export interface OptionForm {
   readonly op: "view-option";
   readonly fieldId: number;
   readonly key: string;
+  readonly name: string;
+  readonly color: OptionColor;
+  readonly description: string;
+}
+
+/** A new column: a new option of the board's single select field, at its end, in every view of the Project. */
+export interface NewColumnForm {
+  readonly op: "view-column-new";
+  readonly fieldId: number;
   readonly name: string;
   readonly color: OptionColor;
   readonly description: string;
@@ -434,14 +446,14 @@ function keySetsOf(
 
 /** A board column's write, as its menu posts it. */
 function columnFormOf(
-  op: "view-column" | "view-option",
+  op: "view-column" | "view-option" | "view-column-new",
   get: (k: string) => string,
 ): ViewForm | { readonly bad: string } {
   const fieldId = id(get("field"));
   const key = get("key");
-  if (fieldId === undefined || key === "")
+  if (fieldId === undefined || (key === "" && op !== "view-column-new"))
     return { bad: "the form names no column" };
-  if (op === "view-option") {
+  if (op === "view-option" || op === "view-column-new") {
     const name = get("name").trim();
     const description = get("description").trim();
     const color = OPTION_COLORS.find((c) => c === get("color"));
@@ -455,7 +467,9 @@ function columnFormOf(
         bad: `a column's description is at most ${MAX_OPTION_DESCRIPTION} characters`,
       };
     if (color === undefined) return { bad: "choose one of the colors" };
-    return { op, fieldId, key, name, color, description };
+    return op === "view-column-new"
+      ? { op, fieldId, name, color, description }
+      : { op, fieldId, key, name, color, description };
   }
   const called = get("name").trim().slice(0, MAX_OPTION_NAME);
   const name = called === "" ? "That column" : called;
@@ -495,7 +509,7 @@ function viewFormOf(
       after: after === "0" ? null : Number(after),
     };
   }
-  if (op === "view-column" || op === "view-option")
+  if (op === "view-column" || op === "view-option" || op === "view-column-new")
     return columnFormOf(op, get);
   if (op === "view-new") {
     const layout = get("layout");
@@ -651,6 +665,7 @@ export function writeFormOf(
     values,
     assign,
     reopen: id(get("reopen")),
+    holds: all("hold").flatMap((h) => keySetOf(h) ?? []),
     field,
     undo: get("undo") === "1",
     again: get("again") === "1",
@@ -670,6 +685,8 @@ export interface UndoState {
   readonly assign: Assign | undefined;
   /** When the move closed the issue, for Undo to reopen it; undefined when it closed none. */
   readonly reopen: number | undefined;
+  /** The values the move set: Undo goes ahead while the item still holds them. */
+  readonly holds: readonly KeySet[];
 }
 
 /**
@@ -731,6 +748,7 @@ export function outcomeParam(o: Outcome): string {
     for (const a of o.undo.assign?.add ?? []) p.append("up", String(a));
     for (const a of o.undo.assign?.remove ?? []) p.append("ur", String(a));
     if (o.undo.reopen !== undefined) p.set("uo", String(o.undo.reopen));
+    for (const h of o.undo.holds) p.append("uh", keySetText(h));
   }
   return p.toString();
 }
@@ -760,7 +778,14 @@ export function outcomeOf(url: URLSearchParams): Outcome | undefined {
     after !== undefined &&
     expect !== undefined &&
     values.every((v) => v !== undefined)
-      ? { after, expect, values, assign, reopen: id(q.get("uo") ?? "") }
+      ? {
+          after,
+          expect,
+          values,
+          assign,
+          reopen: id(q.get("uo") ?? ""),
+          holds: q.getAll("uh").flatMap((h) => keySetOf(h) ?? []),
+        }
       : undefined;
   const named = archiveFormOf("restore", (q.get("ar") ?? "").split("."));
   return kind === "archived" && !("bad" in named)

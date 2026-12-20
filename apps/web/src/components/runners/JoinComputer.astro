@@ -1,0 +1,126 @@
+---
+/**
+ * A computer joining with a code, as its page shows it (lib/account/join.ts): waiting for it; the computer
+ * that answered, as it says it is and from where, with the three words its terminal shows too; and Add this
+ * computer or Not this computer, the same size, only the yes loud; once added, starting an agent on it. A yes is only ever to what this page showed: the
+ * words go back with it.
+ *
+ * Without script the page says what it waits for, with a link to look again; with it, it looks every few
+ * seconds and loads again when the join moves on.
+ *
+ * @example <JoinComputer view={view} said={null} here="/settings/runners/join/12-ab…" list="/settings/runners" whose="you" agents="/agents" />
+ */
+import Button from "../Button.astro";
+import Flash from "../Flash.astro";
+import Label from "../Label.astro";
+import Time from "../Time.astro";
+import type { JoinView } from "../../lib/account/join";
+
+interface Props {
+  /** The join, or null once it has run out, been used or been refused. */
+  view: JoinView | null;
+  /** What a press just did, or why it couldn't. */
+  said: string | null;
+  /** This page, for the forms and the poll. */
+  here: string;
+  /** The runners list. */
+  list: string;
+  /** Whose: "you" or the organization's login. */
+  whose: string;
+  /** Where its agents are started from: the Agents page. */
+  agents: string;
+}
+const { view, said, here, list, whose, agents } = Astro.props;
+const theirs = whose === "you" ? "your" : `${whose}’s`;
+const waits = view !== null && (view.state === "open" || view.state === "asking" || view.state === "adding");
+const c = view?.computer ?? null;
+---
+<div class="jc stack" data-join-poll={waits ? `${here}?poll=1` : undefined} data-join-state={view?.state}>
+  {said !== null && <Flash variant={view === null && said.startsWith("Not added") ? "success" : "danger"} focus>{said}</Flash>}
+  {view === null ? (
+    said === null && <p>This code has run out, was used, or isn’t one of {theirs}. <a href={`${list}#add-computer`}>Make a new one</a>.</p>
+  ) : view.state === "open" ? (
+    <>
+      <p class="jc-lead">Waiting for the computer. Run the command there, in a terminal.</p>
+      <p class="jc-meta">The code runs out <Time at={view.expiresAt} format="words" />. <a href={here}>Look again</a></p>
+    </>
+  ) : view.state === "refused" ? (
+    <p class="jc-lead">Not added. Nothing on that computer changed. <a href={`${list}#add-computer`}>Make a new code</a> to add a computer.</p>
+  ) : view.state === "added" || view.state === "adding" ? (
+    <>
+      <p class="jc-lead"><strong>{c?.name}</strong> is added. It shows as online in <a href={list}>{theirs} computers</a> within a minute, and takes {theirs} agents’ sessions while it’s on.</p>
+      <div class="jc-next">
+        <Button href={agents} variant="primary">Start an agent on it</Button>
+        {view.runnerId !== null && <Button href={`${list}/${encodeURIComponent(view.runnerId)}`}>Open {c?.name}</Button>}
+      </div>
+    </>
+  ) : (
+    <form method="post" action={here} class="jc-ask stack">
+      <p class="jc-lead">
+        A computer that <strong>says it’s {c?.name}</strong> <Label size="sm" variant="attention" title="Any computer can call itself this; githost can’t check.">Unverified</Label> wants to run {theirs} agents.
+      </p>
+      <p>{theirs === "your" ? "Your" : `${whose}’s`} agents will run on it while it’s on, with the Claude Code signed in there. They can use the network and read files you can read. You can take it off at any time.</p>
+      <dl class="jc-who">
+        <div><dt>System</dt><dd>{c?.system !== "" ? c?.system : "(it didn’t say)"}</dd></div>
+        <div><dt>From</dt><dd>{c?.place !== "" ? `${c?.place}, ` : ""}<code>{c?.ip}</code></dd></div>
+        {c !== null && <div><dt>Asked</dt><dd><Time at={c.answeredAt} format="words" /></dd></div>}
+      </dl>
+      <div class="jc-words-box">
+        <p class="jc-words-h">Its terminal shows these words:</p>
+        <p class="jc-words" lang="en">{c?.words.join(" ")}</p>
+      </div>
+      {view.state === "asking" ? (
+        <p>Waiting for the person at that computer to say yes there. <a href={here}>Look again</a></p>
+      ) : (
+        <p class="jc-warn">Add it only if it’s the computer you’re at, and its terminal shows the same words.</p>
+      )}
+      <input type="hidden" name="words" value={c?.words.join(" ")} />
+      <div class="jc-foot">
+        <Button type="submit" name="action" value="refuse" size="lg">Not this computer</Button>
+        {view.state === "ready" && <Button type="submit" variant="primary" name="action" value="add" size="lg">Add this computer</Button>}
+      </div>
+    </form>
+  )}
+</div>
+<script>
+  // While it waits, look every few seconds, and load the page again when the join moves on.
+  const box = document.querySelector<HTMLElement>("[data-join-poll]");
+  const poll = box?.dataset["joinPoll"];
+  if (box !== null && box !== undefined && poll !== undefined) {
+    const was = box.dataset["joinState"];
+    const until = Date.now() + 20 * 60_000;
+    const look = async (): Promise<void> => {
+      if (Date.now() > until) return;
+      try {
+        const r = await fetch(poll, { credentials: "same-origin" });
+        if (r.ok) {
+          const { state } = (await r.json()) as { state: string };
+          if (state !== was) {
+            location.reload();
+            return;
+          }
+        }
+      } catch {
+        // The next look catches it.
+      }
+      setTimeout(() => void look(), 3_000);
+    };
+    setTimeout(() => void look(), 3_000);
+  }
+</script>
+<style>
+  .jc p { margin: 0; }
+  .jc-lead { font-size: var(--text-lg, 1.125rem); }
+  .jc-meta { color: var(--fg-muted); font-size: var(--text-sm); }
+  .jc-who { margin: 0; display: grid; gap: var(--space-1); }
+  .jc-who div { display: grid; grid-template-columns: 6rem 1fr; gap: var(--space-2); }
+  .jc-who dt { color: var(--fg-muted); }
+  .jc-who dd { margin: 0; overflow-wrap: anywhere; }
+  .jc-words-box { padding: var(--space-3); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-inset); display: grid; gap: var(--space-1); }
+  .jc-words-h { color: var(--fg-muted); font-size: var(--text-sm); }
+  .jc-words { font-family: var(--font-mono, monospace); font-size: var(--text-xl, 1.5rem); overflow-wrap: anywhere; }
+  .jc-next { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .jc-warn { font-weight: var(--fw-semibold, 600); }
+  /* Not this computer and Add this computer side by side, the same size; only the yes is loud. */
+  .jc-foot { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--space-2); }
+</style>

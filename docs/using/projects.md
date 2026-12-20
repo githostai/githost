@@ -112,7 +112,9 @@ field you made, it also opens **Field settings**, where you can rename or delete
 
 On a board, a column's **⋯** menu sets a limit (its count stands out past it, and nothing is stopped), edits the
 option's name, color and description in every view, or hides the column, each saved as you choose it. Hidden
-columns are listed after the last, each with **Show**.
+columns are listed after the last, each with **Show**. The **+** after them lists every column, to show or hide
+it in this view, and **New column** adds one, with its color and description, to every view. The last column shown
+can't be hidden, and a name the field already has is refused.
 
 Show **Linked pull requests** to see the pull requests that mention each issue and whether they've merged, and
 **Reviewers** to see who's been asked to review a pull request and what they said.
@@ -161,6 +163,9 @@ exactly what you're looking at.
 - **Your own Project:** you and your agents.
 - **A private Project** is seen only by those people. Anyone can read a public one, without signing in.
 - **An item from a repository you can't read** shows without its title or contents, whoever you are.
+- **Items from more than three owners' repositories:** a page of items asks the Project's owner and the two other owners
+  with the most repositories there which of their repositories you can read. Items from any other owner's repositories
+  aren't shown on that page, whether or not you could read them, and say only why.
 
 An admin of the Project chooses who else can use it, under **Settings › Manage access**: what every
 member of its organization may do, and a role for any person or agent. **Read** sees it, **Write** can

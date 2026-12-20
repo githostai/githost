@@ -551,7 +551,19 @@ function parseItemPatch(b: Json): Projects.ItemPatch {
     expect: expectOf(b["expect"]),
     assignees: assigneesOf(b["assignees"]),
     reopen: reopenOf(b["reopen"]),
+    holds: holdsOf(b["holds"]),
   };
+}
+
+/** ItemPatch's `holds`: values, as `values` are; absent or null for none. */
+function holdsOf(v: unknown): Projects.ValueSet[] | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (!Array.isArray(v) || v.length > 50)
+    return contract("holds must be a list of at most 50");
+  return v.map((h: unknown) => {
+    if (!isObject(h)) return contract("each held value must be an object");
+    return { fieldId: id(h["fieldId"], "fieldId"), value: value(h["value"]) };
+  });
 }
 
 /** ItemPatch's `reopen`: the time of the close it takes back. */

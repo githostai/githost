@@ -30,6 +30,7 @@ import { fileURLToPath } from "node:url";
 import { type FakeJob, startFakeRunner } from "./fake-runner.ts";
 import { UNTHROTTLED } from "../api/unthrottle.ts";
 import { servePort } from "../port.ts";
+import { joinComputer } from "../runner/join.ts";
 import { budgetRecorder, CEILINGS, HEADER, pageRoutes } from "./budget.ts";
 import { listenPushService } from "../push/service.ts";
 import {
@@ -2634,7 +2635,7 @@ jobs:
   const ci = {} as CiSeed;
 
   await check(
-    "agent page: words to an agent are a message, shown as said to it; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; axe-clean",
+    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; axe-clean",
     async () => {
       const ada$ = { auth: `Bearer ${ada.token}` };
       const agent = await api<{ login: string; token: string }>(
@@ -2661,9 +2662,11 @@ jobs:
         "no Open an issue box",
       );
       // The default tab sends a message, and the page shows it among what was said to the agent.
-      // Everyone above it is named (the viewer left out), or said as "those above it" past three.
+      // Everyone above it is named, however many (the viewer left out); each name is its own span.
       expect(
-        /Only you(?:,| and) scribe\b[^<]* can read this\./.test(before.html),
+        /Only you(?:,| and) scribe\b[^<]* can read this\./.test(
+          before.html.replace(/<[^>]+>/g, ""),
+        ),
         "the Message tab doesn't say who can read it",
       );
       const sent = await b.post(page, {
@@ -2679,6 +2682,25 @@ jobs:
         told.html.includes("Which notes are oldest?"),
         "the message isn't on the page after it was sent",
       );
+      // Everything the two have written to each other has a page of its own, with the box to write
+      // the next: a message written there lands on it, after the first.
+      const thread = `${page}/messages`;
+      const again = await b.post(thread, {
+        action: "message",
+        text: "And the newest?",
+      });
+      expect(
+        again.status === 303 && again.location!.startsWith(thread),
+        `message from its page: ${again.status} ${again.location}`,
+      );
+      const both = await b.get(thread);
+      const first = both.html.indexOf("Which notes are oldest?");
+      expect(
+        first !== -1 && both.html.indexOf("And the newest?") > first,
+        "the messages page doesn't hold both messages, oldest first",
+      );
+      const tv = await audit(thread, both.html);
+      expect(tv.length === 0, tv.join("\n    "));
       const opened = await b.post(page, {
         action: "open-issue",
         repo: repo.full_name,
@@ -3200,6 +3222,12 @@ jobs:
           expect(
             r.html.includes("Approval required"),
             "no approval check on the PR",
+          );
+          // The header names whose fork the head is in, as GitHub writes it: owner:branch.
+          expect(
+            r.html.includes(`${forkOwner}:outside`) &&
+              !r.html.includes(" in a fork"),
+            "the PR's header doesn't name whose fork its head is in",
           );
           // It hasn't run, so it waits: never counted as failing, as GitHub doesn't.
           expect(
@@ -11945,29 +11973,73 @@ jobs:
         const v = await audit(path, r.html);
         expect(v.length === 0, `${path}: ${v.join("\n    ")}`);
       }
-      const made = await b.post(list, {
-        action: "register",
-        name: "web box",
-        capacity: "2",
-      });
-      const token = /value="(ghn_[^"]+)"/.exec(made.html)?.[1];
-      expect(
-        made.status === 200 && token !== undefined,
-        `register: ${made.status}, no credential shown`,
-      );
-      expect(
-        made.html.includes("githost-runner join --host"),
-        "register: no command to start the runner",
-      );
-      expect(
-        !made.html.includes(`githost-runner join --host ${token}`) &&
-          !/githost-runner[^<]*ghn_/.test(made.html),
-        "the credential is in the command",
-      );
-      const id = new RegExp(`href="${list}/([0-9a-f]{16})"`).exec(
-        (await b.get(list)).html,
+      // A computer is added with a code: the page shows the command with it, the computer answers
+      // and says yes there, the join page shows what answered and adds it, and the computer collects
+      // its credential. No page ever shows a credential.
+      const made = await b.post(list, { action: "join" });
+      const code =
+        /githost-runner join (?:--host \S+ )?(?:<[^>]+>)?([0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})/.exec(
+          made.html,
+        )?.[1];
+      const joinPage = new RegExp(`href="(${list}/join/[^"]+)"`).exec(
+        made.html,
       )?.[1];
-      expect(id !== undefined, "the runner isn't listed");
+      expect(
+        made.status === 200 && code !== undefined && joinPage !== undefined,
+        `join: ${made.status}, no command with a code, or no join page`,
+      );
+      expect(
+        (await b.get(joinPage)).html.includes("Waiting for the computer"),
+        `${joinPage}: doesn't say it waits for the computer`,
+      );
+      const computer = async (path: string, body: object) => {
+        const r = await fetch(`${BASE}/api/runner/join${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        expect(r.ok, `/api/runner/join${path}: ${r.status}`);
+        // The answer to a yes is a 204, with no body.
+        const text = await r.text();
+        return (text === "" ? {} : JSON.parse(text)) as Record<string, unknown>;
+      };
+      const secret = randomBytes(32).toString("hex");
+      const offer = await computer("", {
+        code,
+        secret,
+        name: "web box",
+        system: "test",
+        capacity: 2,
+      });
+      const words = (offer["words"] as string[]).join(" ");
+      await computer("/answer", { join: offer["join"], secret, yes: true });
+      const asked = await b.get(joinPage);
+      expect(
+        asked.html.includes("Add this computer") &&
+          asked.html.includes("web box") &&
+          asked.html.includes(words),
+        `${joinPage}: no Add this computer, the computer's name, or its words`,
+      );
+      const added = await b.post(joinPage, { action: "add", words });
+      expect(
+        added.html.includes("is added"),
+        `add the computer: ${added.status}, it doesn't say it is added`,
+      );
+      const got = await computer("/collect", { join: offer["join"], secret });
+      const token = String(got["token"]);
+      const id = String(got["id"]);
+      expect(
+        got["state"] === "joined" && token !== "",
+        `collect: ${JSON.stringify(got["state"])}`,
+      );
+      expect(
+        ![made.html, asked.html, added.html].some((h) => h.includes(token)),
+        "a page shows the credential",
+      );
+      expect(
+        (await b.get(list)).html.includes(`href="${list}/${id}"`),
+        "the runner isn't listed",
+      );
       const runner = (
         method: string,
         path: string,
@@ -12292,19 +12364,40 @@ jobs:
       );
       v = await audit(org, r.html);
       expect(v.length === 0, `${org}: ${v.join("\n    ")}`);
-      const om = await b.post(org, {
-        action: "register",
+      const om = await b.post(org, { action: "join" });
+      expect(
+        om.status === 200 &&
+          /githost-runner join (?:--host \S+ )?(?:<[^>]+>)?[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}/.test(
+            om.html,
+          ) &&
+          om.html.includes(`href="${org}/join/`),
+        `${org} join: ${om.status}, no command with a code`,
+      );
+      // The organization's join page, waiting for its computer.
+      const orgJoin = new RegExp(`href="(${org}/join/[^"]+)"`).exec(
+        om.html,
+      )?.[1];
+      const oj = orgJoin === undefined ? null : await b.get(orgJoin);
+      expect(
+        oj !== null &&
+          oj.status === 200 &&
+          oj.html.includes("Waiting for the computer"),
+        `${org} join page: ${oj?.status ?? "no link"}`,
+      );
+      if (orgJoin !== undefined) {
+        v = await audit(orgJoin, oj.html);
+        expect(v.length === 0, `${orgJoin}: ${v.join("\n    ")}`);
+      }
+      const { id: oid } = await joinComputer(BASE, {
+        session: b.cookie.replace(/^githost_session=/, ""),
+        org: "guild",
         name: "guild box",
-        capacity: "1",
+        capacity: 1,
       });
       expect(
-        om.status === 200 && om.html.includes("ghn_"),
-        `${org} register: ${om.status}`,
+        (await b.get(org)).html.includes(`href="${org}/${oid}"`),
+        "guild's runner isn't listed",
       );
-      const oid = new RegExp(`href="${org}/([0-9a-f]{16})"`).exec(
-        (await b.get(org)).html,
-      )?.[1];
-      expect(oid !== undefined, "guild's runner isn't listed");
       expect(
         (await b.get(`${org}/${oid}`)).status === 200,
         "guild's runner page",
@@ -12346,11 +12439,12 @@ jobs:
         name: string,
         usd: number,
       ): Promise<void> => {
-        const runner = await api<{ id: string; token: string }>(
-          "POST",
-          `${owner}/runners`,
-          { body: { name: `${name} box`, capacity: 1 } },
-        );
+        const runner = await joinComputer(BASE, {
+          session: b.cookie.replace(/^githost_session=/, ""),
+          org: owner === "/api/v3/orgs/tally" ? "tally" : undefined,
+          name: `${name} box`,
+          capacity: 1,
+        });
         const made = await api<{ login: string; token: string }>(
           "POST",
           `${owner}/agents`,
@@ -15655,6 +15749,63 @@ jobs:
         decodeURIComponent(again.location ?? "").includes("failed="),
         `a line that's gone: ${again.status} ${again.location}`,
       );
+    },
+  );
+
+  await check(
+    "the Issues list puts the newest first, as GitHub's does, and Sort puts the recently updated first",
+    async () => {
+      await api("POST", "/acceptance/repos", {
+        body: { name: "in-order", writers: [], readers: [] },
+      });
+      const R = "/api/v3/repos/acceptance/in-order/issues";
+      const older = await api<Issue>("POST", R, {
+        body: { title: "Map the old pier" },
+      });
+      await api<Issue>("POST", R, { body: { title: "Light the new pier" } });
+      await api("POST", `${R}/${String(older.number)}/comments`, {
+        body: { body: "Still there." },
+      });
+      const order = async (q: string) => {
+        const html = (await b.get(`/acceptance/in-order/issues${q}`)).html;
+        return {
+          html,
+          first:
+            html.indexOf("Light the new pier") <
+            html.indexOf("Map the old pier"),
+        };
+      };
+      const plain = await order("");
+      expect(
+        plain.first &&
+          plain.html.includes("Sort: Newest") &&
+          plain.html.includes("newest first"),
+        "the list isn't newest first, or doesn't say so",
+      );
+      const updated = await order("?sort=updated-desc");
+      expect(
+        !updated.first && updated.html.includes("Sort: Recently updated"),
+        "Recently updated doesn't put the commented one first",
+      );
+      expect(
+        /href="\/acceptance\/in-order\/issues\?[^"]*sort=updated-desc"/.test(
+          plain.html,
+        ),
+        `the Sort menu doesn't link Recently updated: ${(plain.html.match(/href="[^"]*sort=[^"]*"/g) ?? []).join(" ")}`,
+      );
+      // Pull requests: the same menu, newest first unless another order is picked.
+      const pulls = (await b.get("/acceptance/atlas/pulls")).html;
+      const pullsUpdated = (
+        await b.get("/acceptance/atlas/pulls?sort=updated-desc")
+      ).html;
+      expect(
+        pulls.includes("Sort: Newest") &&
+          pulls.includes("newest first") &&
+          pullsUpdated.includes("Sort: Recently updated"),
+        "the pull requests list doesn't say its order, or Sort doesn't change it",
+      );
+      const v = await audit("/acceptance/in-order/issues", plain.html);
+      expect(v.length === 0, v.join("\n    "));
     },
   );
 

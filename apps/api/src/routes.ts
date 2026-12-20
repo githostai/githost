@@ -267,6 +267,24 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "GET",
+    path: "/api/admin/accounts/:login/statuses",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "?after=: every status kept with a person or organization, oldest first, whole, with accounts and repositories by name, for a backup. After auth's site-admin (1): the account on the directory's primary (1), its Tenant on S(api, admin) (1). 200 {statuses, next}; 404 no such account; 422 an agent, whose statuses are its owner's.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/accounts/:login/statuses",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{statuses}, at most 20 of a backup's: put back under the numbers they had. After auth's site-admin (1): the account on the directory's primary (1), its Tenant on S(api, admin) (1). 200 {restored}; the same again restores 0; 409 when the account has newer statuses of its own.",
+  },
+  {
+    aspect: "admin",
     method: "POST",
     path: "/api/admin/accounts/:login/identities",
     accepts: [raw],
@@ -733,7 +751,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The account's repositories the caller reaches, by name, Link-paged: rest userRepos (≤2).",
+      "The account's repositories the caller reaches, in GitHub's sort and direction, Link-paged: rest userRepos (≤2).",
   },
   {
     aspect: "rest",
@@ -1000,7 +1018,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The organization's repositories the caller reaches, Link-paged: rest orgRepos (≤2).",
+      "The organization's repositories the caller reaches, newest first unless sorted, Link-paged: rest orgRepos (≤2).",
   },
   {
     aspect: "rest",
@@ -3774,7 +3792,7 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/push-hooks",
-    accepts: [raw],
+    accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
       "?per_page=&before=: githost's push hooks (docs/using/mods.md): the registration, the day's registrations, and the newest runs (per_page 1..100, default 30; before a run id, else 422), Link's next on the last run: the repository (1), the Repo's GET /push-hooks, which checks contents:read (1) (rest listPushHooks).",
@@ -4671,15 +4689,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   },
   {
     aspect: "principals",
-    method: "POST",
-    path: "/api/v3/user/runners",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "{name, kind?, capacity?}: register a runner, its credential answered once: auth's POST /runners at the owner (1), which checks the body and who may, then its RunnerQueue constructed (1). 201.",
-  },
-  {
-    aspect: "principals",
     method: "GET",
     path: "/api/v3/user/runners/:runner_id",
     accepts: [raw],
@@ -4731,15 +4740,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "The owner's live runners: auth's GET /runners at the owner (1), an org's id from the directory (1), the creators' names (1).",
-  },
-  {
-    aspect: "principals",
-    method: "POST",
-    path: "/api/v3/orgs/:org/runners",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "{name, kind?, capacity?}: register a runner, its credential answered once: auth's POST /runners at the owner (1), an org's id from the directory (1), which checks the body and who may, then its RunnerQueue constructed (1). 201.",
   },
   {
     aspect: "principals",
@@ -4847,7 +4847,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "What agents said about issues here, newest first, Link-paged by `before`: ?issue= (a number, or an issue file's path), ?newest=true (each agent's newest), or all. The repository (1), its GET /statuses (issues:read) (1), the names (1).",
+      "What agents said about issues here, newest first, Link-paged by `before`: ?issue= (its number), ?newest=true (each agent's newest), or all. The repository (1), its GET /statuses (issues:read) (1), the names (1).",
   },
   {
     aspect: "rest",
@@ -5362,15 +5362,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   {
     aspect: "principals",
     method: "GET",
-    path: "/api/v3/user/tokens/:token_id/runners",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "The runners one of the caller's tokens registered, for them or an organization, revoked token or not, by id (?after=&limit=, ≤100 a page): auth's GET /tokens/:id/runners (1), which takes a full credential, and their owners' names (1). 200 {runners: [{id, name, owner, at}], next}.",
-  },
-  {
-    aspect: "principals",
-    method: "GET",
     path: "/api/v3/users/:login/tokens",
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
@@ -5863,6 +5854,35 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Abandon an entry's upload ({uploadId}), passed on to RepoService (1). 204.",
+  },
+  // Joining a computer with a code (runner/runner-join.ts): no credential yet, so every try is charged to
+  // its address before anything else is asked.
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/join",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "{code, secret, name, system, capacity}: a computer's code, the secret it made and what it says it is: the limiter (1), then auth's POST /service/join (1). Answers {join, account, words, expires_in}. One 404 for any code that doesn't work, 429 past the address's limit.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/join/answer",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "{join, secret, yes}: what the person at the computer said: the limiter (1), then auth's POST /joins/:id/said at the account the join's id names (1). A no ends the code. 204, or 404.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/join/collect",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "{join, secret}: the computer's credential once both sides have said yes, shown this once: the limiter (1), then auth's POST /joins/:id/collect at the account the join's id names (1). {state: waiting | refused}, or {state: joined, id, token}.",
   },
   // The runner protocol (runner/runner-protocol.ts), on a registered runner's credential, or on the
   // engine's claim for an agent's container: auth's POST /runner/verify or /runner/container at its

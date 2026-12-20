@@ -18,6 +18,7 @@ import {
   planKeys,
   planProblems,
   suiteFindings,
+  leastEach,
   wholeRows,
   wholeShares,
 } from "./rows.ts";
@@ -306,6 +307,35 @@ void describe("findCeilings", () => {
     const uses = [use({ written: CEILING.written + 1 })];
     deepStrictEqual(holdCeilings(uses), findCeilings(uses).map(formatFinding));
   });
+
+  void it("leaves out what `skip` names, a message in an alarm by its own key, and holds the rest", () => {
+    const fanout = use({
+      kind: "alarm",
+      method: undefined,
+      path: undefined,
+      read: 0,
+      written: 0,
+      parts: {
+        "message fanout": {
+          read: 180,
+          written: 53,
+          statements: 3,
+          runs: 1,
+          items: 0,
+          ceiling: { read: 20, written: 4 },
+        },
+      },
+    });
+    const over = use({ written: CEILING.written + 1 });
+    const skipped: string[] = [];
+    const held = holdCeilings([fanout, over], (key) => {
+      const grows = key === "EngineDomain message fanout";
+      if (grows) skipped.push(key);
+      return grows;
+    });
+    deepStrictEqual(skipped, ["EngineDomain message fanout"]);
+    deepStrictEqual(held, findCeilings([over]).map(formatFinding));
+  });
 });
 
 void describe("findGrowth", () => {
@@ -474,6 +504,28 @@ void describe("an action held whole", () => {
     deepStrictEqual(actionsOver([cost({ read: 71, shares })]), [
       "a secret's use: read 71 of 70, written 0 of 0\n    60 R 12 W  RepoDomain message said ×4\n    14 R 4 W  RepoDomain alarm ×2\n    5 R 1 W  EngineDomain POST /receive-pack",
     ]);
+  });
+
+  void it("holds each use at its least over the runs, and leaves out one some run didn't have", () => {
+    const share = (key: string, read: number, written = 0) => ({
+      key,
+      runs: 1,
+      read,
+      written,
+    });
+    deepStrictEqual(
+      leastEach([
+        [share("call", 24, 4), share("timer", 59)],
+        [share("call", 26, 4)],
+        [share("call", 25, 5), share("timer", 40)],
+      ]),
+      {
+        read: 24,
+        written: 4,
+        shares: [share("call", 24, 4)],
+        sometimes: [share("timer", 59)],
+      },
+    );
   });
 
   void it("passes one within its ceiling, and fails one over it, either way", () => {

@@ -139,7 +139,8 @@ const INBOX_ROUTES: readonly Route[] = [
     path: "/threads/count",
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
-    summary: 'The unread count, to at most 100 (the header\'s dot and "99+").',
+    summary:
+      'The unread count, to at most 10 (the header\'s dot, and "9+" in its label).',
     rows: { read: 10, written: 0 },
   },
   {
@@ -221,6 +222,8 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Move a read marker (the home feed, a project's record) unless it's later already, answering where it stood; at 0 only reads.",
+    // The marker's row by key, and its upsert.
+    rows: { read: 5, written: 5 },
   },
   {
     aspect: "slots",

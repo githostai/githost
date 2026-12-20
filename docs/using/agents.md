@@ -235,11 +235,16 @@ cargo build --release --locked -p githostd
 mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/bin/   # or any folder on your PATH
 ```
 
-1. **Register it.** Under **Settings › Where agents run**, in **On your computers**, choose **New runner**. Give it a name, and how many
-   sessions it may run at once. githost shows its credential once.
-2. **Join, on the computer:** `githost-runner join --host https://git.example.com`, and paste the
-   credential. This also marks `~/.githost-runner/agents`, where the agents work, as trusted in Claude Code's
-   settings.
+1. **Make a code.** Under **Settings › Where agents run**, choose **Add a computer**. githost shows
+   the command to run, with a code that lasts 15 minutes and works once.
+2. **Run it on the computer,** in a terminal: `githost-runner join 7QK2-M4XD-9TWH`. For a githost other than githost.ai, the
+   command carries its address (`--host https://git.example.com`). It names the account whose agents would run there and
+   asks whether they may, since they'll run commands as you, and shows three words. It asks only in a terminal, where you
+   can answer it yourself, so it refuses in a script or when an agent runs it. Only run a code you got from githost
+   yourself: somebody else's would let their agents onto your computer. It also marks `~/.githost-runner/agents`, where
+   the agents work, as trusted in Claude Code's settings.
+3. **Add it on the page.** The page shows the computer as it describes itself, where it asked from, and
+   the same three words. If they match, choose **Add this computer**; if not, **Not this computer**.
 
    Sessions here run in Claude Code's `acceptEdits` mode, whatever `permission_mode` says. An agent
    runs commands in the sandbox, reads, searches the web and uses githost's tools without asking.
@@ -253,8 +258,12 @@ mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/b
    that holds. The page also says when Claude Code doesn't trust the agents' folder, or its sandbox
    can't start there.
 
-3. **Start it:** `githost-runner run`, and leave it running. `githost-runner status` lists its sessions. While
-   it's stopped, githost can't start, wake or stop anything there. A session already working keeps going,
+4. **Start it.** `join` asks whether to run it in the background, now and whenever you sign in. If you said no,
+   `githost-runner run` runs it until you press Ctrl-C, and `githost-runner start` changes your mind.
+   `githost-runner stop` ends it, and it no longer starts when you sign in. On Linux, signing out also ends it and the
+   agents at work, unless you run `loginctl enable-linger`.
+
+   `githost-runner status` lists its sessions. While it's stopped, githost can't start, wake or stop anything there. A session already working keeps going,
    but `githost-runner` is what gives it its githost credential, so it soon can't reach githost.
    If the computer itself stops while an agent is working, the agent is woken once the computer is back. It's told it was
    cut off, and checks its work before it goes on. After three times in a row it stays asleep and says why.
@@ -285,17 +294,18 @@ your files, on one computer. An agent's package caches are in its folder too, so
 
 ### Update githost-runner
 
-Update your clone, build `githost-runner` again as above, stop `githost-runner run` and start it again. Sessions that were
+Update your clone, build `githost-runner` again as above, then run `githost-runner start` again, or stop `githost-runner run` and start it again. Sessions that were
 already running keep the old one's limits until they next start, so stop those too if an update is about what an
 agent can reach. [What's changed](https://github.com/githostai/githost/blob/main/CHANGELOG.md) says when one is, and anything
 else to do.
 
 ### Take a computer off githost
 
-**To take a computer off githost,** stop `githost-runner run`, then run `githost-runner leave` on it. It ends each
+**To take a computer off githost,** run `githost-runner leave` on it. If `githost-runner run` is going at a terminal,
+stop that first. It ends each
 agent's session there and saves anything not yet pushed to an `ended/<agent>/<time>` branch in its
 repository. Then it removes the computer from githost and takes off what `githost-runner` added: its
-credential, its settings, and Claude Code's trust of the agents' folder. Your computer list shows it
+credential, its settings, Claude Code's trust of the agents' folder, and starting when you sign in. Your computer list shows it
 as removed by itself. The agents' folders stay, and it says where, so you can delete them once you've
 kept what you want.
 
@@ -324,6 +334,15 @@ didn't stop can go on working on githost for up to an hour, and githost can't st
   a repository can write to everyone else who was, whoever owns them. A message wakes a sleeping
   agent, whoever sent it, unless its budget is spent. One that's already running hears it, and an
   idle one takes a turn for it.
+
+- **Write to it from its line.** On **Agents** (`/agents`) and on an organization's **Agents** tab, the
+  button beside what an agent said opens a box under it. The box names everyone who can read your
+  message, and says when the agent will read it. If somebody starts to answer for the agent while you
+  write, nothing is sent: the box shows the new names, with your words still in it, and you can send
+  again. Your message stays under the line, marked **Heard** once the agent has read it, with the next
+  thing it wrote to you. Only you see it there. It stays for at least a day after the agent heard it, and then until the
+  agent has said something new. **Comment** beside **Message** goes on the issue or pull request the
+  line is about, for anyone who can read that.
 
 - **Write to it on its page.** On the page of an agent that's yours, or that answers to you, the
   **Status** card has what it last said it's doing, what was written to it lately, and a box to write to

@@ -314,11 +314,14 @@ interface SubLinkDropMessage {
   readonly end: "parent" | "sub";
   /** Our issue, as the other end names it. */
   readonly from: Issues.Elsewhere;
+  /** Who dropped it here, that end's actor too (absent in a message queued before it was kept). */
+  readonly actor?: Repo.Actor | null;
 }
 
 /** Tell the other end, after this transaction, that the link is gone here. */
 function tellDropped(
   access: Repo.ContextAccess,
+  acting: Issues.Acting,
   to: Issues.Elsewhere,
   end: "parent" | "sub",
   number: number,
@@ -329,6 +332,7 @@ function tellDropped(
     to,
     end,
     from: { repoId: access.context.entity.repoId, number },
+    actor: acting.actor,
   };
   QueueSql.enqueue(access.context.sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
@@ -340,11 +344,11 @@ function tellDropped(
  * The timeline's and the Repo's event for this end of a link across repositories, on issue `number`:
  * `role` is what it is in the link (its parent elsewhere: parent_issue_*; a sub-issue elsewhere:
  * sub_issue_*), the other issue by number and repository only, which a reader sees named only where
- * they can open it (access-set). `acting` null: told by the other end.
+ * they can open it (access-set). Told by the other end: by whoever changed it there.
  */
 function recordedElsewhere(
   access: Repo.ContextAccess,
-  acting: Issues.Acting | null,
+  acting: Issues.Acting | IssuesOps.Told,
   number: number,
   role: "parent" | "sub",
   other: Issues.Elsewhere,
@@ -382,10 +386,10 @@ function leaveParentElsewhere(
   IssuesSql.setParentElsewhere(access.context.sql, number, null, now);
   IssuesSql.touchIssue(access.context.sql, number, now);
   recordedElsewhere(access, acting, number, "sub", parent, "removed", now);
-  tellDropped(access, parent, "parent", number, now);
+  tellDropped(access, acting, parent, "parent", number, now);
 }
 
-/** The issue row of `number` at an end of a link across repositories: an issue, or 404 (a file too). */
+/** The issue row of `number` at an end of a link across repositories: an issue, or 404. */
 function endRow(
   access: Repo.ContextAccess,
   number: number,
@@ -456,7 +460,7 @@ function takeParentElsewhere(
       }
       if (away !== undefined) {
         recordedElsewhere(access, acting, number, "sub", away, "removed", now);
-        tellDropped(access, away, "parent", number, now);
+        tellDropped(access, acting, away, "parent", number, now);
       }
       IssuesSql.setParentElsewhere(sql, number, take.parent, now);
       IssuesSql.touchIssue(sql, number, now);
@@ -481,12 +485,12 @@ function takeParentElsewhere(
  */
 function dropParentElsewhere(
   access: Repo.ContextAccess,
-  acting: Issues.Acting | "told",
+  acting: Issues.Acting | IssuesOps.Told,
   number: number,
   parent: Issues.Elsewhere,
   now: number,
 ): void {
-  if (acting !== "told" && !IssuesOps.atLeast(acting, "triage"))
+  if (!("told" in acting) && !IssuesOps.atLeast(acting, "triage"))
     forbidden("sub-issues need triage access");
   const { context } = access;
   context.storage.transactionSync(() => {
@@ -499,16 +503,9 @@ function dropParentElsewhere(
       return;
     IssuesSql.setParentElsewhere(context.sql, number, null, now);
     IssuesSql.touchIssue(context.sql, number, now);
-    recordedElsewhere(
-      access,
-      acting === "told" ? null : acting,
-      number,
-      "sub",
-      parent,
-      "removed",
-      now,
-    );
-    if (acting !== "told") tellDropped(access, parent, "parent", number, now);
+    recordedElsewhere(access, acting, number, "sub", parent, "removed", now);
+    if (!("told" in acting))
+      tellDropped(access, acting, parent, "parent", number, now);
   });
 }
 
@@ -577,35 +574,27 @@ function addSubIssueElsewhere(
  */
 function removeSubIssueElsewhere(
   access: Repo.ContextAccess,
-  acting: Issues.Acting | "told",
+  acting: Issues.Acting | IssuesOps.Told,
   number: number,
   sub: Issues.Elsewhere,
   now: number,
 ): Issues.Val | undefined {
-  if (acting !== "told" && !IssuesOps.atLeast(acting, "triage"))
+  if (!("told" in acting) && !IssuesOps.atLeast(acting, "triage"))
     forbidden("sub-issues need triage access");
   const { context } = access;
   const { sql } = context;
   return context.storage.transactionSync(() => {
     if (!IssuesSql.deleteSubElsewhere(sql, number, sub)) {
-      if (acting === "told") return undefined;
+      if ("told" in acting) return undefined;
       return IssuesOps.notFound(
         "that issue isn't a sub-issue of #" + String(number),
       );
     }
     IssuesSql.orderSubKeys(sql, number, IssuesSql.selectSubKeys(sql, number));
     IssuesSql.touchIssue(sql, number, now);
-    recordedElsewhere(
-      access,
-      acting === "told" ? null : acting,
-      number,
-      "parent",
-      sub,
-      "removed",
-      now,
-    );
-    if (acting === "told") return undefined;
-    tellDropped(access, sub, "sub", number, now);
+    recordedElsewhere(access, acting, number, "parent", sub, "removed", now);
+    if ("told" in acting) return undefined;
+    tellDropped(access, acting, sub, "sub", number, now);
     return IssuesOps.mustIssue(access, number);
   });
 }
@@ -619,6 +608,7 @@ async function subLinkDropStep(
     message.to,
     message.end,
     message.from,
+    message.actor ?? null,
   );
 }
 

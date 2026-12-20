@@ -42,7 +42,7 @@ const { listed, more } = folders;
               <div class="pf-main">
                 <a class="pf-name" href={recordPath(repo, p.path)}>{p.title ?? p.name}</a>
                 {p.path !== p.name && <span class="small muted pf-path">{p.path}</span>}
-                {line !== "" && <p class="small muted pf-line">{line}</p>}
+                {line !== "" && <p class="small muted pf-line">{line}{p.statusBranch && <span class="pf-on"> · on <code>{p.statusBranch}</code></span>}</p>}
               </div>
             </li>
           );

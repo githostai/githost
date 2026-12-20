@@ -17,6 +17,7 @@ import {
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { Readable } from "node:stream";
+import { RESTORE_CALLS } from "../../apps/api/src/admin/instance-restore.ts";
 import { bucketCall } from "../../apps/engine/src/backup-egress.ts";
 import { restoreEgress } from "../../apps/engine/src/restore-egress.ts";
 import { memoryBucket } from "../../apps/engine/test/backup-bucket.ts";
@@ -88,6 +89,12 @@ export interface LocalRestore {
   readonly wasPublic: readonly string[];
   /** Calls api refused as outside a restore's requests: RESTORE_CALLS lacks a route the restore makes. */
   readonly refused: readonly string[];
+  /**
+   * The RESTORE_CALLS routes no request of this run reached, as `METHOD pattern`: a route the backup's
+   * data never takes the restore to, so a refusal on it (proof.githost.ai, Dec 19: the agents' grant
+   * route) would go unseen here.
+   */
+  readonly unreached: readonly string[];
   /** The accounts left out: the acceptance interface's own. */
   readonly leftOut: readonly string[];
   /** Whether the process was stopped short and started again. */
@@ -235,6 +242,7 @@ export async function restoreLocally({
   const failed: RestoreFailure[] = [];
   let wasPublic: string[] = [];
   const refused: string[] = [];
+  const reached = new Set<number>();
   let doneSince = 0;
   let stopped = false;
   let stop: (() => void) | undefined;
@@ -263,6 +271,9 @@ export async function restoreLocally({
     return true;
   };
   const egress = await loopback(async (r) => {
+    const path = new URL(r.url).pathname;
+    for (const [i, [m, p]] of RESTORE_CALLS.entries())
+      if (m === r.method && p.test(path)) reached.add(i);
     const answer = await restoreEgress(r, {
       restore: true,
       api: { ApiService: { fetch: (x) => fetch(x) }, origin: base },
@@ -330,6 +341,9 @@ export async function restoreLocally({
       failed,
       wasPublic,
       refused,
+      unreached: RESTORE_CALLS.filter((_, i) => !reached.has(i)).map(
+        ([m, p]) => `${m} ${p.source}`,
+      ),
       leftOut: left?.leftOut ?? [],
       stopped,
     };

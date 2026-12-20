@@ -877,6 +877,7 @@ const RECORD_PROJECT: Record_.ProjectPage = {
   parent: "",
   statusPath: "web/STATUS.md",
   statusLine: "Shipping the header.",
+  statusBranch: null,
   plan: null,
   last: RECORD_COMMIT,
   authors: [{ accountId: 101, name: "Mona" }],
@@ -1486,16 +1487,16 @@ const SCOUT_FAILED: Tenant.Feed.AgentStats = {
   },
 };
 
-/** A status's issue as sent: by number or by path in a repository found by id; null for anything else. */
+/** A status's issue as sent: its number in a repository found by id; null for anything else. */
 function statusIssueOf(v: unknown): Tenant.Status.Val["issue"] {
   const repoId = at(v, "repoId");
   const repo = at(v, "repo");
   const number = at(v, "number");
-  const path = at(v, "path");
-  if (typeof repoId !== "number" || typeof repo !== "string") return null;
-  if (typeof number === "number") return { repoId, repo, number };
-  if (typeof path === "string") return { repoId, repo, path };
-  return null;
+  return typeof repoId === "number" &&
+    typeof repo === "string" &&
+    typeof number === "number"
+    ? { repoId, repo, number }
+    : null;
 }
 
 function tenantAnswer(s: Sent): Answer {
@@ -2257,7 +2258,7 @@ describe("each tool", () => {
       r604: { status: 503, body: {} },
     };
     const text =
-      "On mona/kiosk#8, for mona/hidden, mona/R1#2, mona/r2, mona/r3, mona/r4:issues/x.md, mona/r5 and mona/r6";
+      "On mona/kiosk#8, for mona/hidden, mona/R1#2, mona/r2, mona/r3, mona/r4#3, mona/r5 and mona/r6";
     const w = fakeWorld({
       reads: () => ({
         status: 200,
@@ -2290,7 +2291,7 @@ describe("each tool", () => {
       ["r601", { number: 2 }, first],
       ["r602", null, first],
       ["r603", null, first],
-      ["r604", { path: "issues/x.md" }, first],
+      ["r604", { number: 3 }, first],
     ]);
   });
 

@@ -94,6 +94,7 @@ import * as ReviewsOps from "./reviews/reviews-ops.ts";
 import * as ReviewsSql from "./reviews/reviews-sql.ts";
 import * as WikiTextSql from "./wiki-text/wiki-text-sql.ts";
 import * as StatusAroundOps from "./status/status-around-ops.ts";
+import * as StatusBackupOps from "./status/status-backup-ops.ts";
 import * as StatusOps from "./status/status-ops.ts";
 import * as ListingOps from "./listing/listing-ops.ts";
 import * as ListingFillOps from "./listing/listing-fill-ops.ts";
@@ -231,6 +232,16 @@ function oneOf<T extends string>(
 function cursorParam(url: URL): string | null {
   const v = url.searchParams.get("cursor");
   return v === null || v === "" ? null : v;
+}
+
+/** A repository list's order: `sort` (name when absent) and `direction` (its default when absent). */
+function repoOrderOf(url: URL): Feed.RepoOrder {
+  const sort = oneOf(url, "sort", ["name", "created", "updated", "pushed"]);
+  const direction = oneOf(url, "direction", [
+    sort === "name" ? "asc" : "desc",
+    sort === "name" ? "desc" : "asc",
+  ]);
+  return { sort, direction };
 }
 
 /** An optional review kind in the query (`issue` or `pull`); null when absent. */
@@ -1944,6 +1955,14 @@ class TenantDomain extends DurableObject<Env> {
           }),
         );
       }
+      case "GET /statuses/backup":
+        return json(await StatusBackupOps.page(access, idParam("after") ?? 0));
+      case "POST /statuses/backup": {
+        const statuses = StatusBackupOps.parsePage(await readObject(request));
+        return json(
+          await StatusBackupOps.restore(access, statuses, Date.now()),
+        );
+      }
       case "GET /statuses/:id":
         return json(StatusOps.get(access, param(params, "id")));
       case "DELETE /statuses/:id": {
@@ -1953,6 +1972,14 @@ class TenantDomain extends DurableObject<Env> {
             repoId: requiredIntParam(url, "repoId"),
             by: requiredIntParam(url, "by"),
             at: requiredIntParam(url, "at"),
+            ...(url.searchParams.has("saidAt")
+              ? {
+                  said: {
+                    agentId: requiredIntParam(url, "agentId"),
+                    at: requiredIntParam(url, "saidAt"),
+                  },
+                }
+              : {}),
           });
         else await StatusOps.remove(access, id, Date.now());
         return noContent();
@@ -2016,8 +2043,6 @@ class TenantDomain extends DurableObject<Env> {
         const kind = oneOf(url, "kind", [
           "events",
           "repos",
-          "recent",
-          "pushed",
           "reviews",
           "waiting",
           "search",
@@ -2032,9 +2057,10 @@ class TenantDomain extends DurableObject<Env> {
             {
               kind,
               cursor: cursorParam(url),
+              ...(kind === "repos" ? { order: repoOrderOf(url) } : {}),
               limit: limitParam(
                 url,
-                kind === "repos" || kind === "recent" || kind === "pushed"
+                kind === "repos"
                   ? PAGE_LIMIT + MAX_MERGED_SKIP
                   : kind === "events"
                     ? Feed.EVENTS_PAGE_DEEP

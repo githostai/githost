@@ -9,6 +9,7 @@ import Icon from "../Icon.astro";
 import Pagination from "../Pagination.astro";
 import { causeOfMany, causeWords } from "../../lib/account/cause-words";
 import type { GoalActed } from "../../lib/account/goal-row";
+import type { Writing } from "../../lib/account/steer-row";
 import type { SpokePage, StoppedNow } from "../../lib/account/spoke";
 import { mentionOf, spokeAt, type Spoke } from "../../lib/account/spoke-words";
 import { accountPath, agentShown, dayOf, momentDay } from "../../lib/format";
@@ -32,12 +33,24 @@ interface Props {
   here: (params: Record<string, string>) => string;
   /** An answer to an agent's goal just given on this page (lib/account/goal-row.ts), for its row to say. */
   called?: GoalActed | null;
+  /** Writing to an agent from its line (lib/account/steer-row.ts): the row whose box is open, whether a comment there is public, and who was just written to. */
+  steer: { readonly writerAgent: boolean; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: string | null };
 }
 
-const { page, links, stopped, before, self, only, mayActOn, here, called = null } = Astro.props;
+const { page, links, stopped, before, self, only, mayActOn, here, called = null, steer } = Astro.props;
 // Answers to goals post to this page as it's open, and come back to it.
 const action = here(before !== undefined ? { before } : {});
 const goalsOf = (a: Spoke) => ({ viewer: self, action, acted: called !== null && called.agent.toLowerCase() === a.login.toLowerCase() ? called : null });
+const same = (x: string | undefined, y: string) => x?.toLowerCase() === y.toLowerCase();
+const steerOf = (a: Spoke) => ({
+  viewer: self,
+  writerAgent: steer.writerAgent,
+  action,
+  href: `${here({ ...(before !== undefined ? { before } : {}), write: a.login })}#a-${agentShown(a.login, ownerOf(a.login))}`,
+  open: steer.open !== null && same(steer.open.agent, a.login) ? steer.open : null,
+  anyone: steer.anyone,
+  sent: steer.sent !== null && same(steer.sent, a.login),
+});
 const rows = page?.rows ?? [];
 const ownerOf = (login: string) => login.slice(0, login.indexOf("/"));
 // Whose an agent is, said only where this page holds more than one owner's.
@@ -144,12 +157,16 @@ const and = (names: readonly string[]) => new Intl.ListFormat("en-US").format(na
     <section aria-labelledby={`day-${String(i)}`}>
       <h2 id={`day-${String(i)}`} class="ags-day">{d.name}</h2>
       <ol class="said-list">
-        {d.rows.map((a) => <AgentStatus agent={a} links={links} whose={whoseAgent(a)} mention={mentioned(a)} mayAct={mayActOn(ownerOf(a.login))} goals={goalsOf(a)} />)}
+        {d.rows.map((a) => <AgentStatus agent={a} links={links} whose={whoseAgent(a)} mention={mentioned(a)} mayAct={mayActOn(ownerOf(a.login))} goals={goalsOf(a)} steer={steerOf(a)} />)}
       </ol>
     </section>
   ))
 )}
 <Pagination label="Older statuses" newest={before !== undefined ? here({}) : undefined} older={page?.next != null ? here({ before: page.next }) : undefined} />
+<script>
+  import { steerInPlace } from "../../lib/steer-in-place";
+  steerInPlace();
+</script>
 <style>
   .ags-stops { display: flex; gap: 0.625rem; align-items: flex-start; font-size: var(--text-body); line-height: var(--lh-normal); }
   .ags-stops > :global(.octicon) { flex: none; margin-top: 4px; color: var(--fg-danger); }

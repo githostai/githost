@@ -1210,18 +1210,37 @@ function insertReview(sql: SqlStorage, review: ReviewInsert): void {
       review.reach,
     )
     .toArray();
-  // The reviewer's standing review: an approval or change request always; a comment only over
-  // another comment, so a later remark doesn't hide a verdict.
+  keepVerdict(
+    sql,
+    review.number,
+    review.author.accountId,
+    review.reviewId,
+    review.state,
+  );
+}
+
+/**
+ * The reviewer's standing review on pull `number`, with review `reviewId` (`state`) taken: an
+ * approval or change request always; a comment only over another comment, so a later remark doesn't
+ * hide a verdict. Reviews taken in the order they were made leave each reviewer's as it stands.
+ */
+function keepVerdict(
+  sql: SqlStorage,
+  number: number,
+  authorId: number,
+  reviewId: number,
+  state: string,
+): void {
   sql
     .exec(
       "INSERT INTO review_verdicts (number, author_id, review_id) VALUES (?, ?, ?) " +
         "ON CONFLICT (number, author_id) DO UPDATE SET review_id = excluded.review_id " +
         "WHERE ? <> 'COMMENTED' OR (SELECT state FROM reviews WHERE review_id = review_verdicts.review_id) = 'COMMENTED' " +
         "RETURNING review_id",
-      review.number,
-      review.author.accountId,
-      review.reviewId,
-      review.state,
+      number,
+      authorId,
+      reviewId,
+      state,
     )
     .toArray();
 }
@@ -2738,15 +2757,30 @@ function selectOpenAtHead(
 }
 
 /**
- * Each reviewer's standing review, built again from the reviews a restore brought (pulls/0006's own
- * query): an export leaves review_verdicts out as derived. Into an empty table.
+ * review_verdicts built again from the reviews a restore brought, a page past review `after` at a
+ * time, in the order they were made (keepVerdict): an export leaves it out as derived. How many it
+ * took, and the last id.
  */
-function rebuildVerdicts(sql: SqlStorage): void {
-  sql.exec(
-    "INSERT INTO review_verdicts (number, author_id, review_id) SELECT number, author_id, " +
-      "COALESCE(MAX(CASE WHEN state <> 'COMMENTED' THEN review_id END), MAX(review_id)) " +
-      "FROM reviews GROUP BY number, author_id",
-  );
+function keepVerdictsFrom(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): { readonly taken: number; readonly last: number | undefined } {
+  const page = sql
+    .exec<{
+      reviewId: number;
+      number: number;
+      authorId: number;
+      state: string;
+    }>(
+      "SELECT review_id AS reviewId, number, author_id AS authorId, state FROM reviews WHERE review_id > ? ORDER BY review_id LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray();
+  for (const r of page)
+    keepVerdict(sql, r.number, r.authorId, r.reviewId, r.state);
+  return { taken: page.length, last: page.at(-1)?.reviewId };
 }
 
 /** Open pull requests from `branch` of repository `repoId`, or into it, newest first. */
@@ -2785,7 +2819,7 @@ function selectOpenAt(
 export {
   selectMergedHeads,
   selectOpenAt,
-  rebuildVerdicts,
+  keepVerdictsFrom,
   selectOpenRequestsOf,
   selectOpenRequestsOn,
   selectShows,

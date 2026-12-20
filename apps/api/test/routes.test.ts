@@ -61,6 +61,8 @@ import {
   apiMaxSubrequests,
 } from "../src/routes.ts";
 import {
+  JOIN_CODE,
+  JOIN_ID,
   SCOUT_ID,
   reportSeal,
   fakeWorld,
@@ -1865,6 +1867,18 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
       "/api/admin/accounts/:login/owns-alone",
       "/api/admin/accounts/mona/owns-alone",
       undefined,
+    ],
+    [
+      "GET",
+      "/api/admin/accounts/:login/statuses",
+      "/api/admin/accounts/mona/statuses?after=0",
+      undefined,
+    ],
+    [
+      "POST",
+      "/api/admin/accounts/:login/statuses",
+      "/api/admin/accounts/mona/statuses",
+      { statuses: [] },
     ],
     [
       "GET",
@@ -3686,7 +3700,6 @@ const CASES: readonly Case[] = [
   ...(
     [
       ["GET", "", undefined],
-      ["POST", "", { name: "box" }],
       ["GET", "/:runner_id", undefined],
       ["PATCH", "/:runner_id", { capacity: 2 }],
       ["DELETE", "/:runner_id", undefined],
@@ -4063,6 +4076,42 @@ const CASES: readonly Case[] = [
       return w;
     },
   },
+  // Joining a computer with a code (runner/runner-join.ts): the limiter, then auth.
+  ...(
+    [
+      [
+        "/api/runner/join",
+        {
+          code: JOIN_CODE,
+          secret: "5e".repeat(32),
+          name: "laptop",
+          system: "",
+          capacity: null,
+        },
+      ],
+      [
+        "/api/runner/join/answer",
+        { join: JOIN_ID, secret: "5e".repeat(32), yes: true },
+      ],
+      ["/api/runner/join/collect", { join: JOIN_ID, secret: "5e".repeat(32) }],
+    ] as const
+  ).map(([route, body]): Case => ({
+    method: "POST",
+    route,
+    name: "a computer joining with a code",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path.startsWith("/joins/" + JOIN_ID + "/")
+            ? { status: 200, body: { state: "waiting" } }
+            : undefined,
+      });
+      const r = await call(w, "POST", route, { body });
+      expect(r.status, JSON.stringify(r.body)).toBeLessThan(300);
+      return w;
+    },
+  })),
   ...RUNNER_CALLS.map(([method, route, path, body, exact]): Case => ({
     method,
     route,
@@ -4115,23 +4164,6 @@ const CASES: readonly Case[] = [
         w,
         "GET",
         "/api/v3/user/tokens/" + TOKEN_ID + "/agents",
-        { auth: "Bearer " + w.accounts.person.token },
-      );
-      expect(r.status).toBe(200);
-      return w;
-    },
-  },
-  {
-    method: "GET",
-    route: "/api/v3/user/tokens/:token_id/runners",
-    name: "the runners a token registered",
-    exact: false,
-    async run() {
-      const w = fakeWorld({ account: tokenAccount });
-      const r = await call(
-        w,
-        "GET",
-        "/api/v3/user/tokens/" + TOKEN_ID + "/runners",
         { auth: "Bearer " + w.accounts.person.token },
       );
       expect(r.status).toBe(200);
@@ -5573,6 +5605,9 @@ describe("each route's subrequest bound", () => {
       "GET /api/admin/orgs/without-owner": 4 + AdminOwners.BOUNDS.settled,
       "GET /api/admin/accounts/:login/owns-alone":
         5 + AdminOwners.BOUNDS.settled,
+      // The caller's, auth's site-admin, the directory, the Tenant.
+      "GET /api/admin/accounts/:login/statuses": 6,
+      "POST /api/admin/accounts/:login/statuses": 6,
       "PUT /api/admin/accounts/:login/grant": 8,
       "POST /api/principals": 6,
       "PUT /api/admin/accounts/:name": 6,
@@ -5638,6 +5673,9 @@ describe("each route's subrequest bound", () => {
       "DELETE /api/runner": 3,
       "DELETE /api/runner/claude-login/lease": 3,
       "POST /api/runner/jobs/take": 7,
+      "POST /api/runner/join": 2,
+      "POST /api/runner/join/answer": 2,
+      "POST /api/runner/join/collect": 2,
       "POST /api/runner/jobs/:id/ack": 2,
       "POST /api/runner/sessions/:id/state": 2,
       "POST /api/runner/report": 2,

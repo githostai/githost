@@ -18,9 +18,7 @@ const DEFAULT_LIMIT = 30;
 function parseIssue(value: unknown, name: string): Said.Issue | null {
   if (value === null || value === undefined) return null;
   const issue = Parse.record(value);
-  return issue["path"] === undefined
-    ? { number: Parse.id(issue["number"], name + ".number") }
-    : { path: Parse.str(issue["path"], name + ".path") };
+  return { number: Parse.id(issue["number"], name + ".number") };
 }
 
 /** The status's own issue, in another repository. */
@@ -54,19 +52,12 @@ function parseDef(body: unknown): Said.Def {
 function parseOf(url: URL): Said.Of {
   const q = url.searchParams;
   const number = q.get("number");
-  const path = q.get("path");
   const agentId = q.get("agentId");
   const newest = q.get("newest") === "true";
-  const issue = number !== null || path !== null;
-  if ([issue, agentId !== null, newest].filter(Boolean).length > 1)
-    Parse.contract("one of an issue (number, path), agentId and newest");
+  if ([number !== null, agentId !== null, newest].filter(Boolean).length > 1)
+    Parse.contract("one of number, agentId and newest");
   if (number !== null)
-    return {
-      kind: "issue",
-      number: Parse.id(Number(number), "number"),
-      ...(path === null ? {} : { path }),
-    };
-  if (path !== null) return { kind: "issue", path };
+    return { kind: "issue", number: Parse.id(Number(number), "number") };
   if (agentId !== null)
     return { kind: "agent", agentId: Parse.id(Number(agentId), "agentId") };
   return newest ? { kind: "newest" } : { kind: "all" };
@@ -77,19 +68,13 @@ const refOf = (params: Readonly<Record<string, string>>): Said.Ref => ({
   statusId: Parse.numberParam(params, "statusId"),
 });
 
-function parseIssues(url: URL): {
-  readonly numbers: readonly number[];
-  readonly paths: readonly string[];
-} {
-  const q = url.searchParams;
-  const numbers = q.getAll("number").map((n) => Parse.id(Number(n), "number"));
-  const paths = q.getAll("path");
-  const n = numbers.length + paths.length;
-  if (n < 1 || n > Said.MAX_ISSUES)
-    Parse.contract(
-      "number and path: from 1 to " + String(Said.MAX_ISSUES) + " in all",
-    );
-  return { numbers, paths };
+function parseNumbers(url: URL): readonly number[] {
+  const numbers = url.searchParams
+    .getAll("number")
+    .map((n) => Parse.id(Number(n), "number"));
+  if (numbers.length < 1 || numbers.length > Said.MAX_ISSUES)
+    Parse.contract("number: from 1 to " + String(Said.MAX_ISSUES));
+  return numbers;
 }
 
 async function routeSaid(
@@ -116,11 +101,9 @@ async function routeSaid(
       if (route.path === "/agents/now")
         return json(await SaidNowOps.now(access, now));
       if (route.path === "/statuses/issues") {
-        const { numbers, paths } = parseIssues(url);
+        const numbers = parseNumbers(url);
         await allows(access, "issues:read");
-        // An issue file is a file: its title takes what reading it does.
-        if (paths.length > 0) await allows(access, "contents:read");
-        return json({ issues: SaidOps.issues(access, numbers, paths) });
+        return json({ issues: SaidOps.issues(access, numbers) });
       }
       if (params["statusId"] !== undefined)
         return json(await SaidOps.get(access, refOf(params)));
@@ -138,12 +121,18 @@ async function routeSaid(
       // The agent's home, which judged the removal and empties its own after this.
       if (opened?.iss === "repo") {
         const q = url.searchParams;
-        SaidSql.remove(
-          access.context.sql,
-          ref,
-          Parse.id(Number(q.get("agentId")), "agentId"),
-          { by: Parse.id(Number(q.get("by")), "by"), at: now },
-        );
+        const agentId = Parse.id(Number(q.get("agentId")), "agentId");
+        const at = Parse.id(Number(q.get("saidAt")), "saidAt");
+        const removed = { by: Parse.id(Number(q.get("by")), "by"), at: now };
+        const { sql, storage } = access.context;
+        storage.transactionSync(() => {
+          SaidSql.remove(sql, ref, agentId, removed);
+          SaidSql.removeRestored(
+            sql,
+            { homeId: ref.homeId, agentId, at },
+            removed,
+          );
+        });
       } else await SaidOps.remove(access, ref, now);
       return noContent();
     }

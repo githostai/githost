@@ -1294,7 +1294,7 @@ const HAPPENINGS: readonly (readonly [
     ...each("jobs", "job", WEBHOOK_EVENTS.workflow_job),
     ...each("suites", "suite", WEBHOOK_EVENTS.check_suite),
     ...each("checks", "check", WEBHOOK_EVENTS.check_run),
-    ["budget.spent", "budget", { issue: 1, path: null, title: "Fix it" }],
+    ["budget.spent", "budget", { issue: 1, title: "Fix it" }],
     ...each(
       "issues",
       "label",
@@ -2432,7 +2432,7 @@ describe("a push hook that hears the other work on its paths (program #360)", ()
   /** An open pull request from `flow` into main. */
   const pull = (w: World): number => {
     const { entity, sql } = w.access.context;
-    const number = IssuesSql.allocateNumber(sql, "pull", null, 1);
+    const number = IssuesSql.allocateNumber(sql, "pull", 1);
     IssuesSql.insert(sql, {
       repoId: entity.repoId,
       number,

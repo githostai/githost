@@ -1234,10 +1234,11 @@ function baseMoved(
   access: Repo.ContextAccess,
   path: Path.Path,
   base: string,
-  tip: Repo.Oid | null,
+  move: { readonly from: Repo.Oid | null; readonly tip: Repo.Oid | null },
   now: number,
 ): void {
-  MergeOps.baseMoved(access, base, now);
+  const { from, tip } = move;
+  MergeOps.baseMoved(access, base, from, now);
   const { sql } = access.context;
   const entries = MergeQueueSql.selectBase(sql, base);
   if (entries.length === 0) return;

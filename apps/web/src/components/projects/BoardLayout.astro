@@ -3,7 +3,8 @@
  * A Project view as a board (VIEWS.md LayoutProps): the Grid's columns side by side, each with its
  * option's color, its name, its count (and its advisory limit, in attention when over it), its
  * description as a tooltip, and, for someone who may write, its menu (ColumnMenu); hidden columns are
- * left out and counted after the last, each with Show (HiddenColumns). Swimlanes when
+ * left out and counted after the last, each with Show (HiddenColumns); after them, for someone who may
+ * write, the "+" that shows and hides columns and adds a new one (AddColumn). Swimlanes when
  * the view groups its rows: each group a section, its heading first (an assignee's mark, an
  * iteration's dates), then its cells under the same columns. Each cell holds its first page of
  * cards (ItemCard) and, past it, a Load more that reloads the page with that cell's next page.
@@ -37,6 +38,7 @@ import OptionDot from "./OptionDot.astro";
 import Count from "./ColumnCount.astro";
 import ColumnMenu from "./ColumnMenu.astro";
 import HiddenColumns from "./HiddenColumns.astro";
+import AddColumn from "./AddColumn.astro";
 import AddItem from "./AddItem.astro";
 
 type Props = LayoutProps<Grid>;
@@ -144,7 +146,7 @@ const boardData =
         const rows = cell?.rows ?? [];
         const gapAt = g !== undefined && gap !== undefined && gap.group === g.key && gap.column === c.key ? Math.min(PER_CELL, rows.length) : -1;
         return (
-          <section class="pj-slot" id={`pj-colbox-${ci}`} aria-labelledby={id}>
+          <section class="pj-slot" id={`pj-colbox-${ci}`} aria-labelledby={id} data-filled={rows.length > 0 ? "" : undefined}>
             <div class="pj-col" data-pj-drop={moves === undefined ? undefined : ""}>
               <div class="pj-col-top"><h2 id={id} class="pj-col-h" title={described(c) ? (c.description ?? undefined) : undefined}>
                 {c.color !== null && <OptionDot color={c.color} />}
@@ -175,15 +177,19 @@ const boardData =
           </section>
         );
       })}
-      {hidden.length > 0 && (
+      {(hidden.length > 0 || moves?.field !== undefined) && (
         <div class="pj-slot pj-hidden">
-          <HiddenColumns columns={hidden} field={moves?.field} action={moves?.action} />
+          {moves?.field !== undefined && <AddColumn columns={grid.columns} field={moves.field} action={moves.action} />}
+          {hidden.length > 0 && <HiddenColumns columns={hidden} field={moves?.field} action={moves?.action} />}
         </div>
       )}
     </div>
   )}
-  {laned && hidden.length > 0 && (
-    <HiddenColumns columns={hidden} field={moves?.field} action={moves?.action} across />
+  {laned && (hidden.length > 0 || moves?.field !== undefined) && (
+    <div class="pj-after">
+      {moves?.field !== undefined && <AddColumn columns={grid.columns} field={moves.field} action={moves.action} />}
+      {hidden.length > 0 && <HiddenColumns columns={hidden} field={moves?.field} action={moves?.action} across />}
+    </div>
   )}
   <GroupPages read={grid} href={href} />
 </div>
@@ -214,7 +220,8 @@ const boardData =
   .pj-list[data-pj-list]:empty { min-height: 2.5rem; }
   .pj-gap { padding: var(--space-1) var(--head-inset); border-block: 1px dashed var(--border-default); }
   /* Hidden columns: a quiet rail after the last, counted. */
-  .pj-cols > .pj-hidden { flex: 0 0 auto; min-width: 0; padding: var(--space-2) var(--space-1); }
+  .pj-cols > .pj-hidden { flex: 0 0 auto; min-width: 0; padding: var(--space-2) var(--space-1); display: grid; gap: var(--space-2); justify-items: start; }
+  .pj-after { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
   /* Swimlanes: the heads and each lane share the lanes' columns (subgrid). Where the columns fit the
      room (design-head), the page scrolls: the column heads stick to the viewport's top, and every lane
      follows in the page, none hiding the next. Where they don't fit, the lanes are one scroll box, so

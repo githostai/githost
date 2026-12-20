@@ -76,10 +76,6 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   reactions: { account_id: "account" },
   issue_events: { actor_id: "account", actor_owner_id: "account" },
   issues_versions: { actor: "account" },
-  // Issues imported from issue files: who imported each, and how each part was credited (by the
-  // commit it came from; `part` names a comment or event by its id here, which the restore keeps).
-  issue_imports: { by_id: "account" },
-  issue_import_credits: {},
 
   // Pulls: the pull part, revisions, requested reviewers, reviews, line comments and threads, drafts,
   // sessions and the review id sequences.
@@ -389,6 +385,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // Merge: computed facts, marks, and the queue (work in flight).
   merge_checks:
     "derived: mergeability and code owners, computed again by merge/compute",
+  merge_walks:
+    "derived: how far each base's walk has come; a restore's first checks every open pull",
   merge_open: "derived: the open pulls by base, rebuilt from pulls and issues",
   merge_attempt: "merge/auto's mark: work in flight",
   merge_sweep:

@@ -126,6 +126,23 @@ describe("gh project's GraphQL", () => {
     expect(both.subrequests).toBe(without.subrequests + 1);
   });
 
+  it("plans an item's repository past its names as one read for every item's", () => {
+    const plan = (content: string) => {
+      const { doc, op } = operation(
+        'query{organization(login:"acme"){projectV2(number:1){items(first:100){nodes{content{' +
+          content +
+          "}}}}}}",
+      );
+      return planOf(schema, doc, op, {});
+    };
+    const names = plan("... on Issue{repository{id nameWithOwner}}");
+    const whole = plan(
+      "... on Issue{repository{nameWithOwner isPrivate visibility owner{login}}}... on PullRequest{repository{isPrivate createdAt}}",
+    );
+    expect(whole.errors.map((e) => e.message)).toEqual([]);
+    expect(whole.subrequests).toBe(names.subrequests + 2);
+  });
+
   it("plans a Project's views as one read, and refuses them on every Project of a list", () => {
     const plan = (q: string) => {
       const { doc, op } = operation(q);

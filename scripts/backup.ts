@@ -53,6 +53,13 @@ import {
   projectDir,
   restoreProject,
 } from "./backup-projects.ts";
+import {
+  backupStatuses,
+  restoreStatuses,
+  speakersOf,
+  statusOwners,
+  type StatusesBackedUp,
+} from "./backup-statuses.ts";
 import { env } from "./env.ts";
 import type {
   RestoreCounts,
@@ -194,6 +201,8 @@ export interface Failure {
   repo?: string;
   /** A Project, as `owner/number`. */
   project?: string;
+  /** Whose statuses: an owner, or every one's. */
+  statuses?: string;
   account?: string;
   step?: string;
   grant?: string;
@@ -1283,8 +1292,12 @@ export async function restoreRepo(
   c: Client,
   dir: string,
   full: string,
-  /** Told the restore's id as soon as the repository's object gives it, before anything is sent into it. */
-  begun?: (id: string) => Promise<void>,
+  /**
+   * Told the restore's id as soon as the repository's object gives it, before anything is sent into
+   * it; and again, `committing`, before its commit is first asked for, from when it can't be abandoned
+   * and begun again but goes on (commitRestore).
+   */
+  begun?: (id: string, committing?: true) => Promise<void>,
 ) {
   const problems = await verifyExport(dir);
   if (problems.length > 0)
@@ -1351,7 +1364,27 @@ export async function restoreRepo(
       );
   }
   if (contents.keys !== undefined) await restoreKeys(c, api, id, dir);
-  return c.json("POST", `${api}/restore/${id}/commit`);
+  await begun?.(id, true);
+  return await commitRestore(c, api, id);
+}
+
+/**
+ * Restore `id`'s commit, asked for until it's done: each answer is a bounded part of it (the
+ * repository's object writes at most so much a request), and each ask goes on where the last stopped,
+ * so one asked again after a stop loses nothing. `api` is the repository's path (repoPath).
+ */
+export async function commitRestore(
+  c: Client,
+  api: string,
+  id: string,
+): Promise<{ rows: number }> {
+  for (;;) {
+    const r = await c.json<{ done: boolean; rows: number }>(
+      "POST",
+      `${api}/restore/${encodeURIComponent(id)}/commit`,
+    );
+    if (r.done) return { rows: r.rows };
+  }
 }
 
 /**
@@ -2063,6 +2096,8 @@ export async function backupAll(
   storeDamaged: { repo: string; packs: string[] }[];
   /** The Projects saved, by `owner/number`; null when it isn't an administrator's token. */
   projects: string[] | null;
+  /** The statuses saved, counted; null when it isn't an administrator's token, or they failed. */
+  statuses: StatusesBackedUp | null;
 }> {
   const done: string[] = [],
     failed: Failure[] = [],
@@ -2159,6 +2194,18 @@ export async function backupAll(
       failed.push({ project: "projects", error: (e as Error).message });
       log("projects: FAILED to list them");
     }
+  // Last, so a status said during the run is there with the issue it names.
+  let statuses: StatusesBackedUp | null = null;
+  if (admin.status === 200)
+    try {
+      statuses = await backupStatuses(c, dir);
+      log(
+        `statuses: ${String(statuses.statuses)}, of ${String(statuses.owners)} accounts`,
+      );
+    } catch (e) {
+      failed.push({ statuses: "every account's", error: (e as Error).message });
+      log("statuses: FAILED");
+    }
   writeFileSync(
     join(dir, "backup.json"),
     JSON.stringify(
@@ -2172,12 +2219,13 @@ export async function backupAll(
         gone,
         storeDamaged,
         projects,
+        statuses,
       },
       null,
       2,
     ) + "\n",
   );
-  return { accounts, done, failed, gone, storeDamaged, projects };
+  return { accounts, done, failed, gone, storeDamaged, projects, statuses };
 }
 
 /**
@@ -2260,6 +2308,10 @@ async function nameRetired(
   }
   for (const p of projects)
     for (const login of peopleOf(projectDir(from.root, p)))
+      if (!live.has(login.toLowerCase()))
+        missing.set(login.toLowerCase(), login);
+  for (const owner of statusOwners(from.root))
+    for (const login of speakersOf(from.root, owner))
       if (!live.has(login.toLowerCase()))
         missing.set(login.toLowerCase(), login);
   let named = 0;
@@ -2391,21 +2443,34 @@ export async function restoreAll(
         throw new Error(
           `${parent}, whose wiki this is, didn't come back, so its wiki isn't restored into a repository of that name that may be someone else's`,
         );
-      // Begun before a stop: its object never committed it, so it's empty; abandoned and begun again.
-      if (was?.state === "begun" && was.id !== null) {
-        const r = await c.req(
-          "DELETE",
-          `${api}/restore/${encodeURIComponent(was.id)}`,
-          {
-            ok: [204, 404],
-          },
-        );
-        await r.arrayBuffer();
-      }
+      // Begun before a stop. Its commit begun: it goes on from where it was. Not yet: nothing of it
+      // is the repository's, so it's abandoned and begun again.
       const dir = await from.repo(name);
-      await restoreRepo(c, dir, name, (id) =>
-        say({ repos: { [name]: { state: "begun", id } } }),
-      );
+      if (was?.state === "begun" && was.id !== null && was.committing === true)
+        await commitRestore(c, api, was.id);
+      else {
+        if (was?.state === "begun" && was.id !== null) {
+          const r = await c.req(
+            "DELETE",
+            `${api}/restore/${encodeURIComponent(was.id)}`,
+            {
+              ok: [204, 404],
+            },
+          );
+          await r.arrayBuffer();
+        }
+        await restoreRepo(c, dir, name, (id, committing) =>
+          say({
+            repos: {
+              [name]: {
+                state: "begun",
+                id,
+                ...(committing === true ? { committing } : {}),
+              },
+            },
+          }),
+        );
+      }
       const failures: RestoreFailure[] = [];
       if (parent === undefined) {
         // A grant to one of the acceptance interface's own agents isn't a failure: they were left out.
@@ -2458,6 +2523,24 @@ export async function restoreAll(
         repos: { [key]: { state: "failed", error: (e as Error).message } },
         counts,
         failed: [fail(`project ${name}`, (e as Error).message)],
+      });
+    }
+  }
+  // Then what was said, which names issues of the repositories back now. Each owner's is kept as
+  // `_statuses/<owner>` among the run's states; sent again, a page changes nothing.
+  for (const owner of statusOwners(from.root)) {
+    if (INTERFACE_OWN.has(owner.toLowerCase())) continue;
+    const key = `_statuses/${owner}`;
+    const was = states.get(key);
+    if (was?.state === "done" || was?.state === "failed") continue;
+    try {
+      await say({ repos: { [key]: { state: "begun", id: null } } });
+      await restoreStatuses(c, from.root, owner, back);
+      await say({ repos: { [key]: { state: "done" } } });
+    } catch (e) {
+      await say({
+        repos: { [key]: { state: "failed", error: (e as Error).message } },
+        failed: [fail(`statuses of ${owner}`, (e as Error).message)],
       });
     }
   }

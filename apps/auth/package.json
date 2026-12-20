@@ -12,6 +12,8 @@
     "./claude": "./src/claude/claude.ts",
     "./claude-client": "./src/claude/claude-client.ts",
     "./codespaces-client": "./src/codespaces/codespaces-client.ts",
+    "./join": "./src/join/join.ts",
+    "./join-client": "./src/join/join-client.ts",
     "./runner": "./src/runner/runner.ts",
     "./session": "./src/session/session.ts",
     "./machine": "./src/machine/machine.ts",
@@ -49,7 +51,8 @@
   "dependencies": {
     "@githost/directory": "workspace:*",
     "@githost/lib": "workspace:*",
-    "@githost/repo": "workspace:*"
+    "@githost/repo": "workspace:*",
+    "@scure/bip39": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "catalog:",

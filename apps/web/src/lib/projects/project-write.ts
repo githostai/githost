@@ -94,7 +94,11 @@ const patchOf = (
   sets: readonly ValueSet[],
   position: ItemPatch["position"],
   expect: number | undefined,
-  { assignees, reopen }: Pick<ItemPatch, "assignees" | "reopen"> = {},
+  {
+    assignees,
+    reopen,
+    holds,
+  }: Pick<ItemPatch, "assignees" | "reopen" | "holds"> = {},
 ): ItemPatch => ({
   values: sets,
   named: [],
@@ -104,6 +108,7 @@ const patchOf = (
   expect: expect ?? null,
   assignees,
   reopen,
+  holds,
 });
 
 /** Who a write put on the item's issue and who it took off, from what the Project answered. */
@@ -219,6 +224,12 @@ async function move(
 ): Promise<Outcome> {
   const v = valueSets(form.values);
   if ("bad" in v) return refused(`The item wasn't moved: ${v.bad}.`);
+  // Undo goes ahead while the item holds what the move set, whatever else changed; else by its time.
+  const holding = valueSets(form.holds);
+  const held =
+    form.undo && form.holds.length > 0 && "sets" in holding
+      ? holding.sets
+      : undefined;
   const position =
     form.place === undefined
       ? null
@@ -228,9 +239,10 @@ async function move(
       a,
       projectId,
       form.item,
-      patchOf(v.sets, position, form.expect, {
+      patchOf(v.sets, position, held === undefined ? form.expect : undefined, {
         assignees: form.assign,
         reopen: form.reopen,
+        holds: held,
       }),
     ),
   );
@@ -246,7 +258,7 @@ async function move(
     item: form.item,
     said:
       movedSaid(form, w.changed) + closeSaid(w.changed) + reopenSaid(w.changed),
-    undo: form.undo ? undefined : undoOf(w.changed),
+    undo: form.undo ? undefined : undoOf(w.changed, form.values),
   };
 }
 
@@ -281,7 +293,7 @@ function reopenSaid(c: ChangedItem): string {
 }
 
 /** What Undo posts: the place and values the item had, and its time now as Undo's `expect`. */
-const undoOf = (c: ChangedItem): Outcome["undo"] => ({
+const undoOf = (c: ChangedItem, holds: readonly KeySet[]): Outcome["undo"] => ({
   after: c.before.after,
   expect: c.item.updatedAt,
   values: c.before.values.map((b) => ({
@@ -293,6 +305,7 @@ const undoOf = (c: ChangedItem): Outcome["undo"] => ({
     c.autoClose === "closed"
       ? (contentFacts(c.item.content)?.closedAt ?? undefined)
       : undefined,
+  holds,
 });
 
 /** Those a write took off, put back, and those it put on, taken off; undefined when it changed no one. */
@@ -831,6 +844,45 @@ async function viewWrite(
       }),
     );
     return said(href.with({}), columnSaid(form.name, form.set));
+  }
+  if (form.op === "view-column-new") {
+    // The field as it is now, so an option someone else just added stays (expectUpdatedAt: 409 else).
+    const { field } = await onProject(s, "project field", (a) =>
+      ProjectsClient.field(a, projectId, form.fieldId),
+    );
+    if (field.dataType !== "SINGLE_SELECT")
+      return {
+        to: href.with({}),
+        outcome: refused(`Only a single select's board takes new columns.`),
+      };
+    const taken = field.options.find(
+      (o) => o.name.toLowerCase() === form.name.toLowerCase(),
+    );
+    if (taken !== undefined)
+      return {
+        to: href.with({}),
+        outcome: refused(`There's a column called “${taken.name}” already.`),
+      };
+    await onProject(s, "project field patch", (a) =>
+      ProjectsClient.patchField(a, projectId, form.fieldId, {
+        name: null,
+        iteration: null,
+        options: [
+          ...field.options,
+          {
+            id: null,
+            name: form.name,
+            color: form.color,
+            description: form.description,
+          },
+        ],
+        expectUpdatedAt: field.updatedAt,
+      }),
+    );
+    return said(
+      href.with({}),
+      `Added the column “${form.name}”. ${field.name} has it in every view.`,
+    );
   }
   if (form.op === "view-option") {
     await onProject(s, "project option", (a) =>
