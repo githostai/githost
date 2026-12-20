@@ -328,8 +328,6 @@ export interface IssueEvent {
   commit_id: string | null;
   /** head_ref_pushed and _force_pushed: the head the push moved (commit_id is the new one). */
   before?: string | undefined;
-  /** referenced: the commit closes it by its words, and the path rule held it open: why. */
-  held_open?: string | undefined;
   label?: { name: string; color?: string };
   assignee?: User;
   requested_reviewer?: User;
