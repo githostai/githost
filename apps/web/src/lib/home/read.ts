@@ -57,7 +57,7 @@ export interface Home {
   readonly ready: readonly ReadyLine[];
   /** More is ready than these: the rest are on Notifications. */
   readonly readyMore: boolean;
-  /** The Inbox's ready read failed: Home says so, never that nothing's ready. */
+  /** What's ready couldn't be read, or not all of it: Home says so, never that nothing's ready. */
   readonly readyUnread: boolean;
   /** Where "since" counts from: the start of their visit before this one; undefined on a first, UNREAD where it failed. */
   readonly seen: number | undefined | Unread;
@@ -135,7 +135,7 @@ export async function readHome(s: Services): Promise<Home> {
     totals,
     ready: lines,
     readyMore: ready !== UNREAD && ready.more,
-    readyUnread: ready === UNREAD,
+    readyUnread: ready === UNREAD || ready.partial,
     seen,
     agents,
     agentsUnread: saying.unread,

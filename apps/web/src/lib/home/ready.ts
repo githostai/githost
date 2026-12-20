@@ -7,7 +7,7 @@
 // Notifications, without saying how many or how long any has been there.
 
 import { listReady, type ReadyShape } from "@githost/rest/ready";
-import { localOf } from "../inbox/read";
+import { localOf } from "../inbox/subject.ts";
 import type { Services } from "../services/request";
 
 /** The asks Home shows: the rest are on Notifications. */
@@ -32,7 +32,7 @@ export interface ReadyLine {
   readonly words: string;
   readonly act: string;
   readonly title: string;
-  /** `owner/name`, or null where it's in none, or its owner couldn't be read just now. */
+  /** `owner/name`, or null for an invitation to one they can't read yet. */
   readonly repo: string | null;
   readonly repoId: number | null;
   readonly href: string;
@@ -42,11 +42,13 @@ export interface ReadyLine {
 export interface Ready {
   readonly lines: readonly ReadyLine[];
   readonly more: boolean;
+  /** An ask's repository couldn't be checked just now, so it has no title and isn't a line: Home says so. */
+  readonly partial: boolean;
 }
 
 /** What's ready for the viewer: the Inbox and the repositories its asks are in (2), none for a stranger. */
 export async function readReady(s: Services): Promise<Ready> {
-  if (s.viewerId === null) return { lines: [], more: false };
+  if (s.viewerId === null) return { lines: [], more: false, partial: false };
   return s.withSeal(async (on) => {
     s.budget.spend("inbox ready");
     s.budget.spend("repo reads readable");
@@ -80,5 +82,9 @@ export function readyOf(answer: ReadyShape): Ready {
       };
     });
   });
-  return { lines, more: answer.more || answer.groups.some((g) => g.more) };
+  return {
+    lines: lines.filter((l) => l.title !== ""),
+    more: answer.more || answer.groups.some((g) => g.more),
+    partial: lines.some((l) => l.title === ""),
+  };
 }

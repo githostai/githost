@@ -199,7 +199,7 @@ const filling = totals?.stops.filling ?? [];
 
       <section aria-labelledby="ready-h" class="hm-sec">
         <div class="sec-head"><h2 id="ready-h">Ready for you</h2>{home.readyMore && <a class="see-all" href="/notifications#g-ready">Everything ready for you</a>}</div>
-        {home.readyUnread && <CouldntRead what="what's ready for you" />}
+        {home.readyUnread && <CouldntRead what="everything that's ready for you" />}
         {ready.length > 0 ? (
           <ul class="sheet hm-ready">
             {ready.map((it) => (

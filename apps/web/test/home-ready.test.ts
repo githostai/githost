@@ -69,11 +69,20 @@ void test("what's gone wrong is Home's first part, never a line here", () => {
   assert.deepEqual(lines, []);
 });
 
-void test("an ask whose owner couldn't be read just now still shows, naming no repository", () => {
-  const [line] = readyOf({
-    groups: [{ ...group("mention", ["pull/4"]), repository: null }],
+void test("an ask whose repository couldn't be checked is said as unread, never an empty line", () => {
+  const g = group("mention", ["pull/4"]);
+  const got = readyOf({
+    groups: [
+      {
+        ...g,
+        repository: null,
+        asks: g.asks.map((a) => ({
+          ...a,
+          subject: { ...a.subject, title: "" },
+        })),
+      },
+    ],
     more: false,
-  }).lines;
-  assert.equal(line?.repo, null);
-  assert.equal(line?.title, "About pull/4");
+  });
+  assert.deepEqual([got.lines, got.partial], [[], true]);
 });

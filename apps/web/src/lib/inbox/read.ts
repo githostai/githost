@@ -23,6 +23,7 @@ import {
   repoPath,
   runPath,
 } from "../format";
+import { localOf } from "./subject.ts";
 import { people } from "../repo/collab";
 import { readyFor, readyTier, isYours } from "../ready-list";
 import { readReviews, repoNames } from "../reviews/read";
@@ -66,12 +67,6 @@ function hookPage(repo: string, url: string): string | null {
       return releasePath(repo, id.split("/").map(decodeURIComponent).join("/"));
   }
 }
-
-/** A page on this host from a full URL: its path and fragment, so it opens here whatever the origin. */
-export const localOf = (url: string): string =>
-  url.startsWith("http")
-    ? new URL(url).pathname + new URL(url).search + new URL(url).hash
-    : url;
 
 /** The page a thread with a repository opens: its pull, its issue, or else its repository's. */
 export function pageOf(
