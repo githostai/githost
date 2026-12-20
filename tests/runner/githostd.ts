@@ -417,6 +417,7 @@ async function main(): Promise<void> {
     helper: "tcp:127.0.0.1:0",
     tick_secs: 1,
     report_secs: 5,
+    link_look_secs: 1,
     min_free_bytes: 0,
     pass_env: ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"],
     // A mode githostd replaces on a person's computer: the computer's page says so while it stands.
@@ -866,6 +867,73 @@ async function main(): Promise<void> {
       must(
         bundles.length === 1 && (bundles[0] ?? "").endsWith(".bundle"),
         `the folder's bundles: ${JSON.stringify(bundles)}`,
+      );
+    },
+  );
+
+  await check(
+    "Remote Control: githost says whether the session's link is live, since when, and why not",
+    async () => {
+      const other = await ok<{ login: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        person.token,
+        {
+          name: `remote-${R}`,
+          grant: { permissions: { metadata: "read" }, repositories: [] },
+        },
+      );
+      const at = join(home, "agents", other.login);
+      mkdirSync(at, { recursive: true });
+      writeFileSync(join(at, ".fake-claude.json"), '{"stayAlive": true}');
+      const path = `/api/v3/users/${other.login}/sessions`;
+      const s = await ok<Session>("POST", path, person.token, {
+        runner: runner.id,
+        message: "Stay up.",
+        remote_control: true,
+      });
+      interface Link {
+        readonly live: boolean;
+        readonly since: string;
+        readonly cause?: string;
+      }
+      const link = async (live: boolean): Promise<Link> =>
+        until(`a link ${live ? "up" : "down"}`, 120, async () => {
+          const l = (
+            await ok<{
+              sessions: { remote_control_link: Link | null }[];
+            }>("GET", path, person.token)
+          ).sessions[0]?.remote_control_link;
+          return l?.live === live ? l : undefined;
+        });
+      const up = await link(true);
+      must(up.cause === undefined, `up, with a cause: ${JSON.stringify(up)}`);
+      const knobs = join(home, "claude", "fake", "knobs.json");
+      writeFileSync(
+        knobs,
+        JSON.stringify({
+          linkEnds: "Remote Control stopped: the app is signed out of Claude",
+        }),
+      );
+      const down = await link(false);
+      must(
+        down.cause === "signed-out" &&
+          Date.parse(down.since) >= Date.parse(up.since),
+        `up ${JSON.stringify(up)}, then down ${JSON.stringify(down)}`,
+      );
+      writeFileSync(knobs, "{}");
+      const back = await link(true);
+      must(
+        back.cause === undefined &&
+          Date.parse(back.since) >= Date.parse(down.since),
+        `down ${JSON.stringify(down)}, then back ${JSON.stringify(back)}`,
+      );
+      await ok("POST", `${path}/${s.id}/cancel`, person.token);
+      await until("its end", 120, async () =>
+        (await ok<Sessions>("GET", path, person.token)).sessions[0]?.state ===
+        "ended"
+          ? true
+          : undefined,
       );
     },
   );
