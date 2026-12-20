@@ -12,12 +12,14 @@ interface Props {
   rest: RestShown;
 }
 const { rest } = Astro.props;
-const last = rest.kind === "waiting" ? rest.clauses.length - 1 : 0;
+// Astro's checker doesn't narrow inside the template, so the clauses are taken out here.
+const clauses = rest.kind === "waiting" ? rest.clauses : [];
+const last = clauses.length - 1;
 ---
 <p class="resting ink-links">
   {rest.kind === "idle" ? <>Idle on its goal, with nothing it waits on, <Time at={rest.since} format="lasting" />.</>
   : rest.kind === "stalled" ? <>Stalled on its goal <Time at={rest.since} format="lasting" />: asking it to go on got nothing done.</>
-  : <>Waiting {rest.clauses.map((c, i) => (
+  : <>Waiting {clauses.map((c, i) => (
       <>{i > 0 && (i === last ? (last > 1 ? ", and " : " and ") : ", ")}{c.words}{c.from !== null && <> from <a href={c.from.href}>{c.from.text}</a></>}{c.on !== null && <>{c.pre}<a href={c.on.href}>{c.on.text}</a></>}{c.after}{c.at !== null && <> <Time at={c.at} /></>}</>
     ))}, <Time at={rest.since} format="lasting" />.</>}
 </p>
