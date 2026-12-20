@@ -621,6 +621,16 @@ void it("every write to packs forgets the pack list the Repo object keeps in mem
     packWriterProblems([file(own, `sql.exec("${verb} pack_live")`)]),
     [],
   );
+  const rename = ["RENAME", "TO"].join(" ");
+  strictEqual(
+    packWriterProblems([
+      file(
+        "apps/repo/src/x/x-sql.ts",
+        `sql.exec("ALTER TABLE staged ${rename} packs")`,
+      ),
+    ]).length,
+    1,
+  );
   strictEqual(
     packWriterProblems([
       file("apps/repo/src/x/x-sql.ts", "sql.exec(`" + verb + " ${t}`)"),

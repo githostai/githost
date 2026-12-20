@@ -14,13 +14,16 @@ const THROUGH = /writePacks\(\s*sql,/g;
 /** The Repo Worker's own sources: what runs in the object that keeps the list. */
 const REPO_SOURCE = /^apps\/repo\/src\//;
 
-/** A statement that writes `packs` itself: not pack_live or any other table that starts so. */
+/**
+ * A statement that writes `packs` itself, not pack_live or any other table that starts so, including a
+ * table put in its place by a rename.
+ */
 const WRITES_PACKS =
-  /\b(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM|DROP\s+TABLE(?:\s+IF\s+EXISTS)?|ALTER\s+TABLE)\s+["'`]?packs\b(?!_)/g;
+  /\b(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM|DROP\s+TABLE(?:\s+IF\s+EXISTS)?|ALTER\s+TABLE|RENAME\s+TO)\s+["'`]?packs\b(?!_)/g;
 
-/** A statement that writes a table whose name is computed. */
+/** A statement that writes a table whose name is computed, or renames a table to one. */
 const WRITES_COMPUTED =
-  /\b(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM|DROP\s+TABLE(?:\s+IF\s+EXISTS)?|ALTER\s+TABLE)\s+\$\{/;
+  /\b(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM|DROP\s+TABLE(?:\s+IF\s+EXISTS)?|ALTER\s+TABLE|RENAME\s+TO)\s+\$\{/;
 
 /** Files that write tables by a computed name and never packs, with why. */
 export const NEVER_PACKS: Readonly<Record<string, string>> = {

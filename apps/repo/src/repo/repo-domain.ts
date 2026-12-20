@@ -731,8 +731,9 @@ class RepoDomain extends DurableObject<Env> {
       const body = await readJson(routing.request);
       const { def, reservationId, fork, act, makers, cause, restorer } =
         Messages.parseConstruct(body);
+      const sql = this.ctx.storage.sql;
       const made = RepoOps.constructRepo(
-        { storage: this.ctx.storage, sql: this.ctx.storage.sql },
+        { storage: packsAware(this.ctx.storage, sql), sql },
         def,
         reservationId,
         now,
