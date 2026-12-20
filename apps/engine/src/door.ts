@@ -1,7 +1,7 @@
-// The door: how a call leaves carrying something its caller mustn't hold (program
-// projects/runner/notebooks/hosted.md; projects/product/secrets.md). Who is calling, and what they may
-// add, is settled before here. This knows nothing of containers, so anything that sends calls on for
-// code it doesn't trust can use it.
+// The door: how a call leaves carrying something its caller mustn't hold (the wiki's
+// How-an-agent-uses-a-key-it-never-sees). Who is calling, and what they may add, is settled before
+// here. This knows nothing of containers, so anything that sends calls on for code it doesn't trust
+// can use it.
 //
 // What it holds to, each the answer to a way a key gets out:
 // - the place is one exact origin, with the methods and paths there, and nothing else;

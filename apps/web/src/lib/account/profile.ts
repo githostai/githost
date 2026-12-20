@@ -1665,6 +1665,22 @@ export async function agentAct(
 }
 
 /**
+ * Restore revoked agent `login`, that agent only, with a new token answered once: auth decides who
+ * may (its person, an owner of its organization or a site administrator; only an administrator where
+ * one revoked it), and its refusal throws (HttpError) for the page's flash. Bounds, in subrequests: 2
+ * (the directory's login, then the restore).
+ */
+export async function agentRestore(
+  s: Services,
+  login: string,
+): Promise<Agents.Restored> {
+  const agent = await agentNamed(s, login);
+  return onAccount(s, "auth restore agent", (a) =>
+    AgentsClient.restoreAgent(a, { accountId: agent.id }),
+  );
+}
+
+/**
  * A goal whose sentence is an issue's reference ("harbor/host#6", or with words after it) and that
  * has no issue of its own is read as that issue, with what's said after it for its sentence: the goal
  * line names an issue only to a reader who reads its repository.
