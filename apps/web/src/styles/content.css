@@ -262,6 +262,15 @@
     max-width: 12rem;
   }
 }
+/* A feed in a side column, at any width: the time goes under its sentence. */
+.feed-narrow .fe {
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  padding: var(--space-3) var(--space-4);
+}
+.feed-narrow .fe > .fe-when {
+  grid-column: 2;
+  grid-row: 2;
+}
 
 /* ---- Code, files, diffs */
 pre.message {
@@ -644,6 +653,25 @@ table.code tr.note td {
     width: auto;
     flex-basis: 100%;
     padding-top: var(--space-1);
+  }
+  /* A card says only what's there. */
+  .cards table.data td.nil {
+    display: none;
+  }
+  /* A row's icon buttons at the card's top right, beside the name, as on the desktop row's end: on a
+     line of their own they made every card a line taller. The name gives them room, so a long one
+     wraps before it runs under them. A button's own padding lines its glyph up with the inset. */
+  .cards table.data tr:has(> td.corner) {
+    position: relative;
+  }
+  .cards table.data td.corner {
+    position: absolute;
+    inset-block-start: calc(var(--space-3) - 0.25rem);
+    inset-inline-end: calc(var(--sheet-inset) - var(--space-2));
+    padding: 0;
+  }
+  .cards table.data tbody tr:has(> td.corner) th {
+    padding-inline-end: var(--corner-room, 4rem);
   }
 }
 

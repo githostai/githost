@@ -31,11 +31,13 @@ interface Props {
   /** The navigation landmark's name. */
   label: string;
   items: UnderlineItem[];
+  /** Draw the divider under the strip, where no header draws one. */
+  ruled?: boolean;
   class?: string;
 }
-const { label, items, class: cls } = Astro.props;
+const { label, items, ruled = false, class: cls } = Astro.props;
 ---
-<div class:list={["tabstrip", cls]}>
+<div class:list={["tabstrip", { ruled }, cls]}>
   <nav class="underline-nav" aria-label={label}>
     <ul>
       {items.map((t) => (
