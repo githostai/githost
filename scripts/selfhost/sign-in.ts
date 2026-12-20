@@ -169,49 +169,102 @@ export async function askSignIn(ports: AskPorts): Promise<Checked | undefined> {
   return undefined;
 }
 
-/** The repository the sealed calls read: any the deploying agent may read. */
-export const SEALED_REPO = "githost/program";
+/** The calls that read a repository, which tests stand in for. */
+export interface SealedPorts {
+  readonly tool: typeof callTool;
+  readonly lsRemote: (url: string) => Promise<{ ok: boolean; detail: string }>;
+}
+
+const SEALED: SealedPorts = { tool: callTool, lsRemote: gitLsRemote };
 
 /**
- * Sealed calls, one through each Worker that checks a seal: MCP `whoami` (gh-mcp, gh-auth), MCP
- * `read_file` of a repository (gh-mcp to gh-repo), and `git ls-remote` with git's own credential
- * (gh-git to gh-repo). On 2026-12-17 at 11:08 a deploy built from a plan's instance.json gave
- * gh-repo another key set: whoami still answered while every repository call and git fetch was
- * refused, "The seal's signature doesn't verify". `/api/v3/user` alone saw nothing.
+ * One repository read each way that checks a seal: MCP `list_tree` (gh-mcp to gh-repo), and
+ * `git ls-remote` with git's own credential (gh-git to gh-repo).
+ */
+async function checkRepo(
+  host: string,
+  token: string,
+  repo: string,
+  ports: SealedPorts,
+): Promise<Checked> {
+  const tree = await ports.tool(host, token, "list_tree", { repo, limit: 1 });
+  if (!tree.ok)
+    return { name: `MCP list_tree ${repo}`, ok: false, detail: tree.detail };
+  const ls = await ports.lsRemote(`https://${host}/${repo}`);
+  return { name: `git ls-remote ${repo}`, ok: ls.ok, detail: ls.detail };
+}
+
+/** How many of the token's repositories are tried before the upload. */
+const TRIED = 5;
+
+/** The full names in an answer of MCP's `repos`; none when it isn't one. */
+function repoNames(text: string): string[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  const list =
+    typeof parsed === "object" && parsed !== null && "repositories" in parsed
+      ? parsed.repositories
+      : undefined;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((r: unknown) =>
+    typeof r === "object" &&
+    r !== null &&
+    "full_name" in r &&
+    typeof r.full_name === "string"
+      ? [r.full_name]
+      : [],
+  );
+}
+
+/**
+ * A repository to ask about after each upload: the first of the token's own that reads both ways
+ * now, before anything is uploaded, so a later failure is the deploy's. Or why there's none: an
+ * account with no repository, or only empty ones, is no fault of sign-in's.
+ */
+export async function pickRepo(
+  host: string,
+  token: string,
+  ports: SealedPorts = SEALED,
+): Promise<{ readonly repo: string } | { readonly why: string }> {
+  const listed = await ports.tool(host, token, "repos", { limit: TRIED });
+  if (!listed.ok) return { why: `MCP repos: ${listed.detail}` };
+  let why = "the account has no repository";
+  for (const repo of repoNames(listed.text)) {
+    const c = await checkRepo(host, token, repo, ports);
+    if (c.ok) return { repo };
+    why = `${c.name}: ${c.detail}`;
+  }
+  return { why };
+}
+
+/**
+ * Sealed calls, through each Worker that checks a seal: MCP `whoami` (gh-mcp, gh-auth), and `repo`
+ * read both ways when there's one to read. On 2026-12-17 at 11:08 a deploy built from a plan's
+ * instance.json gave gh-repo another key set: whoami still answered while every repository call and
+ * git fetch was refused, "The seal's signature doesn't verify". `/api/v3/user` alone saw nothing.
  */
 export async function checkSealed(
   host: string,
   token: string,
-  ports: {
-    tool: typeof callTool;
-    lsRemote: (url: string) => Promise<{ ok: boolean; detail: string }>;
-  } = { tool: callTool, lsRemote: gitLsRemote },
+  repo: string | undefined,
+  ports: SealedPorts = SEALED,
 ): Promise<Checked> {
   const who = await ports.tool(host, token, "whoami", {});
   if (!who.ok) return { name: "MCP whoami", ok: false, detail: who.detail };
-  const read = await ports.tool(host, token, "read_file", {
-    repo: SEALED_REPO,
-    path: "README.md",
-    end_line: 1,
-  });
-  if (!read.ok)
-    return {
-      name: `MCP read_file ${SEALED_REPO}`,
-      ok: false,
-      detail: read.detail,
-    };
-  const ls = await ports.lsRemote(`https://${host}/${SEALED_REPO}`);
-  if (!ls.ok)
-    return {
-      name: `git ls-remote ${SEALED_REPO}`,
-      ok: false,
-      detail: ls.detail,
-    };
-  return {
-    name: "sealed calls",
-    ok: true,
-    detail: "whoami, read_file, ls-remote",
-  };
+  if (repo === undefined)
+    return { name: "sealed calls", ok: true, detail: "whoami" };
+  const read = await checkRepo(host, token, repo, ports);
+  return read.ok
+    ? {
+        name: "sealed calls",
+        ok: true,
+        detail: "whoami, list_tree, ls-remote",
+      }
+    : read;
 }
 
 /** `git ls-remote <url> HEAD` with git's own credential for the host, within 30 s. */
@@ -234,15 +287,21 @@ export function gitLsRemote(
     );
   });
 }
+
 /** Sign-in and a sealed call, in that order: the first that fails is the answer. */
 export async function checkSignedIn(
   host: string,
   token: string,
+  repo: string | undefined,
   checks: {
     user: (host: string, token: string) => Promise<Checked>;
-    sealed: (host: string, token: string) => Promise<Checked>;
+    sealed: (
+      host: string,
+      token: string,
+      repo: string | undefined,
+    ) => Promise<Checked>;
   } = { user: checkUser, sealed: checkSealed },
 ): Promise<Checked> {
   const u = await checks.user(host, token);
-  return u.ok ? checks.sealed(host, token) : u;
+  return u.ok ? checks.sealed(host, token, repo) : u;
 }
