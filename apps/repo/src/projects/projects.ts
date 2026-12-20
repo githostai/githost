@@ -948,8 +948,6 @@ type Burnup = Framed & {
    * kept from the Project's start.
    */
   readonly historyFrom: number | null;
-  /** Its items' past is still being seeded (soon after historyFrom): no points yet, rather than a short past. */
-  readonly reading: boolean;
   /** Past MAX_STATE_ROWS changes, where what was read begins (the chart starts there); else null. */
   readonly cut: number | null;
   /** The filter's items now, the counts' last point. */

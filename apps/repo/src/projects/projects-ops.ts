@@ -3938,7 +3938,6 @@ async function burnup(
   // A custom range may end before the oldest change read: nothing in it is known.
   const unknown = from > to;
   const drawn = ProjectsBurnup.burnupPoints({ items, states, from, to });
-  const reading = ProjectsSql.itemStatesPending(ctx.sql);
   return {
     project,
     fields,
@@ -3948,8 +3947,7 @@ async function burnup(
       resolveChart(named, c),
     ),
     step: drawn.step,
-    points: reading || unknown ? [] : drawn.points,
-    reading,
+    points: unknown ? [] : drawn.points,
     from,
     to,
     historyFrom: ProjectsSql.statesFrom(ctx.sql),

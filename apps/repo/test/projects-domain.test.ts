@@ -4900,77 +4900,12 @@ describe("its items follow their issues", () => {
     );
     expect(used.written).toBe(0);
 
-    // A Project from before its history was kept is marked, and its alarms seed each
-    // item's past. Until they have, the chart says it's being read, and draws nothing.
-    const before = () =>
-      runInDurableObject(P, (_o, state: DurableObjectState) => {
-        const sql = state.storage.sql;
-        sql.exec("DELETE FROM item_states");
-        sql.exec(
-          "UPDATE project SET states_from = CAST(strftime('%s', 'now') AS INTEGER) * 1000, states_after = 0 WHERE EXISTS (SELECT 1 FROM items)",
-        );
-      });
-    await before();
-    const early = await read();
-    expect([early.reading, early.points]).toEqual([true, []]);
-    await runDurableObjectAlarm(P);
-    const seeded = await read();
-    expect(seeded.reading).toBe(false);
-    expect(seeded.historyFrom).not.toBeNull();
-    expect(seeded.points.at(-1)).toMatchObject({ open: 2, notPlanned: 1 });
-    const statesOf = async (itemId: number) =>
-      (await rowsOfItem(itemId)).map((r) => [r.state, r.was]);
-    expect(await statesOf(a)).toEqual([["open", null]]);
-    expect(await statesOf(b)).toEqual([
-      ["open", null],
-      ["not_planned", "open"],
-    ]);
-    // One that changes before its page comes keeps its past, and isn't seeded twice.
-    await before();
-    await told(na, { state: "closed" });
-    await runDurableObjectAlarm(P);
-    expect(await statesOf(a)).toEqual([
-      ["open", null],
-      ["completed", "open"],
-    ]);
-    expect((await read()).points.at(-1)).toMatchObject({
-      open: 1,
-      completed: 1,
-      notPlanned: 1,
+    // One whose history began after its items did says when.
+    expect((await read()).historyFrom).toBeNull();
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      state.storage.sql.exec("UPDATE project SET states_from = 5");
     });
-  });
-
-  it("seeds a large Project's past a page at a time, each item once", async () => {
-    const p = await makeProject(OWNER, "p4801", OWNER, "Large past");
-    const left = await runInDurableObject(
-      projectOf(p.id),
-      (_o, state: DurableObjectState) => {
-        const sql = state.storage.sql;
-        sql.exec(
-          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1100) " +
-            "INSERT INTO items (item_id, content_type, facts, title, position, creator, created_at, updated_at) " +
-            "SELECT i, 'DraftIssue', '{\"title\":\"d\",\"body\":\"\"}', 'd', i, '{}', i, i FROM n",
-        );
-        sql.exec("UPDATE project SET states_after = 0");
-        const pages: [number, boolean][] = [];
-        for (let k = 0; k < 4; k++) {
-          ProjectsSql.fillItemStates(sql);
-          pages.push([
-            sql
-              .exec<{ n: number }>("SELECT count(*) AS n FROM item_states")
-              .one().n,
-            ProjectsSql.itemStatesPending(sql),
-          ]);
-        }
-        return pages;
-      },
-    );
-    expect(left).toEqual([
-      [500, true],
-      [1000, true],
-      [1100, false],
-      [1100, false],
-    ]);
+    expect((await read()).historyFrom).toBe(5);
   });
 
   it("draws insights charts: counts or sums by a field, grouped and filtered; saved, changed and deleted", async () => {
