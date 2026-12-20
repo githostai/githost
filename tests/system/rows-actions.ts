@@ -20,7 +20,7 @@ import {
   causedUses,
   formatLeft,
   leftQueued,
-  readRows,
+  readWindow,
   statementName,
   summarize,
   topGrowth,
@@ -59,7 +59,7 @@ try {
     for (let i = 0; i < REPEAT; i++) await act();
     await actionsQuiet(world.base);
     // What the action caused (causedUses): background that ran in its window isn't its own.
-    const uses = causedUses(await readRows(world.base, since));
+    const uses = causedUses(await readWindow(world.base, since));
     console.error(
       `${name}: left queued past its ${String(REPEAT)} runs: ${formatLeft(leftQueued(before, uses))}`,
     );

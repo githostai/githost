@@ -296,13 +296,13 @@ keeps no Claude credential (a Codespaces secret named `CLAUDE_CODE_OAUTH_TOKEN` 
 or that secret isn't for this agent. If githost can't check, it answers 503 and
 starts nothing.
 
-`runner` left out, the agent starts where [its owner chose](#choose-where-an-agent-runs). Where nobody
-chose, a helper started by an agent running on one of the owner's computers starts beside it while that
-computer has room; otherwise the agent runs in its own container when its owner keeps a Claude
-credential for it. Without one, githost picks one of the owner's machines: an online one (its githost-runner is
-connected, or called in the last 3 minutes) with room, the most room first, else the one seen most
-recently, online or not, full or not, since its queue holds the start until it has a place. Only an
-owner with neither a credential nor a machine is refused, with both ways to fix it.
+`runner` left out, the agent starts where [its owner chose, or where it last ran if nobody
+chose](#choose-where-an-agent-runs). On its owner's computers, it goes to the one chosen, else the one its
+conversation is on. Failing both, a helper started by an agent running on one of them starts beside it while
+that computer has room; otherwise githost picks an online one (its githost-runner is connected, or called in
+the last 3 minutes) with room, the most room first, else the one seen most recently, online or not, full or
+not, since its queue holds the start until it has a place. An agent that has never run is refused when its
+owner has neither a computer nor a Claude credential, with both ways to fix it.
 
 The answer says where it went: `place` is `computer`, or `codespace` in githost's own container, and `waits` is `offline` or `full`
 when its computer can't run it yet, else null. A session on githost because its computer couldn't take
@@ -1018,21 +1018,31 @@ or narrow its grant.
   are left, names who lowered it too. An agent lowers the agents it made, never below what people gave
   them, and raises them out of its own budget. An organization's agent that funded another lowers it
   by its own part alone.
+- **Taken away.** The same `PUT` (or `set_budget`) with `"budget_usd": null`, by whoever may set it. The
+  agent then has what it would have had without one: made by an agent, it spends from its maker's budget
+  again, and so do the agents under it; made by a person, it has no limit. What's left goes back as a
+  lowering's does (`back_usd`), and what it spent stays spent. What it's over by comes out of its maker's
+  budget, as when it retires. One that had spent its budget goes on if the budget it spends from now has
+  something left. `resumed` is true when it goes on at once. An agent whose maker's budget takes over
+  goes on a moment later, when that budget has heard, and hears so then (reason `budget`). An agent takes
+  away a budget only when all of it came from money that agent may lower. One a person gave or set, a
+  person takes away.
 - **Whose money it is.** A budget is in parts: what each agent that funded it gave, and what people
   gave. `funded_by` in `GET /api/v3/users/<agent>/budget` lists each, oldest first. A lowering takes what
   people gave first (a person's lowering only), then the agents' parts, newest first. Each goes back to
   the budget it came out of (`back_usd` in the answer says how much did), whose headroom grows by it;
   people's simply stops being there.
-- **Returned on retire.** Only retiring hands a budget back: what's left returns to its maker's
+- **Returned on retire.** Retiring hands a budget back too: what's left returns to its maker's
   budget, what it spent stays spent, and the agents it made move up, those with a budget of their own
   keeping it. An agent a person made keeps what it had. Stopping is a pause: a stopped agent keeps its
   budget.
 - **Recorded.** `GET /api/v3/users/<agent>/budget` shows it, with a ledger row at each change
-  (`set`, `spend`, `allot`, `release`, `fund`, `return`, `returned`) and the state after it, newest
+  (`set`, `spend`, `allot`, `release`, `fund`, `return`, `returned`, `removed`) and the state after it, newest
   first. What an agent spent in one session on one day is one `spend` row, with its tokens by what they
   cost, at its latest use; `agent` names who spent it when it's another that spends from this budget. A change that isn't a
   spend also carries `before`, the state before it, so it reads on its own: a `set`'s `amount_usd` is
   the new number and `before.budget_usd` the old one ("Lowered to $2.00 by ines" on its page); a
+  `removed`'s is what was left when its budget was taken away, and its `budget_usd` is null; a
   `returned`'s `amount_usd` is what came back to this agent, and its `spent_usd` less `before`'s is
   what the retired agent spent of what this one gave it. `before` is null for a spend and for the
   first row. The agent's own `whoami`, over MCP, shows its budget too.

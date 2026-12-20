@@ -7,9 +7,11 @@ import type {
   D1Database,
   DurableObjectNamespace,
   Fetcher,
+  KVNamespace,
   RateLimit,
 } from "@cloudflare/workers-types";
 import type { D1Like } from "@githost/directory/read";
+import type { SearchPages } from "@githost/rest/deps";
 import type { VersionMetadata } from "@githost/lib/code-version";
 import type { DomainStub } from "@githost/lib/domain-fetch";
 import type { DomainStreamStub } from "@githost/lib/domain-fetch-stream";
@@ -33,6 +35,8 @@ interface ApiEnv {
   /** D1, read only: names and listings (repo writes them). */
   readonly directory: D1Database;
   readonly facts: D1Database;
+  /** KV: where an issue search's next page resumes, for ten minutes (rest's search.ts, SearchPages). */
+  readonly searchPages: KVNamespace;
   /** Callers per IP address (an IPv6 one by its /64): every request whose credential hasn't verified. */
   readonly AnonLimiter: RateLimit;
   /** Each verified credential, by its hash. */
@@ -95,6 +99,8 @@ interface ApiBindings {
   readonly EngineService: DomainStub;
   /** The directory's D1, read only (a D1Database satisfies D1Like). */
   readonly directory: D1Like;
+  /** Where an issue search's next page resumes (a KVNamespace satisfies it); absent, pages go by number. */
+  readonly searchPages?: SearchPages | undefined;
   readonly AnonLimiter: ApiLimiter;
   readonly CredentialLimiter: ApiLimiter;
   readonly VerifyLimiter: ApiLimiter;
