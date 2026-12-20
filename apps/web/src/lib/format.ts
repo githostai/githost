@@ -539,8 +539,12 @@ export const newIssuePath = (repo: string) => `${repoPath(repo)}/issues/new`;
 export const issuePath = (repo: string, n: string | number) =>
   `${repoPath(repo)}/issues/${seg(String(n))}`;
 /** Target: `/<owner>/<repo>/issues/<n>/projects/<projectId>/fields/<field>`: one Project field's value on an issue or pull request (`field` an id, or `status`). */
-export const fieldChoicePath = (repo: string, n: number, projectId: number, field: string) =>
-  `${issuePath(repo, n)}/projects/${String(projectId)}/fields/${seg(field)}`;
+export const fieldChoicePath = (
+  repo: string,
+  n: number,
+  projectId: number,
+  field: string,
+) => `${issuePath(repo, n)}/projects/${String(projectId)}/fields/${seg(field)}`;
 /** Target: `/<owner>/<repo>/actions` (ci). */
 export const repoActionsPath = (repo: string) => `${repoPath(repo)}/actions`;
 /** The runs list, filtered (`workflow` id, `branch`, `actor`, `status`, `page`). Target: `/<owner>/<repo>/actions?…`. */
