@@ -7154,7 +7154,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       facts,
-      /What.s said while your answer is no stays on the computer, even after a later yes/,
+      /What.s said while your answer is no stays on the computer, unless a later yes also sends earlier conversations\./,
     );
     assert.match(
       facts,
@@ -7164,7 +7164,10 @@ void describe("server rendering", () => {
       facts,
       /<label for="tr-earlier"[^>]*>Also send earlier conversations still on this computer<\/label>/,
     );
-    assert.match(facts, /That includes what was said before you answered/);
+    assert.match(
+      facts,
+      /Only with Keep them on githost\. That includes what was said before you answered, or while your answer was no\./,
+    );
     assert.match(
       facts,
       /they read the conversations it starts afresh from then on/,

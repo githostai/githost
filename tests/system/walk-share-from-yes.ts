@@ -14,7 +14,7 @@
 // Needs `claude` on the PATH, or CLAUDE=<path to it>. Prints what it saw and exits 1 on a miss.
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -117,11 +117,15 @@ const serve: ChildProcess = spawn(
     stdio: ["ignore", "pipe", "pipe"],
   },
 );
-createInterface({ input: serve.stderr! }).on("line", (l) => (log += l + "\n"));
+// serve's own lines, in the folder as they come: a first serve builds, which takes a while.
+const serveLog = join(dir, "serve.log");
 const ready = await new Promise<boolean>((resolve) => {
-  createInterface({ input: serve.stdout! }).on("line", (l) => {
-    if (l.includes("ready")) resolve(true);
-  });
+  for (const out of [serve.stdout!, serve.stderr!])
+    createInterface({ input: out }).on("line", (l) => {
+      log += l + "\n";
+      appendFileSync(serveLog, l + "\n");
+      if (out === serve.stdout && l.includes("ready")) resolve(true);
+    });
   serve.on("exit", () => resolve(false));
 });
 if (!ready) {
@@ -282,8 +286,7 @@ try {
     "the sharing page offers earlier conversations as a choice of its own",
   );
   check(
-    sharing.includes("including what was said while your answer was no") ||
-      sharing.includes("includes what was said while your answer was no"),
+    sharing.includes("or while your answer was no"),
     "it says those include what was said under the no",
   );
   console.log("answer yes:", await post(at, { answer: "githost" }));
