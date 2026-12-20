@@ -754,6 +754,23 @@ describe("leaving the organization", () => {
       `INSERT INTO invitations (invite_id, kind, repo_id, invitee_id, role, invited_by, created_at, expires_at) VALUES (${String(id)}, 'repo', ${String(repoId)}, ${String(MEMBER)}, 'write', ${String(PERSON)}, ${String(at)}, ${String(Date.now() + 10 ** 9)})`,
     );
 
+  it("leaves them off a repository's people while their rows are still going", async () => {
+    const listed = async (): Promise<readonly number[]> =>
+      (
+        (await ok(
+          await owner(),
+          "GET",
+          `/reach/people?repoId=${String(R2)}&affiliation=direct&limit=100`,
+        )) as { people: readonly Reach.Person[] }
+      ).people.map((p) => p.accountId);
+    expect(await listed()).toContain(MEMBER);
+    // Their leaving's mark, its rows not yet taken.
+    await put(
+      `INSERT INTO withdrawals (repo_id, path, at, role, excepts) VALUES (0, '${path(MEMBER)}', ${String(Date.now())}, NULL, 1)`,
+    );
+    expect(await listed()).not.toContain(MEMBER);
+  });
+
   it("takes everything they and their agents were given here, from the next request, and nothing of the organization's own", async () => {
     await leaves(MEMBER);
     for (const when of ["at once", "after"]) {
