@@ -1,0 +1,49 @@
+---
+title: How Markdown is rendered
+description: "For contributors: the one renderer, which HTML it keeps and why, what to bump when its output changes, and how outside images reach a reader."
+order: 20
+---
+
+# How Markdown is rendered
+
+Read this before you change the renderer or a page that shows what it makes. [Markdown](../using/markdown.md) says what people can write.
+
+The aim is GitHub's: as safe, and as faithful, so a README written for GitHub reads the same here.
+
+**There's one renderer,** `crates/engine/src/markdown.rs`. pulldown-cmark parses, then ammonia removes whatever HTML isn't allowed. READMEs, files, issues, comments, reviews and release notes all go through it. Two things don't: the site's own docs, which Astro builds, and a Project's draft issue, which has no repository to render in and shows only paragraphs, code and mentions.
+
+**When its output changes, bump two versions,** or readers keep seeing the old HTML:
+
+- `VERSION` in `markdown.rs`, for what's rendered when a push lands.
+- `CODE_CACHE_VERSION` in `apps/repo/src/code/code-cache.ts`, for the copies in KV. A missed bump there heals within a day.
+
+## Which HTML it keeps
+
+GitHub doesn't publish its list. The nearest one written down is html-pipeline's, which GitHub's grew from, so githost keeps that, checked against what GitHub shows, plus `<picture>` and the markup the renderer writes itself. The list is `builder` in `markdown.rs`. Where a choice could look like an oversight:
+
+- **No `style` and no `class` from the author.** The only classes are the renderer's own.
+- **No `role` or `tabindex`,** which would let a document pass for the page's own controls.
+- **Ids get the prefix `user-content-`,** so a document can't take over one of the page's.
+- **Links carry `nofollow ugc noopener`.**
+
+Math becomes MathML on the server, so no script runs to draw it. TeX that doesn't parse is shown as written. Code is highlighted by the file view's own grammars, up to a limit for each document. References such as `#12` and `@login` are links in conversations and plain text in files, as on GitHub.
+
+## Outside images
+
+**A reader's browser never asks another site for an image,** so a README can't log who reads it. This is done in three steps, and leaving one out shows as broken images:
+
+1. **The renderer writes a marker** in place of each outside address. The marker holds no signature, so the HTML can be cached for any time.
+2. **Whatever serves the HTML signs its markers on the way out** (`apps/web/src/lib/image-proxy/sign.ts`). An address lasts about a week, and is the same all day so that caches keep it.
+3. **The proxy at `/-/img/` refuses one nobody signed.** Without that, anyone could use githost to fetch any address.
+
+The proxy fetches public addresses only, checks each redirect, and sends nothing of the reader's. It serves images only, up to the size GitHub allows, and an SVG comes with a policy that lets it run nothing. A refused image is a small "Image unavailable", at a badge's height so that a row of badges stays a row, and its status says why. Each request makes a fixed number of calls: redirects are followed by hand, because Cloudflare counts each one.
+
+## The page's policy
+
+Every page has a Content-Security-Policy behind the sanitizer, so that a script or an outside image that got past it would still do nothing. Astro writes it, from `security.csp` in `apps/web/astro.config.ts`. It lists hashes and not nonces, because a nonce can't live in a page the edge keeps for everyone.
+
+**A page that needs more adds it with `Astro.csp.insertDirective`,** as `connect.astro` does, never with a header of its own. Astro's header replaces the page's, and that once stopped OAuth consent from posting its form. Only the API's tests caught it, so run those too when you change the policy.
+
+## Looking at it
+
+`tests/markdown/fixture/README.md` uses everything the renderer supports. `tests/ui/markdown-frames.ts` pictures it beside the same HTML under GitHub's stylesheet, wide and narrow, in light and dark. The browser tests fail when a page's policy refuses anything.
