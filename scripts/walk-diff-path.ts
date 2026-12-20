@@ -1,6 +1,7 @@
 // A changed file's head on a phone (scripts/look.ts --walk): a path longer than the head is wide stays
 // beside its fold's chevron, wrapping within itself, instead of dropping to a line of its own and leaving
-// the chevron alone above it. The seeded paths are short, so the walk gives the first file a long one.
+// the chevron alone above it, and breaks after a "/" rather than inside a folder's name (components/Path).
+// The seeded paths are short, so the walk gives the first file a long one, drawn as Path draws it.
 import type { Walk } from "./look.ts";
 
 const LONG =
@@ -21,7 +22,13 @@ export default async function walk(w: Walk): Promise<void> {
       const gap = await page.evaluate<number>(`(() => {
         const h = document.querySelector(".fd-head .fd-path");
         if (h === null) return -1;
-        h.textContent = ${JSON.stringify(LONG)};
+        const parts = ${JSON.stringify(LONG)}.split("/");
+        h.replaceChildren(...parts.flatMap((p, i) => {
+          const span = document.createElement("span");
+          span.className = "path-part " + (i < parts.length - 1 ? "fd-dir" : "fd-name");
+          span.textContent = i < parts.length - 1 ? p + "/" : p;
+          return i > 0 ? [document.createElement("wbr"), span] : [span];
+        }));
         const head = h.closest(".fd-head").getBoundingClientRect();
         return Math.round(h.getBoundingClientRect().top - head.top);
       })()`);
@@ -29,6 +36,16 @@ export default async function walk(w: Walk): Promise<void> {
         `a long path sits beside its chevron at ${String(width)} ${colorScheme}`,
         gap >= 0 && gap < 16,
         gap,
+      );
+      // Each folder keeps together on one line: a wrap falls after its "/".
+      const whole = await page.evaluate<boolean>(`(() => {
+        const parts = [...document.querySelectorAll(".fd-head .fd-path .fd-dir.path-part")];
+        const line = Math.min(...parts.map((p) => p.getBoundingClientRect().height));
+        return parts.length > 0 && parts.every((p) => p.getBoundingClientRect().height < line * 1.5);
+      })()`);
+      check(
+        `its folders wrap after their "/" at ${String(width)} ${colorScheme}`,
+        whole,
       );
       await page.locator(".fd-head").first().scrollIntoViewIfNeeded();
       await shot(`diff-path-${String(width)}-${colorScheme}`);

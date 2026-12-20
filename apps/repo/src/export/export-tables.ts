@@ -275,6 +275,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
 
   // Repository state that is the source's alone: its delete, restore and transfer sagas.
   repo_deletion: "a deletion in progress",
+  object_purge:
+    "a deletion in progress: how far its purge has deleted its objects",
   repo_restore: "a restore of a deleted repository in progress",
   repo_transfer: "a transfer in progress",
   stored:

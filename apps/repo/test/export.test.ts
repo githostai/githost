@@ -422,6 +422,17 @@ describe("RepoService /export", () => {
     expect(res.status).toBe(404);
   });
 
+  it("never copies how far a purge got, so a restore never resumes another run's purge (#495)", async () => {
+    const r = await repository("private");
+    await sql(r.repoId, (s) => {
+      s.exec("INSERT INTO object_purge (id, done) VALUES (1, 2)");
+    });
+    const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
+    expect(m.tables.map((t) => t.name)).not.toContain("object_purge");
+    const res = await call(r.name, "GET", `/${m.id}/tables/object_purge`);
+    expect(res.status).toBe(404);
+  });
+
   it("snapshots a moment: rows changed, removed or added after it are paged as they were", async () => {
     const r = await repository("private");
     const pack = "r" + String(r.repoId) + "/1-x.pack";

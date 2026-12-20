@@ -9,6 +9,7 @@ import FileTree from "./FileTree.astro";
 import Label from "./Label.astro";
 import Time from "./Time.astro";
 import Who from "./Who.astro";
+import Path from "./Path.astro";
 interface Props {
   files: DiffFile[];
   comments?: Comment[];
@@ -93,7 +94,7 @@ const blocks = (f: DiffFile) => { const t = (f.additions ?? 0) + (f.deletions ??
     <section class="file" id={`${idPrefix}${i}`} aria-labelledby={`${idPrefix}${i}-h`} data-path={f.path}>
       <details class="fd" open={!folded[i] || load !== undefined}>
       <summary class="fd-head">
-        <h3 id={`${idPrefix}${i}-h`} class="fd-path">{f.oldPath && f.oldPath !== f.path && <span class="fd-dir">{f.oldPath} → </span>}{dirAndName(f.path)[0] && <span class="fd-dir">{dirAndName(f.path)[0]}</span>}<span class="fd-name">{dirAndName(f.path)[1]}</span></h3>
+        <h3 id={`${idPrefix}${i}-h`} class="fd-path">{f.oldPath && f.oldPath !== f.path && <><Path path={f.oldPath} lead="fd-dir" last="fd-dir" /><span class="fd-dir"> → </span></>}<Path path={f.path} lead="fd-dir" last="fd-name" /></h3>
         <Label size="sm">{status[f.status]}</Label>
         {/* Never "+0 −0": a file with no lines counted says why in its body, and a zero side isn't shown. */}
         {(f.additions ?? 0) + (f.deletions ?? 0) > 0 && <span class="fd-stat"><LineCounts adds={f.additions} dels={f.deletions} /><span class="fd-bar" aria-hidden="true">{blocks(f).map((b) => <span class={`fd-b fd-${b}`} />)}</span></span>}
