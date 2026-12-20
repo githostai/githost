@@ -1,17 +1,21 @@
-// What a session page says woke it (lib/account/woken-from.ts): the comment or review, linked, for a
-// viewer who reads it; nothing of it for anyone else.
+// What a session page says woke it (lib/account/woken-from.ts): each comment, review, assignment, review
+// request or message, linked, for a viewer who reads it, and how many there were; nothing of the rest.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { HttpError } from "@githost/lib/http-error";
 import {
+  alsoRepos,
   wokenFromOf,
   wokenOn,
+  wokenParts,
   wokenWhen,
 } from "../src/lib/account/woken-from.ts";
 
 const AGENT = 900;
+const agent = { id: AGENT, login: "ada/scout" };
+const VIEWER = 101;
 const from = {
-  by: 101,
+  by: VIEWER,
   repoId: 7,
   number: 12,
   what: "comment",
@@ -19,26 +23,159 @@ const from = {
 } as const;
 const repo = { owner: "ada", name: "notes" };
 const issue = { title: "Find the slow query", isPull: false };
+/** What a page with one cause says, `from` read as `on` in `repo`. */
+const one = (
+  f: Parameters<typeof wokenFromOf>[0]["from"],
+  on: Parameters<typeof wokenFromOf>[0]["on"],
+  r: Parameters<typeof wokenFromOf>[0]["repo"] = repo,
+) =>
+  wokenFromOf({
+    from: f,
+    on,
+    repo: r,
+    also: null,
+    readable: new Map(),
+    viewer: VIEWER,
+    agent,
+  });
 
 void test("links what was written, by its kind, on its issue or pull request", async () => {
   const on = await wokenOn(from, AGENT, () => Promise.resolve(issue));
-  assert.deepEqual(wokenFromOf(from, on, repo), {
-    what: "comment",
-    title: "Find the slow query",
-    href: "/ada/notes/issues/12#issuecomment-34",
+  assert.deepEqual(one(from, on), {
+    causes: [
+      {
+        words: "a comment on",
+        title: "Find the slow query",
+        href: "/ada/notes/issues/12#issuecomment-34",
+      },
+    ],
+    count: 1,
   });
   const pull = { ...issue, isPull: true };
   assert.equal(
-    wokenFromOf({ ...from, what: "review" }, pull, repo)?.href,
+    one({ ...from, what: "review" }, pull)?.causes[0]?.href,
     "/ada/notes/pull/12#pullrequestreview-34",
   );
-  assert.deepEqual(
-    wokenFromOf({ ...from, what: "review_comment" }, pull, repo),
+  assert.deepEqual(one({ ...from, what: "review_comment" }, pull)?.causes, [
     {
-      what: "line comment",
+      words: "a line comment on",
       title: "Find the slow query",
       href: "/ada/notes/pull/12#discussion_r34",
     },
+  ]);
+});
+
+void test("links an assignment to its issue, a review request to its pull request, and a message to its sender only", async () => {
+  const assigned = {
+    by: VIEWER,
+    repoId: 7,
+    number: 12,
+    what: "assignment",
+  } as const;
+  assert.deepEqual(one(assigned, issue)?.causes, [
+    {
+      words: "an assignment to",
+      title: "Find the slow query",
+      href: "/ada/notes/issues/12",
+    },
+  ]);
+  assert.deepEqual(
+    one({ ...assigned, what: "review_request" }, { ...issue, isPull: true })
+      ?.causes,
+    [
+      {
+        words: "a review request on",
+        title: "Find the slow query",
+        href: "/ada/notes/pull/12",
+      },
+    ],
+  );
+  const message = {
+    by: VIEWER,
+    what: "message",
+    id: "0123456789abcdef",
+  } as const;
+  // Nothing to read for a message: its sender sees it among their messages with the agent.
+  let asked = 0;
+  const on = await wokenOn(message, AGENT, () => {
+    asked++;
+    return Promise.resolve(issue);
+  });
+  assert.equal(asked, 0);
+  assert.deepEqual(one(message, on, undefined)?.causes, [
+    {
+      words: "your message",
+      title: null,
+      href: "/agents/ada/scout/messages#0123456789abcdef",
+    },
+  ]);
+  assert.equal(one({ ...message, by: 202 }, null, undefined), null);
+});
+
+void test("names each other cause the viewer reads, by its repository's name, and counts the rest", () => {
+  const also = {
+    count: 5,
+    also: [
+      { by: 202, repoId: 8, number: 3, what: "review_request" },
+      { by: 202, repoId: 9, number: 4, what: "assignment" },
+      { by: VIEWER, what: "message", id: "ab" },
+      { by: AGENT, repoId: 8, number: 5, what: "comment", id: 6 },
+    ],
+  } as const;
+  assert.deepEqual(alsoRepos(also, AGENT), [8, 9]);
+  const w = wokenFromOf({
+    from,
+    on: issue,
+    repo,
+    also,
+    // Repository 9 is one they don't read.
+    readable: new Map([[8, "ada/tools"]]),
+    viewer: VIEWER,
+    agent,
+  });
+  assert.deepEqual(w, {
+    causes: [
+      {
+        words: "a comment on",
+        title: "Find the slow query",
+        href: "/ada/notes/issues/12#issuecomment-34",
+      },
+      {
+        words: "a review request on",
+        title: "ada/tools#3",
+        href: "/ada/tools/pull/3",
+      },
+      {
+        words: "your message",
+        title: null,
+        href: "/agents/ada/scout/messages#ab",
+      },
+    ],
+    count: 5,
+  });
+  const said = (parts: ReturnType<typeof wokenParts>) =>
+    parts
+      .map((p) => (p.kind === "text" ? p.text : p.cause.words + "…"))
+      .join("");
+  assert.equal(
+    w === null ? "" : said(wokenParts(w)),
+    "a comment on…, a review request on…, your message… and 2 more",
+  );
+  // None the viewer reads: only how many.
+  const none = wokenFromOf({
+    from,
+    on: null,
+    repo,
+    also,
+    readable: new Map(),
+    viewer: 303,
+    agent,
+  });
+  assert.deepEqual(none, { causes: [], count: 5 });
+  assert.equal(none === null ? "" : said(wokenParts(none)), "5 notifications");
+  assert.equal(
+    said(wokenParts({ causes: (w?.causes ?? []).slice(0, 2), count: 2 })),
+    "a comment on… and a review request on…",
   );
 });
 
@@ -51,15 +188,15 @@ void test("says no title or link to a viewer who can't read the repository, nor 
     const on = await wokenOn(from, AGENT, () =>
       Promise.reject(new HttpError({ status, type, message: "no" })),
     );
-    assert.equal(wokenFromOf(from, on, repo), null, String(status));
+    assert.equal(one(from, on), null, String(status));
   }
   const down = await wokenOn(from, AGENT, () =>
     Promise.reject(new TypeError("Network connection lost.")),
   );
-  assert.equal(wokenFromOf(from, down, repo), null);
+  assert.equal(one(from, down), null);
 });
 
-void test("reads nothing when no one's writing woke it, or its own did", async () => {
+void test("reads nothing when nothing it names woke it, or its own act did", async () => {
   const read = () => Promise.reject(new Error("read"));
   assert.equal(await wokenOn(null, AGENT, read), null);
   let asked = 0;
@@ -68,7 +205,20 @@ void test("reads nothing when no one's writing woke it, or its own did", async (
     return Promise.resolve(issue);
   });
   assert.equal(asked, 0);
-  assert.equal(wokenFromOf(from, issue, undefined), null);
+  assert.equal(one({ ...from, by: AGENT }, issue), null);
+  // Its repository gone from the directory: nothing to link.
+  assert.equal(
+    wokenFromOf({
+      from,
+      on: issue,
+      repo: undefined,
+      also: null,
+      readable: new Map(),
+      viewer: VIEWER,
+      agent,
+    }),
+    null,
+  );
 });
 
 void test("the woken line agrees with the state: waking until the wake is taken, then woken, then last woken", () => {
