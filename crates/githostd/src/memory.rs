@@ -509,11 +509,10 @@ fn put_back(store: &dyn Store, entries: &mut [(PathBuf, &mut Entry)]) -> Res<Res
                 fs::File::create(p).map_err(|e| at(p, e))?;
                 let mut off = 0;
                 for part in parts {
-                    wants.entry(part.pack.clone()).or_default().push((
-                        p.clone(),
-                        off,
-                        part.clone(),
-                    ));
+                    wants
+                        .entry(part.pack.clone())
+                        .or_default()
+                        .push((p.clone(), off, part.clone()));
                     off += part.len;
                 }
             }
@@ -571,8 +570,7 @@ fn put_back(store: &dyn Store, entries: &mut [(PathBuf, &mut Entry)]) -> Res<Res
         match &mut **e {
             Entry::Link { .. } => {}
             Entry::Dir { mode } => {
-                fs::set_permissions(&*p, fs::Permissions::from_mode(*mode))
-                    .map_err(|e| at(p, e))?;
+                fs::set_permissions(&*p, fs::Permissions::from_mode(*mode)).map_err(|e| at(p, e))?;
             }
             Entry::File {
                 mode,
@@ -688,10 +686,7 @@ impl Behind {
         } else {
             self.one(rel, entries.clone())
         };
-        let files = entries
-            .iter()
-            .filter(|(_, e)| matches!(e, Entry::File { .. }))
-            .count();
+        let files = entries.iter().filter(|(_, e)| matches!(e, Entry::File { .. })).count();
         Some((
             r,
             Restored {
@@ -719,14 +714,7 @@ impl Behind {
         let mut at: Vec<(PathBuf, &mut Entry)> = Vec::new();
         for (r, e) in entries.iter_mut() {
             let tail = r.strip_prefix(rel).unwrap_or("").trim_start_matches('/');
-            at.push((
-                if tail.is_empty() {
-                    staging.clone()
-                } else {
-                    staging.join(tail)
-                },
-                e,
-            ));
+            at.push((if tail.is_empty() { staging.clone() } else { staging.join(tail) }, e));
         }
         put_back(self.store.as_ref(), &mut at)?;
         staged.entries = entries;
@@ -843,10 +831,12 @@ impl Memory {
             ));
         }
         let agents: Vec<String> = match record.to_str().and_then(|r| m.entries.get(r)) {
-            Some(Entry::File { parts, .. }) => folders(&read_parts(self.store.as_ref(), parts)?)
-                .iter()
-                .filter_map(|f| self.rel(f))
-                .collect(),
+            Some(Entry::File { parts, .. }) => {
+                folders(&read_parts(self.store.as_ref(), parts)?)
+                    .iter()
+                    .filter_map(|f| self.rel(f))
+                    .collect()
+            }
             _ => Vec::new(),
         };
         let mut clones = clone_roots(&m.entries);
@@ -881,11 +871,7 @@ impl Memory {
 
     /// The clones the last restore left, to put back on a thread of their own. None: there are none.
     pub fn behind(&self) -> Option<Behind> {
-        let pending = self
-            .pending
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let pending = self.pending.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if pending.is_empty() {
             return None;
         }
@@ -1036,9 +1022,7 @@ impl Memory {
                 if self.skip.contains(&p)
                     || lean.contains(&p)
                     || pending.contains(&p)
-                    || p.file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.ends_with(RESTORING))
+                    || p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(RESTORING))
                 {
                     continue;
                 }
@@ -1063,9 +1047,7 @@ impl Memory {
                     if crate::clones::pack_unpushed(&p).is_err() {
                         // Not its path or why: both are the agent's (githostd's stderr counts as
                         // published). The clone is kept, and its wake says what's wrong.
-                        eprintln!(
-                            "githost-runner: a clone waiting for its objects kept as last saved"
-                        );
+                        eprintln!("githost-runner: a clone waiting for its objects kept as last saved");
                     }
                     for n in ["objects", "objects.waking", "githost-waking"] {
                         lean.push(p.join(n));
@@ -1158,8 +1140,8 @@ impl Memory {
         };
         let mut saved = Saved::default();
         // What saves that failed sent goes in a manifest, or is deleted, though nothing changed since.
-        let mut shape_changed =
-            found.len() + carried.len() != self.last.entries.len() || !self.sent_packs.is_empty();
+        let mut shape_changed = found.len() + carried.len() != self.last.entries.len()
+            || !self.sent_packs.is_empty();
         let sending = (|| -> Res<()> {
             for (rel, m) in &found {
                 let path = self.root.join(rel);
@@ -1441,11 +1423,7 @@ mod tests {
         fs::write(a.join(".claude/projects/p/conv.jsonl"), b"{\"turn\":1}").unwrap();
         fs::create_dir_all(a.join("githostd/agents/o/n/repo/.git/objects/ab")).unwrap();
         fs::write(a.join("githostd/state.json"), b"{}").unwrap();
-        fs::write(
-            a.join("githostd/agents/o/n/repo/.git/objects/ab/cd"),
-            vec![7u8; 40_000],
-        )
-        .unwrap();
+        fs::write(a.join("githostd/agents/o/n/repo/.git/objects/ab/cd"), vec![7u8; 40_000]).unwrap();
         fs::write(a.join("githostd/agents/o/n/repo/README"), b"hello").unwrap();
     }
 
@@ -1475,10 +1453,7 @@ mod tests {
             assert_eq!(fs::read(b.join(".nvm/nvm.sh")).unwrap(), b"tools");
             let there = b.join("githostd/agents/o/n/repo/README").exists();
             if own {
-                assert_eq!(
-                    fs::read(b.join("githostd/agents/o/n/notes")).unwrap(),
-                    b"mine"
-                );
+                assert_eq!(fs::read(b.join("githostd/agents/o/n/notes")).unwrap(), b"mine");
                 assert!(there && m.behind().is_none());
             } else {
                 assert!(!there && m.behind().is_some());
@@ -1499,10 +1474,7 @@ mod tests {
         assert_eq!(m.forget(&b.join(repo)), 40_005);
         // It was half way: not placed, and nothing of it left on the disk.
         assert!(m.place(repo, staged.unwrap()).is_err());
-        assert_eq!(
-            fs::read_dir(b.join("githostd/agents/o/n")).unwrap().count(),
-            0
-        );
+        assert_eq!(fs::read_dir(b.join("githostd/agents/o/n")).unwrap().count(), 0);
         m.save().unwrap();
         assert!(mem(&c, &store).restore().unwrap());
         assert!(!c.join(repo).exists());
@@ -1517,60 +1489,33 @@ mod tests {
 
         let mut m = mem(&b, &store);
         assert!(but_clones(&mut m, &b));
-        assert_eq!(
-            fs::read(b.join(".claude/projects/p/conv.jsonl")).unwrap(),
-            b"{\"turn\":1}"
-        );
+        assert_eq!(fs::read(b.join(".claude/projects/p/conv.jsonl")).unwrap(), b"{\"turn\":1}");
         assert!(b.join("githostd/state.json").exists());
         // The clone isn't there at all until it's whole; its parent, the agent's folder, is.
         assert!(b.join("githostd/agents/o/n").is_dir());
         assert!(!b.join("githostd/agents/o/n/repo").exists());
         assert_eq!(m.clones_coming(), vec![b.join("githostd/agents/o/n/repo")]);
-        assert_eq!(
-            (m.restored.clones_later, m.restored.clone_bytes_later),
-            (1, 40_005)
-        );
+        assert_eq!((m.restored.clones_later, m.restored.clone_bytes_later), (1, 40_005));
 
         // A save meanwhile (the agent works) keeps the clone as it was saved.
         fs::write(b.join(".claude/projects/p/conv.jsonl"), b"{\"turn\":2}").unwrap();
         m.save().unwrap();
         assert!(mem(&c, &store).restore().unwrap());
-        assert_eq!(
-            fs::read(c.join("githostd/agents/o/n/repo/README")).unwrap(),
-            b"hello"
-        );
-        assert_eq!(
-            fs::read(c.join(".claude/projects/p/conv.jsonl")).unwrap(),
-            b"{\"turn\":2}"
-        );
+        assert_eq!(fs::read(c.join("githostd/agents/o/n/repo/README")).unwrap(), b"hello");
+        assert_eq!(fs::read(c.join(".claude/projects/p/conv.jsonl")).unwrap(), b"{\"turn\":2}");
 
         // Behind: the clone comes back whole, renamed into place, with nothing left beside it.
         let behind = m.behind().unwrap();
-        assert_eq!(
-            behind.clones(),
-            vec!["githostd/agents/o/n/repo".to_string()]
-        );
+        assert_eq!(behind.clones(), vec!["githostd/agents/o/n/repo".to_string()]);
         let (r, took) = behind.stage("githostd/agents/o/n/repo").unwrap();
-        assert!(
-            !b.join("githostd/agents/o/n/repo").exists(),
-            "not until it's placed"
-        );
+        assert!(!b.join("githostd/agents/o/n/repo").exists(), "not until it's placed");
         // And a save while it's half way walks neither it nor its folder beside.
         assert_eq!(m.save().unwrap().changed, 0);
         m.place("githostd/agents/o/n/repo", r.unwrap()).unwrap();
         assert_eq!(took.bytes, 40_005);
-        assert_eq!(
-            fs::read(b.join("githostd/agents/o/n/repo/.git/objects/ab/cd"))
-                .unwrap()
-                .len(),
-            40_000
-        );
+        assert_eq!(fs::read(b.join("githostd/agents/o/n/repo/.git/objects/ab/cd")).unwrap().len(), 40_000);
         assert!(m.clones_coming().is_empty());
-        let beside: Vec<_> = fs::read_dir(b.join("githostd/agents/o/n"))
-            .unwrap()
-            .flatten()
-            .map(|e| e.file_name())
-            .collect();
+        let beside: Vec<_> = fs::read_dir(b.join("githostd/agents/o/n")).unwrap().flatten().map(|e| e.file_name()).collect();
         assert_eq!(beside, vec![std::ffi::OsString::from("repo")]);
         // Saved from then on as any folder is: unchanged, nothing sent.
         let saved = m.save().unwrap();
@@ -1607,10 +1552,7 @@ mod tests {
             assert!(mem(&c, &store).restore().unwrap());
             assert_eq!(fs::read(c.join(repo).join("mine")).unwrap(), b"the agent's");
             assert!(!c.join(repo).join("README").exists());
-            assert_eq!(
-                fs::read(c.join(format!("{repo}{ASIDE}/README"))).unwrap(),
-                b"hello"
-            );
+            assert_eq!(fs::read(c.join(format!("{repo}{ASIDE}/README"))).unwrap(), b"hello");
         }
     }
 

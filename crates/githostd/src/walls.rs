@@ -216,9 +216,7 @@ impl Walls {
             return None;
         }
         if within(&self.hidden) {
-            return Some(
-                "githost-runner's own files, and other agents', aren't this session's to read",
-            );
+            return Some("githost-runner's own files, and other agents', aren't this session's to read");
         }
         if at.is_dir() && self.hidden.iter().any(|h| under(h, &at)) {
             return Some("this folder holds githost-runner's own files: name one inside it");

@@ -9,19 +9,10 @@ fn main() {
     let door = githostd::machine_door::Door::new(
         githostd::machine_door::key(),
         move || Ok(folder.clone()),
-        || {
-            vec![
-                ("TERM".into(), "xterm-256color".into()),
-                ("HOME".into(), std::env::var("HOME").unwrap_or_default()),
-                ("PATH".into(), std::env::var("PATH").unwrap_or_default()),
-                ("GH_HOST".into(), "githost.ai".into()),
-            ]
-        },
+        || vec![("TERM".into(), "xterm-256color".into()), ("HOME".into(), std::env::var("HOME").unwrap_or_default()), ("PATH".into(), std::env::var("PATH").unwrap_or_default()), ("GH_HOST".into(), "githost.ai".into())],
     )
     .expect("a key in GITHOSTD_DOOR_KEY");
     let bound = githostd::machine_door::serve(door, port).expect("serve");
     eprintln!("door on 127.0.0.1:{bound}");
-    loop {
-        std::thread::park();
-    }
+    loop { std::thread::park(); }
 }

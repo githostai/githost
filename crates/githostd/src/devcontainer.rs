@@ -1143,8 +1143,7 @@ pub fn shell_script(dc: &Devcontainer, place: &Place, feature_env: &[(String, St
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
-    let mut s =
-        String::from("# Written by githost-runner from the codespace's devcontainer.json.\n");
+    let mut s = String::from("# Written by githost-runner from the codespace's devcontainer.json.\n");
     if dc.recovery {
         return s;
     }

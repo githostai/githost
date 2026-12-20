@@ -5971,7 +5971,8 @@ impl Runner {
     }
 }
 
-/// The first prompt's line for a job's goal: an issue or words alone, and an issue's words after it. Empty when it names none of these.
+/// The first prompt's line for a job's goal: an issue or words alone, and an issue's words after it.
+/// Empty when it names neither.
 /// Said first, in the runner's own words: from here on, what someone else wrote is a quote. The
 /// session page reads a prompt that says so by its quotes alone (apps/web/src/lib/transcript.ts
 /// `briefOf`), so nobody's words can pass for the runner's, or say who wrote the next ones.
