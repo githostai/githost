@@ -44,6 +44,9 @@ void describe("a codespace's state", () => {
     assert.equal(stateOf(at("running"), "Shutdown"), "Available");
     assert.equal(stateOf(at("starting"), "Shutdown"), "Starting");
     assert.equal(stateOf(at("starting"), "Available"), "Available");
+    assert.equal(stateOf(at("starting"), "Queued"), "Queued");
+    assert.equal(stateOf(at("asleep"), "Queued"), "Queued");
+    assert.equal(stateOf(at("running"), "Queued"), "Available");
     assert.equal(stateOf(at("stopping"), "Available"), "ShuttingDown");
   });
 

@@ -18,6 +18,7 @@ import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import limit0001 from "../../migrations/session-limit/0001-limit.sql";
 import open0001 from "../../migrations/session-open/0001-indexes.sql";
+import queued0001 from "../../migrations/session-queued/0001-state.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import * as Session from "./session.ts";
@@ -45,6 +46,7 @@ const sessionMigrations: readonly Migration[] = [
  */
 const fromMigrations: readonly Migration[] = [
   { aspect: "session-from", version: 1, name: "initial", sql: from0001 },
+  { aspect: "session-queued", version: 1, name: "state", sql: queued0001 },
 ];
 
 const COLUMNS =

@@ -89,8 +89,13 @@ async function noteAsked(context: Ctx.Context, now: number): Promise<void> {
   );
 }
 
-/** It's asked for, and waits for a place among its owner's agents running at once. */
+/**
+ * It's asked for, and waits for a place among its owner's agents running at once. One that's up, or going
+ * down, says so itself: it can be up without a place, its lease having lapsed.
+ */
 async function noteQueued(context: Ctx.Context, now: number): Promise<void> {
+  const { machineState } = context.entity;
+  if (machineState === "Available" || machineState === "ShuttingDown") return;
   await noteMachine(context, "Queued", context.entity.machineIdleMinutes, now);
 }
 
