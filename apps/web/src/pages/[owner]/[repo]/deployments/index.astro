@@ -15,14 +15,14 @@ import Time from "../../../../components/Time.astro";
 import Who from "../../../../components/Who.astro";
 import Layout from "../../../../layouts/Layout.astro";
 import { commitPath, deploymentsPath, environmentPath, plural, repoParam } from "../../../../lib/format";
-import { load } from "../../../../lib/page";
+import { loadFound } from "../../../../lib/page";
 import { readEnvironments, servedAt } from "../../../../lib/repo/deployments";
 import { repoPage } from "../../../../lib/repo/page";
 
 const name = repoParam(Astro.params);
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
-const data = await load(Astro, () => readEnvironments(Astro.locals.services, found));
+const data = await loadFound(Astro, "This repository's deployments", () => readEnvironments(Astro.locals.services, found));
 if (data instanceof Response) return data;
 const { items, total } = data;
 // Whoever comes because something broke finds it in the first line; the list stays by name.

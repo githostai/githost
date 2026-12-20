@@ -41,6 +41,7 @@ import { issuePath, newIssuePath, plural, pullPath, repoParam } from "../../../.
 import { editConflict } from "../../../../lib/edit-conflict";
 import { uncheckedItems, withConvert } from "../../../../lib/checklist";
 import { storedTexts } from "../../../../lib/repo/stored-texts";
+import { alreadyFound } from "../../../../lib/already-found";
 import { flash, load } from "../../../../lib/page";
 import { linkedPulls } from "../../../../lib/linked";
 import TitleText from "../../../../components/TitleText.astro";
@@ -100,26 +101,29 @@ const data = await load(Astro, async () => {
     onIt(s, found.repoId, num),
   ]);
   if (page.issue.isPull) return pullPath(name, num);
-  const narrowed = (q: string) => (q === "" ? null : onRepo(s, "repo triage lists", (a) => IssuesClient.readLists(a, found.repoId, num, q, 100)));
-  // One read answers both menus for one query: a second only when they're narrowed differently.
-  const [byLabel, byOther] = await Promise.all([narrowed(menuQ.labels), menuQ.milestones === menuQ.labels ? null : narrowed(menuQ.milestones)]);
-  const byMilestone = menuQ.milestones === menuQ.labels ? byLabel : byOther;
-  const comments = [...page.timeline.head, ...(page.timeline.middle?.items ?? []), ...page.timeline.tail].flatMap((t) => (t.kind === "comment" ? [t.comment] : []));
-  const [who, html, readable] = await Promise.all([
-    named(s, [...issueIds(page.issue), ...timelineIds(page.timeline), ...said.map((x) => x.agentId)]),
-    bodies(s, place, [page.issue.body, ...comments.map((c) => c.body)]),
-    readableNames(s, [...new Set([...dependencyRepoIds(page.dependencies), ...sourceRepoIds(page.timeline, found.repoId)])]),
-  ]);
-  return {
-    page,
-    labels: byLabel?.labels ?? page.labels,
-    milestones: byMilestone?.milestones ?? page.milestones,
-    who,
-    readable,
-    html: new Map(comments.map((c, i): [number, string | undefined] => [c.commentId, html[i + 1]])),
-    issueHtml: html[0],
-    said,
-  };
+  // Found: a read that fails from here on is an error to try again, never "Not found".
+  return alreadyFound(me !== null, "This issue's conversation", async () => {
+    const narrowed = (q: string) => (q === "" ? null : onRepo(s, "repo triage lists", (a) => IssuesClient.readLists(a, found.repoId, num, q, 100)));
+    // One read answers both menus for one query: a second only when they're narrowed differently.
+    const [byLabel, byOther] = await Promise.all([narrowed(menuQ.labels), menuQ.milestones === menuQ.labels ? null : narrowed(menuQ.milestones)]);
+    const byMilestone = menuQ.milestones === menuQ.labels ? byLabel : byOther;
+    const comments = [...page.timeline.head, ...(page.timeline.middle?.items ?? []), ...page.timeline.tail].flatMap((t) => (t.kind === "comment" ? [t.comment] : []));
+    const [who, html, readable] = await Promise.all([
+      named(s, [...issueIds(page.issue), ...timelineIds(page.timeline), ...said.map((x) => x.agentId)]),
+      bodies(s, place, [page.issue.body, ...comments.map((c) => c.body)]),
+      readableNames(s, [...new Set([...dependencyRepoIds(page.dependencies), ...sourceRepoIds(page.timeline, found.repoId)])]),
+    ]);
+    return {
+      page,
+      labels: byLabel?.labels ?? page.labels,
+      milestones: byMilestone?.milestones ?? page.milestones,
+      who,
+      readable,
+      html: new Map(comments.map((c, i): [number, string | undefined] => [c.commentId, html[i + 1]])),
+      issueHtml: html[0],
+      said,
+    };
+  });
 });
 if (data instanceof Response) return data;
 // A pull request keeps its number for good.
