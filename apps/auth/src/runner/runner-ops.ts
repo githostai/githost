@@ -892,14 +892,30 @@ async function pickRunner(
       };
     return Runner.pickedOf(named, now);
   }
-  // The computer chosen, or the one its conversation is on; else one beside the agent that starts it.
-  const kept = chosen ?? loadOf(body.resumes ?? null);
+  // The computer a person chose: a start waits for it, and says so at once.
+  const conversation = loadOf(body.resumes ?? null);
   const home = loadOf(beside ?? null);
+  const online = (load: Runner.Load): boolean =>
+    Runner.isOnline(load.runner, now);
+  const allowed = loads.filter(may);
+  // Another computer the starter may use that's on and has room, for one whose own is offline (githost#237).
+  const elsewhere = (): Runner.Pick | undefined => {
+    const other = Runner.choose(allowed, now);
+    return other.picked && other.online && other.live < other.capacity
+      ? { ...other, moved: "offline" }
+      : undefined;
+  };
   const pick = ((): Runner.Pick => {
-    if (kept !== undefined) return one(kept);
-    if (home !== undefined && home.live < home.runner.capacity)
+    if (chosen !== undefined) return one(chosen);
+    // The one its conversation is on, while it's there; gone, a new conversation on another goes on
+    // with its role and goal sooner than this one waits for a computer that may not come back.
+    if (conversation !== undefined)
+      return !may(conversation) || online(conversation)
+        ? one(conversation)
+        : (elsewhere() ?? one(conversation));
+    // Beside the agent that starts it, while that computer is on and has room.
+    if (home !== undefined && online(home) && home.live < home.runner.capacity)
       return Runner.pickedOf(home, now);
-    const allowed = loads.filter(may);
     const first = loads[0];
     return allowed.length === 0 && first !== undefined
       ? notAllowed(context, first.runner)
