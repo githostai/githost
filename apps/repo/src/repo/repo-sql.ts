@@ -5,7 +5,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0003 from "../../migrations/repo/0003-tables.sql";
 import migration0004 from "../../migrations/repo/0004-deletion-told.sql";
 import migration0005 from "../../migrations/repo/0005-archived-at.sql";
-import migration0006 from "../../migrations/repo/0006-objects-purged.sql";
+import migration0007 from "../../migrations/repo/0007-objects-purged.sql";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Migration } from "@githost/lib/migrate";
@@ -17,7 +17,8 @@ const repoMigrations: readonly Migration[] = [
   { aspect: "repo", version: 3, name: "tables", sql: migration0003 },
   { aspect: "repo", version: 4, name: "deletion-told", sql: migration0004 },
   { aspect: "repo", version: 5, name: "archived-at", sql: migration0005 },
-  { aspect: "repo", version: 6, name: "objects-purged", sql: migration0006 },
+  // repo/6 is archived-at, renumbered on page-fixes' fix/395-repo-6 with deploy 41.
+  { aspect: "repo", version: 7, name: "objects-purged", sql: migration0007 },
 ];
 
 /** The row as SQL holds it: settings as JSON, the version as a counter. */

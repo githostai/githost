@@ -123,7 +123,10 @@ function removeImage(
   now: number,
 ): void {
   const forgetAt = image.createdAt + UPLOADS_WINDOW_MS;
-  if (forgetAt > now && ImagesSql.markGone(context.sql, image.imageId, now)) {
+  if (forgetAt > now) {
+    // Gone already: its forget is queued and its bytes uncounted, and deleting the row now would
+    // free its place under the cap early.
+    if (!ImagesSql.markGone(context.sql, image.imageId, now)) return;
     const message: ImagesForgetMessage = {
       type: "images/forget",
       imageId: image.imageId,

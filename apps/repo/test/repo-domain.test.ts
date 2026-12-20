@@ -1006,8 +1006,9 @@ describe("Repo shell", () => {
       headers: await as(OWNER),
     });
     await drain(stub);
-    // Restorable through the window: nothing goes yet.
-    expect(await env.packs.head(own[0]!)).not.toBeNull();
+    // Restorable through the window: nothing goes yet, as its packs don't.
+    for (const key of own)
+      expect(await env.packs.head(key), key).not.toBeNull();
     expect(
       (
         await stub.fetch("https://repo/purge", {
