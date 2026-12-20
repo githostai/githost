@@ -2495,7 +2495,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "One workflow, by id or file name (ci.yml): the repository (1), the Repo's workflow or its workflows to find the file (actions:read) (1) (rest getWorkflow).",
+      "One workflow, by id or file name (ci.yml): the repository (1), the Repo's workflow (actions:read) (1) (rest getWorkflow).",
   },
   {
     aspect: "rest",
