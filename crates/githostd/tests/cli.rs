@@ -82,7 +82,7 @@ fn asking_or_mistyping_changes_nothing() {
     let (joined, calls) = Person::joined("joined");
     for p in [&Person::new("new"), &joined] {
         let before = p.files();
-        let mut asks: Vec<Vec<&str>> = vec![vec![], vec!["--help"], vec!["-h"], vec!["--version"]];
+        let mut asks: Vec<Vec<&str>> = vec![vec!["--help"], vec!["-h"], vec!["--version"]];
         let mut wrong: Vec<Vec<&str>> = vec![
             vec!["no-such-command"],
             vec!["leave", "--home"],
@@ -124,9 +124,9 @@ fn before_joining_it_says_how_to() {
     for c in [&["status"][..], &[], &["leave"], &["join"]] {
         let o = p.types(c);
         let said = String::from_utf8_lossy(&o.stderr);
-        assert!(!o.status.success(), "{c}: {o:?}");
-        assert!(said.contains("githost-runner join <code>"), "{c}: {said}");
-        assert!(!said.contains("os error"), "{c}: {said}");
+        assert!(!o.status.success(), "{c:?}: {o:?}");
+        assert!(said.contains("githost-runner join <code>"), "{c:?}: {said}");
+        assert!(!said.contains("os error"), "{c:?}: {said}");
     }
     assert_eq!(p.files(), before);
 }

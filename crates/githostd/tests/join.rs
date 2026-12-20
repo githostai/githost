@@ -434,7 +434,8 @@ fn its_yes_joins_and_it_goes_on_running_until_ctrl_c() {
 
 /// Where Claude Code's sandbox is installed and can't start, the one question says what working without it
 /// means, and its yes is kept, so agents there run without it. A no leaves the computer as it was. Where
-/// it isn't installed, installing it is the answer, and nothing is asked.
+/// it isn't installed, the question says what to install too, and the same yes covers working without
+/// it until then.
 #[cfg(target_os = "linux")]
 #[test]
 fn where_the_sandbox_cant_run_the_question_says_so_and_its_yes_covers_it() {
@@ -471,10 +472,12 @@ fn where_the_sandbox_cant_run_the_question_says_so_and_its_yes_covers_it() {
     let other = Computer::new("no-bwrap");
     std::fs::remove_file(other.0.join("bin/bwrap")).unwrap();
     let (ok, said) = at_a_terminal(other.join(&g.url, "7QK2-M4XD-9TWH"), "y");
-    assert!(!ok && !said.contains("[y/N]"), "{said}");
+    assert!(ok, "{said}");
     assert!(
         unwrapped(&said).contains("install the packages `bubblewrap` and `socat`"),
         "{said}"
     );
-    nothing_changed(&other);
+    let cfg: Value =
+        serde_json::from_slice(&std::fs::read(other.home().join("config.json")).unwrap()).unwrap();
+    assert_eq!(cfg["without_sandbox"], true, "{cfg}");
 }

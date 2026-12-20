@@ -464,20 +464,15 @@ fn join(home: &std::path::Path, code: Option<String>, host: Option<String>, trus
         die(format!("join needs a code from githost. {HOW_TO_JOIN}"))
     };
     let host = host.unwrap_or_else(|| "https://githost.ai".into());
-    // What would stop an agent here is said first: a code lasts minutes, and this may take longer.
-    // Where Claude Code's sandbox is installed and doesn't run, the question says what working without it
-    // means, and the yes covers that.
+    // Where Claude Code's sandbox can't run, the question says why and what working without it means,
+    // and the yes covers that. Claude Code missing or too old doesn't stop the join: it's said at the
+    // end, as what's left before an agent can work here.
     let env: Vec<_> = std::env::vars().collect();
     let claude = config::Config::load(home).unwrap_or_default().claude;
     let ready = githostd::walls::claude_ready(&claude, &env);
-    let no_sandbox = match ready.and_then(|()| match githostd::walls::sandbox_runs(&env) {
-        Ok(()) => Ok(None),
-        Err(githostd::walls::NoSandbox::Fails(why)) => Ok(Some(why)),
-        Err(missing) => Err(missing.refusal()),
-    }) {
-        Ok(n) => n,
-        Err(why) => die(format!("this computer can't join yet, since {why}")),
-    };
+    let no_sandbox = githostd::walls::sandbox_runs(&env)
+        .err()
+        .map(|n| n.why().to_string());
     let cfg = githostd::join::join(home, &host, &code, trust, no_sandbox.as_deref())
         .unwrap_or_else(|e| die(e));
     if !trust {
@@ -488,7 +483,10 @@ fn join(home: &std::path::Path, code: Option<String>, host: Option<String>, trus
     } else if let Err(e) = githostd::trust::trust_root(&cfg.root(home)) {
         eprintln!("githost-runner: trusting the agents' folder: {e}");
     }
-    say_if_signed_out(&cfg);
+    match ready {
+        Err(why) => println!("\nOne thing left: {why}."),
+        Ok(()) => say_if_signed_out(&cfg),
+    }
     if trust {
         println!();
         run(home.to_path_buf(), false);

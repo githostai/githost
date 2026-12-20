@@ -3524,8 +3524,6 @@ impl Runner {
         crate::walls::claude_ready(&self.cfg.claude, &env)?;
         let without = match crate::walls::sandbox_runs(&env) {
             Ok(()) => false,
-            // What it runs on isn't installed: installing it brings the sandbox back, so it's said.
-            Err(n @ crate::walls::NoSandbox::Missing(_)) => return Err(n.refusal()),
             Err(_) if self.cfg.without_sandbox => true,
             Err(n) => {
                 return Err(format!(
@@ -3626,6 +3624,7 @@ impl Runner {
     /// its plugin couldn't report settled, its transcript uploaded, and githost told it's asleep.
     /// Called with the agent's lock held.
     fn fell_asleep(&self, s: &Session, crashed: bool) {
+        self.tell_person(&format!("{} is asleep", s.agent.login));
         let swept = sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
         if let Ok(t) = self.token_for(&s.session) {
             self.settle_uncounted(s, &t.token);
@@ -3656,41 +3655,59 @@ impl Runner {
     /// container, whose stop githost hears from outside it. How many were put to sleep.
     pub fn put_to_sleep(&self) -> usize {
         let env = self.base_env();
-        let mut slept = 0;
-        for s in self.sessions() {
-            let lock = self.agent_lock(&s.agent.login);
-            let _g = lock.lock().unwrap_or_else(PoisonError::into_inner);
-            let Some(s) = self.session(&s.session).filter(|s| s.state == "running") else {
-                continue;
-            };
-            let mid_turn = self
-                .transcript_path(&s)
-                .is_some_and(|p| crate::harness::mid_turn(&p));
-            if let Err(e) = self.stop_and_wait(&s, &env) {
-                record(
-                    &self.home,
-                    json!({ "warning": format!("putting session {} to sleep: {e}", s.session) }),
-                );
-                continue;
-            }
-            if mid_turn {
-                record(
-                    &self.home,
-                    json!({ "session": s.session, "agent": s.agent.login, "cut": Cause::MachineStopped.name() }),
-                );
-                self.with_state(|st| {
-                    if let Some(x) = st.sessions.get_mut(&s.session) {
-                        x.cut = true;
-                    }
-                });
-            }
-            let Some(s) = self.session(&s.session) else {
-                continue;
-            };
-            self.fell_asleep(&s, false);
-            slept += 1;
+        // All at once, each under its agent's lock: whatever ends githost-runner may give it only
+        // seconds (a console closing on Windows gives about 5), so the time is the slowest stop's,
+        // not the sum of them.
+        std::thread::scope(|scope| {
+            let stops: Vec<_> = self
+                .sessions()
+                .into_iter()
+                .map(|s| {
+                    let env = &env;
+                    scope.spawn(move || self.put_one_to_sleep(&s.session, &s.agent.login, env))
+                })
+                .collect();
+            stops
+                .into_iter()
+                .map(|t| t.join())
+                .filter(|slept| matches!(slept, Ok(true)))
+                .count()
+        })
+    }
+
+    /// `put_to_sleep` for one session, if it's running: whether it's asleep now.
+    fn put_one_to_sleep(&self, session: &str, login: &str, env: &[(String, String)]) -> bool {
+        let lock = self.agent_lock(login);
+        let _g = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(s) = self.session(session).filter(|s| s.state == "running") else {
+            return false;
+        };
+        let mid_turn = self
+            .transcript_path(&s)
+            .is_some_and(|p| crate::harness::mid_turn(&p));
+        if let Err(e) = self.stop_and_wait(&s, env) {
+            record(
+                &self.home,
+                json!({ "warning": format!("putting session {} to sleep: {e}", s.session) }),
+            );
+            return false;
         }
-        slept
+        if mid_turn {
+            record(
+                &self.home,
+                json!({ "session": s.session, "agent": s.agent.login, "cut": Cause::MachineStopped.name() }),
+            );
+            self.with_state(|st| {
+                if let Some(x) = st.sessions.get_mut(&s.session) {
+                    x.cut = true;
+                }
+            });
+        }
+        let Some(s) = self.session(&s.session) else {
+            return false;
+        };
+        self.fell_asleep(&s, false);
+        true
     }
 
     /// The program to run in this one's place, when another version is installed (`read_versions`).
@@ -3810,7 +3827,20 @@ impl Runner {
             &self.home,
             json!({ "job": job.id, "kind": job.kind, "agent": job.agent.login, "session": job.session, "result": v }),
         );
+        if let Some(line) = said_of(job, &v) {
+            self.tell_person(&line);
+        }
         v
+    }
+
+    /// One plain line on githost-runner's output, for the person who runs it: an agent arriving on
+    /// their computer, or leaving it. The same line whatever the output goes to, and a write that
+    /// fails (a terminal gone) is nothing to stop for. A container's output isn't anyone's to read.
+    fn tell_person(&self, line: &str) {
+        if self.cfg.container.is_none() {
+            use std::io::Write;
+            let _ = writeln!(std::io::stdout(), "{} {line}", crate::util::clock());
+        }
     }
 
     fn start(&self, job: &Job) -> Res<serde_json::Value> {
@@ -6918,6 +6948,69 @@ fn quoted(text: &str) -> String {
 }
 
 /// The goal, and the words it was set with, quoted, with whose they are: `by`'s, where it's known.
+/// What githost-runner's person is told of a job, if anything: an agent that started, woke or stopped
+/// here, who asked, and what for, each in a line. None for the jobs that don't change what runs.
+fn said_of(job: &Job, v: &serde_json::Value) -> Option<String> {
+    let agent = &job.agent.login;
+    let by = job
+        .by
+        .as_deref()
+        .map(|b| format!(", by {}", plain(b, 40)))
+        .unwrap_or_default();
+    if v["ok"] != true {
+        let why = v["error"]
+            .as_str()
+            .or(v["message"].as_str())
+            .map(|e| format!(": {}", plain(e, 120)))
+            .unwrap_or_default();
+        return matches!(job.kind.as_str(), "start" | "resume" | "fresh" | "wake")
+            .then(|| format!("{agent} couldn't start here{why}"));
+    }
+    match job.kind.as_str() {
+        "start" | "resume" | "fresh" => Some(format!("{agent} started{}{by}", what_for(job))),
+        "wake" => Some(format!("{agent} is working{}", what_for(job))),
+        "stop" => Some(format!("{agent} stopped{by}")),
+        "retire" => Some(format!("{agent} stopped, retired{by}")),
+        _ => None,
+    }
+}
+
+/// What an agent is here for, shortened for one line: its goal's issue and the start of its words,
+/// else the start of the words it was sent.
+fn what_for(job: &Job) -> String {
+    let goal = job.goal.as_ref();
+    let named = goal.and_then(|g| {
+        let n = g["number"].as_u64()?;
+        Some(format!("{}#{n}", g["repo"].as_str().unwrap_or("")))
+    });
+    let words = goal
+        .and_then(|g| g["text"].as_str())
+        .or(job.message.as_deref())
+        .map(|t| plain(t, 60))
+        .filter(|t| !t.is_empty());
+    match (named, words) {
+        (Some(n), Some(w)) => format!(" for {}: {w}", plain(&n, 60)),
+        (Some(n), None) => format!(" for {}", plain(&n, 60)),
+        (None, Some(w)) => format!(": {w}"),
+        (None, None) => String::new(),
+    }
+}
+
+/// Someone's words, fit for one line of the person's terminal: its first line, nothing that could move
+/// the cursor, and at most `most` characters.
+fn plain(text: &str, most: usize) -> String {
+    let first = text.trim().lines().next().unwrap_or("").trim();
+    let kept: String = first.chars().filter(|c| !c.is_control()).collect();
+    if kept.chars().count() > most {
+        format!(
+            "{}…",
+            kept.chars().take(most - 1).collect::<String>().trim_end()
+        )
+    } else {
+        kept
+    }
+}
+
 fn goal_line(g: &serde_json::Value, by: Option<&str>) -> String {
     let repo = g["repo"].as_str().unwrap_or("");
     let text = g["text"].as_str().map(str::trim).filter(|t| !t.is_empty());
@@ -8306,6 +8399,43 @@ mod tests {
             assert!(!r.save());
         }
         assert_eq!(r.warnings.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn its_person_reads_one_line_for_each_agent_that_comes_or_goes() {
+        let job = |kind: &str, goal: serde_json::Value, message: Option<&str>| -> Job {
+            serde_json::from_value(json!({
+                "id": "j", "kind": kind, "by": "lead",
+                "agent": { "login": "harbor/scout", "name": "scout", "email": "s@x.example" },
+                "goal": goal, "message": message,
+            }))
+            .unwrap()
+        };
+        let ok = json!({ "ok": true });
+        let goal = json!({ "repo": "acme/atlas", "number": 3, "text": "Fix the flaky test\nand then more" });
+        assert_eq!(
+            said_of(&job("start", goal.clone(), None), &ok).unwrap(),
+            "harbor/scout started for acme/atlas#3: Fix the flaky test, by lead"
+        );
+        assert_eq!(
+            said_of(
+                &job("start", json!(null), Some("Look at \u{1b}[2Kthis")),
+                &ok
+            )
+            .unwrap(),
+            "harbor/scout started: Look at [2Kthis, by lead"
+        );
+        assert_eq!(
+            said_of(&job("stop", json!(null), None), &ok).unwrap(),
+            "harbor/scout stopped, by lead"
+        );
+        let refused = json!({ "ok": false, "error": "Claude Code isn't signed in\nmore" });
+        assert_eq!(
+            said_of(&job("start", goal, None), &refused).unwrap(),
+            "harbor/scout couldn't start here: Claude Code isn't signed in"
+        );
+        assert!(said_of(&job("remove", json!(null), None), &ok).is_none());
+        assert_eq!(plain(&"x".repeat(100), 10), format!("{}…", "x".repeat(9)));
     }
 
     #[test]
