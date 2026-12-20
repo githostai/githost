@@ -1456,6 +1456,32 @@ describe("handing an agent on", () => {
     }
     // Agents above many are read once.
     expect(read[1]).toBeLessThan(read[2] ?? 0);
+    // Asked together, agents above others asked too, each chain is what it is asked alone.
+    const mixed = [
+      first,
+      first + 3,
+      first + 6,
+      shared[0] ?? 0,
+      apart[0] ?? 0,
+      (apart[0] ?? 0) - 4,
+    ];
+    await within(ACCOUNTS.person, (context) => {
+      const together = AgentsSql.selectChains(context.sql, mixed);
+      for (const id of mixed)
+        expect(together.get(id), String(id)).toEqual(
+          AgentsSql.selectChains(context.sql, [id]).get(id),
+        );
+      expect(together.get(shared[0] ?? 0)).toEqual([
+        first + 6,
+        first + 5,
+        first + 4,
+        first + 3,
+        first + 2,
+        first + 1,
+        first,
+        ACCOUNTS.person,
+      ]);
+    });
   });
 
   it("hands one with a budget to one with none: each goes on from its own (#105)", async () => {
