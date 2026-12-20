@@ -19,8 +19,17 @@ type AuditMessage = AuditDeliverMessage;
 
 const RETRY_BASE_MS = 2_000;
 const RETRY_CAP_MS = 3_600_000;
-/** A Tenant still 404 after this many retries (about a day) is taken as gone, as replication takes it. */
+/**
+ * A Tenant that still refuses after this many retries (about a day) is let go, as replication lets
+ * one go: 404, it's gone; 403, it isn't this account's home. A 403 at first is ordinary, when an
+ * agent's first copies beat the stream that tells its home it was made. Kept for ever, one that
+ * never takes them would hold this account's copies to every other Tenant behind it.
+ */
 const GIVE_UP_ATTEMPTS = 34;
+
+/** Whether `error` is the Tenant's word that it won't keep these copies, rather than a failure. */
+const isRefusal = (error: unknown): error is HttpError =>
+  error instanceof HttpError && (error.status === 403 || error.status === 404);
 
 /** Queue a delivery when a copy is waiting, unless one is queued. In the caller's transaction. */
 function queue(sql: SqlStorage, at: number, attempt = 0): void {
@@ -59,13 +68,17 @@ async function receiveAuditMessage(
       },
     );
   } catch (error) {
-    const gone =
-      error instanceof HttpError &&
-      error.status === 404 &&
-      message.attempt >= GIVE_UP_ATTEMPTS;
+    const gone = isRefusal(error) && message.attempt >= GIVE_UP_ATTEMPTS;
     console.error(
       `audit/deliver a${String(entity.accountId)}: t${String(home)} ` +
-        (gone ? "is gone; its copies are dropped:" : "didn't take its copies:"),
+        (gone
+          ? "still refuses them; its copies are dropped"
+          : "didn't take its copies") +
+        ` (attempt ${String(message.attempt + 1)}` +
+        (error instanceof HttpError
+          ? `, ${String(error.status)} ${error.message})`
+          : ")") +
+        ":",
       error,
     );
     if (!gone) {

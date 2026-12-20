@@ -2230,7 +2230,9 @@ describe("mods' runs over HTTP", () => {
     expect(runs.status).toBe(200);
     expect(runs.body).toMatchObject({ registration: null, runs: [] });
     const priv = await repo("private", fakes());
-    expect((await call(priv.stub, null, "GET", "/push-hooks")).status).toBe(404);
+    expect((await call(priv.stub, null, "GET", "/push-hooks")).status).toBe(
+      404,
+    );
   });
 });
 

@@ -4,6 +4,7 @@ import { READY_FOR_YOU } from "@githost/github-shapes/notifications";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0007 from "../../../migrations/slots/0007-tables.sql";
 import migration0008 from "../../../migrations/slots/0008-no-lease.sql";
+import migration0009 from "../../../migrations/slots/0009-unheard.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -14,6 +15,7 @@ import { parseText } from "../inbox-json.ts";
 const slotsMigrations: readonly Migration[] = [
   { aspect: "slots", version: 7, name: "tables", sql: migration0007 },
   { aspect: "slots", version: 8, name: "no-lease", sql: migration0008 },
+  { aspect: "slots", version: 9, name: "unheard", sql: migration0009 },
 ];
 
 /**
@@ -268,7 +270,7 @@ function unheardSlots(sql: SqlStorage, limit: number): UnheardRow[] {
     .exec<UnheardRow>(
       "SELECT key, repo_id AS repoId, repo, subject, seen_facets AS seen, now_facets AS now, actor, by, " +
         "retired_mention_id AS retiredMentionId, reach FROM slots " +
-        "WHERE seen_facets != now_facets ORDER BY at, key LIMIT ?",
+        "INDEXED BY slots_unheard WHERE seen_facets != now_facets ORDER BY at, key LIMIT ?",
       limit,
     )
     .toArray();
