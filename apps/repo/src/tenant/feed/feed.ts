@@ -140,7 +140,7 @@ interface AgentStats {
 }
 
 /** The most of an agent's repositories /feed/agents counts: an agent with more reads as this many. */
-const REPOS_COUNTED = 100;
+const REPOS_COUNTED = 30;
 
 interface AgentsAnswer {
   readonly agents: readonly AgentStats[];

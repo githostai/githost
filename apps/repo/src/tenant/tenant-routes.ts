@@ -1250,10 +1250,10 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "The home's own and pushed events, paged (?cursor=&limit=&actorId=); 410 cursor-gone outside the window.",
     // A page of 100 measured 111 R, by itself or one actor's, beside 1,200 events and 3,000. A reader
-    // who sees none scans at most MAX_SCAN (1,000) rows: 1,009 R in one repository, 354 R across 100
-    // and 600, where it stops at MAX_RANKED (50) repositories ranked. The most: 1,000 rows, 50 ranks
-    // of an agent's chain, and a pushed event's two seeks for each of 100 shown.
-    rows: { read: 2_500, written: 0 },
+    // who sees none scans at most MAX_SCAN (1,000) rows and ranks at most MAX_RANKED (50) repositories:
+    // 1,009 R in one repository, 354 R across 100 and 600, and 1,254 R at both caps at once (1,000
+    // events over 50 repositories, the same with 60 more), declared with a fifth over it.
+    rows: { read: 1_500, written: 0 },
   },
   {
     aspect: "listing",
@@ -1344,10 +1344,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Per-agent activity counts, for the agents page: the owner's, and an org's members' (read-only).",
-    // For each of at most MAX_AGENTS: its latest event and push (a row each), and its grants counted
-    // to REPOS_COUNTED here and from other Tenants. Measured 106 R for one past the cap, the same with
-    // 305 grants and 1,305 (tenant-domain.test.ts).
-    rows: { read: 20 + 100 * 220, written: 5 },
+    // For each of at most MAX_AGENTS (50, a page of the web's and MCP's): its latest event and push (a
+    // row each), and its grants counted to REPOS_COUNTED (30) here and from other Tenants. Measured
+    // 36 R for one past the cap, the same with 305 grants and 1,305 (tenant-domain.test.ts).
+    rows: { read: 20 + 50 * 50, written: 5 },
   },
   {
     aspect: "feed",

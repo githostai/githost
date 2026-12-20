@@ -34,7 +34,8 @@ import * as QueueOps from "@githost/lib/queue-ops";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { addAccount, addRepo, applyDirectory } from "./directory.ts";
-import { rowsOf } from "./rows-of.ts";
+import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
+import { declared, rowsOf } from "./rows-of.ts";
 import { POSTED_SQL } from "../src/events/excerpt.ts";
 import * as DirectoryCursor from "../src/tenant/directory/directory-cursor.ts";
 import type * as Waiting from "../src/tenant/waiting/waiting.ts";
@@ -8581,6 +8582,48 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(few).toMatchObject({ shown: 0, cursor: "51" });
     expect(many).toMatchObject({ shown: 0, cursor: "551" });
     expect(many.read).toBeLessThanOrEqual(few.read + 2);
+  });
+
+  it("reads an outsider's page at both caps at once: 1,000 events over 50 repositories, then 60", async () => {
+    const t = tenantName("org");
+    const stub = env.TenantDomain.getByName(t);
+    /** Private repositories `from`..`to` of org's, `each` events in every one, interleaved. */
+    const more = async (from: number, to: number, each: number) => {
+      for (let i = from; i < to; i++)
+        await deliver(
+          t,
+          { kind: "repo", id: 60_000 + i },
+          Array.from({ length: each }, (_, j) =>
+            feed(2 + j, A.person, "issues.opened", 60_000 + i),
+          ),
+        );
+      await runInDurableObject(stub, async (tenant: TenantDomain) => {
+        const context = tenant.initContext(directoryReads(env.directory));
+        if (context === undefined) throw new Error("no Tenant");
+        for (let i = from; i < to; i++)
+          DirectorySql.putRepo(context.sql, {
+            repoId: 60_000 + i,
+            name: "both" + String(i),
+            ownerId: A.org,
+            visibility: "private",
+            createdAt: T0,
+          });
+      });
+    };
+    const page = () =>
+      rowsOf(stub, () =>
+        ok(t, "GET", "/feed/events?limit=100", as("stranger")),
+      );
+    // The newest 1,000 are all in the last 50 repositories delivered.
+    await more(0, 50, 20);
+    const fifty = await page();
+    await more(50, 110, 20);
+    const more60 = await page();
+    console.info(JSON.stringify({ fifty, more60 }));
+    expect(more60.read).toBeLessThanOrEqual(fifty.read + 2);
+    expect(fifty.read).toBeLessThanOrEqual(
+      declared(TENANT_ROUTES, "GET", "/feed/events").read,
+    );
   });
 
   it("pages the events a member reads, newest first, and shows an outsider none", async () => {
