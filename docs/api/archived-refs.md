@@ -26,8 +26,12 @@ refs/archive/tags/v1.2/20261214T093015Z-38
 Kept tips stay out of the way. `git ls-remote`, clone and fetch don't advertise them, and the
 branch and ref lists leave them out. Their commits are still there, though: a new clone can contain
 them, though nothing in it points at them, and anyone who can read the repository can fetch one by SHA.
-**A force push alone doesn't take a secret out.** See [Removing one for good](#removing-one-for-good). Nobody can push to `refs/archive/`: githost refuses it with
-a hint to use the restore below.
+Nobody can push to `refs/archive/`: githost refuses it with a hint to use the restore below.
+
+**A force push removes nothing.** It moves the branch, and every commit and file that was there stays
+stored for 90 days or more, for anyone who can read the repository to fetch by SHA. So it doesn't take
+a secret out. To do that, an administrator [removes the kept tips](#removing-one-for-good) or
+[the commit itself](#removing-a-commit).
 
 A wiki is a git repository of its own, and keeps its own tips. Every `archived-refs` request takes it as
 `<name>.wiki` (`/api/v3/repos/acme/web.wiki/archived-refs`), for whoever may make that request of its

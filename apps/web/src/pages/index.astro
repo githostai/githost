@@ -348,8 +348,7 @@ const filling = totals?.stops.filling ?? [];
   .hm-segs .seg:last-child .sep { display: none; }
   /* Where it goes can be long (a repository's name): it may wrap, and its separator stays on its last line. */
   .hm-segs .seg.wrap { white-space: normal; }
-  .hm-segs .seg.wrap :global(a) { white-space: nowrap; }
-  .hm-ask .meta-line :global(.who > span:not(.mark)) { overflow: clip; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; min-width: 0; }
+  .hm-segs .seg.wrap :global(a) { white-space: nowrap; } /* global: reaches into Ref's and Who's links, to keep a repository's name whole; waits for a variant (#392) */
   .hm-agent .meta-line { margin-top: var(--space-1); }
   .hm-agent .meta-line + .meta-line { margin-top: 0; }
   /* The top of the order: its rank, its title, and who's on it; their words are in the agents below. */
@@ -362,6 +361,4 @@ const filling = totals?.stops.filling ?? [];
   .hm-caught { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
   .hm-caught-note { font-size: var(--text-sm); color: var(--fg-muted); }
   .flash { margin: 0; }
-  .hm :global(.adds) { color: var(--fg-success); }
-  .hm :global(.dels) { color: var(--fg-danger); }
 </style>

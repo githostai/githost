@@ -42,13 +42,15 @@ interface Props {
   via?: string | undefined;
   /** Draw the mark. Off where the row already leads with the identity's critter (People). Default true. */
   mark?: boolean;
+  /** One line that can shrink: a long name ends in an ellipsis rather than wrapping or pushing what follows. */
+  truncate?: boolean;
   /**
    * Where the agent acted ("owner/name", or an owner): whom it acts for goes unsaid when it's that
    * owner (lib/format.ts ownerObvious). Default: the page's own repository owner, if it has one.
    */
   where?: string | undefined;
 }
-const { name, kind, link: linkProp = true, showKind = false, size = 20, forWhom: forProp, saidFor, via, mark = true, where = Astro.params.owner } = Astro.props;
+const { name, kind, link: linkProp = true, showKind = false, size = 20, forWhom: forProp, saidFor, via, mark = true, truncate = false, where = Astro.params.owner } = Astro.props;
 // githost[bot] and github-actions[bot] are names with no account: no page, and nobody's agent.
 const builtin = isBuiltinLogin(name);
 // Profiles need an account: signed out, a name is text. So is one no account answers to.
@@ -63,9 +65,9 @@ const forWhom = forProp !== undefined && ownerObvious(forProp, where, Astro.loca
 const owner = forProp ?? saidFor;
 const shown = agent ? agentShown(name, owner) : name;
 ---
-<span class:list={["who", agent && "who-agent"]}>
+<span class:list={["who", agent && "who-agent", truncate && "who-truncate"]}>
   {mark && <IdentityMark name={name} kind={kind} size={size} />}
-  {link ? <a href={accountPath(name, imported ? "agent" : kind)} title={name}>{shown}</a> : <span title={shown === name ? undefined : name}>{shown}</span>}
+  {link ? <a class="who-name" href={accountPath(name, imported ? "agent" : kind)} title={name}>{shown}</a> : <span class="who-name" title={shown === name ? undefined : name}>{shown}</span>}
   {imported && <Label size="sm" class="kind-label" title="Wrote this before githost, brought in with the record.">imported</Label>}
   {agent && (showKind ? <Label size="sm" class="kind-label">agent</Label> : <span class="sr-only"> (agent)</span>)}
   {agent && forWhom !== undefined && <span class="who-for">for {link ? <a href={profilePath(forWhom)}>{forWhom}</a> : forWhom}</span>}
