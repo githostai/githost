@@ -1,7 +1,7 @@
 ---
 // Where your agents run: on githost, on the Claude credential you keep as a Codespaces secret, and
 // on your runners (docs/api/runners.md), the machines that run your agents' sessions, as GitHub's
-// self-hosted runners in settings. New runner (`?new=1`) registers one and shows its credential
+// self-hosted runners in settings. Add a computer makes a code, shown
 // once, in this response. On auth's runner client (lib/account/runners.ts): the list, two calls; whether this githost runs containers, one.
 import Flash from "../../../components/Flash.astro";
 import OwnersOnly from "../../../components/OwnersOnly.astro";
@@ -13,14 +13,14 @@ import { flash } from "../../../lib/page";
 import { runnersAndRemoved, runnersPost } from "../../../lib/account/runners";
 import { claudeHere, claudeKeyPath } from "../../../lib/account/start";
 import { viewerRef } from "../../../lib/account/read";
-import type { Runner } from "../../../lib/sessions";
+import type { JoinMade } from "../../../lib/account/join";
 
 const { services, me } = Astro.locals;
 const here = runnersPath();
 // Your own: your account's id; the login only labels the rows' owner.
 const owner = { id: viewerRef(services).accountId, login: me?.name ?? "", type: "User" as const };
 let formError: string | null = null;
-let created: { runner: Runner; token: string } | null = null;
+let made: JoinMade | null = null;
 // Auth gives an agent no runners, so nothing is asked of it: the page says whose they are.
 const ownersOnly = me?.kind === "agent";
 if (ownersOnly) Astro.response.status = 403;
@@ -29,10 +29,9 @@ if (!ownersOnly && Astro.request.method === "POST") {
   const r = await runnersPost(services, owner, here, form);
   if ("redirect" in r) return Astro.redirect(r.redirect, 303);
   if ("formError" in r) formError = r.formError;
-  else created = { runner: r.created, token: r.token };
+  else made = r.made;
 }
 const read = ownersOnly ? null : await Promise.all([runnersAndRemoved(services, owner), claudeHere(services, owner.id)]);
-const showForm = (Astro.url.searchParams.get("new") === "1" && created === null) || formError !== null;
 const note = flash(Astro.url);
 ---
 {read === null ? <OwnersOnly agent={me?.name ?? ""} what="runners" /> : (
@@ -42,7 +41,7 @@ const note = flash(Astro.url);
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    <RunnerList runners={read[0].runners} removed={read[0].removed} here={here} showForm={showForm} formError={formError} created={created} host={Astro.url.origin} whose="you" />
+    <RunnerList runners={read[0].runners} removed={read[0].removed} here={here} formError={formError} made={made} host={Astro.url.origin} whose="you" />
   </div>
 </SettingsLayout>
 )}

@@ -1,14 +1,13 @@
 ---
 /**
  * Runners in settings, a person's or an organization's (as GitHub's self-hosted runners): each
- * machine's name, whether it's online, how many sessions it takes at once; New runner registers
- * one and shows its credential once, with the command that starts it. The pages own the layout
+ * machine's name, whether it's online, how many sessions it takes at once; Add a computer makes a code and
+ * shows it once, in the command to run there, then the page that adds the computer that answers it. The pages own the layout
  * (SettingsLayout for a person, the org's Settings tab) and the POST (lib/sessions.ts runnersPost).
  *
- * @example <RunnerList runners={runners} here="/settings/runners" showForm={false} />
+ * @example <RunnerList runners={runners} here="/settings/runners" host="https://githost.ai" whose="you" />
  */
 import Button from "../Button.astro";
-import CloneUrl from "../CloneUrl.astro";
 import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
 import Label from "../Label.astro";
@@ -16,15 +15,15 @@ import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
 import type { Runner } from "../../lib/sessions";
 import type { RemovedRunner } from "../../lib/account/runners";
+import { joinCommand, UNINSTALL, type JoinMade } from "../../lib/account/join";
 
 interface Props {
   runners: Runner[];
   /** This page (the list), for the form and the rows' links. */
   here: string;
-  showForm: boolean;
   formError?: string | null | undefined;
-  /** A runner just registered, and its credential (shown once). */
-  created?: { runner: Runner; token: string } | null | undefined;
+  /** A code just made, shown this once. */
+  made?: JoinMade | null | undefined;
   /** The host's address, for the command. */
   host: string;
   /** Whose: "you" or the organization's login. */
@@ -32,57 +31,43 @@ interface Props {
   /** Computers removed in the last 30 days, newest first. */
   removed?: readonly RemovedRunner[];
 }
-const { runners, here, showForm, formError, created, host, whose, removed = [] } = Astro.props;
+const { runners, here, formError, made, host, whose, removed = [] } = Astro.props;
 ---
-{created && (
-  <Flash variant="success" title={`Runner “${created.runner.name}” registered.`} focus>
-    <div class="rl-once stack-sm">
-      <p>Copy its credential now: it's shown only this once. It can only take {whose === "you" ? "your" : `${whose}'s`} agents' work, nothing else.</p>
-      <CloneUrl id="runner-token" url={created.token} label="Runner credential" labelHidden copyLabel="Copy the credential" />
-      <p>On the machine, join it to githost (it asks for the credential), then start it:</p>
-      <pre class="rl-cmd"><code>githost-runner join --host {host}{"\n"}githost-runner run</code></pre>
-    </div>
-  </Flash>
-)}
-
-{showForm && (
-  <section class="set-sec" aria-labelledby="new-runner-h">
-    <h2 id="new-runner-h">New runner</h2>
-    <form method="post" action={here} class="set-sheet">
-      <div class="set-body stack">
-        {formError && <Flash variant="danger" title="Couldn't save." focus>{formError}</Flash>}
-        <div class="rl-two">
-          <div class="field">
-            <label for="runner-name">Name</label>
-            <input id="runner-name" name="name" type="text" required maxlength="100" autocomplete="off" placeholder="studio laptop" aria-describedby="runner-name-hint" />
-            <span class="hint" id="runner-name-hint">The machine's name, so you know which one runs what.</span>
-          </div>
-          <div class="field">
-            <label for="runner-capacity">Sessions at once</label>
-            <input id="runner-capacity" name="capacity" type="number" min="1" max="64" value="4" required aria-describedby="runner-capacity-hint" />
-            <span class="hint" id="runner-capacity-hint">At most 64. githost never gives it more.</span>
-          </div>
-        </div>
+<section aria-labelledby="add-computer-h" class="set-sec" id="add-computer">
+  <h2 id="add-computer-h" class="sr-only">Add a computer</h2>
+  {made ? (
+    <div class="set-sheet"><div class="set-body stack-sm rl-made" data-join-wait={`${here}/join/${encodeURIComponent(made.id)}`}>
+      <p>On the computer, in a terminal, run this. It installs githost-runner and joins:</p>
+      <div class="rl-cmd-box" data-copy-scope>
+        <pre class="rl-cmd"><code id="join-command">{joinCommand(host, made.code).slice(0, -made.code.length)}<span class="rl-code">{made.code}</span></code></pre>
+        <button type="button" class="btn copy-btn" data-copy="join-command" hidden><Icon name="copy" class="copy-i" /><Icon name="check" class="copied-i" /><span class="sr-only">Copy the command</span></button>
+        <p class="sr-only" role="status"><span class="copy-status"></span></p>
       </div>
-      <div class="set-foot">
-        <Button href={here}>Cancel</Button>
-        <Button type="submit" variant="primary" name="action" value="register">Register runner</Button>
+      <p class="rl-hint">It asks there whether {whose === "you" ? "your" : `${whose}’s`} agents may run on it. The code works once, for 15 minutes, and is shown only here. Don’t send it to anyone. To take the computer off later: <code>{UNINSTALL}</code></p>
+      <p class="rl-hint">This page moves on by itself once the computer answers.</p>
+      <p><Button href={`${here}/join/${encodeURIComponent(made.id)}`}>It has answered</Button></p>
+    </div></div>
+  ) : (
+    <form method="post" action={here} class="set-sheet">
+      <div class="set-body stack-sm">
+        {formError && <Flash variant="danger" title="No code made." focus>{formError}</Flash>}
+        <p>To add a computer, make a code here and run one command on it. Both sides say yes before it takes any work.</p>
+        <p><Button type="submit" name="action" value="join" icon="plus">Add a computer</Button></p>
       </div>
     </form>
-  </section>
-)}
+  )}
+</section>
 
 <section aria-labelledby="runners-h" class="set-sec">
   <div class="set-head">
     <h2 id="runners-h">{whose === "you" ? "On your computers" : `On ${whose}'s computers`}</h2>
     <div class="rl-head-end">
       {runners.length > 0 && <p class="set-count">{runners.filter((r) => r.online).length} online</p>}
-      {!showForm && <Button size="sm" href={`${here}?new=1`} icon="plus">New runner</Button>}
     </div>
   </div>
   <div class="set-sheet">
     {runners.length === 0 ? (
-      <p class="set-empty"><Icon name="device-desktop" /> No runners yet. Register the machine that should run {whose === "you" ? "your" : `${whose}'s`} agents: it takes their sessions when it's on, and nothing listens on a port.</p>
+      <p class="set-empty"><Icon name="device-desktop" /> No computers yet. Add the one that should run {whose === "you" ? "your" : `${whose}'s`} agents: it takes their sessions when it's on, and nothing listens on a port.</p>
     ) : (
       <ul class="set-rows" aria-labelledby="runners-h">
         {runners.map((r) => {
@@ -123,7 +108,7 @@ const { runners, here, showForm, formError, created, host, whose, removed = [] }
             <span class="set-icon" aria-hidden="true"><Icon name="device-desktop" /></span>
             <div class="set-row-main">
               <p class="set-row-h"><span class="rl-name rl-gone">{r.name}</span></p>
-              <p class="rl-why">{r.by === "self" ? "Removed itself" : whose === "you" ? "Removed by you" : `Removed by an owner of ${whose}`} <Time at={r.removedAt} />. Its credential no longer works. To use it again, register it again.</p>
+              <p class="rl-why">{r.by === "self" ? "Removed itself" : whose === "you" ? "Removed by you" : `Removed by an owner of ${whose}`} <Time at={r.removedAt} />. Its credential no longer works. To use it again, add it again.</p>
             </div>
           </div>
         </li>
@@ -131,16 +116,39 @@ const { runners, here, showForm, formError, created, host, whose, removed = [] }
     </ul>
   </section>
 )}
+<script>
+  // Once the computer answers the code, go to the page that adds it.
+  const box = document.querySelector<HTMLElement>("[data-join-wait]");
+  const next = box?.dataset["joinWait"];
+  if (next !== undefined) {
+    const until = Date.now() + 20 * 60_000;
+    const look = async (): Promise<void> => {
+      if (Date.now() > until) return;
+      try {
+        const r = await fetch(`${next}?poll=1`, { credentials: "same-origin" });
+        if (r.ok && ((await r.json()) as { state: string }).state !== "open") {
+          location.assign(next);
+          return;
+        }
+      } catch {
+        // The next look catches it.
+      }
+      setTimeout(() => void look(), 3_000);
+    };
+    setTimeout(() => void look(), 3_000);
+  }
+</script>
 <style>
   .rl-gone { color: var(--fg-muted); }
   .rl-why { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .rl-head-end { display: flex; align-items: center; gap: var(--space-3); }
-  .rl-two { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-4); }
-  .rl-once p { margin: 0; }
-  .rl-cmd { margin: 0; padding: var(--space-2) var(--space-3); background: var(--bg-inset); border-radius: var(--radius-control); font-size: var(--text-meta); overflow-x: auto; white-space: pre; }
+  .rl-made p, .set-body > p { margin: 0; }
+  /* The command wraps rather than scrolls, so the code in it is read whole on a phone. */
+  .rl-cmd-box { display: flex; align-items: flex-start; gap: var(--space-2); }
+  .rl-cmd { flex: 1; margin: 0; padding: var(--space-2) var(--space-3); background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* The code is read and typed whole: it never breaks across lines. */
+  .rl-code { white-space: nowrap; font-weight: var(--fw-semibold); }
+  .rl-hint { font-size: var(--text-sm); color: var(--fg-muted); }
   .rl-name { font-weight: var(--fw-medium); }
   /* Each "·" belongs to the item after it and is clipped where that item starts a line (ui.md, "Separators"). */
-  @media (max-width: 33.99rem) {
-    .rl-two { grid-template-columns: minmax(0, 1fr); }
-  }
 </style>

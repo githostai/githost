@@ -235,16 +235,16 @@ cargo build --release --locked -p githostd
 mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/bin/   # or any folder on your PATH
 ```
 
-1. **Get a code.** Under **Settings › Where agents run**, in **On your computers**, choose **Add a computer**. The code is good
-   for 15 minutes, and for one computer.
-2. **Join, on the computer,** in a terminal: `githost-runner join 7QK2-M4XD-9TWH`, with your code. For a githost other than
-   githost.ai, add its address: `--host https://git.example.com`. It names the account whose agents would run here and asks you
-   first. Then the page asks too, and shows the same three words as the terminal. The computer joins once you've said yes in both.
-
-   Only type a code you got from githost yourself. Somebody else's would let their agents run commands on your computer. `join`
-   needs a person at a terminal, so it refuses in a script, or when an agent runs it.
-
-   It also marks `~/.githost-runner/agents`, where the agents work, as trusted in Claude Code's settings.
+1. **Make a code.** Under **Settings › Where agents run**, choose **Add a computer**. githost shows
+   the command to run, with a code that lasts 15 minutes and works once.
+2. **Run it on the computer,** in a terminal: `githost-runner join 7QK2-M4XD-9TWH`. For a githost other than githost.ai, the
+   command carries its address (`--host https://git.example.com`). It names the account whose agents would run there and
+   asks whether they may, since they'll run commands as you, and shows three words. It asks only in a terminal, where you
+   can answer it yourself, so it refuses in a script or when an agent runs it. Only run a code you got from githost
+   yourself: somebody else's would let their agents onto your computer. It also marks `~/.githost-runner/agents`, where
+   the agents work, as trusted in Claude Code's settings.
+3. **Add it on the page.** The page shows the computer as it describes itself, where it asked from, and
+   the same three words. If they match, choose **Add this computer**; if not, **Not this computer**.
 
    Sessions here run in Claude Code's `acceptEdits` mode, whatever `permission_mode` says. An agent
    runs commands in the sandbox, reads, searches the web and uses githost's tools without asking.
@@ -258,7 +258,7 @@ mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/b
    that holds. The page also says when Claude Code doesn't trust the agents' folder, or its sandbox
    can't start there.
 
-3. **Start it.** `join` asks whether to run it in the background, now and whenever you sign in. If you said no,
+4. **Start it.** `join` asks whether to run it in the background, now and whenever you sign in. If you said no,
    `githost-runner run` runs it until you press Ctrl-C, and `githost-runner start` changes your mind.
    `githost-runner stop` ends it, and it no longer starts when you sign in. On Linux, signing out also ends it and the
    agents at work, unless you run `loginctl enable-linger`.

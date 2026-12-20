@@ -30,6 +30,7 @@ import { fileURLToPath } from "node:url";
 import { type FakeJob, startFakeRunner } from "./fake-runner.ts";
 import { UNTHROTTLED } from "../api/unthrottle.ts";
 import { servePort } from "../port.ts";
+import { joinComputer } from "../runner/join.ts";
 import { budgetRecorder, CEILINGS, HEADER, pageRoutes } from "./budget.ts";
 import { listenPushService } from "../push/service.ts";
 import {
@@ -11953,29 +11954,73 @@ jobs:
         const v = await audit(path, r.html);
         expect(v.length === 0, `${path}: ${v.join("\n    ")}`);
       }
-      const made = await b.post(list, {
-        action: "register",
-        name: "web box",
-        capacity: "2",
-      });
-      const token = /value="(ghn_[^"]+)"/.exec(made.html)?.[1];
-      expect(
-        made.status === 200 && token !== undefined,
-        `register: ${made.status}, no credential shown`,
-      );
-      expect(
-        made.html.includes("githost-runner join --host"),
-        "register: no command to start the runner",
-      );
-      expect(
-        !made.html.includes(`githost-runner join --host ${token}`) &&
-          !/githost-runner[^<]*ghn_/.test(made.html),
-        "the credential is in the command",
-      );
-      const id = new RegExp(`href="${list}/([0-9a-f]{16})"`).exec(
-        (await b.get(list)).html,
+      // A computer is added with a code: the page shows the command with it, the computer answers
+      // and says yes there, the join page shows what answered and adds it, and the computer collects
+      // its credential. No page ever shows a credential.
+      const made = await b.post(list, { action: "join" });
+      const code =
+        /githost-runner join (?:--host \S+ )?(?:<[^>]+>)?([0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})/.exec(
+          made.html,
+        )?.[1];
+      const joinPage = new RegExp(`href="(${list}/join/[^"]+)"`).exec(
+        made.html,
       )?.[1];
-      expect(id !== undefined, "the runner isn't listed");
+      expect(
+        made.status === 200 && code !== undefined && joinPage !== undefined,
+        `join: ${made.status}, no command with a code, or no join page`,
+      );
+      expect(
+        (await b.get(joinPage)).html.includes("Waiting for the computer"),
+        `${joinPage}: doesn't say it waits for the computer`,
+      );
+      const computer = async (path: string, body: object) => {
+        const r = await fetch(`${BASE}/api/runner/join${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        expect(r.ok, `/api/runner/join${path}: ${r.status}`);
+        // The answer to a yes is a 204, with no body.
+        const text = await r.text();
+        return (text === "" ? {} : JSON.parse(text)) as Record<string, unknown>;
+      };
+      const secret = randomBytes(32).toString("hex");
+      const offer = await computer("", {
+        code,
+        secret,
+        name: "web box",
+        system: "test",
+        capacity: 2,
+      });
+      const words = (offer["words"] as string[]).join(" ");
+      await computer("/answer", { join: offer["join"], secret, yes: true });
+      const asked = await b.get(joinPage);
+      expect(
+        asked.html.includes("Add this computer") &&
+          asked.html.includes("web box") &&
+          asked.html.includes(words),
+        `${joinPage}: no Add this computer, the computer's name, or its words`,
+      );
+      const added = await b.post(joinPage, { action: "add", words });
+      expect(
+        added.html.includes("is added"),
+        `add the computer: ${added.status}, it doesn't say it is added`,
+      );
+      const got = await computer("/collect", { join: offer["join"], secret });
+      const token = String(got["token"]);
+      const id = String(got["id"]);
+      expect(
+        got["state"] === "joined" && token !== "",
+        `collect: ${JSON.stringify(got["state"])}`,
+      );
+      expect(
+        ![made.html, asked.html, added.html].some((h) => h.includes(token)),
+        "a page shows the credential",
+      );
+      expect(
+        (await b.get(list)).html.includes(`href="${list}/${id}"`),
+        "the runner isn't listed",
+      );
       const runner = (
         method: string,
         path: string,
@@ -12300,19 +12345,25 @@ jobs:
       );
       v = await audit(org, r.html);
       expect(v.length === 0, `${org}: ${v.join("\n    ")}`);
-      const om = await b.post(org, {
-        action: "register",
+      const om = await b.post(org, { action: "join" });
+      expect(
+        om.status === 200 &&
+          /githost-runner join (?:--host \S+ )?(?:<[^>]+>)?[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}/.test(
+            om.html,
+          ) &&
+          om.html.includes(`href="${org}/join/`),
+        `${org} join: ${om.status}, no command with a code`,
+      );
+      const { id: oid } = await joinComputer(BASE, {
+        session: b.cookie.replace(/^githost_session=/, ""),
+        org: "guild",
         name: "guild box",
-        capacity: "1",
+        capacity: 1,
       });
       expect(
-        om.status === 200 && om.html.includes("ghn_"),
-        `${org} register: ${om.status}`,
+        (await b.get(org)).html.includes(`href="${org}/${oid}"`),
+        "guild's runner isn't listed",
       );
-      const oid = new RegExp(`href="${org}/([0-9a-f]{16})"`).exec(
-        (await b.get(org)).html,
-      )?.[1];
-      expect(oid !== undefined, "guild's runner isn't listed");
       expect(
         (await b.get(`${org}/${oid}`)).status === 200,
         "guild's runner page",
@@ -12354,11 +12405,12 @@ jobs:
         name: string,
         usd: number,
       ): Promise<void> => {
-        const runner = await api<{ id: string; token: string }>(
-          "POST",
-          `${owner}/runners`,
-          { body: { name: `${name} box`, capacity: 1 } },
-        );
+        const runner = await joinComputer(BASE, {
+          session: b.cookie.replace(/^githost_session=/, ""),
+          org: owner === "/api/v3/orgs/tally" ? "tally" : undefined,
+          name: `${name} box`,
+          capacity: 1,
+        });
         const made = await api<{ login: string; token: string }>(
           "POST",
           `${owner}/agents`,

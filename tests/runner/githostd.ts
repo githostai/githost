@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 // githostd against a served githost: the local runner end to end, through the public API only.
 //   node tests/runner/githostd.ts --serve    (serves its own host on a free port)
-//   GITHOSTD=<path> node tests/runner/githostd.ts --serve    (an installed one, not one it builds)
 //
 // The host is serve:system, claimed by ada, who makes the person and hands them a sign-in link.
-// The person isn't an administrator: everything below is what an owner may do. A person makes an agent and a repository, adds this machine as a runner on its page, joins it with
-// `githost-runner join` and the credential shown, and starts the agent (the start act). The session is a fake `claude`
+// The person isn't an administrator: everything below is what an owner may do. A person makes an agent and a repository, registers this machine as a runner with
+// `githostd register`, and starts the agent (the start act). The session is a fake `claude`
 // (crates/githostd/tests/fake-claude.ts, as Claude Code's docs describe it): it clones and pushes
 // through githostd's credential helper with the agent's session token, calls githost's /mcp with
 // the headers githostd's headersHelper gives it, leaves a file uncommitted and a process running,
@@ -37,6 +36,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { servePort } from "../port.ts";
+import { joinComputer, writeRunnerHome } from "./join.ts";
 import {
   claimFirstAdminSession,
   claimIdp,
@@ -289,14 +289,12 @@ interface Sessions {
 async function main(): Promise<void> {
   children.push(await serve());
 
-  // githostd, as the person will have built it, or installed it.
-  const installed = process.env.GITHOSTD;
-  if (installed === undefined)
-    execFileSync("cargo", ["build", "--offline", "-q", "-p", "githostd"], {
-      cwd: root,
-      stdio: "inherit",
-    });
-  const githostd = installed ?? join(root, "target", "debug", "githost-runner");
+  // githostd, as the person will have built it.
+  execFileSync("cargo", ["build", "--offline", "-q", "-p", "githostd"], {
+    cwd: root,
+    stdio: "inherit",
+  });
+  const githostd = join(root, "target", "debug", "githost-runner");
 
   // The person, as an administrator hands one in: made, then signed in once through their link.
   // A sign-in link is made in the administrator's signed-in session, never with a token.
@@ -366,22 +364,26 @@ async function main(): Promise<void> {
   const dir = repo.full_name.split("/")[1] ?? "work";
   const sessionsPath = `/api/v3/users/${agent.login}/sessions`;
 
-  // Add this machine as the person does on githost's page, join it with the credential they're shown,
-  // then point githostd at the fake claude. This sandbox refuses Unix sockets, so the helpers listen on
-  // loopback. A Claude Code login that has run once: join marks the agents' folder trusted in it
+  // Add this machine with a code, as the person and the computer do (tests/runner/join.ts), then point
+  // githostd at the fake claude. This sandbox refuses Unix sockets, so the helpers listen on loopback.
+  // A Claude Code login that has run once: trust marks the agents' folder trusted in it, as join does
   // (the fake, like `claude --bg`, refuses an untrusted folder).
   mkdirSync(join(home, "claude"), { recursive: true });
   writeFileSync(join(home, "claude", ".claude.json"), '{"numStartups": 1}');
-  const added = await ok<{ token: string }>(
-    "POST",
-    "/api/v3/user/runners",
-    person.token,
-    { name: `test-${R}`, capacity: 2 },
-  );
-  execFileSync(githostd, ["join", "--home", home, "--host", BASE], {
+  const joined = await joinComputer(BASE, {
+    session: webSession,
+    name: `test-${R}`,
+    capacity: 2,
+  });
+  writeRunnerHome(home, {
+    host: BASE,
+    token: joined.token,
+    account: joined.account,
+    capacity: 2,
+  });
+  execFileSync(githostd, ["trust", "--home", home], {
     env: { ...process.env, CLAUDE_CONFIG_DIR: join(home, "claude") },
-    input: `${added.token}\n`,
-    stdio: ["pipe", "inherit", "inherit"],
+    stdio: "inherit",
   });
   const cfg = JSON.parse(
     readFileSync(join(home, "config.json"), "utf8"),

@@ -15,6 +15,7 @@
     "./subrequest-budget": "./src/subrequest-budget.ts",
     "./git-identity": "./src/git-identity.ts",
     "./client-ip": "./src/client-ip.ts",
+    "./requester": "./src/requester.ts",
     "./http-error": "./src/http-error.ts",
     "./page-skip": "./src/page-skip.ts",
     "./sliced": "./src/sliced.ts",

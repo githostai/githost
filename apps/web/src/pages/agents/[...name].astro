@@ -828,7 +828,7 @@ const haltRunner = live === undefined ? null : (() => {
                 <p class="hint">It holds from its next start{live ? ": the session it has now stays where it is" : ""}. The agents it starts run there too.</p>
               </>
             ) : (
-              <p>There’s nowhere to choose yet. <a href={startOwner?.org === true ? `/orgs/${encodeURIComponent(startOwner.login)}/settings/runners?new=1` : "/settings/runners?new=1"}>Connect a computer</a>{startClaude?.containers === true && startOwner !== null && <>, or <a href={claudeKeyPath(startOwner)}>set a Claude API key</a> to run it on githost</>}.</p>
+              <p>There’s nowhere to choose yet. <a href={startOwner?.org === true ? `/orgs/${encodeURIComponent(startOwner.login)}/settings/runners#add-computer` : "/settings/runners#add-computer"}>Add a computer</a>{startClaude?.containers === true && startOwner !== null && <>, or <a href={claudeKeyPath(startOwner)}>set a Claude API key</a> to run it on githost</>}.</p>
             )}
           </div>
           <div class="set-foot">

@@ -245,6 +245,10 @@ function actsAnonymously(opened: OpenedClaims): boolean {
 
 const ACCEPTANCE: Accept = { iss: ["api"], purpose: "acceptance" };
 const CREATE: Accept = { iss: ["api"], purpose: "create" };
+/** A code a computer joins with, and the join it answers. */
+const JOIN_CODE = "7QK2M4XD9TWH";
+const JOIN_ID = "101-" + "0".repeat(32);
+const JOIN: Accept = { iss: ["api"], purpose: "join" };
 const IMPORTS: Accept = { iss: ["api"], purpose: "imports" };
 const EXPORT: Accept = { iss: ["api"], purpose: "export" };
 /** A site administrator's export and restore, as RepoService takes it beside EXPORT. */
@@ -693,6 +697,25 @@ async function fakeRateLate(s: Sent): Promise<Answer> {
 const TAKEN_AGENT = "taken";
 
 /** auth's `POST /service/acceptance/agents`: S(api, acceptance), acting for no one. */
+/** The code a computer joins with here (JOIN_CODE), at person 101's: anything else is the one 404. */
+async function fakeServiceJoin(s: Sent): Promise<Answer> {
+  const opened = await claimsOr(s, "auth", JOIN);
+  if (isAnswer(opened)) return opened;
+  if (!actsAnonymously(opened))
+    return { status: 403, body: { message: "not anonymous" } };
+  if (field(s.body, "code") !== JOIN_CODE)
+    return { status: 404, body: { type: "not-found", message: "Not Found" } };
+  return {
+    status: 200,
+    body: {
+      join: JOIN_ID,
+      account: "mona",
+      words: ["apple", "river", "stone"],
+      expiresIn: 899,
+    },
+  };
+}
+
 async function fakeAcceptanceAgent(s: Sent): Promise<Answer> {
   const opened = await claimsOr(s, "auth", ACCEPTANCE);
   if (isAnswer(opened)) return opened;
@@ -859,6 +882,8 @@ async function fakeAuth(
     return await fakeVerify(s, accounts);
   if (s.method === "POST" && s.path === "/service/acceptance/agents")
     return await fakeAcceptanceAgent(s);
+  if (s.method === "POST" && s.path === "/service/join")
+    return await fakeServiceJoin(s);
   if (s.path.startsWith("/service/signin/links"))
     return await fakeSignInLinks(s);
   if (
@@ -5692,6 +5717,8 @@ export type { AccountName, Answer, FakeReach, FakeWorld, Sent };
 export {
   ADMIN,
   DIRECTORY,
+  JOIN_CODE,
+  JOIN_ID,
   MADE_ACCOUNT_ID,
   NEW_REPO_ID,
   REPO_VIEW,

@@ -462,61 +462,6 @@ function requireForThis({ caller, context }: Account.ContextAccess): void {
 }
 
 /**
- * GET /tokens/:tokenId/runners?after=&limit=: the runners this account's token registered, here or at
- * an organization, by id, removed since or not. Read as getTokenAgents is.
- */
-function getTokenRunners(
-  access: Account.ContextAccess,
-  tokenId: string,
-  params: URLSearchParams,
-): Response {
-  AccountOps.requireNotSession(access);
-  AccountOps.requireFullCredential(access);
-  AccountOps.requireSelf(access);
-  const limit = pageLimit(params);
-  const rows = CredentialSql.pageTokenRunners(
-    access.context.sql,
-    tokenId,
-    params.get("after") ?? "",
-    limit + 1,
-  );
-  const runners = rows.slice(0, limit);
-  return AccountOps.json({
-    runners,
-    next: rows.length > limit ? (runners.at(-1)?.runnerId ?? null) : null,
-  } satisfies Credential.TokenRunners);
-}
-
-/**
- * POST /tokens/:tokenId/runners `{ownerId, runnerId, name}`: auth recording, for this account, a
- * runner its token is about to register for an organization (`S(auth, runner)`).
- */
-async function postTokenRunner(
-  access: Account.ContextAccess,
-  tokenId: string,
-  request: Request,
-): Promise<Response> {
-  requireForThis(access);
-  const body = await AccountOps.readJson(request);
-  if (
-    !AccountOps.isRecord(body) ||
-    typeof body.ownerId !== "number" ||
-    !Number.isSafeInteger(body.ownerId) ||
-    body.ownerId <= 0 ||
-    typeof body.runnerId !== "string" ||
-    typeof body.name !== "string"
-  )
-    throw invalid("Expected {ownerId, runnerId, name}");
-  CredentialSql.insertTokenRunner(
-    access.context.sql,
-    tokenId,
-    { ownerId: body.ownerId, runnerId: body.runnerId, name: body.name },
-    Date.now(),
-  );
-  return new Response(null, { status: 204 });
-}
-
-/**
  * POST /tokens/:tokenId/agents `{agentId}`: auth recording, for this account, an agent its token is
  * about to be issued a token for (`S(auth, tree)`). A repeat changes nothing.
  */
@@ -677,7 +622,6 @@ export {
   deleteTokensEnding,
   getApp,
   getTokenAgents,
-  getTokenRunners,
   getTokens,
   getTokensEnding,
   postBrowserCode,
@@ -688,7 +632,6 @@ export {
   postTokenAgent,
   postTokenExported,
   postTokenRotate,
-  postTokenRunner,
   postTokens,
   postTokensEnding,
   postTokensFull,

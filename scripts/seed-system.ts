@@ -2353,7 +2353,7 @@ const ci = await failedRun();
 note(0);
 const runners = await seedRunners({
   base: BASE,
-  human: { name: human.name, token: human.token },
+  human: { name: human.name, token: human.token, session: human.session },
   org: ORG,
   issue: i1.number,
   orbitIssue: issueOf("diacritics"),

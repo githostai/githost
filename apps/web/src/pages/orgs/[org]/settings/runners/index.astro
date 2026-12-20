@@ -10,7 +10,7 @@ import { readOrg } from "../../../../../lib/account/orgs";
 import { flash } from "../../../../../lib/page";
 import { runnersAndRemoved, runnersPost } from "../../../../../lib/account/runners";
 import { claudeHere, claudeKeyPath } from "../../../../../lib/account/start";
-import type { Runner } from "../../../../../lib/sessions";
+import type { JoinMade } from "../../../../../lib/account/join";
 
 const org = Astro.params.org!;
 const { services } = Astro.locals;
@@ -18,16 +18,15 @@ const o = await readOrg(services, org);
 if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
 const here = runnersPath(o.login);
 let formError: string | null = null;
-let created: { runner: Runner; token: string } | null = null;
+let made: JoinMade | null = null;
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const r = await runnersPost(services, { ...o, type: "Organization" }, here, form);
   if ("redirect" in r) return Astro.redirect(r.redirect, 303);
   if ("formError" in r) formError = r.formError;
-  else created = { runner: r.created, token: r.token };
+  else made = r.made;
 }
 const [{ runners, removed }, claude] = await Promise.all([runnersAndRemoved(services, o), claudeHere(services, o.id)]);
-const showForm = (Astro.url.searchParams.get("new") === "1" && created === null) || formError !== null;
 const note = flash(Astro.url);
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title={`Runners`} current="runners">
@@ -39,7 +38,7 @@ const note = flash(Astro.url);
       <p class="ro-d">{claude?.containers === true ? <>On githost, on a Claude credential {o.login} keeps as a <a href={claudeKeyPath({ login: o.login, org: true })}>Codespaces secret</a>, or on computers of {o.login}’s.</> : `Computers that run ${o.login}’s agents’ sessions. One takes work from githost when it’s on; nothing listens on a port.`}</p>
     </div>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    <RunnerList runners={runners} removed={removed} here={here} showForm={showForm} formError={formError} created={created} host={Astro.url.origin} whose={o.login} />
+    <RunnerList runners={runners} removed={removed} here={here} formError={formError} made={made} host={Astro.url.origin} whose={o.login} />
   </div>
 </SettingsLayout>
 <style>

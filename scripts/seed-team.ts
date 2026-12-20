@@ -30,6 +30,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { joinComputer } from "../tests/runner/join.ts";
 import { claimFirstAdminSession } from "../tests/signin/claim.ts";
 import { longTranscript } from "./seed-transcript.ts";
 
@@ -961,12 +962,15 @@ for (const name of ["host", "program", "trials", "books"]) {
   });
   cloneUrls.set(`${ORG}/${name}`, String(r.clone_url));
 }
-const runner = await call("POST", `/api/v3/orgs/${ORG}/runners`, maraToken, {
+// The organization's computer, added with a code as mara, signed in, does it (tests/runner/join.ts).
+const runner = await joinComputer(BASE, {
+  session: maraSession,
+  org: ORG,
   name: "studio",
   capacity: 40,
 });
-const runnerId = String(runner.id);
-const runnerToken = String(runner.token);
+const runnerId = runner.id;
+const runnerToken = runner.token;
 out.runner = { id: runnerId, token: runnerToken };
 const R = (
   method: string,
