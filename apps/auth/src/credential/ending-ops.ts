@@ -17,6 +17,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as AccountOps from "../account/account-ops.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
 import type * as Account from "../account/account.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import type * as Client from "../client.ts";
@@ -419,7 +420,10 @@ async function carryOn(
   if (
     revokedAt !== null ||
     retiredAt !== null ||
-    EndingSql.moveLastEnd(sql, entity.accountId, expiresAt) === 0
+    // An act, so the audit log keeps each token's end as it was and as it is (audit_token_changed).
+    AuditActs.act(context, { actor: AuditActs.actorOf(access), now }, () =>
+      EndingSql.moveLastEnd(sql, entity.accountId, expiresAt),
+    ) === 0
   )
     throw new HttpError({
       status: 409,

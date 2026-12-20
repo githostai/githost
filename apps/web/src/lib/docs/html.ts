@@ -106,10 +106,7 @@ export function transform(html: string, ctx: TransformContext): Transformed {
     const s = ctx.shot(name);
     if (s === undefined) {
       missingShots.push(name);
-      return {
-        html: `<span class="docs-shot-missing">Screenshot to come: ${alt}</span>`,
-        caption,
-      };
+      return { html: "", caption: undefined };
     }
     const phone = (u: string, scheme: string): string =>
       `<source media="(max-width: 40rem) and (prefers-color-scheme: ${scheme})" srcset="${u}">`;
@@ -124,6 +121,7 @@ export function transform(html: string, ctx: TransformContext): Transformed {
   html = html.replace(/<p>\s*(<img\s[^>]*>)\s*<\/p>/g, (m, img: string) => {
     const p = picture(img);
     if (p === undefined) return m;
+    if (p.html === "") return "";
     const caption =
       p.caption === undefined || p.caption === ""
         ? ""

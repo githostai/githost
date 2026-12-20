@@ -1608,6 +1608,18 @@ function originOf(
     : { by: token.madeBy, at: token.createdAt };
 }
 
+/** Whether this account's token `tokenId` has ended by `now`: revoked, or past its expiry. */
+function isEnded(
+  context: Account.Context,
+  tokenId: string,
+  now: number,
+): boolean {
+  const { accountId } = context.entity;
+  const token = CredentialSql.select(context.sql, { accountId, tokenId });
+  // Ended tokens are kept 90 days, so one that isn't here ended long ago.
+  return token === undefined || !Credential.isLive(token, now);
+}
+
 /** The caller as a token's giver; nobody when it's no principal. */
 function giverOf(access: Account.ContextAccess): CredentialGiver {
   const principal = AccountOps.principalOf(access);
@@ -1637,6 +1649,11 @@ interface CredentialMint
   readonly ownHands: boolean;
   /** A rotation's: the old token's app id, kept, null too. Undefined: a new one (a session's none). */
   readonly appId?: number | null | undefined;
+  /**
+   * A rotation's: the old token's last use, kept, so the token's own reads on. A use of the new value
+   * moves it past the row's createdAt; before then, the new value hasn't been used. Undefined: never used.
+   */
+  readonly lastUsedAt?: number | null | undefined;
   /** The act this token is part of (a rotation's, which ends the old one too). Undefined: its own. */
   readonly act?: string | undefined;
 }
@@ -1746,6 +1763,9 @@ function store(
         originBy: params.origin?.by ?? null,
         originAt: params.origin?.at ?? null,
         ...(params.appId === undefined ? {} : { appId: params.appId }),
+        ...(params.lastUsedAt === undefined
+          ? {}
+          : { lastUsedAt: params.lastUsedAt }),
       }),
   );
   if (params.kind === "p") scheduleAfterChange(context);
@@ -2039,7 +2059,7 @@ const earlier = (a: number | null, b: number | null): number | null =>
  */
 function expiryAt(
   context: Account.Context,
-  { expires, full }: Credential.TokenCreateBody,
+  { expires, full }: Pick<Credential.TokenCreateBody, "expires" | "full">,
   now: number,
   end: number | null,
 ): number | null {
@@ -2253,6 +2273,8 @@ async function rotateToken(
   now: number,
   by: CredentialGiver,
   mayFull: boolean,
+  /** A new end, judged as making one is (Renew…); null keeps its lifetime as it was. */
+  expires: Credential.Expiry | null = null,
 ): Promise<{ rotated: Credential.TokenRotated; bumped: boolean }> {
   const ref = { accountId: context.entity.accountId, tokenId };
   const old = CredentialSql.select(context.sql, ref);
@@ -2277,24 +2299,32 @@ async function rotateToken(
       name: old.name,
       ownHands: old.ownHands,
       appId: old.appId,
+      lastUsedAt: old.lastUsedAt,
       full: old.full,
       permissions: old.permissions,
       repositories: old.repositories,
       refs: old.refs,
       paths: old.paths,
       agentsOrg: old.agentsOrg,
-      expiresAt: earlier(
-        old.expiresAt === null ? null : now + (old.expiresAt - old.createdAt),
-        by.end,
-      ),
+      expiresAt:
+        expires === null
+          ? earlier(
+              old.expiresAt === null
+                ? null
+                : now + (old.expiresAt - old.createdAt),
+              by.end,
+            )
+          : expiryAt(context, { expires, full: old.full }, now, by.end),
       openedBy: null,
     },
     now,
   );
   // After the await: the old token may have been revoked meanwhile; ending it again changes nothing.
-  AuditActs.act(context, { actor: by.actor, now, act }, () =>
-    CredentialSql.revoke(context.sql, ref, now),
-  );
+  // The token goes on as the new row; the old value is marked replaced, so the list neither shows nor reads it.
+  AuditActs.act(context, { actor: by.actor, now, act }, () => {
+    CredentialSql.revoke(context.sql, ref, now);
+    CredentialSql.markReplaced(context.sql, ref);
+  });
   const sessions = CredentialSql.deleteSessionsOpenedBy(context.sql, ref);
   scheduleAfterChange(context);
   const bumped = AgentsOps.bumpGrantVersion(context, now);
@@ -2305,6 +2335,160 @@ async function rotateToken(
       ended: { tokenId, sessions },
     },
     bumped,
+  };
+}
+
+/** PATCH /tokens/:tokenId's body, for a token of an account of this `type`: 422 on a bad field. */
+function parseTokenChange(
+  type: Account.Def["type"],
+  body: unknown,
+  now: number,
+): Credential.TokenChangeBody {
+  if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
+  const { name, permissions, repositories, expiresAt } = body;
+  if (body.refs !== undefined || body.paths !== undefined)
+    throw invalid(
+      "refs and paths: a token's own are made with it and aren't changed; branch rules and CODEOWNERS hold who may change what",
+    );
+  if (
+    type !== "User" &&
+    (permissions !== undefined || repositories !== undefined)
+  )
+    throw invalid(
+      "An agent's token changes only its name and end: what the agent may do is its own, in each repository",
+    );
+  const named =
+    name === undefined
+      ? undefined
+      : type === "User"
+        ? requireTokenName(name)
+        : agentTokenName(name);
+  let scopes: Readonly<Record<string, "read" | "write">> | undefined;
+  if (permissions !== undefined) {
+    const read = Agents.readScopes(
+      permissions,
+      "permissions",
+      PERSONAL_TOKEN_NAMES,
+    );
+    if (typeof read === "string") throw invalid(read);
+    scopes = read;
+  }
+  if (repositories !== undefined && !isRepositories(repositories))
+    throw invalid(
+      'repositories: "all" or at most ' + MAX_GRANT_REPOS + " repository ids",
+    );
+  if (
+    expiresAt !== undefined &&
+    (typeof expiresAt !== "number" ||
+      !Number.isSafeInteger(expiresAt) ||
+      expiresAt <= now)
+  )
+    throw invalid("expires_at: a time after now, earlier than its end");
+  return {
+    name: named,
+    permissions: scopes,
+    repositories,
+    expiresAt,
+  };
+}
+
+/** Whether `next` may do anything `was` couldn't: a permission or a repository more (refs and paths don't change). */
+function widens(was: Credential.Limits, next: Credential.Limits): boolean {
+  const more = Object.entries(next.permissions).some(
+    ([k, v]) =>
+      was.permissions[k] === undefined ||
+      (was.permissions[k] === "read" && v === "write"),
+  );
+  const had = was.repositories;
+  const repos =
+    had !== "all" &&
+    (next.repositories === "all" ||
+      next.repositories.some((id) => !had.includes(id)));
+  return more || repos;
+}
+
+/** The words for a token that would widen itself: a leaked copy must never get more than it had. */
+const noWideningItself = (): HttpError =>
+  new HttpError({
+    status: 403,
+    type: "forbidden",
+    message:
+      "A token can't widen itself: it may narrow itself, rename itself or end sooner. Widen it from a full credential, signed in",
+  });
+
+/**
+ * Change a live personal token in place (githost#548): its name, its limits, or an earlier end.
+ * `itself`: the token being changed is the credential asking, so it may only narrow. Whoever else
+ * asks was judged as making it would be. A full-access token has no limits, so only its name and an
+ * earlier end. Whether its account's grant version went up (an agent's), for the route to deliver.
+ */
+function changeToken(
+  context: Account.Context,
+  tokenId: string,
+  body: Credential.TokenChangeBody,
+  now: number,
+  actor: Audit.Actor,
+  itself: boolean,
+): { view: Credential.View; bumped: boolean } {
+  const ref = { accountId: context.entity.accountId, tokenId };
+  const old = CredentialSql.select(context.sql, ref);
+  if (old === undefined || old.kind !== "p" || !Credential.isLive(old, now))
+    throw noSuchToken();
+  const limitsAsked =
+    body.permissions !== undefined || body.repositories !== undefined;
+  if (old.full && limitsAsked)
+    throw invalid(
+      "A full-access token has no limits to change: rename it, end it sooner, or make a fine-grained one",
+    );
+  const next: Credential.Changed = {
+    name: body.name ?? old.name,
+    permissions: body.permissions ?? old.permissions,
+    repositories: body.repositories ?? old.repositories,
+    refs: old.refs,
+    paths: old.paths,
+    expiresAt: body.expiresAt ?? old.expiresAt,
+  };
+  // A backup's token is made by its administrator, signed in, and stays what it was made as.
+  if (isInstanceExport(old.permissions) !== isInstanceExport(next.permissions))
+    throw invalid(
+      "instance_export: a backup's token is made as one, and stays one: make a new token",
+    );
+  if (
+    body.expiresAt !== undefined &&
+    old.expiresAt !== null &&
+    body.expiresAt > old.expiresAt
+  )
+    throw invalid(
+      "expires_at: a token ends later only by renewing it (POST /tokens/:tokenId/rotate with a new end), which gives a new value",
+    );
+  if (itself && widens(old, next)) throw noWideningItself();
+  const limitsMoved =
+    JSON.stringify([old.permissions, old.repositories]) !==
+      JSON.stringify([next.permissions, next.repositories]) ||
+    old.expiresAt !== next.expiresAt;
+  if (!limitsMoved && old.name === next.name)
+    return { view: viewOf(old), bumped: false };
+  const changed = AuditActs.act(context, { actor, now }, () =>
+    CredentialSql.change(context.sql, ref, next),
+  );
+  if (changed === undefined) throw noSuchToken();
+  if (!limitsMoved) return { view: viewOf(changed), bumped: false };
+  // What it may do moved: the sessions its sign-ins opened end, as on revoking, and an agent's
+  // grant version goes up, so a seal from before is refused at repo.
+  CredentialSql.deleteSessionsOpenedBy(context.sql, ref);
+  scheduleAfterChange(context);
+  return {
+    view: viewOf(changed),
+    bumped: AgentsOps.bumpGrantVersion(context, now),
+  };
+}
+
+/** POST /tokens/:tokenId/rotate's body: empty, or a new end, as making one takes it. 422 otherwise. */
+function parseRotateBody(body: unknown, now: number): Credential.RotateBody {
+  if (body === null || body === undefined) return { expires: null };
+  if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
+  return {
+    expires: body.expires === undefined ? null : parseExpiry(body.expires, now),
   };
 }
 
@@ -2491,6 +2675,7 @@ function standsByHash(
 
 export {
   originOf,
+  isEnded,
   mintBrowserCode,
   openBrowser,
   parseBrowserCodeBody,
@@ -2511,6 +2696,9 @@ export {
   openSession,
   parseFullTokenBody,
   parseTokenBody,
+  parseTokenChange,
+  parseRotateBody,
+  changeToken,
   parseFrontVerifyBody,
   parseServiceVerifyBody,
   parseVerifyBody,

@@ -58,10 +58,10 @@ async function receiveAccountMessage(
   message: AccountMessage,
 ): Promise<void> {
   switch (message.type) {
+    case "agents/made":
     case "agents/member-left":
     case "agents/owner-demoted":
     case "agents/repath":
-    case "agents/retell":
       return await AgentsActor.receive(access, message);
     case "audit/deliver":
       return await AuditActor.receive(access, message);

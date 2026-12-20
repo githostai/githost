@@ -11,9 +11,13 @@ import type {
 import type { Principal, Sub } from "@githost/lib/claims";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as PacksActor from "../src/packs/packs-actor.ts";
+import * as ReplicationOps from "../src/replication/replication-ops.ts";
 import { portsFromEnv } from "../src/repo/ports.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
+import type * as Ingest from "../src/tenant/ingest/ingest.ts";
+import * as WikiIndexOps from "../src/wiki/wiki-index-ops.ts";
+import * as WikiIndexSql from "../src/wiki/wiki-index-sql.ts";
 import { wikiPort } from "../src/wiki/wiki-port.ts";
 import type * as Wiki from "../src/wiki/wiki.ts";
 import { addRepo } from "./directory.ts";
@@ -52,8 +56,13 @@ let hold: ((s: Wiki.Sync | null) => Promise<void>) | undefined;
 const gone: number[] = [];
 const packs = new Map<string, string[]>();
 
+/** What each Tenant was sent, in order. */
+const sent: { readonly tenant: number; readonly body: Ingest.DeliverBody }[] =
+  [];
+
 beforeEach(() => {
   gone.length = 0;
+  sent.length = 0;
   packs.clear();
   roles.clear();
   tells = false;
@@ -102,11 +111,11 @@ async function wire(repoId: number): Promise<void> {
         settle: async (_tenant, x) => {
           if (x.gone === true) gone.push(x.repoId);
         },
-        // Nothing of the owner's is kept here: it takes what it's sent.
-        deliver: async (_tenant, b) => ({
-          acked: b.events.at(-1)?.seq ?? 0,
-          refused: [],
-        }),
+        // Nothing of the owner's is kept here but what it was sent: it takes it all.
+        deliver: async (tenant, b) => {
+          sent.push({ tenant, body: b });
+          return { acked: b.events.at(-1)?.seq ?? 0, refused: [] };
+        },
         audit: () => Promise.resolve(),
         unlist: () => Promise.resolve(),
       },
@@ -670,5 +679,126 @@ describe("a wiki follows its repository", () => {
     expect([401, 403]).toContain(await purge(OWNER, "auth", p.repoId));
     expect(await purge(between, "repo", p.repoId + 1000)).toBe(422);
     expect(await status(OWNER, p.wikiId)).toBe(200);
+  });
+});
+
+describe("a wiki's pages on their way to the payer's Tenant (#442)", () => {
+  const indexed = (
+    p: Pair,
+    f: (s: DurableObjectState["storage"]["sql"]) => void,
+  ): Promise<void> => sql(p.wikiId, f);
+  const page = (path: string, body: string) => ({
+    path,
+    blob: body.length.toString(16).padStart(40, "0"),
+    title: path.replace(/\.md$/, ""),
+    body,
+  });
+
+  /** The wiki hands over what it has, and its repository sends what it recorded. */
+  async function pass(p: Pair): Promise<void> {
+    await runInDurableObject(domain(p.wikiId), async (i: RepoDomain) => {
+      const c = i.initContext(reads(env.directory));
+      if (c === undefined) throw new Error("no wiki");
+      await WikiIndexOps.share(c);
+    });
+    await runInDurableObject(domain(p.repoId), async (i: RepoDomain) => {
+      const c = i.initContext(reads(env.directory));
+      if (c === undefined) throw new Error("no repository");
+      await ReplicationOps.fanoutQueued(c);
+      // A Tenant that missed one (the first, sent as the repository was made, before these ports)
+      // has the rest held for it until its retry, which takes them all.
+      for (const { id } of [OWNER, OTHER])
+        await ReplicationOps.retryQueued(c, "tenant:" + String(id));
+    });
+  }
+
+  /** Each wiki page event sent, as "tenant stream +path: text" or "tenant stream -path". */
+  const pages = (): string[] =>
+    sent.flatMap(({ tenant, body }) =>
+      body.events.flatMap((e) => {
+        const to = `${String(tenant)} r${String(body.stream.id)} `;
+        if (!("type" in e)) return [];
+        if (e.type === "wiki/page") return [`${to}+${e.path}: ${e.text}`];
+        return e.type === "wiki/page-removed" ? [`${to}-${e.path}`] : [];
+      }),
+    );
+
+  it("go in their repository's stream, and all of them again to a new payer, never to the old one", async () => {
+    const p = await withWiki("private");
+    await indexed(p, (s) => {
+      WikiIndexSql.insertPage(s, page("Home.md", "Deploying the site"));
+      WikiIndexSql.insertPage(s, page("Old.md", "Old words"));
+    });
+    await pass(p);
+    const from = `11 r${String(p.repoId)} `;
+    expect(pages()).toEqual([
+      from + "+Home.md: Deploying the site",
+      from + "+Old.md: Old words",
+    ]);
+
+    sent.length = 0;
+    await indexed(p, (s) => {
+      WikiIndexSql.deletePages(s, ["Old.md"]);
+    });
+    await pass(p);
+    expect(pages()).toEqual([from + "-Old.md"]);
+
+    sent.length = 0;
+    await addRepo(env.directory, {
+      ownerId: OTHER.id,
+      owner: "other",
+      repoId: next++,
+      name: "theirs-" + String(next),
+    });
+    // A person's move, on their own seal, as the API sends it.
+    const moved = await call(
+      {
+        kind: "service",
+        purpose: "transfer",
+        on: await testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: OWNER,
+        }),
+      },
+      p.repoId,
+      "POST",
+      "/transfer",
+      { from: OWNER.id, to: OTHER.id, toTenant: OTHER.id, reason: "user" },
+      "api",
+    );
+    expect(moved.status).toBe(200);
+    await moved.body?.cancel();
+    // The wiki learns whose it is at its next request, as ever.
+    expect(await status(OTHER, p.wikiId)).toBe(200);
+    await pass(p);
+    expect(pages()).toEqual([
+      `12 r${String(p.repoId)} +Home.md: Deploying the site`,
+    ]);
+    const last = sent
+      .filter((x) => x.tenant === OWNER.id)
+      .flatMap((x) => x.body.events)
+      .at(-1);
+    expect(last).toMatchObject({ type: "repo/removed", repoId: p.repoId });
+  });
+
+  it("are taken from its own wiki only", async () => {
+    const p = await withWiki("private");
+    const other = await withWiki("public");
+    await expect(
+      wikiPort(env).share(p.repoId, {
+        wikiId: other.wikiId,
+        pages: [{ path: "Home.md", page: null }],
+      }),
+    ).rejects.toThrow("this isn't that wiki's repository");
+    await pass(p);
+    expect(pages()).toEqual([]);
+    // Nor from anyone who isn't githost's own code, its owner included.
+    expect(CLOSED.concat(403)).toContain(
+      await status(OWNER, p.repoId, "POST", "/wiki/shared", {
+        wikiId: p.wikiId,
+        pages: [],
+      }),
+    );
   });
 });

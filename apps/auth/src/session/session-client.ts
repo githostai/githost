@@ -435,14 +435,6 @@ async function putSessionListed(
   });
 }
 
-/** `POST /session/retell`: at the agent, its owner asks it to tell its listing row again (auth `retell`). */
-async function retell(
-  access: Client.AccountAccess,
-  ref: Account.Ref,
-): Promise<void> {
-  await Client.callAccount(access, ref, "POST", "/session/retell", null);
-}
-
 /** `POST /session/usage`: the agent reports its turns' usage. */
 async function reportUsage(
   access: Client.AccountAccess,
@@ -797,7 +789,6 @@ export {
   covered,
   sessionHeard,
   putSessionListed,
-  retell,
   reportUsage,
   claudeUsed,
   getUsageGoals,

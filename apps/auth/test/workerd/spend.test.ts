@@ -35,8 +35,10 @@ import type * as Session from "../../src/session/session.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import * as UsageCauseOps from "../../src/usage/usage-cause-ops.ts";
 import * as UsageGoalOps from "../../src/usage/usage-goal-ops.ts";
+import { HttpError } from "@githost/lib/http-error";
 import * as UsageOps from "../../src/usage/usage-ops.ts";
 import { expectWithin, spentBy } from "./rows-spent.ts";
+import { countRowsAt, expectWithinRoute, type Rows } from "./rows-at.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
   ACCOUNTS,
@@ -81,6 +83,40 @@ async function world(): Promise<void> {
       Date.now(),
     );
   });
+}
+
+/** The agent's compact state, as a session's move would leave it: its one session, in that state. */
+function standsAs(
+  { sql }: Account.Context,
+  compact: { state: "asleep" | "running"; since: number; session: string },
+): void {
+  const ref = { accountId: ACCOUNTS.agent, id: compact.session };
+  if (SessionSql.select(sql, ref) === undefined)
+    SessionSql.insert(
+      sql,
+      {
+        ...ref,
+        runner: "r1",
+        runnerOwnerId: ACCOUNTS.person,
+        startedBy: ACCOUNTS.person,
+        goal: null,
+        message: null,
+        renews: null,
+        resumes: null,
+        metered: false,
+        place: "computer",
+      },
+      compact.since,
+    );
+  sql
+    .exec(
+      "UPDATE Session SET state = ?, since = ? WHERE accountId = ? AND id = ? RETURNING id",
+      compact.state,
+      compact.since,
+      ref.accountId,
+      ref.id,
+    )
+    .toArray();
 }
 
 /** A call to one of the world's Accounts as `as`, answered as status and JSON. */
@@ -585,7 +621,10 @@ describe("usage", () => {
     });
 
   /** `days` closed days back from four days ago, a spend a day on each of `goals`, and three today. */
-  async function aged(days: number, goals: number): Promise<number> {
+  async function aged(
+    days: number,
+    goals: number,
+  ): Promise<{ wake: number; days: Rows; goals: Rows }> {
     await world();
     await funded(100_000_000);
     const now = Date.now();
@@ -698,17 +737,181 @@ describe("usage", () => {
           ),
         q,
       ).toThrow(/by=session names its sessions/);
-    return await wakeRows();
+    // What a page of days or goals reads, each from a cold wake: a carried row for each day or goal
+    // it shows, past what the open days hold.
+    const read = async (
+      path: string,
+    ): Promise<Rows & { readonly body: unknown }> => {
+      await inAgent(ACCOUNTS.agent, (context) => {
+        context.sql.exec("UPDATE SpendTold SET rev = rev + 1");
+      });
+      const count = await countRowsAt("agent");
+      const said = await call(
+        ACCOUNTS.agent,
+        await seal("person"),
+        "GET",
+        path,
+        null,
+      );
+      expect(said.status, path).toBe(200);
+      return { ...count(), body: said.body };
+    };
+    const daysRead = await read("/usage/days?days=92");
+    // Each day shown, a row for each model (UsageOps.getDays counts them).
+    expectWithinRoute(
+      "GET /usage/days",
+      daysRead,
+      (daysRead.body as Session.Days).days.reduce(
+        (n, d) => n + Math.max(1, d.models.length),
+        0,
+      ),
+    );
+    const goalsRead = await read("/usage/goals?limit=50");
+    expectWithinRoute("GET /usage/goals", goalsRead);
+    // What telling a goal's repository and a rule's reads: the goal's or rule's carried sum alone.
+    const told = async (
+      type: "usage/goal" | "usage/cause",
+      tell: (context: Account.Context) => Promise<void>,
+    ): Promise<void> => {
+      const rows = await inAgent(ACCOUNTS.agent, async (context) => {
+        context.sql.exec("UPDATE SpendTold SET rev = rev + 1");
+        return await spentBy(context, tell);
+      });
+      console.log(
+        "ROWS " +
+          type +
+          ": " +
+          String(rows.read) +
+          " R, " +
+          String(rows.written) +
+          " W",
+      );
+      expectWithin(type, rows);
+    };
+    await told("usage/goal", (context) =>
+      UsageGoalOps.tellGoal(context, {
+        type: "usage/goal",
+        goal: "mona/notes#0",
+        agentId: ACCOUNTS.agent,
+        chain: [ACCOUNTS.person],
+      }),
+    );
+    await told("usage/cause", (context) =>
+      UsageCauseOps.tellCause(context, {
+        type: "usage/cause",
+        rule: "rule:1:push:mona/notes#0",
+        agentId: ACCOUNTS.agent,
+      }),
+    );
+    return { wake: await wakeRows(), days: daysRead, goals: goalsRead };
   }
 
   let fresh = 0;
   it("closes each day no spend can still come into, and a wake reads the open days alone", async () => {
-    fresh = await aged(1, 1);
+    fresh = (await aged(1, 1)).wake;
   });
 
   it("reads as much on a wake however many days and goals are closed", async () => {
     expect(fresh).toBeGreaterThan(0);
-    expect(await aged(30, 6)).toBe(fresh);
+    expect((await aged(30, 6)).wake).toBe(fresh);
+  });
+
+  it("counts a writer's turn once, however late it's told again, and of a report only what's new (#541)", async () => {
+    await world();
+    // From its own budget: what it counts there, it counts by itself.
+    await funded(10_000_000);
+    const spent = async (): Promise<number> =>
+      (
+        await inAgent(ACCOUNTS.agent, (context) =>
+          BudgetSpendOps.standingHere(context, ACCOUNTS.agent),
+        )
+      ).used.microUsd;
+    const w = (n: number): string => "w-RITER_0123." + String(n);
+    expect((await report([turn(w(1), 1, 1)])).status).toBe(200);
+    const once = await spent();
+    expect(once).toBeGreaterThan(0);
+    // More than the last 64 ids counted, which is all an id of an older plugin's is checked against.
+    for (let b = 0; b < 6; b++)
+      expect(
+        (
+          await report(
+            Array.from({ length: 20 }, (_, i) => turn(w(2 + 20 * b + i), 2, 1)),
+          )
+        ).status,
+      ).toBe(200);
+    expect(await spent()).toBe(121 * once);
+    // The plugin sends again what it didn't hear an answer to, maybe days later.
+    expect((await report([turn(w(1), 1, 1)])).status).toBe(200);
+    expect(await spent()).toBe(121 * once);
+    // Counted but not heard, then sent with what came after: only that counts.
+    expect(
+      (
+        await report([
+          turn(w(120), 3, 1),
+          turn(w(121), 3, 1),
+          turn(w(122), 3, 1),
+        ])
+      ).status,
+    ).toBe(200);
+    expect(await spent()).toBe(122 * once);
+    // Another process on the same session counts from its own start.
+    expect((await report([turn("other_writer.1", 4, 1)])).status).toBe(200);
+    expect(await spent()).toBe(123 * once);
+  });
+
+  it("counts one report of a writer's at a time: one sent again while the first waits is told to wait (#541)", async () => {
+    await world();
+    const turns = Array.from({ length: 20 }, (_, i) =>
+      turn("concurrent_w." + String(1 + i), 1, 1),
+    );
+    const outcomes: unknown[] = [];
+    await counted(
+      ACCOUNTS.agent,
+      await callerOf(await seal("agent")),
+      async (access) => {
+        const send = () =>
+          UsageOps.reportUsage(access, { session: "s1", turns }, Date.now());
+        // The second comes while the first waits, as on the budget above: it reads the same mark.
+        outcomes.push(
+          ...(await Promise.allSettled([send(), send()])).map((r) =>
+            r.status === "fulfilled"
+              ? 200
+              : r.reason instanceof HttpError
+                ? r.reason.status
+                : String(r.reason),
+          ),
+        );
+        // Once the first is answered, the same report counts nothing more, and is answered.
+        await send();
+      },
+    );
+    expect(outcomes).toEqual([200, 503]);
+    expect(
+      await inAgent(ACCOUNTS.agent, (context) =>
+        context.sql
+          .exec<{ upTo: number }>("SELECT upTo FROM SessionTurnMark")
+          .toArray(),
+      ),
+    ).toEqual([{ upTo: 20 }]);
+  });
+
+  it("refuses a session's turns for good a week after it ended, and not before (#541)", async () => {
+    await world();
+    const ended = (ago: number) =>
+      inAgent(ACCOUNTS.agent, (context) =>
+        context.sql
+          .exec(
+            "UPDATE Session SET state = 'ended', endedAt = ? WHERE id = 's1' RETURNING id",
+            Date.now() - ago,
+          )
+          .toArray(),
+      );
+    await ended(6 * Ledger.DAY_MS);
+    expect((await report([turn("writer000001.1", 1, 1)])).status).toBe(200);
+    await ended(8 * Ledger.DAY_MS);
+    const late = await report([turn("writer000001.2", 1, 1)]);
+    expect(late.status).toBe(410);
+    expect(late.body).toMatchObject({ type: "too-late" });
   });
 
   it("counts a report's turns for the goal its session had then, and those with none as not said", async () => {
@@ -2255,6 +2458,10 @@ describe("budget", () => {
 
   it("goes on when funded: a fund that gives headroom back says resumed, and tells the agent", async () => {
     await world();
+    // Asleep: world's session is starting, which is up, and would hear its budget spent too.
+    await inAgent(ACCOUNTS.agent, (context) => {
+      standsAs(context, { state: "asleep", since: 1, session: "s1" });
+    });
     await funded(100);
     await report([turn("t1", 1, 10)]); // 200
     const fund = await call(
@@ -2761,22 +2968,12 @@ describe("setting a budget to a number", () => {
   const titles = async (id: number): Promise<unknown[]> =>
     (await deliveries(id)).map((d) => field(d, "subject", "title"));
 
-  /** The agent's compact state, as a session's move would leave it. */
-  const standsAs = (
-    { sql }: Account.Context,
-    compact: Session.Compact,
-  ): void => {
-    SessionSql.ensureState(sql, ACCOUNTS.agent);
-    SessionSql.writeState(sql, ACCOUNTS.agent, {
-      compact,
-      stopped: null,
-      heldAt: null,
-      listed: false,
-    });
-  };
-
   it("tells it of a raise it didn't run out for: its plugin may have stopped it on its own count", async () => {
     await world();
+    // Asleep until the test says otherwise: world's session is starting, which is up.
+    await inAgent(ACCOUNTS.agent, (context) => {
+      standsAs(context, { state: "asleep", since: 1, session: "s1" });
+    });
     await funded(5e6);
     await spendMicros(ACCOUNTS.agent, 4.9e6);
     // Asleep with $0.10 left: a raise isn't worth waking it for (sh-sysdog's ld-kill2 spent $0.29
@@ -2788,11 +2985,13 @@ describe("setting a budget to a number", () => {
         session: "s1",
       });
     });
+    // What it heard while its session was starting (world) isn't this test's.
+    const heardBefore = (await titles(ACCOUNTS.agent)).length;
     expect((await set(ACCOUNTS.agent, "person", 6e6, 5e6)).body).toMatchObject({
       set: true,
       resumed: false,
     });
-    expect(await titles(ACCOUNTS.agent)).toEqual([]);
+    expect((await titles(ACCOUNTS.agent)).slice(heardBefore)).toEqual([]);
     // Running with $0.10 left: githost hasn't counted it spent, but its plugin may have stopped it on
     // its own count, with its use not yet reported, and only this tells it to go on.
     await inAgent(ACCOUNTS.agent, (context) => {

@@ -2,14 +2,14 @@
 // README, archive) read, over repo's RepoService POST /code/:action. The Repo DO resolves refs by
 // name, fills a branch or tag page's tips, and joins who pushed each commit, so each read is one
 // /code call; web adds only what isn't Repo state, each a fixed join beside it:
-//   - commit emails → accounts (blame, branches): the directory read (directory/people.ts), at
+//   - commit emails → accounts (blame, branches, tags): the directory read (directory/people.ts), at
 //     most 2 D1 reads in parallel;
 //   - a page of branches → their open pull requests: collab's pulls, one call;
 //   - a page of tags → their releases: the releases aspect, one call.
 // The answers are the shapes the pages read (lib/api.ts Tree, Blob, Blame, ...).
 //
 // Bounds, in subrequests: every read 1, but blame 3 (code, directory 2), branches 5 (code, the
-// directory's repository and the pulls, directory 2), tags 2 (code, releases), and a search one a
+// directory's repository and the pulls, directory 2), tags 4 (code, releases, directory 2), and a search one a
 // repository it names, at most 5.
 
 import type {
@@ -605,7 +605,7 @@ export function codeReads(d: CodeReadDeps) {
         })),
       };
     },
-    /** A page of tags, newest commit first, each with its published release. */
+    /** A page of tags, newest commit first, each with its tip author's account and its published release. */
     tags: async (r: string, q: { page?: number; per_page?: number } = {}) => {
       const out: CodeBranches = await json(
         d,
@@ -615,13 +615,14 @@ export function codeReads(d: CodeReadDeps) {
       );
       const tagOf = (x: { name: string }) =>
         x.name.replace(/^refs\/tags\//, "");
-      const rel = new Map(
+      // The releases, and the account each tip's author email names (one call each, in parallel).
+      const [releases, person] = await Promise.all([
         out.branches.length > 0
-          ? (await d.joins.releasesForTags(r, out.branches.map(tagOf))).map(
-              (x) => [x.tag, x],
-            )
-          : [],
-      );
+          ? d.joins.releasesForTags(r, out.branches.map(tagOf))
+          : Promise.resolve([]),
+        d.joins.people(out.branches.map((b) => b.author.email)),
+      ]);
+      const rel = new Map(releases.map((x) => [x.tag, x]));
       return {
         total: out.total,
         listed: out.listed,
@@ -634,6 +635,7 @@ export function codeReads(d: CodeReadDeps) {
             name,
             oid: x.oid,
             author: x.author,
+            account: person(x.author.email),
             committedAt: x.committedAt,
             release:
               release !== undefined

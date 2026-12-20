@@ -27,6 +27,9 @@ const MEMBER_LEFT_PAGE = 8;
 /** A step's subrequests at most: the first one's directory read of who left, and its agents. */
 const MEMBER_LEFT_COST = 1 + MEMBER_LEFT_PAGE;
 
+/** askMade's subrequests at most: the agent, and the directory's read of who left. */
+const MADE_COST = 2;
+
 /** Stopped agents the owners' notice names; it counts the rest. */
 const STOPPED_NAMED = 3;
 
@@ -77,49 +80,79 @@ function memberLeft(
 
 /**
  * Tell the organization's owners which agents stopped because `memberId` left at `at`: once per
- * leaving, naming a few and counting the rest. Nothing when they headed no live agent. The directory
- * says who they were (1).
+ * leaving, naming a few and counting the rest, up to as many as one read walks; or, with `agentId`, of that one, made since they were
+ * told. Nothing when they headed no live agent. The directory says who they were (1).
  */
 async function noticeStopped(
   context: Account.Context,
   memberId: number,
   at: number,
+  agentId?: number,
 ): Promise<void> {
   const { sql, entity } = context;
-  if (AgentsSql.selectHeadedBy(sql, memberId, 1).total === 0) return;
+  // With each last read, with no await between: an agent made from here on isn't in the walk's notice.
+  const told = (): void => {
+    if (agentId === undefined) AgentsSql.tellMemberLeft(sql, memberId, at);
+  };
+  const stopped = () =>
+    agentId === undefined
+      ? AgentsSql.selectHeadedBy(sql, memberId, STOPPED_NAMED)
+      : AgentsSql.selectHeadedOne(sql, memberId, agentId);
+  const before = stopped();
+  if (before.total === 0) {
+    told();
+    return;
+  }
   const people = await accountsByIds(context.directory, [memberId]);
   const who = people.get(memberId)?.login ?? "A member";
   // Read after the await: an agent adopted meanwhile isn't stopped.
-  const { names, total } = AgentsSql.selectHeadedBy(
-    sql,
-    memberId,
-    STOPPED_NAMED,
-  );
+  const { names, total, more } = stopped();
+  told();
   if (total === 0) return;
   const org = entity.login;
-  const more = total - names.length;
+  const rest = total - names.length;
+  // At least one live agent, so at least one name.
   const named =
     names.map((name) => org + "/" + name).join(", ") +
-    (more === 0 ? "" : " and " + String(more) + " more");
+    (more ? " and others" : rest === 0 ? "" : " and " + String(rest) + " more");
+  const one = total === 1 && !more;
   NoticeOps.record(
     context,
-    "creator-left:" + String(memberId) + ":" + String(at),
+    "creator-left:" +
+      String(memberId) +
+      ":" +
+      String(at) +
+      (agentId === undefined ? "" : ":" + String(agentId)),
     who +
       " left " +
       org +
       ", so " +
-      (total === 1 ? "an agent" : String(total) + " agents") +
+      (one
+        ? "an agent"
+        : (more ? "at least " : "") +
+          String(total) +
+          (total === 1 ? " agent" : " agents")) +
       " there stopped: " +
       named +
       ". An owner can adopt " +
-      (total === 1 ? "it" : "them") +
+      (one ? "it" : "them") +
       " to bring " +
-      (total === 1 ? "it" : "them") +
+      (one ? "it" : "them") +
       " back.",
     "/orgs/" + encodeURIComponent(org) + "/agents",
     Date.now(),
   );
 }
+
+/** What a walk for `memberId` asks an agent's Account with. */
+const walkSeal = (context: Account.Context, memberId: number) =>
+  signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "member-left",
+    aud: ["auth"],
+    acting: { for: memberId },
+    rid: crypto.randomUUID(),
+  });
 
 /**
  * One step: a leaving's first tells the owners what stopped (noticeStopped, 1). Then up to MEMBER_LEFT_PAGE
@@ -134,7 +167,7 @@ async function step(
 ): Promise<void> {
   const walk = AgentsSql.selectMemberLeft(context.sql, lost, memberId);
   if (walk === undefined) return;
-  if (lost === "left" && walk.after === 0) {
+  if (lost === "left" && !walk.told) {
     try {
       await noticeStopped(context, memberId, walk.at);
     } catch (error) {
@@ -148,13 +181,7 @@ async function step(
     walk.after,
     MEMBER_LEFT_PAGE,
   );
-  const token = await signService({
-    keys: context.env.SERVICE_KEYS,
-    purpose: "member-left",
-    aud: ["auth"],
-    acting: { for: memberId },
-    rid: crypto.randomUUID(),
-  });
+  const token = await walkSeal(context, memberId);
   let after = walk.after;
   for (const accountId of ids) {
     let more: Credential.MadeByMore | undefined;
@@ -183,11 +210,89 @@ async function step(
   if (AgentsSql.selectMemberLeft(context.sql, lost, memberId)?.at !== walk.at)
     return;
   if (ids.length < MEMBER_LEFT_PAGE) {
-    AgentsSql.deleteMemberLeft(context.sql, lost, memberId);
+    AgentsSql.finishMemberLeft(context.sql, lost, memberId, Date.now());
     return;
   }
   AgentsSql.advanceMemberLeft(context.sql, lost, memberId, walk.at, after);
   queueStep(context, lost, memberId, Date.now());
 }
 
-export { MEMBER_LEFT_COST, memberLeft, step };
+/**
+ * How long before its making's `startedAt` a walk may have finished and still count: 10 s. Each try at
+ * a making judges its maker's standing again, after `startedAt` is taken, so that's when the latest try
+ * began, however long ago the first did. Neither judgment reads anything that lags: a person's role is
+ * the organization's Tenant's (membersWhich), and an agent's stop and token are its own Account's
+ * (TreeOps.startMaking). A walk changes the standing it judges before it finishes, so one that finished
+ * before the judgment finished before `startedAt` by this object's clock. The margin is for the agent's
+ * Account's clock, which is another machine's.
+ */
+const JUDGED_BEFORE_MS = 10_000;
+
+/**
+ * In the transaction that makes `agentId` one of this organization's agents: a walk asks only made
+ * agents, so one for `people` (the head of its chain, and whoever its first token came from) that ran
+ * while it was being made may have passed it by. Each such walk asks it now, from the queue. One that
+ * starts later finds it. Rows only: usually there's no walk, and nothing is queued.
+ */
+function made(
+  context: Account.Context,
+  agentId: number,
+  people: ReadonlySet<number>,
+  startedAt: number,
+  now: number,
+): void {
+  for (const memberId of people)
+    for (const lost of ["left", "demoted"] as const) {
+      const walk = AgentsSql.selectWalkSince(
+        context.sql,
+        lost,
+        memberId,
+        startedAt - JUDGED_BEFORE_MS,
+      );
+      if (walk !== undefined)
+        QueueSql.enqueue(
+          context.sql,
+          {
+            type: "agents/made",
+            agentId,
+            lost,
+            memberId,
+            at: walk.at,
+            tell: lost === "left" && walk.told,
+          },
+          { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+        );
+    }
+}
+
+/**
+ * The agents/made message: the walk's ask (step), of the one agent it passed by (1), and its owners told
+ * (1) if the walk's own notice went out without it (`tell`). Asked again from the queue while it may have
+ * more of their tokens than one ask ends. Throws when the agent doesn't answer, and it's tried again:
+ * both do nothing a second time.
+ */
+async function askMade(
+  context: Account.Context,
+  message: Agents.MadeMessage,
+): Promise<void> {
+  const { agentId, lost, memberId, at, tell } = message;
+  const more = await CredentialClient.revokeTokensMadeBy(
+    {
+      AccountDomain: context.env.AccountDomain,
+      token: await walkSeal(context, memberId),
+    },
+    { accountId: agentId },
+    lost,
+    { memberId, at },
+  );
+  if (more !== undefined) {
+    QueueSql.enqueue(context.sql, message, {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: Date.now(),
+    });
+    return;
+  }
+  if (tell) await noticeStopped(context, memberId, at, agentId);
+}
+
+export { MADE_COST, MEMBER_LEFT_COST, askMade, made, memberLeft, step };

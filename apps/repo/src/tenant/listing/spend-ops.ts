@@ -14,7 +14,6 @@ import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
 import type * as Listing from "./listing.ts";
 import * as ListingOps from "./listing-ops.ts";
-import * as ListingSql from "./listing-sql.ts";
 import * as SpendSql from "./spend-sql.ts";
 
 /** How often the step runs while anything is spent, after the first of a quarter hour. */
@@ -221,7 +220,6 @@ function spendOf(
       days: daysOf(SpendSql.daysOf(lead.window), bounds),
       left: lead.left,
     })),
-    filling: ListingSql.fillAfter(sql) !== null,
   };
 }
 

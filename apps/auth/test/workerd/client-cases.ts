@@ -364,6 +364,14 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
         sent,
       ),
   },
+  anAgentSPersonOwnerRenamesTheAgentSToken: {
+    f: CredentialF.anAgentSPersonOwnerRenamesTheAgentSToken,
+    call: (sent) =>
+      CALLS["PATCH /tokens/:tokenId"](
+        CredentialF.anAgentSPersonOwnerRenamesTheAgentSToken,
+        sent,
+      ),
+  },
   aPersonSignsOutEverywhere: {
     f: CredentialF.aPersonSignsOutEverywhere,
     call: (sent) =>
@@ -924,10 +932,6 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
   listed: {
     f: SessionF.listed,
     call: (sent) => CALLS["PUT /session/listed"](SessionF.listed, sent),
-  },
-  retell: {
-    f: SessionF.retell,
-    call: (sent) => CALLS["POST /session/retell"](SessionF.retell, sent),
   },
   limited: {
     f: SessionF.limited,

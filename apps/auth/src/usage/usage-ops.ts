@@ -9,6 +9,7 @@
 // plugin reports each turn's tokens, and its reports are the spend.
 //
 // Each counts once, however often it's told: a call by the engine's id for it, a turn by the plugin's.
+import { countItems } from "@githost/lib/row-meter-part";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
@@ -124,14 +125,22 @@ function reportedSession(
 }
 
 /**
+ * How long after its session ended a turn may still be told: past it, 410 too-late, and the plugin lets
+ * it go (its `UNSENT_DAYS` are as many). That a turn counts once doesn't rest on it: its writer's mark
+ * stays as long as its session does.
+ */
+const LATE_TURNS_MS = 7 * Ledger.DAY_MS;
+
+/**
  * Only the agent itself reports, on a full credential (a fine-grained token spends nothing). A
  * session token reports for its own session, or late for one of its agent's that has ended: what an
- * earlier session used and couldn't report before it ended (the plugin keeps it on disk). Each turn
- * still counts once, under the session it was used in.
+ * earlier session used and couldn't report before it ended (the plugin keeps it on disk), up to
+ * LATE_TURNS_MS after. Each turn still counts once, under the session it was used in.
  */
 function requireReporter(
   access: Account.ContextAccess,
   body: Session.UsageBody,
+  now: number,
 ): Session.Val {
   const { context } = access;
   if (context.entity.type !== "Bot")
@@ -166,7 +175,25 @@ function requireReporter(
       message:
         "A session's token reports for that session, or late for one that has ended",
     });
+  if (row.endedAt !== null && row.endedAt < now - LATE_TURNS_MS)
+    throw new HttpError({
+      status: 410,
+      type: "too-late",
+      message:
+        "The session ended more than 7 days ago: what it used can't be counted now",
+    });
   return row;
+}
+
+/** A plugin's turn id, `<writer>.<n>` (#541): its process, and the turn's number there, from 1. */
+const WRITER_TURN = /^([A-Za-z0-9_-]{12})\.([1-9][0-9]{0,14})$/;
+
+/** Who wrote a turn, and its number; undefined for an id of an older plugin's, counted by id alone. */
+function writerTurn(
+  turn: string,
+): { readonly writer: string; readonly n: number } | undefined {
+  const m = WRITER_TURN.exec(turn);
+  return m === null ? undefined : { writer: m[1] ?? "", n: Number(m[2]) };
 }
 
 /** What a turn or a call used, as entries of the ledger it's spent from: one for each model. */
@@ -244,16 +271,72 @@ const recordedOf = (standing: Budget.Standing): Session.UsageRecorded => ({
  * says how that stands: exhaustedAt set while nothing is left, so the plugin tells the session to stop
  * and wait. 503 when it can't be reached: the plugin keeps the report and sends it again.
  */
+/**
+ * Each object's (session, writer) with a report being counted: between reading a writer's mark and
+ * raising it, spend may wait on the budget above, and a second report of the same turns then would
+ * read the same mark. In memory: an object evicted ends its requests with it.
+ */
+const reporting = new WeakMap<Account.Context["storage"], Set<string>>();
+
 async function reportUsage(
   access: Account.ContextAccess,
   body: Session.UsageBody,
   now: number,
 ): Promise<Session.UsageRecorded> {
-  const session = requireReporter(access, body);
+  const session = requireReporter(access, body, now);
+  const { context } = access;
+  const writers = [
+    ...new Set(body.turns.flatMap((t) => writerTurn(t.turn)?.writer ?? [])),
+  ].map((w) => session.id + "\n" + w);
+  const held = reporting.get(context.storage) ?? new Set<string>();
+  reporting.set(context.storage, held);
+  if (writers.some((w) => held.has(w)))
+    throw new HttpError({
+      status: 503,
+      type: "reporting",
+      message:
+        "A report of this process's turns is being counted; send this one again once it's answered",
+    });
+  for (const w of writers) held.add(w);
+  try {
+    return await reportHeld(access, session, body, now);
+  } finally {
+    for (const w of writers) held.delete(w);
+  }
+}
+
+/** reportUsage, with no other report of its writers in flight. */
+async function reportHeld(
+  access: Account.ContextAccess,
+  session: Session.Val,
+  body: Session.UsageBody,
+  now: number,
+): Promise<Session.UsageRecorded> {
   const { context, rid } = access;
+  // Each turn once, however late it's told again: a writer's turns come in order, so those at or below
+  // its mark are counted already, and the mark moves in the same transaction that counts the rest.
+  const numbered = new Map(
+    body.turns.flatMap((t) => {
+      const w = writerTurn(t.turn);
+      return w === undefined ? [] : [[t.turn, w] as const];
+    }),
+  );
+  const marks = SessionSql.selectTurnMarks(context.sql, session, [
+    ...new Set([...numbered.values()].map((w) => w.writer)),
+  ]);
+  const raised = new Map<string, number>();
+  for (const { writer, n } of numbered.values())
+    raised.set(writer, Math.max(n, raised.get(writer) ?? 0));
+  const fresh = body.turns.filter((t) => {
+    const w = numbered.get(t.turn);
+    return w === undefined || w.n > (marks.get(w.writer) ?? 0);
+  });
+  const counted = (): void => {
+    SessionSql.raiseTurnMarks(context.sql, session, raised);
+  };
   const entries = session.metered
     ? []
-    : body.turns.flatMap((t) =>
+    : fresh.flatMap((t) =>
         entriesOf(
           context,
           session,
@@ -262,10 +345,19 @@ async function reportUsage(
           t.usage,
         ),
       );
+  if (entries.length === 0 && !session.metered)
+    context.storage.transactionSync(counted);
   const standing =
     entries.length === 0
       ? await BudgetSpendOps.standing(context, rid)
-      : await BudgetSpendOps.spend(context, rid, entries, null);
+      : await BudgetSpendOps.spend(
+          context,
+          rid,
+          entries,
+          null,
+          undefined,
+          counted,
+        );
   const used = (t: Session.Turn): boolean =>
     spendsOf(t.usage).some((s) => s.microUsd > 0);
   // Its first report since it came up: a mark that it couldn't be reached goes.
@@ -491,6 +583,8 @@ async function getDays(
     by: "day",
     since: Ledger.dayOf(now - (days - 1) * Ledger.DAY_MS),
   });
+  // A row for each day and model (more than this budget's: those above are read where they're kept).
+  countItems(used.length);
   return {
     days: byKey(used)
       .sort((a, b) => (a.key < b.key ? 1 : -1))

@@ -1,10 +1,12 @@
 // The reach aspect's tables (backend-sql), and the one rule as SQL over them, keyed by account id. One object is one
 // Tenant, so no tenant column; site administrators ride in auth's seal, so no siteAdmin term.
 //
-// A row exists only while its fact holds, and the writes here keep it so: removing a member
-// removes their team memberships; a team membership is written only for a member; removing a team
-// removes its memberships and grants; removing a repository removes its grants (directory-sql.ts).
-// So the rule's SQL reads the rows as they are: no tombstones, no `present` flags.
+// A row exists only while its fact holds, with two exceptions that keep a request's rows fixed
+// (githost#220): a team deleted leaves its memberships and grants for the queue to delete a page at a
+// time (reach/team-gone), and a person leaving leaves their team places for their leaving mark's
+// cascade (AccessSetOps.step). Every reader of team_members reads a place through placeStands, which
+// refuses both from the act on. Otherwise: a team membership is written only for a member, and
+// removing a repository removes its grants (directory-sql.ts).
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0022 from "../../../migrations/reach/0022-tables.sql";
 import migration0023 from "../../../migrations/reach/0023-grant-in-turn.sql";
@@ -13,7 +15,12 @@ import accessSet0002 from "../../../migrations/access-set/0002-mark-clock.sql";
 import migration0025 from "../../../migrations/reach/0025-makers-by-repository.sql";
 import migration0024 from "../../../migrations/reach/0024-invitations-live.sql";
 import migration0026 from "../../../migrations/reach/0026-own-logins-apart.sql";
+import accessSet0003 from "../../../migrations/access-set/0003-places-stand.sql";
+import migration0027 from "../../../migrations/reach/0027-team-places-paged.sql";
+import migration0028 from "../../../migrations/reach/0028-agent-keys-above.sql";
+import migration0029 from "../../../migrations/reach/0029-members-public.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
+import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Reach from "./reach.ts";
@@ -39,6 +46,24 @@ const reachMigrations: readonly Migration[] = [
     name: "own-logins-apart",
     sql: migration0026,
   },
+  {
+    aspect: "reach",
+    version: 27,
+    name: "team-places-paged",
+    sql: migration0027,
+  },
+  {
+    aspect: "reach",
+    version: 28,
+    name: "agent-keys-above",
+    sql: migration0028,
+  },
+  {
+    aspect: "reach",
+    version: 29,
+    name: "members-public",
+    sql: migration0029,
+  },
   // After reach's own and the audit log's: it adds to `access` and reads the log.
   {
     aspect: "access-set",
@@ -47,6 +72,12 @@ const reachMigrations: readonly Migration[] = [
     sql: accessSet0001,
   },
   { aspect: "access-set", version: 2, name: "mark-clock", sql: accessSet0002 },
+  {
+    aspect: "access-set",
+    version: 3,
+    name: "places-stand",
+    sql: accessSet0003,
+  },
 ];
 
 const RANKED: readonly Reach.Role[] = [
@@ -102,6 +133,61 @@ function stands(x: string): string {
   );
 }
 
+/**
+ * Whether a place on a team `tm` (of `team_members`) still stands after its person left the
+ * organization: no mark of their leaving, made since the place was given, takes it. Such a mark is at
+ * the person's own path on every repository, as stands() reads, whatever its `excepts`: someone kept on
+ * as an outside collaborator still leaves their teams. An agent's place has no such mark (its leaving
+ * deletes its places in the act). For a reader that knows the team exists; any other reads placeStands.
+ *
+ * Only AccessSetOps.left may write a mark on every repository (repo 0), with no cap, at a person's own
+ * path: any other such mark would take that person's team places too.
+ *
+ * What it costs: while nobody's leaving is still going (no live mark at a person's path, the usual
+ * case), nothing a place: that look doesn't name the place, so SQLite makes it once a statement. Only
+ * then is each place a point read of the marks' key.
+ */
+function placeKept(tm: string): string {
+  return (
+    "(CASE WHEN " +
+    tm +
+    ".account_id >= " +
+    String(AGENT_IDS) +
+    " THEN 1 WHEN NOT EXISTS (SELECT 1 FROM withdrawals la WHERE la.repo_id = 0 AND la.role IS NULL" +
+    " AND length(la.path) = " +
+    String(SEGMENT) +
+    ") THEN 1 WHEN EXISTS (SELECT 1 FROM withdrawals lw WHERE lw.repo_id = 0 AND lw.path = " +
+    "printf('%016x', " +
+    tm +
+    ".account_id) AND lw.role IS NULL AND lw.at >= " +
+    tm +
+    ".added_at) THEN 0 ELSE 1 END) = 1"
+  );
+}
+
+/**
+ * Whether a place on a team `tm` (of `team_members`) gives anything: its team exists, and no leaving
+ * mark took it (placeKept). A team deleted leaves its places and grants for the queue (reach/team-gone),
+ * and its id is never handed out again, so a row whose team is gone is one still going. Every reader of
+ * team_members for access reads a place through this. A team grant is read through the place it joins
+ * (the same team), so a grant left of a deleted team counts for nobody.
+ *
+ * What it costs: a place's team is looked up (a primary-key read) only while some deleted team's rows
+ * are still going, which teams_gone says, as it's written in the act that deletes a team and cleared once
+ * that team's rows are gone; it doesn't name the place, so SQLite reads it once a statement. Then
+ * placeKept.
+ */
+function placeStands(tm: string): string {
+  return (
+    "((CASE WHEN NOT EXISTS (SELECT 1 FROM teams_gone) THEN 1 WHEN EXISTS (SELECT 1 FROM teams lt " +
+    "WHERE lt.team_id = " +
+    tm +
+    ".team_id) THEN 1 ELSE 0 END) = 1 AND " +
+    placeKept(tm) +
+    ")"
+  );
+}
+
 /** One fact's term: its SQL rank where `r` is a `repos` row, and how many times it binds the account. */
 interface ReachTerm {
   readonly sql: string;
@@ -139,7 +225,9 @@ const TERMS: Readonly<Record<Fact, ReachTerm>> = {
       ") FROM team_grants g" +
       " JOIN team_members tm ON tm.team_id = g.team_id" +
       " JOIN accounts o ON o.account_id = r.owner_id AND o.kind = 'Organization'" +
-      " WHERE g.repo_id = r.repo_id AND tm.account_id = ?), 0))",
+      " WHERE g.repo_id = r.repo_id AND tm.account_id = ? AND " +
+      placeStands("tm") +
+      "), 0))",
     binds: 2,
   },
   direct: {
@@ -491,17 +579,25 @@ function putMember(
     .one();
 }
 
-/** Remove a member, and with it every team membership they held. */
+/**
+ * Remove a member. `places` says how their team places go: `"now"`, every one in this statement (an
+ * agent's, which no leaving mark refuses, or a retired account's); `"marked"`, none here, as the caller
+ * writes the mark of a person's leaving in the same act (AccessSetOps.left), which refuses them from
+ * then on (placeKept) and whose cascade deletes them a page at a time, so the request's rows don't grow
+ * with the teams they're on.
+ */
 function removeMember(
   sql: SqlStorage,
   accountId: number,
+  places: "now" | "marked",
 ): MemberRow | undefined {
-  sql
-    .exec(
-      "DELETE FROM team_members WHERE account_id = ? RETURNING team_id",
-      accountId,
-    )
-    .toArray();
+  if (places === "now")
+    sql
+      .exec(
+        "DELETE FROM team_members WHERE account_id = ? RETURNING team_id",
+        accountId,
+      )
+      .toArray();
   return sql
     .exec<MemberRow>(
       "DELETE FROM members WHERE account_id = ? RETURNING account_id AS accountId, role",
@@ -534,66 +630,114 @@ function selectMember(
     .toArray()[0];
 }
 
-/** Members by account id after `after`; with a role, only those holding it (members_by_role). */
+/** A member as the members list reads it: with whether its membership is public (reach 0029). */
+type ListedRow = MemberRow & { readonly public: 0 | 1 };
+
+/** Which members a members read answers: with a role, only those holding it; `publicOnly`, only the public. */
+interface MembersRead {
+  readonly limit: number;
+  readonly role: Reach.MemberRole | null;
+  readonly publicOnly: boolean;
+}
+
+/**
+ * Members by account id after `after`, passing over `skip` first. With a role, only those holding it
+ * (members_by_role); public only, through members_public or, with a role, members_public_by_role, so
+ * the private ones are never read.
+ */
 function listMembers(
   sql: SqlStorage,
   after: number,
-  limit: number,
-  role: Reach.MemberRole | null,
-  skip = 0,
-): MemberRow[] {
-  if (role !== null)
-    return sql
-      .exec<MemberRow>(
-        "SELECT account_id AS accountId, role FROM members WHERE role = ? AND account_id > ? " +
-          "ORDER BY account_id LIMIT ? OFFSET ?",
-        role,
-        after,
-        limit,
-        skip,
-      )
-      .toArray();
+  q: MembersRead & { readonly skip: number },
+): ListedRow[] {
+  const where: string[] = [];
+  const args: (string | number)[] = [];
+  if (q.publicOnly) where.push("public = 1");
+  if (q.role !== null) {
+    where.push("role = ?");
+    args.push(q.role);
+  }
+  where.push("account_id > ?");
+  args.push(after);
   return sql
-    .exec<MemberRow>(
-      "SELECT account_id AS accountId, role FROM members WHERE account_id > ? " +
-        "ORDER BY account_id LIMIT ? OFFSET ?",
-      after,
-      limit,
-      skip,
+    .exec<ListedRow>(
+      "SELECT account_id AS accountId, role, " +
+        (q.publicOnly ? "1" : "public") +
+        " AS public FROM members WHERE " +
+        where.join(" AND ") +
+        " ORDER BY account_id LIMIT ? OFFSET ?",
+      ...args,
+      q.limit,
+      q.skip,
     )
     .toArray();
 }
 
 /**
  * Members by login, case-insensitive, after `after` (the lowered login and account id of the last
- * one read, null from the start): logins' own index, joined to members for the role.
+ * one read, null from the start): logins' own index, joined to members for the role and whether
+ * it's public, which filter it as they ask: a filter that keeps few reads past those it doesn't.
  */
 function listMembersByLogin(
   sql: SqlStorage,
   after: { readonly login: string; readonly accountId: number } | null,
-  limit: number,
-  role: Reach.MemberRole | null,
-): (MemberRow & { readonly loginLc: string })[] {
+  q: MembersRead,
+): (ListedRow & { readonly loginLc: string })[] {
   const where: string[] = [];
   const args: (string | number)[] = [];
   if (after !== null) {
     where.push("(ifnull(l.login_lc, ''), l.account_id) > (?, ?)");
     args.push(after.login, after.accountId);
   }
-  if (role !== null) {
+  if (q.role !== null) {
     where.push("m.role = ?");
-    args.push(role);
+    args.push(q.role);
   }
+  if (q.publicOnly) where.push("m.public = 1");
   return sql
-    .exec<MemberRow & { readonly loginLc: string }>(
-      "SELECT m.account_id AS accountId, m.role, ifnull(l.login_lc, '') AS loginLc " +
-        "FROM logins AS l JOIN members AS m ON m.account_id = l.account_id" +
+    .exec<ListedRow & { readonly loginLc: string }>(
+      "SELECT m.account_id AS accountId, m.role, m.public, ifnull(l.login_lc, '') AS loginLc " +
+        // CROSS JOIN keeps logins outside, in its index's order: a filter's own index on members
+        // (members_by_role, members_public) would otherwise lead, and the page be sorted.
+        "FROM logins AS l CROSS JOIN members AS m ON m.account_id = l.account_id" +
         (where.length === 0 ? "" : " WHERE " + where.join(" AND ")) +
         " ORDER BY ifnull(l.login_lc, ''), l.account_id LIMIT ?",
       ...args,
-      limit,
+      q.limit,
     )
     .toArray();
+}
+
+/** Whether `accountId` is a member here whose membership is public: its row, by its key. */
+function isPublicMember(sql: SqlStorage, accountId: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM members WHERE account_id = ? AND public = 1",
+        accountId,
+      )
+      .toArray().length > 0
+  );
+}
+
+/**
+ * Make a member's membership public or private; false when `accountId` isn't a member, so nothing
+ * changed. A role's write (putMember) leaves it as it was, and a member who leaves takes it with them.
+ */
+function setMemberPublic(
+  sql: SqlStorage,
+  accountId: number,
+  shown: boolean,
+): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE members SET public = ? WHERE account_id = ? RETURNING account_id",
+        shown ? 1 : 0,
+        accountId,
+      )
+      .toArray().length > 0
+  );
 }
 
 /**
@@ -688,6 +832,17 @@ function selectCounts(sql: SqlStorage): CountsRow {
       "SELECT COALESCE(MAX(CASE name WHEN 'owner' THEN n END), 0) AS owner, " +
         "COALESCE(MAX(CASE name WHEN 'member' THEN n END), 0) AS member, " +
         "COALESCE(MAX(CASE name WHEN 'teams' THEN n END), 0) AS teams FROM reach_counts",
+    )
+    .one();
+}
+
+/** The public members by role, kept by triggers (reach 0029): its one row. */
+function selectPublicCounts(
+  sql: SqlStorage,
+): Pick<CountsRow, "owner" | "member"> {
+  return sql
+    .exec<Pick<CountsRow, "owner" | "member">>(
+      "SELECT owner, member FROM public_counts WHERE id = 1",
     )
     .one();
 }
@@ -838,23 +993,113 @@ function teamsByIds(sql: SqlStorage, ids: readonly number[]): TeamNamed[] {
     .toArray();
 }
 
-/** Remove a team, and with it its memberships and its grants. */
-function removeTeam(sql: SqlStorage, teamId: number): TeamRow | undefined {
-  sql
-    .exec(
-      "DELETE FROM team_members WHERE team_id = ? RETURNING account_id",
-      teamId,
-    )
-    .toArray();
-  sql
-    .exec("DELETE FROM team_grants WHERE team_id = ? RETURNING repo_id", teamId)
-    .toArray();
-  return sql
+/**
+ * Remove a team: its row, and a note in teams_gone that its memberships and grants are still to go
+ * (reach/team-gone), with the act that removed it (`cause`). Every reader refuses them from here on
+ * (placeStands), so this costs the same however many it has. Undefined when there's no such team.
+ */
+function removeTeam(
+  sql: SqlStorage,
+  teamId: number,
+  cause: AuditCause | null,
+): TeamRow | undefined {
+  const gone = sql
     .exec<TeamRow>(
       "DELETE FROM teams WHERE team_id = ? RETURNING " + TEAM_COLUMNS,
       teamId,
     )
     .toArray()[0];
+  if (gone !== undefined)
+    sql.exec(
+      "INSERT INTO teams_gone (team_id, cause) VALUES (?, ?)",
+      teamId,
+      cause === null ? null : JSON.stringify(cause),
+    );
+  return gone;
+}
+
+/** A team removed whose memberships and grants are still going, and the act that removed it. */
+type TeamGone = {
+  readonly teamId: number;
+  readonly cause: AuditCause | null;
+};
+
+/** The removed team with the smallest id whose rows are still going, if any. */
+function oldestTeamGone(sql: SqlStorage): TeamGone | undefined {
+  const row = sql
+    .exec<{ readonly teamId: number; readonly cause: string | null }>(
+      "SELECT team_id AS teamId, cause FROM teams_gone ORDER BY team_id LIMIT 1",
+    )
+    .toArray()[0];
+  return row === undefined
+    ? undefined
+    : {
+        teamId: row.teamId,
+        cause: row.cause === null ? null : parseCause(JSON.parse(row.cause)),
+      };
+}
+
+/**
+ * Up to `limit` of a removed team's rows, its memberships first and then its grants: a seek of each
+ * table's team index (team_members' key starts with the team; team_grants_team). Memberships go first,
+ * so a grant's delete trigger (views 0016) finds no members left to read. How many went.
+ */
+function removeGoneTeamRows(
+  sql: SqlStorage,
+  teamId: number,
+  limit: number,
+): number {
+  const members = sql
+    .exec(
+      "DELETE FROM team_members WHERE team_id = ?1 AND account_id IN " +
+        "(SELECT account_id FROM team_members WHERE team_id = ?1 ORDER BY account_id LIMIT ?2) " +
+        "RETURNING account_id",
+      teamId,
+      limit,
+    )
+    .toArray().length;
+  if (members >= limit) return members;
+  const grants = sql
+    .exec(
+      "DELETE FROM team_grants WHERE team_id = ?1 AND repo_id IN " +
+        "(SELECT repo_id FROM team_grants WHERE team_id = ?1 LIMIT ?2) RETURNING repo_id",
+      teamId,
+      limit - members,
+    )
+    .toArray().length;
+  return members + grants;
+}
+
+/** A removed team's rows are all gone. */
+function deleteTeamGone(sql: SqlStorage, teamId: number): void {
+  sql.exec("DELETE FROM teams_gone WHERE team_id = ?", teamId);
+}
+
+/** Whether any removed team's rows are still going. */
+function teamsGoing(sql: SqlStorage): boolean {
+  return sql.exec("SELECT 1 FROM teams_gone LIMIT 1").toArray().length > 0;
+}
+
+/**
+ * Up to `limit` of a person's team places that the mark of their leaving at `at` took (added by then),
+ * deleted: one range of team_members_added, which leaves any place given since. How many went.
+ */
+function removeLeftPlaces(
+  sql: SqlStorage,
+  accountId: number,
+  at: number,
+  limit: number,
+): number {
+  return sql
+    .exec(
+      "DELETE FROM team_members WHERE account_id = ?1 AND team_id IN " +
+        "(SELECT team_id FROM team_members WHERE account_id = ?1 AND added_at <= ?2 LIMIT ?3) " +
+        "RETURNING team_id",
+      accountId,
+      at,
+      limit,
+    )
+    .toArray().length;
 }
 
 function listTeams(
@@ -876,25 +1121,39 @@ function listTeams(
 }
 
 /**
- * Add an account to a team, only while it's a member, as `role`; on one there already, `role` sets
- * its role, and none leaves it as it was (the no-op update makes RETURNING answer for it). The
- * role it has now; undefined only when refused.
+ * Add an account to a team, only while it's a member, as `role`, its place given at `at` (the clock
+ * rows and marks share, AccessSetSql.timeAfterMarks); on one there already, `role` sets its role, and
+ * none leaves it as it was (the no-op update makes RETURNING answer for it), keeping when it was given.
+ * A place there that a leaving mark took (someone who left and was added back before the cascade got to
+ * it) goes first, so the new one is given now and the cascade leaves it. The role it has now; undefined
+ * only when refused.
  */
 function putTeamMember(
   sql: SqlStorage,
   teamId: number,
   accountId: number,
   role: Reach.TeamRole | null,
+  at: number,
 ): Reach.TeamRole | undefined {
+  sql
+    .exec(
+      "DELETE FROM team_members WHERE team_id = ? AND account_id = ? AND NOT " +
+        placeKept("team_members") +
+        " RETURNING team_id",
+      teamId,
+      accountId,
+    )
+    .toArray();
   return sql
     .exec<{ readonly role: Reach.TeamRole }>(
-      "INSERT INTO team_members (team_id, account_id, role) " +
-        "SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM members WHERE account_id = ?) " +
+      "INSERT INTO team_members (team_id, account_id, role, added_at) " +
+        "SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM members WHERE account_id = ?) " +
         "ON CONFLICT (team_id, account_id) DO UPDATE SET role = COALESCE(?, role) " +
         "RETURNING role",
       teamId,
       accountId,
       role ?? "member",
+      at,
       accountId,
       role,
     )
@@ -917,7 +1176,10 @@ function removeTeamMember(
   );
 }
 
-/** A team's members from `after`, by id, with their roles; `role` keeps those with it alone. */
+/**
+ * A team's members from `after`, by id, with their roles; `role` keeps those with it alone. For a team
+ * that exists (its callers look first), so only a leaving mark can refuse a place here (placeKept).
+ */
 function listTeamMembers(
   sql: SqlStorage,
   teamId: number,
@@ -928,9 +1190,10 @@ function listTeamMembers(
 ): Reach.TeamMember[] {
   return sql
     .exec<Reach.TeamMember>(
-      "SELECT account_id AS accountId, role FROM team_members " +
-        "WHERE team_id = ? AND account_id > ? AND (? IS NULL OR role = ?) " +
-        "ORDER BY account_id LIMIT ? OFFSET ?",
+      "SELECT tm.account_id AS accountId, tm.role AS role FROM team_members tm " +
+        "WHERE tm.team_id = ? AND tm.account_id > ? AND (? IS NULL OR tm.role = ?) AND " +
+        placeKept("tm") +
+        " ORDER BY tm.account_id LIMIT ? OFFSET ?",
       teamId,
       after,
       role,
@@ -941,7 +1204,7 @@ function listTeamMembers(
     .toArray();
 }
 
-/** `accountId`'s role on team `teamId`; undefined when it isn't on it. */
+/** `accountId`'s role on team `teamId`; undefined when it isn't on it, or the team or the place is going. */
 function selectTeamMemberRole(
   sql: SqlStorage,
   teamId: number,
@@ -949,7 +1212,8 @@ function selectTeamMemberRole(
 ): Reach.TeamRole | undefined {
   return sql
     .exec<{ readonly role: Reach.TeamRole }>(
-      "SELECT role FROM team_members WHERE team_id = ? AND account_id = ?",
+      "SELECT tm.role AS role FROM team_members tm WHERE tm.team_id = ? AND tm.account_id = ? AND " +
+        placeStands("tm"),
       teamId,
       accountId,
     )
@@ -1078,7 +1342,7 @@ function teamRepos(
 /**
  * Which of `teams` the account is in here, of teams that exist: a Project's teams, asked by its
  * standing call (tenant-projects-ops.ts standingWith). Bounded by `teams`, so exact however many
- * teams the account is in.
+ * teams the account is in. A place a withdrawal has marked, or a team being taken away, doesn't stand.
  */
 function teamsAmong(
   sql: SqlStorage,
@@ -1088,7 +1352,8 @@ function teamsAmong(
   return sql
     .exec<{ readonly teamId: number }>(
       "SELECT tm.team_id AS teamId FROM team_members tm JOIN teams t ON t.team_id = tm.team_id" +
-        " WHERE tm.account_id = ? AND tm.team_id IN (SELECT value FROM json_each(?))",
+        " WHERE tm.account_id = ? AND tm.team_id IN (SELECT value FROM json_each(?)) AND " +
+        placeStands("tm"),
       accountId,
       JSON.stringify(teams),
     )
@@ -1100,7 +1365,9 @@ function teamsAmong(
 function teamsOf(sql: SqlStorage, accountId: number): number[] {
   return sql
     .exec<{ readonly teamId: number }>(
-      "SELECT team_id AS teamId FROM team_members WHERE account_id = ? ORDER BY team_id LIMIT 100",
+      "SELECT tm.team_id AS teamId FROM team_members tm WHERE tm.account_id = ? AND " +
+        placeStands("tm") +
+        " ORDER BY tm.team_id LIMIT 100",
       accountId,
     )
     .toArray()
@@ -1504,7 +1771,8 @@ function administrators(
           "a.account_id",
         ),
         from(
-          "FROM team_grants g JOIN team_members tm ON tm.team_id = g.team_id WHERE g.repo_id = ?1 AND g.role = 'admin'",
+          "FROM team_grants g JOIN team_members tm ON tm.team_id = g.team_id WHERE g.repo_id = ?1 AND g.role = 'admin' AND " +
+            placeStands("tm"),
           "tm.account_id",
         ),
       ].join(" UNION ") + " ORDER BY id LIMIT ?4",
@@ -1594,7 +1862,9 @@ function peopleWhere(
     terms.push(
       PERSON +
         " AND EXISTS (SELECT 1 FROM team_members tm JOIN team_grants g ON g.team_id = tm.team_id " +
-        "AND g.repo_id = ? WHERE tm.account_id = l.account_id)",
+        "AND g.repo_id = ? WHERE tm.account_id = l.account_id AND " +
+        placeStands("tm") +
+        ")",
     );
     args.push(repoId);
   }
@@ -1775,7 +2045,8 @@ function teamAbove(
         rank +
         " AS rank FROM team_members tm JOIN team_grants g ON g.team_id = tm.team_id" +
         (seen === null ? "" : " JOIN repos r ON r.repo_id = g.repo_id") +
-        " WHERE tm.account_id = ?" +
+        " WHERE tm.account_id = ? AND " +
+        placeStands("tm") +
         (seen === null ? "" : " AND " + seen.sql + " > 0") +
         " GROUP BY g.repo_id HAVING " +
         rank +
@@ -1823,7 +2094,9 @@ function teamSources(
     .exec<{ readonly slug: string; readonly role: Reach.Role }>(
       "SELECT t.slug AS slug, g.role AS role FROM team_members tm " +
         "JOIN team_grants g ON g.team_id = tm.team_id AND g.repo_id = ? " +
-        "JOIN teams t ON t.team_id = tm.team_id WHERE tm.account_id = ? ORDER BY t.slug LIMIT ?",
+        "JOIN teams t ON t.team_id = tm.team_id WHERE tm.account_id = ? AND " +
+        placeKept("tm") +
+        " ORDER BY t.slug LIMIT ?",
       repoId,
       accountId,
       limit,
@@ -2423,15 +2696,20 @@ function deleteAgentKeys(sql: SqlStorage, agentId: number): void {
     .toArray();
 }
 
-/** Whether any agent below `agentId` was ever given a key. One whose chain isn't kept counts as below. */
+/**
+ * Whether any agent below `agentId` was ever given a key. One whose chain isn't kept counts as below.
+ * agent_keys_above (reach 0026) holds, for each agent with a key, each account in its chain, or 0 while
+ * its chain isn't known, kept by triggers on agent_keys and accounts: so this is two seeks of its
+ * `above_id` index, reading a row or two, however many keys this home's agents hold. A per-holder
+ * list of the chain was chosen over a path column on agent_keys: a chain changes as an agent moves, and
+ * the triggers restate one agent's few rows then, where a path on each key row would be rewritten on
+ * every repository it holds a key for.
+ */
 function hasAgentKeysBelow(sql: SqlStorage, agentId: number): boolean {
   return (
     sql
       .exec(
-        "SELECT k.agent_id FROM agent_keys k LEFT JOIN accounts a ON a.account_id = k.agent_id " +
-          "WHERE k.agent_id <> ? AND (a.chain IS NULL OR json_type(a.chain) <> 'array' OR " +
-          "EXISTS (SELECT 1 FROM json_each(a.chain) WHERE value = ?)) LIMIT 1",
-        agentId,
+        "SELECT 1 FROM agent_keys_above WHERE above_id IN (?1, 0) AND agent_id <> ?1 LIMIT 1",
         agentId,
       )
       .toArray().length > 0
@@ -2478,9 +2756,11 @@ export type {
   HeldAllRow,
   GrantRow,
   InvitationRow,
+  ListedRow,
   MemberRow,
   Rank,
   RankOptions,
+  TeamGone,
   TeamRow,
 };
 export {
@@ -2509,6 +2789,9 @@ export {
   memberAgentsOf,
   listMembers,
   listMembersByLogin,
+  isPublicMember,
+  selectPublicCounts,
+  setMemberPublic,
   oldestMemberLogin,
   selectLoginsDue,
   setLoginsDue,
@@ -2535,6 +2818,13 @@ export {
   selectTeam,
   selectTeamBySlug,
   removeTeam,
+  oldestTeamGone,
+  removeGoneTeamRows,
+  deleteTeamGone,
+  teamsGoing,
+  removeLeftPlaces,
+  placeKept,
+  placeStands,
   listTeams,
   putTeamMember,
   removeTeamMember,

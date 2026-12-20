@@ -40,10 +40,10 @@ An aspect's first file, `NNNN-tables.sql`, makes the tables it starts with. Read
 
 **To change another aspect's table,** give the change an aspect of its own, starting at 1 and listed right after the table's owner, as `check-base` is. Two branches can then change one table without competing for a number. Such an aspect makes no table itself and changes only one other aspect's, because a restore rebuilds an aspect together with the ones that only change it.
 
-### The rules, and why
+### What a migration does, and why
 
 - **Append only.** Never edit, renumber or remove a migration that has been deployed. An object skips a number it has recorded without comparing the name, so an edit or a reused number reaches only new objects, and nothing says that the two have drifted apart. If two branches add the same number, whoever lands second renumbers. The same goes for an aspect's name: `git log -- 'apps/*/migrations/<name>'` shows whether one was ever used.
-- **Tables, not rows.** A migration adds, alters or drops tables. A column it adds is null until something sets it, or `NOT NULL` with a default. Filling it from rows already stored, such as a count of them, is changing rows, and doesn't belong in a migration. For that, run a one-time script against githost.ai first, count what it changed, and then land the code that relies on it. That way no code stays in githost only to repair the past.
+- **What it adds, it makes true.** A migration that adds a column or table may fill it from its own object's rows in the same file, such as a count of them (`keys/0015-users-count.sql`, `issues/0028-milestone-counts.sql`). The fill is part of making the new shape true, it runs on every object that needs it, and on a new object it does nothing, so nothing is kept only to repair the past. Test it on an object built before the migration, since that's the path githost.ai runs. The same holds where a migration changes what an existing column means or how it's kept, as when new triggers keep it: it sets the column once, from the same object's rows, in the same file. A script run before would be undone by the old code, and one run after leaves a window where the new code reads the old meaning (`reach/0026-own-logins-apart.sql`). Moving data between objects, or rewriting rows whose meaning the migration doesn't change, is different: a migration can't reach another object, and code for it would stay only for the past. Run a one-time script against githost.ai first, count what it changed, and then land the code that relies on it.
 - **Bounded.** A migration runs while somebody's request waits, so it does only work bounded by its object's own rows. Anything that asks another object, D1 or R2 goes through [the queue](queues.md), a page at a time. The object it asks may still be [on the old code](../../ARCHITECTURE.md#old-and-new-code-side-by-side).
 - **One release at a time.** A rename or a drop can land with the code that stops reading the old shape. Nothing promises that the release before can read the result, and [nothing goes back by itself](../selfhost/deploy.md#sign-in-checked): the way back is a backup. If your migration reshapes a table or removes stored data, say so when you land it, so whoever deploys it knows.
 - **No guards.** No `CREATE TABLE` in a constructor, no try/catch around an `ALTER`, no `pragma_table_info`. A migration runs exactly when it's needed.
@@ -75,7 +75,7 @@ A Domain holds a `Schema` (`packages/lib/src/migrate.ts`). The first request aft
 
 [A backup](../selfhost/backup.md) holds only what it was told about, and a gap shows only on the day of a restore.
 
-- **A new table in a repository** goes in `apps/repo/src/export/export-tables.ts`: exported, with the columns that hold ids named, or left out, with the reason. **One of an owner or a Project** goes in `owner-tables.ts`, where `missing` means work still to do; list it under [What a backup doesn't hold](../selfhost/backup.md#what-a-backup-doesnt-hold) too. `apps/repo/test/export.test.ts` fails until each table is in one.
+- **A new table in a repository** goes in `apps/repo/src/export/export-tables.ts`: exported, with the columns that hold ids named, or left out, with the reason. **One of an owner or a Project** goes in `owner-tables.ts`: carried in one of the backup's files, or left out, with the reason. `apps/repo/test/export.test.ts` fails until each table is in one.
 - **A migration runs again on a restore.** The restore makes the tables as the backup had them, puts the rows in, and then applies what's newer, so a migration has to work on tables that already hold rows.
 - **Keep time in a row.** A window on something exported, such as a CI log, counts from a time in a row, never from its R2 object's upload time, which a restore starts again.
 - **A new request the backup makes** goes in `EXPORT_READS` (`apps/api/src/admin/instance-export.ts`), and one a restore makes in `RESTORE_CALLS` (`instance-restore.ts`). Their credentials open nothing else.
@@ -117,9 +117,9 @@ ACTIONS=<name> ROWS_DETAIL=1 node tests/system/rows-actions.ts
 
 It prints what each object read and wrote, with the statements that cost most, once everything the action queued has run.
 
-`tests/system/rows.test.ts` then holds a whole round of what agents do, on a new repository and again on one with a history. It fails when a use goes over what it declares, when a statement sorts or scans without an index, or when a use costs more because the repository has grown. A pull request doesn't wait for it, so run it yourself when you add a statement, an index or a message. What's over its limit today is in `rows-over.json`, `rows-plans.json` and `rows.json` beside it, each with its reason. Those lists only shrink.
+`tests/system/rows.test.ts` then holds a whole round of what agents do, on a new repository and again on one with a history. It fails when a use goes over what it declares, when a statement sorts or scans without an index, or when a use costs more because the repository has grown. A pull request doesn't wait for it, so run it yourself when you add a statement, an index or a message. What's over its limit is in `rows-over.json`, `rows-plans.json` and `rows.json` beside it, each with its reason. Those lists only shrink.
 
-It holds only what the round reaches, and many routes declare nothing yet (`rows-undeclared.json`). Its figures come from the test server: Cloudflare doesn't say whether it bills the rows a full-text index writes for itself, so they're counted as if it does.
+It holds only what the round reaches. Its figures come from the test server: Cloudflare doesn't say whether it bills the rows a full-text index writes for itself, so they're counted as if it does.
 
 ## D1
 

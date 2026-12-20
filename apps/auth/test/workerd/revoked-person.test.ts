@@ -28,6 +28,8 @@ import {
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
+import { policies } from "../../src/agents/agents-actor.ts";
+import * as AgentsLeftOps from "../../src/agents/agents-left-ops.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
@@ -382,6 +384,12 @@ async function answering(
     };
   });
 }
+
+/** The queued message that walks for each kind of standing lost. */
+const STEP_OF = {
+  left: "agents/member-left",
+  demoted: "agents/owner-demoted",
+} as const;
 
 /** A grant that lets an agent make agents. */
 const MAKES_AGENTS = {
@@ -765,6 +773,409 @@ describe("an organization's agent whose creator leaves the organization", () => 
     expect(calls).toBeGreaterThan(2);
     expect(await verifies(low.id, rejoinedToken)).toBe(false);
     expect(await verifies(high.id, high.token)).toBe(false);
+  });
+});
+
+describe("an organization's agent still being made as someone it answers to loses their standing", () => {
+  /** The whole change, walk and all, in the stretch where the agent has its token and isn't made yet. */
+  async function meanwhile(lost: "left" | "demoted"): Promise<() => boolean> {
+    let heard = false;
+    await answering(ACCOUNTS.org, async (request, send, instance) => {
+      const response = await send();
+      if (!heard && new URL(request.url).pathname === "/tokens") {
+        heard = true;
+        await setMembers(
+          "org",
+          ["stranger"],
+          lost === "demoted" ? ["person"] : [],
+        );
+        await hear(lost, Date.now());
+        await instance.alarm();
+      }
+      return response;
+    });
+    return () => heard;
+  }
+
+  const stoppedOf = async (id: number): Promise<unknown> =>
+    field(
+      (await call(id, await seal("stranger"), "GET", "/tree")).body,
+      "stopped",
+    );
+
+  /** The asks the organization has queued of agents a walk passed by. */
+  const asks = async (): Promise<number> =>
+    await runInDurableObject(
+      stubAt(ACCOUNTS.org),
+      (_i, state) =>
+        state.storage.sql
+          .exec("SELECT * FROM actor_queue")
+          .toArray()
+          .filter((row) => JSON.stringify(row).includes("agents/made")).length,
+    );
+
+  /** An agent the other owner heads that makes agents, with a full token `by` gave it. */
+  async function maker(by: "person" | "admin") {
+    const answer = await call(
+      ACCOUNTS.org,
+      await seal("stranger"),
+      "POST",
+      "/agents",
+      {
+        name: "org-maker",
+        displayName: null,
+        budget: null,
+        grant: MAKES_AGENTS,
+      },
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBe(201);
+    const id = Number(field(answer.body, "agent", "accountId"));
+    // An owner of the organization's replaces its tokens; an administrator of the site's rotates its first.
+    const given = await call(
+      id,
+      await seal(by),
+      "POST",
+      by === "person"
+        ? "/tokens/replace"
+        : "/tokens/" +
+            String(field(answer.body, "token", "view", "tokenId")) +
+            "/rotate",
+    );
+    expect(given.status, JSON.stringify(given.body)).toBe(201);
+    return {
+      id,
+      token: String(
+        field(given.body, ...(by === "person" ? ["token"] : []), "token"),
+      ),
+    };
+  }
+
+  /** The agent `as` names makes one below it: its id and first token. */
+  async function below(
+    as: { readonly id: number; readonly token: string },
+    name: string,
+  ): Promise<{ id: number; token: string }> {
+    const child = await call(
+      ACCOUNTS.org,
+      await ownSeal(as.id, as.token),
+      "POST",
+      "/agents",
+      { name, displayName: null, budget: null, grant: null },
+    );
+    expect(child.status, JSON.stringify(child.body)).toBe(201);
+    return {
+      id: Number(field(child.body, "agent", "accountId")),
+      token: String(field(child.body, "token", "token")),
+    };
+  }
+
+  it("is stopped once it's made when the person at its head left, its token refused and the owners told once", async () => {
+    await world();
+    await setMembers("org", ["person", "stranger"], []);
+    const left = await meanwhile("left");
+    const { id, token } = await made("org", "org-late");
+    expect(left()).toBe(true);
+    await settle(ACCOUNTS.org);
+    await settle(id);
+    expect(await verifies(id, token)).toBe(false);
+    expect(await stoppedOf(id)).toMatchObject({ reason: "creator_left" });
+    expect(await stoppedNotices()).toBe(1);
+  });
+
+  it("is told of by itself when it's made while the walk asks the others", async () => {
+    await world();
+    await setMembers("org", ["person", "stranger"], []);
+    await made("org", "org-early");
+    let late: { id: number; token: string } | undefined;
+    let asked = false;
+    await answering(ACCOUNTS.org, async (request, send) => {
+      if (!asked && new URL(request.url).pathname === "/tokens/made-by") {
+        asked = true;
+        // The owners' notice has gone, naming org-early alone.
+        expect(await stoppedNotices()).toBe(1);
+        late = await made("org", "org-late");
+      }
+      return await send();
+    });
+    await hear("left", Date.now());
+    await settle(ACCOUNTS.org);
+    if (late === undefined) throw new Error("not made");
+    await settle(late.id);
+    expect(await verifies(late.id, late.token)).toBe(false);
+    expect(await stoppedOf(late.id)).toMatchObject({ reason: "creator_left" });
+    expect(await stoppedNotices()).toBe(2);
+  });
+
+  it("costs each step of its walk the same however many agents there are and walks finished before", async () => {
+    const most: { read: number; written: number }[] = [];
+    for (const [finished, agents] of [
+      [20, 40],
+      [200, 80],
+    ] as const) {
+      await world();
+      await setMembers("org", ["person", "stranger"], []);
+      const { id } = await made("org", "org-own");
+      await runInDurableObject(stubAt(ACCOUNTS.org), (_i, { storage }) => {
+        const row = storage.sql
+          .exec("SELECT * FROM OwnedAgent WHERE accountId = ?", id)
+          .one();
+        for (let i = 0; i < agents; i++) {
+          const copy = {
+            ...row,
+            accountId: id + 1000 + i,
+            // Half made by the person, half one level down, by their agent.
+            creatorId: i % 2 === 0 ? row.creatorId : id,
+            name: `org-copy-${String(i)}`,
+            nameLc: `org-copy-${String(i)}`,
+            path: null,
+          };
+          const columns = Object.keys(copy);
+          storage.sql.exec(
+            `INSERT INTO OwnedAgent (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+            ...Object.values(copy),
+          );
+        }
+      });
+      // The copies have no account to ask: each answers that there was nothing to end.
+      await answering(ACCOUNTS.org, async (request, send) =>
+        new URL(request.url).pathname.startsWith("/tokens/")
+          ? new Response(null, { status: 204 })
+          : await send(),
+      );
+      for (const [lost, table] of [
+        ["left", "MemberLeft"],
+        ["demoted", "OwnerDemoted"],
+      ] as const) {
+        const count = async (where: string): Promise<number> =>
+          await runInDurableObject(
+            stubAt(ACCOUNTS.org),
+            (_i, state) =>
+              state.storage.sql
+                .exec(`SELECT memberId FROM ${table} WHERE ${where}`)
+                .toArray().length,
+          );
+        await runInDurableObject(stubAt(ACCOUNTS.org), (_i, state) => {
+          for (let i = 0; i < finished; i++)
+            state.storage.sql.exec(
+              `INSERT INTO ${table} (memberId, at, doneAt) VALUES (?, 1, 1)`,
+              900_000 + i,
+            );
+        });
+        await hear(lost, Date.now());
+        const steps: { read: number; written: number }[] = [];
+        // The message's own steps, without an alarm's fixed cost, as its ceiling counts it.
+        while ((await count("doneAt IS NULL")) > 0 && steps.length < 20) {
+          const rows = await countRows(ACCOUNTS.org);
+          await runInDurableObject(stubAt(ACCOUNTS.org), async (instance) => {
+            const context =
+              instance instanceof AccountDomain
+                ? instance.initContext(reads(env.directory), reads(env.signin))
+                : undefined;
+            if (context === undefined) throw new Error("not an Account");
+            await AgentsLeftOps.step(context, lost, ACCOUNTS.person);
+          });
+          steps.push(rows());
+        }
+        expect(steps.length).toBeGreaterThan(agents / 8);
+        most.push({
+          read: Math.max(...steps.map(({ read }) => read)),
+          written: Math.max(...steps.map(({ written }) => written)),
+        });
+        // The finish dropped a few of the old ones.
+        expect(await count("true")).toBe(finished + 1 - 5);
+        const declared = policies[STEP_OF[lost]].rows;
+        if (declared === undefined) throw new Error("no rows declared");
+        expect(most.at(-1)?.read).toBeLessThanOrEqual(declared.read);
+        expect(most.at(-1)?.written).toBeLessThanOrEqual(declared.written);
+      }
+      const titles = await runInDurableObject(
+        stubAt(ACCOUNTS.org),
+        (_i, state) =>
+          state.storage.sql
+            .exec<{ title: string }>("SELECT title FROM Notice")
+            .toArray()
+            .map(({ title }) => title),
+      );
+      expect(titles).toContainEqual(
+        expect.stringContaining("at least 20 agents there stopped: "),
+      );
+      // None of those walked is live: no notice, however many there may be past them.
+      await runInDurableObject(stubAt(ACCOUNTS.org), (_i, state) => {
+        state.storage.sql.exec("DELETE FROM Notice");
+        state.storage.sql.exec("UPDATE OwnedAgent SET revokedAt = 1");
+      });
+      await hear("left", Date.now() + 1);
+      await settle(ACCOUNTS.org, 40);
+      expect(
+        await runInDurableObject(stubAt(ACCOUNTS.org), (_i, state) =>
+          state.storage.sql.exec("SELECT title FROM Notice").toArray(),
+        ),
+      ).toEqual([]);
+    }
+    expect(most.slice(2)).toEqual(most.slice(0, 2));
+  });
+
+  it("goes on working when whoever its first token came from is made a member, and that token ends", async () => {
+    await world();
+    await setMembers("org", ["person", "stranger"], []);
+    const by = await maker("person");
+    const demoted = await meanwhile("demoted");
+    const { id, token } = await below(by, "org-late");
+    expect(demoted()).toBe(true);
+    await settle(ACCOUNTS.org);
+    await settle(id);
+    expect(await verifies(id, token)).toBe(false);
+    expect(await stoppedOf(id)).toBeNull();
+    expect(await stoppedNotices()).toBe(0);
+  });
+
+  it("keeps its token when nobody's standing changed, whoever that came from", async () => {
+    await world();
+    await setMembers("org", ["stranger"], ["person"]);
+    const own = await made("org", "org-fine", "stranger");
+    // A site administrator who isn't a member here may make an agent a token.
+    const by = await maker("admin");
+    const child = await below(by, "org-below");
+    expect(await asks()).toBe(0);
+    await settle(ACCOUNTS.org);
+    for (const { id, token } of [own, by, child]) {
+      expect(await verifies(id, token)).toBe(true);
+      expect(await stoppedOf(id)).toBeNull();
+    }
+    expect(await stoppedNotices()).toBe(0);
+  });
+
+  for (const lost of ["left", "demoted"] as const)
+    it(`isn't begun on a seal from before ${lost === "left" ? "the person at its maker's head left" : "its maker's token ended with a demotion"}, once the walk is done`, async () => {
+      await world();
+      await setMembers("org", ["person", "stranger"], []);
+      let by: { readonly id: number; readonly token: string };
+      if (lost === "demoted") by = await maker("person");
+      else {
+        const answer = await call(
+          ACCOUNTS.org,
+          await seal("person"),
+          "POST",
+          "/agents",
+          {
+            name: "org-own",
+            displayName: null,
+            budget: null,
+            grant: MAKES_AGENTS,
+          },
+        );
+        expect(answer.status, JSON.stringify(answer.body)).toBe(201);
+        by = {
+          id: Number(field(answer.body, "agent", "accountId")),
+          token: String(field(answer.body, "token", "token")),
+        };
+      }
+      const before = await ownSeal(by.id, by.token);
+      const make = async (name: string) =>
+        await call(ACCOUNTS.org, before, "POST", "/agents", {
+          name,
+          displayName: null,
+          budget: null,
+          grant: null,
+        });
+      // The seal makes agents while the standing it was signed on holds.
+      expect((await make("org-first")).status).toBe(201);
+
+      await setMembers(
+        "org",
+        ["stranger"],
+        lost === "demoted" ? ["person"] : [],
+      );
+      await hear(lost, Date.now());
+      await settle(ACCOUNTS.org);
+      const refused = await make("org-second");
+      expect(refused.status, JSON.stringify(refused.body)).toBe(403);
+      expect(
+        await runInDurableObject(stubAt(ACCOUNTS.org), (_i, state) =>
+          state.storage.sql
+            .exec("SELECT name FROM OwnedAgent WHERE name = 'org-second'")
+            .toArray(),
+        ),
+      ).toEqual([]);
+    });
+
+  it("is finished hours later only by someone who may make it then, and works on once they may again", async () => {
+    await world();
+    await setMembers("org", ["person", "stranger"], []);
+    const make = async () =>
+      await call(ACCOUNTS.org, await seal("person"), "POST", "/agents", {
+        name: "org-slow",
+        displayName: null,
+        budget: null,
+        grant: null,
+      });
+    // The first try stops partway: the agent has its account, and isn't made.
+    let failed = false;
+    await answering(ACCOUNTS.org, async (request, send) => {
+      if (!failed && new URL(request.url).pathname === "/tokens") {
+        failed = true;
+        return new Response(null, { status: 503 });
+      }
+      return await send();
+    });
+    expect((await make()).status).toBeGreaterThanOrEqual(500);
+    expect(failed).toBe(true);
+
+    await setMembers("org", ["stranger"], []);
+    await hear("left", Date.now());
+    await settle(ACCOUNTS.org);
+    await runInDurableObject(stubAt(ACCOUNTS.org), (_i, state) => {
+      for (const set of [
+        "UPDATE MemberLeft SET at = at - 7200000, doneAt = doneAt - 7200000",
+        "UPDATE OwnedAgent SET createdAt = createdAt - 7200000 WHERE made = 0",
+      ])
+        state.storage.sql.exec(set);
+    });
+    expect((await make()).status).toBe(403);
+
+    await setMembers("org", ["person", "stranger"], []);
+    const again = await make();
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    const id = Number(field(again.body, "agent", "accountId"));
+    expect(await asks()).toBe(0);
+    await settle(ACCOUNTS.org);
+    expect(
+      await verifies(id, String(field(again.body, "token", "token"))),
+    ).toBe(true);
+    expect(await stoppedOf(id)).toBeNull();
+  });
+
+  it("is left alone below an agent the organization itself heads", async () => {
+    await world();
+    await setMembers("org", ["stranger"], []);
+    // Restored where whoever made it is unknown: the organization heads it.
+    const answer = await call(
+      ACCOUNTS.org,
+      await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
+      "POST",
+      "/agents/restore",
+      {
+        name: "restored",
+        displayName: null,
+        creator: null,
+        grant: null,
+        token: true,
+        stopped: null,
+      },
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBe(201);
+    const root = {
+      id: Number(field(answer.body, "agent", "accountId")),
+      token: String(field(answer.body, "token", "token")),
+    };
+    const child = await below(root, "org-below");
+    expect(await asks()).toBe(0);
+    await settle(ACCOUNTS.org);
+    for (const { id, token } of [root, child]) {
+      expect(await verifies(id, token)).toBe(true);
+      expect(await stoppedOf(id)).toBeNull();
+    }
+    expect(await stoppedNotices()).toBe(0);
   });
 });
 

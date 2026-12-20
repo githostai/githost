@@ -546,49 +546,39 @@ function requireMaySetRemoteControl(
   });
 }
 
+/** The agent's compact state, read from its sessions (SessionSql.selectCompact). */
+function compactNow(context: Account.Context): Session.Compact {
+  return SessionSql.selectCompact(context.sql, context.entity.accountId);
+}
+
 /**
- * Recompute the agent's compact state from its sessions: the newest not ended (a renew's new one
- * over the one it stops), `unheard` for a running one nothing takes for, else `none` since the last
- * ended. Its home hears each change. Its owner hears only that the computer it runs on changed: then the
- * listed mark is set, and the one session/listed message queued if it wasn't. Call it in the
- * transaction of the change.
+ * After a change to the agent's sessions or its marks: its home hears each change of the compact state,
+ * against the state the first change since the last found it (SessionSql.noteCompact), or of what stops
+ * it. Its owner hears only that the computer it runs on changed: then the listed mark is set, and the
+ * one session/listed message queued if it wasn't. SessionState is written only when a mark changes, so
+ * a move writes the session's row alone. Call it in the transaction of the change.
  */
 function recompact(context: Account.Context): void {
   const { sql } = context;
   const accountId = context.entity.accountId;
-  const open = SessionSql.selectOpen(sql, accountId);
-  const next: Session.Compact =
-    open === undefined
-      ? {
-          state: "none",
-          since: SessionSql.selectLastEnded(sql, accountId),
-          session: null,
-        }
-      : open.state === "running" && open.unheardAt !== null
-        ? { state: "unheard", since: open.unheardAt, session: open.id }
-        : { state: open.state, since: open.since, session: open.id };
+  const next = compactNow(context);
+  const before = SessionSql.takeCompactBefore(sql) ?? next;
   const row = SessionSql.ensureState(sql, accountId);
   // Held by a spent budget only while it's asleep: anything else it does is past that.
   const heldAt = next.state === "asleep" ? row.heldAt : null;
   const stopped = stoppedOf(context, heldAt);
   const said = stopped === null ? null : JSON.stringify(stopped);
-  const before = Session.compactOfRow(row);
   const moved =
     before.state !== next.state ||
     before.since !== next.since ||
     before.session !== next.session;
   const told = moved || said !== row.stopped;
-  if (!told && heldAt === row.heldAt) return;
   const listed =
     moved &&
     context.entity.type === "Bot" &&
     computerAt(context, before) !== computerAt(context, next);
-  SessionSql.writeState(sql, accountId, {
-    compact: next,
-    stopped: said,
-    heldAt,
-    listed,
-  });
+  if (said !== row.stopped || heldAt !== row.heldAt || listed)
+    SessionSql.writeState(sql, accountId, { stopped: said, heldAt, listed });
   if (listed && row.listedDirty === 0) queueListed(context);
   if (!told) return;
   if (moved && next.state === "none") BudgetToldOps.ended(context);
@@ -782,7 +772,7 @@ function restop(context: Account.Context): void {
   const said = stopped === null ? null : JSON.stringify(stopped);
   if (said === row.stopped) return;
   SessionSql.setStopped(context.sql, accountId, said);
-  recordRun(context, Session.compactOfRow(row), stopped);
+  recordRun(context, compactNow(context), stopped);
 }
 
 /** Tell the agent's home its run as it stands, changed or not. */
@@ -795,33 +785,7 @@ function recordNow(context: Account.Context): void {
     accountId,
     stopped === null ? null : JSON.stringify(stopped),
   );
-  recordRun(context, Session.compactOfRow(row), stopped);
-}
-
-/**
- * POST /session/retell, at the agent: its owner (auth `retell`, for the owner) asks it to tell its
- * home what the listing keeps of it, as it stands: its run, its spend, its goal, its chosen model and
- * effort, its machine and any stop, on its stream; or,
- * retired, that it is and since when, which takes it off the list. No call here.
- */
-function retell(access: Account.ContextAccess): void {
-  const { context } = access;
-  const { accountId, type, ownerId, retiredAt } = context.entity;
-  if (type !== "Bot") throw notFound();
-  requireActingFor(access, ownerId);
-  context.storage.transactionSync(() => {
-    if (retiredAt !== null) {
-      StreamOps.record(
-        context,
-        { type: "account/retired", accountId },
-        retiredAt,
-      );
-      StreamOps.schedulePending(context, Date.now());
-      return;
-    }
-    tellListing(context, Date.now());
-    AgentsOps.retellStop(context, Date.now());
-  });
+  recordRun(context, compactNow(context), stopped);
 }
 
 /**
@@ -875,10 +839,9 @@ function activityOf(doing: Session.Doing, session: Session.Val): Session.Doing {
   };
 }
 
-/** The agent's compact state, as kept. */
+/** The agent's compact state, read from its sessions. */
 function compactOf(context: Account.Context): Session.Compact {
-  const row = SessionSql.selectState(context.sql, context.entity.accountId);
-  return row === undefined ? Session.NO_SESSION : Session.compactOfRow(row);
+  return compactNow(context);
 }
 
 /** A renewed session as it was before its renew: what an undo puts back. */
@@ -1766,6 +1729,7 @@ async function startAs(
     const pruned = SessionSql.prune(sql, accountId);
     MachineSql.deleteSessionMachines(sql, accountId, pruned.ids);
     GoalSql.forgetRests(sql, accountId, pruned.ids);
+    SessionSql.forgetTurnMarks(sql, accountId, pruned.ids);
     if (pruned.ids.length > 0) TranscriptOps.scheduleAfterChange(context);
     const lifted = StopOps.lift(context, ref.id);
     if (lifted) AgentsOps.bumpGrantVersion(context, now);
@@ -3860,7 +3824,11 @@ function lineDelivery(
   };
 }
 
-/** POST /session/wake: wake its asleep (or running) session now (1), unless nothing is left of its budget. */
+/**
+ * POST /session/wake: wake its asleep (or running) session now (1), unless nothing is left of its
+ * budget. One asleep on a computer that went offline starts elsewhere instead, where it may
+ * (startElsewhere's calls in place of the wake's one).
+ */
 async function wakeSession(
   access: Account.ContextAccess,
   now: number,
@@ -3872,6 +3840,17 @@ async function wakeSession(
   const live = SessionSql.selectLive(context.sql, agent.accountId);
   if (live === undefined || live.state === "starting") throw noSession();
   requireUnspent(agent, budget);
+  // Asleep on a computer that's gone: started elsewhere where it may be, as a delivery's wake does.
+  if (lostAsleep(live) !== undefined) {
+    const moved = await startElsewhere(
+      access,
+      live,
+      { by: by.id, from: null, also: null },
+      budget,
+      now,
+    );
+    if (moved !== undefined) return;
+  }
   try {
     await enqueueWake(access, live, by);
   } catch (error) {
@@ -4300,7 +4279,7 @@ function recordMachine(
 /**
  * Tell the agent's home its machine where it changed (account/machine): the listing row's copy, which
  * GitHub's codespace lists read (docs/contributing/runners.md). What was told last is kept, so each change is told
- * once whichever write made it; `again` tells it as it stands (the owner's retell). Call it in the
+ * once whichever write made it; `again` tells it as it stands (its stream started over). Call it in the
  * transaction of the change.
  */
 function tellMachine(
@@ -4345,13 +4324,12 @@ async function codespaceFor(
   const { sql } = context;
   const machine = machineNow(sql, agent.accountId);
   if (machine === null || agent.retiredAt !== null) throw notFound();
-  const row = SessionSql.ensureState(sql, agent.accountId);
   return {
     agentId: agent.accountId,
     ownerId: agent.ownerId,
     displayName: agent.name,
     createdAt: agent.createdAt,
-    session: Session.compactOfRow(row),
+    session: compactNow(context),
     machine,
     tunnel: internal
       ? await tunnelTokens(context, agent.accountId, principal.id)
@@ -6358,7 +6336,20 @@ async function wakeCheck(
     return { wake: false, why: "waiting" };
   // Asleep on a computer that's gone: it starts elsewhere if it may, and is woken there otherwise.
   if (lostAsleep(live) !== undefined) {
-    const moved = await startElsewhere(access, live, body, budget, now);
+    const asked = body.asked;
+    const moved = await startElsewhere(
+      access,
+      live,
+      asked === undefined
+        ? undefined
+        : {
+            by: asked.by,
+            from: body.from?.by === asked.by ? body.from : null,
+            also: alsoOf(body),
+          },
+      budget,
+      now,
+    );
     if (moved !== undefined) return moved;
   }
   if (live.state === "running") {
@@ -6476,6 +6467,22 @@ async function wakeCanceled(
   }
 }
 
+/** A move that doesn't happen, said in the log: the wake goes to its computer as any other. */
+function stays(why: string): undefined {
+  console.info(
+    "session/wake: an agent asleep on a computer that's gone stays there",
+    why,
+  );
+  return undefined;
+}
+
+/** Who woke the session a move starts, and what for, as its page says "Woken by …". */
+interface Woken {
+  readonly by: number;
+  readonly from: Inbound.WakeFrom | null;
+  readonly also: Session.WokenAlso | null;
+}
+
 /**
  * Something woke an agent asleep on a computer that went offline (githost#237): it starts somewhere
  * else, as whoever started the session it leaves, never as whoever woke it, since anyone may write to an
@@ -6488,7 +6495,7 @@ async function wakeCanceled(
 async function startElsewhere(
   access: Account.ContextAccess,
   live: Session.Val,
-  body: Session.WakeCheckBody,
+  woken: Woken | undefined,
   budget: Budget.Standing,
   now: number,
 ): Promise<Session.WakeCheck | undefined> {
@@ -6497,12 +6504,13 @@ async function startElsewhere(
   const login = (await accountsByIds(context.directory, [starter])).get(
     starter,
   )?.login;
-  if (login === undefined) return undefined;
+  if (login === undefined) return stays("its starter is gone");
   const agent = isAgentId(starter);
   const [by] = await StopOps.standingsOf(access, [
     { id: starter, kind: agent ? "agent" : "user", login },
   ]);
-  if (by === null || by === undefined) return undefined;
+  if (by === null || by === undefined)
+    return stays("its starter may no longer start it");
   try {
     const limit =
       by.rank === "agent"
@@ -6525,28 +6533,30 @@ async function startElsewhere(
       undefined,
       { owner: agent ? context.entity.ownerId : null },
     );
-    const asked = body.asked;
-    if (asked !== undefined)
+    if (woken !== undefined)
       context.storage.transactionSync(() => {
         SessionSql.markWoken(
           context.sql,
           { accountId: context.entity.accountId, id: started.id },
-          asked.by,
+          woken.by,
           now,
-          body.from?.by === asked.by ? body.from : null,
-          alsoOf(body),
+          woken.from,
+          woken.also,
         );
       });
     return { wake: false, why: "started" };
   } catch (error) {
     if (
-      error instanceof HttpError &&
-      (error.type === "busy" || error.type === "waits-for-computer")
+      !(
+        error instanceof HttpError &&
+        (error.type === "busy" || error.type === "waits-for-computer")
+      ) &&
+      !isFinalRefusal(error)
     )
-      return undefined;
-    if (!isFinalRefusal(error)) throw error;
+      throw error;
+    // busy: its computer is back; waits-for-computer: nowhere else it may go; else the starter may not.
     console.info(
-      "session/wake-check: an agent asleep on a computer that's gone stays there",
+      "session/wake: an agent asleep on a computer that's gone stays there",
       error instanceof HttpError ? error.type : "",
     );
     return undefined;
@@ -6854,7 +6864,7 @@ async function tellListed(
   const body: Session.ListedBody = {
     agentId: agent.accountId,
     generation: row.listedGeneration,
-    compact: Session.compactOfRow(row),
+    compact: compactNow(context),
     runner: computerOf(live),
   };
   let told: boolean;
@@ -7139,6 +7149,7 @@ async function beginOnMachine(
     const pruned = SessionSql.prune(sql, accountId);
     MachineSql.deleteSessionMachines(sql, accountId, pruned.ids);
     GoalSql.forgetRests(sql, accountId, pruned.ids);
+    SessionSql.forgetTurnMarks(sql, accountId, pruned.ids);
     if (pruned.ids.length > 0) TranscriptOps.scheduleAfterChange(context);
     recompact(context);
     return { session: ref.id, again: false };
@@ -7211,7 +7222,6 @@ export {
   parseWakeCheckBody,
   putListed,
   relist,
-  retell,
   sessionHeard,
   parseRemoveBody,
   removeFolder,

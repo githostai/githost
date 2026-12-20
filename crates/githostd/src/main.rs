@@ -8,7 +8,7 @@
 //!
 //! Commands:
 //! - `githostd join <code> [--host <url>]`: put this computer on githost, for the account whose page made
-//!   the code (join.rs). It asks first, at a terminal and nowhere else. Writes `<home>/config.json` and
+//!   the code (join.rs). It asks first, reading the answer from its input. Writes `<home>/config.json` and
 //!   `<home>/runner-token`.
 //! - `githostd --version`: its name and version, as it sends them to githost with every request.
 //! - `githostd trust`: mark the agents' folder trusted in the person's Claude Code state file

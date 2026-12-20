@@ -261,6 +261,14 @@ const CALLS = {
     const ref = refOf(f);
     return CredentialClient.revokeToken(access, ref, arg(f, 0));
   },
+  "PATCH /tokens/:tokenId": (
+    f: Fixture<Credential.TokenChangeBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return CredentialClient.changeToken(access, ref, arg(f, 0), f.body);
+  },
   "POST /tokens/:tokenId/exported": (
     f: Fixture<Credential.ExportedByToken, unknown>,
     sent: Sent[],
@@ -903,11 +911,6 @@ const CALLS = {
     const access = account(f, sent);
     const ref = refOf(f);
     return SessionClient.putSessionListed(access, ref, f.body);
-  },
-  "POST /session/retell": (f: Fixture<null, unknown>, sent: Sent[]) => {
-    const access = account(f, sent);
-    const ref = refOf(f);
-    return SessionClient.retell(access, ref);
   },
   "POST /session/usage": (
     f: Fixture<Session.UsageBody, unknown>,

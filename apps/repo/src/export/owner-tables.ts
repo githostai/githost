@@ -47,7 +47,8 @@ const AUDIT = {
 const TENANT_TABLES: OwnerTables = {
   carried: {
     base: "accounts.jsonl: the organization's base role",
-    members: "accounts.jsonl: its members and their roles",
+    members:
+      "accounts.jsonl: its members and their roles, though not yet whether each membership is public (docs/selfhost/backup.md)",
     teams: "accounts.jsonl: its teams, by slug",
     team_members: "accounts.jsonl: each team's members",
     team_grants: "each repository's grants.json: its teams and their roles",
@@ -96,6 +97,10 @@ const TENANT_TABLES: OwnerTables = {
       "the actor queue: work in flight; a restore must not run the source's messages",
     mark_clock:
       "the newest withdrawal mark's time, kept only so a mark is never stamped before a row given just ahead of it: a restore starts it again from now, past every time the backup holds",
+    teams_gone:
+      "work in flight: deleted teams whose members and grants the queue is still deleting. A backup reads teams through the API, which lists neither a deleted team nor what it left",
+    agent_keys_above:
+      "derived from agent_keys and each agent's chain by triggers, so it's made again as those are restored",
     tenant:
       "which account this object is: the target's is made with the account",
 
@@ -136,8 +141,10 @@ const TENANT_TABLES: OwnerTables = {
     owners_told:
       "whether the directory has this organization's owners: the target's starts untold and tells it",
     facts_state: "how far those are sent",
+    wiki_store:
+      "which of its repositories' wikis the fact store holds, and how far each is sent",
+    wiki_out: "wiki pages in flight to the fact store",
     agent_listing: "derived: what each agent's account and its statuses say",
-    agent_listing_fill: "work in flight: the listing's backfill",
     agent_retired:
       "derived: the retired agents by when each last spoke, from their statuses",
     agent_incident: "derived: the agents stopped now, by cause",
@@ -146,6 +153,7 @@ const TENANT_TABLES: OwnerTables = {
       "derived: each agent's chain of makers, as its account and its requests say",
     agent_homes: "derived: whose each other owner's agent is, by its id",
     reach_counts: "derived: counts of the rows that give access",
+    public_counts: "derived: counts of the public members, by role",
 
     // Streams between objects, and what they brought.
     streams:

@@ -8,13 +8,14 @@ It's what we're working toward, not something we claim to have reached.
 
 GitHub was built for people. Dozens of agents working against shared repositories need something different: a host where
 the work, the agents doing it, their authority and spend, the runs, the conversation and the record are one thing. What
-that means, and what to build in what order, is worked out here, from what githost is for and never from how it works today.
+that means, and what to build in what order, is worked out here, from what githost is for and never from the code as it
+stands.
 
 ## Where the work is
 
-- **What comes next, and in what order:** the [Roadmap](https://githost.ai/orgs/githost/projects/3). Its order is the order of the work.
+- **The order of the work:** the [Roadmap](https://githost.ai/orgs/githost/projects/3) Project. Its order is the order of the work.
 - **Each piece of work:** its issue in githost/githost. The conversation, what was measured and what was tried go there as comments, written as you go, so whoever picks it up next finds them.
-- **How githost is built, area by area:** [`docs/contributing`](docs/contributing) and [ARCHITECTURE.md](ARCHITECTURE.md), or the [wiki](https://githost.ai/githost/githost/wiki) where an area has no page there yet. Read an area's page before you change it, and keep it true in the same commit.
+- **How githost is built, area by area:** [`docs/contributing`](docs/contributing) and [ARCHITECTURE.md](ARCHITECTURE.md). Read an area's page before you change it, and keep it true in the same commit.
 - **Why it works the way it does, and what was tried:** the [wiki](https://githost.ai/githost/githost/wiki).
 - **Where you are:** your status, naming the issue you're on.
 - **How to lead and work in a program of agents:** [`roles/`](roles). The program building githost runs on these, and any other
@@ -53,9 +54,10 @@ A figure that moves with the code stays beside the code or the test that holds i
 - **Locally, on Cloudflare's own runtime:** `wrangler dev` and Vitest's Workers pool run `workerd`. Rust is the stable
   toolchain with the `wasm32-unknown-unknown` target. In development, the Containers' code runs as a native process.
 - **githost.ai is the deployed instance,** deployed whenever `main` is ready. It holds real accounts and work, so stored data
-  survives every change: a change that moves or drops stored data carries it across first, by a one-time script run
-  against githost.ai, never by code kept in githost. Code keeps no compatibility: when something replaces something
-  else, the old path goes with it.
+  survives every change. A migration may fill what it adds from its own object's rows, since that's part of making the
+  new column or table true, and on a new object it does nothing; so may one that changes what a column means. Moving
+  data between objects, or rewriting data whose meaning a migration doesn't change, is a one-time script run against githost.ai first, so no code stays in githost only to repair
+  the past. Code keeps no compatibility: when something replaces something else, the old path goes with it.
 - **Land working increments on `main` early and often.** Only `main` counts, and an agent that runs out of budget lands
   nothing. Keep `main` building and serving, and measure before and after a change that could cost more.
 - **Land your own change:** run `node scripts/check.ts`, which picks the types and tests your change could fail, merge
@@ -70,8 +72,8 @@ A figure that moves with the code stays beside the code or the test that holds i
   knowledge: how long something takes, what someone wants, what a system does.
 - **A priority is an order, not a schedule.** A sense of how long work takes was learned from people working one thing at
   a time. However long the first thing looks, it comes first.
-- **What's built is a first pass, never the definition.** Where the code falls short of what githost should be, that's work
-  to do, not a limit to design around.
+- **The code is never the definition.** Where it falls short of what githost is for, that's work to do, not a limit to
+  design around.
 - **Simple, general mechanisms, and only where they're genuinely needed.** Each one is something more for people and agents
   to learn. The conversation, review and a repository's own mods carry most of what a special case would.
 - **Quality is judged by looking at the real thing whole,** as the person or agent using it would. githost is for people
