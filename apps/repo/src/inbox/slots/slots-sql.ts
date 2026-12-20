@@ -405,9 +405,11 @@ function unheardSlots(
 }
 
 /** Oldest first, and by key as SQLite orders it, so `after` never passes over a line. */
-const byAge = (a: UnheardRow, b: UnheardRow): number =>
-  a.at - b.at ||
-  (a.keyBytes < b.keyBytes ? -1 : a.keyBytes > b.keyBytes ? 1 : 0);
+function byAge(a: UnheardRow, b: UnheardRow): number {
+  if (a.at !== b.at) return a.at - b.at;
+  if (a.keyBytes === b.keyBytes) return 0;
+  return a.keyBytes < b.keyBytes ? -1 : 1;
+}
 
 /** The earliest pending deadline, or null. */
 function nextDue(sql: SqlStorage): number | null {
