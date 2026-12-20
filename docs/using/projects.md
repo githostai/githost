@@ -17,7 +17,14 @@ A Project belongs to an organization or a person.
 1. Open your organization's **Projects** tab, or the one on your profile.
 2. Choose **New project**, name it, and choose **Create project**.
 
-It opens on a table, with a **Status** field whose options are Todo, In Progress and Done. You're ready to add work.
+It opens on a table, or on a board or roadmap if you chose one under **Start with a**. It comes with a
+**Status** field whose options are Todo, In Progress and Done. A template brings its own views
+instead. You're ready to add work.
+
+To start with a repository's work, give its `owner/name` under **Import items from a repository**.
+On the repository's own **Projects** tab, check **Add items from this repository** instead. The new
+Project opens on **Add items from a repository** with that repository chosen, and you check which
+issues and pull requests to add.
 
 To have it listed in a repository too, open that repository's **Projects** tab and choose **Link a
 project**. **New project** there makes one that's already linked. Choosing a linked Project again
