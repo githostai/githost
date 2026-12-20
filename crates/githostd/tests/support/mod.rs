@@ -215,8 +215,7 @@ impl Fake {
     /// Advertise as usual, then refuse the next `asks` pushes to `name` in their reports.
     pub fn pushes_wait(&self, name: &str, asks: usize) {
         let mut g = self.state.0.lock().unwrap();
-        g.waits
-            .insert(format!("{name}.git/git-receive-pack"), asks);
+        g.waits.insert(format!("{name}.git/git-receive-pack"), asks);
     }
 
     /// Pushes to `name` still to refuse.
