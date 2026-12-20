@@ -90,6 +90,12 @@ So **any code that looks at a clone has to allow for one that isn't back yet.** 
 
 **A resumed conversation waits to be spoken to,** even when its last turn was cut off. When a machine stops under a turn, the session is marked as cut, and githost wakes it with a note to check its work. After several cuts in a row it stays asleep and says so, so a machine that keeps dying doesn't loop at someone's expense (`boot/cut-ops.ts`).
 
+**A conversation that's still there is never replaced by a fresh start.** A fresh start loses what the agent knew, so it's only for a conversation that's gone. Claude Code opens a copy when it thinks the conversation is still running, and an agent in a copy has lost its place, so `harness.rs` handles each way that happens:
+
+- **The computer stopped under the session.** Claude Code still lists it as working, so githostd stops it there before resuming.
+- **It was stopped a moment ago.** Claude Code can take a fraction of a second to notice. githostd ends the copy, by the id Claude Code printed for it, and asks again a few times.
+- **A person has it open in a terminal.** Their window is left alone. The start fails and says to close it first, and a message that would have woken the agent is tried again for about half an hour.
+
 **Expect an agent to be told something twice.** The saved conversation is always a little behind the work. When githostd can't tell whether a message was answered, it gives it again and says so, because losing one is worse.
 
 ## Ending

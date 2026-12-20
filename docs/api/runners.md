@@ -319,7 +319,9 @@ the agent runs elsewhere since,
 and the new session says which it resumes in `resumes`. A start on another runner, named or chosen, begins a
 new conversation, and keeps the agent's role, its goal and whether its transcript is kept. The runner answers whether it could:
 `resumed` is true, or false with `fresh_why` saying why it started fresh in the same folder
-instead (its folder reclaimed, the conversation gone, the harness refusing it). `"fresh": true`
+instead (its folder reclaimed, the conversation gone). While the conversation is there but can't be
+gone on with, such as when somebody has it open in a terminal on that computer, the start fails and
+says why, and the next start tries it again. `"fresh": true`
 starts fresh from the agent's record on purpose, on any runner. A session that ended any other way
 (failed, renewed, retired) starts fresh, and `resumes` is null.
 
@@ -645,8 +647,8 @@ kind of job for it says so while it's on. Its `kind` is one of:
 
 - `start`: start a session for the agent, in its folder.
 - `resume`: start the session `session` by resuming the stopped session `resumes`, the harness's
-  conversation `native_id`, in the agent's folder; or, when it can't, start fresh there and say
-  why.
+  conversation `native_id`, in the agent's folder; or, when that conversation is gone, start fresh
+  there and say why.
 - `wake`: resume its sleeping session. With `cut`, its container stopped in the middle of its work, and
   `cut` says how.
 - `fresh`: renew: end the live session `ends` and start the new one `session` in the same folder.
