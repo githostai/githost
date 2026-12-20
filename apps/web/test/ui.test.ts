@@ -5655,7 +5655,7 @@ void describe("server rendering", () => {
       part("builder-1"),
       /href="\/acceptance\/atlas\/issues\/3"[^>]*>acceptance\/atlas#3</,
     );
-    assert.match(part("new-hand"), /It hasn't said anything yet/);
+    assert.match(part("new-hand"), /It hasn(?:'|&#39;)t said anything yet/);
     // ledger-bot stopped by itself: the top names it, and its row says why, who has said something
     // about it since, and where to fund it.
     // Her two out of budget are one line, and what would fund one (builder-1, working) isn't named
@@ -6098,6 +6098,7 @@ void describe("server rendering", () => {
         await post("/acceptance/atlas/settings", {
           action: "about",
           description: "CSV, by agents.",
+          topics: "",
           default_branch: "main",
         }),
       ),
@@ -6106,7 +6107,7 @@ void describe("server rendering", () => {
     // A form without a field it sets changes nothing: read as empty, it would clear it.
     assert.match(
       where(await post("/acceptance/atlas/settings", { action: "about" })),
-      /failed=That form had no description or default branch, so nothing changed\./,
+      /failed=That form had no description, topics or default branch, so nothing changed\./,
     );
     // Pull requests: how they merge, as atlas's settings say; at least one way stays allowed.
     assert.match(atlas, /<h2 id="pulls-h"[^>]*>Pull requests<\/h2>/);
@@ -6162,6 +6163,7 @@ void describe("server rendering", () => {
         await post("/acceptance/atlas/settings", {
           action: "about",
           description: "",
+          topics: "",
           default_branch: "nope",
         }),
       ),

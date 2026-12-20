@@ -11,6 +11,7 @@
 // The engine fails two ways (engine-port.ts): a refusal is an answer, recorded and shown; a
 // transient failure throws, and the queue retries it. A throw records nothing, so the pull's facts
 // stay empty ("checking…") rather than guessed.
+import { REBASE_LIMIT } from "@githost/engine/contract";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
@@ -282,7 +283,11 @@ const mergePolicies: Queue.Policies<MergeMessage> = {
     kind: "may-be-dropped",
     why: "Ordered behind the push that queued it and coalesced per pull by its mark, which clears as it starts: a lost compute leaves the pull's mergeability unknown until the next push or base move queues another. Engine, directory batch, Tenant team lookup, a fork head's loan of its packs (forks/lend), and the Tenant's roles of the code owners it asks to review, once per head (merge-compute.ts askOwners).",
     cost: 5,
-    rows: { read: 80, written: 15 },
+    // Rows: at most 119 R / 24 W in the rows and system suites, and 585 R / 79 W in one api suite run
+    // (2026-12-20), and a quarter more. That run put 31 items on the event log's streams (124 R /
+    // 62 W) from one compute; which work asked for them isn't known yet (#220). The overlap check's
+    // cold page of recent branches is PAGE + 1 at most once a wake (overlaps-ops.ts recentOf).
+    rows: { read: 740, written: 100 },
   },
   "merge/base": {
     kind: "must-not-be-lost",
@@ -295,8 +300,13 @@ const mergePolicies: Queue.Policies<MergeMessage> = {
     why: "Queued when a pull with auto-merge may have become mergeable (a check, a review, a compute), coalesced by its mark: a lost attempt waits for the next such cause. can() as the enabler 1, the reviewers' roles ≤1 (merge-reviewers.ts), then MergePath's ≤12 (merge-path.ts), or on a queue's base the path check's ≤2 (forks/lend, the dry run).",
     cost: 14,
     // One pull's merge, or its entry in a queue: 348 read and 96 written merging, 118 and 32 entering,
-    // the same beside 100 other open pulls, measured.
-    rows: { read: 420, written: 120 },
+    // the same beside 100 other open pulls, measured. `each`: a commit a rebase replays, as PUT
+    // /pulls/:number/merge has it (merge-routes.ts).
+    rows: {
+      read: 420,
+      written: 120,
+      each: { read: 3, written: 3, most: REBASE_LIMIT },
+    },
   },
   "merge/sweep": {
     kind: "must-not-be-lost",

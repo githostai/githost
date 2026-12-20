@@ -138,6 +138,8 @@ export interface PullWrites {
   deleteLine(comment: string): Promise<void>;
   editReview(review: string, body: string, was?: string): Promise<void>;
   applySuggestion(comment: string): Promise<{ sha: string }>;
+  /** Resolve or unresolve the thread `comment` is in. */
+  resolve(comment: string, resolved: boolean): Promise<void>;
   merge(m: {
     method: (typeof METHODS)[number];
     title?: string | undefined;
@@ -663,6 +665,18 @@ export async function pullAction(
       const id = formText(form, "comment");
       const c = await w.reply(id, body);
       return { done: "Reply posted.", anchor: `discussion_r${c.id}` };
+    }
+    case "resolve":
+    case "unresolve": {
+      const id = formText(form, "comment");
+      await w.resolve(id, action === "resolve");
+      return {
+        done:
+          action === "resolve"
+            ? "Conversation resolved."
+            : "Conversation unresolved.",
+        anchor: `thread-${id}`,
+      };
     }
     case "apply": {
       const id = formText(form, "comment");

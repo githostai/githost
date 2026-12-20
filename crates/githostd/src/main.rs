@@ -288,10 +288,21 @@ fn leave(home: &std::path::Path, without_saving: bool) {
     if let Err(e) = githostd::trust::drop_backup(&state) {
         eprintln!("githost-runner: {e}");
     }
-    for f in ["runner-token", "config.json", "state.json"] {
+    // All it kept here but the agents' folders and its log: its settings and credential, what helpers
+    // found it by, its copy of the plugin, its scratch space and its lock.
+    for f in [
+        "runner-token",
+        "config.json",
+        "state.json",
+        "helper-addr",
+        "helper-tcp",
+        "githostd.lock",
+    ] {
         let _ = std::fs::remove_file(home.join(f));
     }
-    let _ = std::fs::remove_dir_all(home.join("sessions"));
+    for d in ["sessions", "plugin", "tmp"] {
+        let _ = std::fs::remove_dir_all(home.join(d));
+    }
     println!(
         "removed this computer's githost credential and settings from {}",
         home.display()

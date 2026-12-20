@@ -42,15 +42,16 @@ applies at the agent's next start, as a change to a GitHub codespace applies whe
 
 ## What's honored
 
-| Property                                                       | What it does on githost                                                                                                                                                                                                      |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `containerEnv`, `remoteEnv`                                    | Set in the agent's environment and its shells. Names githost and Claude Code set themselves are dropped: `PATH`, `HOME` and the like, and names starting `GITHOST`, `CLAUDE` or `ANTHROPIC_`.                                |
-| `features`                                                     | Each feature is installed, in the spec's order, on each new machine.                                                                                                                                                         |
-| `onCreateCommand`, `updateContentCommand`, `postCreateCommand` | Run after the repository is cloned, as a new codespace runs them, and again, as a rebuild does, whenever the agent wakes on a new machine: only its home folder is kept, so a package one installed elsewhere would be gone. |
-| `postStartCommand`                                             | Run each time the machine starts.                                                                                                                                                                                            |
-| `postAttachCommand`                                            | Run each time someone opens the machine's shell.                                                                                                                                                                             |
-| `waitFor`                                                      | When the machine counts as available. By default, after `updateContentCommand`.                                                                                                                                              |
-| `hostRequirements` (`cpus`, `memory`, `storage`)               | The smallest machine type that meets it. It raises the agent's size, and never lowers one chosen for it.                                                                                                                     |
+| Property                                                       | What it does on githost                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `containerEnv`, `remoteEnv`                                    | Set in the agent's environment and its shells. Names githost and Claude Code set themselves are dropped: `PATH`, `HOME` and the like, and names starting `GITHOST`, `CLAUDE` or `ANTHROPIC_`.                                                                                                                   |
+| `image`                                                        | One of the common devcontainers bases, `mcr.microsoft.com/devcontainers/` `base`, `typescript-node`, `python`, `rust` or `go`, at any tag: the machine runs on githost's build of that base, its latest, with githost's tools added, as the base's own user, `vscode`. Any other image runs on githost's image. |
+| `features`                                                     | Each feature is installed, in the spec's order, on each new machine.                                                                                                                                                                                                                                            |
+| `onCreateCommand`, `updateContentCommand`, `postCreateCommand` | Run after the repository is cloned, as a new codespace runs them, and again, as a rebuild does, whenever the agent wakes on a new machine: only its home folder is kept, so a package one installed elsewhere would be gone.                                                                                    |
+| `postStartCommand`                                             | Run each time the machine starts.                                                                                                                                                                                                                                                                               |
+| `postAttachCommand`                                            | Run each time someone opens the machine's shell.                                                                                                                                                                                                                                                                |
+| `waitFor`                                                      | When the machine counts as available. By default, after `updateContentCommand`.                                                                                                                                                                                                                                 |
+| `hostRequirements` (`cpus`, `memory`, `storage`)               | The smallest machine type that meets it. It raises the agent's size, and never lowers one chosen for it.                                                                                                                                                                                                        |
 
 The machine types are standard-1 to standard-4, the same list `gh codespace create` offers. A larger machine
 costs more, so `hostRequirements` lets a repository's maintainers set a floor on what an agent working there
@@ -70,15 +71,14 @@ The codespace's creation log names each of these when the file has it. The rest 
 
 - **`build` (a Dockerfile), `dockerComposeFile`:** githost runs only images it has built, so it can't build
   yours yet. The machine runs on githost's image.
-- **`image`:** githost means to honor the common devcontainers bases (`mcr.microsoft.com/devcontainers/` `base`,
-  `typescript-node`, `python`, `rust` and `go`) once it has built them. Until then, and for any other image,
-  the machine runs on githost's image.
+- **`image`, other than the common bases above:** githost runs only images it has built, so the machine runs on
+  githost's image.
 - **`forwardPorts` and the port attributes:** githost doesn't forward ports yet.
 - **`initializeCommand`:** it runs on the computer that creates a codespace, and here there's none of yours.
 - **`mounts`, `runArgs`, `privileged`, `capAdd` and the other container options:** githost starts the container
   itself.
-- **`remoteUser`, `containerUser`, `workspaceFolder`:** githost's machine runs as its own user, in the agent's
-  own folder.
+- **`remoteUser`, `containerUser`, `workspaceFolder`:** githost's machine runs as its own user, or as `vscode`
+  on a devcontainers base, in the agent's own folder.
 - **`hostRequirements.gpu`:** githost's machines have no GPU.
 
 **A file that doesn't parse,** or that breaks the specification's shape, doesn't stop the agent. As GitHub
