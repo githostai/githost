@@ -6014,6 +6014,7 @@ export class RunnerQueueDomain {
         },
       ],
       openJobs: 0,
+      limitedAt: null,
       jobsPrunedBefore: null,
     });
   }

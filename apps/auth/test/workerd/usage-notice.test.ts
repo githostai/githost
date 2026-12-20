@@ -80,6 +80,49 @@ describe("usage notices", () => {
     );
   });
 
+  it("says a month's machine time once a level for each limit, naming who used the most", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    const message: Inbound.UsageNoticeMessage = {
+      kind: "usage-notice",
+      tenantId: ACCOUNTS.person,
+      metric: "machine",
+      period: "2026-12",
+      level: 80,
+      used: 41_204_999,
+      included: 50_000_000,
+      // One this account doesn't know is left out, never shown as a number.
+      agents: [
+        { id: ACCOUNTS.agent, micros: 20_104_000 },
+        { id: 999_999, micros: 2_000_000 },
+      ],
+      plan: "",
+      at: Date.UTC(2026, 11, 15),
+    };
+    const before = await titles();
+    await usageNoticeOne(env, message);
+    await usageNoticeOne(env, { ...message, at: message.at + 60_000 });
+    const at80 = await titles();
+    expect(at80.length).toBe(before.length + 1);
+    expect(at80[0]).toMatch(
+      /: \$41\.20 of the \$50\.00 limit on machine time for December \(82%\)\. Using the most: mona\/scout \(\$20\.10\)\.$/,
+    );
+    await usageNoticeOne(env, { ...message, level: 100, used: 50_000_000 });
+    const at100 = await titles();
+    expect(at100.length).toBe(before.length + 2);
+    expect(at100[0]).toMatch(
+      /: December's machine time is used up \(\$50\.00\)\. .*Agents can go on now on a computer of your own\.$/,
+    );
+    // Raised: they hear as they come near the new one.
+    await usageNoticeOne(env, {
+      ...message,
+      used: 50_000_000,
+      included: 60_000_000,
+    });
+    const raised = await titles();
+    expect(raised.length).toBe(before.length + 3);
+    expect(raised[0]).toMatch(/\$50\.00 of the \$60\.00 limit/);
+  });
+
   it("refuses another Tenant's crossing at this account", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
     const token = await signService({

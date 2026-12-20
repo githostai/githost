@@ -630,7 +630,6 @@ const issue: Tool = {
                   repoId,
                   type: page.issue.isPull ? "PullRequest" : "Issue",
                   number,
-                  path: null,
                 },
               ],
             },
