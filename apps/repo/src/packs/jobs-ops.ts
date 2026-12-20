@@ -90,7 +90,7 @@ function held(sql: SqlStorage, packs: readonly PacksSql.Val[]): Set<string> {
   const collect = PacksSql.selectCollect(sql);
   if (collect !== undefined) {
     const at = packs.findIndex((p) => p.key === collect.pick);
-    for (const k of collect.older ?? []) out.add(k);
+    for (const k of collect.older) out.add(k);
     for (const p of packs.slice(0, at + 1)) out.add(p.key);
   }
   return out;

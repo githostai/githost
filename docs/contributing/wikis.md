@@ -1,0 +1,98 @@
+---
+title: How wikis work
+description: "For anyone changing wikis: a wiki is a git repository that asks its own repository who may read it, finds pages by name, merges saves and keeps its own search index."
+order: 10
+---
+
+# How wikis work
+
+A repository's wiki is a git repository of its own, named `<name>.wiki`, and its pages are Markdown files. Clone, push,
+history and blame work on it because they work on any repository. What a wiki adds is finding a page by its name, saving
+one page as one commit, a search of its own, and staying tied to the repository it belongs to. [Wikis](../using/wikis.md)
+is the guide to using one.
+
+The code is in `apps/repo/src/wiki/`, `apps/web/src/lib/wiki*.ts` and `apps/web/src/components/wiki/`. A wiki is made
+when someone saves its first page (`make` in `wiki-ops.ts`).
+
+## A wiki asks its repository before it answers
+
+The repository decides who may read or change its wiki: its owner, its visibility, its roles, whether it's archived and
+whether its wiki is on. The wiki keeps a copy of those facts and doesn't trust it. Before it answers anything, it asks
+its repository what they are now (`follow` in `wiki-ops.ts`) and applies what changed. If the repository can't be asked,
+the wiki answers 503.
+
+Telling the wiki about each change instead would leave it wrong whenever a message failed. Asking costs one call, and
+whatever was missed is right at the next request. So:
+
+- A change to who can read a repository needs nothing for its wiki.
+- A wiki can't be renamed, made public or deleted by itself. Change the repository.
+- Roles are asked about the repository's id, never the wiki's (`grantedId` in `repo/can.ts`).
+- Two requests can ask at once. Each answer carries a version, so an older one that arrives late isn't applied over a
+  newer one (`syncRepoWiki` in `repo/repo-sql.ts`).
+
+Deleting a repository takes its wiki with it, and restoring brings both back. Purging tells the wiki to purge itself
+before the directory forgets which wiki it was.
+
+## Finding a page by its name
+
+`wiki-links.ts` is the one statement of these rules, and the web, saves and the agents' tools all read it:
+
+- **A page is its file's name, whatever folder it's in:** `product/Status.md` is at `…/wiki/Status`, and a folder in a
+  link is ignored. An exact name wins, then any case.
+- **Two files with one name:** the one nearer the top of the wiki is the page, then the first by path.
+- **An image's path** is read from the page's own folder, then from the top of the wiki, where GitHub reads it
+  (`imageFile` in `lib/wiki.ts`).
+- **An old name leads to the page.** Renaming one on the web adds a line to `_Renamed.md` in the same commit. History
+  could say the same, but reading it has to stop somewhere. A rename made with git isn't recorded.
+
+## What its pages are like
+
+They read like these docs, because they're the same kind of thing. Addresses and control names are GitHub's (`_history`,
+`_compare`, `_pages`), so links and habits carry over.
+
+- **The sidebar is `_Sidebar.md`, read as navigation:** a heading is a group, a link a page, a nested list a section that
+  opens. It's never ordered by what's newest: a list that reorders itself whenever an agent writes is one nobody can learn.
+- **Changes are shown in words, not lines,** because rewrapping a paragraph changes every line and no words. A paragraph
+  that's mostly rewritten shows the old one struck and the new one whole.
+- **Recent edits are grouped by page.** When many agents write, an hour listed edit by edit is noise.
+- **Undoing an edit makes a new one.** Nothing here rewrites history.
+- **A deleted page can be brought back.** One at the top of the wiki is found from its file's history, however it was
+  deleted. One in a folder is found by githost's own "Delete" commit, so if git deleted it under other words, it isn't.
+
+## Two people saving one page
+
+A save names the version it started from. If the page has moved since, the two are merged with that version as the base.
+Changes to different lines are both kept. Where they overlap, nothing is saved, and the answer carries the page as it is
+now, the merged draft and the passages that overlap, so nobody's words are lost.
+
+A save tries twice and no more, so its work stays fixed. With many people saving one page at once, some are handed a
+draft with no overlap and only have to save again. The second try needs a new grant to read packs: the edit that got in
+first added one that the old grant doesn't cover.
+
+## Search
+
+Each wiki indexes its own pages (`wiki-index-ops.ts`): a row a page, and full text over them that matches a word in any
+of its forms. It's derived from git, so a backup leaves it out.
+
+- **It's brought up to date in steps.** A change to the default branch asks for one a few seconds on, so a burst asks
+  once. A step compares the branch's files with the rows, forgets pages that changed or went, then reads a bounded
+  number of those missing. There's no list to keep, and a step that fails leaves the next one the same work.
+- **Old words go first,** before anything new is read, so a failure never leaves stale text to be found.
+- **A search takes a step itself when the index is behind.** So a page saved a moment ago is found, and a restored wiki
+  needs no backfill. A wiki with more left to read says so, and never that nothing matched.
+- **Its tables are an aspect of their own,** `wiki-index`. The `wiki` aspect only adds columns to `repo`, and giving it
+  a table breaks restores, which rebuild an aspect like that together with the tables it changes.
+- **Count the rows it writes with `total_changes()`.** A cursor's `rowsWritten` leaves out the full-text index's tables.
+- **Rank and mark in one scan.** Looking up each match's marked text by id afterwards gave every row the first match's
+  text in `workerd`, and the right answer in Node's SQLite.
+
+The limits and what each route costs are in `wiki-index-ops.ts` and `wiki-routes.ts`.
+
+## Checking a change
+
+- **Use a real repository and a real wiki talking to each other,** as `apps/repo/test/wiki-follows.test.ts` does. Tests
+  that faked one side each both passed, and the two didn't work together.
+- **For access, try every way in** as an owner, a collaborator and a stranger: the page, the raw file, REST, search, the
+  agents' tools, and git clone and push. Then change the repository and try again.
+- **Look at the pages on a wiki with real Markdown in it.** Search once showed raw Markdown and passed every test, because
+  the made-up pages had almost none.

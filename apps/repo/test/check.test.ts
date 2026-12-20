@@ -190,7 +190,7 @@ describe("the connectivity check (POST /packs/check, GET /packs/check/:id)", () 
     if (req?.job.kind !== "check") throw new Error("no check started");
     expect(req.job_id).toBe(id);
     expect(req.scope.keys).toEqual(keys);
-    // E-18: the counts that pick an engine class able to hold the repository.
+    // The counts that pick an engine class able to hold the repository.
     expect([req.objects, req.bytes]).toEqual([20, 2000]);
     expect(stored.get(req.job.roots.key)).toEqual([oid(1)]);
     // The roots a clone may reach, and the packs it isn't given: what the check tells set apart by.

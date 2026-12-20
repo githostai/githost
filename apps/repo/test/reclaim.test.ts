@@ -1564,7 +1564,7 @@ describe("reclaim", () => {
     });
   });
 
-  // rev-engine's E1: a rewrite leaves to an older pack what it holds; a repack that merged that
+  // A rewrite leaves to an older pack what it holds; a repack that merged that
   // older pack while the pick was still listed left out what the pick held. Both swapped, the
   // object was in no pack. Two ways in: a rewrite kept to collect again (a lost start, a moved root)
   // while a repack ran, and a job reported but not yet swapped, which counted as not running.

@@ -1244,13 +1244,13 @@ pub(crate) mod tests {
         assert_eq!(packs.iter().map(|p| p.key().to_owned()).collect::<Vec<_>>(), vec![k("pushed")]);
         assert_eq!(gets(), before, "nothing read from R2 for it");
         // A repack or a fork's copy, which leave out what a kept pack holds or slice by position,
-        // fail instead (rev-eng): their meaning never changes quietly.
+        // fail instead: their meaning never changes quietly.
         assert!(crate::ranged::open(&cfg, repo, &[k("old"), k("pushed")]).is_err());
         assert_eq!(gets(), before, "nor for them");
         std::fs::remove_dir_all(root).ok();
     }
 
-    /// rev-eng on githost#28: a collect answers for exactly the listed packs, as a clone sees them.
+    /// githost#28: a collect answers for exactly the listed packs, as a clone sees them.
     /// A moved root reaching an object only an unlisted cached pack holds fails it; what a visible
     /// root newly reaches that the pick and a hidden pack hold is copied (a clone isn't given the
     /// hidden one); and what only a kept root newly reaches goes into a hidden extra, never one a
@@ -1327,7 +1327,7 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(root).ok();
     }
 
-    /// rev-eng on githost#28: what only kept roots reached at the run sits in the hidden kept pack.
+    /// githost#28: what only kept roots reached at the run sits in the hidden kept pack.
     /// A visible root that later reaches into it (a branch at a kept tip's parent, or the kept tip
     /// restored as it was) walks it again, and what it needs that the pick held goes into the
     /// visible extra, so no visible ref reaches what only a hidden pack holds.

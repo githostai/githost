@@ -95,7 +95,8 @@ const note = flash(Astro.url);
 const editing = devices.find((d) => d.id === Astro.url.searchParams.get("edit"));
 const confirming =
   Astro.url.searchParams.get("confirm") === "remove" ? devices.find((d) => d.id === Astro.url.searchParams.get("id")) : undefined;
-// Subjects first: muting one is what the notifications page offers; a repository is GitHub parity.
+// Subjects first: muting one is what the notifications page offers; muting a repository is as on
+// GitHub.
 const mutedSubjects = muted.filter((m) => m.kind !== "repo");
 const mutedRepos = muted.filter((m) => m.kind === "repo");
 /** A thread's or subject's subject key, `7|Issue|12`, as people say it: "Issue #12". */
