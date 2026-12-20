@@ -3452,7 +3452,9 @@ try {
       [said, listed],
     );
     await four("teams-access", access, session, async (p) =>
-      p.locator("#pja-teams-h").scrollIntoViewIfNeeded(),
+      p
+        .locator("#pja-teams-h")
+        .evaluate((e) => e.scrollIntoView({ block: "start" })),
     );
     await page.goto(BASE + "/orgs/harbor-co/teams/crew");
     const theirs = await page
