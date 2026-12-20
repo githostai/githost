@@ -50,6 +50,9 @@ const sessionMigrations: readonly Migration[] = [
  */
 const fromMigrations: readonly Migration[] = [
   { aspect: "session-from", version: 1, name: "initial", sql: from0001 },
+  // SessionState's machine column remade to hold `Queued`: here, after session-from, for the same reason.
+  // session's own numbers start at 13, folded from older ones, so an object's record of that aspect
+  // may hold a higher number than any file here, and a session/0014 would be skipped there.
   { aspect: "session-queued", version: 1, name: "state", sql: queued0001 },
 ];
 
