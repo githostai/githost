@@ -38,8 +38,19 @@ export default async function walk(w: Walk): Promise<void> {
     await page
       .getByLabel("Description")
       .fill("It shows **Offline** since this morning.");
-    await page.getByRole("radio", { name: "Outage" }).check();
-    await page.getByRole("checkbox", { name: "Kiosk launch" }).check();
+    // Each choice is behind its section's Edit, as on the issue page.
+    const side = page.getByRole("complementary", { name: "Details" });
+    const pick = async (
+      section: string,
+      role: "radio" | "checkbox",
+      name: string,
+    ): Promise<void> => {
+      const sec = side.getByRole("region", { name: section });
+      await sec.locator("summary").click();
+      await sec.getByRole(role, { name }).check();
+    };
+    await pick("Type", "radio", "Outage");
+    await pick("Projects", "checkbox", "Kiosk launch");
   };
   for (const width of [1440, 390])
     for (const colorScheme of ["light", "dark"] as const) {
@@ -50,6 +61,12 @@ export default async function walk(w: Walk): Promise<void> {
         "document.documentElement.scrollWidth - innerWidth",
       );
       check(`the form fits ${String(width)}`, wide <= 0, wide);
+      check(
+        "the sidebar says what's chosen",
+        (
+          await page.getByRole("region", { name: "Type" }).first().innerText()
+        ).includes("Outage"),
+      );
       await shot(`new-issue-${String(width)}-${colorScheme}`, true);
     }
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -81,7 +98,10 @@ export default async function walk(w: Walk): Promise<void> {
 
   await page.goto(`${base}/harbor/host/projects`);
   await page.getByRole("link", { name: "Kiosk launch" }).first().click();
-  await page.getByText("The lobby kiosk lost its network").first().waitFor({ state: "attached" });
+  await page
+    .getByText("The lobby kiosk lost its network")
+    .first()
+    .waitFor({ state: "attached" });
   check("the project lists the issue", true);
   await shot("new-issue-project", true);
 }
