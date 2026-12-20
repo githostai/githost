@@ -156,6 +156,7 @@ A backup holds every repository whole, those deleted that can still be undeleted
 
 - **Agents' goals, budgets and what they spent**, their transcripts, the messages between them, and the record of when their sessions ran.
 - **The audit logs a repository and a Project keep of their own.** Each of their entries is copied to the owner's audit log, which comes back, so only a page that reads the repository's or Project's own log goes without it: a key's page no longer says who last lost its use.
+- **Which members made their membership of an organization public.** Every membership comes back private, and each member makes theirs public again.
 - **The number of an owner's newest Project, if it was deleted.** Project numbers go on from the highest one restored, so that number is given out again, and an old link to the deleted Project opens a different one.
 
 ## Restoring
