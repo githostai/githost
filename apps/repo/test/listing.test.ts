@@ -2563,6 +2563,13 @@ describe("the owner's listing row", () => {
       next: null,
     });
     await within((sql) => {
+      said(
+        sql,
+        "sent",
+        A.person,
+        20,
+        "Written just before, in the same millisecond",
+      );
       said(sql, "received", A.person, 10, "The first thing");
       said(sql, "sent", A.person, 11, "An answer to the first");
       const id = said(sql, "received", A.person, 20, "x".repeat(5_000));
@@ -2610,7 +2617,7 @@ describe("the owner's listing row", () => {
     const rows = await within((raw) => {
       const m = metered(raw);
       TimelineSql.selectLastFrom(m.sql, CHILD, A.person, 1_200);
-      TimelineSql.selectFirstTo(m.sql, CHILD, A.person, 20, 1_200);
+      TimelineSql.selectFirstTo(m.sql, CHILD, A.person, [20, 0], 1_200);
       return m.rows().read;
     });
     expect(rows).toBeLessThanOrEqual(4);
@@ -2647,7 +2654,7 @@ describe("the owner's listing row", () => {
           expect(
             TimelineSql.selectLastFrom(m.sql, id, A.person, 1_200)?.at,
           ).toBe(10);
-          TimelineSql.selectFirstTo(m.sql, id, A.person, 10, 1_200);
+          TimelineSql.selectFirstTo(m.sql, id, A.person, [10, 0], 1_200);
         }
         return m.rows().read;
       });

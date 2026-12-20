@@ -280,13 +280,14 @@ function selectSessions(
 
 type WithRow = {
   readonly at: number;
+  readonly seq: number;
   readonly text: string;
   readonly cut: number;
   readonly heardAt: number | null;
 };
 
 const WITH_COLUMNS =
-  "SELECT at, substr(text, 1, ?) AS text, length(text) > ? AS cut, heard_at AS heardAt " +
+  "SELECT at, seq, substr(text, 1, ?) AS text, length(text) > ? AS cut, heard_at AS heardAt " +
   "FROM timeline_message INDEXED BY timeline_message_way " +
   "WHERE account_id = ? AND other_id = ? AND direction = ";
 
@@ -308,22 +309,22 @@ function selectLastFrom(
     .toArray()[0];
 }
 
-/** The first message agent `accountId` sent `other` from `since` on, cut the same: one index seek. */
+/** The first message agent `accountId` sent `other` after `since` (at, seq), cut the same: one index seek. */
 function selectFirstTo(
   sql: SqlStorage,
   accountId: number,
   other: number,
-  since: number,
+  since: readonly [at: number, seq: number],
   max: number,
 ): WithRow | undefined {
   return sql
     .exec<WithRow>(
-      WITH_COLUMNS + "'sent' AND at >= ? ORDER BY at, seq LIMIT 1",
+      WITH_COLUMNS + "'sent' AND (at, seq) > (?, ?) ORDER BY at, seq LIMIT 1",
       max,
       max,
       accountId,
       other,
-      since,
+      ...since,
     )
     .toArray()[0];
 }

@@ -228,7 +228,7 @@ function withMeOf(
     sql,
     accountId,
     p.id,
-    last.at,
+    [last.at, last.seq],
     Listing.MAX_SAID,
   );
   return {
