@@ -301,16 +301,16 @@ interface ContentFacts {
     readonly state: "open" | "closed";
   } | null;
   readonly parent: number | null;
-  /** The parent's title as its Repo last told it (stale until this issue's next change); absent before 4b. */
-  readonly parentTitle?: string | null | undefined;
-  /** A draft pull request; absent before 4b, and false for an issue. */
-  readonly draft?: boolean | undefined;
+  /** The parent's title as its Repo last told it (stale until this issue's next change); null for none. */
+  readonly parentTitle: string | null;
+  /** A draft pull request; false for an issue. */
+  readonly draft: boolean;
   /** Blocked by an open issue (GitHub's Blocked icon); absent: not blocked. */
   readonly blocked?: boolean | undefined;
-  /** An issue's linked pull requests (LinkedPull), newest first; absent until its Repo next tells it. */
-  readonly linkedPulls?: readonly LinkedPull[] | undefined;
-  /** A pull request's reviewers (Reviewer); absent until its Repo next tells it. */
-  readonly reviewers?: readonly Reviewer[] | undefined;
+  /** An issue's linked pull requests (LinkedPull), newest first. */
+  readonly linkedPulls: readonly LinkedPull[];
+  /** A pull request's reviewers (Reviewer). */
+  readonly reviewers: readonly Reviewer[];
   readonly subIssues: { readonly total: number; readonly completed: number };
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -976,8 +976,6 @@ type Burnup = Framed & {
    * kept from the Project's start.
    */
   readonly historyFrom: number | null;
-  /** Its items' past is still being seeded (soon after historyFrom): no points yet, rather than a short past. */
-  readonly reading: boolean;
   /** Past MAX_STATE_ROWS changes, where what was read begins (the chart starts there); else null. */
   readonly cut: number | null;
   /** The filter's items now, the counts' last point. */
