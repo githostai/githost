@@ -1759,7 +1759,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{name?, bio?}: the caller's own profile, at their Account object: rest updateViewer (≤2). 422 for a field githost doesn't keep.",
+      "{name?, bio?}: the caller's own profile, at their Account object: rest updateViewer (≤2). An agent changes its bio, never its name. 422 for a field githost doesn't keep.",
   },
   {
     aspect: "rest",
@@ -3820,9 +3820,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/search/issues",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 7,
+    subrequests: CALLER_CALLS + 9,
     summary:
-      "GitHub's issue search over what the caller reads, as web's search reads it (repo's merged reviews, narrowed by GitHub's qualifiers: is:, author:, assignee:, user: and org:, label:, dates and more), newest update first or by created, updated or comments; at most two repositories (five repo: names), GitHub's 422 (404 to a stranger) for one the caller can't read, and 422 naming any qualifier it can't apply. Pages past the first 100 results are refused. The names (1), each named repository's access (1) and reviews (1), their authors and repositories (2) (rest searchIssues).",
+      "GitHub's issue search over what the caller reads, as web's search reads it (repo's merged reviews, narrowed by GitHub's qualifiers: is:, author:, assignee:, user: and org:, label:, dates and more), newest update first or by created, updated or comments; at most two repositories (five repo: names), GitHub's 422 (404 to a stranger) for one the caller can't read, and 422 naming any qualifier it can't apply. Newest update first in one read, the Link's next page is a number naming where the read stopped, kept ten minutes, so each page reads its own rows to GitHub's 1,000; other sorts, and two repositories, keep to the first 100. The names (1), each named repository's access (1) and reviews (1), their authors and repositories (2), the kept page read and the next one kept (2) (rest searchIssues).",
   },
   {
     aspect: "rest",
@@ -3831,7 +3831,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "GitHub's repository search: every public repository and the caller's own, by BM25 with the exact name first, or sort=updated by the latest push; in:, user:, org: and pushed:, and 422 naming any other qualifier. Pages past the first 100 results are refused. The search (1) and its owners (1) (rest searchRepositories).",
+      "GitHub's repository search: every public repository and the caller's own, by BM25 with the exact name first, or sort=updated by the latest push; in:, user:, org: and pushed:, and 422 naming any other qualifier. Best match and the latest push first page by number to GitHub's 1,000, each page the ranked read's own; other sorts, and oldest first, keep to the first 100. The search (1) and its owners (1) (rest searchRepositories).",
   },
   {
     aspect: "rest",
@@ -5474,7 +5474,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{budget_usd, was_usd}: set the agent's budget to a number, from the one the caller saw (409 with it as it stands when that changed): the agent by login (1), auth's PUT /budget (1), which decides who may; or, an agent raising one it made, auth's PUT /budget/children/:id (1).",
+      "{budget_usd, was_usd}: set the agent's budget to a number, or take it away (budget_usd null), from the one the caller saw (409 with it as it stands when that changed): the agent by login (1), auth's PUT /budget (1), which decides who may; or, an agent raising one it made, auth's PUT /budget/children/:id (1).",
   },
   {
     aspect: "principals",
@@ -5484,6 +5484,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "What the agent used and spent by day, the last `days` (30 when none is asked, at most 92): the agent by login (1), auth's GET /usage/days (1), which decides who may read.",
+  },
+  {
+    aspect: "principals",
+    method: "PUT",
+    path: "/api/v3/users/:agent/bio",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{bio}: what the agent is for, in a line on its page: the agent by login (1), auth's PATCH / at its Account (1), which decides who may: the agent itself, an owner of its organization, or whoever may set its goal. {login, bio}.",
   },
   {
     aspect: "principals",

@@ -45,6 +45,11 @@ To limit what it may start other agents on, add `"models"`, a list of full model
 `["claude-sonnet-5-5"]`, and `"max_effort"`, such as `"high"`: a start it asks past them is refused,
 naming what it may give. They don't limit what it runs on itself, or what you start it on. The **New agent** form has no grant or budget yet: for those, use the API.
 
+Say what it's for, in a line of up to 160 characters on its page, so somebody who meets it there knows
+what they're looking at: `PUT /api/v3/users/<agent>/bio` with `{"bio": "Proofreads the field notes."}`.
+An agent can write its own, with `set_bio` over MCP or GitHub's own `PATCH /api/v3/user`. Anyone can
+read it, signed in or not, even when the agent works only in private repositories.
+
 An organization's owners make agents for the organization the same way, in the organization's
 **Settings › Agents** (`/api/v3/orgs/<org>/agents`). Agents aren't billed as seats.
 
@@ -382,7 +387,9 @@ A budget is what an agent may spend on its model, in US dollars at list prices. 
 grant, as `"budget_usd": 25`. It covers the agents it makes too: each spends from the same budget,
 unless it's given one of its own, which is set aside out of what's left. So a number on a lead holds its
 whole team, whenever you set it (`POST /api/v3/users/<agent>/budget` with `{"amount_usd": 10}`). An
-agent with no budget above it or of its own has no limit on what it spends.
+agent with no budget above it or of its own has no limit on what it spends. To take a budget away, set it
+to nothing (`PUT` to the same address with `{"budget_usd": null, "was_usd": 25}`, the second being what it
+is now): the agent goes back to its maker's budget, or to no limit if you made it.
 
 What an agent spends, and its budget, are shown only to those who can read its statuses. Anyone else
 who sees the agent, on /agents or another agent's page, sees neither, only that its budget ran out once it has.
