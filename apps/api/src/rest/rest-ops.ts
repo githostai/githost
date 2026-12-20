@@ -115,8 +115,8 @@ interface RestCaller {
   readonly job?: JobClaims | undefined;
   /**
    * The instance's scheduled backup, on the engine's claim (admin/instance-export.ts): no seal and
-   * no principal, acting for site administrator `adminId`. Only its reads get here, and the two
-   * that serve them (export-ops.ts claimFor, org-people-ops.ts standingOf) look for it first.
+   * no principal, acting for site administrator `adminId`. Only its reads get here, and the one
+   * that serves them (export-ops.ts claimFor) looks for it first.
    */
   readonly instanceExport?:
     | {

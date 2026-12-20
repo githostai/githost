@@ -1434,23 +1434,27 @@ function selectRevision(sql: SqlStorage, number: number): number {
   );
 }
 
-/** The most reviewers' verdicts the gate weighs; selectVerdicts answers one more to say "past it". */
+/**
+ * The most reviewers' verdicts the gate weighs; selectVerdicts answers one more to say "past it". As many
+ * more may give one that doesn't count, so readers never take a writer's place.
+ */
 const MAX_VERDICTS = 1000;
 
 /**
- * Whether one more reviewer's verdict would put pull `number` past MAX_VERDICTS reviewers the gate
- * weighs: `authorId` has none there yet, and MAX_VERDICTS others have one that counts (COUNTS).
+ * Whether `authorId`'s verdict on pull `number` would be one reviewer too many: they have none of its kind
+ * there yet, and MAX_VERDICTS others have one. `counts`: whether theirs would count (COUNTS).
  */
 function verdictsFull(
   sql: SqlStorage,
   number: number,
   authorId: number,
+  counts: boolean,
 ): boolean {
   const row = sql
     .exec<{ n: number; mine: number }>(
       "SELECT count(DISTINCT r.author_id) AS n, count(CASE WHEN r.author_id = ? THEN 1 END) AS mine " +
         "FROM reviews r JOIN acts a ON a.id = r.act " +
-        `WHERE r.number = ? AND r.state IN ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED') AND ${COUNTS}`,
+        `WHERE r.number = ? AND r.state IN ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED') AND ${counts ? "" : "NOT "}${COUNTS}`,
       authorId,
       number,
     )
@@ -1504,6 +1508,20 @@ function selectVerdicts(
           : { accountId: roleFrom, login: roleFromLogin ?? "" },
       teams: numbersIn(r.teams),
     }));
+}
+
+/** Whose latest verdict approves or asks for changes and doesn't count, for they couldn't write when they gave it (COUNTS). */
+function selectNotCounted(sql: SqlStorage, number: number): number[] {
+  return sql
+    .exec<{ authorId: number }>(
+      "SELECT r.author_id AS authorId FROM reviews r JOIN acts a ON a.id = r.act JOIN (SELECT MAX(review_id) AS id FROM reviews " +
+        "WHERE number = ? AND state IN ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED') GROUP BY author_id) v " +
+        `ON r.review_id = v.id WHERE r.state <> 'DISMISSED' AND NOT ${COUNTS} ORDER BY r.author_id LIMIT ?`,
+      number,
+      MAX_VERDICTS,
+    )
+    .toArray()
+    .map((r) => r.authorId);
 }
 
 /** Who pushed revision `revision` of pull `number`, if anyone is recorded. */
@@ -2818,6 +2836,7 @@ export {
   MAX_VERDICTS,
   verdictsFull,
   selectVerdicts,
+  selectNotCounted,
   selectPusher,
   countUnresolvedThreads,
   selectStanding,

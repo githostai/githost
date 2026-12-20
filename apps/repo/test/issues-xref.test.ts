@@ -536,11 +536,16 @@ describe("cross-references: within the repository", () => {
         100,
       )
         .items.filter((e) => e.data.event === "cross-referenced")
-        .map((e) => [e.actor?.accountId, e.source?.title, e.source?.state]);
+        .map((e) => [
+          e.actor?.accountId,
+          e.source?.title,
+          e.source?.state,
+          e.source?.author,
+        ]);
     });
     expect(refs).toEqual([
-      [OWNER, "Source", "open"],
-      [OWNER, "In full", "open"],
+      [OWNER, "Source", "open", OWNER],
+      [OWNER, "In full", "open", OWNER],
     ]);
   });
 });
@@ -581,6 +586,7 @@ describe("cross-references: into the target", () => {
             number: 7,
             title: "Wire it up",
             isPull: true,
+            author: null,
             state: null,
             draft: null,
             mergedAt: null,

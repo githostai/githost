@@ -77,6 +77,7 @@ import * as MutesSql from "./mutes/mutes-sql.ts";
 import * as PushOps from "./push/push-ops.ts";
 import * as PushSql from "./push/push-sql.ts";
 import * as RetentionSql from "./retention/retention-sql.ts";
+import * as Handed from "./slots/handed.ts";
 import * as SlotsOps from "./slots/slots-ops.ts";
 import * as AsksSql from "./asks/asks-sql.ts";
 import * as SlotsSql from "./slots/slots-sql.ts";
@@ -942,7 +943,7 @@ class InboxDomain extends DurableObject<Env> {
   /**
    * `GET /channel`: the agents' take channel, a Hibernatable WebSocket. Accepted with
    * ctx.acceptWebSocket, so the Inbox hibernates while nothing is ready. It's sent a hello with what's
-   * ready, then a ready frame of it (leased), and later frames as settle makes more takeable.
+   * ready, then a ready frame of it, and later frames as settle makes more takeable.
    */
   async channel(
     context: Ctx.Context,
@@ -959,8 +960,12 @@ class InboxDomain extends DurableObject<Env> {
     const client = pair[0];
     const server = pair[1];
     this.ctx.acceptWebSocket(server);
-    // The token's scope rides on the socket, so every later offer leases within it.
-    server.serializeAttachment({ scope });
+    // The token's scope rides on the socket, so every later offer is within it, and what's
+    // handed out already rides there too, past a hibernation.
+    server.serializeAttachment({
+      scope,
+      handed: Handed.toAttach(context),
+    });
     const now = context.ports.now();
     context.storage.transactionSync(() => WakeOps.listen(context, now));
     const hello: Inbox.ChannelFrame = {

@@ -364,6 +364,7 @@ function selectSource(
       number,
       title: data.sourceTitle ?? null,
       isPull: data.sourceIsPull ?? null,
+      author: null,
       state: null,
       draft: null,
       mergedAt: null,
@@ -374,11 +375,12 @@ function selectSource(
     .exec<{
       title: string;
       isPull: number;
+      authorId: number;
       state: string;
       mergedAt: number | null;
       closedAt: number | null;
     }>(
-      "SELECT title, is_pull AS isPull, state, merged_at AS mergedAt, closed_at AS closedAt FROM issues WHERE number = ?",
+      "SELECT title, is_pull AS isPull, author_id AS authorId, state, merged_at AS mergedAt, closed_at AS closedAt FROM issues WHERE number = ?",
       number,
     )
     .toArray();
@@ -393,6 +395,7 @@ function selectSource(
     number,
     title: row?.title ?? null,
     isPull: row === undefined ? null : row.isPull !== 0,
+    author: row?.authorId ?? null,
     state: row === undefined ? null : oneOf(STATES, row.state, "open"),
     draft: null,
     mergedAt: row?.mergedAt ?? null,
@@ -4193,6 +4196,7 @@ export {
   selectMilestonePicker,
   countStates,
   countOpenPulls,
+  selectStateCounts,
   selectLinkFacts,
   selectTexts,
   sentenceFrom,

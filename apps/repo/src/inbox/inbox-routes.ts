@@ -210,7 +210,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1 + READABLE_CALLS,
     summary:
-      "The agent's take channel: a Hibernatable WebSocket upgrade. 'ready' frames carry takeable deliveries; taking stays leased in slots.",
+      "The agent's take channel: a Hibernatable WebSocket upgrade. 'ready' frames carry deliveries, remembered as handed out until they're acknowledged or two minutes pass.",
     rows: { read: 70, written: 15 },
   },
   {
@@ -229,8 +229,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1 + READABLE_CALLS,
     summary:
-      "Lease what's ready now and return it, with no wait (MCP's take_delivery, REST's wait=0, the plugin until the channel is proven for it). ?turn=1: a turn is starting, so what waits for one comes too. Within a narrowed token's repositories.",
-    // Its items are the lines that go. What's ready is read to clear it and again to lease it, with
+      "Hand over what's ready now, with no wait (MCP's take_delivery, REST's wait=0, the plugin until the channel is proven for it). ?turn=1: a turn is starting, so what waits for one comes too. Within a narrowed token's repositories.",
+    // Its items are the lines that go. What's ready is read to clear it and again to hand it over, with
     // the lines that wait for a turn beside it, so a take of one reads about 36.
     rows: {
       read: 28,
@@ -245,7 +245,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 0,
     summary:
-      "What a take beside a turn would hand over now, read and not leased (githost#287: each of a person's sessions says what waits). Only lines that need no Tenant asked: fresh ones, and messages. Within a narrowed token's repositories.",
+      "What a take beside a turn would hand over now, read and not handed over (githost#287: each of a person's sessions says what waits). Only lines that need no Tenant asked: fresh ones, and messages. Within a narrowed token's repositories.",
     rows: { read: 40, written: 0 },
   },
   {

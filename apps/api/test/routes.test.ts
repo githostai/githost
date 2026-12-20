@@ -51,7 +51,6 @@ import * as AdminOwners from "../src/admin/admin-owners.ts";
 import * as OrgV3 from "../src/rest/org-v3-ops.ts";
 import * as ProjectsOps from "../src/rest/projects-ops.ts";
 import * as AdminOrgs from "../src/admin/admin-orgs.ts";
-import * as RepoTeamGrant from "../src/rest/repo-team-grant-ops.ts";
 import * as Credential from "@githost/auth/credential";
 import { nodeId } from "@githost/github-shapes/ids";
 import {
@@ -728,7 +727,7 @@ const NOTIFICATION_CALLS: readonly (readonly [
   [
     "POST",
     N_ + "/deliveries/:delivery_id/ack",
-    N_ + "/deliveries/0123456789abcdef/ack",
+    N_ + "/deliveries/0123456789ab/ack",
     undefined,
   ],
   [
@@ -1798,39 +1797,9 @@ const REST_PATHS: readonly (readonly [string, string])[] = [
   ["/api/v3/search/repositories", "/api/v3/search/repositories?q=pin"],
 ];
 
-/** The org routes at main's paths (rest/org-people-ops.ts), each as a site administrator outside the org asks it. */
+/** An organization backed up and restored (admin/admin-orgs.ts), each as a site administrator outside the org asks it. */
 const ORG_PEOPLE_CASES: readonly Case[] = (
   [
-    [
-      "GET",
-      "/api/orgs/:org/members",
-      "/api/orgs/acceptance/members",
-      undefined,
-    ],
-    [
-      "GET",
-      "/api/orgs/:org/teams",
-      "/api/orgs/acceptance/teams?after=core",
-      undefined,
-    ],
-    [
-      "GET",
-      "/api/orgs/:org/teams/:slug/members",
-      "/api/orgs/acceptance/teams/core/members?after=mona",
-      undefined,
-    ],
-    [
-      "POST",
-      "/api/orgs/:org/teams",
-      "/api/orgs/acceptance/teams",
-      { name: "Core" },
-    ],
-    [
-      "PUT",
-      "/api/orgs/:org/teams/:slug/members/:login",
-      "/api/orgs/acceptance/teams/core/members/mona",
-      undefined,
-    ],
     [
       "POST",
       "/api/admin/orgs",
@@ -1896,12 +1865,6 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
       "/api/v3/orgs/:org/audit-log",
       "/api/v3/orgs/acceptance/audit-log?what=role&why=repository-made",
       undefined,
-    ],
-    [
-      "PUT",
-      "/api/repos/:repo/teams/:slug",
-      "/api/repos/acceptance%2Fpin/teams/core",
-      { role: "write" },
     ],
   ] as const
 ).map(([method, route, path, body]): Case => ({
@@ -2989,20 +2952,6 @@ const CASES: readonly Case[] = [
     },
   },
   {
-    method: "POST",
-    route: "/api/orgs",
-    name: "a site administrator's ownerless organization, not yet verified",
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(w, "POST", "/api/orgs", {
-        auth: "Bearer " + w.accounts.admin.token,
-        body: { login: "octo", owners: ["mona"], baseRole: "admin" },
-      });
-      return w;
-    },
-  },
-  {
     method: "PUT",
     route: "/api/v3/agents/:owner/:name/grant",
     name: "an owner's, naming a repository",
@@ -3174,17 +3123,6 @@ const CASES: readonly Case[] = [
     async run() {
       const w = fakeWorld();
       await call(w, "GET", "/api/instance");
-      return w;
-    },
-  },
-  {
-    method: "GET",
-    route: "/api/signin",
-    name: "a stranger",
-    exact: true,
-    async run() {
-      const w = fakeWorld();
-      await call(w, "GET", "/api/signin");
       return w;
     },
   },
@@ -4986,9 +4924,7 @@ describe("each route's subrequest bound", () => {
             !hooksRoute(r.path) &&
             !importsRoute(r.path) &&
             !exportRoute(r.path) &&
-            !r.path.startsWith("/api/orgs/") &&
             !ORG_V3_KEYS.has(r.method + " " + r.path) &&
-            r.path !== "/api/repos/:repo/teams/:slug" &&
             !userInboxRoute(r.path) &&
             !userAgentsRoute(r.method + " " + r.path) &&
             !codespacesRoute(r.path) &&
@@ -5526,22 +5462,13 @@ describe("each route's subrequest bound", () => {
       "PUT /api/admin/orgs/:org/teams/:slug/repos/:repo":
         3 + AdminOrgs.ROUTE_CALLS.grantTeam,
       "PUT /api/admin/orgs/:org/members/:login":
-        3 + OrgPeople.ROUTE_CALLS.restoreMember,
-      "GET /api/orgs/:org/members": 3 + OrgPeople.ROUTE_CALLS.members,
-      "GET /api/orgs/:org/teams": 3 + OrgPeople.ROUTE_CALLS.teams,
-      "POST /api/orgs/:org/teams": 3 + OrgPeople.ROUTE_CALLS.createTeam,
-      "GET /api/orgs/:org/teams/:slug/members":
-        3 + OrgPeople.ROUTE_CALLS.teamMembers,
-      "PUT /api/orgs/:org/teams/:slug/members/:login":
-        3 + OrgPeople.ROUTE_CALLS.addTeamMember,
-      "PUT /api/repos/:repo/teams/:slug": 3 + RepoTeamGrant.ROUTE_CALLS,
+        3 + AdminOrgs.ROUTE_CALLS.restoreMember,
       "POST /api/admin/accounts/:login/identities": 4,
       "DELETE /api/principals/:name/token": 6,
       "GET /api/admin/orgs/without-owner": 4 + AdminOwners.BOUNDS.settled,
       "GET /api/admin/accounts/:login/owns-alone":
         5 + AdminOwners.BOUNDS.settled,
       "PUT /api/admin/accounts/:login/grant": 8,
-      "POST /api/orgs": 7,
       "POST /api/principals": 6,
       "POST /api/admin/pitr": 9,
       "GET /api/admin/backup": 5,
@@ -5567,7 +5494,6 @@ describe("each route's subrequest bound", () => {
       "GET /api/instance": 2,
       "GET /api/v3": 3,
       "GET /api/me": 3 + Me.BOUNDS.viewerMe,
-      "GET /api/signin": 2,
       "PUT /api/admin/instance": 4,
       "GET /api/events": 3 + Events.BOUNDS.feed,
       "GET /api/admin/accounts/:name": 10,
