@@ -155,11 +155,13 @@ const CURSOR_WALK = 1000;
 
 /**
  * A page of listed artifacts (ready or expired, as GitHub lists them), newest first: the
- * repository's, or one run's, optionally of one name. `limit` rows from `offset`, or after artifact
- * `before` (a cursor), each with its run's head; the total; how many artifacts were looked at; and
- * the artifact to go on below, or null on the last page. The total is of the repository's newest
- * `window`, in any state, so what it reads stays the same however many were ever kept; a run's are
- * all its own. A page by cursor walks at most CURSOR_WALK below it, so a name few artifacts have may
+ * repository's, or one run's, optionally of one name. `limit` rows from `offset`, or after a cursor,
+ * each with its run's head; the total; how many artifacts were looked at; and where the next page
+ * goes on, or null on the last page. The total is of the repository's newest `window`, in any
+ * state, so what it reads stays the same however many were ever kept; a run's are all its own.
+ * Only a first page counts it: the cursor carries it on, because clients read total_count on every
+ * page (some stop once they hold that many), and counting it again would be most of what a later
+ * page reads. A page by cursor walks at most CURSOR_WALK below it, so a name few artifacts have may
  * take several short pages to reach the end.
  */
 function selectListed(
@@ -168,12 +170,12 @@ function selectListed(
   limit: number,
   offset: number,
   window: number,
-  before: number | undefined,
+  after: Ci.ArtifactsAfter | undefined,
 ): {
   readonly total: number;
   readonly rows: ShownRow[];
   readonly looked: number;
-  readonly next: number | null;
+  readonly next: Ci.ArtifactsAfter | null;
 } {
   const walk = (below: number, most: number) =>
     sql
@@ -188,18 +190,21 @@ function selectListed(
         ...(f.runId === undefined ? [] : [f.runId]),
       )
       .toArray();
-  const top = walk(Number.MAX_SAFE_INTEGER, window);
-  const page = before === undefined ? top : walk(before, CURSOR_WALK);
-  const from = before === undefined ? offset : 0;
+  const page =
+    after === undefined
+      ? walk(Number.MAX_SAFE_INTEGER, window)
+      : walk(after.before, CURSOR_WALK);
+  const from = after === undefined ? offset : 0;
   const listed = page.filter((r) => r.listed === 1);
+  const total = after === undefined ? listed.length : after.total;
   const shown = listed.slice(from, from + limit);
-  const full = page.length === (before === undefined ? window : CURSOR_WALK);
-  const next =
+  const full = page.length === (after === undefined ? window : CURSOR_WALK);
+  const before =
     listed.length > from + limit
-      ? (shown.at(-1)?.id ?? null)
+      ? shown.at(-1)?.id
       : full
-        ? (page.at(-1)?.id ?? null)
-        : null;
+        ? page.at(-1)?.id
+        : undefined;
   const rows = sql
     .exec<ShownRow>(
       "SELECT a.*, r.head_oid AS headOid, r.head_branch AS headBranch FROM (SELECT " +
@@ -210,10 +215,10 @@ function selectListed(
     )
     .toArray();
   return {
-    total: top.filter((r) => r.listed === 1).length,
+    total,
     rows,
-    looked: top.length + (before === undefined ? 0 : page.length),
-    next,
+    looked: page.length,
+    next: before === undefined ? null : { before, total },
   };
 }
 

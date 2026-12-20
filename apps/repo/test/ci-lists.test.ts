@@ -700,7 +700,7 @@ describe("the artifacts list", () => {
   type Listed = {
     readonly total: number;
     readonly artifacts: readonly Ci.ArtifactVal[];
-    readonly next: number | null;
+    readonly next: Ci.ArtifactsAfter | null;
   };
 
   /** `n` artifacts of one run at once, every other one ready: as many as a long-lived repository keeps. */
@@ -717,7 +717,7 @@ describe("the artifacts list", () => {
     );
   };
 
-  it("reads a page by cursor in what the total's window and one walk take, however many are kept", async () => {
+  it("reads a page by cursor in one walk, with the first page's total, however many are kept", async () => {
     const read: number[] = [];
     for (const n of [11_000, 22_000]) {
       const stub = await fresh("ci-artifacts-deep-" + String(n));
@@ -729,20 +729,25 @@ describe("the artifacts list", () => {
       );
       expect(last.body.artifacts).toHaveLength(20);
       const next = last.body.next;
-      expect(next).not.toBe(null);
+      expect(next).toEqual({ before: expect.any(Number), total: 5000 });
       const rows = await rowsOf(stub, async () => {
         const got = await get<Listed>(
           stub,
-          "/ci/artifacts?per_page=30&cursor=" + String(next),
+          "/ci/artifacts?per_page=30&cursor=" +
+            String(next?.before) +
+            "&total=" +
+            String(next?.total),
         );
         expect(got.body.total).toBe(5000);
         expect(got.body.artifacts).toHaveLength(30);
-        expect(got.body.next).not.toBe(null);
+        expect(got.body.next?.total).toBe(5000);
       });
       expect(rows.written).toBe(0);
       read.push(rows.read);
+      // A cursor is both or neither.
+      expect((await get(stub, "/ci/artifacts?cursor=5")).status).toBe(400);
     }
     expect(read[1]).toBe(read[0]);
-    expect(read[0]).toBeLessThanOrEqual(10_000 + 1000 + 30 * 4 + 10);
+    expect(read[0]).toBeLessThanOrEqual(1000 + 30 * 4 + 10);
   }, 120_000);
 });
