@@ -15,7 +15,7 @@ import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
 import type { Runner } from "../../lib/sessions";
 import type { RemovedRunner } from "../../lib/account/runners";
-import { joinCommand, type JoinMade } from "../../lib/account/join";
+import { joinCommand, UNINSTALL, type JoinMade } from "../../lib/account/join";
 
 interface Props {
   runners: Runner[];
@@ -36,15 +36,16 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
 <section aria-labelledby="add-computer-h" class="set-sec" id="add-computer">
   <h2 id="add-computer-h" class="sr-only">Add a computer</h2>
   {made ? (
-    <div class="set-sheet"><div class="set-body stack-sm rl-made">
-      <p>On the computer, in a terminal, run:</p>
+    <div class="set-sheet"><div class="set-body stack-sm rl-made" data-join-wait={`${here}/join/${encodeURIComponent(made.id)}`}>
+      <p>On the computer, in a terminal, run this. It installs githost-runner and joins:</p>
       <div class="rl-cmd-box" data-copy-scope>
         <pre class="rl-cmd"><code id="join-command">{joinCommand(host, made.code).slice(0, -made.code.length)}<span class="rl-code">{made.code}</span></code></pre>
         <button type="button" class="btn copy-btn" data-copy="join-command" hidden><Icon name="copy" class="copy-i" /><Icon name="check" class="copied-i" /><span class="sr-only">Copy the command</span></button>
         <p class="sr-only" role="status"><span class="copy-status"></span></p>
       </div>
-      <p class="rl-hint">It asks there whether {whose === "you" ? "your" : `${whose}’s`} agents may run on it. The code works once, for 15 minutes, and is shown only here. Don’t send it to anyone.</p>
-      <p><Button href={`${here}/join/${encodeURIComponent(made.id)}`} variant="primary">Next: add the computer that answers</Button></p>
+      <p class="rl-hint">It asks there whether {whose === "you" ? "your" : `${whose}’s`} agents may run on it. The code works once, for 15 minutes, and is shown only here. Don’t send it to anyone. To take the computer off later: <code>{UNINSTALL}</code></p>
+      <p class="rl-hint">This page moves on by itself once the computer answers.</p>
+      <p><Button href={`${here}/join/${encodeURIComponent(made.id)}`}>It has answered</Button></p>
     </div></div>
   ) : (
     <form method="post" action={here} class="set-sheet">
@@ -115,6 +116,28 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
     </ul>
   </section>
 )}
+<script>
+  // Once the computer answers the code, go to the page that adds it.
+  const box = document.querySelector<HTMLElement>("[data-join-wait]");
+  const next = box?.dataset["joinWait"];
+  if (next !== undefined) {
+    const until = Date.now() + 20 * 60_000;
+    const look = async (): Promise<void> => {
+      if (Date.now() > until) return;
+      try {
+        const r = await fetch(`${next}?poll=1`, { credentials: "same-origin" });
+        if (r.ok && ((await r.json()) as { state: string }).state !== "open") {
+          location.assign(next);
+          return;
+        }
+      } catch {
+        // The next look catches it.
+      }
+      setTimeout(() => void look(), 3_000);
+    };
+    setTimeout(() => void look(), 3_000);
+  }
+</script>
 <style>
   .rl-gone { color: var(--fg-muted); }
   .rl-why { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }

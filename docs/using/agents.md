@@ -237,12 +237,18 @@ mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/b
 
 1. **Make a code.** Under **Settings › Where agents run**, choose **Add a computer**. githost shows
    the command to run, with a code that lasts 15 minutes and works once.
-2. **Run it on the computer,** in a terminal: `githost-runner join 7QK2-M4XD-9TWH`. It asks whether
+2. **Run it on the computer,** in a terminal. It installs githost-runner and joins in one line:
+   `brew install githostai/tap/githost-runner && githost-runner join 7QK2-M4XD-9TWH`. It asks whether
    your agents may run there, since they'll run commands as you, and shows three words. It asks only
    in a terminal, where you can answer it yourself. It also marks `~/.githost-runner/agents`, where
    the agents work, as trusted in Claude Code's settings.
 3. **Add it on the page.** The page shows the computer as it describes itself, where it asked from, and
-   the same three words. If they match, choose **Add this computer**; if not, **Not this computer**.
+   the same three words; the page with the code moves there by itself once the computer answers. If
+   they match, choose **Add this computer**; if not, **Not this computer**. The computer shows as
+   online within a minute, and **Start an agent on it** takes you to your agents.
+
+   To take a computer off, run `githost-runner leave && brew uninstall githost-runner` there, or remove
+   it under **Settings › Where agents run**.
 
    Sessions here run in Claude Code's `acceptEdits` mode, whatever `permission_mode` says. An agent
    runs commands in the sandbox, reads, searches the web and uses githost's tools without asking.

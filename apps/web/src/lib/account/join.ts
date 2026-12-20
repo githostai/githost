@@ -59,11 +59,19 @@ export const refuseJoin = (
     JoinClient.refuse(a, { accountId }, id),
   );
 
-/** The command a person types on the computer: `--host` only where this githost isn't githost.ai. */
+/** Installing githost-runner, and taking it off again (runner-download's release). */
+export const INSTALL = "brew install githostai/tap/githost-runner";
+export const UNINSTALL =
+  "githost-runner leave && brew uninstall githost-runner";
+
+/**
+ * The command a person types on the computer: githost-runner installed, then joined with the code; `--host`
+ * only where this githost isn't githost.ai.
+ */
 export const joinCommand = (origin: string, code: string): string =>
   origin === "https://githost.ai"
-    ? `githost-runner join ${code}`
-    : `githost-runner join --host ${origin} ${code}`;
+    ? `${INSTALL} && githost-runner join ${code}`
+    : `${INSTALL} && githost-runner join --host ${origin} ${code}`;
 
 /** A form's text field, "" for none or a file. */
 const text = (form: FormData, name: string): string => {

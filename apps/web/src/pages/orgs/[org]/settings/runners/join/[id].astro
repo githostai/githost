@@ -22,7 +22,7 @@ Astro.response.status = page.status;
   <div class="stack-lg">
     <nav aria-label="Runners" class="small"><a href={list}>← Runners</a></nav>
     <h1 class="jo-h">Add a computer to {o.login}</h1>
-    <JoinComputer view={page.view} said={page.said} here={here} list={list} whose={o.login} />
+    <JoinComputer view={page.view} said={page.said} here={here} list={list} whose={o.login} agents={`/orgs/${encodeURIComponent(o.login)}/agents`} />
   </div>
 </SettingsLayout>
 <style>

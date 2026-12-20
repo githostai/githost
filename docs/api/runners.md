@@ -111,7 +111,7 @@ A computer is added with a code, never with a token: you, signed in to githost y
 run the command it shows on the computer:
 
 ```sh
-githost-runner join 7QK2-M4XD-9TWH
+brew install githostai/tap/githost-runner && githost-runner join 7QK2-M4XD-9TWH
 ```
 
 On a githost other than githost.ai the command names it: `githost-runner join --host https://git.example.com 7QK2-M4XD-9TWH`.

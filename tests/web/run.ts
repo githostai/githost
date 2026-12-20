@@ -11972,7 +11972,9 @@ jobs:
           body: JSON.stringify(body),
         });
         expect(r.ok, `/api/runner/join${path}: ${r.status}`);
-        return (await r.json()) as Record<string, unknown>;
+        // The answer to a yes is a 204, with no body.
+        const text = await r.text();
+        return (text === "" ? {} : JSON.parse(text)) as Record<string, unknown>;
       };
       const secret = randomBytes(32).toString("hex");
       const offer = await computer("", {

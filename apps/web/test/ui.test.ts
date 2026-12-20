@@ -4003,11 +4003,17 @@ void describe("server rendering", () => {
     assert.match(
       madeHtml,
       new RegExp(
-        `>githost-runner join --host ${base.replace(/[.]/g, "\\.")} <span[^>]*>7QK2-M4XD-9TWH</span><`,
+        `>brew install githostai/tap/githost-runner &amp;&amp; githost-runner join --host ${base.replace(/[.]/g, "\\.")} <span[^>]*>7QK2-M4XD-9TWH</span><`,
       ),
     );
     const joinPath = `/settings/runners/join/101-${"0".repeat(31)}1`;
     assert.match(madeHtml, new RegExp(`href="${joinPath}"`));
+    // How to take it off again, and the page moves on by itself once the computer answers.
+    assert.match(
+      madeHtml,
+      /githost-runner leave &amp;&amp; brew uninstall githost-runner/,
+    );
+    assert.match(madeHtml, new RegExp(`data-join-wait="${joinPath}"`));
     assert.doesNotMatch(made.headers.get("location") ?? "", /7QK2/);
     // As the page reads (5), and auth's code (1): one less than the old registration, which built the
     // queue too.
@@ -4022,6 +4028,10 @@ void describe("server rendering", () => {
     );
     assert.match(joining, /Lisbon, PT, 192\.0\.2\.1/);
     assert.match(joining, /apple river stone/);
+    assert.match(
+      joining,
+      /Your agents will run on it while it’s on, with the Claude Code signed in there\./,
+    );
     assert.match(joining, /Not this computer Add this computer/);
     const poll = await fetch(`${base}${joinPath}?poll=1`, {
       headers: { cookie },
@@ -4038,7 +4048,9 @@ void describe("server rendering", () => {
       words: "apple river stone",
     });
     assert.equal(added.status, 200);
-    assert.match(await added.text(), /Sam’s MacBook<\/strong> is added/);
+    const addedHtml = await added.text();
+    assert.match(addedHtml, /Sam’s MacBook<\/strong> is added/);
+    assert.match(addedHtml, /href="\/agents"[^>]*>Start an agent on it</);
     const refused = await post(joinPath, { action: "refuse" });
     assert.match(await refused.text(), /Not added\. The code is used up/);
     // A new capacity is the queue's too, so lowering it bites.

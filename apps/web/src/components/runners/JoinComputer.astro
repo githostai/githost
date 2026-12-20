@@ -2,13 +2,13 @@
 /**
  * A computer joining with a code, as its page shows it (lib/account/join.ts): waiting for it; the computer
  * that answered, as it says it is and from where, with the three words its terminal shows too; and Add this
- * computer or Not this computer, as easy as each other. A yes is only ever to what this page showed: the
+ * computer or Not this computer, the same size, only the yes loud; once added, starting an agent on it. A yes is only ever to what this page showed: the
  * words go back with it.
  *
  * Without script the page says what it waits for, with a link to look again; with it, it looks every few
  * seconds and loads again when the join moves on.
  *
- * @example <JoinComputer view={view} said={null} here="/settings/runners/join/12-ab…" list="/settings/runners" whose="you" />
+ * @example <JoinComputer view={view} said={null} here="/settings/runners/join/12-ab…" list="/settings/runners" whose="you" agents="/agents" />
  */
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
@@ -27,8 +27,10 @@ interface Props {
   list: string;
   /** Whose: "you" or the organization's login. */
   whose: string;
+  /** Where its agents are started from: the Agents page. */
+  agents: string;
 }
-const { view, said, here, list, whose } = Astro.props;
+const { view, said, here, list, whose, agents } = Astro.props;
 const theirs = whose === "you" ? "your" : `${whose}’s`;
 const waits = view !== null && (view.state === "open" || view.state === "asking" || view.state === "adding");
 const c = view?.computer ?? null;
@@ -46,14 +48,18 @@ const c = view?.computer ?? null;
     <p class="jc-lead">Not added. Nothing on that computer changed. <a href={`${list}#add-computer`}>Make a new code</a> to add a computer.</p>
   ) : view.state === "added" || view.state === "adding" ? (
     <>
-      <p class="jc-lead"><strong>{c?.name}</strong> is added. {view.state === "adding" ? "It’s finishing on the computer." : `It takes ${theirs} agents’ sessions when it’s on.`}</p>
-      {view.runnerId !== null && <p><a href={`${list}/${encodeURIComponent(view.runnerId)}`}>Open {c?.name}</a></p>}
+      <p class="jc-lead"><strong>{c?.name}</strong> is added. It shows as online in <a href={list}>{theirs} computers</a> within a minute, and takes {theirs} agents’ sessions while it’s on.</p>
+      <div class="jc-next">
+        <Button href={agents} variant="primary">Start an agent on it</Button>
+        {view.runnerId !== null && <Button href={`${list}/${encodeURIComponent(view.runnerId)}`}>Open {c?.name}</Button>}
+      </div>
     </>
   ) : (
     <form method="post" action={here} class="jc-ask stack">
       <p class="jc-lead">
         A computer that <strong>says it’s {c?.name}</strong> <Label size="sm" variant="attention" title="Any computer can call itself this; githost can’t check.">Unverified</Label> wants to run {theirs} agents.
       </p>
+      <p>{theirs === "your" ? "Your" : `${whose}’s`} agents will run on it while it’s on, with the Claude Code signed in there. They can use the network and read files you can read. You can take it off at any time.</p>
       <dl class="jc-who">
         <div><dt>System</dt><dd>{c?.system !== "" ? c?.system : "(it didn’t say)"}</dd></div>
         <div><dt>From</dt><dd>{c?.place !== "" ? `${c?.place}, ` : ""}<code>{c?.ip}</code></dd></div>
@@ -70,7 +76,7 @@ const c = view?.computer ?? null;
       )}
       <input type="hidden" name="words" value={c?.words.join(" ")} />
       <div class="jc-foot">
-        <Button type="submit" variant="danger" name="action" value="refuse" size="lg">Not this computer</Button>
+        <Button type="submit" name="action" value="refuse" size="lg">Not this computer</Button>
         {view.state === "ready" && <Button type="submit" variant="primary" name="action" value="add" size="lg">Add this computer</Button>}
       </div>
     </form>
@@ -113,7 +119,8 @@ const c = view?.computer ?? null;
   .jc-words-box { padding: var(--space-3); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-inset); display: grid; gap: var(--space-1); }
   .jc-words-h { color: var(--fg-muted); font-size: var(--text-sm); }
   .jc-words { font-family: var(--font-mono, monospace); font-size: var(--text-xl, 1.5rem); overflow-wrap: anywhere; }
+  .jc-next { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .jc-warn { font-weight: var(--fw-semibold, 600); }
-  /* Not this computer and Add this computer side by side, the same size: neither is the easy way through. */
+  /* Not this computer and Add this computer side by side, the same size; only the yes is loud. */
   .jc-foot { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--space-2); }
 </style>
