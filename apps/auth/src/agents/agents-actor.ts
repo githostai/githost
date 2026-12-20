@@ -1,5 +1,6 @@
 // The agents aspect's queued work: a member who left an organization, whose tokens for its agents
-// end a page at a time (agents-left-ops.ts), under MemberLeft's cursor.
+// end a page at a time (agents-left-ops.ts), under MemberLeft's cursor, and an owner made a member, under
+// OwnerDemoted's.
 import * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -10,6 +11,12 @@ import * as AgentsSql from "./agents-sql.ts";
 /** One step of a member's leaving: a page of the organization's agents. */
 interface AgentsMemberLeftMessage {
   readonly type: "agents/member-left";
+  readonly memberId: number;
+}
+
+/** One step of an owner's being made a member: a page of the organization's agents. */
+interface AgentsOwnerDemotedMessage {
+  readonly type: "agents/owner-demoted";
   readonly memberId: number;
 }
 
@@ -25,6 +32,7 @@ interface AgentsRepathMessage {
 
 type AgentsMessage =
   | AgentsMemberLeftMessage
+  | AgentsOwnerDemotedMessage
   | AgentsRepathMessage
   | AgentsRetellOps.RetellMessage;
 
@@ -37,6 +45,12 @@ const agentsPolicies: Queue.Policies<AgentsMessage> = {
   "agents/member-left": {
     kind: "must-not-be-lost",
     why: "Queued with the leaving's row: nothing else ends the tokens a departed member made for the organization's agents. MemberLeft keeps the cursor; the receiver never throws, and queues its own successor while agents are left.",
+    cost: AgentsLeftOps.MEMBER_LEFT_COST,
+    rows: { read: 30, written: 5 },
+  },
+  "agents/owner-demoted": {
+    kind: "must-not-be-lost",
+    why: "Queued with the demotion's row: nothing else ends the tokens a former owner made for agents they don't head. OwnerDemoted keeps the cursor; the receiver never throws, and queues its own successor while agents are left.",
     cost: AgentsLeftOps.MEMBER_LEFT_COST,
     rows: { read: 30, written: 5 },
   },
@@ -53,7 +67,10 @@ async function receiveAgentsMessage(
 ): Promise<void> {
   switch (message.type) {
     case "agents/member-left":
-      await AgentsLeftOps.step(access.context, message.memberId);
+      await AgentsLeftOps.step(access.context, "left", message.memberId);
+      return;
+    case "agents/owner-demoted":
+      await AgentsLeftOps.step(access.context, "demoted", message.memberId);
       return;
     case "agents/retell":
       await AgentsRetellOps.retell(access.context, message);

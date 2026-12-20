@@ -487,7 +487,7 @@ describe("replication: recording", () => {
     expect(plain.map((e) => e.type)).toEqual(["repo/facts"]);
   });
 
-  it("tells a restored repository's labels, then each issue and pull with everyone it has had, a page at a time, and nobody else", async () => {
+  it("tells a restored repository's labels and milestones, then each issue and pull with everyone it has had, a page at a time, and nobody else", async () => {
     const COUNT = ReplicationOps.RETELL_PAGE + 1;
     const out = await withRepo(async (access, sent) => {
       const { context } = access;
@@ -506,6 +506,18 @@ describe("replication: recording", () => {
         );
       }
       sql.exec("INSERT INTO issue_labels (number, label_id) VALUES (2, 1)");
+      IssuesSql.insertMilestone(
+        sql,
+        {
+          title: "v1",
+          description: null,
+          dueOn: null,
+          state: "open",
+          creator: { accountId: OWNER, ownerId: null },
+        },
+        1,
+      );
+      sql.exec("UPDATE issues SET milestone = 1 WHERE number = 2");
       for (let id = 1; id <= Ingest.MAX_PEOPLE + 1; id++)
         sql.exec(
           "INSERT INTO issue_mentions (number, account_id) VALUES (2, ?)",
@@ -554,6 +566,7 @@ describe("replication: recording", () => {
     });
     expect(out.steps).toEqual([
       "labels 0/0",
+      "milestones 0/0",
       "entries 0/0",
       "entries " + String(ReplicationOps.RETELL_PAGE) + "/0",
       "commenters 0/0",
@@ -566,11 +579,19 @@ describe("replication: recording", () => {
       type: "repo/label",
       label: { name: "Bug" },
     });
+    expect(out.events[1]).toMatchObject({
+      type: "repo/milestone",
+      milestone: { number: 1, title: "v1", deleted: false },
+    });
     const entries = out.events.filter((e) => e.type === "review/upsert");
     expect(entries.map((e) => e.entry.number)).toEqual(
       Array.from({ length: COUNT }, (_, i) => i + 1),
     );
     expect(entries[1]?.entry.labelIds).toEqual([1]);
+    expect(entries.slice(0, 2).map((e) => e.entry.milestone)).toEqual([
+      null,
+      1,
+    ]);
     // Everyone, past what one event holds.
     const people = out.events.filter((e) => e.type === "review/people");
     expect(
@@ -585,6 +606,7 @@ describe("replication: recording", () => {
     // Every entry comes before anyone of it: the Tenant adds nobody to one it hasn't.
     expect(out.events.map((e) => e.type)).toEqual([
       "repo/label",
+      "repo/milestone",
       ...entries.map((e) => e.type),
       ...people.map((e) => e.type),
     ]);

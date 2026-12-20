@@ -4315,6 +4315,82 @@ jobs:
   );
 
   await check(
+    "a new repository's first commit is a README written in the browser; only a writer is offered it",
+    async () => {
+      const R = "/acceptance/first-file";
+      await api("POST", "/acceptance/repos", {
+        body: {
+          name: "first-file",
+          writers: ["builder"],
+          readers: ["critic"],
+        },
+      });
+      const add = `${R}/edit?ref=&new=1&filename=README.md`;
+      const start = (await b.get(R)).html;
+      expect(
+        start.includes(`href="${add.replaceAll("&", "&amp;")}"`),
+        "the empty page doesn't offer a README",
+      );
+      const rb = browser();
+      await rb.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      expect(
+        !(await rb.get(R)).html.includes("Add a README"),
+        "a reader is offered a README",
+      );
+      // The editor says the commit starts the branch, and offers no other.
+      const editor = await b.get(add);
+      expect(
+        editor.status === 200 &&
+          editor.html.includes("This is the first commit.") &&
+          !editor.html.includes('name="new_branch"'),
+        `the editor: ${editor.status}`,
+      );
+      const v = await audit(add, editor.html);
+      expect(v.length === 0, v.join("\n    "));
+      const made = await b.post(add, {
+        base: "",
+        eol: "lf",
+        content: "# First light\r\n",
+        summary: "",
+        description: "",
+        target: "direct",
+        name: "README.md",
+      });
+      expect(
+        made.status === 303 &&
+          made.location?.includes("done=Committed") === true &&
+          made.location.includes("ref=main"),
+        `create: ${made.status} ${made.location}`,
+      );
+      const after = (await b.get(R)).html;
+      expect(
+        after.includes('id="readme"') &&
+          after.includes("First light") &&
+          !after.includes("No commits yet"),
+        "the README doesn't lead once it's committed",
+      );
+      // The same link once there's a branch: an ordinary new file, whose name is now taken.
+      const again = await b.post(add, {
+        base: "",
+        eol: "lf",
+        content: "# Second light\r\n",
+        summary: "",
+        description: "",
+        target: "direct",
+        name: "README.md",
+      });
+      expect(
+        again.html.includes("already a file at README.md") &&
+          again.html.includes("Second light"),
+        `a second README: ${again.status}`,
+      );
+    },
+  );
+
+  await check(
     "the shell: header search, notifications, create and avatar menus; repo header with registered tabs only",
     async () => {
       const r = await b.get("/acceptance/atlas");

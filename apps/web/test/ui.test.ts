@@ -2533,6 +2533,11 @@ void describe("server rendering", () => {
     const page = await res.text();
     assert.match(page, /No commits yet/);
     assert.doesNotMatch(page, /No README yet/);
+    // ada can write here, so the first commit can be made on the page.
+    assert.match(
+      page,
+      /href="\/acceptance\/empty-repo\/edit\?ref=&(?:amp;|#38;)?new=1&(?:amp;|#38;)?filename=README\.md"/,
+    );
     // identify, the unread count, the repository (2), who is added directly, refs (2), log, pulls:
     // no README or record.
     assert.equal(res.headers.get("x-githost-web-subrequests"), "10");
@@ -5167,8 +5172,13 @@ void describe("server rendering", () => {
     );
     const tick = (await (
       await get("/-/read/session?agent=ada/builder-1&session=s2")
-    ).json()) as { state: string; events: { repo: string }[] };
+    ).json()) as {
+      state: string;
+      resting: boolean;
+      events: { repo: string }[];
+    };
     assert.equal(tick.state, "running");
+    assert.equal(tick.resting, false);
     // Its acts from its home, kept where the viewer still reads them: atlas's.
     assert.ok(tick.events.length > 0);
     assert.ok(tick.events.every((e) => e.repo === "acceptance/atlas"));
