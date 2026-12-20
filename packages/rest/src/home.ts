@@ -234,6 +234,11 @@ function stopsShape(origin: string, r: OwnersRead<Tenant.Listing.Incidents>) {
       until: iso(i.until),
       next: nextShape(i.cause, i.until),
       agents_count: i.agents,
+      // Where it stopped one agent, that one, so a page can name it and offer what puts it right.
+      agent:
+        i.agents === 1 && i.agent !== null
+          ? { login: login(owner) + "/" + i.agent }
+          : null,
       agents_url:
         origin +
         "/api/v3/" +

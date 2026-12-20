@@ -57,9 +57,7 @@ const ownerOf = (login: string) => login.slice(0, login.indexOf("/"));
 const several = new Set(rows.map((r) => ownerOf(r.login).toLowerCase())).size > 1;
 const whoseAgent = (a: Spoke) => (!several ? null : ownerOf(a.login).toLowerCase() === self ? "Yours" : ownerOf(a.login));
 
-/** One cause, however it's spelled: an agent's row says "budget-spent" where the stops say "budget". */
-const causeKey = (cause: string) => (cause === "budget-spent" ? "budget" : cause);
-const faultOf = (r: Spoke) => (r.trouble?.kind === "fault" ? causeKey(r.trouble.cause) : null);
+const faultOf = (r: Spoke) => (r.trouble?.kind === "fault" ? r.trouble.cause : null);
 /** A line at the top: an owner's agents stopped by one cause, one of them named where it's on this page. */
 interface Top {
   readonly owner: string;
@@ -72,9 +70,9 @@ interface Top {
 // the agent that stopped, so the agent named is one on this page that says so.
 const tops = new Map<string, Top>();
 const add = (owner: string, cause: string, agents: number) => {
-  const key = `${owner.toLowerCase()} ${causeKey(cause)}`;
+  const key = `${owner.toLowerCase()} ${cause}`;
   const was = tops.get(key);
-  tops.set(key, { owner, cause: causeKey(cause), agent: null, agents: (was?.agents ?? 0) + agents });
+  tops.set(key, { owner, cause: cause, agent: null, agents: (was?.agents ?? 0) + agents });
 };
 if (stopped !== null) {
   for (const x of stopped.stops) if (only === null || x.owner.toLowerCase() === only.toLowerCase()) add(x.owner, x.cause, x.agents);

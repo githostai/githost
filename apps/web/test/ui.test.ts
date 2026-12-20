@@ -3158,7 +3158,11 @@ void describe("server rendering", () => {
         headers: { cookie: `githost_session=${SESSION}` },
       })
     ).text();
-    assert.match(page, /href="\/acceptance\/atlas\/pull\/3"[^>]*>#3/);
+    // The pull's state and number are one link.
+    assert.match(
+      page,
+      /href="\/acceptance\/atlas\/pull\/3"[^>]*>(?:(?!<\/a>)[\s\S])*#3/,
+    );
     // Deleted branches, from repo's kept tips: ada's old-idea, with its restore.
     const deleted = page.slice(page.indexOf("old-idea"));
     assert.ok(page.includes("old-idea"));
