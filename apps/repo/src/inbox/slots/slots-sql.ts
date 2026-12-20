@@ -243,6 +243,29 @@ function updateSeen(
     .toArray();
 }
 
+/** Facets held with nothing to tell of them: what's pending stays as it is. */
+function quietSlot(
+  sql: SqlStorage,
+  key: string,
+  seen: Held,
+  now: Held,
+  ask: Inbox.AskKind | null | undefined,
+  t: number,
+): void {
+  const set = askSet(ask, t);
+  sql
+    .exec(
+      "UPDATE slots SET seen_facets = ?, now_facets = ?" +
+        set.sql +
+        " WHERE key = ? RETURNING key",
+      JSON.stringify(seen),
+      JSON.stringify(now),
+      ...set.args,
+      key,
+    )
+    .toArray();
+}
+
 /** A look: `seen` and `now` as the look leaves them; closed (nothing pending) unless `open`. */
 function lookSlot(
   sql: SqlStorage,
@@ -837,7 +860,7 @@ export {
   dropRepoSlots as dropRepo,
   dropSlot as drop,
   dueSlots as due,
-  holdSlot as hold,
+  quietSlot as quiet,
   hearSlot as hear,
   unackedRings,
   selectHeard,
@@ -850,6 +873,7 @@ export {
   readySlots as ready,
   readyGroup,
   readyRepo,
+  holdSlot as hold,
   rewriteSlot as rewrite,
   selectLine,
   retrySlot as retry,

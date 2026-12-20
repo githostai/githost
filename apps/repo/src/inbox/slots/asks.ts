@@ -5,7 +5,8 @@
 // happens.
 //
 // Two kinds of standing:
-// - **Asked until answered:** a review request stands until the person reviews or it's withdrawn, a
+// - **Asked until answered:** a review request stands until the person reviews or it's withdrawn, and
+//   is ready while it's their move: not while the pull request waits on its author (`turn`), a
 //   run's approval until the run is approved, an assignment until it's removed, a key until it's given
 //   or declined. Closing the issue or pull request ends them all; reopening it brings back what
 //   nobody undid. Reading doesn't end them.
@@ -55,6 +56,14 @@ const INVITATIONS: ReadonlySet<string> = new Set([
   "OrganizationInvitation",
 ]);
 
+/**
+ * Whether a review asked for waits on the pull request's author (NotifyRecord.recordTurn): a draft, a
+ * failing required check, a conflict, or an answer owed. Said before the newest request, it's of an
+ * earlier one: whoever asks says again whose move it is.
+ */
+const onAuthor = (now: Held): boolean =>
+  now.turn?.[0] === "0" && now.turn[1] >= (now.review?.[1] ?? 0);
+
 /** What's ready on the slot now, null when nothing is. */
 function askOf(s: AskOf): Inbox.AskKind | null {
   const { seen, now, done } = s;
@@ -65,7 +74,8 @@ function askOf(s: AskOf): Inbox.AskKind | null {
   const state = value("state");
   const open = state !== "closed" && state !== "merged";
   if (open) {
-    if (value("review") === "1" && since("review")) return "review";
+    if (value("review") === "1" && since("review") && !onAuthor(now))
+      return "review";
     if (
       Object.entries(now).some(
         ([k, h]) => k.startsWith(APPROVAL) && h[0] !== "" && h[1] > done,
