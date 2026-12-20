@@ -811,7 +811,7 @@ const haltRunner = live === undefined ? null : (() => {
       </div>
 
       {canAct && confirm === "renew" && live && (
-        <Confirm id="renew" level={3} neutral title={`Renew ${name}?`} action={sessionsPath(name)} value="renew" confirm="Renew" cancel={sessionsPath(name)}>
+        <Confirm id="renew" level={3} neutral title={`Renew ${name}?`} action={sessionsPath(name)} value="renew" confirm={`Renew ${name}`} cancel={sessionsPath(name)}>
           <Fragment slot="fields">
             <input type="hidden" name="session" value={live.id} />
             <div class="field">
