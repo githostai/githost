@@ -68,7 +68,7 @@ In a container there's one agent, and the container is the wall. On a person's c
 - A rule can't give back a folder inside a denied one, and `[!x]` doesn't negate.
 - A hook that fails lets the call through, unless it exits 2.
 
-**A session's environment isn't clean.** `claude --bg` gives a session the environment of Claude Code's shared daemon, which came from whichever process started it first. githostd sets each session's temporary folder, git configuration and caches itself, and blanks the variables it knows would mislead.
+**A session's environment isn't clean.** `claude --bg` gives a session the environment of Claude Code's shared daemon, which came from whichever process started it first. githostd sets each session's temporary folder, git configuration and caches itself, and blanks the variables it knows would mislead. It also turns off Claude Code's updater in a session. Claude Code keeps its versions under `XDG_DATA_HOME`, so a session finds none in its own, installs one in the agent's folder, and points the person's `~/.local/bin/claude` at it. Their `claude` would then go when the agent does. Updating Claude Code is for the person and their own sessions (`a_persons_claude_stays_theirs` in `tests/walls.rs`).
 
 ## Sleeping
 
