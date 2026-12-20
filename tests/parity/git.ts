@@ -589,7 +589,7 @@ const GIT: readonly Row[] = [
     kind: "validation",
     main: "apps/gateway/src/repo.ts:5239",
     check: "Packs rewritten during the push give stale info.",
-    system: "apps/repo/src/git/git-receive.ts:637",
+    system: "apps/repo/src/git/git-receive.ts:621",
     anchor: "return applyReceive(access, req, sent, overLimitWords(more));",
     status: "same",
     how: "[G-git-50] Arrived at 990544ba7 (E3).",
@@ -687,7 +687,7 @@ const GIT: readonly Row[] = [
     main: "apps/gateway/src/git.ts:666",
     check:
       "A stored pack bigger than the storage left is refused whole after the engine answers.",
-    system: "apps/repo/src/git/git-receive.ts:637",
+    system: "apps/repo/src/git/git-receive.ts:621",
     anchor: "return applyReceive(access, req, sent, overLimitWords(more));",
     status: "same",
     how: '[G-git-58] Same since receive-overrun-1 (c57f4247a): a stored pack bigger than its start\'s reservation reserves the rest at the Tenant before anything applies; refused, every ref gets "storage limit" and nothing moves.',
@@ -699,7 +699,7 @@ const GIT: readonly Row[] = [
     main: "apps/gateway/src/push-deadline.ts:15",
     check:
       "The push's engine call is held to progress: 10 min with no body chunk taken and no answer ends it with git's report-status \"stalled\", before any ref moves.",
-    system: "apps/repo/src/git/git-service.ts:916",
+    system: "apps/repo/src/git/git-service.ts:893",
     anchor: "const answer = await watched(",
     status: "same",
     how: '[G-git-59] Same since receive-stall-1 (c4dea32f9): the engine call is watched for 10 minutes without a body chunk taken or an answer (ENGINE_STALL_MS), its body then cancelled, and the commit refuses every ref "stalled" in report-status before any ref moves (git-receive.ts). Since push-r2, a pack over 256 KiB is written to R2 under the same watch, and each engine call (up to 3) is watched in turn.',
@@ -773,7 +773,7 @@ const GIT: readonly Row[] = [
     main: "apps/gateway/src/repo.ts:5299",
     check:
       "Fan-out per push: tags get no events past 3 in one push, other refs past 5,000, and only the first 20 refs start workflows; the pusher is told.",
-    system: "apps/repo/src/git/git-receive.ts:1036",
+    system: "apps/repo/src/git/git-receive.ts:1021",
     anchor: "const fanout = pushFanout(",
     status: "same",
     how: "[G-git-65] Same since push-fanout-2 (e9bae55b7): a push of more than 3 tags records no events for its tags, refs past the first 20 (the default branch apart) get events marked workflowsSkipped that start no run, and the pusher is told; main's 5,000-ref event cap is met by the 5,000-update cap (MAX_REF_UPDATES).",
@@ -1244,7 +1244,7 @@ const FORKS: readonly Row[] = [
     main: "apps/gateway/src/forks/routes.ts:115",
     check:
       "You can fork into your own account or an org you own; a site admin can fork anywhere.",
-    system: "apps/repo/src/tenant/tenant-domain.ts:2045",
+    system: "apps/repo/src/tenant/tenant-domain.ts:2041",
     anchor: 'case "GET /feed/agents":',
     status: "different",
     how: "[G-fork-5] Stricter: the Tenant's mayCreate has no site-administrator path, so a site admin can't fork into someone else's namespace (403) where main allowed it. No one gains access.",
@@ -2047,7 +2047,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/api/v3.ts:745",
     check:
       "Every CI route's action checked by the v3 router before the handler; actions table (checks:read/read, checks:write/write, actions:read/read, actions:write/write, secrets:write/write)",
-    system: "apps/repo/src/repo/actions.ts:93",
+    system: "apps/repo/src/repo/actions.ts:101",
     anchor: '"checks:read": {',
     status: "same",
     how: "[G-ci-1] Same minimum roles.",
@@ -2483,7 +2483,7 @@ const CI: readonly Row[] = [
     kind: "size",
     main: "apps/gateway/src/repo.ts:750",
     check: "At most 20 refs of one push start runs.",
-    system: "apps/repo/src/git/git-receive.ts:1371",
+    system: "apps/repo/src/git/git-receive.ts:1356",
     anchor: "let left = MAX_PUSH_WORKFLOWS;",
     status: "same",
     how: "[G-ci-39] Same since push-fanout-2 (e9bae55b7): past a push's first 20 refs (the default branch apart) refs.pushed carries workflowsSkipped and ci-dispatch-ops dispatchFor starts no run for it.",
@@ -3247,7 +3247,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/ci/dispatchtoken.ts:1",
     check:
       "the runner holds only a per-dispatch HMAC token (its repository and dispatch), never INTERNAL_SECRET; its own door takes a per-dispatch derived secret.",
-    system: "apps/engine/src/index.ts:89",
+    system: "apps/engine/src/index.ts:85",
     anchor: "mint: (job) => mintReportClaims(this.env.SERVICE_KEYS, job),",
     status: "same",
     how: "[G-ci-104] Stronger: the container holds nothing that opens githost. JobEgress adds a claim for that one job, good for a minute, to each of its calls on the way out; the runner's own door takes a secret derived for that job.",
@@ -5679,7 +5679,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/auth/actions.ts:122",
     check:
       "settings:write = min role maintain, token permission administration:write.",
-    system: "apps/repo/src/repo/actions.ts:159",
+    system: "apps/repo/src/repo/actions.ts:167",
     anchor: '"settings:write": {',
     status: "same",
     how: "[G-rest-200] Table copied verbatim.",
@@ -5691,7 +5691,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/pulls/protection.ts:928",
     check:
       "Branch/pattern path parameter: `*rest` captures slashes, so `branches/release/*/protection` names pattern release/*.",
-    system: "apps/api/src/service.ts:1831",
+    system: "apps/api/src/service.ts:1827",
     anchor:
       "// A branch may hold slashes, plain or encoded: …/branches/<b…>/protection, …/branches/<b…>.",
     status: "same",

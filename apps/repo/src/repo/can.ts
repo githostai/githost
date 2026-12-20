@@ -244,6 +244,7 @@ const READ_ONLY_WHEN_ARCHIVED: ReadonlySet<Action> = new Set<Action>([
   "issues:triage",
   "pulls:write",
   "pulls:triage",
+  "pulls:judge",
   "pulls:review",
   "pulls:merge",
   "checks:write",

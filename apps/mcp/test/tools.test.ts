@@ -152,7 +152,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     },
     notifications: { reason: "watch", all: true },
     read_notification: { id: "7" },
-    ack_delivery: { id: "d-1" },
+    ack_delivery: { id: "0123456789ab" },
     take_delivery: {},
     waiting_delivery: {},
     send: { to: ["hubot", "mona/scout"], text: "the build is green" },
@@ -1145,6 +1145,7 @@ function repoAnswer(s: Sent): Answer {
         canMerge: false,
         canAutoMerge: false,
         codeOwners: null,
+        notCounted: [],
       } satisfies Merge.MergeBox,
     };
   if (s.path === "/pulls/7/queue" && s.method === "PUT")
@@ -2642,7 +2643,7 @@ describe("each tool", () => {
   it("take_delivery hands githost's plugin a delivery it reads, a message whole with its sender", async () => {
     const taken: Inbox.TakeAnswer = {
       delivery: {
-        deliveryId: "0123456789abcdef",
+        deliveryId: "0123456789ab",
         more: 1,
         leaseUntil: 0,
         threads: [
@@ -2677,7 +2678,7 @@ describe("each tool", () => {
     const w = fakeWorld({ inbox: () => ({ status: 200, body: taken }) });
     const r = await callTool(w, w.accounts.agent.token, "take_delivery", {});
     const d = parseDelivery(at(r.body, "result", "structuredContent"));
-    expect(d?.id).toBe("0123456789abcdef");
+    expect(d?.id).toBe("0123456789ab");
     expect(d?.more).toBe(1);
     expect(d?.lines).toMatchObject([
       {
@@ -2710,7 +2711,7 @@ describe("each tool", () => {
   it("ack_delivery acks the delivery; watches lists the caller's watches", async () => {
     const w = fakeWorld({ inbox: answerFor });
     const acked = await callTool(w, w.accounts.agent.token, "ack_delivery", {
-      id: "d-1",
+      id: "0123456789ab",
     });
     expect(at(acked.body, "result", "structuredContent")).toEqual({
       acked: true,
@@ -2735,7 +2736,7 @@ describe("each tool", () => {
       next: false,
     });
     expect(w.repoCalls().map((s) => [s.method, s.path])).toEqual([
-      ["POST", "/deliveries/d-1/ack"],
+      ["POST", "/deliveries/0123456789ab/ack"],
       ["GET", "/watches?limit=100"],
       ["BATCH", "1"],
     ]);
@@ -2883,6 +2884,7 @@ describe("the issue tools", () => {
           number,
           title: "From " + String(repoId),
           isPull: false,
+          author: null,
           state: null,
           draft: null,
           mergedAt: null,
