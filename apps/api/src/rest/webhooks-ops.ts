@@ -159,9 +159,9 @@ async function getDeliveries(
     owner,
     name,
     id,
-    pageQueryOf(call.url),
+    pageQueryOf(call.url, "cursor"),
   );
-  return pageResponse(deps.origin, call.url, page);
+  return pageResponse(deps.origin, call.url, page, "cursor");
 }
 
 /** @route GET /api/v3/repos/:owner/:repo/hooks/:hook_id/deliveries/:delivery_id */

@@ -283,7 +283,7 @@ const runCursor = (url: URL): number | null =>
     ? null
     : (Parse.queryInt(url, "cursor") ?? null);
 
-const notFoundAs = (what: string, id: number): never => {
+const notFoundAs = (what: string, id: number | string): never => {
   throw new HttpError({
     status: 404,
     type: "not-found",
@@ -1036,6 +1036,14 @@ async function routeCi(
       const id = Parse.numberParam(params, "id");
       return json(
         CiRunsSql.selectWorkflow(sql, repoId, id) ?? notFoundAs("workflow", id),
+      );
+    }
+    case "GET /ci/workflows/files/:file": {
+      await allows(access, "actions:read");
+      const file = Parse.param(params, "file");
+      return json(
+        CiControlOps.workflowNamed(sql, repoId, file).known ??
+          notFoundAs("workflow", file),
       );
     }
     case "GET /ci/workflows/:id(\\d+)/runs":
