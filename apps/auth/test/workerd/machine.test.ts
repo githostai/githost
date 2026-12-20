@@ -5,6 +5,8 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
+import * as MachineSql from "../../src/machine/machine-sql.ts";
+import * as Machine from "../../src/machine/machine.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
@@ -348,5 +350,55 @@ describe("an agent's session on a person's own machine", () => {
       },
     );
     expect(byPerson.status).toBe(403);
+  });
+});
+
+describe("a person's machines", () => {
+  it("are listed waiting first, then newest; past the cap, the oldest waiting one goes, else the oldest", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const order = await runInDurableObject(
+      env.AccountDomain.getByName(Account.objectName({ accountId: PERSON })),
+      (_instance, state) => {
+        const { sql } = state.storage;
+        const ids = (): string[] =>
+          MachineSql.listMachines(sql, PERSON).map((m) => m.machineId);
+        for (let i = 0; i < Machine.MAX_MACHINES; i++)
+          MachineSql.ensureMachine(
+            sql,
+            PERSON,
+            { id: "m" + String(i), name: "m" },
+            1_000 + i,
+          );
+        // m0 and m1, the oldest, are answered; m2 is the oldest still waiting.
+        MachineSql.setAnswer(sql, PERSON, "m0", "githost", 5_000);
+        MachineSql.setAnswer(sql, PERSON, "m1", "machine", 5_000);
+        const listed = ids();
+        MachineSql.ensureMachine(sql, PERSON, { id: "new", name: "m" }, 9_000);
+        const afterOne = ids();
+        for (let i = 2; i < Machine.MAX_MACHINES; i++)
+          MachineSql.setAnswer(sql, PERSON, "m" + String(i), "githost", 5_000);
+        MachineSql.setAnswer(sql, PERSON, "new", "githost", 5_000);
+        MachineSql.ensureMachine(
+          sql,
+          PERSON,
+          { id: "newer", name: "m" },
+          9_001,
+        );
+        return { listed, afterOne, afterAll: ids() };
+      },
+    );
+    const last = "m" + String(Machine.MAX_MACHINES - 1);
+    expect(order.listed.slice(0, 2)).toEqual([
+      last,
+      "m" + String(Machine.MAX_MACHINES - 2),
+    ]);
+    expect(order.listed.slice(-3)).toEqual(["m2", "m1", "m0"]);
+    expect(order.afterOne).toHaveLength(Machine.MAX_MACHINES);
+    expect(order.afterOne[0]).toBe("new");
+    expect(order.afterOne).not.toContain("m2");
+    expect(order.afterOne.slice(-2)).toEqual(["m1", "m0"]);
+    expect(order.afterAll[0]).toBe("newer");
+    expect(order.afterAll).not.toContain("m0");
+    expect(order.afterAll).toContain("m1");
   });
 });
