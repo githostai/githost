@@ -16,8 +16,8 @@ This page is for whoever runs an instance. It covers how to get a repository's d
 
 - **Each repository's Durable Object** (SQLite) holds its refs and ref log, issues, pull requests, reviews and comments, releases, CI history, webhooks and events.
 - **R2** holds the bytes: git packs, release assets, CI logs and artifacts, and code-search segments.
-- **Account Durable Objects** hold users, agents, organizations, teams and tokens, and the directory (D1, `githost-accounts`) holds names and ids.
-- **D1 databases** are mirrors of Durable Object state, kept for fast reads across repositories. They can be rebuilt from the Durable Objects, so a backup doesn't need them.
+- **Account Durable Objects** hold users, agents, organizations, teams and tokens.
+- **Three D1 databases**, each named with your instance's prefix: `<prefix>-directory` holds the names and ids of every account and repository, `<prefix>-facts` what search and lists across repositories read, and `<prefix>-signin` the identities people sign in with, and invites. A backup doesn't copy them as databases. It reads the accounts, identities and invites through the API, and a restore fills all three again as it makes the accounts and repositories.
 
 ## Export one repository
 
@@ -69,7 +69,7 @@ Every table this githost knows is exported, including issues, pull requests, rev
 - **The merge queue.** Its entries are work in flight: their groups were built on the source.
 - **Search indexes**, which are derived: the issue and comment indexes are rebuilt from the restored rows during the restore's commit, and the commit and code indexes (code-search segments in R2 included) are rebuilt from git by the search queue the first time the repository is searched.
 
-An export carries everything githost keeps forever (PRODUCT.md, "How long githost keeps things"): the ref log with provenance, issues, pull requests, comments, reviews, releases, run records and check runs. A test fails if a Repo table is neither exported nor listed in `not_exported` with a reason, so a new table can't silently drop out. **When archiving lands**, older history moves to R2 archive segments. The export must carry those segments too, and whoever builds archiving adds them here.
+An export carries everything githost keeps forever ([Data retention](retention.md)): the ref log with who made each change, issues, pull requests, comments, reviews, releases, run records and check runs. Events over 90 days old, which githost moves to R2, are in it too.
 
 If a repository holds a table this githost doesn't know, such as one left by another version, its backup doesn't stop. A site administrator's export, which the scheduled backup is, copies the rows and marks the table `unknown` in the manifest; a restore leaves those rows in the copy and says so. A repository admin's own export leaves the table out and names it in the manifest's `unlisted`, with its row count. A search index githost doesn't know is always left out and named there. A known table without an id column githost expects is copied with that column named in its `missing_ids`, since a restore can't map ids it isn't told about.
 
@@ -161,8 +161,6 @@ A backup holds every repository whole, its event log from before its last 90 day
 - **Which repositories an agent made.** It reaches only the ones its grant names until it's given the rest.
 - **The number of an owner's newest Project, if it was deleted.** Project numbers go on from the highest one restored, so that number is given out again, and an old link to the deleted Project opens a different one.
 - **An administrator's own limits for an account** on repositories, and on jobs and sessions running at once.
-
-This is work to do, not a choice. `apps/repo/src/export/owner-tables.ts` says where each table of an owner and of a Project stands, and a test fails on a new table nobody has sorted.
 
 ## Restoring
 
@@ -303,7 +301,7 @@ In order, from the least to the most drastic:
 
      Source: Cloudflare, _SQLite-backed Durable Object Storage_, point-in-time recovery.
 
-   - **D1, the directory** (accounts, repositories, sign-in, search facts): `npx wrangler d1 time-travel restore <database> --timestamp=<unix time>`. Retention is 30 days on Workers Paid, 7 on Free. The restore overwrites the database in place and prints a bookmark that undoes it. Restore it to the same moment as the objects you recover, so names and ids agree. Source: Cloudflare, _D1 Time Travel_.
+   - **The D1 databases** ([Where the data lives](#where-the-data-lives)), each on its own: `npx wrangler d1 time-travel restore <prefix>-directory --timestamp=<unix time>`, then the same for `<prefix>-facts` and `<prefix>-signin`. Retention is 30 days on Workers Paid, 7 on Free. The restore overwrites the database in place and prints a bookmark that undoes it. Restore it to the same moment as the objects you recover, so names and ids agree. Source: Cloudflare, _D1 Time Travel_.
 6. **Older than 30 days, or the account is gone.** Set up a new instance ([Installing](index.md)) on the version the latest backup records, and restore it from that backup ([A brand-new instance](#a-brand-new-instance)). If the account itself is gone, the new instance is in the account that holds the copy, which restores from its own bucket the same way.
 
 ## What to rehearse on your instance
