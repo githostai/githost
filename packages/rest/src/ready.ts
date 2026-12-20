@@ -12,9 +12,10 @@
 // to a repository always says what it is: it's how someone who can't read it yet is told of it.
 //
 // Calls: the Inbox's GET /ready, then the merged reads' readable for the page's repositories (≤ 20,
-// within MAX_READABLE), none when no ask names one (2).
+// within MAX_READABLE), none when no ask names one, beside the names of the caller and of whoever
+// mentioned them, none when nobody did (3).
 
-import { subjectLinks } from "@githost/github-shapes/notifications";
+import { passageFor, subjectLinks } from "@githost/github-shapes/notifications";
 import { iso } from "@githost/github-shapes/time";
 import {
   isAskKind,
@@ -26,10 +27,10 @@ import {
 import { readable, type ReadableAnswer } from "@githost/repo/reads";
 import { invalid } from "./body.ts";
 import type { Deps } from "./deps.ts";
-import { signedIn } from "./names.ts";
+import { namesOf, signedIn, type Names } from "./names.ts";
 
 /** Each function's subrequests at most. */
-export const BOUNDS = { listReady: 2 };
+export const BOUNDS = { listReady: 3 };
 
 /** Where an ask with no page to open is read, as a thread's is. */
 const INBOX_PAGE = "/notifications";
@@ -73,6 +74,8 @@ function askShape(
   origin: string,
   a: ReadyAsk,
   fullName: string | null,
+  /** The caller's login and the authors', to quote the words that mention the caller. */
+  said: { readonly reader: string | undefined; readonly names: Names },
 ): {
   readonly kind: AskKind;
   readonly reason: string;
@@ -83,7 +86,21 @@ function askShape(
     readonly html_url: string;
   };
   readonly ready_since: string | null;
+  /** The newest words there that @mention the caller, until they've read them, and who wrote them. */
+  readonly mention: {
+    /** Null where their account is gone. */
+    readonly author: string | null;
+    readonly quote: string;
+  } | null;
 } {
+  const { reader, names } = said;
+  const mentions = a.mentions.flatMap((m) => {
+    const quote =
+      reader === undefined ? undefined : passageFor(m.passages, reader);
+    return quote === undefined
+      ? []
+      : [{ author: names.accounts.get(m.by)?.login ?? null, quote }];
+  });
   return {
     kind: a.kind,
     reason: a.reason,
@@ -93,6 +110,7 @@ function askShape(
       ...subjectLinks(origin, fullName, a.subject.type, a.subject.url),
     },
     ready_since: iso(a.at),
+    mention: mentions[0] ?? null,
   };
 }
 
@@ -100,6 +118,7 @@ function askShape(
 const hidden = (origin: string, a: ReadyAsk): ReadyAsk => ({
   ...a,
   subject: { type: a.subject.type, title: "", url: origin + INBOX_PAGE },
+  mentions: [],
 });
 
 export type ReadyItem = ReturnType<typeof askShape>;
@@ -140,7 +159,8 @@ async function readableAmong(
 
 /**
  * `GET /user/ready`: what's ready for the caller, by the Inbox's order. 401 for an anonymous caller,
- * before any call. Calls: Inbox ready, merged reads' readable (2).
+ * before any call. Calls: Inbox ready, then merged reads' readable and the
+ * directory's names (3).
  */
 export async function listReady(
   deps: Deps,
@@ -161,14 +181,22 @@ export async function listReady(
       answer.groups.flatMap((g) => (g.repoId === null ? [] : [g.repoId])),
     ),
   ];
-  const { found, unread } = await readableAmong(deps, ids);
+  const authors = answer.groups.flatMap((g) =>
+    g.asks.flatMap((a) => a.mentions.map((m) => m.by)),
+  );
+  const [{ found, unread }, names] = await Promise.all([
+    readableAmong(deps, ids),
+    // The caller's own login picks the passage that mentions them: asked only when there's one to pick.
+    namesOf(deps, [], authors.length === 0 ? [] : [accountId, ...authors]),
+  ]);
+  const said = { reader: names.accounts.get(accountId)?.login, names };
   const groups = answer.groups.flatMap((g): ReadyGroupShape[] => {
     if (g.repoId === null)
       return [
         {
           kind: g.kind,
           repository: null,
-          asks: g.asks.map((a) => askShape(deps.origin, a, null)),
+          asks: g.asks.map((a) => askShape(deps.origin, a, null, said)),
           more: g.more,
         },
       ];
@@ -182,7 +210,12 @@ export async function listReady(
           kind: g.kind,
           repository: null,
           asks: g.asks.map((a) =>
-            askShape(deps.origin, invited ? a : hidden(deps.origin, a), null),
+            askShape(
+              deps.origin,
+              invited ? a : hidden(deps.origin, a),
+              null,
+              said,
+            ),
           ),
           more: g.more,
         },
@@ -201,7 +234,7 @@ export async function listReady(
           visibility: r.visibility,
           archived: r.archived,
         },
-        asks: asks.map((a) => askShape(deps.origin, a, fullName)),
+        asks: asks.map((a) => askShape(deps.origin, a, fullName, said)),
         more: g.more && !r.archived,
       },
     ];

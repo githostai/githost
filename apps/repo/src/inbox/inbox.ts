@@ -809,6 +809,16 @@ interface ReadyAsk {
   readonly reason: string;
   /** Since when it has been ready, with `times` only: a page shows no age. */
   readonly at?: number | undefined;
+  /**
+   * What was written there that @mentions someone, unheard by the owner, newest first: who wrote it and
+   * the paragraphs that do. The front, which knows the owner's login, quotes the one naming them.
+   */
+  readonly mentions: readonly ReadyMention[];
+}
+
+interface ReadyMention {
+  readonly by: number;
+  readonly passages: readonly string[];
 }
 
 /** `GET /ready`'s groups: one kind in one repository, the longest waiting first, at most 3 each. */
@@ -833,6 +843,7 @@ interface ReadyAnswer {
 export type {
   AskKind,
   ReadyAsk,
+  ReadyMention,
   ReadyGroup,
   ReadyAnswer,
   Wrote,

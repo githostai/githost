@@ -209,6 +209,7 @@ const filling = totals?.stops.filling ?? [];
               <li class="item-row hm-ask">
                 <div class="item-main">
                   <a class="item-title" href={it.href}>{it.title}</a>
+                  {it.quote !== null && <blockquote class="hm-quote">{it.quote.author !== null && <><a href={accountPath(it.quote.author, it.quote.author.includes("/") ? "agent" : "user")}>{agentShown(it.quote.author, ownerOfLogin(it.quote.author))}</a>: </>}{statusWords(it.quote.quote)}</blockquote>}
                   <p class="meta-line hm-segs"><span>{it.words}</span>{it.repo !== null && <span><a href={repoPath(it.repo)}>{it.repo}</a></span>}</p>
                 </div>
                 <a class="btn btn-sm item-act" href={it.href}>{it.act}<span class="sr-only"> {it.title}</span></a>
@@ -268,6 +269,8 @@ const filling = totals?.stops.filling ?? [];
   .hm-start-lede { margin: 0 0 var(--space-3); color: var(--fg-muted); font-size: var(--text-sm); }
   /* What's ready: each with its one act at the row's end. */
   .hm-ask.item-row { grid-template-columns: minmax(0, 1fr) auto; }
+  /* What an agent said to them: its own words, under what they're about. */
+  .hm-quote { margin: 2px 0 0; padding: 0; border: 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .hm-empty { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* An empty state stands where a sheet would: its head and its words are inset as a sheet's (section-head.css), so heads line up down the column. */
   .hm-sec:has(> .hm-empty) > :is(.sec-head, .hm-empty) { padding-inline: var(--head-inset); }

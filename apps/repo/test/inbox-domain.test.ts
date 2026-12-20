@@ -7126,6 +7126,45 @@ describe("what's ready (GET /ready)", () => {
       g.asks.map((x) => x.kind + ":" + String(x.subject.number ?? "-")),
     );
 
+  it("carries what was written there that mentions someone, newest first, until it's been read", async () => {
+    const name = await fresh("person");
+    const wrote = (at: number, passages: readonly string[]): string =>
+      JSON.stringify({ by: A.member, at, words: "w", more: false, passages });
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        10,
+        "review_requested",
+        {
+          review: "1",
+          "wrote:comment:1": wrote(1, ["@mona first"]),
+          "wrote:comment:2": wrote(2, ["@mona second"]),
+          "wrote:comment:3": wrote(3, []),
+        },
+        {
+          review: "0",
+          "wrote:comment:1": "",
+          "wrote:comment:2": "",
+          "wrote:comment:3": "",
+        },
+      ),
+    );
+    const mentions = async () =>
+      (await ready(name)).groups.flatMap((g) =>
+        g.asks.flatMap((a) => a.mentions),
+      );
+    expect(await mentions()).toEqual([
+      { by: A.member, passages: ["@mona second"] },
+      { by: A.member, passages: ["@mona first"] },
+    ]);
+    // Read, the words go; the review still asks.
+    await ok(name, "POST", "/threads/read", as("person"), {});
+    expect(await mentions()).toEqual([]);
+    expect(kinds(await ready(name))).toEqual(["review:1"]);
+  });
+
   it("lists what went wrong first, then what asks by name, and nothing they're only in", async () => {
     const name = await fresh("person");
     await deliver(

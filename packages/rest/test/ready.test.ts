@@ -55,9 +55,12 @@ void describe("listReady", () => {
         html_url: ORIGIN + "/mona/kiosk/pull/4",
       },
       ready_since: "2026-01-02T00:00:00Z",
+      mention: { author: "mona/helper", quote: "@mona went with one" },
     });
+    // Nothing is said of what couldn't be checked, what was written there included.
+    assert.equal(ready.groups[4]?.asks[0]?.mention, null);
     assert.equal(ready.groups[2]?.repository?.archived, true);
-    within(counts, BOUNDS.listReady, 2);
+    within(counts, BOUNDS.listReady, 3);
   });
 
   void it("passes kinds, limit and since to the Inbox, and refuses ones it doesn't have before any call", async () => {

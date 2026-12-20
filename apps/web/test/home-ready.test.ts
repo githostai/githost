@@ -28,6 +28,7 @@ const group = (
       html_url: `https://githost.test/acme/shop/${page}`,
     },
     ready_since: null,
+    mention: null,
   })),
   more,
 });

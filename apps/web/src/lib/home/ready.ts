@@ -1,6 +1,6 @@
 // Home's Ready for you (githost#386): what someone asked of the person by name, as `GET /user/ready`
 // answers it (@githost/rest/ready): their own Inbox's live asks, in repositories they read now, and in
-// an archived one only what can still be answered. Two calls, whatever they lead. What's gone wrong (a
+// an archived one only what can still be answered. Three calls, whatever they lead. What's gone wrong (a
 // failed build, an account's notice) is Home's own first part (./answer.ts), so it isn't asked for.
 //
 // An offer, never a pile (githost#157): a few, in the Inbox's order, and the rest one press away on
@@ -32,6 +32,8 @@ export interface ReadyLine {
   readonly words: string;
   readonly act: string;
   readonly title: string;
+  /** What was written there that mentions them, in its author's words, until they've read it (githost#157). */
+  readonly quote: ReadyShape["groups"][number]["asks"][number]["mention"];
   /** `owner/name`, or null for an invitation to one they can't read yet. */
   readonly repo: string | null;
   readonly repoId: number | null;
@@ -46,12 +48,13 @@ export interface Ready {
   readonly partial: boolean;
 }
 
-/** What's ready for the viewer: the Inbox and the repositories its asks are in (2), none for a stranger. */
+/** What's ready for the viewer: the Inbox, then the repositories its asks are in and who wrote to them (3), none for a stranger. */
 export async function readReady(s: Services): Promise<Ready> {
   if (s.viewerId === null) return { lines: [], more: false, partial: false };
   return s.withSeal(async (on) => {
     s.budget.spend("inbox ready");
     s.budget.spend("repo reads readable");
+    s.budget.spend("directory names of who mentioned them");
     return readyOf(
       await listReady(await s.rest(on), {
         limit: READY_SHOWN,
@@ -72,6 +75,7 @@ export function readyOf(answer: ReadyShape): Ready {
         kind,
         ...ASKED[kind],
         title: a.subject.title,
+        quote: a.mention,
         repo: g.repository?.full_name ?? null,
         repoId: g.repository?.id ?? null,
         // A review is given on the pull request's changes.

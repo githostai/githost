@@ -660,6 +660,12 @@ function names(passage: string, login: string): boolean {
   return false;
 }
 
+/** The first of `passages` that @mentions `reader`, by login; undefined for none. */
+export const passageFor = (
+  passages: readonly string[],
+  reader: string,
+): string | undefined => passages.find((p) => names(p, reader));
+
 /**
  * What was written on a subject since its reader last saw it, oldest first, each by its own author
  * (githost#96): the opening words, or, where it @mentions the reader, the paragraph that does. A text
@@ -676,9 +682,7 @@ export function saidShape(
     .toSorted((a, b) => a.at - b.at)
     .map((w) => {
       const passage =
-        reader === undefined
-          ? undefined
-          : w.passages.find((p) => names(p, reader));
+        reader === undefined ? undefined : passageFor(w.passages, reader);
       return {
         kind: w.what === "review" ? "review" : "comment",
         author: people(w.by)?.login ?? null,

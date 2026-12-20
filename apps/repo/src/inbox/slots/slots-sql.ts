@@ -728,6 +728,7 @@ type AskRow = {
   readonly repo: string | null;
   readonly subject: string;
   readonly reason: string;
+  readonly now: string;
   readonly at: number;
 };
 
@@ -748,7 +749,7 @@ function readyGroup(
   const scoped = scopeTerm(scope);
   return sql
     .exec<AskRow>(
-      "SELECT key, repo, subject, reason, ask_at AS at FROM slots INDEXED BY slots_ask " +
+      "SELECT key, repo, subject, reason, now_facets AS now, ask_at AS at FROM slots INDEXED BY slots_ask " +
         "WHERE ask = ? AND held = 0 AND repo_id IS ?" +
         (q.since === null ? "" : " AND ask_at > ?") +
         " AND " +

@@ -5,6 +5,7 @@
 // refuses a private repository (404). Its types are stripped before Miniflare loads it, so it
 // imports nothing but the runtime and types.
 import type * as Audit from "@githost/lib/audit";
+import type * as Inbox from "@githost/repo/inbox";
 import type { Listing } from "@githost/repo/tenant";
 
 const H = 3600_000;
@@ -5315,13 +5316,19 @@ export class InboxDomain {
                   url: "/repos/7/pulls/4",
                 },
                 reason: "mention",
+                mentions: [
+                  {
+                    by: BUILDER,
+                    passages: ["@ada I kept **one** format. Say if not."],
+                  },
+                ],
               },
             ],
             more: false,
           },
         ],
         more: false,
-      });
+      } satisfies Inbox.ReadyAnswer);
     if (path.startsWith("/marks/")) return json({ previous: null });
     // A look at Home (lib/inbox/read.ts visitSince): a first visit, with nothing to count from.
     if (request.method === "POST" && path === "/visit")

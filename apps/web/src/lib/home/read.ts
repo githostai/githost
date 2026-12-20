@@ -7,7 +7,7 @@
 // Each section's read stands alone: one that fails leaves its section saying so (githost#135), and
 // the rest of Home still shows. Only a spent subrequest budget fails the page, since that's a bug.
 //
-// Bounds, in subrequests, 17 and the shell's 2: 4 first (what's ready, 2, the visit, and whose agents
+// Bounds, in subrequests, 18 and the shell's 2: 5 first (what's ready, 3, the visit, and whose agents
 // they answer for); then for the same owners, at most HOME_OWNERS, their
 // agents' newest words and their totals (3 and 3), beside the owners' names (1); then which Projects
 // the named issues are on (at most ORDER_REPOS) and the orders shown (at most ORDERS_SHOWN), 4

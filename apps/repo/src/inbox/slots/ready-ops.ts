@@ -5,7 +5,7 @@
 // So a read costs what it shows, however many asks wait, and the order comes from the index or from
 // memory, never a sort in SQL (MECHANISMS.md rule 4).
 import type * as Ctx from "../inbox-context.ts";
-import { parseText, subjectOf } from "../inbox-json.ts";
+import { parseText, subjectOf, wroteOf } from "../inbox-json.ts";
 import type * as Inbox from "../inbox.ts";
 import * as ThreadsSql from "../threads/threads-sql.ts";
 import { ASK_KINDS, askTier } from "./asks.ts";
@@ -34,6 +34,16 @@ function repoOf(text: string | null): Inbox.RepoRef | null {
     ? { repoId, tenantId, visibility }
     : null;
 }
+
+/** What the slot keeps written that @mentions someone, newest first (its words go once they're heard). */
+const mentionsIn = (now: string): Inbox.ReadyMention[] =>
+  Object.entries(SlotsSql.heldOf(now))
+    .flatMap(([key, [value]]) => {
+      const w = key.startsWith("wrote:") ? wroteOf(key, value) : undefined;
+      return w === undefined || w.passages.length === 0 ? [] : [w];
+    })
+    .sort((a, b) => b.at - a.at)
+    .map((w) => ({ by: w.by, passages: w.passages }));
 
 /**
  * What's ready, gone wrong first, then what asks by name, the longest waiting first within each tier;
@@ -84,6 +94,7 @@ function ready(
         repo: null,
         subject: r.subject,
         reason: r.reason,
+        mentions: [],
         ...(q.times ? { at: r.at } : {}),
       })),
       more: notices.length > shown.length,
@@ -128,6 +139,7 @@ function ready(
           repo: repoOf(r.repo),
           subject,
           reason: r.reason,
+          mentions: mentionsIn(r.now),
           ...(q.times ? { at: r.at } : {}),
         });
       }

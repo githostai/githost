@@ -449,7 +449,7 @@ void describe("server rendering", () => {
     // agents she answers for; each owner's words and totals, and the owners' names (lib/home/read.ts);
     // the people named. Fixed, however many agents or pull requests: well inside web's budget.
     const used = Number(res.headers.get("x-githost-web-subrequests"));
-    assert.ok(used > 0 && used <= 16, `Home made ${String(used)} subrequests`);
+    assert.ok(used > 0 && used <= 17, `Home made ${String(used)} subrequests`);
     const section = (id: string) =>
       html.split(`id="${id}"`)[1]?.split("</section>")[0] ?? "";
     // No issue her agents are on is in a Project, so the goals of those she leads come first, then what's
@@ -472,6 +472,11 @@ void describe("server rendering", () => {
     assert.match(
       section("ready-h"),
       /href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<[\s\S]*?mentions you[\s\S]*?>Open<span class="sr-only"[^>]*> Stream large files</,
+    );
+    // In the words it wrote to her, by its name.
+    assert.match(
+      section("ready-h").replace(/<[^>]+>/g, ""),
+      /builder-1: @ada I kept one format\. Say if not\./,
     );
     assert.doesNotMatch(
       section("ready-h"),
