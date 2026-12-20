@@ -1,0 +1,186 @@
+/* ---- Identity (Who, IdentityMark) */
+/* The owner's baseline rule: a name in running text sits on the text's baseline; its mark is
+   centered on its own. No vertical-align: bottom (tests/ui: the baseline rule). */
+.who {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+}
+.who > .mark {
+  /* A mark with a letter is text in the line: its letter sits on the name's baseline (its own
+     baseline is its letter's, the grid's one item). Its height doesn't count toward the line's, so it
+     never makes a taller line of its own. */
+  align-self: baseline;
+  margin-block: calc(
+    var(--size) / -2
+  ); /* spacing: takes the mark's height out of the line's */
+  /* A critter has no edge (its ground is a faint wash), so the gap alone read as none: a tenth of
+     the mark more, 6px beside a 20px mark, against the 4px between the words that follow. */
+  margin-inline-end: calc(var(--size) / 10); /* spacing: scales with the mark */
+}
+/* A critter is a picture, not a letter: set by its hidden letter it sat with its middle on the name's
+   x-height, 1.3–1.9px below the capitals (13 and 14px names, both engines). As an icon among words:
+   its bottom on the baseline, dropped so its middle is the name's cap height's (1cap is the name's:
+   the font size is inherited, the letter goes); its margin keeps it from making the line taller.
+   The gate measures it as a picture mark (tests/ui/rule.ts: middle on the cap height). */
+.who > .mark.critter {
+  font-size: inherit;
+  position: relative;
+  top: calc((var(--size) - 1cap) / 2);
+  margin-block: calc(1cap - var(--size)) 0;
+}
+.who > .mark.critter .critter-l {
+  display: none;
+}
+/* Long names: a linked name ends in an ellipsis where it runs out of room, in flow, so what
+   follows comes right after it; a bare one (a heading) wraps. */
+.who > span:not(.mark) {
+  overflow-wrap: anywhere;
+}
+.who > a {
+  /* 24px at the least, so a short name ("ada") is still a whole target (WCAG 2.5.8); a long one
+     shrinks to that before its ellipsis. */
+  min-width: 1.5rem;
+  /* clip, not hidden: a box that clips without being a scroll container keeps its text's
+     baseline, so the ellipsis needs no vertical-align. */
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-default);
+  font-weight: var(--fw-medium);
+  /* A 24px target (WCAG 2.5.8) without a taller line: the padding grows what takes the click (21px
+     to 25px), the margin gives the room back. No more than that: it would crowd a neighbor's own
+     target (an issue label above a meta line). */
+  padding-block: 0.125rem;
+  margin-block: -0.125rem;
+}
+/* An agent ("geo/migration-planner-…", with or without "for ines" after it): its full name is who did
+   it, so where the line runs out the name wraps inside its place in the row instead of ending in an
+   ellipsis, and the row stays one row: the mark, the name's first line, its kind and any "for …" on
+   one baseline. A person's login is short and the ellipsis stays. */
+.who.who-agent > a {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* The kind after a name ("agent"): a quiet tag with its chip, lighter than the name it qualifies. */
+.who > .kind-label {
+  align-items: center;
+  gap: 3px;
+  border-color: transparent;
+  background: var(--bg-neutral);
+  color: var(--fg-agent); /* the kind's ink */
+  font-weight: var(--fw-medium);
+  border-radius: var(--radius-full);
+}
+.mark {
+  --size: 20px;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: var(--size);
+  height: var(--size);
+  /* A tile's corner is barely there at any size: 2px at 20, never past 4px (a big tile with a
+     round corner read as an app icon, not an identity). */
+  border-radius: min(
+    calc(var(--size) / 10),
+    4px
+  ); /* spacing: an identity mark's drawn shape (agents' slab), out of curvature's scope */
+  font-size: calc(var(--size) * 0.5);
+  font-weight: 600;
+  line-height: 1;
+  color: #fff;
+  /* Each identity its own muted, warm-leaning color from its name's hue: agents in a quiet,
+     slate-to-clay range, people a little brighter. White letters stay ≥ 4.5:1. */
+  /* Agents: a solid tile in their tone, a soft vertical light across it. */
+  background: linear-gradient(
+    170deg,
+    oklch(0.54 0.055 var(--hue)),
+    oklch(0.42 0.05 var(--hue))
+  );
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  text-transform: uppercase;
+  user-select: none;
+}
+.mark.round {
+  border-radius: var(--radius-full);
+  /* People: a round, lighter disc in their tone with the letter in its ink: a face, not a tile. */
+  color: light-dark(oklch(0.38 0.07 var(--hue)), oklch(0.9 0.04 var(--hue)));
+  background: light-dark(
+    oklch(0.9 0.035 var(--hue)),
+    oklch(0.4 0.05 var(--hue))
+  );
+  box-shadow: inset 0 0 0 1px
+    light-dark(
+      oklch(0.38 0.07 var(--hue) / 0.18),
+      oklch(0.9 0.04 var(--hue) / 0.14)
+    );
+}
+.mark.nobody {
+  /* A name that's no account's: no tone and no creature, only its letter. */
+  border-radius: var(--radius-full);
+  color: var(--fg-muted);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--border-control);
+}
+.mark.org {
+  /* Organizations: a tile in their own identity tone like an agent's, with a softer corner. */
+  border-radius: min(
+    calc(var(--size) / 5),
+    10px
+  ); /* spacing: an identity mark's drawn shape (an org), out of curvature's scope */
+}
+/* Critters (lib/critters): the creature is drawn by brand's kit, clipped round for a person and to a
+   slab for an agent, in both moods; CSS shows the page's. Its ground is the mark's own box, barely
+   distinct from the page, in the same shape. The letter stays, unseen, as the mark's baseline. */
+.mark.critter {
+  position: relative;
+  background: var(--critter-ground);
+  box-shadow: none;
+  color: transparent;
+}
+.mark.critter.square {
+  border-radius: calc(var(--size) * 0.24);
+} /* spacing: the kit's slab (rx 24 of 100) */
+.mark.critter svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.mark.critter .critter-l {
+  visibility: hidden;
+}
+.mark.critter .cr-night {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  .mark.critter .cr-day {
+    display: none;
+  }
+  .mark.critter .cr-night {
+    display: block;
+  }
+}
+/* An element with its own scheme (Specimen's panes on /-/ui) shows that scheme's creature. */
+[data-scheme="light"] .mark.critter .cr-day {
+  display: block;
+}
+[data-scheme="light"] .mark.critter .cr-night {
+  display: none;
+}
+[data-scheme="dark"] .mark.critter .cr-day {
+  display: none;
+}
+[data-scheme="dark"] .mark.critter .cr-night {
+  display: block;
+}
+
+/* A profile's kind label (ProfileLayout) in its kind's ink. */
+.kind-agent {
+  color: var(--fg-agent);
+}
+.kind-user {
+  color: var(--fg-person);
+}

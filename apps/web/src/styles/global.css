@@ -3,6 +3,21 @@
 @import "./tokens.css";
 @import "./base.css";
 @import "./shell.css";
+@import "./components/button.css";
+@import "./components/label.css";
+@import "./components/counter.css";
+@import "./components/underline-nav.css";
+@import "./components/list-state.css";
+@import "./components/sub-nav.css";
+@import "./components/flash.css";
+@import "./components/box.css";
+@import "./components/data-table.css";
+@import "./components/identity.css";
+@import "./components/ref.css";
+@import "./components/confirm.css";
+@import "./components/settings-sheet.css";
+@import "./components/auth-sheet.css";
+@import "./components/outline.css";
 @import "./components.css";
 @import "./content.css";
 /* The component library: one file per component, after the layers it builds on. */

@@ -507,8 +507,11 @@ lighter surface and a border more than a shadow. `--z-sticky`, `--z-header`, `--
 (literal in media queries): sm 34rem (544), md 48rem (768), lg 63.25rem (1012), xl 80rem (1280).
 
 Stylesheets, in cascade order: `tokens.css`, `base.css` (reset, type, links, focus, utilities),
-`shell.css` (header, menus, drawer, repo header, page frame), `components.css`, `content.css`
-(feeds, diffs, timeline, phone cards). `global.css` only imports them.
+`shell.css` (header, menus, drawer, repo header, page frame), one file per component in
+`components/` (`button.css`, `label.css`, `box.css`, `identity.css`…), `components.css` (only what
+has no component of its own: lists, forms and their controls, disclosure, facts, the corners every
+sheet shares), `content.css` (feeds, diffs, timeline, phone cards), then the component library's
+variants. `global.css` only imports them. A new component's styles go in a file of its own.
 
 ## Components (`apps/web/src/components`)
 
