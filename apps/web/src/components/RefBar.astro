@@ -71,9 +71,19 @@ const short = repo.slice(repo.indexOf("/") + 1);
     .refbar-path::-webkit-scrollbar { display: none; }
     .refbar-path ol { flex-wrap: nowrap; inline-size: max-content; min-inline-size: 100%; }
     .refbar-path li { flex: none; white-space: nowrap; overflow-wrap: normal; }
+    /* Cut at the left, its edge fades, so "ings / availability" doesn't read as a word "ings". */
+    .refbar-path[data-cut] { mask-image: linear-gradient(to right, transparent, #000 2rem); }
   }
 </style>
 <script>
-  // Scrolled to the end, so the name shown is the one the page is about.
-  for (const p of document.querySelectorAll<HTMLElement>(".refbar-path")) p.scrollLeft = p.scrollWidth;
+  // Scrolled to the end, so the name shown is the one the page is about; while its start is out of
+  // view, it says so (data-cut, a faded edge).
+  for (const p of document.querySelectorAll<HTMLElement>(".refbar-path")) {
+    const cut = (): void => {
+      p.toggleAttribute("data-cut", p.scrollLeft > 1);
+    };
+    p.scrollLeft = p.scrollWidth;
+    cut();
+    p.addEventListener("scroll", cut, { passive: true });
+  }
 </script>
