@@ -461,3 +461,44 @@ describe("an organization's agent whose creator leaves the organization", () => 
     expect(await spend(ACCOUNTS.org, agent)).toMatchObject({ may: true });
   });
 });
+
+describe("an organization", () => {
+  it("can't be revoked: an administrator is told what to revoke instead, its owner is refused, and its agents work on", async () => {
+    await world();
+    await setMembers("org", ["person"], []);
+    await storeRunner("org", false);
+    const { id: agent, token } = await made("org", "org-scout");
+    const session = await startSession(agent);
+    await running(agent, session);
+
+    const revoke = async (id: number, as: FixtureAccount) =>
+      await call(id, await seal(as), "POST", "/revoke");
+    expect(await revoke(ACCOUNTS.org, "admin")).toMatchObject({
+      status: 422,
+      body: {
+        type: "organization",
+        message:
+          "An organization can't be revoked. Revoke its agents, or a person's account.",
+      },
+    });
+    expect((await revoke(ACCOUNTS.org, "person")).status).toBe(403);
+    await settle(ACCOUNTS.org);
+    await settle(agent);
+    expect(
+      await runInDurableObject(stubAt(ACCOUNTS.org), (_i, state) =>
+        state.storage.sql
+          .exec<{ revokedAt: number | null }>("SELECT revokedAt FROM Account")
+          .one(),
+      ),
+    ).toEqual({ revokedAt: null });
+    expect(await verifies(agent, token)).toBe(true);
+    expect(await newest(agent)).toMatchObject({
+      id: session.id,
+      state: "running",
+    });
+
+    // What it says to do works: the agent is revoked on its own.
+    expect((await revoke(agent, "admin")).status).toBe(200);
+    expect(await verifies(agent, token)).toBe(false);
+  });
+});
