@@ -525,6 +525,12 @@ void describe("server rendering", () => {
       /<a class="btn btn-sm btn-primary" href="\/agents\/acceptance\/scout\?tab=sessions&(?:amp;|#38;)?fund=1"[^>]*>Fund scout</,
     );
     assert.equal(html.match(/btn-primary/g)?.length, 1);
+    // Alone, its entry keeps its own title, so it reads without the opening line above it.
+    assert.match(
+      section("wrong-h"),
+      /<h3[^>]*>2 agents are out of budget<\/h3>/,
+    );
+    assert.doesNotMatch(section("wrong-h"), /<h3 class="sr-only"/);
     assert.match(
       text(section("spend-h")),
       /\$6\.30 today so far ?Three times the usual, about \$2\.00 a day/,
