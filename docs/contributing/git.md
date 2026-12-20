@@ -59,7 +59,7 @@ The Container's size follows the repository's (`apps/engine/src/engine-size.ts`)
 
 ## Reclaiming what nothing reaches
 
-After a force push or a deletion, the engine rewrites a pack without the objects nothing needs any more. **This is the part of githost that could lose somebody's work,** so most of it is about knowing what to keep. The code is `apps/repo/src/packs/reclaim-ops.ts` and `crates/engine/src/reclaim.rs`.
+In time, the engine rewrites a pack without the objects nothing needs any more. **This is the part of githost that could lose somebody's work,** so most of it is about knowing what to keep. The code is `apps/repo/src/packs/reclaim-ops.ts` and `crates/engine/src/reclaim.rs`.
 
 **What to keep is whatever the roots reach.** A root is a ref, a kept tip, a pull request's head, base or merge commit, a release's target, a merge queue's entry, or an object made through the API. Each aspect lists its own in a `ROOTS` query. Reading every root for every job cost millions of rows an hour on a busy repository, so:
 
@@ -67,10 +67,12 @@ After a force push or a deletion, the engine rewrites a pack without the objects
 2. **Clean-up keeps its own copy of the list** and applies the log to it, a page at a time.
 3. **The engine is given the list as an object in R2,** with what has changed since.
 
+**When it runs.** A force push or a deletion keeps the old tip first, so what only it reached can't go until that keeping ends or someone removes it. A **scan** then measures how much of each pack is still reachable, at most once a day after a deletion, or ten minutes after the last scan when a refused push left something behind. One unreachable byte is enough for a pack to be rewritten. Duplicates have to add up first (`reclaimPick` in `apps/repo/src/packs/plan.ts`).
+
 **Four things protect what's stored:**
 
 - **The whole list is compared with the real roots before a rewrite takes effect** (`wrongRoots`). If they differ, the old pack stays and the list is built again.
-- **A missing object under a root fails the job.** The engine can't know what that object led to, so it doesn't guess.
+- **A missing object below a root fails the job.** The engine can't know what that object led to, so it doesn't guess. A root that isn't stored itself is skipped and counted.
 - **The engine reports which list it read,** and a rewrite from any other list is refused. For a few minutes after a deploy the two run different versions.
 - **The replaced pack is kept for a week,** and can be [put back by hand](../selfhost/backup.md#on-a-bad-day). When someone asked for a commit to be removed, it goes after 15 minutes instead, as a repack's inputs do.
 
