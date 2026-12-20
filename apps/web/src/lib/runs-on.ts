@@ -143,10 +143,10 @@ export const NEW_RUNS_ON: NextRunsOn = {
 /** "Opus 5.5, medium effort", or whose it takes where the page doesn't know. */
 export function runsOnWords(next: NextRunsOn): string {
   const { model, effort } = next;
-  if (model.value === null && effort.value === null) return "as its creator’s";
-  const m = model.value === null ? "its creator’s" : modelLabel(model.value);
+  if (model.value === null && effort.value === null) return "as its creator's";
+  const m = model.value === null ? "its creator's" : modelLabel(model.value);
   const e =
-    effort.value === null ? "its creator’s effort" : `${effort.value} effort`;
+    effort.value === null ? "its creator's effort" : `${effort.value} effort`;
   return `${m}, ${e}`;
 }
 
@@ -184,7 +184,7 @@ export function choicesOf(
     value === null || names.includes(value) ? names : [value, ...names];
   return [
     ...(chosen ? [{ value: UNCHOSEN, label: "No choice" }] : []),
-    ...(value === null ? [{ value: "", label: "Its creator’s" }] : []),
+    ...(value === null ? [{ value: "", label: "Its creator's" }] : []),
     ...all.map((name) => ({
       value: name === value && !chosen ? "" : name,
       label: label(name),

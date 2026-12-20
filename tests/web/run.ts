@@ -10575,7 +10575,10 @@ jobs:
         expect(v.length === 0, v.join("\n    "));
       };
       const text = (html: string) =>
-        html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+        html
+          .replace(/<[^>]+>/g, " ")
+          .replaceAll("&#39;", "'")
+          .replace(/\s+/g, " ");
       const empty = await get(list);
       expect(
         empty.status === 200 && empty.html.includes("No keys yet."),
@@ -10829,7 +10832,7 @@ jobs:
       );
       expect(
         text(one.html).includes("Workflows in this repository") &&
-          text(one.html).includes("A fork’s pull request can’t use it") &&
+          text(one.html).includes("A fork's pull request can't use it") &&
           one.html.includes("confirm=workflows"),
         "the key's page doesn't offer its workflows",
       );
@@ -10908,7 +10911,7 @@ jobs:
       expect(
         text(withAsk.html).includes("asks for CLOUDFLARE_API_TOKEN") &&
           text(withAsk.html).includes("To purge the cache after a deploy.") &&
-          text(withAsk.html).includes("Not Cloudflare’s address"),
+          text(withAsk.html).includes("Not Cloudflare's address"),
         "the list doesn't show the ask, or that its host isn't Cloudflare's",
       );
       const askPage = `${list}/asks/${String(asked.id)}`;
@@ -12590,7 +12593,7 @@ jobs:
           plain(giving.html).includes(
             "It comes out of your own budget, which has $21.00 left.",
           ) &&
-          !giving.html.includes("Take it away…"),
+          !giving.html.includes("Remove its budget…"),
         `${helper}&fund=1, as the agent that made it: ${giving.status} ${v.join("\n    ")}`,
       );
       const gave = await maker.post(helper, { action: "fund", amount: "1" });
@@ -12605,7 +12608,7 @@ jobs:
           ),
         "what an agent gave didn't come out of its own budget",
       );
-      // Take it away: the question says what it spends from then. A budget that changed since moves
+      // Remove its budget: the question says what it spends from then. A budget that changed since moves
       // nothing; confirmed, it's gone, and the tab says so with who did it.
       const question = await b.get(`${tab}&confirm=unbudget`);
       v = await audit(`${tab}&confirm=unbudget`, question.html);
@@ -14593,6 +14596,65 @@ jobs:
         `the issue's panel: ${issuePane.status}`,
       );
       inBudget(issuePaneAt, issuePane);
+      // A comment, and an edit of its title, from the panel: as the issue's own page makes them.
+      const issueItemAt = `${base}/items/${String(issueItem)}`;
+      const said = await b.post(issueItemAt, {
+        op: "comment",
+        back: issuePaneAt,
+        body: "Then the **milestones**.",
+      });
+      expect(
+        said.status === 303 && (said.location ?? "").includes("Commented"),
+        `the panel's comment: ${said.status} ${said.location}`,
+      );
+      inBudget(issueItemAt, said);
+      const renamed = await b.post(issueItemAt, {
+        op: "edit",
+        back: issuePaneAt,
+        title: "Wire the importer, labels first",
+        title_was: "Wire the importer",
+        body: "",
+        body_was: "",
+      });
+      expect(
+        renamed.status === 303,
+        `the panel's edit: ${renamed.status} ${renamed.location}`,
+      );
+      inBudget(issueItemAt, renamed);
+      const stale = await b.post(issueItemAt, {
+        op: "edit",
+        back: issuePaneAt,
+        title: "Wire the importer again",
+        title_was: "Wire the importer",
+        body: "",
+        body_was: "",
+      });
+      expect(
+        stale.status === 409 &&
+          shows(stale.html, "Someone changed it since you opened it"),
+        `an edit from a stale panel: ${stale.status}`,
+      );
+      const commented = await b.get(issuePaneAt);
+      // The title reaches the Project's copy by a message from its repository, so only the
+      // comment, read from the repository itself, is asked for at once.
+      expect(
+        commented.html.includes("<strong>milestones</strong>"),
+        "the panel shows the comment posted from it",
+      );
+      // Past ten, it says how many there are in all and links to the rest.
+      for (let i = 0; i < 9; i += 1)
+        await api(
+          "POST",
+          `/api/v3/repos/pt-tools/work/issues/${String(issue.number)}/comments`,
+          { body: { body: `Note ${String(i)}.` } },
+        );
+      const many = await b.get(issuePaneAt);
+      expect(
+        shows(many.html, "The last 10 of 11 comments") &&
+          shows(many.html, "See all 11 on the issue"),
+        "the panel's count past ten",
+      );
+      inBudget(issuePaneAt, many);
       const itemAt = `${base}/items/${draft}`;
       const edit = await b.post(itemAt, {
         op: "draft",

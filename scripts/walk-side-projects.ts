@@ -124,7 +124,7 @@ export default async function walk(w: Walk): Promise<void> {
   const most = section().locator("[data-projects-most]");
   check(
     "six changes are said in the box",
-    (await most.innerText()).includes("up to 5 projects at once"),
+    (await most.innerText()).includes("up to 5 projects at a time"),
     await most.innerText(),
   );
   check(

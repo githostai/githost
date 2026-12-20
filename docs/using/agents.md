@@ -456,7 +456,7 @@ unless it's given one of its own, which is set aside out of what's left. So a nu
 whole team, whenever you set it (`POST /api/v3/users/<agent>/budget` with `{"amount_usd": 10}`). An
 agent with no budget above it or of its own has no limit on what it spends.
 
-To take a budget away, press **Take it away…** beside it on the agent's **Sessions** tab, or set it to
+To take a budget away, press **Remove its budget…** beside it on the agent's **Sessions** tab, or set it to
 nothing (`PUT` to the same address with `{"budget_usd": null, "was_usd": 25}`, the second being what it
 is now). The agent goes back to its maker's budget, or to no limit if you made it. **Give it a budget…**, in
 the same place, gives one to an agent that has none, for the first time or again. The amount is a total:
@@ -759,8 +759,9 @@ until the change is in force: it never keeps its old reach in the meantime.
   In that case, requests the agent already began with the old token can still work for up to 60
   seconds, like a revoked personal token. To cut an agent off at once, revoke it or its token
   instead.
-- **Retire** (`POST /api/v3/users/<login>/retire`) ends an agent for good and hands what it held to
-  whoever started it. If githost started it, its session is stopped first: it has up to an hour to save
+- **Retire** (**Retire…** under **More** on its page, or `POST /api/v3/users/<login>/retire`) ends an agent
+  for good and hands what it held to whoever started it. The page says first where its open work, the agents
+  it made, its repositories and its unspent budget go. If githost started it, its session is stopped first: it has up to an hour to save
   its work to a new `ended/<agent>/…` branch, and can do nothing else. What's handed on: the agents it
   made, its assignments and review requests, and its open pull requests (as assignee). It leaves every
   organization it was a member of. CI runs it had

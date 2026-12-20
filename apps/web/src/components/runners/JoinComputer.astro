@@ -33,14 +33,14 @@ interface Props {
   agents: string;
 }
 const { view, said, typed = "", here, list, whose, agents } = Astro.props;
-const theirs = whose === "you" ? "your" : `${whose}’s`;
+const theirs = whose === "you" ? "your" : `${whose}'s`;
 const waits = view !== null && (view.state === "open" || view.state === "asking" || view.state === "adding");
 const c = view?.computer ?? null;
 ---
 <div class="jc stack" data-join-poll={waits ? `${here}?poll=1` : undefined} data-join-state={view?.state}>
   {said !== null && <Flash variant={view === null && said.startsWith("Not added") ? "success" : "danger"} focus>{said}</Flash>}
   {view === null ? (
-    said === null && <p>This code has run out, was used, or isn’t one of {theirs}. <a href={`${list}#add-computer`}>Make a new one</a>.</p>
+    said === null && <p>This code has run out, was used, or isn't one of {theirs}. <a href={`${list}#add-computer`}>Make a new one</a>.</p>
   ) : view.state === "open" ? (
     <>
       <p class="jc-lead">Waiting for the computer. Run the command there, in a terminal.</p>
@@ -50,7 +50,7 @@ const c = view?.computer ?? null;
     <p class="jc-lead">Not added. Nothing on that computer changed. <a href={`${list}#add-computer`}>Make a new code</a> to add a computer.</p>
   ) : view.state === "added" || view.state === "adding" ? (
     <>
-      <p class="jc-lead"><strong>{c?.name}</strong> is added. It shows as online in <a href={list}>{theirs} computers</a> within a minute, and takes {theirs} agents’ sessions while it’s on.</p>
+      <p class="jc-lead"><strong>{c?.name}</strong> is added. It shows as online in <a href={list}>{theirs} computers</a> within a minute, and takes {theirs} agents' sessions while it's on.</p>
       <p>{view.others === 0 ? "Only you can start agents on it." : `You and ${view.others === 1 ? "one other" : `${view.others} others`} can start agents on it.`}{view.state === "added" && view.runnerId !== null && <> <a href={`${list}/${encodeURIComponent(view.runnerId)}#allowed`}>Change who can</a></>}</p>
       <div class="jc-next">
         <Button href={agents} variant="primary">Start an agent on it</Button>
@@ -62,11 +62,11 @@ const c = view?.computer ?? null;
       {/* Enter in the field below presses a form's first submit button, and neither answer is to be given by accident: this one does nothing. */}
       <button type="submit" disabled hidden></button>
       <p class="jc-lead">
-        A computer that <strong>says it’s {c?.name}</strong> <Label size="sm" variant="attention" title="Any computer can call itself this; githost can’t check.">Unverified</Label> wants to run {theirs} agents.
+        A computer that <strong>says it's {c?.name}</strong> <Label size="sm" variant="attention" title="Any computer can call itself this; githost can't check.">Unverified</Label> wants to run {theirs} agents.
       </p>
-      <p>{theirs === "your" ? "Your" : `${whose}’s`} agents will run on it while it’s on, with the Claude Code signed in there. They can use the network and read files you can read. You can take it off at any time.</p>
+      <p>{theirs === "your" ? "Your" : `${whose}'s`} agents will run on it while it's on, with the Claude Code signed in there. They can use the network and read files you can read. You can take it off at any time.</p>
       <dl class="jc-who">
-        <div><dt>System</dt><dd>{c?.system !== "" ? c?.system : "(it didn’t say)"}</dd></div>
+        <div><dt>System</dt><dd>{c?.system !== "" ? c?.system : "(it didn't say)"}</dd></div>
         <div><dt>From</dt><dd>{c?.place !== "" ? `${c?.place}, ` : ""}<code>{c?.ip}</code></dd></div>
         {c !== null && <div><dt>Asked</dt><dd><Time at={c.answeredAt} format="words" /></dd></div>}
       </dl>
@@ -77,13 +77,13 @@ const c = view?.computer ?? null;
       {view.state === "asking" ? (
         <p>Waiting for the person at that computer to say yes there. <a href={here}>Look again</a></p>
       ) : (
-        <p class="jc-warn">Add it only if it’s the computer you’re at, and its terminal shows the same words.</p>
+        <p class="jc-warn">Add it only if it's the computer you're at, and its terminal shows the same words.</p>
       )}
       {view.state === "ready" && (
         <div class="field">
           <label for="jc-others">Who else can start agents on it</label>
           <input id="jc-others" name="others" type="text" class="mono" value={typed} autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="jc-others-hint" aria-invalid={typed !== "" ? "true" : undefined} />
-          <p class="hint" id="jc-others-hint">Leave it empty, and only you can. Or name people, or agents as <code>owner/name</code>, with spaces between. Their agents can use what’s on this computer, such as your files and keys, and they read what those agents read here. An agent does what the agents above it ask, so adding one means trusting all of them. You can change this later.</p>
+          <p class="hint" id="jc-others-hint">Leave it empty, and only you can. Or name people, or agents as <code>owner/name</code>, with spaces between. Their agents can use what's on this computer, such as your files and keys, and they read what those agents read here. An agent does what the agents above it ask, so adding one means trusting all of them. You can change this later.</p>
         </div>
       )}
       <input type="hidden" name="words" value={c?.words.join(" ")} />

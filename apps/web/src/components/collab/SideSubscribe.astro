@@ -38,10 +38,10 @@ const WHY: Readonly<Record<string, string>> = {
     </form>
     <p class="hint notify-why">
       {on && subscription !== null
-        ? <>You’re receiving notifications because {WHY[subscription.reason] ?? "you're taking part"}.</>
+        ? <>You're receiving notifications because {WHY[subscription.reason] ?? "you're taking part"}.</>
         : subscription !== null
           ? <>You unsubscribed. You hear of this {noun} again if someone mentions you{noun === "pull request" ? ", assigns you or asks your review" : " or assigns you"}.</>
-          : <>You’re not receiving notifications from this {noun}.</>}
+          : <>You're not receiving notifications from this {noun}.</>}
     </p>
   </section>
 )}

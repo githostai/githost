@@ -43,7 +43,7 @@ const me = Astro.locals.me;
 // call a request, shared.
 const { plans, machines } = repo ? { plans: false, machines: false } : await switches(Astro.locals.services);
 const links: SettingsLink[] = repo ? repoSettingsNav(repo.name, repo.detail) : org ? orgSettingsNav(org.login, { plans, machines }) : userSettingsNav({ admin: me?.admin, human: me?.kind === "user", plans, machines });
-const label = repo ? "Repository settings" : org ? `${org.login}’s settings` : "Your settings";
+const label = repo ? "Repository settings" : org ? `${org.login}'s settings` : "Your settings";
 const short = repo || org ? "Settings" : "Your settings";
 // An org's settings are for its owners: the page has checked, so its tabs are an owner's.
 const tabs = org ? orgTabs(org.login, "owner").map((t) => ({ label: t.label, href: t.href, icon: t.icon, current: t.key === "settings" })) : null;
@@ -64,7 +64,7 @@ const pickWhat = here?.group ?? short;
   {org && tabs && (
     <div class="settings-org">
       <a class="settings-org-id" href={orgPath(org.login)}><IdentityMark name={org.login} kind="Organization" size={32} /><span>{org.name ?? org.login}</span></a>
-      <UnderlineNav label={`${org.login}’s pages`} items={tabs} />
+      <UnderlineNav label={`${org.login}'s pages`} items={tabs} />
     </div>
   )}
   <div class="settings">
