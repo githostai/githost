@@ -182,7 +182,7 @@ export async function signImageMarkers(
   html: string,
   ring: ImageProxyRing,
   now: number,
-  own?: string | undefined,
+  own?: string,
 ): Promise<string> {
   if (!html.includes(MARKER)) return html;
   const signed = new Map<string, string>();
@@ -224,7 +224,7 @@ export function safeCut(text: string): number {
 export function imageMarkerSigner(
   ring: ImageProxyRing,
   now: number,
-  own?: string | undefined,
+  own?: string,
 ): TransformStream<string, string> {
   let carry = "";
   return new TransformStream<string, string>({
