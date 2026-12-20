@@ -249,7 +249,10 @@ Words match repository names and descriptions, as whole words or prefixes. Quali
 `<=`, `2026-01-01..2026-02-01`, `2026-01-01`). Qualifiers alone are a valid query
 (`q=org:acceptance`, `q=topic:parser`). `sort=updated` orders by last push; otherwise best match. Any other qualifier is ignored.
 Best match, and `sort=updated` newest first, page to GitHub's 1,000 results by `page=` as
-usual. `sort=stars`, `forks` or `help-wanted-issues`, and `order=asc`, give only the first 100
+usual. A query with no words and no `topic:` (`q=user:acceptance`) pages by `page=` through the
+first 100, and past them by the `Link` header's next page, a 15-digit number naming where the
+last page stopped, kept for ten minutes, as issue search does: gh and other clients that follow
+`Link` page it to 1,000. `sort=stars`, `forks` or `help-wanted-issues`, and `order=asc`, give only the first 100
 (422 past that): they'd need an index of their own to go further. A repository is
 searchable by name as soon as it's created, before anything is pushed; a new description is
 found a few seconds after it's saved. `pushed_at` moves in steps of an hour: a repository pushed

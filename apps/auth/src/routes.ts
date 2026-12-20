@@ -163,6 +163,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/browser/code",
+    // The code and its audit entry: 20 R, 16 W at most, the agent's or the person's.
+    rows: { read: 40, written: 25 },
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
@@ -172,6 +174,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/browser/sessions",
+    // The code taken, its session checked and the browser session kept: 29 R, 17 W at most.
+    rows: { read: 40, written: 25 },
     accepts: [service(["auth"], "sign-in")],
     subrequests: 0,
     summary:
@@ -191,6 +195,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "DELETE",
     path: "/credentials",
+    // Each live personal token is revoked at about 9 rows read and 9 written (its row, its indexes and its audit entry): at the tokens cap (5,000), 45,000 each way. Its web sessions are found by reading every token the account keeps, ended ones too, which nothing caps (tests/system/rows.json). Measured beside 200 live tokens, 200 ended and 40 sessions: 2,333 R, 1,847 W (credential-rows.test.ts).
+    rows: { read: 46000, written: 45500 },
     accepts: [principal],
     subrequests: 1,
     summary:
@@ -215,7 +221,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The account's tokens, live then ended: the account itself, its person owner, an owner of the organization that owns it (its Tenant says, 1) or an administrator (the caller's Account says it is one, 1).",
-    rows: { read: 10, written: 0 },
+    // Every personal token the account keeps, live and ended, about 2 rows each, sorted before it cuts at the cap: 841 R
+    // beside 400. The ended ones kept 90 days have no count to cap them (tests/system/rows.json).
+    rows: { read: 10500, written: 0 },
   },
   {
     aspect: "credential",
@@ -233,6 +241,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "GET",
     path: "/tokens/:tokenId/agents",
+    // A page of at most 100 agents, a row each: 102 R at a full page.
+    rows: { read: 130, written: 0 },
     accepts: [principal],
     subrequests: 0,
     summary:
@@ -246,9 +256,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A person's full-access token, shown once, on their web session's own text: {name, expires}. 403 for any token, and for a session a token opened; it always ends (422 for never).",
-    // Measured over the API suite: 14 R and 21 W. The writes are the token, its indexes, its audit entry and, for one
-    // that expires, the wake at its end. It also reads each live token once, to hold the account to its cap.
-    rows: { read: 40, written: 25 },
+    // Measured over the API suite: 14 R and 21 W, and in its fixture 28 R and 29 W. The writes are the token, its
+    // indexes, its audit entry and, for one that expires, the wake at its end. It also reads each live token once, to
+    // hold the account to its cap.
+    rows: { read: 40, written: 35 },
   },
   {
     aspect: "device",
@@ -281,6 +292,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/tokens/:tokenId/agents",
+    // One row: 2 R, 2 W.
+    rows: { read: 10, written: 5 },
     accepts: [service(["auth"], "tree")],
     subrequests: 0,
     summary:
@@ -290,6 +303,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "agents",
     method: "POST",
     path: "/tokens/replace",
+    // As DELETE /credentials, with the new token: 2,379 R, 1,877 W beside 200 live tokens, 200 ended and 40 sessions; at the tokens cap, about 45,000 each way, plus the uncapped session scan (tests/system/rows.json).
+    rows: { read: 46000, written: 45500 },
     accepts: [principal],
     subrequests: 4,
     summary:
@@ -299,6 +314,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "DELETE",
     path: "/tokens/:tokenId",
+    // The token and the web sessions it opened, about 13 rows read and 1 written each, which nothing caps (tests/system/rows.json): 101 R, 45 W beside 20 of them.
+    rows: { read: 130, written: 60 },
     accepts: [principal],
     subrequests: 3,
     summary:
@@ -308,6 +325,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/tokens/:tokenId/exported",
+    // The token and the audit entry: 15 R, 10 W.
+    rows: { read: 20, written: 12 },
     accepts: [service(["api"], "instance-export")],
     subrequests: 0,
     summary:
@@ -317,6 +336,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/tokens/:tokenId/rotate",
+    // As DELETE /tokens/:tokenId, with the new token: 321 R, 59 W beside 20 sessions it opened, which nothing caps (tests/system/rows.json).
+    rows: { read: 400, written: 75 },
     accepts: [principal],
     subrequests: 3,
     summary:
@@ -401,6 +422,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/agents/:name",
     accepts: [principal, service(FRONTS, "resolve")],
     subrequests: 0,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "`owner/name` to the agent's id, at the owner's object. A name that isn't one answers the same 404 as one the caller may not see.",
   },
@@ -408,6 +431,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "POST",
     path: "/connector/codes",
+    // The code, and expired unused ones swept: 4 R, 3 W.
+    rows: { read: 10, written: 6 },
     accepts: [service(["auth"], "consent")],
     subrequests: 0,
     summary:
@@ -417,6 +442,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "POST",
     path: "/connector/token",
+    // A code's exchange counts the standing connections by reading every connection the person ever made, a row each, which nothing removes (tests/system/rows.json): 207 R, 12 W beside 200. A refresh: 9 R, 10 W.
+    rows: { read: 260, written: 15 },
     accepts: [raw],
     subrequests: 0,
     summary:
@@ -426,6 +453,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "POST",
     path: "/connector/revoke",
+    // As DELETE /connector/grants/:id: 814 R, 203 W beside 200 tokens of its connection (tests/system/rows.json).
+    rows: { read: 1030, written: 260 },
     accepts: [raw],
     subrequests: 0,
     summary:
@@ -435,6 +464,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "GET",
     path: "/connector/grants",
+    // Reads every connection the person ever made, a row each, which nothing removes (tests/system/rows.json): 202 R beside 200.
+    rows: { read: 260, written: 0 },
     accepts: [service(["auth"], "connections")],
     subrequests: 0,
     summary: "The clients this person has authorized.",
@@ -443,6 +474,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "DELETE",
     path: "/connector/grants/:id",
+    // Ends every token the connection ever issued, about 4 rows read and 1 written each, and its refreshes add a pair an hour, which nothing removes (tests/system/rows.json): 820 R, 205 W beside 200.
+    rows: { read: 1030, written: 260 },
     accepts: [service(["auth"], "connections")],
     subrequests: 0,
     summary: "Revoke a grant and every token it issued.",
@@ -451,6 +484,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "tree",
     method: "POST",
     path: "/revoke",
+    // As DELETE /credentials, with the account's end: 2,376 R, 1,868 W beside 200 live tokens, 200 ended and 40 sessions; at the tokens cap, about 45,000 each way, plus the uncapped session scan (tests/system/rows.json). The children are the saga's.
+    rows: { read: 46000, written: 45500 },
     accepts: [
       principal,
       service(FRONTS, "agents"),
@@ -553,6 +588,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/tree/making/:id",
     accepts: [service(["auth"], "tree")],
     subrequests: 0,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 2 written past the floor.
+    rows: { read: 10, written: 5 },
     summary:
       "At the maker: the child wasn't made, so its record goes and any budget it was given comes back, from the queue (budget/land). 404 when it isn't recorded.",
   },
@@ -562,6 +599,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/tree/children/:id/reassign",
     accepts: [principal, service(FRONTS, "agents")],
     subrequests: 3,
+    // Measured in auth's own tests (rows-from-units.ts): at most 6 read and 4 written past the floor.
+    rows: { read: 20, written: 7 },
     summary:
       "{to}: this account hands one of the agents it made to `to`, another of them, which then answers for it, its creator heading its chain (202 {agent, to}). The account itself (an agent's session may), its person owner or an owner of its organization (1), never on a fine-grained token. 404 not one of its agents; 422 `to` not one either, the same one, or a chain too deep; 409 a retired agent, a `to` revoked or retired (each one's profile, 2). Its grant stays; once it arrives, `to`'s choice, if a person made one, reaches it. A budget of its own goes with it; without one, it spends from `to`'s from then on. The `tree/step` saga moves it; a repeat while it's moving answers the same.",
   },
@@ -571,12 +610,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/tree/children/:id",
     accepts: [service(["auth"], "tree")],
     subrequests: 0,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary: "A creator drops a child (a saga's step).",
   },
   {
     aspect: "page",
     method: "GET",
     path: "/page",
+    // Its tokens, when asked, as GET /tokens reads them: 868 R beside 200 live and 200 ended. Its sessions and ledger are pages.
+    rows: { read: 10600, written: 0 },
     accepts: [principal],
     subrequests: 16,
     summary:
@@ -1280,6 +1323,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/:id",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "One of the agent's sessions by id, with its usage and the session that renewed it (404 no-session): who may read GET /session.",
   },
@@ -1470,8 +1515,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     // The person asked is still in the organization that owns it (1), then their POST /machines/ask (1).
     subrequests: 2,
-    // Measured in auth's own tests (rows-from-units.ts): at most 89 read and 30 written past the floor.
-    rows: { read: 130, written: 40 },
+    // Measured at one kept session and at every one (session.test.ts, "begins within its declared
+    // rows"): 57 and 497 read, 16 and 20 written. Two reads grow with the sessions kept, and
+    // KEEP_SESSIONS (200) caps both. One is the conversation's earlier start, by nativeId, which has
+    // no index. The other is pruning's OFFSET past the kept ones. An index would cost a write per
+    // session, about a thousand reads, to save about 200 reads per begin.
+    rows: { read: 620, written: 40 },
     summary:
       "The agent itself, from githost's plugin, as a Claude Code session starts on a person's own machine with no runner: its run, started by its person on that machine, idempotent on `nativeId` (a resumed conversation is the same run, woken if asleep); another conversation ends the one before, renewed. 409 busy while a runner's session is live. Answers whether its transcript may go up (`transcripts`: the answer of the person whose machine it is, asked each time, at most 2). 23 W at an agent's first start (measured, its queued messages included), none for a repeat that moves nothing.",
   },
@@ -1585,6 +1634,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/transcripts/:session",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "A page of a session's transcript (R2): the agent itself, its person owner, or its chain (still a member, 1), and no one else, a site administrator included; anyone else is answered 404 as for no such session.",
   },
@@ -1594,6 +1645,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/transcripts/:session/whole",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
+    // Measured in auth's own tests (rows-from-units.ts): at most 8 read and 10 written past the floor.
+    rows: { read: 20, written: 15 },
     summary:
       "A session's whole transcript, streamed from its one R2 object (1), to whoever may read its pages (1), checked as they ask: there's no link or key that opens it to anyone else; 202 with how far it's assembled until it is, its assembly queued (transcript/whole, a window a message).",
   },
@@ -1617,6 +1670,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [runner, principal, service(FRONTS, "session")],
     // A machine's session: its person still in the organization (1), and their answer (1).
     subrequests: 2,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "Check where a transcript part starts: the session's runner, or the agent itself for its own session on a person's machine while its person says its transcripts go to githost (else refused `not-chosen`).",
   },
@@ -1917,6 +1972,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "PUT",
     path: "/tokens/end",
+    // Reads each live token once to find those that end last, and rewrites those: about 1 row read each, and at most every live one, so bounded by the tokens cap (5,000). Measured beside 200 live tokens.
+    rows: { read: 5100, written: 5100 },
     accepts: [principal, service(["auth"], "carry")],
     subrequests: 1,
     summary:
@@ -1926,6 +1983,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "GET",
     path: "/tokens/ending",
+    // Reads every agent in the person's list, about 4 rows each, to sort them before it cuts at 200: 1,001 R beside 250. Nothing caps the list (tests/system/rows.json).
+    rows: { read: 1300, written: 0 },
     accepts: [principal],
     subrequests: 0,
     summary:
@@ -1935,6 +1994,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "DELETE",
     path: "/tokens/ending/:id",
+    // One agent's row in the list: 2 R.
+    rows: { read: 10, written: 5 },
     accepts: [service(["auth"], "tree")],
     subrequests: 0,
     summary:
@@ -1944,6 +2005,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "PUT",
     path: "/tokens/ending",
+    // At most 200 agents, about 2 rows read and 2 written each: 403 R, 402 W at 200.
+    rows: { read: 500, written: 500 },
     accepts: [principal],
     subrequests: 0,
     summary:
@@ -1953,6 +2016,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/tokens/ending",
+    // One agent's row and its wake: 5 R, 4 W.
+    rows: { read: 15, written: 10 },
     accepts: [service(["auth"], "tree")],
     subrequests: 0,
     summary:
@@ -1962,6 +2027,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/credential/leaked",
+    // At most 32 hashes, each a live token ended with its notice: 1,732 R, 549 W at 32.
+    rows: { read: 2200, written: 700 },
     // A leaked credential ends even while its agent is stopped.
     whileStopped: true,
     accepts: [service(["auth", "repo"], "leaked")],
@@ -1973,6 +2040,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/tokens/made-by",
+    // Every live token the member made here by `at`, and those made from one of them, end now: about 12 rows read and 9 written each, bounded by the tokens cap (5,000). Measured beside 200 of them: 2,637 R, 1,813 W.
+    rows: { read: 60500, written: 45500 },
     accepts: [service(["auth"], "member-left")],
     subrequests: 1,
     summary:

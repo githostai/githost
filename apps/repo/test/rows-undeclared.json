@@ -200,7 +200,6 @@
   "RepoDomain message notify/participant-page",
   "RepoDomain message notify/team-page",
   "RepoDomain message packs/check",
-  "RepoDomain message packs/mirror",
   "RepoDomain message repo/beacon-purge",
   "RepoDomain message repo/delete",
   "RepoDomain message repo/purge",
