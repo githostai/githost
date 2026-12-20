@@ -9690,7 +9690,9 @@ jobs:
         }),
         403,
       );
-      const role = await as(enroll, "PUT", seat, { permission: "maintain" });
+      const above = await as(enroll, "PUT", seat, { permission: "maintain" });
+      is("a role above its grant", above, 422);
+      const role = await as(enroll, "PUT", seat, { permission: "push" });
       expect(role.status < 300, `the role: ${role.status}`);
       is("with it", await as(first, "GET", plans), 200);
       is(
@@ -11909,10 +11911,33 @@ jobs:
           asked.html.includes(words),
         `${joinPage}: no Add this computer, the computer's name, or its words`,
       );
-      const added = await b.post(joinPage, { action: "add", words });
+      const askedV = await audit(joinPage, asked.html);
+      expect(askedV.length === 0, `${joinPage}: ${askedV.join("\n    ")}`);
+      // Who else may start agents on it: one name that isn't right and nothing is added, with what was
+      // typed there still.
+      await adaRuns();
+      for (const [others, why] of [
+        ["ada/ada-runs nobody-here", "nobody-here"],
+        ["guild", "is an organization"],
+      ] as const) {
+        const wrong = await b.post(joinPage, { action: "add", words, others });
+        expect(
+          wrong.status === 422 &&
+            wrong.html.includes(why) &&
+            wrong.html.includes(`value="${others}"`) &&
+            wrong.html.includes("Add this computer"),
+          `add for ${others}: ${wrong.status}, not refused with what was typed`,
+        );
+      }
+      const added = await b.post(joinPage, {
+        action: "add",
+        words,
+        others: "@ada/ada-runs",
+      });
       expect(
-        added.html.includes("is added"),
-        `add the computer: ${added.status}, it doesn't say it is added`,
+        added.html.includes("is added") &&
+          added.html.includes("You and one other can start agents on it"),
+        `add the computer: ${added.status}, it doesn't say it is added, or for whom`,
       );
       const got = await computer("/collect", { join: offer["join"], secret });
       const token = String(got["token"]);
@@ -11924,6 +11949,11 @@ jobs:
       expect(
         ![made.html, asked.html, added.html].some((h) => h.includes(token)),
         "a page shows the credential",
+      );
+      const allowed = (await b.get(`${list}/${id}`)).html;
+      expect(
+        allowed.includes('aria-label="Remove ada/ada-runs"'),
+        "the agent named as it was added isn't on the computer's list",
       );
       expect(
         (await b.get(list)).html.includes(`href="${list}/${id}"`),

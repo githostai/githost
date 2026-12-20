@@ -40,6 +40,7 @@ The page makes the code and the computer sends it, with a secret it just made. B
 - **The risk left is someone talked into running `join` with a stranger's code,** which would let the stranger's agents run on their machine. So the terminal names the account and host, the default is no, and `join` refuses without a terminal or under Claude Code. Don't add a flag that says yes: whoever wrote the command would write the flag too.
 - **githost picks the words at random.** If they came from a key, someone could try keys until the words matched.
 - **The credential is made when it's collected,** so its text is never stored. Collecting again after a lost answer replaces it.
+- **Whoever says yes on the page may name who else starts agents there.** Nobody, unless they do. The names wait with the code and go on the computer's list as it collects its credential, since it has no row before that. One wrong name adds nothing.
 - **Every refused code gets the same answer,** and what a computer says about itself is shown as what it _says_.
 
 ## Jobs come down a socket

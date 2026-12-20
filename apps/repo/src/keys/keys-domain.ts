@@ -29,6 +29,9 @@ import * as CodespacesSql from "../codespaces/codespaces-sql.ts";
 import * as CodespacesClaudeHttp from "../codespaces/codespaces-claude-http.ts";
 import { CODESPACES_CLAUDE_ROUTES } from "../codespaces/codespaces-claude-routes.ts";
 import * as CodespacesClaudeSql from "../codespaces/codespaces-claude-sql.ts";
+import * as OrgVariablesHttp from "../org-variables/org-variables-http.ts";
+import { ORG_VARIABLES_ROUTES } from "../org-variables/org-variables-routes.ts";
+import * as OrgVariablesSql from "../org-variables/org-variables-sql.ts";
 import { meterRows } from "@githost/lib/row-meter";
 import { noteUnnamed } from "@githost/lib/object-name";
 
@@ -66,7 +69,11 @@ class KeysDomain extends DurableObject<Env> {
     );
     this.codespacesSchema = new Schema(
       ctx.storage,
-      [...CodespacesSql.migrations, ...CodespacesClaudeSql.migrations],
+      [
+        ...CodespacesSql.migrations,
+        ...CodespacesClaudeSql.migrations,
+        ...OrgVariablesSql.migrations,
+      ],
       { name: "codespaces" },
     );
   }
@@ -116,7 +123,10 @@ class KeysDomain extends DurableObject<Env> {
       this.env.SERVICE_PUBLIC_KEYS,
     );
     const opened = await getAuthClaims(request, { keys, self: "repo" });
-    if (url.pathname.startsWith("/codespaces/"))
+    if (
+      url.pathname.startsWith("/codespaces/") ||
+      url.pathname.startsWith("/org-variables/")
+    )
       return await this.codespaces(request, url, opened);
     const matched = matchRoute(KEYS_ROUTES, request.method, url.pathname);
     requireAccepted(matched.route, opened);
@@ -143,7 +153,8 @@ class KeysDomain extends DurableObject<Env> {
   }
 
   /**
-   * A level's codespace secrets (codespaces-http.ts): a repository's on Repo's claim, an account's on auth's
+   * A level's codespace secrets (codespaces-http.ts), and an organization's Actions variables
+   * (org-variables-http.ts): a repository's on Repo's claim, an account's on auth's
    * for that account; a start's read on api's. Any other pairing is refused before anything is read.
    */
   private async codespaces(
@@ -159,8 +170,20 @@ class KeysDomain extends DurableObject<Env> {
         message: "Not Found",
       });
     const claude = url.pathname.startsWith("/codespaces/claude/");
+    const variables = url.pathname.startsWith("/org-variables/");
+    // Only an organization's object for Actions has variables.
+    if (variables && !(scope.kind === "account" && scope.actions === true))
+      throw new HttpError({
+        status: 404,
+        type: "not-found",
+        message: "Not Found",
+      });
     const matched = matchRoute(
-      claude ? CODESPACES_CLAUDE_ROUTES : CODESPACES_ROUTES,
+      claude
+        ? CODESPACES_CLAUDE_ROUTES
+        : variables
+          ? ORG_VARIABLES_ROUTES
+          : CODESPACES_ROUTES,
       request.method,
       url.pathname,
     );
@@ -174,6 +197,13 @@ class KeysDomain extends DurableObject<Env> {
         request,
         matched,
         opened,
+      );
+    if (variables)
+      return await OrgVariablesHttp.answer(
+        { storage: this.ctx.storage, sql: this.ctx.storage.sql },
+        request,
+        url,
+        matched,
       );
     return await CodespacesHttp.answer(
       {

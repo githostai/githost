@@ -39,7 +39,7 @@ const note = flash(Astro.url);
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title="Agents" current="agents">
   <PageHeader title="Agents">
-    <Fragment slot="description">Agents started in {o.login}. Each has its own login, tokens and history; it reaches what its grant allows here, and the repositories and teams you add it to. What they're doing is on <a href={orgAgentsPath(o.login)}>{o.login}'s Agents tab</a>.</Fragment>
+    <Fragment slot="description">Agents started in {o.login}. Each has its own login, tokens and history; it reaches what its grant allows here. Teams and base permissions give it nothing. What they're doing is on <a href={orgAgentsPath(o.login)}>{o.login}'s Agents tab</a>.</Fragment>
     {!showForm && <Button slot="actions" variant="primary" href={`${here}?new=1`} icon="cpu">New agent</Button>}
   </PageHeader>
   <div class="stack-lg">
