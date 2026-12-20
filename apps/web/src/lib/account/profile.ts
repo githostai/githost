@@ -1514,7 +1514,10 @@ async function profileOf(
       tab !== "overview" ||
       budget === null ||
       budget.spendsFrom !== agent.id ||
-      below.length > 0 ||
+      // Its budget's slots hold what agents below it spent from it too: only one with none below
+      // (retired ones too, or below it unread) is said, so the figure is its own.
+      belowRead === null ||
+      belowRead.agents.length > 0 ||
       feedRead === null ||
       !feedRead.home
         ? null

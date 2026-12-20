@@ -109,7 +109,8 @@ them all.
   day's spend.
   - The figures come from reads the page makes already: its activity, and auth's `slots` on `GET /budget`, the
     five-minute spend that makes its pace. So it's exact to five minutes.
-  - It's said only from its own budget, and never for an agent with agents below it, whose work is theirs.
+  - It's said only from its own budget, and never for an agent with any agent below it, retired ones included: their
+    spend from its budget is in the same slots, and their work is theirs.
 - **What needs you below it** leads a lead's overview, and shows only when something does: each agent at any depth below
   it that has stopped (by itself, or because someone stopped it), spent its budget, stopped getting messages, or says its
   goal is met where the reader may answer. Each is /agents' own row (`AgentStatus`, through `spoke.ts` `spokeOfListed`,
