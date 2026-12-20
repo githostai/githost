@@ -497,7 +497,8 @@ fn sandbox_works_in(
     let said = String::from_utf8_lossy(&tried.stderr);
     Err(format!(
         "bubblewrap is installed, but Claude Code's sandbox can't start in {at} ({}). \
-         https://code.claude.com/docs/en/sandbox-troubleshooting says what to change{}",
+         https://code.claude.com/docs/en/sandbox-troubleshooting says what to change{}. On Ubuntu 24.04 \
+         and later this is known, and not yet solved: https://githost.ai/githost/githost/issues/332",
         said.lines().last().unwrap_or("it gave no reason").trim(),
         elsewhere(bwrap).unwrap_or_default()
     ))
