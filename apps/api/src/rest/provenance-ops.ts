@@ -1,4 +1,4 @@
-// Provenance's writes (docs/api/record.md, "Provenance"), as @githost/rest/provenance shapes them,
+// Provenance's writes (docs/api/provenance.md, "Provenance"), as @githost/rest/provenance shapes them,
 // on the caller's seal. The Repo object decides who may attach a session to which commits.
 //
 // Subrequests: the caller (CALLER_CALLS), then rest attachSessions' own (BOUNDS.attachSessions, 2).

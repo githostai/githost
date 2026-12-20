@@ -14,10 +14,9 @@
 //   refuse it; what it writes, as a `comment`, is the owner's;
 // - every tool, the agents' and the connector's, meets the Connectors Directory's criteria, and the
 //   server says what it is (title, description, website, icons);
-// - views (show_open, show_project, view_mark_seen) are listed only to a client that draws views
-//   (2026 `_meta`, or a 2025 client's signed session id);
-// - in Chromium and WebKit, the project view, drawn by ext-apps' own host (AppBridge), marks seen as
-//   the owner;
+// - the view (show_open) is listed only to a client that draws views (2026 `_meta`, or a 2025
+//   client's signed session id);
+// - in Chromium and WebKit, it's drawn by ext-apps' own host (AppBridge);
 // - Settings → Connections lists it, and ending it stops its tokens at once.
 // The time rules (code and token lifetimes, the grace window, the idle and one-year limits) are unit
 // tests over the same functions (apps/auth/test/workerd/oauth.test.ts).
@@ -66,9 +65,7 @@ type ToolOut = {
 /** The note's tool names, in tools/list's order (mcp/tools.ts CONNECTOR_TOOLS). */
 const CONNECTOR_TOOLS = [
   "repos",
-  "program_status",
   "record",
-  "project",
   "projects",
   "project_view",
   "search",
@@ -525,22 +522,6 @@ export async function run(t: Helpers): Promise<void> {
     return r.json;
   };
 
-  // The old gateway's reads of a blob and the log were routes; the system leaves them to
-  // MCP's tools and GitHub's contents and commits.
-  /** A file at the default branch: its blob id and text. */
-  const blobAt = async (repo: string, path: string) => {
-    const f = await ok<{ sha: string; content: string }>(
-      "GET",
-      `/api/v3/repos/${repo}/contents/${path}`,
-      // The site administrator has no role on acceptance's repositories (private: 404).
-      { auth: bearer(agent) },
-    );
-    return {
-      oid: f.sha,
-      content: Buffer.from(f.content, "base64").toString("utf8"),
-    };
-  };
-
   await check(
     "oauth: the consent page names the client, unverified, and lets its form reach only that client",
     async () => {
@@ -705,25 +686,22 @@ export async function run(t: Helpers): Promise<void> {
   );
 
   await check(
-    "oauth: the connector acts as the owner: program_status, record, and comment as the owner",
+    "oauth: the connector acts as the owner: record, and comment as the owner",
     async () => {
       expect(live !== undefined, "a live pair");
       const as = `Bearer ${live.access_token}`;
       const name = `surface-${owner.name}`;
       const repo = `acceptance/${name}`;
       await t.mkRepo(name, { writers: [owner.name, agent.name] });
-      // An agent sets up the record and opens an issue for the owner.
+      // An agent makes the first commit and opens an issue for the owner.
       const seeded = await toolCall(bearer(agent), "commit_files", {
         repo,
         branch: "main",
         expect: null,
         message: "seed",
-        edits: [
-          { path: ".githost/config", content: "status: STATUS.md\n" },
-          { path: "STATUS.md", content: "# Status\n\nAll well.\n" },
-        ],
+        edits: [{ path: "README.md", content: "# Surface\n\nAll well.\n" }],
       });
-      expect(seeded.result?.isError !== true, "the agent seeds the record");
+      expect(seeded.result?.isError !== true, "the agent seeds the repository");
       const opened = await toolCall(bearer(agent), "open_issue", {
         repo,
         title: "A question for the owner",
@@ -734,16 +712,10 @@ export async function run(t: Helpers): Promise<void> {
       );
       const number = Number(opened.result?.structuredContent.number);
 
-      const status = await toolCall(as, "program_status", { repo });
-      expect(
-        status.result?.isError !== true &&
-          typeof status.result?.structuredContent.page === "string",
-        `program_status: ${status.result?.content[0]?.text}`,
-      );
       const file = await toolCall(as, "record", {
         repo,
         read: "file",
-        path: "STATUS.md",
+        path: "README.md",
       });
       expect(
         String(file.result?.structuredContent.content).includes("All well."),
@@ -820,8 +792,8 @@ export async function run(t: Helpers): Promise<void> {
           },
           raw: JSON.stringify({ jsonrpc: "2.0", id: 9, method, params }),
         });
-      // The views: show_open, show_project and view_mark_seen (docs/api/mcp.md, "Views").
-      const VIEWS = ["show_open", "show_project", "view_mark_seen"];
+      // The view: show_open (docs/api/mcp.md, "Views").
+      const VIEWS = ["show_open"];
       const viewNames = (tools: ListedTool[] | undefined) =>
         (tools ?? []).map((x) => x.name).filter((n) => VIEWS.includes(n));
 
@@ -931,7 +903,6 @@ export async function run(t: Helpers): Promise<void> {
           !/<script[^>]+src=/i.test(doc.text),
         `the open page: ${page.text.slice(0, 200)}`,
       );
-      // view_mark_seen is checked in the next check.
 
       // A session id githost doesn't know is 404 with a JSON-RPC error, as MCP's Streamable HTTP
       // transport says, so a client whose session expired initializes again and gets its views back
@@ -945,7 +916,7 @@ export async function run(t: Helpers): Promise<void> {
   );
 
   await check(
-    "oauth: show_open lists what names the owner, by GitHub's mechanisms; show_project reads a project, and only view_mark_seen marks it seen",
+    "oauth: show_open lists what names the owner, by GitHub's mechanisms, in one self-contained view",
     async () => {
       expect(live !== undefined, "a live pair");
       const as = `Bearer ${live.access_token}`;
@@ -986,11 +957,7 @@ export async function run(t: Helpers): Promise<void> {
           raw: JSON.stringify({ jsonrpc: "2.0", id: 9, method, params }),
         });
       const listed = (await rpc("tools/list", {})).json.result?.tools ?? [];
-      for (const [name, uri] of [
-        ["show_open", "ui://githost/open"],
-        ["show_project", "ui://githost/project"],
-        ["view_mark_seen", "ui://githost/project"],
-      ] as const) {
+      for (const [name, uri] of [["show_open", "ui://githost/open"]] as const) {
         const t = listed.find((x) => x.name === name);
         expect(
           t !== undefined &&
@@ -998,7 +965,7 @@ export async function run(t: Helpers): Promise<void> {
           `${name} is listed with its view: ${JSON.stringify(t ?? null).slice(0, 200)}`,
         );
       }
-      for (const uri of ["ui://githost/open", "ui://githost/project"]) {
+      for (const uri of ["ui://githost/open"]) {
         const doc = (await rpc("resources/read", { uri })).json.result
           ?.contents?.[0];
         expect(
@@ -1067,111 +1034,6 @@ export async function run(t: Helpers): Promise<void> {
       );
       const byAgent = await toolCall(bearer(agent), "show_open", {});
       eq(byAgent.error?.code, -32602, "an agent's token has no show_open");
-      const dots = await toolCall(
-        as,
-        "show_project",
-        { repo, project: "projects/../../x" },
-        session,
-      );
-      eq(dots.result?.isError, true, "a project path with .. is refused");
-
-      // A project with a plan, set up by the agent.
-      const cfg = await blobAt(repo, `.githost/config`);
-      const seeded = await toolCall(bearer(agent), "commit_files", {
-        repo,
-        branch: "main",
-        message: "a project",
-        edits: [
-          {
-            path: ".githost/config",
-            base: cfg.oid,
-            content:
-              "status: STATUS.md\nplan: PLAN.md\nprojects: [projects/]\n",
-          },
-          {
-            path: "projects/alpha/STATUS.md",
-            base: null,
-            content: "# Alpha\n\nAlpha is measuring.\n",
-          },
-          {
-            path: "projects/alpha/PLAN.md",
-            base: null,
-            content: "# Plan\n\n## Measure\n\nFirst.\n\n## Ship\n\nThen.\n",
-          },
-        ],
-      });
-      expect(
-        seeded.result?.isError !== true,
-        `seed the project: ${seeded.result?.content[0]?.text}`,
-      );
-      await until(
-        () =>
-          call("GET", `/api/repos/${repo}/projects?path=projects/alpha`, {
-            auth: bearer(agent),
-          }),
-        (r) => r.status === 200,
-        "the project's page",
-      );
-      type Shown = {
-        project: string;
-        page: string;
-        status: { opening: string };
-        plan: { outline: string[] };
-        changed: { subject: string }[];
-        seen_at: string | null;
-        mark_seen: { thing: string; at: number } | null;
-      };
-      const project = async () => {
-        const out = await toolCall(
-          as,
-          "show_project",
-          { repo, project: "projects/alpha" },
-          session,
-        );
-        expect(
-          out.result?.isError !== true,
-          `show_project: ${out.result?.content[0]?.text}`,
-        );
-        return out.result!.structuredContent as Shown;
-      };
-      const p1 = await project();
-      expect(
-        p1.status.opening.includes("Alpha is measuring.") &&
-          p1.page.endsWith(`/${repo}/tree?path=projects%2Falpha`),
-        `the project's opening and link: ${JSON.stringify(p1).slice(0, 400)}`,
-      );
-      eq(p1.plan.outline, ["Measure", "Ship"], "the plan's outline");
-      expect(
-        p1.changed.some((c) => c.subject === "a project") &&
-          p1.seen_at === null &&
-          p1.mark_seen !== null,
-        `never seen: everything is new: ${JSON.stringify(p1.changed)}`,
-      );
-      const p2 = await project();
-      eq(p2.seen_at, null, "showing it marked nothing");
-      const forged = await toolCall(
-        as,
-        "view_mark_seen",
-        { thing: "feed", at: p2.mark_seen?.at ?? 1 },
-        session,
-      );
-      eq(forged.result?.isError, true, "only a project page's marker moves");
-      const marked = await toolCall(
-        as,
-        "view_mark_seen",
-        { ...p2.mark_seen },
-        session,
-      );
-      expect(
-        marked.result?.isError !== true &&
-          marked.result?.structuredContent.seen === true,
-        `view_mark_seen: ${marked.result?.content[0]?.text}`,
-      );
-      const p3 = await project();
-      expect(
-        typeof p3.seen_at === "string" && p3.changed.length === 0,
-        `seen: nothing new since: ${JSON.stringify([p3.seen_at, p3.changed])}`,
-      );
       // "Every row links to its page" (show_open's description, apps/mcp/src/tools/view-tools.ts):
       // a mention's row too, from the notification's subject.html_url.
       expect(
@@ -1330,7 +1192,7 @@ export async function run(t: Helpers): Promise<void> {
   // with the connection's token, as a chat's backend does; the host draws the view's result and
   // passes its tools/call through.
   await check(
-    "oauth: in Chromium and WebKit, the project view in an MCP Apps host marks seen as the owner, and the open view lists what names them",
+    "oauth: in Chromium and WebKit, the open view in an MCP Apps host lists what names the owner",
     async () => {
       const engines = [
         ["Chromium", process.env.PROGRAM_BROWSER],
@@ -1422,87 +1284,9 @@ export async function run(t: Helpers): Promise<void> {
       });
       await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
       const hostUrl = `http://127.0.0.1:${(host.address() as AddressInfo).port}`;
-      const repo = `acceptance/surface-${owner.name}`;
       const pw = createRequire(import.meta.url)(
         "playwright-core",
       ) as typeof Playwright;
-      // A real tap, the way the owner on a phone presses: once, where the view has drawn the button,
-      // after the view says its drawing is on screen (<html data-ready>, bridge.ts). From then
-      // nothing in the view moves or redraws until it takes the tap, so one tap must land.
-      const press = async (
-        name: string,
-        page: Playwright.Page,
-        button: Playwright.Locator,
-      ) => {
-        // A view takes a tap at once, in the page: the button it pressed is disabled, or the view
-        // is drawn again without it. Or the host has seen the view's tool call already, when the
-        // view answered within a look.
-        const calls = () => page.evaluate<number>("globalThis.calls.length");
-        const before = await calls();
-        // isDisabled waits for its element: when the view redraws without the button between the
-        // count and it, a short wait that runs out is "not yet", and the next look sees it gone.
-        const taken = async () =>
-          (await calls()) > before ||
-          (await button.count()) === 0 ||
-          (await button
-            .first()
-            .isDisabled({ timeout: 500 })
-            .catch(() => false));
-        await button.waitFor({ timeout: 15_000 });
-        const view = page.frameLocator("iframe");
-        await view
-          .locator("html[data-ready]")
-          .waitFor({ state: "attached", timeout: 15_000 });
-        const bb = await button.boundingBox();
-        expect(bb !== null, `${name}: the view draws the button`);
-        const [x, y] = [bb.x + bb.width / 2, bb.y + bb.height / 2];
-        // Chromium routes input into a view's frame by what it last composited, which can trail the
-        // view's own frames under load: a first tap at a ready view's button was dropped once in a
-        // gate. The pointer over the button until the view sees it there (:hover) says input at
-        // that point reaches the button; then the one tap. (WebKit's remote mouse lands offset
-        // (mcp.md, step 4a), and its taps land where sent.)
-        const hovered = () =>
-          button
-            .first()
-            .evaluate<boolean, undefined>("(e) => e.matches(':hover')");
-        let over = name !== "Chromium";
-        for (let i = 0; i < 100 && !over; i++) {
-          await page.mouse.move(x, y);
-          over = await hovered();
-          if (!over) await new Promise((r) => setTimeout(r, 100));
-        }
-        await page.touchscreen.tap(x, y);
-        let took = false;
-        for (let i = 0; i < 50 && !took; i++) {
-          took = await taken();
-          if (!took) await new Promise((r) => setTimeout(r, 100));
-        }
-        if (!took) {
-          // What tells a dropped tap's causes apart: did the view move, redraw or never see input.
-          const frameBox = await page.locator("iframe").boundingBox();
-          const at =
-            frameBox === null
-              ? "no frame"
-              : await view
-                  .locator("html")
-                  .evaluate<string, undefined>(
-                    `() => { const e = document.elementFromPoint(${x} - ${frameBox.x}, ${y} - ${frameBox.y}); return e === null ? "nothing" : e.tagName + " " + (e.textContent ?? "").trim().slice(0, 40); }`,
-                  );
-          console.log(
-            `INFO ${name}: the tap not taken; ${JSON.stringify({
-              tapped: { x, y },
-              box: bb,
-              boxNow: await button.first().boundingBox(),
-              frame: frameBox,
-              ready: await view.locator("html[data-ready]").count(),
-              hovered: over,
-              atPoint: at,
-              calls: await page.evaluate<string[]>("globalThis.calls"),
-            })}`,
-          );
-        }
-        expect(took, `${name}: one tap on a ready view, and the view took it`);
-      };
       // One frame of what the host shows, to look at: written only when VIEW_FRAMES names a folder.
       const frame = async (
         name: string,
@@ -1537,37 +1321,6 @@ export async function run(t: Helpers): Promise<void> {
             // behind another for a few frames and then stops, and the view's frame not at all, so a
             // tap went by what was last on screen and the view's ready signal would never come.
             await page.bringToFront();
-            // The project view: something new since it was marked seen, and Mark seen moves the marker.
-            const status = await blobAt(repo, `projects/alpha/STATUS.md`);
-            const moved = await toolCall(bearer(agent), "commit_files", {
-              repo,
-              branch: "main",
-              message: `alpha, from ${name}`,
-              edits: [
-                {
-                  path: "projects/alpha/STATUS.md",
-                  base: status.oid,
-                  content: `${status.content}\nMeasured in ${name}.\n`,
-                },
-              ],
-            });
-            expect(moved.result?.isError !== true, `${name}: alpha moves`);
-            await until(
-              async () =>
-                (
-                  await toolCall(
-                    as,
-                    "show_project",
-                    { repo, project: "projects/alpha" },
-                    { "mcp-session-id": sid },
-                  )
-                ).result?.structuredContent.changed as
-                  | { subject: string }[]
-                  | undefined,
-              (c) =>
-                c?.some((x) => x.subject === `alpha, from ${name}`) === true,
-              `${name}: the project has alpha's change`,
-            );
             const open = async (
               tool: string,
               args: Record<string, unknown>,
@@ -1582,35 +1335,7 @@ export async function run(t: Helpers): Promise<void> {
                 { timeout: 15_000 },
               );
             };
-            await open(
-              "show_project",
-              { repo, project: "projects/alpha" },
-              "ui://githost/project",
-            );
             const view = page.frameLocator("iframe");
-            await view
-              .getByText(`alpha, from ${name}`)
-              .waitFor({ timeout: 15_000 });
-            await frame(name, page, context, "project");
-            await press(
-              name,
-              page,
-              view.getByRole("button", { name: "Mark seen" }),
-            );
-            await view.getByText("Marked seen.").waitFor({ timeout: 15_000 });
-            const again = await toolCall(
-              as,
-              "show_project",
-              { repo, project: "projects/alpha" },
-              { "mcp-session-id": sid },
-            );
-            eq(
-              (again.result?.structuredContent.changed as unknown[] | undefined)
-                ?.length,
-              0,
-              `${name}: Mark seen moved the marker past what it showed`,
-            );
-
             // What's open: the question the agent asked the owner is a row in the open view.
             await open("show_open", {}, "ui://githost/open");
             await view
