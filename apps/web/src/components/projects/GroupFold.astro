@@ -1,0 +1,58 @@
+---
+/**
+ * A group's fold, GitHub's chevron on a group's heading in a table or a board's lane: folded, the
+ * group keeps its heading (its name, count and sums) and hides its items. It folds the closest
+ * `[data-fold-box]`, whose CSS hides what folding hides. A fold is remembered in this tab for the
+ * view's address, so the reload after a write keeps it. It needs JavaScript, so without it there's
+ * no button and every group stays open.
+ *
+ * @example <GroupFold name={g.name} group={g.key} />
+ */
+import Icon from "../Icon.astro";
+
+interface Props {
+  name: string;
+  /** The group's key, which the fold is remembered by. */
+  group: string;
+}
+const { name, group } = Astro.props;
+---
+<button type="button" class="gf" aria-expanded="true" data-fold={group} hidden><Icon name="chevron-right" class="gf-i" /><span class="sr-only">Fold {name}</span></button>
+<style>
+  .gf { display: inline-grid; flex: none; place-items: center; width: 20px; height: 20px; margin-inline: -4px var(--space-1); padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--fg-muted); cursor: pointer; vertical-align: middle; }
+  .gf[hidden] { display: none; }
+  .gf:hover { background: var(--bg-hover); color: var(--fg-default); }
+  .gf :global(.gf-i) { transition: rotate .12s; }
+  .gf[aria-expanded="true"] :global(.gf-i) { rotate: 90deg; }
+  @media (pointer: coarse) { .gf { width: 44px; height: 44px; margin-inline: -12px 0; } }
+  @media (prefers-reduced-motion: reduce) { .gf :global(.gf-i) { transition: none; } }
+</style>
+<script>
+  const key = "pj-folds " + location.pathname;
+  let folded = new Set<string>();
+  try {
+    folded = new Set(JSON.parse(sessionStorage.getItem(key) ?? "[]") as string[]);
+  } catch {
+    // Storage refused or garbled: every group starts open.
+  }
+  const fold = (b: HTMLButtonElement, on: boolean) => {
+    b.closest("[data-fold-box]")?.toggleAttribute("data-folded", on);
+    b.setAttribute("aria-expanded", String(!on));
+  };
+  for (const b of document.querySelectorAll<HTMLButtonElement>("button[data-fold]")) {
+    const group = b.dataset.fold ?? "";
+    fold(b, folded.has(group));
+    b.hidden = false;
+    b.addEventListener("click", () => {
+      const on = b.getAttribute("aria-expanded") === "true";
+      fold(b, on);
+      if (on) folded.add(group);
+      else folded.delete(group);
+      try {
+        sessionStorage.setItem(key, JSON.stringify([...folded]));
+      } catch {
+        // Not remembered; it's folded until the page is drawn again.
+      }
+    });
+  }
+</script>

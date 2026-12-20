@@ -739,6 +739,64 @@ const CHART_LAYOUTS: readonly ChartLayout[] = [
   "line",
 ];
 
+/** GitHub's ProjectV2StatusUpdateStatus: where a Project stands, as a status update says. */
+type StatusUpdateStatus =
+  | "INACTIVE"
+  | "ON_TRACK"
+  | "AT_RISK"
+  | "OFF_TRACK"
+  | "COMPLETE";
+const STATUS_UPDATE_STATUSES: readonly StatusUpdateStatus[] = [
+  "ON_TRACK",
+  "AT_RISK",
+  "OFF_TRACK",
+  "INACTIVE",
+  "COMPLETE",
+];
+
+/**
+ * A status update (GitHub's ProjectV2StatusUpdate): where the Project stands, in its writer's words
+ * (markdown), with the dates it's working to. Anyone who may change the Project posts one; its writer
+ * or an admin edits or deletes it.
+ */
+interface StatusUpdateVal {
+  /** From 1 in the Project, never given out twice; the newest is the highest. */
+  readonly id: number;
+  readonly status: StatusUpdateStatus | null;
+  /** YYYY-MM-DD, or null. */
+  readonly startDate: string | null;
+  readonly targetDate: string | null;
+  readonly body: string;
+  readonly creator: ProjectPerson;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** POST /status-updates, PATCH /status-updates/:id: what a writer says. */
+type StatusUpdateSave = Pick<
+  StatusUpdateVal,
+  "status" | "startDate" | "targetDate" | "body"
+>;
+
+/** GET /status-updates: `first` (1..MAX_STATUS_UPDATES_PAGE) older than the cursor `after`. */
+interface StatusUpdatesQuery {
+  readonly first: number;
+  readonly after: string | null;
+}
+
+/** A page of status updates, newest first, with what the caller may do. */
+interface FramedStatusUpdates {
+  readonly project: ProjectVal;
+  readonly role: ProjectRole;
+  readonly updates: readonly StatusUpdateVal[];
+  readonly total: number;
+  readonly after: string | null;
+}
+
+/** The longest body a status update keeps (GitHub's comment body), and the most one page reads. */
+const MAX_STATUS_UPDATE_BODY = 65_536;
+const MAX_STATUS_UPDATES_PAGE = 50;
+
 /** A chart: a field across X, optionally one it's grouped by, items counted or a number field summed. */
 interface ChartVal {
   /** Its number in the Project, from 1; 0 for the chart a Project shows before any is saved. */
@@ -893,6 +951,8 @@ interface ProjectVal {
   readonly baseRole: ProjectRole | "none";
   /** An organization's template, offered to start new Projects from (markProjectV2AsTemplate). */
   readonly template: boolean;
+  /** Its newest status update (GitHub's ProjectV2.statusUpdates' first), which its header says; null for none. */
+  readonly status: StatusUpdateVal | null;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -1707,6 +1767,11 @@ export type {
   ChartLayout,
   ChartSave,
   ChartVal,
+  StatusUpdateStatus,
+  StatusUpdateVal,
+  StatusUpdateSave,
+  StatusUpdatesQuery,
+  FramedStatusUpdates,
   Insights,
   ItemState,
   BurnupRange,
@@ -1790,6 +1855,9 @@ export {
   MAX_AUTO_ADDS,
   CHART_LAYOUTS,
   MAX_CHARTS,
+  STATUS_UPDATE_STATUSES,
+  MAX_STATUS_UPDATE_BODY,
+  MAX_STATUS_UPDATES_PAGE,
   MAX_CHART_KEYS,
   MAX_COPIED_DRAFTS,
   MAX_GROUPS,

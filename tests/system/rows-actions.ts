@@ -17,12 +17,16 @@
 // each queued message's rows and each use's costliest statements with theirs: where to look.
 import {
   actionsQuiet,
+  causedUses,
+  formatLeft,
+  leftQueued,
   readRows,
   statementName,
   summarize,
   topGrowth,
   traceNow,
   useKey,
+  waitingBefore,
   wholeRows,
 } from "./rows.ts";
 import { startWorld } from "./rows-world.ts";
@@ -51,9 +55,14 @@ try {
       answers.push(`${name}: ${JSON.stringify(answer).slice(0, 600)}`);
     await actionsQuiet(world.base);
     const since = await traceNow(world.base);
+    const before = await waitingBefore(world.base, since);
     for (let i = 0; i < REPEAT; i++) await act();
     await actionsQuiet(world.base);
-    const uses = await readRows(world.base, since);
+    // What the action caused (causedUses): background that ran in its window isn't its own.
+    const uses = causedUses(await readRows(world.base, since));
+    console.error(
+      `${name}: left queued past its ${String(REPEAT)} runs: ${formatLeft(leftQueued(before, uses))}`,
+    );
     const whole = wholeRows(uses, apart);
     const read = whole.read / REPEAT;
     const written = whole.written / REPEAT;

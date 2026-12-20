@@ -1645,6 +1645,7 @@ function hand(
         key: r.key,
         fired: r.fired,
         until: leaseUntil,
+        since: t,
         said: { id: saidId(facets), facets },
       });
       // A message may have settled before the agent ever called, when nobody had said who its person
@@ -1667,7 +1668,8 @@ function hand(
     if (threads.length === 0) return null;
     return { deliveryId: deliveryIdOf(told), threads, more, leaseUntil };
   });
-  if (lines.length > 0) Handed.add(context, lines);
+  if (lines.length > 0 && Handed.add(context, lines))
+    context.storage.transactionSync(() => WakeOps.handed(context, t));
   return taken;
 }
 
@@ -1905,7 +1907,8 @@ function ack(
       PushSql.count(sql, { takes: 1, taken }, t);
     }
   });
-  Handed.drop(context, done);
+  if (Handed.drop(context, done))
+    context.storage.transactionSync(() => WakeOps.heardAgain(context, t));
 }
 
 /** The newest event a delivery said of a subject, by its repository's log. */

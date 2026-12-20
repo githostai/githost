@@ -1,0 +1,17 @@
+---
+// The status updates of an organization's Project (target URL `/orgs/<org>/projects/<n>/updates`), GitHub's:
+// read by anyone who reads the Project, posted by a writer (lib/projects/status-updates.ts). Its forms
+// post here and redirect back.
+import ProjectStatus from "../../../../../components/projects/ProjectStatus.astro";
+import { statusPage, statusWrite } from "../../../../../lib/projects/status-updates";
+
+const route = { kind: "orgs" as const, owner: Astro.params.org ?? "", number: Astro.params.n ?? "" };
+if (Astro.request.method === "POST") {
+  const to = await statusWrite(Astro.locals.services, route, Astro.url, Astro.request);
+  if (to === undefined) return Astro.rewrite("/404");
+  return Astro.redirect(to, 303);
+}
+const page = await statusPage(Astro.locals.services, route, Astro.url);
+if (page === undefined) return Astro.rewrite("/404");
+---
+<ProjectStatus page={page} url={Astro.url} />

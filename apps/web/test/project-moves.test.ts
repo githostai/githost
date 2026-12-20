@@ -668,7 +668,27 @@ void test("New column names the field, and its option's name, color and descript
   );
 });
 
-test("Check other owners posts only its op, and its outcome rides the redirect", () => {
+void test("A column's Archive all and Delete name the field and the column", () => {
+  const made = (op: string, pairs: [string, string][]) =>
+    writeFormOf(form([["op", op], ...pairs]));
+  for (const op of ["view-column-archive", "view-column-delete"] as const)
+    assert.deepEqual(
+      made(op, [
+        ["field", "3"],
+        ["key", "47fc9ee4"],
+        ["name", " Todo "],
+      ]),
+      { op, fieldId: 3, key: "47fc9ee4", name: "Todo" },
+    );
+  assert.deepEqual(made("view-column-delete", [["field", "3"]]), {
+    bad: "the form names no column",
+  });
+  assert.deepEqual(made("view-column-archive", [["key", "none"]]), {
+    bad: "the form names no column",
+  });
+});
+
+void test("Check other owners posts only its op, and its outcome rides the redirect", () => {
   // Nothing posted picks whom to ask: the Project chooses the owners.
   assert.deepEqual(
     writeFormOf(

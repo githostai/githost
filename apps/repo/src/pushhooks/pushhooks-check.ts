@@ -1,5 +1,5 @@
-// What comes back from the hooks leaf, checked: main's gateway pushhooks/check.ts, unchanged (program
-// project/hooks issues/stranger-safety-review.md). register.ts shares its isolate with the runtime (sandbox.ts),
+// What comes back from the hooks leaf, checked: main's gateway pushhooks/check.ts, unchanged.
+// register.ts shares its isolate with the runtime (sandbox.ts),
 // so it can patch any builtin the runtime uses (Array.prototype.map, String.prototype.slice, …)
 // and answer anything at all. The runtime's caps and shapes are a courtesy to honest code; the
 // repo holds them here, and nothing the sandbox answers is trusted further than this file says.

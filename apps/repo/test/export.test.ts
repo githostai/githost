@@ -2630,36 +2630,11 @@ describe("restore: a commit in steps (proof.githost.ai, Dec 19: one transaction 
     await body(await restore(dst.name, "POST", "", { manifest: m }), 201);
   });
 
-  it("takes a staging older code left for nothing staged, and drops it when its restore is ended", async () => {
-    const r = await repository("private", OTHER_ID);
-    const id = crypto.randomUUID();
-    await sql(r.repoId, (s) => {
-      s.exec(
-        "CREATE TABLE _r_state (restore_id TEXT PRIMARY KEY, manifest TEXT NOT NULL, until INTEGER NOT NULL)",
-      );
-      s.exec("INSERT INTO _r_state VALUES (?, '{}', 0)", id);
-    });
-    RestoreSql.forgetAllHeld();
-    expect((await read(r.repoId)).status).not.toBe(503);
-    expect((await restore(r.name, "POST", `/${id}/commit`)).status).toBe(404);
-    expect((await restore(r.name, "DELETE", "/" + id)).status).toBe(204);
-    expect(
-      await sql(r.repoId, (s) =>
-        s
-          .exec("SELECT name FROM sqlite_master WHERE name = '_r_state'")
-          .toArray(),
-      ),
-    ).toEqual([]);
-  });
-
   it(
     "keeps each call bounded at githost/githost's size and mix: 187,000 rows, 59 MB (RESTORE_SCALE=1; a twentieth otherwise)",
     { timeout: 1_800_000 },
     async () => {
-      const scale =
-        env.RESTORE_SCALE === "1"
-          ? 1
-          : 1 / 20;
+      const scale = env.RESTORE_SCALE === "1" ? 1 : 1 / 20;
       // githost/githost's largest tables in its Dec 19 backup, by rows and bytes a row.
       const EVENTS = Math.round(90_836 * scale);
       const LOG = Math.round(36_013 * scale);

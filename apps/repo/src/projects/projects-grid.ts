@@ -23,6 +23,8 @@ interface GridInput {
   /** The caller's role, and every view (for its tabs). */
   readonly role: Projects.ProjectRole;
   readonly views: readonly Projects.ViewVal[];
+  /** An export's (projects-ops.ts exportView): each cell whole, not a page of MAX_PER_CELL. */
+  readonly whole?: true;
 }
 
 const lc = (s: string): string => s.toLowerCase();
@@ -629,7 +631,10 @@ function build(input: GridInput): {
     allHeads.length === 1 || cells.has(NONE)
       ? allHeads
       : allHeads.filter((h) => h.key !== NONE);
-  const perCell = Math.max(1, Math.min(Projects.MAX_PER_CELL, query.perCell));
+  const perCell =
+    input.whole === true
+      ? items.length
+      : Math.max(1, Math.min(Projects.MAX_PER_CELL, query.perCell));
   const cellOf = (g: string, c: string, from: number): Projects.GridCell => {
     const all = cells.get(g)?.get(c) ?? [];
     const page = all.slice(from, from + perCell);

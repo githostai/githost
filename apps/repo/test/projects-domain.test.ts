@@ -599,6 +599,107 @@ describe("a Project", () => {
     expect([await draft(WRITER), await rename(WRITER)]).toEqual([201, 200]);
   });
 
+  it("keeps status updates: a writer posts, its writer or an admin changes or deletes it, a reader reads", async () => {
+    const owner = await sealOf(OWNER);
+    const writer = await sealOf(MEMBER);
+    const reader = await sealOf(STRANGER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Standing");
+    const P = projectOf(p.id);
+    await ok(
+      call(P, owner, "PUT", "/collaborators", {
+        collaborators: [
+          { id: MEMBER, login: "p4802", type: "User", role: "write" },
+          { id: STRANGER, login: "p4803", type: "User", role: "read" },
+        ],
+      }),
+    );
+    const post = (token: string, body: unknown) =>
+      call<Projects.StatusUpdateVal>(P, token, "POST", "/status-updates", body);
+    const first = await ok(
+      post(writer, {
+        status: "AT_RISK",
+        startDate: "2026-12-01",
+        targetDate: "2027-01-15",
+        body: "  The ferry slip is late.  ",
+      }),
+    );
+    expect([first.status, first.body, first.creator.id]).toEqual([
+      "AT_RISK",
+      "The ferry slip is late.",
+      MEMBER,
+    ]);
+    expect((await post(reader, { status: "ON_TRACK" })).status).toBe(403);
+    expect((await post(writer, {})).status).toBe(422);
+    expect(
+      (
+        await post(writer, {
+          startDate: "2027-02-01",
+          targetDate: "2027-01-01",
+        })
+      ).status,
+    ).toBe(422);
+    expect((await post(writer, { status: "FINE" })).status).toBe(400);
+    expect((await post(writer, { startDate: "2027-02-30" })).status).toBe(400);
+    const second = await ok(post(owner, { status: "ON_TRACK" }));
+    // Newest first, a page at a time, for anyone who reads the Project.
+    const page1 = await ok(
+      call<Projects.FramedStatusUpdates>(
+        P,
+        reader,
+        "GET",
+        "/status-updates?first=1",
+      ),
+    );
+    expect([page1.updates.map((u) => u.id), page1.total, page1.role]).toEqual([
+      [second.id],
+      2,
+      "read",
+    ]);
+    const page2 = await ok(
+      call<Projects.FramedStatusUpdates>(
+        P,
+        reader,
+        "GET",
+        "/status-updates?first=1&after=" + String(page1.after),
+      ),
+    );
+    expect([page2.updates.map((u) => u.id), page2.after]).toEqual([
+      [first.id],
+      null,
+    ]);
+    // Its writer changes it, what's left out staying; another writer can't; an admin can.
+    const at = "/status-updates/" + String(first.id);
+    const changed = await ok(
+      call<Projects.StatusUpdateVal>(P, writer, "PATCH", at, {
+        status: "OFF_TRACK",
+        targetDate: null,
+      }),
+    );
+    expect([
+      changed.status,
+      changed.startDate,
+      changed.targetDate,
+      changed.body,
+    ]).toEqual(["OFF_TRACK", "2026-12-01", null, "The ferry slip is late."]);
+    const theirs = "/status-updates/" + String(second.id);
+    expect(
+      (await call(P, writer, "PATCH", theirs, { status: "COMPLETE" })).status,
+    ).toBe(403);
+    expect((await call(P, writer, "DELETE", theirs)).status).toBe(403);
+    expect((await call(P, reader, "DELETE", at)).status).toBe(403);
+    expect((await call(P, owner, "DELETE", at)).status).toBe(204);
+    expect((await call(P, owner, "DELETE", at)).status).toBe(404);
+    // An id is never given out twice.
+    const third = await ok(post(owner, { body: "Back on course." }));
+    expect(third.id).toBeGreaterThan(second.id);
+    // Someone a private Project isn't shared with finds none.
+    const other = await makeProject(OWNER, "p4801", OWNER, "Not shared");
+    expect(
+      (await call(projectOf(other.id), reader, "GET", "/status-updates"))
+        .status,
+    ).toBe(404);
+  });
+
   it("gives a collaborator their own role on the Project, higher than their standing, and takes it away", async () => {
     const owner = await sealOf(OWNER);
     const stranger = await sealOf(STRANGER);
@@ -2980,6 +3081,41 @@ describe("its items follow their issues", () => {
     const warmAt120 = await rowsOf(P, () => pageOf(view.number, null));
     expect(coldAt120.read).toBeLessThanOrEqual(coldAt60.read);
     expect(warmAt120.read).toBeLessThanOrEqual(warmAt60.read);
+  });
+
+  it("exports a view whole in one read: every item its filter and sort show, ungrouped, past a page", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4802", OWNER, "An export");
+    const P = projectOf(p.id);
+    for (let i = 1; i <= 130; i++)
+      await ok(
+        call<Projects.FramedItem>(P, owner, "POST", "/drafts", {
+          title: (i % 2 === 0 ? "Even " : "Odd ") + String(i).padStart(3, "0"),
+        }),
+      );
+    const { fields } = await ok(
+      call<Projects.Framed>(P, owner, "GET", "/fields"),
+    );
+    const title = fields.find((f) => f.dataType === "TITLE");
+    const got = await ok(
+      call<Projects.Grid>(
+        P,
+        owner,
+        "GET",
+        "/views/1/export?perCell=1&filter=Even&sortBy=" +
+          String(title?.fieldId) +
+          ":desc",
+      ),
+    );
+    const rows = got.groups.flatMap((g) => g.cells.flatMap((c) => c.rows));
+    expect(got.groups.length).toBe(1);
+    expect(got.total).toBe(65);
+    expect(rows.map((r) => r.title)).toEqual(
+      Array.from(
+        { length: 65 },
+        (_, k) => "Even " + String(130 - 2 * k).padStart(3, "0"),
+      ),
+    );
   });
 
   it("draws a table in its own order a page at a time, reading the same rows at 60 items as at 120", async () => {

@@ -738,6 +738,79 @@ async function updateCollaborators(
   ).json<Projects.FramedCollaborators>();
 }
 
+/** A page of status updates, newest first (GET /status-updates). */
+async function listStatusUpdates(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  q: Projects.StatusUpdatesQuery,
+): Promise<Projects.FramedStatusUpdates> {
+  const p = new URLSearchParams({ first: String(q.first) });
+  if (q.after !== null) p.set("after", q.after);
+  return (
+    await callProject(
+      access,
+      projectId,
+      "GET",
+      "/status-updates?" + p.toString(),
+    )
+  ).json<Projects.FramedStatusUpdates>();
+}
+
+/** A status update posted as the caller (POST /status-updates). */
+async function createStatusUpdate(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  s: Projects.StatusUpdateSave,
+): Promise<Projects.StatusUpdateVal> {
+  return (
+    await callProject(access, projectId, "POST", "/status-updates", s)
+  ).json<Projects.StatusUpdateVal>();
+}
+
+/** A status update changed (PATCH /status-updates/:id). */
+async function patchStatusUpdate(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  id: number,
+  p: Partial<Projects.StatusUpdateSave>,
+): Promise<Projects.StatusUpdateVal> {
+  return (
+    await callProject(
+      access,
+      projectId,
+      "PATCH",
+      "/status-updates/" + seg(id),
+      p,
+    )
+  ).json<Projects.StatusUpdateVal>();
+}
+
+/** A status update deleted (DELETE /status-updates/:id). */
+async function deleteStatusUpdate(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  id: number,
+): Promise<void> {
+  await callProject(access, projectId, "DELETE", "/status-updates/" + seg(id));
+}
+
+/** A view's export (GET /views/:n/export): every item it shows, ungrouped, with the visible fields' values. */
+async function exportOf(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  number: number,
+  q: Projects.GridQuery,
+): Promise<Projects.Grid> {
+  return (
+    await callProject(
+      access,
+      projectId,
+      "GET",
+      "/views/" + seg(number) + "/export?" + gridParams(q).toString(),
+    )
+  ).json<Projects.Grid>();
+}
+
 /** A view page (GET /views/:n/page): the roadmap or the grid, by the applied layout. */
 async function pageOf(
   access: Projects.ProjectAccess,
@@ -796,6 +869,11 @@ async function viewItems(
 export type { ItemWrite };
 export {
   gridOf as grid,
+  exportOf as viewExport,
+  listStatusUpdates as statusUpdates,
+  createStatusUpdate,
+  patchStatusUpdate,
+  deleteStatusUpdate,
   pageOf as page,
   accessOf as access,
   setBaseRole,
