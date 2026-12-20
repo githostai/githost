@@ -125,16 +125,6 @@
       "written": 0,
       "why": "measured 30 R / 0 W a use in the api suite, over its ceiling of 20 / 1 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
-    "RepoDomain GET /ci/runs/:id(\\d+)/attempts/:attempt(\\d+)/jobs": {
-      "read": 32,
-      "written": 0,
-      "why": "measured 26 R / 0 W a use in the api suite, over its ceiling of 20 / 1 (2026-12-20): fix the use, or raise its ceiling with the case"
-    },
-    "RepoDomain GET /ci/runs/:id(\\d+)/jobs": {
-      "read": 2230,
-      "written": 0,
-      "why": "measured 1858 R / 0 W a use in the api suite, over its ceiling of 20 / 1 (2026-12-20): fix the use, or raise its ceiling with the case"
-    },
     "RepoDomain GET /issues": {
       "read": 69,
       "written": 1,

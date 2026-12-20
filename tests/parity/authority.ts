@@ -121,7 +121,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-accounts.ts:105",
       check:
         "Which accounts an org's Tenant holds (its members, collaborators, agents) isn't answered to an outsider.",
-      system: "apps/repo/src/tenant/tenant-routes.ts:183",
+      system: "apps/repo/src/tenant/tenant-routes.ts:187",
       anchor: 'path: "/directory/accounts/which",',
       status: "same",
       how: "",
