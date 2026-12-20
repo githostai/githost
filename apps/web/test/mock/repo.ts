@@ -5584,6 +5584,7 @@ function auditPage(now: number): Audit.Page {
       { id: SCOUT, name: "acceptance/scout" },
     ],
     teams: [{ id: 1, name: "core" }],
+    projects: [{ id: 5, name: "Atlas roadmap" }],
     repository: "atlas",
     entry: {
       v: 1,
@@ -5604,6 +5605,13 @@ function auditPage(now: number): Audit.Page {
   const hopper = { kind: "account", id: 103 } as const;
   return {
     entries: [
+      entry(5, "admin", {
+        what: "role",
+        who: hopper,
+        on: { kind: "project", id: 5 },
+        before: null,
+        after: { role: "admin" },
+      }),
       entry(4, "take", {
         what: "role",
         who: { kind: "team", id: 1 },

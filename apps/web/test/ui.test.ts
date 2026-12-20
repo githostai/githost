@@ -144,7 +144,7 @@ const PAGES: readonly (readonly [
   ["/acceptance/atlas/actions/runs/12", "Read headers"],
   ["/acceptance/atlas/actions/runs/13", "Fix the docs link"],
   ["/acceptance/atlas/actions/jobs/22", "test"],
-  ["/settings/runners", "Where agents run"],
+  ["/settings/runners", "Runners"],
   ["/settings/runners/r1", "laptop"],
   ["/orgs/acceptance/settings/runners", "Runners"],
   ["/orgs/acceptance/agents", "Acceptance"],
@@ -6516,6 +6516,14 @@ void describe("server rendering", () => {
     assert.match(html, />orchard<\/a>/);
     assert.doesNotMatch(html, />acceptance<\/a><\/p>/);
     assert.doesNotMatch(html, /Some may be missing/);
+    assert.match(html, /These organizations have no owner/);
+    // With none to list, it doesn't say that those it lists have no owner.
+    const past = await (
+      await fetch(`${page}?after=1`, { headers: { cookie } })
+    ).text();
+    assert.match(past, /No more organizations\./);
+    assert.doesNotMatch(past, /These organizations have no owner/);
+    assert.doesNotMatch(past, /page-header-desc/);
     const name = (login: string) =>
       fetch(page, {
         method: "POST",
