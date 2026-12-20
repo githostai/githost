@@ -90,9 +90,7 @@ function create(
       conflict("Already exists - Variable already exists");
     if (OrgVariablesSql.countVariables(sql) >= MAX_VARIABLES)
       invalid(
-        "at most " +
-          String(MAX_VARIABLES) +
-          " variables per organization",
+        "at most " + String(MAX_VARIABLES) + " variables per organization",
       );
     OrgVariablesSql.insertVariable(sql, {
       name,
