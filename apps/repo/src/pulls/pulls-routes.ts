@@ -152,11 +152,15 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "Review (pulls:judge): with an event, submitted with its line comments; without, the caller's pending review. An author can't approve or request changes on their own. can() 1, then for its line comments' diff hunks a fork head's loan ≤1 and the engine ≤1. Teams it mentions are expanded (1).",
-    // A line comment is an item.
+    // Rows: 106 R / 20 W with no line comment, 130 R / 25 W with one and 1,335 R / 325 W with 31,
+    // the same beside a few issues and beside 120 (collab-http.test.ts); at most 143 R / 34 W past
+    // the floor in the rows and system suites (2026-12-20), and a quarter more. A line
+    // comment is an item: about 40 R / 10 W each, its own event, subscriptions and acts besides
+    // its row and thread.
     rows: {
-      read: 38,
-      written: 18,
-      each: { read: 10, written: 6, most: MAX_REVIEW_COMMENTS },
+      read: 180,
+      written: 43,
+      each: { read: 55, written: 13, most: MAX_REVIEW_COMMENTS },
     },
   },
   {

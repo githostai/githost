@@ -65,11 +65,6 @@
       "written": 61,
       "why": "measured 104 R / 50 W past its class's floor, over its design figure of 38 / 22 (2026-12-19): fix the use, or raise its ceiling with the case"
     },
-    "RepoDomain POST /pulls/:number(\\d+)/reviews": {
-      "read": 200,
-      "written": 46,
-      "why": "measured at most 153 R / 35 W with its class’s floor in the rows and system suites on main d3944055f2 (2026-12-20), over its own ceiling; this is that, with a quarter and a few rows more. Fix the use, or raise its ceiling with the case."
-    },
     "RepoDomain POST /refs/kept/:seq(\\d+)/restore": {
       "read": 88,
       "written": 47,
@@ -79,11 +74,6 @@
       "read": 20,
       "written": 14,
       "why": "measured 2 R / 10 W past its class's floor, over its design figure of 10 / 4 (2026-12-19): fix the use, or raise its ceiling with the case"
-    },
-    "RepoDomain message merge/compute": {
-      "read": 160,
-      "written": 32,
-      "why": "measured at most 119 R / 24 W in the rows and system suites on main d3944055f2 (2026-12-20), over its own ceiling; this is that, with a quarter and a few rows more. Fix the use, or raise its ceiling with the case."
     },
     "RepoDomain message packs/cover": {
       "read": 48,

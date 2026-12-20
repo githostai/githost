@@ -3664,4 +3664,60 @@ describe("rows at two sizes, for the routes no suite reaches", () => {
     }
     expect(problems).toEqual([]);
   });
+
+  it("holds a review within what it declares, and each line comment it brings to its share", async () => {
+    const route = OBJECT_ROUTES["RepoDomain"]?.find(
+      (r) => r.method === "POST" && r.path === "/pulls/:number(\\d+)/reviews",
+    )?.rows;
+    const each = route?.each ?? { read: 0, written: 0, most: 0 };
+    const floor = OBJECT_ROWS["RepoDomain"]?.request ?? { read: 0, written: 0 };
+    const figures: string[] = [];
+    for (const size of [3, 120]) {
+      const { stub, pull } = await world(size);
+      const review = async (lines: number) => {
+        const used = await rowsOf(stub, async () => {
+          const r = await call(
+            stub,
+            OWNER,
+            "POST",
+            "/pulls/" + String(pull) + "/reviews",
+            {
+              event: "COMMENT",
+              body: "Looked again.",
+              comments: Array.from({ length: lines }, (_, i) => ({
+                path: "a.ts",
+                line: i + 1,
+                body: "Here " + String(i),
+              })),
+            },
+          );
+          expect(r.status).toBe(201);
+        });
+        await drained(stub);
+        return used;
+      };
+      const none = await review(0);
+      const one = await review(1);
+      const many = await review(31);
+      figures.push(JSON.stringify({ size, none, one, many }));
+      for (const [used, n] of [
+        [none, 0],
+        [one, 1],
+        [many, 31],
+      ] as const) {
+        expect(used.read).toBeLessThanOrEqual(
+          (route?.read ?? 0) + floor.read + each.read * n,
+        );
+        expect(used.written).toBeLessThanOrEqual(
+          (route?.written ?? 0) + floor.written + each.written * n,
+        );
+      }
+      expect((many.read - one.read) / 30).toBeLessThanOrEqual(each.read);
+      expect((many.written - one.written) / 30).toBeLessThanOrEqual(
+        each.written,
+      );
+    }
+    // The same beside a few issues and beside 120: nothing grows with the repository.
+    expect(figures[1]?.replace('"size":120', '"size":3')).toBe(figures[0]);
+  });
 });

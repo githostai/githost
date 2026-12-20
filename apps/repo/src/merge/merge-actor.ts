@@ -283,7 +283,10 @@ const mergePolicies: Queue.Policies<MergeMessage> = {
     kind: "may-be-dropped",
     why: "Ordered behind the push that queued it and coalesced per pull by its mark, which clears as it starts: a lost compute leaves the pull's mergeability unknown until the next push or base move queues another. Engine, directory batch, Tenant team lookup, a fork head's loan of its packs (forks/lend), and the Tenant's roles of the code owners it asks to review, once per head (merge-compute.ts askOwners).",
     cost: 5,
-    rows: { read: 80, written: 15 },
+    // Rows: at most 119 R / 24 W measured in the rows and system suites (2026-12-20), and a quarter
+    // more; and besides, the overlap check's page of recent branches read cold, PAGE + 1 at most
+    // once a wake (overlaps-ops.ts recentOf).
+    rows: { read: 250, written: 30 },
   },
   "merge/base": {
     kind: "must-not-be-lost",
