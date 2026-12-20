@@ -629,7 +629,7 @@ const haltRunner = live === undefined ? null : (() => {
               <li class="item-row work-row" data-at={w.at} data-new-kind="work">
                 <span class:list={["work-kind", { "is-done": w.tone === "done" }]}>{w.kind}</span>
                 <span class="work-what">{w.said !== undefined && (w.whole !== undefined ? (
-                  <details class="work-whole"><summary><span class="work-said">“{w.said}”</span> <span class="work-show">Show all</span><span class="work-less">Show less</span></summary><p class="work-all">{w.whole}</p></details>
+                  <details class="work-whole"><summary><span class="work-said">“{w.said}”</span> <span class="work-show">Show all</span><span class="work-less">Show less</span></summary><div class="work-all"><StatusText text={w.whole} home={w.repo} /></div></details>
                 ) : <span class="work-said">“{w.said}”</span>)}<span data-new-here><a href={w.href}>{w.title}</a> <span class="muted">{w.repo}<span class="nowrap">{w.number !== undefined && `#${w.number}`}{w.times > 1 && ` · ${w.times} times`} · <Time at={w.at} /></span></span></span></span>
               </li>
             ))}
@@ -1029,7 +1029,7 @@ const haltRunner = live === undefined ? null : (() => {
   .work-less { display: none; color: var(--fg-accent); font-size: var(--text-meta); }
   .work-whole[open] .work-show, .work-whole[open] summary .work-said { display: none; }
   .work-whole[open] .work-less { display: inline; }
-  .work-all { margin: var(--space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .work-all { margin: var(--space-2) 0 0; overflow-wrap: anywhere; }
   .work-said { color: var(--fg-default); }
   .work-what a { font-size: var(--text-body); }
   .started-row { display: grid; grid-template-columns: 10rem minmax(0, 1fr) auto; gap: var(--space-3); align-items: start; }
