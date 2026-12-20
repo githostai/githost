@@ -4,9 +4,11 @@ import { test } from "node:test";
 import type { FieldVal } from "@githost/repo/projects";
 import {
   applied,
+  filterWith,
   MAX_SUGGESTIONS,
   suggest,
   suggestFields,
+  termOf,
 } from "../src/lib/projects/filter-suggest.ts";
 
 const field = (
@@ -87,6 +89,12 @@ void test("past the colon, the values the qualifier takes", () => {
   assert.deepEqual(labels("sprint:s"), ["Sprint 1", "Sprint 2"]);
   assert.deepEqual(labels("no:pr"), ["priority"]);
   assert.deepEqual(labels("assignee:"), ["@me"]);
+  // A select's option carries its color for its dot; nothing else does.
+  const colors = (text: string) =>
+    suggest(text, text.length, fields)?.items.map((i) => i.color);
+  assert.deepEqual(colors("status:d"), ["GRAY"]);
+  assert.deepEqual(colors("sprint:s"), [undefined, undefined]);
+  assert.deepEqual(colors("st"), [undefined]);
   // What's typed whole offers nothing more.
   assert.deepEqual(labels("is:open"), []);
   assert.deepEqual(labels("label:"), []);
@@ -120,4 +128,15 @@ void test("shows a few at once", () => {
     ),
   );
   assert.equal(suggest("s", 1, many)?.items.length, MAX_SUGGESTIONS);
+});
+
+void test("a value clicked on a card adds its term once", () => {
+  assert.equal(termOf("label", "bug"), "label:bug");
+  assert.equal(termOf("status", "In Progress"), 'status:"In Progress"');
+  assert.equal(filterWith(null, "label:bug"), "label:bug");
+  assert.equal(filterWith(" is:open ", "label:bug"), "is:open label:bug");
+  assert.equal(
+    filterWith('status:"In Progress" is:open', 'status:"in progress"'),
+    'status:"In Progress" is:open',
+  );
 });

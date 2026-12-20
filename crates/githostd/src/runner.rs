@@ -49,6 +49,15 @@ pub struct Session {
     /// so. Until a wake or a start tells it again.
     #[serde(default)]
     pub walled: Option<String>,
+    /// Claude Code died in the middle of its turn with nobody stopping it (githost#240): githost hears
+    /// `harness-failed` as it goes to sleep, wakes it to carry on, and the wake says what happened.
+    /// Until a wake tells it.
+    #[serde(default)]
+    pub crashed: bool,
+    /// githostd stopped its process itself (asleep when idle, a budget without the plugin, a login
+    /// given back, never begun, ended), so its process gone isn't a crash. Until it's launched again.
+    #[serde(default)]
+    pub stopped_here: bool,
     /// What it was launched with, until it answers: kept awake for it, and told again at its next
     /// wake if it never did.
     #[serde(default)]
@@ -1305,6 +1314,14 @@ fn given_again(text: &str) -> String {
     )
 }
 
+/// What a session woken after Claude Code crashed under it is told (githost#240). Resumed without a
+/// word, it would wait: nothing tells it that its turn was cut off.
+const CRASHED: &str = "Claude Code crashed in the middle of your last turn, and was started again. \
+     You're in the same conversation, with your files as they were when it crashed. Commands \
+     that were running are gone, and so is anything you'd started in the background. What you had \
+     already pushed or posted did happen. Check where things stand before you repeat anything, then \
+     carry on. If you had finished, end your turn.";
+
 /// What a woken session is told when its last container ended under it, and how, when githost said.
 /// Resumed without a word, Claude Code waits: nothing tells it that its turn was cut off.
 fn cut_off(how: Option<&str>) -> String {
@@ -1709,6 +1726,12 @@ impl Runner {
                 report = Report::waiting(Some(Cause::SandboxFailed), None);
                 report.message = Some(sentence.to_string());
                 return Some(format!("its last turn failed: {sentence}"));
+            }
+            // Claude Code crashed in the middle of its turn (`tick`): githost wakes it, up to its
+            // limit of such stops in a row, and says why once it gives up.
+            if s.crashed && !s.cut && s.walled.is_none() {
+                report = Report::waiting(Some(Cause::HarnessFailed), None);
+                return None;
             }
             // Before how its last turn ended, which was before it was told this. A message or a start
             // gives it the same words again; what waits for it already doesn't wake it.
@@ -2542,6 +2565,12 @@ impl Runner {
     }
 
     fn launch(&self, s: &Session, prompt: String) -> Res<Launch> {
+        // Launched again: a stop from before is no longer what its process being gone would mean.
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.stopped_here = false;
+            }
+        });
         if s.agent.remote_control {
             self.ready_for_remote_control(s)?;
         } else if self.cfg.container.is_some() {
@@ -2814,7 +2843,7 @@ impl Runner {
             .filter(|s| s.agent.remote_control && s.state == "running")
             .collect();
         for s in &running {
-            if let Err(e) = self.claude.stop(&s.native, &env) {
+            if let Err(e) = self.stop_here(s, &env) {
                 record(&self.home, json!({ "session": s.session, "warning": e }));
             }
         }
@@ -2881,7 +2910,7 @@ impl Runner {
                     &self.home,
                     json!({ "session": s.session, "agent": s.agent.login, "stopping": why }),
                 );
-                if let Err(e) = self.claude.stop(&s.native, &env) {
+                if let Err(e) = self.stop_here(&s, &env) {
                     record(&self.home, json!({ "session": s.session, "warning": e }));
                 }
             }
@@ -3052,6 +3081,17 @@ impl Runner {
         Ok(())
     }
 
+    /// Stop a session's process as githostd's own act: noted on the session first, so the tick doesn't
+    /// take its process gone for a crash (githost#240).
+    fn stop_here(&self, s: &Session, env: &[(String, String)]) -> Res<()> {
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.stopped_here = true;
+            }
+        });
+        self.claude.stop(&s.native, env)
+    }
+
     /// Stop a session's process, and see it gone: a conversation resumed while Claude Code still
     /// takes it for running goes on in a copy.
     fn stop_and_wait(&self, s: &Session, env: &[(String, String)]) -> Res<()> {
@@ -3065,7 +3105,7 @@ impl Runner {
         if !alive()? {
             return Ok(());
         }
-        self.claude.stop(&s.native, env)?;
+        self.stop_here(s, env)?;
         let began = Instant::now();
         while alive()? {
             if began.elapsed() > Duration::from_secs(10) {
@@ -3436,6 +3476,8 @@ impl Runner {
             workdir: workdir.clone(),
             state: "running".into(),
             cut: false,
+            crashed: false,
+            stopped_here: false,
             unheard: None,
             started: now(),
             launched_at: Some(now()),
@@ -4333,6 +4375,8 @@ impl Runner {
             workdir: workdir.clone(),
             state: "running".into(),
             cut: false,
+            crashed: false,
+            stopped_here: false,
             unheard: None,
             started: now(),
             launched_at: Some(now()),
@@ -4508,10 +4552,15 @@ impl Runner {
             s.transcript_file = s.native.session_id.clone();
         }
         let mut told = String::new();
-        if s.cut || job.cut.is_some() {
+        if s.crashed && !s.cut {
+            told = CRASHED.to_string();
+        } else if s.cut || job.cut.is_some() {
             told = cut_off(job.cut.as_deref());
         }
-        match self.unheard(&s).filter(|w| !w.text.starts_with(CUT_OFF)) {
+        match self
+            .unheard(&s)
+            .filter(|w| !w.text.starts_with(CUT_OFF) && !w.text.starts_with(CRASHED))
+        {
             Some(w) => {
                 self.telling(&session, w.text.clone());
                 told += "\n\n";
@@ -4544,6 +4593,7 @@ impl Runner {
             if let Some(x) = st.sessions.get_mut(&session) {
                 x.cut = false;
                 x.walled = None;
+                x.crashed = false;
                 x.agent = s.agent.clone();
                 x.native = native.clone();
                 x.state = "running".into();
@@ -4784,7 +4834,7 @@ impl Runner {
             .ok_or_else(|| format!("session {session} isn't on this runner"))?;
         let token = self.token_for(session);
         let env = self.base_env();
-        let stopped = self.claude.stop(&s.native, &env);
+        let stopped = self.stop_here(&s, &env);
         let mut swept = sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
         // Still there: it isn't stopped, and nothing of it is put away. githost's answer to each
         // report asks for it again (`report`).
@@ -5188,7 +5238,7 @@ impl Runner {
                 // its turn and its budget on commands that can't run (githost#485).
                 let walled = s.state == "running" && alive && self.walled_off(&s);
                 if held || idle || walled {
-                    match self.claude.stop(&s.native, &env) {
+                    match self.stop_here(&s, &env) {
                         Ok(()) => alive = false,
                         Err(e) => record(
                             &self.home,
@@ -5197,6 +5247,26 @@ impl Runner {
                     }
                 }
                 if s.state == "running" && !alive && (gave_up || !launching) {
+                    // Gone in the middle of its turn, and nobody stopped it: a stop, renew or retire
+                    // holds the agent's lock (so this tick skipped it), githostd's own stops are
+                    // `stopped_here`, one that never began and was given up on is `gave_up`, and a
+                    // machine that stopped under it is `cut`. One gone between
+                    // turns lost nothing: it's asleep, and what it's sent next wakes it.
+                    // As it is now: githostd may have stopped it itself since the tick began.
+                    let ours = self.session(&s.session).is_some_and(|x| x.stopped_here);
+                    let crashed = !ours
+                        && !gave_up
+                        && !walled
+                        && !s.cut
+                        && self
+                            .transcript_path(&s)
+                            .is_some_and(|p| crate::harness::mid_turn(&p));
+                    if crashed {
+                        record(
+                            &self.home,
+                            json!({ "session": s.session, "agent": s.agent.login, "crashed": Cause::HarnessFailed.name() }),
+                        );
+                    }
                     let swept = sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
                     // Put to sleep, or died: what its plugin couldn't report goes now.
                     if let Ok(t) = self.token_for(&s.session) {
@@ -5210,6 +5280,7 @@ impl Runner {
                     self.with_state(|st| {
                         if let Some(x) = st.sessions.get_mut(&s.session) {
                             x.state = "asleep".into();
+                            x.crashed |= crashed;
                         }
                     });
                     self.tell_asleep(&s.session);
@@ -5290,7 +5361,7 @@ impl Runner {
                         // Nothing may be keeping its budget: stopped now, and asleep at the next tick.
                         // Missed twice in a row, it isn't woken again (`wake`), which tells whoever made it.
                         if s.agent.budget
-                            && let Err(e) = self.claude.stop(&s.native, &env)
+                            && let Err(e) = self.stop_here(&s, &env)
                         {
                             record(
                                 &self.home,
@@ -5912,6 +5983,8 @@ impl Runner {
                     "asleep".into()
                 },
                 cut: false,
+                crashed: false,
+                stopped_here: false,
                 unheard: None,
                 started: now(),
                 launched_at: None,
@@ -6013,7 +6086,7 @@ impl Runner {
         let env = self.base_env();
         let mut stopped = Vec::new();
         for s in self.sessions() {
-            let r = self.claude.stop(&s.native, &env);
+            let r = self.stop_here(&s, &env);
             sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
             if self.gone(&s, &r, &env).is_ok() {
                 self.with_state(|st| st.sessions.remove(&s.session));
@@ -6054,7 +6127,7 @@ impl Runner {
             let login = &s.agent.login;
             let folder = s.workdir.display();
             if !save {
-                let stopped = self.claude.stop(&s.native, &env);
+                let stopped = self.stop_here(&s, &env);
                 let swept = sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
                 if let Err(e) = self.gone(&s, &stopped, &env) {
                     unsaved.push(format!(

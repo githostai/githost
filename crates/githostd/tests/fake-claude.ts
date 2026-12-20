@@ -26,9 +26,11 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   renameSync,
-  rmdirSync,
+  rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -223,14 +225,20 @@ function sleepMs(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/**
+ * The roster, held by one process at a time. The lock is a link that names its holder: githostd's
+ * whole process group can be killed while one of these holds it, and nothing else would let go of it.
+ */
 function withRoster<T>(f: (rows: Row[]) => T): T {
   const lock = join(dir, "lock");
   for (let i = 0; ; i++) {
     try {
-      mkdirSync(lock);
+      symlinkSync(String(process.pid), lock);
       break;
     } catch {
       if (i > 400) throw new Error("roster lock");
+      const holder = heldBy(lock);
+      if (holder !== undefined && !alive(holder)) rmSync(lock, { force: true });
       sleepMs(10);
     }
   }
@@ -241,7 +249,16 @@ function withRoster<T>(f: (rows: Row[]) => T): T {
     renameSync(rosterPath + ".tmp", rosterPath);
     return r;
   } finally {
-    rmdirSync(lock);
+    rmSync(lock, { force: true });
+  }
+}
+
+/** Whose lock it is; undefined once it's let go. */
+function heldBy(lock: string): number | undefined {
+  try {
+    return Number(readlinkSync(lock));
+  } catch {
+    return undefined;
   }
 }
 

@@ -20,6 +20,9 @@ const noticePolicies: Queue.Policies<NoticeMessage> = {
     cost: NoticeOps.PAGE_COST,
     // 5 s doubling to an hour, about six and a half hours in all: a notice is worth a long wait.
     retry: { attempts: 16, baseMs: 5_000, capMs: 3600_000 },
+    // Measured in auth's own tests (rows-from-units.ts): at most 3 read and 2 written. The page's
+    // deliveries are calls to Inboxes, not rows here.
+    rows: { read: 20, written: 5 },
   },
 };
 
