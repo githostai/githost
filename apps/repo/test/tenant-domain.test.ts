@@ -7742,6 +7742,36 @@ describe("the feed and reviews, as a reader sees them", () => {
     });
   });
 
+  it("adds the people a restored repository says an entry has had, and none to one it doesn't hold", async () => {
+    const t = await fill();
+    const people = (seq: number, number: number): Ingest.StreamEvent => ({
+      type: "review/people",
+      seq,
+      at: T0 + seq,
+      repoId: REPOS.orgRepo,
+      number,
+      mentioned: [A.stranger],
+      commenters: [A.member, A.person],
+    });
+    await deliver(t, orgStream, [people(8, 2), people(9, 77)]);
+    const numbers = async (query: string): Promise<number[]> =>
+      reviewsOf(
+        await ok(t, "GET", "/reviews?state=all" + query, as("person")),
+      ).reviews.map((r) => r.number);
+    expect(await numbers("&mentionedId=" + String(A.stranger))).toEqual([2]);
+    expect(await numbers("&commenterId=" + String(A.person))).toEqual([2]);
+    expect(await numbers("&commenterId=" + String(A.member))).toEqual([2]);
+    expect(
+      await runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (_i, state: DurableObjectState) =>
+          state.storage.sql
+            .exec("SELECT 1 FROM review_people WHERE number = 77")
+            .toArray().length,
+      ),
+    ).toBe(0);
+  });
+
   it("keeps what an agent says it's on, for those who answer for it", async () => {
     const home = tenantName("person");
     const say = (who: Account, body: unknown): Promise<Response> =>

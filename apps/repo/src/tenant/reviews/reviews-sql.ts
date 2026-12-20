@@ -70,6 +70,18 @@ function addedPeople(
     addPeople(sql, repoId, number, [added.commenter], COMMENTED);
 }
 
+/** People an entry has had all along: added as addedPeople's are. None to one not held here. */
+function keptPeople(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+  mentioned: readonly number[],
+  commenters: readonly number[],
+): void {
+  addPeople(sql, repoId, number, mentioned, MENTIONED);
+  addPeople(sql, repoId, number, commenters, COMMENTED);
+}
+
 /** A label's name as label: matches it (GitHub's are case-insensitive). */
 const labelKey = (name: string): string => name.toLowerCase();
 
@@ -926,6 +938,7 @@ export type {
 };
 export {
   addedPeople,
+  keptPeople,
   putLabel,
   reviewsMigrations as migrations,
   anyClosed,
