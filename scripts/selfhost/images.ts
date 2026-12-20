@@ -175,6 +175,44 @@ export interface Manifest {
 /** What selfhost asks of a registry. */
 export interface RegistryClient {
   manifest(repo: string, ref: string): Promise<Manifest | null>;
+  /** The repository's tags (none when it has no such repository). */
+  tags(repo: string): Promise<string[]>;
+  /** When `repo:ref`'s image was made (its config's `created`, ms since the epoch), or undefined. */
+  created(repo: string, ref: string): Promise<number | undefined>;
+}
+
+/**
+ * Of the images tagged `<layer>-<base digest>` (`onBase`) for one layer, the one made last: its tag and
+ * digest, or undefined when none was built for `layer`. What --keep-images takes for a stage on a moving
+ * base, without asking MCR for the base as it is now: only tags of this commit's layer are read, a few
+ * at most. Newest by when it was made, since the base digests in the tags say nothing of order.
+ */
+export async function newestBuilt(
+  reg: RegistryClient,
+  repo: string,
+  tag: string,
+): Promise<{ tag: string; digest: string } | undefined> {
+  let best: { tag: string; digest: string; at: number } | undefined;
+  const undated: string[] = [];
+  for (const t of (await reg.tags(repo)).filter((x) =>
+    x.startsWith(`${tag}-`),
+  )) {
+    const m = await reg.manifest(repo, t);
+    if (m === null) continue;
+    const created = await reg.created(repo, t);
+    if (created === undefined) undated.push(t);
+    const at = created ?? 0;
+    if (best === undefined || at > best.at)
+      best = { tag: t, digest: m.digest, at };
+  }
+  // Newest is chosen by `created`: without it among several, the pick would be the registry's order.
+  if (best !== undefined && best.at === 0 && undated.length > 1)
+    throw new Error(
+      `${repo}: ${undated.length} tags of ${tag} have no creation time to choose the newest by: ${undated.join(", ")}`,
+    );
+  return best === undefined
+    ? undefined
+    : { tag: best.tag, digest: best.digest };
 }
 
 /** The registry devcontainer bases come from: Microsoft's, which serves them without signing in. */
@@ -255,6 +293,46 @@ export function registry(
           res.headers.get("docker-content-digest") ??
           `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
       };
+    },
+    async tags(repo: string) {
+      const all: string[] = [];
+      let url: string | undefined = `${base}/v2/${repo}/tags/list?n=1000`;
+      while (url !== undefined) {
+        const res: Response = await fetch(url, { headers: { authorization } });
+        if (res.status === 404) return [];
+        if (!res.ok) throw new Error(`${url}: ${res.status}`);
+        const body = (await res.json()) as { tags?: string[] | null };
+        all.push(...(body.tags ?? []));
+        // The next page, as the distribution API's Link header names it.
+        const next = /<([^>]+)>;\s*rel="next"/.exec(
+          res.headers.get("link") ?? "",
+        )?.[1];
+        url = next === undefined ? undefined : new URL(next, base).href;
+      }
+      return all;
+    },
+    async created(repo: string, ref: string) {
+      const res = await fetch(`${base}/v2/${repo}/manifests/${ref}`, {
+        headers: {
+          authorization,
+          accept: [
+            "application/vnd.oci.image.manifest.v1+json",
+            "application/vnd.docker.distribution.manifest.v2+json",
+          ].join(", "),
+        },
+      });
+      if (!res.ok) return undefined;
+      const manifest = (await res.json()) as { config?: { digest?: string } };
+      const config = manifest.config?.digest;
+      if (config === undefined) return undefined;
+      const blob = await fetch(`${base}/v2/${repo}/blobs/${config}`, {
+        headers: { authorization },
+      });
+      if (!blob.ok) return undefined;
+      const at = Date.parse(
+        ((await blob.json()) as { created?: string }).created ?? "",
+      );
+      return Number.isNaN(at) ? undefined : at;
     },
   };
 }

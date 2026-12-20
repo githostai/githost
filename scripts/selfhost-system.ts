@@ -124,6 +124,7 @@ import { removeInstance, type Removal } from "./selfhost/remove.ts";
 import {
   baseDigest,
   imageTag,
+  newestBuilt,
   onBase,
   registry,
   root,
@@ -941,29 +942,41 @@ if (newImages.size > 0 && !keepImages)
       const dockerfile = relative(root, resolve(roleDir(w.role), c.dockerfile));
       const tag = imageTag(dockerfile, root, c.target);
       const repo = `${accountId}/githost-${c.key}`;
-      // A stage on a moving base (a devcontainer image): this commit's layer on the base as it is now,
-      // named so by CI's images.yml too (images.ts onBase), and built here when CI hasn't, as any
-      // image is. Its githost-runner is this deploy's. --keep-images, which can't push, leaves out one
-      // the registry hasn't got, and agents asking for it start on the standard image (engine
-      // agent-start.ts).
-      const base =
-        c.base === undefined
-          ? undefined
-          : `mcr.microsoft.com/${c.base}@${await baseDigest(c.base)}`;
-      const named =
-        base === undefined ? tag : onBase(tag, base.split("@")[1] ?? "");
-      if (base !== undefined && keepImages) {
-        const m = await reg.manifest(repo, named);
-        if (m === null) {
+      // A stage on a moving base (a devcontainer image): this commit's layer on a base, tagged with both
+      // (images.ts onBase, as CI's images.yml names it), so its githost-runner is this deploy's.
+      // --keep-images builds nothing and doesn't ask MCR: it takes the newest of this layer's in the
+      // registry, a base CI recorded, and leaves out one there's none of (its agents start on the
+      // standard image, engine agent-start.ts), unless --new-images named it, which fails as any named
+      // image does. Otherwise it's the base as it is now, from the registry or built here.
+      if (c.base !== undefined && keepImages) {
+        const built = await newestBuilt(reg, repo, tag);
+        if (built === undefined && newImages.has(c.key))
+          fail(
+            `--new-images ${c.key}: the registry has no ${repo}:${tag}-<base> (CI's images.yml builds it daily, or by hand for this commit with only=${c.key}). Run it, then deploy again.`,
+          );
+        if (built === undefined) {
           say(
-            `  ${c.key} ${named}: not in the registry, and --keep-images builds nothing; left out, so its agents start on the standard image`,
+            `  ${c.key} ${tag}-…: not in the registry, and --keep-images builds nothing; left out, so its agents start on the standard image`,
           );
           continue;
         }
-        images[c.key] = `${REG}/${repo}@${m.digest}`;
-        say(`  ${c.key}: ${named} @${m.digest.slice(0, 19)}…`);
+        images[c.key] = `${REG}/${repo}@${built.digest}`;
+        say(`  ${c.key}: ${built.tag} @${built.digest.slice(0, 19)}…`);
         continue;
       }
+      let base: string | undefined;
+      if (c.base !== undefined) {
+        try {
+          base = `mcr.microsoft.com/${c.base}@${await baseDigest(c.base)}`;
+        } catch (error) {
+          say(
+            `  ${c.key}: couldn't read ${c.base}'s image from mcr.microsoft.com (${error instanceof Error ? error.message : String(error)}); left out, so its agents start on the standard image`,
+          );
+          continue;
+        }
+      }
+      const named =
+        base === undefined ? tag : onBase(tag, base.split("@")[1] ?? "");
       let m = await reg.manifest(repo, named);
       if (m === null && keepImages)
         fail(
