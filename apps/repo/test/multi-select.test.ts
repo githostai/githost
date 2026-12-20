@@ -262,7 +262,7 @@ describe("the migration that makes room for it", () => {
       (o: ProjectDomain, state: DurableObjectState) => {
         const { sql } = o;
         applyAspectMigrations(
-          state.storage as never,
+          state.storage,
           ProjectsSql.migrations.filter((m) => m.version < 22),
         );
         sql.exec(

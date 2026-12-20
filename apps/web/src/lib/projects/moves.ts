@@ -760,7 +760,7 @@ export function writeFormOf(
         return { bad: "the form's values aren't fields" };
       const raw = form
         .getAll(k)
-        .filter((v) => typeof v === "string" && v !== "")
+        .flatMap((v) => (typeof v === "string" && v !== "" ? [v] : []))
         .join(",");
       sets.push({ fieldId, raw: clear || raw === "" ? null : raw });
     }

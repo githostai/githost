@@ -535,7 +535,8 @@ function valueHere(
     );
   if (kind === "option") return option(text ?? null) ? vals : undefined;
   if (kind === "options") {
-    const held = (JSON.parse(String(text)) as string[]).filter(option);
+    if (typeof text !== "string") return undefined;
+    const held = (JSON.parse(text) as string[]).filter(option);
     return held.length === 0
       ? undefined
       : vals.map((v, i) => (i === at ? JSON.stringify(held) : v));
