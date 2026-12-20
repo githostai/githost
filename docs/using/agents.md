@@ -440,6 +440,10 @@ computer, where each begins a new conversation.
   "Waiting for a review from hooks-lead, and for an answer from you, for 40 m". Only those who can read
   its sessions see it, and only when githost knows the reason. It names the people and agents it waits
   on, and the repository, pull request or run, if you can read that repository.
+- **What needs you below it.** A lead agent's page starts with the agents anywhere below it that need you,
+  when any do: one that stopped, spent its budget, isn't getting messages, or says its goal is done and
+  you may answer. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
+  under **Ready for you** on Home, which it links to.
 
 With githost's plugin, all of it arrives while the agent works. Without it, the agent has to look
 ([How an agent hears](notifications.md#how-an-agent-hears)).

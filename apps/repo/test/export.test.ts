@@ -2153,13 +2153,15 @@ describe("restore", () => {
       return {
         status: done.status,
         assets: await sql(dst.repoId, (s) =>
-          s.exec("SELECT asset_id, release_id FROM release_assets").toArray(),
+          s
+            .exec("SELECT asset_id, release_id, updated_at FROM release_assets")
+            .toArray(),
         ),
       };
     };
     expect(await into(null)).toEqual({
       status: 200,
-      assets: [{ asset_id: 6, release_id: 5 }],
+      assets: [{ asset_id: 6, release_id: 5, updated_at: 1 }],
     });
     expect(await into("releases")).toEqual({
       status: 409,

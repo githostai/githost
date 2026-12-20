@@ -108,8 +108,8 @@ them all.
   the same mapping /agents uses), with its one act, so the two lists say the same.
   - It costs nothing more: the overview reads the subtree once (tree order, its first 100), and "Agents it started" is
     the part of that read it made itself.
-  - With more than 100 below it, the section says it looked only at the first 100, and links to its whole team. That
-    goes for "Agents it started" too.
+  - With more than 100 below it, the section says what it read ("…the first 100 agents below it"), never a total it
+    doesn't know, and links to its whole team. So does "Agents it started".
   - Pull requests waiting for a review come from the review index, not the listing, so the section links to Home's
     "Ready for you" for them.
 - **A session that ended** is told in a person's words, by its cause and place. The runner's own text is behind a

@@ -716,7 +716,7 @@ const haltRunner = live === undefined ? null : (() => {
               {a.needsYou.map((b) => <AgentStatus agent={b} links={a.links} mayAct={answersFor} goals={me.name === null ? undefined : { viewer: me.name.toLowerCase(), action: here, acted: goalActed }} />)}
             </ol>
           )}
-          {a.belowMore && <p class="pf-quiet">{a.needsYou.length > 0 ? "These are from" : "Nothing needs you among"} the first 100 of more than 100 agents below it. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>All of them, in its team</a></p>}
+          {a.belowMore && <p class="pf-quiet">{a.needsYou.length > 0 ? "These are from" : "Nothing needs you among"} the first 100 agents below it. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>All of them, in its team</a></p>}
         </section>
       )}
       {asks.length > 0 && (
@@ -785,7 +785,7 @@ const haltRunner = live === undefined ? null : (() => {
               </li>
             ))}
           </ul>
-          {a.belowMore && <p class="pf-quiet">These are the ones among the first 100 agents below it, and there are more. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>See them all</a></p>}
+          {a.belowMore && <p class="pf-quiet">These are from the first 100 agents below it. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>See them all</a></p>}
           {!a.belowMore && made !== null && made.total > STARTED_SHOWN && a.started.length > STARTED_SHOWN && <p class="pf-quiet">Showing {STARTED_SHOWN} of the {made.total} agents it started, whoever spoke last first. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>See them all</a></p>}
         </section>
       )}

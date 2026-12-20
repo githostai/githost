@@ -622,11 +622,6 @@ export const RULES: Rule[] = [
   },
   // What doesn't hold yet, each with its issue; a rule goes when that's done.
   {
-    re: /^repos\.[^.]+\.release(s\.\d+|\.\d+(\.one)?)\.assets\.\d+\.updated_at$/,
-    kind: "ignore",
-    why: "a download stamps an asset's updated_at, and the snapshot downloads each one (#197, where counting a download stops touching it)",
-  },
-  {
     re: /^repos\.[^.]+\.commits\.[0-9a-f]+\.committer$/,
     kind: "ignore",
     why: "#197: a commit's committer, matched to an account by its noreply id, which another instance gives anew",
