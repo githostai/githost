@@ -1851,7 +1851,7 @@ const issueOf = (key: string) =>
 const launch = await makeProject();
 
 // A project's files are worked on its branch (project/geocoding, once scout starts it); main gets
-// them by pull request (10). Its plan and status are ordinary files.
+// them by pull request (10).
 // 1. planner writes the plan and the status.
 orbit(
   planner,

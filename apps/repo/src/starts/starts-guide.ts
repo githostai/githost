@@ -4,8 +4,7 @@
 // githost's own section (starts-guide-platform.ts), then the program's AGENTS.md with its `@path`
 // imports read in place, one level deep. A harness loads its agent file from the session's folder and
 // its parents, and a runner starts a session in the agent's folder, so the program's never loads on
-// its own: the guide carries it, and survives compaction the same way. AGENTS.md is the one file
-// githost reads for a repository's instructions; a CLAUDE.md is an ordinary file.
+// its own: the guide carries it, and survives compaction the same way.
 //
 // auth asks as it starts a session or recasts one, on the starter's own seal: can() says whether
 // they read the repository, so a role names no more than its starter could read themselves.

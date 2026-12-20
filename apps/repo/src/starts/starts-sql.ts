@@ -1,6 +1,5 @@
-// The starts aspect keeps no tables: each start reads git. What's here is the record aspect's
-// migrations, which made the tables the record pass kept and then dropped them (githost/githost#417):
-// an object made before that runs the drop, and a new one makes and drops them on its first open.
+// The starts aspect keeps no tables: each start reads git. These migrations leave nothing behind, and
+// stay as long as a backup made before record-dropped/1 can be restored.
 import type { Migration } from "@githost/lib/migrate";
 import migration0015 from "../../migrations/record/0015-tables.sql";
 import migration0016 from "../../migrations/record/0016-no-close.sql";

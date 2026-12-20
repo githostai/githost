@@ -3,6 +3,7 @@
 import { actOf } from "./fixtures/acts.ts";
 import type { CodeAction, CodeConfig, Granted } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
+import { pathGate } from "../src/repo/path-gate.ts";
 import { describe, expect, it } from "vitest";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import type { Answer as CanAnswer } from "../src/repo/can.ts";
@@ -62,7 +63,29 @@ function configured(
 }
 
 /** can()'s answer for account 1, as the route gives the reads. */
-const READER = { subject: { accountId: 1 } } as unknown as CanAnswer;
+const READER: CanAnswer = {
+  role: "read",
+  inside: true,
+  subject: {
+    accountId: 1,
+    ownerId: null,
+    login: null,
+    kind: "user",
+    chain: [],
+    app: null,
+    via: null,
+    viaApp: null,
+  },
+  pushes: false,
+  withheld: [],
+  bypass: null,
+  skipped: [],
+  act: actOf(1),
+  teams: [],
+  on: () => null,
+  refs: [],
+  paths: pathGate([]),
+};
 
 describe("how sessions' transcripts are kept (GET /starts/transcripts)", () => {
   const days = (keys: Record<string, unknown>): number | null =>
@@ -159,15 +182,17 @@ describe("a role's guide (GET /starts/guide)", () => {
       expect(folder(bad), String(bad)).toBeNull();
   });
 
-  it("reads the program's AGENTS.md with its imports in place; a CLAUDE.md is an ordinary file", () => {
+  it("reads the program's AGENTS.md with its imports in place", () => {
     const read = new Map<string, string | null>([
       ["style.md", "Write plainly.\n"],
-      ["CLAUDE.md", "# Theirs\n"],
+      ["docs/tests.md", "# Tests\n"],
     ]);
-    const lines = StartsGuide.importLines("# Rules\n@style.md\n@CLAUDE.md\n");
-    expect(StartsGuide.importsOf(lines)).toEqual(["style.md", "CLAUDE.md"]);
+    const lines = StartsGuide.importLines(
+      "# Rules\n@style.md\n@docs/tests.md\n",
+    );
+    expect(StartsGuide.importsOf(lines)).toEqual(["style.md", "docs/tests.md"]);
     expect(StartsGuide.programOf(lines, read)).toBe(
-      "# Rules\nWrite plainly.\n# Theirs\n",
+      "# Rules\nWrite plainly.\n# Tests\n",
     );
     // AGENTS.md importing itself isn't read again.
     expect(

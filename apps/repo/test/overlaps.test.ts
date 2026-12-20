@@ -1341,7 +1341,7 @@ describe("overlaps: the watch on the files every agent works by", () => {
         access,
         "main",
         C,
-        changed(["AGENTS.md", "CODEOWNERS", "src/x.ts"], ["CLAUDE.md"]),
+        changed(["AGENTS.md", "CODEOWNERS", "src/x.ts"], ["docs/old.md"]),
         false,
         agent,
       );

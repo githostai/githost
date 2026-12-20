@@ -194,10 +194,10 @@ mod tests {
 
     #[test]
     fn a_key_githost_does_not_read_is_ignored_however_it_is_written() {
-        for old in ["status: STATUS.md\n", "plan: []\n", "branch:\n  - project/{name}\n", "projects:\n  include: [x]\n"] {
-            let v = parse(&format!("{old}roles: team\n"));
-            assert_eq!(v["keys"]["roles"], "team", "{old}{v}");
-            let key = old.split(':').next().unwrap();
+        for other in ["color: blue\n", "size: []\n", "shape:\n  - round\n", "place:\n  near: [x]\n"] {
+            let v = parse(&format!("{other}roles: team\n"));
+            assert_eq!(v["keys"]["roles"], "team", "{other}{v}");
+            let key = other.split(':').next().unwrap();
             assert_eq!(v["warnings"], json!([format!("unknown key {key}: ignored")]));
         }
     }
