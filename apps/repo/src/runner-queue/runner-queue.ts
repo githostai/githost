@@ -9,6 +9,7 @@
 
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
+import type { RemoteControlLink } from "@githost/lib/remote-control";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { JobDevcontainer } from "@githost/lib/devcontainer";
 import type { MachineState } from "@githost/lib/machine-state";
@@ -267,6 +268,11 @@ interface JobResult {
   /** A remove's: whether its saved home was saved again without the folder; false says `why`. */
   readonly saved?: boolean | undefined;
   /**
+   * In a container: why the agent's folder couldn't be saved before this was answered, so what's only
+   * in it goes with the container.
+   */
+  readonly save_failed?: string | undefined;
+  /**
    * A renewal's (`fresh`) old session, as its runner answered for it: ended there, or not on that
    * runner at all. Absent when the runner never said: no answer (a lease that lapsed, a boot given
    * up), or an answer that failed before it got that far. Only a runner that says it ended the old
@@ -347,6 +353,8 @@ interface Report {
     readonly native_id?: string | undefined;
     /** Its Remote Control link (isRemoteControlUrl), once it has one: a link can come after the start's ack. */
     readonly remote_control_url?: string | undefined;
+    /** Whether that link is live, since when and why not, once its terminal has said. */
+    readonly remote_control_link?: RemoteControlLink | undefined;
     /** What its newest answer really ran on, once a turn has said. */
     readonly ran?: RanOn | undefined;
     readonly state: "running" | "asleep" | "ended";

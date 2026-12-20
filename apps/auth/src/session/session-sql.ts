@@ -12,9 +12,11 @@ import type {
 } from "@githost/lib/agent-model";
 import type * as Inbound from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
+import type { RemoteControlLink } from "@githost/lib/remote-control";
 import migration0001 from "../../migrations/model-choice/0001-tables.sql";
 import session0013 from "../../migrations/session/0013-tables.sql";
 import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
+import link0001 from "../../migrations/session-link/0001-link.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import limit0001 from "../../migrations/session-limit/0001-limit.sql";
 import open0001 from "../../migrations/session-open/0001-indexes.sql";
@@ -37,6 +39,8 @@ const sessionMigrations: readonly Migration[] = [
   { aspect: "session-limit", version: 1, name: "limit", sql: limit0001 },
   // The open sessions and the last end, by indexes of Session's: an aspect of its own.
   { aspect: "session-open", version: 1, name: "indexes", sql: open0001 },
+  // Likewise a column of Session.
+  { aspect: "session-link", version: 1, name: "link", sql: link0001 },
 ];
 
 /**
@@ -51,7 +55,7 @@ const COLUMNS =
   "accountId, id, runner, runnerOwnerId, harness, state, since, startedAt, startedBy, goal, " +
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
-  "remoteControlUrl, activity, activitySince, activityAt, metered, " +
+  "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, metered, " +
   "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
@@ -314,7 +318,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -1091,6 +1095,25 @@ function setRemoteControlUrl(
   );
 }
 
+/** Note whether a session's Remote Control link is live: whether that's new to it. */
+function setRemoteControlLink(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  link: RemoteControlLink,
+): boolean {
+  const said = JSON.stringify(link);
+  return (
+    sql.exec(
+      "UPDATE Session SET remoteControlLink = ? WHERE accountId = ? AND id = ? " +
+        "AND state != 'ended' AND remoteControlLink IS NOT ?",
+      said,
+      ref.accountId,
+      ref.id,
+      said,
+    ).rowsWritten > 0
+  );
+}
+
 /** Note what a session's newest answer ran on: whether that's new to it. */
 function setRan(sql: SqlStorage, ref: Session.Ref, ran: RanOn): boolean {
   return (
@@ -1481,6 +1504,7 @@ export {
   selectRunsOn,
   setModelChoice,
   setRan,
+  setRemoteControlLink,
   setRemoteControlUrl,
   deletePrepare,
   selectPrepare,
