@@ -38,9 +38,9 @@ pair and `api` and `web` the public half, and sets `VAPID_SUBJECT` to
 "vars": { "VAPID_SUBJECT": "mailto:ops@example.com" }
 ```
 
-**Replacing the key isn't there yet.** `--new-signing-keys` leaves this one as it is, and no command makes a
-new pair. Don't change it unless its private half leaked: every device subscribed with the
-old public key stops receiving pushes and has to subscribe again from Settings › Notifications.
+**The key pair lasts as long as the instance.** `--new-signing-keys` leaves it as it is too, because a new pair
+cuts off every device subscribed with the old public key: each would stop receiving pushes and have to subscribe
+again from Settings › Notifications.
 
 Without `pnpm selfhost`, make a key pair once and keep it:
 
