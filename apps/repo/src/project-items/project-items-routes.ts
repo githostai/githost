@@ -42,9 +42,11 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "A Project telling many of its items' Statuses here at once (a table's paste): {items: ≤ MAX_PASTE of {number, itemId, status, close, reopen}}, each as PUT /project-items/:number/:projectId takes one. Projects.StatusesTold: one StatusTold each, in order; one that fails says so and stops none of the others.",
-    // Each item's membership written, and its issue closed or reopened as PATCH /issues/:n edits one
-    // (28 read, 16 written), for MAX_PASTE, 50.
-    rows: { read: 1_700, written: 950 },
+    // Each item's membership written, and its issue closed or reopened with its event, its version and
+    // what hangs off it. Measured for MAX_PASTE, 50, each closed and then each reopened
+    // (tests/system/rows-projects.ts pasteAction): 84 read and 16 written an issue, 4,181 and 801 in
+    // all, plus a fifth.
+    rows: { read: 5_050, written: 970 },
   },
   {
     aspect: "project-items",

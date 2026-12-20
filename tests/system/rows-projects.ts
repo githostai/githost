@@ -458,6 +458,9 @@ async function pasteAction({
     );
   return {
     name: `projects: a table's paste of Done over ${String(PASTED)} issues, closing them, then its Undo`,
+    // 14,494 read and 3,577 written, plus a fifth: what the issues' Repo writes as each closes and
+    // reopens is most of it.
+    rows: { read: 17_400, written: 4_300 },
     act: async () => {
       const set = await post([
         ["op", "paste"],
