@@ -34,7 +34,7 @@ jobs:
 A workflow you have on GitHub usually runs here as it is: `run` steps, matrices, `needs`, `if`,
 concurrency, artifacts, caches, secrets and variables, and published actions such as
 `actions/setup-node`, `sudo`, and Docker (`container:`, `services:` and actions that are images).
-Reusable workflows aren't built yet. A file that doesn't parse
+A job that calls a reusable workflow (`uses:` at the job) fails, saying so. A file that doesn't parse
 still makes a run: one failed job whose log lists every error with its line.
 [The workflow reference](#workflow-files-the-supported-subset) says exactly what's supported.
 
@@ -122,8 +122,8 @@ steps:
   it, a workflow would be waiting for itself, and githost would refuse the deployment.
 - **A success replaces the one before it** in the same environment, which then shows as inactive and no
   longer links to the site.
-- **A job's `environment:` doesn't report a deployment yet,** and an environment can't have protection rules
-  yet, such as an approval before deploying.
+- **A job's `environment:` is accepted and ignored,** and its log says so. It records no deployment, and
+  an environment has no protection rules, such as an approval before deploying.
 
 ## Secrets and forks
 
@@ -303,7 +303,7 @@ twin can't both be given.
 | `permissions`                                  | yes               | Replaces the workflow's for this job. See [GITHUB_TOKEN](#github_token).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `environment`                                  | accepted, ignored | The log says so.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `container`, `services`                        | yes               | From any registry.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `uses`, `with`, `secrets` (reusable workflows) | not built yet     | The job fails saying so.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `uses`, `with`, `secrets` (reusable workflows) | no                | The job fails saying so.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 Job ids start with a letter or `_` and hold letters, digits, `-` and `_`.
 
@@ -640,7 +640,7 @@ leaves there goes with the container when it ends. A re-run is another job, so a
   a step started, then SIGKILL after 2.5 s. A job githost hears nothing from for 15 minutes fails.
 
 **If you run your own githost, you can start the runner yourself,** on a machine of yours, in place of the
-containers. (On githost.ai you can't yet: `self-hosted` is refused.) It runs many jobs side by side, so it puts each in a sandbox (macOS
+containers. (On githost.ai, `self-hosted` is refused.) It runs many jobs side by side, so it puts each in a sandbox (macOS
 `sandbox-exec`, Linux `bwrap`). A job gets a fresh directory, removed afterwards, writes only there,
 can't read home directories, the runner's data or other jobs' workspaces, and reaches only loopback
 unless the runner was started with `GITHOST_RUNNER_NETWORK=1`. It can't become root or use Docker.
@@ -676,7 +676,7 @@ serves: one from another release may not run its jobs.
   label githost doesn't know, fails and says so. Its size is a label of Cloudflare's instance names
   (`standard-4`), not GitHub's larger-runner names, which run at the default size.
 - `actions/checkout`, `actions/upload-artifact`, `actions/download-artifact` and `actions/cache` are
-  built in; other actions come from github.com. Reusable workflows aren't built yet.
+  built in; other actions come from github.com. A job that calls a reusable workflow fails, saying so.
 - Artifacts download only within their run; the archive endpoint streams the zip instead of
   redirecting.
 - Pull request runs use the head commit, not a merge commit; `paths` for pull requests
