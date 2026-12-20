@@ -1,0 +1,137 @@
+---
+title: How Projects work
+description: "For anyone changing Projects: where the code is, what keeps each request bounded, who may do what, and why workflows, the burn-up, saves and other owners' items work as they do."
+order: 9
+---
+
+# How Projects work
+
+A Project is githost's GitHub Projects: items from any repositories, typed fields, and saved views drawn as a
+table, a board or a roadmap. What GitHub's does, ours does too, in GitHub's words, so people's habits and
+`gh project` carry over. [Projects](../using/projects.md) is the guide to using one, and the
+[Projects API](../api/projects-v2.md) says what's served. This page is for changing one.
+
+## Where the code is
+
+| What | Where |
+| --- | --- |
+| A Project's data, one Durable Object each: fields, items, views, charts, workflows, status updates | `apps/repo/src/projects/` |
+| What an issue tells its Projects, and what a Project asks of an issue | `apps/repo/src/project-items/`, in the repository's object |
+| Reading and writing for the pages | `apps/web/src/lib/projects/` |
+| What's drawn | `apps/web/src/components/projects/` |
+| GraphQL, REST and the agents' tools | `graphql-projects.ts` and `rest/projects-ops.ts` in `apps/api/src`, `projects-tools.ts` in `apps/mcp/src/tools` |
+
+Every write is a plain form posting to the view, or to the item's own address from its panel, so all of it works
+without JavaScript. Scripts add drag, folding and keyboard moves. The web, the API and the tools all go through the
+same routes of the Project, so a rule belongs there and never in one of its callers.
+
+## What keeps a request bounded
+
+A view is one read of the Project, however many items it has: the object filters, sorts, groups and pages it
+(`projects-grid.ts`). What grows is cut there:
+
+- **Groups** end a page at `MAX_GROUPS`, or before the group that would take its rows past `MAX_GROUP_ROWS`.
+- **A cell** shows its first rows (`PER_CELL`), and **Load more** reads up to `MAX_PER_CELL`.
+- **Archive all** takes one page of a column at a press and says how many are left.
+- **Export view data** is one call too, since the object holds every item. A cell that a spreadsheet would run as a
+  formula starts with an apostrophe.
+- **How many items use a field**, said before it's deleted, stops counting at `FIELD_USE_COUNTED`. A kept count would
+  be written on every value change, the busiest path there is, to save reads on a page that's rarely opened.
+
+The limits are in `projects.ts`. Each route declares its rows and subrequests in `projects-routes.ts`, and the tests
+hold them there.
+
+## What a view does that GitHub's docs don't settle
+
+- **An empty "No Status" group isn't drawn,** unless there'd be no group at all. An option with no items stays, as a
+  place to add or drop one.
+- **A card's Move menu lists every value of its field,** because a group on a later page isn't there to drop on.
+- **Dropping a card in another person's lane assigns it to them.** Moving it between columns leaves its assignees alone.
+- **A column's menu writes only that column or option,** never the whole list, so a change someone else made stays.
+- **On a phone, a board opens on the first column that holds a card.**
+
+## Who may do what
+
+An organization's Project has a base role for its members, and a collaborator can be given more. Being able to write to
+the organization's repositories doesn't count. An agent's role is capped by its `organization_projects` permission,
+as GitHub caps a token, and naming the agent as a collaborator doesn't lift the cap (`roleOf` in `projects-ops.ts`).
+
+Every call asks the owner's Tenant for the caller's standing. Remembering it would save a call and let someone who's
+been removed act a little longer.
+
+**Items from other owners.** Only an owner's own Tenant can say who reads its repositories. A page asks the Project's
+owner and the two others with the most repositories in it (`MAX_OWNERS_ASKED`). The rest show as "Not checked yet", and
+the page asks for them in rounds (`ProjectOwners.astro`):
+
+- A round asks the next few owners and takes no ids, so nothing a browser sends picks whom to ask.
+- The whole view is then drawn again. A hidden item loses its field values as well as its title, so that a filter can't
+  find what its reader can't read, and filling in the title alone would leave it in the wrong column.
+- Another owner's answer is kept for `OWNER_ANSWER_MS`, for that reader's credential only. The Project's own owner is
+  asked every time.
+- Without JavaScript, or when the rounds run out, **Check other owners** does it.
+
+GraphQL, REST and the agents' tools have no round to ask for. They answer an item whose owner wasn't asked as GitHub's
+redacted one, the same as an item its reader may not see: `REDACTED` in GraphQL, no content in REST, and `redacted` from the
+tools. Nothing in the answer says which of the two it was.
+
+## No copy of an issue's text
+
+A Project keeps what it sorts, filters and draws a card by: title, state, labels and the like. It never keeps the body
+of an issue or pull request. A copy would go on saying what has since been edited out, and it would be shown to whoever
+reads the Project instead of whoever reads the repository. When text is needed, each repository is asked as the caller
+(`GET /items/texts`), and a page ends before it would need more than `MAX_TEXT_REPOS` of them. Text the caller can't
+read is null in REST and an error on the field in GraphQL, never an empty string. A draft's text lives nowhere but its
+Project.
+
+## Workflows
+
+Workflows hold a Status option by its id, so renaming the option leaves them working. Auto-archive runs from the
+object's alarm.
+
+**Auto-close issue** closes an issue when a person sets its Status to the option chosen.
+
+- **It costs no extra call.** Setting a Status already tells the issue's repository, so the same call asks for the
+  close. The table, the panel, a drag, the API and the tools all set values through `patchItem`, so all of them close.
+- **The repository decides.** The issue closes as the person who set the Status, only if they could press Close there
+  themselves. Otherwise the Status still changes and the page says the issue stayed open.
+- **Only a person's write closes an issue,** never another workflow's, so two workflows can't chase each other.
+- **Undo reopens it,** unless the issue's own state has changed since. A rename or a comment doesn't stop it.
+
+An issue's news can arrive late. `contentChanged` ignores any that's older than what the item has.
+
+## The burn-up
+
+Insights opens on GitHub's burn-up: items by their issue's state over time, never by Status. Archived and deleted items
+are left out of every day, and a filter applies to what items are now.
+
+Each change of state is a row that also keeps the state it left. So a read starts from what each item is now and undoes
+the changes back to the start of the range, without reading any item's whole history. It reads at most `MAX_STATE_ROWS`
+changes; past that, the chart starts at the oldest one it read and says so.
+
+## Saves that are refused or lost
+
+- **A refused save** draws the page again with what was typed. A draft's form carries a digest of the text it was drawn
+  with, because the item's own time also moves when its Status changes.
+- **A save whose answer was lost** may have gone through. **Try again** is offered only where the write names the item's
+  time (`expect`), so that a second try can't apply twice. If it's refused, the page says the item "had changed
+  already", since the change may have been the first try.
+- **A field's save** names the time the field was read, so it can't write over options someone else has just added.
+
+## Where the API goes further than GitHub's
+
+- **A view can be read and made again.** GitHub's API takes only a view's visible fields. Ours also takes its grouping
+  and sort, by the names GitHub reads them by, and its slice, sums, roadmap and columns. A change sends only what it
+  changes: an unset key sent as null would clear the rest of the view.
+- **The agents' tools take names, not ids.** The Project itself resolves a field, option or iteration by the name people
+  see, so setting a value is one call.
+- **A Project's node id** is `PVT_` and its number in base64, so `PVT_NA` is real and not a placeholder.
+
+## Checking a change
+
+`apps/repo/test/projects-domain.test.ts` has the rules and their costs, `apps/web/test/project-*.test.ts` the forms, and
+`apps/api/test/projects-*.test.ts` the API. To count the rows of each action on a running githost, run
+`tests/system/rows-actions.ts` with `ACTIONS=projects`.
+
+Then use it. `node tests/ui/projects-walk.ts "table board"` starts a githost with made-up people and works through the
+sections you name, by mouse, keyboard and touch, at desktop and phone widths. It prints its pictures into its log, and
+`tests/ui/walk-pictures.ts` takes them out. Look at them: most of what has been wrong with these pages, no test caught.

@@ -7,5 +7,5 @@ docs:
   href: "/docs/using/access"
 ---
 
-Each repository has a People page listing everyone who holds a role on it, and where each role
+Each repository has a Members page listing everyone who holds a role on it, and where each role
 comes from: the owner, an organization, a team or a direct grant.

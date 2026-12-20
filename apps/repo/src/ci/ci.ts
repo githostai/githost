@@ -26,7 +26,7 @@ type CiConclusion =
 /**
  * Why a job ended when its steps didn't decide it (ci-jobs-ops.ts CAUSES lists them). All but
  * machine-stuck are also rows of the one causes table, packages/lib/src/causes.ts, which names them
- * with agent runs' (githost's wiki, Why-an-agent-stopped-and-who-hears, "One table of causes").
+ * with agent runs' (docs/contributing/agents.md, "Why an agent stopped").
  * Each implies `failure`, except stop-unconfirmed, `cancelled`.
  */
 type CiCause =

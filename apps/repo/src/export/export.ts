@@ -166,7 +166,7 @@ function fillPath(path: string, repoId: number): string {
 
 /**
  * The R2 key a manifest path names for repository `repoId`, or undefined when the path isn't one
- * the export holds: a listed pack, or under one of its prefixes, with no `..` or `//` (B-5). A pack
+ * the export holds: a listed pack, or under one of its prefixes, with no `..` or `//`. A pack
  * resolves to where it lies now (`r2`) when `packs` are an export's, or to `repoId`'s own key.
  */
 function objectKey(
