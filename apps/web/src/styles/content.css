@@ -442,6 +442,19 @@ table.code tr.hunk td {
   /* An added file has no old lines: its empty old-number column gives its width to the code. */
   .file .body table.code.only-new :is(td.ln:first-child, th:first-child) { display: none; }
 }
+/* A file and its blame on a phone (below 640px) wrap as a diff does, hanging from each line's own
+   indentation (--ind), rather than hiding most of every line off the edge. Its number stays on the
+   first row (td.ln aligns top) and out of a selection (user-select: none). */
+@media (max-width: 39.99rem) {
+  .file .body table.code.lines > tbody > tr > td:last-child,
+  .file .body table.code.blame td.src {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding-left: calc(var(--space-2) + var(--ind, 0ch) + 2ch);
+    text-indent: calc(-1 * (var(--ind, 0ch) + 2ch));
+  }
+  .file .body table.code.lines td.ln { min-width: 2rem; padding-inline: var(--space-1); }
+}
 /* Split (githost/githost#294): old beside new, each row a pair (lib/diff.ts splitRows). Each side's
    cells carry its change, so the colors and markers are per cell, not per row; a side with nothing
    (`none`) is quiet. Both halves wrap their code as a unified row does. */
@@ -748,9 +761,11 @@ table.code tr.note td {
 .markdown :is(th, td) > code { white-space: nowrap; overflow-wrap: normal; }
 /* On a phone, a row's last column (where a name-and-description table keeps its prose) keeps
    about 35 characters a line: rather than squeezing it to a word a line beside unbreakable names,
-   the table scrolls sideways in its frame. A wider page has room, so it's left alone there. */
+   the table scrolls sideways in its frame. A wider page has room, so it's left alone there.
+   A cell holding a picture is left out: a README's grid of pictures keeps its columns even,
+   rather than its last picture taking the width and squeezing the first to a word a line. */
 @media (max-width: 39.99rem) {
-  .markdown td:last-child:not(:first-child) { min-width: 17em; }
+  .markdown td:last-child:not(:first-child):not(:has(img)) { min-width: 17em; }
 }
 .markdown th { font-weight: var(--fw-semibold); background: var(--bg-subtle); text-align: start; } /* as GitHub: left unless the column asks (:---: writes align="center", below) */
 .markdown tr:nth-child(2n) td { background: var(--bg-subtle); }

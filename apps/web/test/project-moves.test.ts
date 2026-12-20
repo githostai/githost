@@ -72,6 +72,7 @@ void test("op=move reads its place and values; one that says nowhere is refused"
       values: [],
       assign: undefined,
       reopen: undefined,
+      holds: [],
       field: 2,
       undo: false,
       again: false,
@@ -99,6 +100,7 @@ void test("op=move reads its place and values; one that says nowhere is refused"
       ],
       assign: undefined,
       reopen: undefined,
+      holds: [],
       field: 2,
       undo: false,
       again: false,
@@ -307,6 +309,7 @@ void test("an outcome survives its redirect's address, Undo and all", () => {
       values: [{ fieldId: 2, key: "t:a=b&c" }],
       assign: { add: [7], remove: [8, 9] },
       reopen: 1690,
+      holds: [{ fieldId: 2, key: "o:done" }],
     },
   };
   const q = new URLSearchParams({ done: outcomeParam(o) });
@@ -614,4 +617,53 @@ void test("a set names only what changed (was:<fieldId>), and a date reads as pe
   const now = new Date("2026-12-17T12:00:00Z");
   assert.equal(dayName("2026-12-17", now), "Dec 17");
   assert.equal(dayName("2027-01-04", now), "Jan 4, 2027");
+});
+
+void test("New column names the field, and its option's name, color and description", () => {
+  const made = (pairs: [string, string][]) =>
+    writeFormOf(form([["op", "view-column-new"], ...pairs]));
+  assert.deepEqual(
+    made([
+      ["field", "3"],
+      ["name", "  Blocked "],
+      ["color", "RED"],
+      ["description", "Waiting on someone else"],
+    ]),
+    {
+      op: "view-column-new",
+      fieldId: 3,
+      name: "Blocked",
+      color: "RED",
+      description: "Waiting on someone else",
+    },
+  );
+  assert.deepEqual(
+    made([
+      ["field", "3"],
+      ["name", " "],
+      ["color", "RED"],
+    ]),
+    {
+      bad: "a column needs a name",
+    },
+  );
+  assert.deepEqual(
+    made([
+      ["field", "3"],
+      ["name", "Blocked"],
+      ["color", "TEAL"],
+    ]),
+    {
+      bad: "choose one of the colors",
+    },
+  );
+  assert.deepEqual(
+    made([
+      ["name", "Blocked"],
+      ["color", "RED"],
+    ]),
+    {
+      bad: "the form names no column",
+    },
+  );
 });

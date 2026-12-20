@@ -2084,6 +2084,58 @@ describe("a stopped agent", () => {
     expect(await inAccount(AGENT, (c) => AuditSql.drained(c.sql))).toBe(true);
   });
 
+  it("keeps its audit copies while its home refuses them, and lets them go after a day of refusals", async () => {
+    await world();
+    const home = env.TenantDomain.getByName("t" + String(ACCOUNTS.person));
+    await runInDurableObject(home, async (_instance, state) => {
+      await state.storage.put("auditRefused", true);
+    });
+    expect((await as("person", "PUT", "/stop")).status).toBe(200);
+    const stub = env.AccountDomain.getByName(
+      Account.objectName({ accountId: AGENT }),
+    );
+    const waiting = () =>
+      inAccount(AGENT, (c) => ({
+        drained: AuditSql.drained(c.sql),
+        queued: c.sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'audit/deliver'",
+          )
+          .toArray()
+          .map((r) => JSON.parse(r.payload) as unknown),
+      }));
+    const refused = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      for (let i = 0; i < 5 && (await runDurableObjectAlarm(stub)); i++);
+      // Refused (403: an agent's first copies can beat the stream that tells its home of it), they
+      // wait, and the next try is queued with its backoff.
+      expect(await waiting()).toEqual({
+        drained: false,
+        queued: [{ type: "audit/deliver", attempt: 1 }],
+      });
+      expect(String(refused.mock.calls[0]?.[0])).toContain(
+        "didn't take its copies (attempt 1, 403",
+      );
+      // Still refused a day of tries later, they're let go: kept for ever, they'd hold this
+      // account's copies to any other Tenant behind them.
+      await inAccount(AGENT, (c) => {
+        c.sql.exec("DELETE FROM actor_queue WHERE type = 'audit/deliver'");
+        QueueSql.ensure(
+          c.sql,
+          { type: "audit/deliver", attempt: 34 },
+          { priority: Queue.PRIORITY_BACKGROUND, scheduled: Date.now() },
+        );
+      });
+      for (let i = 0; i < 5 && (await runDurableObjectAlarm(stub)); i++);
+      expect(await waiting()).toEqual({ drained: true, queued: [] });
+      expect(String(refused.mock.calls.at(-1)?.[0])).toContain(
+        "still refuses them; its copies are dropped (attempt 35, 403",
+      );
+    } finally {
+      refused.mockRestore();
+    }
+  });
+
   it("is suspended for every token of its own, isn't started so, and works again with the same ones once lifted", async () => {
     await world();
     const own = await rawToken("agent", "personal", "agent");
@@ -3469,6 +3521,61 @@ describe("a turn the model proxy refused for a spent budget (githost#126)", () =
     expect(again.body).toMatchObject({ id, again: false, wokenBy: 101 });
     const woken = (await jobs()).slice(queued);
     expect(woken).toMatchObject([{ spec: { kind: "wake", session: id } }]);
+  });
+});
+
+describe("a turn githost refused for want of a Claude secret", () => {
+  const why =
+    "failed: its last turn failed: There's no secret for its model that it can use.";
+  const kept = (value: object) =>
+    runInDurableObject(
+      env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),
+      async (_instance, state) => {
+        await state.storage.put("kept", value);
+        await state.storage.put("down", false);
+      },
+    );
+
+  it("is told to whoever made it, and a start wakes the same session once there's one", async () => {
+    await world();
+    await kept({ kept: true });
+    const id = await started({ runner: "githost" });
+    const runner = text(await newest(), "runner");
+    await move(moveOf(id, 1, "running", { runner }));
+    await move(moveOf(id, 2, "asleep", { runner, why }));
+    expect(await newest()).toMatchObject({
+      state: "asleep",
+      wakeRefused: why,
+      failed: { why: "turn" },
+    });
+    const heard = (
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+    ).filter((s) =>
+      JSON.stringify(s.body).includes("has no Claude secret it can use"),
+    );
+    expect(heard).toHaveLength(1);
+
+    // Still none for it: refused, saying which, and not woken to fail again.
+    await kept({ kept: false, notChosen: "ANTHROPIC_API_KEY" });
+    const none = await start();
+    expect(none.status).toBe(422);
+    expect(JSON.stringify(none.body)).toContain(
+      "ANTHROPIC_API_KEY isn't for this agent",
+    );
+    expect(await newest()).toMatchObject({ id, wokenBy: null });
+
+    // A message came before there was one: its wake was refused too, in the door's own words.
+    await move(moveOf(id, 3, "running", { runner }));
+    await move(
+      moveOf(id, 4, "asleep", {
+        runner,
+        why: "failed: githost couldn't run it: There's no Claude credential for this agent to run on: mona can set ANTHROPIC_API_KEY as a Codespaces secret of mona",
+      }),
+    );
+    await kept({ kept: true });
+    const again = await start();
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ id, again: false, wokenBy: 101 });
   });
 });
 

@@ -76,7 +76,15 @@ function answer(
         invites: [],
       });
     case "/api/admin/export/accounts":
-      return json([{ name: "mona" }, { name: "acme" }, { name: "mona/scout" }]);
+      return json([
+        { name: "mona", type: "User" },
+        { name: "acme", type: "Organization" },
+        { name: "mona/scout", type: "Bot" },
+      ]);
+    case "/api/admin/accounts/mona/statuses":
+      return json({ statuses: [{ id: 1, by: "mona/scout" }], next: null });
+    case "/api/admin/accounts/acme/statuses":
+      return json({ statuses: [], next: null });
     case "/api/admin/accounts/mona":
       return json({ login: "mona", type: "User" });
     case "/api/admin/accounts/acme":
@@ -192,6 +200,7 @@ void test("every request a whole backup makes is one the scheduled backup's seal
       failed: [],
       gone: ["acme/gone"],
       projects: ["mona/1"],
+      statuses: { owners: 1, statuses: 1 },
       // The fake's pack isn't one git wrote.
       storeDamaged: [{ repo: "acme/pin", packs: ["packs/p1"] }],
     });
@@ -225,6 +234,7 @@ void test("every request a whole backup makes is one the scheduled backup's seal
       `DELETE ${REPO}/export/${EXPORT_ID}`,
       `GET ${PROJECT}/${EXPORT_ID}/tables/people`,
       `DELETE ${PROJECT}/${EXPORT_ID}`,
+      "GET /api/admin/accounts/mona/statuses",
     ])
       assert.ok(sent.includes(want), want);
     const refused = sent.filter((s) => {

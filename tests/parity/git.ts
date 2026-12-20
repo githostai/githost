@@ -342,7 +342,7 @@ const GIT: readonly Row[] = [
     kind: "validation",
     main: "apps/gateway/src/git.ts:731",
     check: "Duplicate ref in one push.",
-    system: "apps/repo/src/git/git-receive.ts:410",
+    system: "apps/repo/src/git/git-receive.ts:414",
     anchor: "const refused: RefReport[] = [];",
     status: "same",
     how: "[G-git-28] ",
@@ -365,7 +365,7 @@ const GIT: readonly Row[] = [
     main: "apps/gateway/src/policy.ts:43",
     check:
       "refs/for/* checks (bad target, no delete, must be a commit) open or update a pull request.",
-    system: "apps/repo/src/git/git-receive.ts:424",
+    system: "apps/repo/src/git/git-receive.ts:428",
     anchor: "c.ref.startsWith(FOR) && Pulls.proposalTarget(c.ref) === null",
     status: "same",
     how: "[G-git-30] ",
@@ -376,7 +376,7 @@ const GIT: readonly Row[] = [
     kind: "size",
     main: "apps/gateway/src/git.ts:772",
     check: "At most 20 refs/for refs per push.",
-    system: "apps/repo/src/git/git-receive.ts:406",
+    system: "apps/repo/src/git/git-receive.ts:410",
     anchor: "req.commands.filter((c) => c.ref.startsWith(FOR)).length >",
     status: "same",
     how: "[G-git-31] ",
@@ -567,7 +567,7 @@ const GIT: readonly Row[] = [
     kind: "validation",
     main: "apps/gateway/src/git.ts:784",
     check: "Atomic push: any refusal refuses all.",
-    system: "apps/repo/src/git/git-receive.ts:436",
+    system: "apps/repo/src/git/git-receive.ts:440",
     anchor: "if (allowed.length === 0 || (req.atomic && refused.length > 0))",
     status: "same",
     how: "[G-git-48] ",
@@ -614,7 +614,7 @@ const GIT: readonly Row[] = [
     kind: "size",
     main: "crates/engine/src/main.rs:1387",
     check: "At most 5,000 ref updates per push.",
-    system: "apps/repo/src/git/git-receive.ts:376",
+    system: "apps/repo/src/git/git-receive.ts:380",
     anchor: 'admin = answer.role === "admin";',
     status: "same",
     how: "[G-git-52] Known item, fixed (plat-d1, fa2a10e2f): refused whole, before any ref check or reservation.",
@@ -662,7 +662,7 @@ const GIT: readonly Row[] = [
     main: "apps/gateway/src/git.ts:495",
     check:
       "Storage admission at push start: refused once storage is past the plan's refusal point.",
-    system: "apps/repo/src/git/git-receive.ts:433",
+    system: "apps/repo/src/git/git-receive.ts:437",
     anchor: "if (checked.bypass) bypass.push(c.ref);",
     status: "same",
     how: "[G-git-56] R1 fixed in 41efebf2f (push-reserve-1): a push reserves its declared length, or 16 MiB when chunked, at the owner's Tenant before the engine runs, refused past the plan's refusal point; main reserved at admitPush. A chunked push's overrun is the stored-bytes row.",
@@ -1244,7 +1244,7 @@ const FORKS: readonly Row[] = [
     main: "apps/gateway/src/forks/routes.ts:115",
     check:
       "You can fork into your own account or an org you own; a site admin can fork anywhere.",
-    system: "apps/repo/src/tenant/tenant-domain.ts:2167",
+    system: "apps/repo/src/tenant/tenant-domain.ts:2184",
     anchor: 'case "GET /feed/agents":',
     status: "different",
     how: "[G-fork-5] Stricter: the Tenant's mayCreate has no site-administrator path, so a site admin can't fork into someone else's namespace (403) where main allowed it. No one gains access.",
@@ -2483,7 +2483,7 @@ const CI: readonly Row[] = [
     kind: "size",
     main: "apps/gateway/src/repo.ts:750",
     check: "At most 20 refs of one push start runs.",
-    system: "apps/repo/src/git/git-receive.ts:1356",
+    system: "apps/repo/src/git/git-receive.ts:1368",
     anchor: "let left = MAX_PUSH_WORKFLOWS;",
     status: "same",
     how: "[G-ci-39] Same since push-fanout-2 (e9bae55b7): past a push's first 20 refs (the default branch apart) refs.pushed carries workflowsSkipped and ci-dispatch-ops dispatchFor starts no run for it.",
@@ -2739,7 +2739,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/accounts/account.ts:4098",
     check:
       "verifyRunner: hash matches a runner row that isn't revoked; owner isn't a Bot and isn't revoked.",
-    system: "apps/auth/src/runner/runner-ops.ts:509",
+    system: "apps/auth/src/runner/runner-ops.ts:523",
     anchor: "throw badCredentials();",
     status: "same",
     how: "[G-ci-61] SYSTEM also refuses a retired owner (293).",
@@ -2763,7 +2763,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/runners/runners-routes.ts:192",
     check:
       'only a person registers, lists or changes runners; an agent gets 403 "only people own agents".',
-    system: "apps/auth/src/runner/runner-ops.ts:167",
+    system: "apps/auth/src/runner/runner-ops.ts:138",
     anchor:
       'if (entity.type === "Bot") throw forbidden("An agent holds no runners");',
     status: "same",
@@ -2787,7 +2787,7 @@ const CI: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/accounts/account.ts:4046",
     check: "addRunner refuses a Bot or revoked owner.",
-    system: "apps/auth/src/runner/runner-ops.ts:197",
+    system: "apps/auth/src/runner/runner-ops.ts:203",
     anchor:
       "function requireLiveOwner(context: Account.Context): Account.Val {",
     status: "same",
@@ -2799,7 +2799,7 @@ const CI: readonly Row[] = [
     kind: "size",
     main: "apps/gateway/src/accounts/account.ts:4048",
     check: "at most MAX_RUNNERS (100) per account, else 422.",
-    system: "apps/auth/src/runner/runner-ops.ts:267",
+    system: "apps/auth/src/runner/runner-ops.ts:236",
     anchor: "RunnerSql.countLive(context.sql, context.entity.accountId) >=",
     status: "same",
     how: "[G-ci-66] ",
@@ -2810,7 +2810,7 @@ const CI: readonly Row[] = [
     kind: "validation",
     main: "apps/gateway/src/runners/runners-routes.ts:59",
     check: "capacity is an integer 1..64 (MAX_CAPACITY), default 4.",
-    system: "apps/auth/src/runner/runner-ops.ts:66",
+    system: "apps/auth/src/runner/runner-ops.ts:59",
     anchor: "function isCapacity(value: unknown): value is number {",
     status: "same",
     how: "[G-ci-67] ",
@@ -2844,7 +2844,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/runners/runners-routes.ts:169",
     check:
       "a capacity change is written to the RunnerQueue too, so takeJob's room follows it.",
-    system: "apps/web/src/lib/account/runners.ts:412",
+    system: "apps/web/src/lib/account/runners.ts:377",
     anchor: "return RunnerQueueClient.setCapacity(",
     status: "same",
     how: "[G-ci-70] Same: the runner settings pages (account/runners.ts runnersPost, used by the person's and the org's pages) set the capacity on auth's row, then on the runner's RunnerQueue (PUT /capacity), whose take leases no more than it (jobs-ops.ts takeJob's room). lib/sessions.ts's older runnersPost, which wrote auth's row only, is no page's.",
@@ -2856,7 +2856,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/runners/runners-routes.ts:181",
     check:
       'remove revokes the credential and calls RunnerQueue.revoke, so take returns null and enqueue refuses "revoked".',
-    system: "apps/web/src/lib/account/runners.ts:442",
+    system: "apps/web/src/lib/account/runners.ts:407",
     anchor: "return RunnerQueueClient.revoke(",
     status: "same",
     how: '[G-ci-71] Same: removing a runner revokes auth\'s row (the credential stops verifying), then the RunnerQueue (POST /revoke), so take returns nothing and enqueue refuses "revoked", even on a runner seal minted before.',
@@ -3021,7 +3021,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/runners/runner-api.ts:272",
     check:
       "a session token goes only to the runner the session is on, for a Bot whose session hasn't ended; a revoked agent gets one only for its stopping session, in the last hour.",
-    system: "apps/auth/src/session/session-ops.ts:4564",
+    system: "apps/auth/src/session/session-ops.ts:4574",
     anchor:
       "* GET /session/token?session=: a token for the session, for the runner that holds it (its runner",
     status: "same",
@@ -3137,7 +3137,7 @@ const CI: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/runners/reach-routes.ts:86",
     check: "reach needs the viewer to read the comment's repository, else 404.",
-    system: "packages/rest/src/reach.ts:154",
+    system: "packages/rest/src/reach.ts:147",
     anchor: "const { reads, works, writes } = await TenantClient.mentioned(",
     status: "same",
     how: "[G-ci-95] ",
@@ -3149,7 +3149,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/runners/reach-routes.ts:68",
     check:
       "an agent's goal (and its title) shows only when the goal is in this repository.",
-    system: "packages/rest/src/reach.ts:100",
+    system: "packages/rest/src/reach.ts:93",
     anchor:
       's.goal !== null && "repo" in s.goal && lc(s.goal.repo) !== lc(r.here)',
     status: "same",
@@ -5691,7 +5691,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/pulls/protection.ts:928",
     check:
       "Branch/pattern path parameter: `*rest` captures slashes, so `branches/release/*/protection` names pattern release/*.",
-    system: "apps/api/src/service.ts:1880",
+    system: "apps/api/src/service.ts:1884",
     anchor:
       "// A branch may hold slashes, plain or encoded: …/branches/<b…>/protection, …/branches/<b…>.",
     status: "same",

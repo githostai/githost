@@ -34,14 +34,13 @@ import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as Credential from "../credential/credential.ts";
-import * as CredentialClient from "../credential/credential-client.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as Claude from "../claude/claude.ts";
-import * as CredentialSql from "../credential/credential-sql.ts";
 import { signService } from "../sign.ts";
 import * as Runner from "./runner.ts";
 import type * as RunnerActor from "./runner-actor.ts";
 import * as Place from "../place/place.ts";
+import * as JoinClient from "../join/join-client.ts";
 import * as PlaceSql from "../place/place-sql.ts";
 import * as RunnerSql from "./runner-sql.ts";
 
@@ -57,15 +56,6 @@ const noSuchRunner = (): HttpError =>
 const badCredentials = (): HttpError =>
   new HttpError({ status: 401, ...Credential.BAD_CREDENTIALS });
 
-/** A control character (below U+0020, or DEL) anywhere in `text`. */
-function hasControl(text: string): boolean {
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if (code < 0x20 || code === 0x7f) return true;
-  }
-  return false;
-}
-
 function isCapacity(value: unknown): value is number {
   return (
     typeof value === "number" &&
@@ -76,25 +66,6 @@ function isCapacity(value: unknown): value is number {
 }
 
 const CAPACITY = "capacity is 1 to " + String(Runner.MAX_CAPACITY);
-
-/** POST /runners' body: a name (trimmed), a kind, and a capacity or null for the default. */
-function parseCreateBody(body: unknown): Runner.CreateBody {
-  if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { name, kind, capacity } = body;
-  const trimmed = typeof name === "string" ? name.trim() : "";
-  if (
-    trimmed === "" ||
-    trimmed.length > Runner.MAX_RUNNER_NAME ||
-    hasControl(trimmed)
-  )
-    throw invalid(
-      "name: 1 to " + String(Runner.MAX_RUNNER_NAME) + " characters",
-    );
-  if (kind !== "local")
-    throw invalid("kind: local, a computer running githost-runner");
-  if (capacity !== null && !isCapacity(capacity)) throw invalid(CAPACITY);
-  return { name: trimmed, kind, capacity };
-}
 
 /** PUT /runners/:id/capacity's body. */
 function parseCapacityBody(body: unknown): Runner.Capacity {
@@ -176,21 +147,56 @@ async function requireRunnerRole(
     if (!AccountOps.isSelf(access)) throw forbidden();
     return principal.id;
   }
+  if (!(await isMember(access, principal.id, role))) throw forbidden();
+  return principal.id;
+}
+
+/** Whether this organization's Tenant has them as one of its owners, or its members (1 call). */
+async function isMember(
+  { context, rid }: Account.ContextAccess,
+  personId: number,
+  role: RunnerRole,
+): Promise<boolean> {
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
     purpose: "members",
     aud: ["repo"],
-    acting: { for: principal.id },
-    rid: access.rid,
+    acting: { for: personId },
+    rid,
   });
   const which = await TenantClient.membersWhich(
     { TenantDomain: context.env.TenantDomain, token },
-    { tenantId: entity.accountId },
-    { ids: [principal.id] },
+    { tenantId: context.entity.accountId },
+    { ids: [personId] },
   );
-  const among = role === "owner" ? which.owners : which.members;
-  if (!among.includes(principal.id)) throw forbidden();
-  return principal.id;
+  return (role === "owner" ? which.owners : which.members).includes(personId);
+}
+
+/**
+ * Whether someone who isn't here to ask may still add a computer: this account's person, or one of its
+ * organization's owners whose own account is in use (2 calls at most).
+ */
+async function ownsNow(
+  access: Account.ContextAccess,
+  personId: number,
+): Promise<boolean> {
+  const { context, rid } = access;
+  const { accountId, type } = context.entity;
+  if (type === "Bot") return false;
+  if (type === "User") return personId === accountId;
+  if (!(await isMember(access, personId, "owner"))) return false;
+  const token = await signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "join",
+    aud: ["auth"],
+    acting: { for: personId },
+    rid,
+  });
+  const { stands } = await JoinClient.stands(
+    { AccountDomain: context.env.AccountDomain, token },
+    { accountId: personId },
+  );
+  return stands;
 }
 
 /** The account row as it stands now, after an await: a revoked one changes no runner. */
@@ -213,30 +219,6 @@ function newRunnerId(): string {
   return crypto.randomUUID().replace(/-/g, "").slice(0, 16);
 }
 
-/** Record at `personId`'s Account (1) the runner their token is registering for an organization. */
-async function recordTokenRunner(
-  { context, rid }: Account.ContextAccess,
-  personId: number,
-  tokenId: string,
-  body: Credential.TokenRunnerBody,
-): Promise<void> {
-  await CredentialClient.addTokenRunner(
-    {
-      AccountDomain: context.env.AccountDomain,
-      token: await signService({
-        keys: context.env.SERVICE_KEYS,
-        purpose: "runner",
-        aud: ["auth"],
-        acting: { for: personId },
-        rid,
-      }),
-    },
-    { accountId: personId },
-    tokenId,
-    body,
-  );
-}
-
 const tooManyRunners = (most: number): HttpError =>
   new HttpError({
     status: 422,
@@ -248,57 +230,11 @@ const tooManyRunners = (most: number): HttpError =>
       "administrator to raise the limit",
   });
 
-/**
- * POST /runners: register a runner; its credential is answered once, and only its hash kept. On a
- * personal token, or a session one opened, it's recorded under that token at the person's Account, so
- * it's found when the token leaks: before the runner exists, so none is ever missing from the list.
- */
-async function registerRunner(
-  access: Account.ContextAccess,
-  body: Runner.CreateBody,
-  now: number,
-): Promise<Runner.Created> {
-  const by = await requireRunnerRole(access, "owner");
-  const { context } = access;
-  const token = Credential.mint("n", context.entity.accountId);
-  const hash = await Credential.hash(token);
+/** 422 when the account has as many computers as it may. */
+function requireRoom(context: Account.Context): void {
   const most = CapsOps.capOf(context, "runners");
-  const full = (): boolean =>
-    RunnerSql.countLive(context.sql, context.entity.accountId) >= most;
-  const id = newRunnerId();
-  const tokenId = AgentsOps.tokenUsed(access);
-  const here = by === context.entity.accountId;
-  if (tokenId !== null && !here) {
-    if (full()) throw tooManyRunners(most);
-    await recordTokenRunner(access, by, tokenId, {
-      ownerId: context.entity.accountId,
-      runnerId: id,
-      name: body.name,
-    });
-  }
-  const runner = context.storage.transactionSync(() => {
-    const entity = requireLiveOwner(context);
-    if (full()) throw tooManyRunners(most);
-    if (tokenId !== null && here)
-      CredentialSql.insertTokenRunner(
-        context.sql,
-        tokenId,
-        { ownerId: entity.accountId, runnerId: id, name: body.name },
-        now,
-      );
-    return RunnerSql.insert(context.sql, {
-      accountId: entity.accountId,
-      id,
-      name: body.name,
-      kind: body.kind,
-      capacity: body.capacity ?? Runner.DEFAULT_CAPACITY,
-      hash,
-      agentId: null,
-      createdBy: by,
-      createdAt: now,
-    });
-  });
-  return { runner: Runner.viewOf(runner, Date.now()), token };
+  if (RunnerSql.countLive(context.sql, context.entity.accountId) >= most)
+    throw tooManyRunners(most);
 }
 
 /** GET /runners: the account's runners not removed, by name. */
@@ -1039,13 +975,14 @@ export {
   leaveRunner,
   listRunners,
   parseCapacityBody,
-  parseCreateBody,
   parsePickBody,
   nextPlace,
-  pickRunner,
-  registerRunner,
-  removeRunner,
+  newRunnerId,
+  ownsNow,
   requireLiveOwner,
+  requireRoom,
+  pickRunner,
+  removeRunner,
   requireRunnerRole as requireRole,
   requireLiveComputer as requireComputer,
   setRunnerCapacity,

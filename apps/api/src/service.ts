@@ -25,6 +25,7 @@ import * as AdminOrgs from "./admin/admin-orgs.ts";
 import * as AdminLists from "./admin/admin-lists.ts";
 import * as AdminMachines from "./admin/admin-machines.ts";
 import * as AdminPlaces from "./admin/admin-places.ts";
+import * as AdminStatuses from "./admin/admin-statuses.ts";
 import * as AdminSignIn from "./admin/admin-signin.ts";
 import * as AdminRepos from "./admin/admin-repos.ts";
 import { routeAdminProjects } from "./admin/admin-projects.ts";
@@ -287,6 +288,17 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
         ? await postRestoredRepo(call)
         : notAllowed();
   if (s[0] === "projects") return await routeAdminProjects(call, s.slice(1));
+  if (
+    s.length === 3 &&
+    s[0] === "accounts" &&
+    s[1] !== undefined &&
+    s[2] === "statuses"
+  )
+    return get
+      ? await AdminStatuses.getAdminStatuses(call, s[1])
+      : routing.request.method === "POST"
+        ? await AdminStatuses.postAdminStatuses(call, s[1])
+        : notAllowed();
   // One account as a backup carries it (an agent's `owner/name` as one segment, `owner%2Fname`).
   // One account as a backup carries it, and put back from one (an agent's `owner/name` as one
   // segment, `owner%2Fname`).
@@ -922,14 +934,6 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     s[3] === "agents"
   )
     return await get(() => TokensOps.getTokenAgents(call, c));
-  if (
-    s.length === 4 &&
-    a === "user" &&
-    b === "tokens" &&
-    c !== undefined &&
-    s[3] === "runners"
-  )
-    return await get(() => TokensOps.getTokenRunners(call, c));
   if (a === "user" && b === "tokens" && (s.length === 2 || s.length === 3))
     return await TokensOps.tokensRoute(call, { kind: "self" }, c);
   if (

@@ -389,13 +389,17 @@ function setFrom(
 
 /** Every budget it has spent from, the one it spends from now first. */
 function selectAllFrom(sql: SqlStorage, accountId: number): number[] {
-  return sql
-    .exec<{ budgetId: number }>(
-      "SELECT budgetId FROM SpendsFrom WHERE accountId = ? GROUP BY budgetId ORDER BY max(since) DESC",
-      accountId,
-    )
-    .toArray()
-    .map((row) => row.budgetId);
+  return (
+    sql
+      .exec<{ budgetId: number }>(
+        "SELECT budgetId FROM SpendsFrom WHERE accountId = ? ORDER BY since DESC",
+        accountId,
+      )
+      .toArray()
+      .map((row) => row.budgetId)
+      // Each once, where it was newest: read in the key's order, so nothing is sorted.
+      .filter((id, i, all) => all.indexOf(id) === i)
+  );
 }
 
 export type { Change };

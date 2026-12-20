@@ -268,6 +268,7 @@ export async function listOwnCodespaces(
       incident: null,
       below: null,
       ready: false,
+      withMe: false,
       creator: null,
       repo,
       after: String(idKeyOf(q)),

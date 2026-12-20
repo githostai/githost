@@ -956,7 +956,7 @@ describe("a fork pull's head on its base", () => {
         instance.initContext();
         state.storage.transactionSync(() => {
           for (let i = 1; i <= count; i++) {
-            const n = IssuesSql.allocateNumber(sql, "pull", null, 1);
+            const n = IssuesSql.allocateNumber(sql, "pull", 1);
             IssuesSql.insert(sql, {
               repoId,
               number: n,

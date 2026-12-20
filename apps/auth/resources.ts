@@ -50,7 +50,7 @@ export const resources: ResourcesOf = (mode) => ({
       schedule: "* * * * *",
       subrequests: 3,
       summary:
-        "The sweep of abandoned joins (src/signin/signin-sweep.ts): frees logins claimed by joins that never finished, a day on, a batch a minute; and a page of expired device grants (src/device/device-d1.ts, 1).",
+        "The sweep of abandoned joins (src/signin/signin-sweep.ts): frees logins claimed by joins that never finished, a day on, a batch a minute; and a page each of expired device grants and codes for a computer (src/device/device-d1.ts, src/join/join-d1.ts, 1).",
     },
   ],
   d1: [

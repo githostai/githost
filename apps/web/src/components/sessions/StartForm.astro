@@ -61,7 +61,7 @@ const startingAt = left !== null && left > 0 ? centsUp(left) : 20;
 const amountShown = values?.amount ?? amountWords(startingAt);
 const amountNow = Number.isFinite(dollars(amountShown)) ? dollars(amountShown) : startingAt;
 const label = (n: number) => `Start, up to ${amountWords(n)}`;
-const computersPage = owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/runners?new=1` : "/settings/runners?new=1";
+const computersPage = owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/runners#add-computer` : "/settings/runners#add-computer";
 const spendHint = choices.find((c) => c.value === chosen)?.spend ?? "It stops there with its work saved, and you can give it more.";
 const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? refused.why : undefined);
 ---

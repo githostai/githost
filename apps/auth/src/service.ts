@@ -9,6 +9,7 @@ import type { Env } from "./cloudflare.ts";
 import * as AccountService from "./account/account-service.ts";
 import * as AgentsService from "./agents/agents-service.ts";
 import * as CredentialService from "./credential/credential-service.ts";
+import * as JoinService from "./join/join-service.ts";
 import * as OAuthService from "./oauth/oauth-service.ts";
 import * as RateLimitService from "./ratelimit/ratelimit-service.ts";
 import { matchRoute, readCaller, requireAccepted } from "./route-guard.ts";
@@ -34,6 +35,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   switch (route.method + " " + route.path) {
     case "POST /service/rate/charge":
       return await RateLimitService.postServiceCharge(env, request, caller);
+    case "POST /service/join":
+      return await JoinService.postServiceJoin(env, request, rid);
     case "POST /service/credential/leaked":
       return await CredentialService.postServiceLeaked(env, request, caller);
     case "POST /service/credentials/verify":

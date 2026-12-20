@@ -67,6 +67,7 @@ import type * as Engine from "../src/repo/engine-port.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type { Role } from "../src/repo/actions.ts";
 import { ZERO_OID } from "../src/refs/refs.ts";
+import * as OverlapsSql from "../src/overlaps/overlaps-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
 import * as GitSql from "../src/git/git-sql.ts";
@@ -1410,7 +1411,7 @@ describe("RepoService POST /git/receive", () => {
     const pushed = await push(
       claim,
       r.name,
-      [{ ref: "refs/heads/main", old: ZERO_OID, new: A }, ...tags],
+      [{ ref: "refs/heads/main", old: ZERO_OID, new: B }, ...tags],
       engine,
     );
     expect(pushed).toMatchObject({
@@ -1482,6 +1483,44 @@ describe("RepoService POST /git/receive", () => {
         "refs/heads/main",
       ).quiet.size,
     ).toBe(0);
+  });
+
+  it("says nothing of kept commits when a branch deleted is still another branch's tip, or a merged pull request's head", async () => {
+    const r = await repository("private");
+    const { engine } = fakeEngine((h) => stored(h));
+    const claim = await pushClaim(OWNER);
+    const make = (name: string, at: string) => ({
+      ref: "refs/heads/" + name,
+      old: ZERO_OID,
+      new: at,
+    });
+    const drop = async (name: string, at: string) =>
+      (
+        (await push(
+          claim,
+          r.name,
+          [{ ref: "refs/heads/" + name, old: at, new: ZERO_OID }],
+          engine,
+        )) as { report: { links?: readonly { text: string }[] } }
+      ).report.links?.length ?? 0;
+    await push(
+      claim,
+      r.name,
+      [make("main", A), make("same", A), make("merged", B), make("alone", C)],
+      engine,
+    );
+    await sql(r.repoId, (s) => {
+      s.exec(
+        "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, merged_oid, merged_at, act) VALUES (7, 'merged', ?, ?, 'main', ?, ?, 1, 0)",
+        B,
+        r.repoId,
+        A,
+        "d".repeat(40),
+      );
+    });
+    expect(await drop("same", A)).toBe(0);
+    expect(await drop("merged", B)).toBe(0);
+    expect(await drop("alone", C)).toBe(2);
   });
 
   it("takes a push as a CI job's own seal while its job runs, by its permissions, and not once a re-run replaces it", async () => {
@@ -2156,6 +2195,8 @@ describe("RepoService POST /git/receive", () => {
               "ci/learn",
               "merge/base",
               "overlaps/sweep",
+              "overlaps/moved",
+              "overlaps/touched",
             ].includes(type),
           )
           .sort(),
@@ -2555,6 +2596,7 @@ describe("RepoService POST /git/receive", () => {
       ["refs/heads/maps", C],
     ]);
     await sql(r.repoId, (s) => {
+      OverlapsSql.forget(s);
       s.exec(
         "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, agent_id, pushed_at) VALUES ('refs/heads/maps', 'main', '', 'src/map.ts', ?, ?)",
         OTHER_ID,
@@ -2652,6 +2694,7 @@ describe("RepoService POST /git/receive", () => {
       ["refs/heads/maps", C],
     ]);
     await sql(r.repoId, (s) => {
+      OverlapsSql.forget(s);
       s.exec(
         "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, agent_id, pushed_at) VALUES ('refs/heads/maps', 'main', '', 'src/map.ts', ?, ?)",
         OTHER_ID,
@@ -2718,6 +2761,7 @@ describe("RepoService POST /git/receive", () => {
       ...names.map((n): [string, string] => [`refs/heads/${n}`, C]),
     ]);
     await sql(r.repoId, (s) => {
+      OverlapsSql.forget(s);
       names.forEach((n, i) =>
         s.exec(
           "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, agent_id, pushed_at) VALUES (?, 'main', '', 'src/map.ts', ?, ?)",

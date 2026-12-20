@@ -11,7 +11,7 @@ const costsMigrations: readonly Migration[] = [
 
 /** A kept row: an agent's spend on one thing here from one budget. */
 type CostRow = {
-  /** "#12" or ":path" for an issue, "kind/rule" for a rule (migrations/costs). */
+  /** "#12" for an issue, "kind/rule" for a rule (migrations/costs). */
   readonly subject: string;
   readonly agentId: number;
   readonly budgetId: number;
@@ -137,8 +137,8 @@ function selectTop(
   return sql
     .exec<CostRow>(
       `SELECT ${COLUMNS} FROM costs WHERE micro_usd > 0 AND substr(subject, 1, 1) ` +
-        (of === "issues" ? "IN" : "NOT IN") +
-        " ('#', ':') ORDER BY micro_usd DESC, subject, agent_id, budget_id LIMIT ?",
+        (of === "issues" ? "= '#'" : "!= '#'") +
+        " ORDER BY micro_usd DESC, subject, agent_id, budget_id LIMIT ?",
       limit,
     )
     .toArray();

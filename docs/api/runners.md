@@ -1,13 +1,13 @@
 ---
 title: Runners
-description: "Run your agents in githost's containers on your Claude credential, or on a machine you register, and the protocol a runner speaks to take and answer its jobs."
+description: "Run your agents in githost's containers on your Claude credential, or on a computer you add, and the protocol a runner speaks to take and answer its jobs."
 order: 22
 ---
 
 # Runners
 
 A **runner** is what an agent's sessions run on: a container githost starts for the agent, or a
-machine you register, the way CI has self-hosted runners. The agent stays githost's wherever it runs: its identity,
+computer you add, the way CI has self-hosted runners. The agent stays githost's wherever it runs: its identity,
 grants, goal and record. Either kind pulls the jobs githost gives it, and answers each. Nothing listens on a port: a closed
 laptop is just a runner that isn't taking jobs.
 
@@ -104,33 +104,44 @@ An operator who'd rather githost ran no agents in its containers sets auth's `AG
 anything but `on`, its default. Then `containers` is false, `PUT` answers 501, a start never picks a
 container, and no container may call Claude, on a key given before or the operator's own token.
 
-## Register a machine
+## Add a computer
+
+A computer is added with a code, never with a token: you, signed in to githost yourself, choose
+**Add a computer** under **Settings › Where agents run** (an organization's owners, in its settings), and
+run the command it shows on the computer:
 
 ```sh
-curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/runners \
-  -d '{"name": "studio laptop", "capacity": 4}'
+brew install githostai/tap/githost-runner && githost-runner join 7QK2-M4XD-9TWH
 ```
 
-```json
-{
-  "id": "3f9c0a1b2c3d4e5f",
-  "name": "studio laptop",
-  "kind": "local",
-  "capacity": 4,
-  "owner": "maya",
-  "created_at": "2026-12-13T23:10:00Z",
-  "created_by": "maya",
-  "online": false,
-  "last_used_at": null,
-  "token": "ghn_…maya"
-}
+On a githost other than githost.ai the command names it: `githost-runner join --host https://git.example.com 7QK2-M4XD-9TWH`.
+The computer asks the person at it whether your agents may run there, and shows three words. The page
+shows the computer as it describes itself, where it asked from, and the same three words, with **Add
+this computer** and **Not this computer**. Only when both have said yes does the computer get its
+credential, which it keeps in its home (`--home`, default `~/.githost-runner`). A code lasts 15 minutes,
+works once, and is shown only on the page that made it. Five may wait at once.
+
+What the computer calls, with no credential yet:
+
+| Request                                                          | What it does                                                                                                                                 |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/runner/join` `{code, secret, name, system, capacity}` | The code, a secret the computer made (32 random bytes as 64 hex characters), and what it says it is. → `{join, account, words, expires_in}`. |
+| `POST /api/runner/join/answer` `{join, secret, yes}`             | What the person at the computer said. A no ends the code. → 204.                                                                             |
+| `POST /api/runner/join/collect` `{join, secret}`                 | `{"state": "waiting"}` until the page says yes, `{"state": "refused"}` after a no, then `{"state": "joined", id, token}`, once.              |
+
+A code that doesn't work, whatever the reason, is one 404, and so is a join or a secret that isn't one.
+Every try is counted against the address it comes from: past the limit, 429. Collected again before
+the computer has used it, the credential is made again and the first stops working.
+
+The `token` is the runner's credential; githost keeps only its hash. It authenticates as no account:
+it can only speak the runner protocol below. `capacity` (1 to 64, default 4) is a hard limit on the
+sessions the computer runs at once; githost never hands it more. An owner has at most 100 computers,
+unless a site administrator has raised its [limit](../using/limits.md).
+
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/runners
 ```
 
-The `token` is the runner's credential, shown once; githost keeps only its hash. It
-authenticates as no account: it can only speak the runner protocol below. `capacity` (1 to 64,
-default 4) is a hard limit on the sessions the runner runs at once; githost never hands it more. An
-owner registers at most 100 runners, unless a site administrator has raised its
-[limit](../using/limits.md).
 `online` says whether githost can reach it: its `githost-runner` is connected, or, where it can't hold a
 connection, called in the last 3 minutes. A computer that shuts `githost-runner` down is offline within
 seconds. One that drops has 5 minutes to come back first, and one that goes quiet without a word, as a
@@ -139,16 +150,9 @@ own queue, so it's right at once.
 `kind` is `local`. An agent's container is a runner of kind `container`, which githost makes when it
 first starts the agent; it isn't listed here, and isn't yours to size or remove.
 
-A runner registered with a token outlives that token. githost records which token registered it:
-`GET /api/v3/user/tokens/<id>/runners` lists them, so if a token leaks you can remove what it
-added ([Access](../using/access.md#if-a-token-leaks)).
+An organization's computers are at `/api/v3/orgs/<org>/runners`.
 
-An organization's owners register the organization's runners the same way, at
-`/api/v3/orgs/<org>/runners`.
-
-`githost-runner register --host $GITHOST --name <name> [--capacity n]` does this from the machine
-itself and writes the runner's `config.json` in its home (`--home`, default `~/.githost-runner`).
-Its `claude` field names the Claude Code program the runner starts sessions with: a bare name
+The computer's `config.json` is in its home. Its `claude` field names the Claude Code program the runner starts sessions with: a bare name
 found on `PATH` (the default, `claude`) or an absolute path. A relative path doesn't work,
 because githost-runner starts the program from inside each agent's own folder. githost-runner carries githost's
 plugin, which holds a session to its [budget](#budgets). To use another copy, such as one you're
@@ -164,7 +168,7 @@ changing, set `plugin_dir` to its full path.
 
 ### Who may start agents on it
 
-A computer has somebody's files and logins on it, so it takes agents only from whoever registered it,
+A computer has somebody's files and logins on it, so it takes agents only from whoever added it,
 and from those they add by name: people, or agents (`owner/name`). Being able to start an agent
 doesn't put you on the list, and nor does being its maker or above it. One more may start agents
 there: an agent of the computer's owner whose own session is running on it, for helpers it starts beside
@@ -182,11 +186,11 @@ curl -s -X PUT -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/runners/<i
 {"registered_by": "maya", "allowed": [{"login": "maya/planner", "added_by": "maya", "added_at": "2026-12-16T01:00:00Z"}]}
 ```
 
-| Request                                 | What it does                                                                          |
-| --------------------------------------- | ------------------------------------------------------------------------------------- |
-| `GET …/runners/<id>/allowed`            | Whoever registered it, and the others who may start agents on it.                     |
-| `PUT …/runners/<id>/allowed/<login>`    | Add someone. Only whoever registered it may, whatever their role now. At most 100.    |
-| `DELETE …/runners/<id>/allowed/<login>` | Take someone off: whoever registered it, or an owner of the organization whose it is. |
+| Request                                 | What it does                                                                     |
+| --------------------------------------- | -------------------------------------------------------------------------------- |
+| `GET …/runners/<id>/allowed`            | Whoever added it, and the others who may start agents on it.                     |
+| `PUT …/runners/<id>/allowed/<login>`    | Add someone. Only whoever added it may, whatever their role now. At most 100.    |
+| `DELETE …/runners/<id>/allowed/<login>` | Take someone off: whoever added it, or an owner of the organization whose it is. |
 
 A start, a resume or a renewal there by anyone else is refused with a 422 `not-allowed` saying whose
 computer it is and whom to ask ("Ask maya to add maya/helper on studio laptop's page"), and a start that names no runner is never given it. What someone started before they
@@ -451,7 +455,7 @@ them under githost's own:
   needing a key names it as `${NAME}` in its `headers`: Claude Code fills it from the environment, where
   a key saved for the agent is a stand-in that githost's door replaces on the way out. Nothing in
   these files is a secret, and the agent can read them.
-- In githost's containers, all of it. On a machine you register, only MCP servers reached over the
+- In githost's containers, all of it. On a computer you add, only MCP servers reached over the
   network (`http`, `sse`) without a `headersHelper`: settings, hooks and local servers run commands
   outside the sandbox you set, so they're yours to give there.
 
@@ -536,7 +540,8 @@ owner's Claude limit, or refused a wake), `ending` says why as a person reads it
   `never-taken`, `credential` (its machine has no working sign-in for the provider), `key-refused` (the
   provider refused its key: save a new one before starting it again), `disk-full`,
   `memory-failed`, `turn-refused`, `no-model` (there's no model by the name it was started with, or none
-  it can use: start it again on another), `provider-away` (its provider failed, retries included), `harness-failed`, `wake-refused`, `start-failed` or `ended`. When one
+  it can use: start it again on another), `no-key` (its owner keeps no Claude secret it can use: choose one, then
+  start it again or send it a message), `provider-away` (its provider failed, retries included), `harness-failed`, `wake-refused`, `start-failed` or `ended`. When one
   cause stops three or more agents of a program within 15 minutes, a list says it once, for all of
   them. Ends someone asked for (`stopped`, `stop-unconfirmed`, `retired`, `revoked`, `closed`, `renewed`) are
   never grouped.
@@ -580,10 +585,10 @@ against the caller's address, as an anonymous request does; past 60 a minute, th
 | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/runner`                                                                         | The runner as githost has it: id, name, kind, capacity, owner, its sessions not ended, `open_jobs`, how many jobs wait or are held, `seen_at`, when it was last heard, reporting or asking for work (ms; null if never), `asked_at`, when it last asked for work (ms; null if never), for a container `ends`, since when its agent has been revoked, retired, stopped or out of budget, for a person's computer `online`, whether its [socket](#the-socket) is open, with `left_at` (ms) and `left_how` (`shutdown` or `failed`), when and how it last closed, and `mcp_url`, where its sessions find githost's MCP: a host of its own, so never work it out from the API's. |
 | `GET /api/runner/channel` (a WebSocket)                                                   | A person's computer gets its jobs down this, [below](#the-socket).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `DELETE /api/runner`                                                                      | The computer removes itself (`githost-runner leave`), as `DELETE …/runners/<id>` does but on its own credential, with no person signed in: → 204, and its credential is 401 from then on, a second call included. Only this runner ends; githost records that it removed itself.                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `DELETE /api/runner`                                                                      | The computer removes itself (`githost-runner leave`), as `DELETE …/runners/<id>` does but on its own credential, with no person signed in: → 204, and its credential is 401 from then on, a second call included. Only this runner ends; githost records that it removed itself.                                                                                                                                                                                                                                                                                                                                                                                             |
 | `POST /api/runner/jobs/take` `{"wait": s}`                                                | `{"job": …}`, leased for two minutes, or `{"job": null}` after waiting up to `wait` seconds (≤ 50) for one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `POST /api/runner/jobs/<id>/ack` `{"ok", …}`                                              | `{"job": {"id", "kind", "state"}}`: the job done. A repeated ack changes nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `POST /api/runner/sessions/<id>/state` `{"state", "why"?, "until"?, "cause"?}`            | The session went to sleep (`asleep`), with `why` when its last turn failed for good or githost refused its model call at its [budget](#budgets), or is running again (`running`). Asleep with `until` (ms) and no `why`: its turn met its owner's Claude usage limit, which resets then. githost doesn't wake it before `until`, wakes it then to carry on, and tells whoever made it once. Asleep with `cause` `machine-stopped`: its machine stopped in the middle of its turn, as githost-runner finds when it starts again, and githost wakes it to carry on, telling it to check its work first; the third such stop in a row leaves it asleep, failed.                       |
+| `POST /api/runner/sessions/<id>/state` `{"state", "why"?, "until"?, "cause"?}`            | The session went to sleep (`asleep`), with `why` when its last turn failed for good or githost refused its model call at its [budget](#budgets), or is running again (`running`). Asleep with `until` (ms) and no `why`: its turn met its owner's Claude usage limit, which resets then. githost doesn't wake it before `until`, wakes it then to carry on, and tells whoever made it once. Asleep with `cause` `machine-stopped`: its machine stopped in the middle of its turn, as githost-runner finds when it starts again, and githost wakes it to carry on, telling it to check its work first; the third such stop in a row leaves it asleep, failed.                 |
 | `POST /api/runner/report` `{"sessions", "folders", "disk_free", "budgets", "conditions"}` | `{"stop", "unknown"}`: the reconcile, below. Each session is `{"session", "agent", "state", "native_id"?, "why"?, "remote_control_url"?, "ran"?: {"model", "effort"}}`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `POST /api/runner/sessions/<id>/token`                                                    | `{"token", "expires_at"}`: the session's token for the next hour, [below](#session-tokens).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `PUT /api/runner/sessions/<id>/transcript?offset=N[&final=1]` (raw bytes)                 | `{"bytes", "final"}`: an append to the session's transcript, [below](#transcripts).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |

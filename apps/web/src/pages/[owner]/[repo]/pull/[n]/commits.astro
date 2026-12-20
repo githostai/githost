@@ -3,7 +3,7 @@
 // newest stay and the middle is a "N more" row (MoreRow, lib/paging.ts moreWindow): at most three
 // reads of the list, whatever its length; Load more opens ?commits_page=.
 //
-// The repository (2); the pull (1) and the people it names (1); then each page of its commits,
+// The repository (2); the pull (1), the people it names (1) and whose fork its head is in (1, a fork's only); then each page of its commits,
 // compare's from its base to its head with their authors' accounts (2 each, at most 3 pages). At
 // most 10. An open pull is compared with its base branch as it is now (so work merged in from the
 // base isn't the pull's own); a closed or merged one with the base it was opened or merged against.

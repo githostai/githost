@@ -53,6 +53,13 @@ import {
   projectDir,
   restoreProject,
 } from "./backup-projects.ts";
+import {
+  backupStatuses,
+  restoreStatuses,
+  speakersOf,
+  statusOwners,
+  type StatusesBackedUp,
+} from "./backup-statuses.ts";
 import { env } from "./env.ts";
 import type {
   RestoreCounts,
@@ -205,6 +212,8 @@ export interface Failure {
   repo?: string;
   /** A Project, as `owner/number`. */
   project?: string;
+  /** Whose statuses: an owner, or every one's. */
+  statuses?: string;
   account?: string;
   step?: string;
   grant?: string;
@@ -2125,6 +2134,8 @@ export async function backupAll(
   storeDamaged: { repo: string; packs: string[] }[];
   /** The Projects saved, by `owner/number`; null when it isn't an administrator's token. */
   projects: string[] | null;
+  /** The statuses saved, counted; null when it isn't an administrator's token, or they failed. */
+  statuses: StatusesBackedUp | null;
 }> {
   const done: string[] = [],
     failed: Failure[] = [],
@@ -2221,6 +2232,18 @@ export async function backupAll(
       failed.push({ project: "projects", error: (e as Error).message });
       log("projects: FAILED to list them");
     }
+  // Last, so a status said during the run is there with the issue it names.
+  let statuses: StatusesBackedUp | null = null;
+  if (admin.status === 200)
+    try {
+      statuses = await backupStatuses(c, dir);
+      log(
+        `statuses: ${String(statuses.statuses)}, of ${String(statuses.owners)} accounts`,
+      );
+    } catch (e) {
+      failed.push({ statuses: "every account's", error: (e as Error).message });
+      log("statuses: FAILED");
+    }
   writeFileSync(
     join(dir, "backup.json"),
     JSON.stringify(
@@ -2234,12 +2257,13 @@ export async function backupAll(
         gone,
         storeDamaged,
         projects,
+        statuses,
       },
       null,
       2,
     ) + "\n",
   );
-  return { accounts, done, failed, gone, storeDamaged, projects };
+  return { accounts, done, failed, gone, storeDamaged, projects, statuses };
 }
 
 /**
@@ -2322,6 +2346,10 @@ async function nameRetired(
   }
   for (const p of projects)
     for (const login of peopleOf(projectDir(from.root, p)))
+      if (!live.has(login.toLowerCase()))
+        missing.set(login.toLowerCase(), login);
+  for (const owner of statusOwners(from.root))
+    for (const login of speakersOf(from.root, owner))
       if (!live.has(login.toLowerCase()))
         missing.set(login.toLowerCase(), login);
   let named = 0;
@@ -2521,6 +2549,24 @@ export async function restoreAll(
         repos: { [key]: { state: "failed", error: (e as Error).message } },
         counts,
         failed: [fail(`project ${name}`, (e as Error).message)],
+      });
+    }
+  }
+  // Then what was said, which names issues of the repositories back now. Each owner's is kept as
+  // `_statuses/<owner>` among the run's states; sent again, a page changes nothing.
+  for (const owner of statusOwners(from.root)) {
+    if (INTERFACE_OWN.has(owner.toLowerCase())) continue;
+    const key = `_statuses/${owner}`;
+    const was = states.get(key);
+    if (was?.state === "done" || was?.state === "failed") continue;
+    try {
+      await say({ repos: { [key]: { state: "begun", id: null } } });
+      await restoreStatuses(c, from.root, owner, back);
+      await say({ repos: { [key]: { state: "done" } } });
+    } catch (e) {
+      await say({
+        repos: { [key]: { state: "failed", error: (e as Error).message } },
+        failed: [fail(`statuses of ${owner}`, (e as Error).message)],
       });
     }
   }

@@ -966,7 +966,6 @@ function budgetSpent(ev: Events.Val): Shaped {
       budget: { login, id, type },
       issue: {
         number: num(ev.payload, "issue") ?? null,
-        path: text(ev.payload, "path") ?? null,
         title: text(ev.payload, "title") ?? null,
       },
     };
@@ -1163,7 +1162,6 @@ function protection(
 ): Shaped {
   const id = num(ev.payload, "id");
   const rule = eventRule(ev.payload["rule"]);
-  // Recorded before events kept the rule.
   if (id === undefined || rule === undefined) return () => null;
   const facts = {
     id,

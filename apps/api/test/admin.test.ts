@@ -1531,12 +1531,15 @@ describe("an administrator's restored agent grant (PUT /api/admin/accounts/:logi
       },
     );
     const set = w.sent.find((s) => s.to === "account" && s.method === "PUT");
+    const tree = w.sent.find((s) => s.path === "/tree");
     return {
       status: r.status,
       answered: field(r.body, "chosen"),
       sent: set === undefined ? undefined : field(set.body, "chosen"),
       directory: w.sent.filter((s) => s.to === "directory").length,
       trees: w.sent.filter((s) => s.path === "/tree").length,
+      // The seal its GET /tree went with: auth's takes a front's `tree`, never S(api, admin).
+      treeSeal: tree === undefined ? undefined : await claimAt(tree, "auth"),
     };
   };
   const KEPT = {
@@ -1569,6 +1572,7 @@ describe("an administrator's restored agent grant (PUT /api/admin/accounts/:logi
       // The chooser with the agent, the repositories in one batch, and its chain once.
       directory: 2,
       trees: 1,
+      treeSeal: { iss: "api", purpose: "tree", acting: "for" },
     });
   });
 

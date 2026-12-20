@@ -278,25 +278,6 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "auth, for this account, records {agentId} under the token that is about to issue that agent a token. A repeat changes nothing. 204.",
   },
   {
-    aspect: "credential",
-    method: "GET",
-    path: "/tokens/:tokenId/runners",
-    accepts: [principal],
-    subrequests: 0,
-    summary:
-      "The runners a personal token (or a session it opened) registered, for the person or an organization, by id (?after=&limit=, ≤100 a page), live or revoked token: the account itself, on a full credential.",
-  },
-  {
-    aspect: "credential",
-    method: "POST",
-    path: "/tokens/:tokenId/runners",
-    accepts: [service(["auth"], "runner")],
-    subrequests: 0,
-    summary:
-      "auth, for this account, records {ownerId, runnerId, name} under the token that is about to register that runner for an organization. A repeat changes nothing. 204.",
-    rows: { read: 10, written: 0 },
-  },
-  {
     aspect: "agents",
     method: "POST",
     path: "/tokens/replace",
@@ -667,15 +648,88 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "A page of the owner's agents, by name or as a tree (?tree=1), to the owner and an organization's members (whichMembers, 1). Each one's run, spend, stop and readiness, and whether its chain starts from someone who left the org, are its home Tenant's listing row (GET /agents/listing/rows, 1 for the page). ?creator= narrows it to one creator's, and a creator may read its own (an agent its children, a member what they made).",
     rows: { read: 20, written: 0 },
   },
+  // Adding a computer with a code (src/join/; program projects/runner/plans/join-with-code.md).
   {
-    aspect: "runner",
+    aspect: "join",
     method: "POST",
-    path: "/runners",
+    path: "/joins",
+    accepts: [principal],
+    // Whether they own the organization (1), and whose the code is, once more on a clash (D1, 2).
+    subrequests: 3,
+    rows: { read: 120, written: 12 },
+    summary:
+      "A code for adding one computer, {id, code, expiresAt}: shown this once and good for 15 minutes. Whoever may add a computer, signed in themselves (403 for any token, or a browser one opened). Only its hash is kept, and whose it is in signin D1. At most 5 wait at a time.",
+  },
+  {
+    aspect: "join",
+    method: "GET",
+    path: "/joins/:id",
+    accepts: [principal],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "How a code stands, for whoever may say yes to it: its state, and the computer that answered, as it says it is, from where, with the three words it shows. 404 once it has run out.",
+  },
+  {
+    aspect: "join",
+    method: "POST",
+    path: "/joins/:id/add",
+    accepts: [principal],
+    subrequests: 1,
+    rows: { read: 120, written: 2 },
+    summary:
+      "{words}: the page's yes, to the computer that showed those words and whose person has said yes there. Again, it's as it was. 404 for anything else.",
+  },
+  {
+    aspect: "join",
+    method: "POST",
+    path: "/joins/:id/refuse",
     accepts: [principal],
     subrequests: 2,
+    rows: { read: 10, written: 2 },
     summary:
-      "Register a runner: the person itself, or an org owner (whichMembers, 1). Its credential is answered once. Registered on a personal token, it's recorded under it, at the person's Account when the runner is an organization's (1).",
-    rows: { read: 10, written: 7 },
+      "Not this computer: the code is done, and its row in signin D1 goes if no computer answered (1). 204.",
+  },
+  {
+    aspect: "join",
+    method: "POST",
+    path: "/joins/answer",
+    accepts: [service(["auth"], "join")],
+    subrequests: 0,
+    rows: { read: 10, written: 2 },
+    summary:
+      "A computer has the code (POST /service/join): the first to answer has it, in one write. Answers whose code it is and three words picked at random.",
+  },
+  {
+    aspect: "join",
+    method: "POST",
+    path: "/joins/:id/said",
+    accepts: [service(["api"], "join")],
+    subrequests: 0,
+    rows: { read: 10, written: 2 },
+    summary:
+      "{secret, yes}: what the person at the computer said. A no ends the code. 404 for another's secret. 204.",
+  },
+  {
+    aspect: "join",
+    method: "POST",
+    path: "/joins/:id/collect",
+    accepts: [service(["api"], "join")],
+    // Whether whoever said yes still owns the organization (1) and is still somebody (1), the computer's queue (1).
+    subrequests: 3,
+    rows: { read: 120, written: 8 },
+    summary:
+      "{secret}: the computer's credential, made now and shown this once, when both sides have said yes; `waiting`, writing nothing, until then; `refused` once either said no. Collected again before it's used, another takes its place.",
+  },
+  {
+    aspect: "join",
+    method: "GET",
+    path: "/stands",
+    accepts: [service(["auth"], "join")],
+    subrequests: 0,
+    rows: { read: 5, written: 0 },
+    summary:
+      "Whether this person's account is in use, for an organization they added a computer to.",
   },
   {
     aspect: "runner",
@@ -920,7 +974,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
     summary:
-      "Its goal, the last call on one, and whether the caller may call it now (whoever may read its sessions, 2). `goal` is null when it has none: never set, cleared or called done.",
+      "Its goal, the last call on one, and whether the caller may call it now, and why its live session rests (whoever may read its sessions, 2; a colleague gets the sentence alone, 1 more). `goal` is null when it has none: never set, cleared or called done.",
   },
   {
     aspect: "goal",
@@ -966,7 +1020,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{version, as: waiting | idle | stalled, on?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested), and at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch), an idle goal is worked on again. 204, also for a goal changed since.",
+      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested), and at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch), an idle goal is worked on again. 204, also for a goal changed since.",
     rows: { read: 30, written: 12 },
   },
   {
@@ -1421,6 +1475,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "What one call to Claude used, as the engine read Claude's answer at its door, on its claim for this agent's container: the spend of an agent in githost's own container, on its newest such session, once per call, priced and written to the budget that let it go (`budgetId`, POST /claude/spend; or the one it spends from now), its own or one above it (POST /budget/below/spend, 1, and 1 for each it's passed on to). When that can't be reached, with the next call or from the agent's queue (budget/told).",
+    rows: { read: 26, written: 8 },
   },
   {
     aspect: "usage",
@@ -1573,6 +1628,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At the budget an agent below spends from (auth `budget`, for that agent): what its calls came to, as running totals (`runs`): each is sent whole, and the larger of it and what's here is kept, so one sent again changes nothing (2 W). Or who to ask instead as POST /budget/below/ask answers, with what this budget has of each total (`had`), for the rest to go on to the other. With `letGo`, this budget let the call go, and takes its cost though the agent has a share of its own by now. Who hears that it's spent or running low hears it from this account's queue.",
+    rows: { read: 15, written: 8 },
   },
   {
     aspect: "budget",
@@ -1582,7 +1638,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "May the agent asking, on its own seal, hand this one money: it made it (or auth says so, for it), or it has agents: write in its organization and isn't under it (DeputyOps: its Tenant and Account, 2, and its chain, 1). Answers whether this one has a budget of its own. 409 when that isn't what the asker saw (`was`).",
-    rows: { read: 10, written: 0 },
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "budget",
@@ -1601,7 +1657,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Money from another budget (auth `budget`): a share handed to this agent, or one given out from here coming back, when it was lowered, retired or never made. Once by its entry's id, however often it's sent. Or `ask`: the budget it goes to instead, when this account spends from another's.",
-    rows: { read: 5, written: 5 },
+    rows: { read: 30, written: 8 },
   },
   {
     aspect: "budget",
@@ -1621,6 +1677,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "Fund this agent: its person owner, a person in its chain or an owner of its organization (the organization's Tenant says, 1), or an administrator (the caller's Account says it is one, 1). One with no budget of its own gets one, and whether the one it spent from was spent is asked there first (1, and 1 for each it's passed on to). Never itself: an agent hands on its own (PUT /budget/children/:id). It's told on its own Inbox from its queue (budget/tell), after the answer, so its session goes on. The owner's list hears the change from the agent's queue (session/listed).",
+    rows: { read: 35, written: 10 },
   },
   {
     aspect: "budget",
@@ -1630,6 +1687,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell).",
+    rows: { read: 30, written: 10 },
   },
   {
     aspect: "budget",
@@ -2061,6 +2119,15 @@ const PUBLIC_ROUTES: readonly AuthPublic[] = [
  * asks the caller's Account whether it is one (1 subrequest), unless auth is the caller.
  */
 const SERVICE_ROUTES: readonly Route[] = [
+  {
+    aspect: "join",
+    method: "POST",
+    path: "/service/join",
+    accepts: [service(["api"], "join")],
+    subrequests: 2,
+    summary:
+      "A computer's code, with the secret it made and what it calls itself: whose code it is, taken from signin D1 as it's read (1), then that account's POST /joins/answer (1). One 404 for a code that was never made, has run out or was used.",
+  },
   {
     aspect: "ratelimit",
     method: "POST",

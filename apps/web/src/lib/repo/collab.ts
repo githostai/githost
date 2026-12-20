@@ -16,6 +16,7 @@ import {
   batch,
   builtinBot,
   isAgentId,
+  reposByIds,
 } from "@githost/directory/read";
 import { bodiesHtml, candidates } from "@githost/rest/bodies";
 import { NOBODY } from "@githost/repo/issues";
@@ -35,7 +36,6 @@ import {
   type PullCommit,
   type CheckSource,
   type GroupCheck,
-  type ImportedFrom,
   type Issue,
   type IssueDependencies,
   type IssueDependency,
@@ -422,21 +422,14 @@ export interface IssueRow {
   readonly blocked: boolean;
 }
 
-/** Who opened an issue: an account, or the name an imported one's commit wrote, with no login. */
+/** Who opened an issue: an account, or nobody's ("ghost"), with no login. */
 type Opener =
   | { readonly login: string; readonly kind: "user" | "agent" }
   | { readonly login: null; readonly name: string };
 
-/**
- * Who opened an issue, as a row names them. Credited to nobody (an import githost couldn't tie to an
- * account), it's the name its commit wrote, unlinked, never the account id 0.
- */
+/** Who opened an issue, as a row names them. Opened by nobody, it's "ghost", unlinked, never the account id 0. */
 function openerOf(i: Issues.Val, who: People): Opener {
-  if (i.author.accountId === NOBODY)
-    return {
-      login: null,
-      name: i.importedFrom?.identity.replace(/\s*<[^>]*>$/, "") ?? "ghost",
-    };
+  if (i.author.accountId === NOBODY) return { login: null, name: "ghost" };
   const { login, type } = who(i.author.accountId);
   return { login, kind: type === "Bot" ? "agent" : "user" };
 }
@@ -667,7 +660,6 @@ export function commentOf(
     updated_at: writtenAt(c.updatedAt ?? c.createdAt),
     reactions: reactionsOf(c.reactions, mine),
     event: "commented",
-    ...importedOf(c.importedFrom),
     ...(c.reach === undefined || c.reach.length === 0
       ? {}
       : {
@@ -686,23 +678,6 @@ export function commentOf(
           })),
         }),
   };
-}
-
-/** An imported issue's or comment's `imported_from`, present only when it was imported. */
-function importedOf(f: Issues.ImportedFrom | undefined): {
-  imported_from?: ImportedFrom;
-} {
-  return f === undefined
-    ? {}
-    : {
-        imported_from: {
-          path: f.path ?? null,
-          sha: f.sha,
-          identity: f.identity,
-          credit: f.credit,
-          mapped_in: f.mappedIn,
-        },
-      };
 }
 
 /** Where the page names the repositories, for cross-references: this one. */
@@ -1043,7 +1018,6 @@ export function issueOf(
     closed_by: i.closedBy === null ? null : who(i.closedBy.accountId),
     reactions: reactionsOf(i.reactions, viewer.reactions),
     viewer: viewerOf(viewer),
-    ...importedOf(i.importedFrom),
   };
 }
 
@@ -1103,7 +1077,42 @@ export function pullQueueEntry(p: Pulls.Val, who: People): QueueEntry | null {
     : queueEntryOf(p.queueEntry, p.base.ref, who);
 }
 
-/** A pull request as its pages' header reads it: GET /pulls/:n (1), then its people (1). */
+/** What headRepoIds reads of a pull: its repository, and its head's. */
+type HeadOf = Pick<Pulls.Stored, "repoId" | "head">;
+
+/** The other repository a pull's head is in, when it isn't this one's and isn't deleted: its id, else none. */
+export const headRepoIds = (p: HeadOf): number[] =>
+  p.head.repoId === p.repoId || p.head.goneAt !== null ? [] : [p.head.repoId];
+
+/**
+ * Who owns the fork a pull's head is in, by repository id, from its directory row (1, none for a
+ * pull from this repository). Every reader of the pull is told the owner's login, as GitHub's
+ * head label (`owner:branch`) tells them, whether or not they may read the fork: never its name.
+ */
+export async function headOwners(
+  s: Services,
+  p: HeadOf,
+): Promise<ReadonlyMap<number, string>> {
+  const ids = headRepoIds(p);
+  if (ids.length === 0) return new Map();
+  s.budget.spend("directory the fork's owner");
+  const rows = await reposByIds(await s.directory(), ids);
+  return new Map([...rows].map(([id, r]) => [id, r.owner]));
+}
+
+/** The pull with its fork's owner (headOwners), where its row was found. */
+export function withHeadOwner(
+  pull: Pull,
+  p: HeadOf,
+  owners: ReadonlyMap<number, string>,
+): Pull {
+  const owner = headRepoIds(p).map((id) => owners.get(id))[0];
+  return owner === undefined
+    ? pull
+    : { ...pull, head: { ...pull.head, owner } };
+}
+
+/** A pull request as its pages' header reads it: GET /pulls/:n (1), then its people and its fork's name (1 each). */
 export async function readPull(
   s: Services,
   repoId: number,
@@ -1112,16 +1121,23 @@ export async function readPull(
   const stored = await onRepo(s, "repo pull", (a) =>
     PullsClient.get(a, repoId, number),
   );
-  const who = await people(s, [
-    ...pullIds(stored),
-    ...(stored.queueEntry === null ? [] : queueIds([stored.queueEntry])),
+  const [who, owners] = await Promise.all([
+    people(s, [
+      ...pullIds(stored),
+      ...(stored.queueEntry === null ? [] : queueIds([stored.queueEntry])),
+    ]),
+    headOwners(s, stored),
   ]);
   return {
     stored,
-    pull: {
-      ...pullOf(stored, who),
-      merge_queue_entry: pullQueueEntry(stored, who),
-    },
+    pull: withHeadOwner(
+      {
+        ...pullOf(stored, who),
+        merge_queue_entry: pullQueueEntry(stored, who),
+      },
+      stored,
+      owners,
+    ),
     who,
   };
 }

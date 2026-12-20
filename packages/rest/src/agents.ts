@@ -418,6 +418,8 @@ export interface ListingAsk {
   readonly readyForYou: boolean;
   /** One of the owner's agents, by name: those it made itself. Status order only. */
   readonly creator: string | null;
+  /** Each row with the viewer's own conversation with it (`with_me`). */
+  readonly withMe: boolean;
 }
 
 /** A page of listing rows; `total` only with `creator`: how many live agents it made. */
@@ -473,6 +475,7 @@ export function listingAskOf(params: URLSearchParams): ListingAsk | null {
     below: name,
     readyForYou,
     creator: maker,
+    withMe: false,
   };
 }
 
@@ -526,11 +529,37 @@ export function creatorIn(
     : { login: agent.login, type: "Bot" };
 }
 
-/** The accounts a row names besides its creator: who set its goal, and who last called it. */
+/**
+ * The accounts a row names besides its creator: who set its goal, who last called it, and, with the
+ * viewer's own conversation, everyone above it. Most rows share theirs, so a page names each once.
+ */
 export function namedIn(a: Tenant.Listing.Listed): number[] {
   const h = a.held;
-  if (h === null) return [];
-  return h.lastCall === null ? [h.setBy] : [h.setBy, h.lastCall.by];
+  return [
+    ...(h === null ? [] : [h.setBy]),
+    ...(h === null || h.lastCall === null ? [] : [h.lastCall.by]),
+    ...(a.withMe?.chain ?? []),
+  ];
+}
+
+/** The viewer's own conversation with it, with who else reads it by login, nearest first. */
+function withMeOf(names: Named, w: Tenant.Listing.WithMe) {
+  const said = (m: Tenant.Listing.Message) => ({
+    body: m.text,
+    cut: m.cut,
+    at: iso(m.at),
+  });
+  return {
+    readers:
+      w.chain === null
+        ? null
+        : w.chain.map((id) => creatorIn(names, id)?.login ?? String(id)),
+    last:
+      w.last === null
+        ? null
+        : { ...said(w.last), heard_at: iso(w.last.heardAt) },
+    next: w.next === null ? null : said(w.next),
+  };
 }
 
 /**
@@ -706,14 +735,15 @@ export function listedShape(
             issue:
               s.issue === null
                 ? null
-                : "number" in s.issue
-                  ? { repository: s.issue.repo, number: s.issue.number }
-                  : { repository: s.issue.repo, path: s.issue.path },
+                : { repository: s.issue.repo, number: s.issue.number },
             at: iso(s.at),
           },
     status_withheld: a.statusWithheld,
     ready_for_you: a.readyForYou,
     changed_at: iso(a.changedAt === 0 ? null : a.changedAt),
+    // The viewer's own newest message to it, when it was heard and what it sent them next, with
+    // everyone above it, who reads what it's sent. Only where a page asks (with_me).
+    ...(a.withMe === undefined ? {} : { with_me: withMeOf(names, a.withMe) }),
   };
 }
 
@@ -742,6 +772,7 @@ async function listingPage(
       ready: ask.readyForYou,
       creator: ask.creator ?? (ask.sort === "status" ? self : null),
       repo: null,
+      withMe: ask.withMe,
       after: keyOf(q, "agents") ?? null,
       limit,
     },

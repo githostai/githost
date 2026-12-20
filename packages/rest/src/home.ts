@@ -234,6 +234,11 @@ function stopsShape(origin: string, r: OwnersRead<Tenant.Listing.Incidents>) {
       until: iso(i.until),
       next: nextShape(i.cause, i.until),
       agents_count: i.agents,
+      // Where it stopped one agent, that one, so a page can name it and offer what puts it right.
+      agent:
+        i.agents === 1 && i.agent !== null
+          ? { login: login(owner) + "/" + i.agent }
+          : null,
       agents_url:
         origin +
         "/api/v3/" +
@@ -444,7 +449,11 @@ function spendShape(
  * the person's organizations (1), each owner's GET /agents/listing (≤ MAX_OWNERS, at once), then the
  * names of the owners and of who made the agents shown (1).
  */
-export async function homeStatuses(deps: Deps, q: PageQuery) {
+export async function homeStatuses(
+  deps: Deps,
+  q: PageQuery,
+  { withMe = false }: { readonly withMe?: boolean | undefined } = {},
+) {
   const limit = limitOf(q);
   const after = keyOf(q, "agents") ?? null;
   if (after !== null && !/^\d+\.\d+$/.test(after))
@@ -462,6 +471,7 @@ export async function homeStatuses(deps: Deps, q: PageQuery) {
           ready: false,
           creator: null,
           repo: null,
+          withMe,
           after,
           limit,
         },

@@ -20,7 +20,8 @@ const SIGNIN_MIGRATIONS: readonly string[] = [
   "0004-device.sql",
   "0005-role-compare.sql",
   "0006-role-compare-faults.sql",
-  "0007-role-compare-done.sql",
+  "0007-computer-joins.sql",
+  "0008-role-compare-done.sql",
 ];
 
 /** Most identities one person may link, and most invites listed. */

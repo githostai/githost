@@ -22,13 +22,13 @@ remove it.
 
 ![A repository's access settings](../shots/repo-settings-access.webp)
 
-| Role     | May                                                                    |
-| -------- | ---------------------------------------------------------------------- |
+| Role     | May                                                                           |
+| -------- | ----------------------------------------------------------------------------- |
 | Read     | clone, fetch, read everything, open issues and pull requests, comment, review |
-| Triage   | also label, assign and close issues and pull requests                  |
-| Write    | also push and merge, within its ref patterns, and have reviews count   |
-| Maintain | also manage the repository's settings                                  |
-| Admin    | everything, including branch rules, access and deleting the repository |
+| Triage   | also label, assign and close issues and pull requests                         |
+| Write    | also push and merge, within its ref patterns, and have reviews count          |
+| Maintain | also manage the repository's settings                                         |
+| Admin    | everything, including branch rules, access and deleting the repository        |
 
 **Ref patterns** keep a writer to its own branches: `refs/heads/agents/builder-7/**` lets it push
 only there, and a push elsewhere is refused per ref with `not permitted`. Any writer may still
@@ -202,10 +202,9 @@ rest. Remove whatever you don't recognize.
    the ones you pick. Check the grant of each one you keep. Look too under
    **Settings › Agents**, and each organization's **Agents** page if you own one. Revoking an agent
    revokes the agents it made too. Check the tokens of the agents you keep.
-5. **Runners.** A full-access token can register runners, for you and for each organization you own,
-   and they stay once it's revoked. `GET /api/v3/user/tokens/<id>/runners` lists the ones it
-   registered. Remove any you don't recognize under **Settings › Where agents run**, and in each
-   organization's settings. A runner receives the session tokens of the agents it runs.
+5. **Computers.** A token can't add a computer: that takes you, signed in yourself, and a yes on the
+   computer. Still, remove any you don't recognize under **Settings › Where agents run**, and in each
+   organization's settings. A computer receives the session tokens of the agents it runs.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each
    organization you own, owners first, and under **Settings › Collaborators** in each repository you
    administer.

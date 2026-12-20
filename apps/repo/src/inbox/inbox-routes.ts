@@ -139,7 +139,7 @@ const INBOX_ROUTES: readonly Route[] = [
     path: "/threads/count",
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
-    summary: 'The unread count, to at most 100 (the header\'s dot and "99+").',
+    summary: 'The unread count, to at most 10 (the header\'s dot, and "9+" in its label).',
     rows: { read: 10, written: 0 },
   },
   {
@@ -221,6 +221,8 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Move a read marker (the home feed, a project's record) unless it's later already, answering where it stood; at 0 only reads.",
+    // The marker's row by key, and its upsert.
+    rows: { read: 5, written: 5 },
   },
   {
     aspect: "slots",
@@ -293,7 +295,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
     summary:
-      "Whether the principal waits on a watch that answers once (a build, a commit, an issue or pull request closing), set in the last day: for the goal check at an agent's turn's end. Within a narrowed token's repositories.",
+      "The watch that answers once (a build, a commit, an issue or pull request closing) the principal waits on longest, of those set in the last day, and when it stops counting; or null: for the goal check at an agent's turn's end. Within a narrowed token's repositories.",
     // The write: an agent's first call to its Inbox keeps its chain and its scope, a row each, and a
     // class's request allows one. This can be that call; from then on it writes nothing.
     rows: { read: 20, written: 1 },

@@ -416,6 +416,34 @@ void describe("ending: a failure in a notice, in plain words", () => {
       "stopped: its model wasn't found. Start it again on another",
     );
   });
+  void it("says there's no Claude secret it can use, after a turn, a wake or a start was refused for it", () => {
+    for (const why of [
+      "its last turn failed: There's no secret for its model that it can use.",
+      "githost couldn't run it: There's no Claude credential for this agent to run on: mona can set ANTHROPIC_API_KEY as a Codespaces secret of mona",
+      "githost couldn't run it: ANTHROPIC_API_KEY isn't for this agent. Its person can choose it under “Which of your agents”, on that secret in Settings › Codespaces",
+    ]) {
+      const e = endingOf(
+        asleep({ wakeRefused: "failed: " + why, cause: null }),
+      );
+      assert.equal(e?.cause, "no-key", why);
+      assert.equal(e.why, "there's no Claude secret for it to use");
+    }
+    assert.deepEqual(
+      toldOf({
+        moment: "failed",
+        why: "wake-refused",
+        until: null,
+        detail:
+          "its last turn failed: There's no secret for its model that it can use.",
+        by: null,
+      }),
+      {
+        words:
+          "has no Claude secret it can use. Choose one for it in Settings › Codespaces, then start it again",
+        act: "start",
+      },
+    );
+  });
   void it("says a stop nothing confirmed may still be running, and opens its sessions", () => {
     const stopped = (detail: string | null) =>
       toldOf({
