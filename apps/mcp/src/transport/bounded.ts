@@ -1,8 +1,7 @@
-// Every answer mcp reads from another Domain or Worker, capped (the gateway's MAX_INNER and
-// boundedText, mcp.ts:516, program tests/parity/authority.ts A-677): an answer over 8 MiB is
-// refused with 413 and never read whole, so no tool can hold more than that in memory, whatever a
-// Domain's own page limits say. One wrapper over the bindings, made once per request, so every
-// client every tool calls is held to it.
+// Every answer mcp reads from another Domain or Worker, capped: an answer over 8 MiB is refused
+// with 413 and never read whole, so no tool can hold more than that in memory, whatever a Domain's
+// own page limits say. One wrapper over the bindings, made once per request, so every client every
+// tool calls is held to it.
 //
 // A declared length over the cap is refused before any byte is read; an answer without one is read
 // up to the cap and refused at the first byte past it.

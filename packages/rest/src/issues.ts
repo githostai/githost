@@ -428,7 +428,7 @@ export async function createMilestone(
   return milestoneShape(await shaping(deps, repo, actorIds(m.creator)), m);
 }
 
-// ---- A-417: the rest of GitHub's issue surface ----
+// ---- The rest of GitHub's issue surface ----
 
 /** GitHub's issue list filters, as read from the query. */
 export interface IssueListQuery extends PageQuery {
