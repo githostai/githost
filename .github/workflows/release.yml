@@ -18,9 +18,10 @@
 #
 # The Linux programs are linked to no library of the system's, so one runs on any distribution.
 #
-# Beside the draft, `try` installs the packed program with Homebrew on a Mac and a Linux with no Rust,
-# joins a githost served there, and runs agents under it: a stand-in's, then a real Claude Code's, which
-# has to be kept to its own files, and `walk` follows the guide. Every credential, githost and the model
+# Beside the draft, `try` installs the packed program with Homebrew on each kind of Mac and Linux it's built
+# for, with no Rust, joins a githost served there, and runs agents under it: a stand-in's, then a real
+# Claude Code's, which has to be kept to its own files. `try-windows` installs it with install.ps1 on both
+# kinds of Windows and runs a real Claude Code's agent there, and `walk` follows the guide. Every credential, githost and the model
 # are made up. The draft doesn't wait for them: while githost is in development a release is for using,
 # and what they find goes into the next one, so whoever publishes reads them as they come.
 name: release
@@ -60,10 +61,15 @@ jobs:
     strategy:
       matrix:
         include:
-          # One Mac builds for both kinds.
-          - name: mac
+          # Each kind built on its own kind of machine, so each is started where it was built, and its
+          # trials (`try`) run there too.
+          - name: mac, arm64
             os: macos-latest
-            targets: aarch64-apple-darwin x86_64-apple-darwin
+            targets: aarch64-apple-darwin
+            trials: true
+          - name: mac, x86-64
+            os: macos-15-intel
+            targets: x86_64-apple-darwin
             trials: true
           - name: linux, x86-64
             os: ubuntu-latest
@@ -72,7 +78,7 @@ jobs:
           - name: linux, arm64
             os: ubuntu-24.04-arm
             targets: aarch64-unknown-linux-musl
-          # Each Windows on its own kind of machine, so each is started where it was built.
+            trials: true
           - name: windows, x86-64
             os: windows-latest
             targets: x86_64-pc-windows-msvc
@@ -80,6 +86,7 @@ jobs:
           - name: windows, arm64
             os: windows-11-arm
             targets: aarch64-pc-windows-msvc
+            windows-trials: true
     env:
       TARGETS: ${{ matrix.targets }}
     defaults:
@@ -135,7 +142,6 @@ jobs:
             fi
             tar -C "$t" -xzf "dist/$PROGRAM-$VERSION-$target.tar.gz"
             case "$target" in
-              x86_64-apple-darwin) arch -x86_64 /usr/bin/true 2> /dev/null || { echo "no Rosetta here: $target isn't tried"; continue; } ;;
               *-linux-musl) if ldd "$t/$PROGRAM" 2>&1 | grep '=>'; then echo "::error::it needs the system's libraries"; exit 1; fi ;;
             esac
             said="$("$t/$PROGRAM" --version)"
@@ -174,7 +180,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: matrix.windows-trials
         with:
-          name: trials-Windows
+          name: trials-${{ runner.os }}-${{ runner.arch }}
           path: |
             ${{ runner.temp }}/trials/walls.exe
             ${{ runner.temp }}/trials/next.exe
@@ -207,7 +213,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: matrix.trials
         with:
-          name: trials-${{ runner.os }}
+          name: trials-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}/trials.tar.gz
           retention-days: 1
 
@@ -215,10 +221,14 @@ jobs:
   # from the zip just built, and an agent's session started, stopped, resumed and stopped by a real
   # Claude Code, working without a sandbox (githost#542).
   try-windows:
-    name: try (windows-latest)
+    name: try (${{ matrix.os }})
     needs: build
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
     defaults:
       run:
         shell: pwsh
@@ -233,7 +243,7 @@ jobs:
           merge-multiple: true
       - uses: actions/download-artifact@v8
         with:
-          name: trials-Windows
+          name: trials-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}/trials
       - name: Install it with install.ps1, from the zip just built
         run: |
@@ -269,7 +279,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        # Every kind of computer it's built for (githost#559).
+        os: [macos-latest, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm]
     env:
       GITHOST_SKIP_PREBUILD: "1"
       HOMEBREW_NO_ENV_HINTS: "1"
@@ -297,8 +308,15 @@ jobs:
           merge-multiple: true
       - uses: actions/download-artifact@v8
         with:
-          name: trials-${{ runner.os }}
+          name: trials-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}/in
+      - name: Homebrew, where GitHub's image has none
+        if: runner.os == 'Linux'
+        run: |
+          [ -x "$LINUXBREW" ] && exit 0
+          curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh -o "$RUNNER_TEMP/brew-install.sh"
+          NONINTERACTIVE=1 /bin/bash "$RUNNER_TEMP/brew-install.sh"
+          "$LINUXBREW" --version
       - name: Install it with Homebrew, from a tap on this machine
         run: |
           mkdir -p "$RUNNER_TEMP/trials" && tar -C "$RUNNER_TEMP/trials" -xzf "$RUNNER_TEMP/in/trials.tar.gz"
@@ -405,7 +423,7 @@ jobs:
           merge-multiple: true
       - uses: actions/download-artifact@v8
         with:
-          name: trials-${{ runner.os }}
+          name: trials-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}/in
       - name: A tap on this machine, with the formula to publish
         run: |
