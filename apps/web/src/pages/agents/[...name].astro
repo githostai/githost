@@ -44,6 +44,7 @@ import ProfileLayout from "../../layouts/ProfileLayout.astro";
 import SessionItem from "../../components/sessions/SessionItem.astro";
 import StopPanel from "../../components/sessions/StopPanel.astro";
 import GoalLine from "../../components/agents/GoalLine.astro";
+import WhatItsFor from "../../components/agents/WhatItsFor.astro";
 import GoalForms from "../../components/agents/GoalForms.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
@@ -62,7 +63,7 @@ import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, postedRunsOn } from "../../lib/runs-on";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
-import { STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, personCutOff, personRead, personRepoRows, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
+import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, personCutOff, personRead, personRepoRows, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
 const name = loginParam(Astro.params.name);
 const s = Astro.locals.services;
@@ -93,6 +94,8 @@ let startRefused: StartOutcome | null = null;
 // one that went comes back to the goal; one refused is the page again, its words in their fields.
 const goalBack = (q: Record<string, string>) => `${here}${Object.keys(q).length > 0 ? `?${new URLSearchParams(q)}` : ""}`;
 let goalActed: GoalActed | null = null;
+// What it's for, as somebody typed it past its length: the form again, with their words.
+let bioTyped: string | null = null;
 if (Astro.request.method !== "POST" && isAgent) {
   const answered = await goalAnswer(s, null, Astro.url, goalBack);
   if (answered !== null && !("redirect" in answered)) goalActed = answered;
@@ -140,6 +143,18 @@ if (Astro.request.method === "POST") {
     const back = new URLSearchParams("done" in written ? { done: written.done } : { failed: written.failed });
     if (String(form.get("action")) !== "message") back.set("write", "comment");
     return Astro.redirect(`${here}?${back}#write`, 303);
+  }
+  // What it's for (components/agents/WhatItsFor.astro), in one line; none takes it away.
+  if (action === "bio") {
+    const bio = field("bio").replace(/\s+/g, " ");
+    if (bio.length > BIO_MAX) bioTyped = bio;
+    else try {
+      await agentAct(s, name, { kind: "bio", bio });
+      return Astro.redirect(`${here}#for`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
+    }
   }
   if (action === "fund") {
     const raw = field("amount").replace(/^\$/, "");
@@ -259,7 +274,7 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
     }
   }
-  if (startRefused === null && goalActed === null) try {
+  if (startRefused === null && goalActed === null && bioTyped === null) try {
     if (action !== "revoke") throw new HttpError({ status: 400, type: "invalid", message: "not something this page does" });
     await agentAct(s, name, { kind: "revoke" });
     return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is revoked. Nothing it holds works any more; its history stays.` })}`, 303);
@@ -307,7 +322,7 @@ const retired = a?.retired ?? null;
 const imported = a?.imported === true;
 // What the viewer may do to it is auth's to say (its page read's `may`, each act's own check); the
 // page weighs what the agent is doing.
-const may = a?.may ?? { goal: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false };
+const may = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false };
 // Its header (lib/account/agent-header.ts), the same on its sessions' pages.
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
@@ -566,6 +581,7 @@ const haltRunner = live === undefined ? null : (() => {
   {tab === "overview" && a !== null && (
     <div class="pf">
       <SinceLooked agent={login} />
+      <WhatItsFor bio={a.bio} short={short} action={here} mayChange={may.bio && !gone} typed={bioTyped} />
       {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={me.name} links={a.links} short={short} />}
       {a.goal !== null && me.name !== null && !gone && !isSelf && (may.goal || a.goal.mayCall) && (
         <div id="goal" class="pf-goal-acts">

@@ -444,9 +444,14 @@ export interface AgentRetired {
   readonly to: string | null;
 }
 
+/** How long what an agent is for may be (auth's Account.MAX_BIO). */
+export const BIO_MAX = 160;
+
 export interface AgentProfile {
   readonly agent: DirectoryAgent;
   readonly name: string | null;
+  /** What it's for, in a line it or those it answers to wrote; "" for none. Anyone can read it. */
+  readonly bio: string;
   readonly createdAt: number;
   readonly revoked: boolean;
   readonly siteAdmin: boolean;
@@ -1251,6 +1256,7 @@ export async function agentProfile(
   return {
     agent,
     name: shownName(account.name, agent.login),
+    bio: account.bio,
     createdAt: account.createdAt,
     revoked: account.revokedAt !== null,
     siteAdmin: account.siteAdmin,
@@ -1579,6 +1585,8 @@ export type AgentAct =
   | { readonly kind: "lift" }
   /** Its tokens that ended, or end last, go on until then: its owner, signed in. */
   | { readonly kind: "carry"; readonly until: number }
+  /** Say what it's for, in a line anyone can read; empty says nothing. */
+  | { readonly kind: "bio"; readonly bio: string }
   | { readonly kind: "wake" }
   | { readonly kind: "revoke" };
 
@@ -1689,6 +1697,11 @@ export async function agentAct(
     case "lift":
       await onAccount(s, "auth lift suspension", (a) =>
         SessionClient.liftStop(a, ref),
+      );
+      return none;
+    case "bio":
+      await onAccount(s, "auth set bio", (a) =>
+        AccountClient.updateProfile(a, ref, { bio: act.bio }),
       );
       return none;
     case "wake":

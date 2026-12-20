@@ -673,6 +673,15 @@ void describe("server rendering", () => {
       ledger.replace(/<[^>]+>/g, ""),
       /You said not yet [^:]*: “The refunds aren(?:'|&#39;)t in it yet\.”/,
     );
+    // What it's for, above its goal and apart from it; its form says who can read it.
+    assert.match(
+      ledger,
+      /class="wf-bio"[^>]*>Keeps the books balanced\.<[\s\S]*class="goal-label"/,
+    );
+    assert.match(
+      ledger,
+      /name="bio"[^>]*value="Keeps the books balanced\."[\s\S]*Anyone can read it, signed in or not/,
+    );
     assert.doesNotMatch(ledger, /See the March sheet/);
     // Who else reads a message: everyone above it, by name, the viewer left out.
     // Each name its own span, so a hyphen never breaks it: read as text.

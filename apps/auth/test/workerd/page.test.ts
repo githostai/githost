@@ -297,6 +297,7 @@ describe("GET /page", () => {
     expect((await construct("stranger")).status).toBe(201);
     const all = {
       goal: true,
+      bio: true,
       start: true,
       wake: true,
       stop: true,
@@ -307,6 +308,7 @@ describe("GET /page", () => {
     };
     const none = {
       goal: false,
+      bio: false,
       start: false,
       wake: false,
       stop: false,
@@ -321,7 +323,8 @@ describe("GET /page", () => {
         await principalSeal("person", "session"),
         all,
       ],
-      ["itself", await sealOf(agent), none],
+      // It says what it's for, and does none of the rest to itself.
+      ["itself", await sealOf(agent), { ...none, bio: true }],
       // A deputy runs it, and funds it out of its own budget, not from outside; it revokes and restores none.
       [
         "a deputy",

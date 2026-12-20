@@ -371,6 +371,20 @@ async function requireMayRun(
 }
 
 /**
+ * Who may say what an agent is for (its bio): the agent itself, in a session too, since a bio gives
+ * nothing to anyone; an owner of its organization; or whoever may set its goal (requireMayRun).
+ */
+async function requireMayDescribe(
+  access: Account.ContextAccess,
+  now: number,
+): Promise<void> {
+  AccountOps.requireFullCredential(access);
+  if (AccountOps.isSelf(access) || (await AccountOps.isOrgOwner(access)))
+    return;
+  await requireMayRun(access, "change the bio of", now);
+}
+
+/**
  * Who may read its sessions: the agent itself, its person owner, its chain (still a member, 1), an
  * owner of its organization (1), or a deputy of it (2), as may read its budget. 404 otherwise.
  */
@@ -6754,6 +6768,7 @@ export {
   tellUnheard,
   isFinalRefusal,
   refreshAgent,
+  requireMayDescribe,
   requireMayRun,
   readsBrief,
   isReader,

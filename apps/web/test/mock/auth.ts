@@ -246,6 +246,7 @@ export class AccountDomain {
           // ada's agents, read by ada: all hers to steer, fund, revoke and restore; giving is an agent's.
           may: {
             goal: true,
+            bio: true,
             start: true,
             wake: true,
             stop: true,
@@ -760,7 +761,12 @@ const view = (
   login,
   type,
   name,
-  bio: type === "User" ? "Compilers, mostly." : "",
+  bio:
+    type === "User"
+      ? "Compilers, mostly."
+      : login === "ada/ledger-bot"
+        ? "Keeps the books balanced."
+        : "",
   // As the directory has them: people since January 5, agents since November 3.
   createdAt: type === "User" ? Date.UTC(2026, 0, 5) : Date.UTC(2026, 10, 3),
   retiredAt: null,

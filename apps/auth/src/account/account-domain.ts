@@ -899,9 +899,9 @@ class AccountDomain extends DurableObject<Env> {
   }
 
   /**
-   * The account itself changes its profile. An agent's is its bio alone, what it's for: the agent
-   * itself, in a session too, since a bio gives nothing to anyone; an owner of its organization; or
-   * whoever may set its goal. Its name isn't changed here: one can pass for somebody else's.
+   * The account itself changes its profile. An agent's is its bio alone, what it's for, by whoever
+   * may say that (SessionOps.requireMayDescribe). Its name isn't changed here: one can pass for
+   * somebody else's.
    */
   async patchAccount(
     access: Account.ContextAccess,
@@ -909,11 +909,7 @@ class AccountDomain extends DurableObject<Env> {
   ): Promise<Response> {
     if (access.context.entity.type !== "Bot")
       await AccountOps.requireProfileEditor(access);
-    else {
-      AccountOps.requireFullCredential(access);
-      if (!AccountOps.isSelf(access) && !(await AccountOps.isOrgOwner(access)))
-        await SessionOps.requireMayRun(access, "change the bio of", Date.now());
-    }
+    else await SessionOps.requireMayDescribe(access, Date.now());
     const change = AccountOps.parseProfileChange(
       await AccountOps.readJson(request),
     );
