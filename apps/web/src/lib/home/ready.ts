@@ -1,135 +1,84 @@
-// Home's Ready for you (githost#386): what someone asked of the person by name, from their own
-// Inbox's GET /ready, one call whatever they lead (60 rows at most). The Inbox keeps each ask as it
-// opens and settles, so Home, Notifications and an agent's wake read the same thing and can't
-// disagree. What's gone wrong (a failed build, an account's notice) is Home's own first part
-// (lib/home/answer.ts), so it isn't repeated here.
+// Home's Ready for you (githost#386): what someone asked of the person by name, as `GET /user/ready`
+// answers it (@githost/rest/ready): their own Inbox's live asks, in repositories they read now, and in
+// an archived one only what can still be answered. Two calls, whatever they lead. What's gone wrong (a
+// failed build, an account's notice) is Home's own first part (./answer.ts), so it isn't asked for.
 //
-// An offer, never a pile (githost#157): a few, longest waiting first as the Inbox orders them, and
-// the rest one press away on Notifications, without saying how many.
+// An offer, never a pile (githost#157): a few, in the Inbox's order, and the rest one press away on
+// Notifications, without saying how many or how long any has been there.
 
-import { subjectLinks } from "@githost/rest/notifications";
-import * as InboxClient from "@githost/repo/inbox";
+import { listReady, type ReadyShape } from "@githost/rest/ready";
+import { localOf } from "../inbox/read";
 import type { Services } from "../services/request";
 
 /** The asks Home shows: the rest are on Notifications. */
 export const READY_SHOWN = 6;
 
-/** What Home's first part already says: never a line here too. */
-const GONE_WRONG: ReadonlySet<InboxClient.AskKind> = new Set([
-  "failed",
-  "build",
-]);
-
-/** The kinds Home asks the Inbox for: everything asked by name, so what's gone wrong can't use up its few. */
-const ASKED: readonly InboxClient.AskKind[] = [
-  "review",
-  "approval",
-  "key",
-  "invitation",
-  "assigned",
-  "mention",
-  "ask",
-];
+/** Each kind asked by name: what it says beside its title, and its one act. */
+const ASKED = {
+  review: { words: "asks for your review", act: "Review" },
+  approval: { words: "a run to approve", act: "Approve" },
+  key: { words: "asks for a key", act: "Give a key" },
+  invitation: { words: "an invitation", act: "Accept" },
+  assigned: { words: "assigned to you", act: "Open" },
+  mention: { words: "mentions you", act: "Open" },
+  ask: { words: "for you", act: "Open" },
+} as const;
+type Asked = keyof typeof ASKED;
+const isAsked = (kind: string): kind is Asked => Object.hasOwn(ASKED, kind);
 
 /** One thing asked of the person, as Home says it. */
 export interface ReadyLine {
-  readonly kind: InboxClient.AskKind;
+  readonly kind: Asked;
+  readonly words: string;
+  readonly act: string;
   readonly title: string;
-  readonly number: number | null;
+  /** `owner/name`, or null where it's in none, or its owner couldn't be read just now. */
+  readonly repo: string | null;
   readonly repoId: number | null;
-  readonly subjectType: string;
-  /** The subject's stored path, made a page once its repository's name is known (pageOfAsk). */
-  readonly path: string;
+  readonly href: string;
 }
 
-/** What /ready gave Home: its lines, and whether more wait than these. */
+/** What's ready: Home's lines, and whether more waits than these. */
 export interface Ready {
   readonly lines: readonly ReadyLine[];
   readonly more: boolean;
 }
 
-/**
- * What's ready for the viewer: one call to their Inbox, none for a stranger. One more than Home
- * shows, so it knows whether to offer the rest.
- */
+/** What's ready for the viewer: the Inbox and the repositories its asks are in (2), none for a stranger. */
 export async function readReady(s: Services): Promise<Ready> {
-  const accountId = s.viewerId;
-  if (accountId === null) return { lines: [], more: false };
-  const e = await s.env();
-  const answer = await s.withSeal((on) => {
+  if (s.viewerId === null) return { lines: [], more: false };
+  return s.withSeal(async (on) => {
     s.budget.spend("inbox ready");
-    return InboxClient.ready(
-      { InboxDomain: e.InboxDomain, token: on ?? undefined },
-      { accountId },
-      { limit: READY_SHOWN + 1, kinds: ASKED },
+    s.budget.spend("repo reads readable");
+    return readyOf(
+      await listReady(await s.rest(on), {
+        limit: READY_SHOWN,
+        kinds: Object.keys(ASKED),
+      }),
     );
   });
-  return readyOf(answer);
 }
 
-/** /ready's groups as Home's lines, in the Inbox's order, what's gone wrong left to Home's first part. */
-export function readyOf(answer: InboxClient.ReadyAnswer): Ready {
-  const all = answer.groups
-    .filter((g) => !GONE_WRONG.has(g.kind))
-    .flatMap((g) =>
-      g.asks.map((a): ReadyLine => ({
-        kind: g.kind,
+/** The answer's groups as Home's lines, in its order. */
+export function readyOf(answer: ReadyShape): Ready {
+  const lines = answer.groups.flatMap((g) => {
+    const { kind } = g;
+    if (!isAsked(kind)) return [];
+    return g.asks.map((a): ReadyLine => {
+      const page = localOf(a.subject.html_url);
+      return {
+        kind,
+        ...ASKED[kind],
         title: a.subject.title,
-        number: a.subject.number ?? null,
-        repoId: a.repo?.repoId ?? g.repoId,
-        subjectType: a.subject.type,
-        path: a.subject.url,
-      })),
-    );
-  const groupsMore = answer.groups.some(
-    (g) => !GONE_WRONG.has(g.kind) && g.more,
-  );
-  return {
-    lines: all.slice(0, READY_SHOWN),
-    more: all.length > READY_SHOWN || groupsMore || answer.more,
-  };
+        repo: g.repository?.full_name ?? null,
+        repoId: g.repository?.id ?? null,
+        // A review is given on the pull request's changes.
+        href:
+          kind === "review" && /\/pull\/\d+$/.test(page)
+            ? page + "/files"
+            : page,
+      };
+    });
+  });
+  return { lines, more: answer.more || answer.groups.some((g) => g.more) };
 }
-
-/** The page an ask opens: by its repository's name now, or null where the viewer no longer reads it. */
-export function pageOfAsk(
-  line: ReadyLine,
-  repo: string | undefined,
-): string | null {
-  if (line.repoId !== null && repo === undefined) return null;
-  const page = subjectLinks(
-    "",
-    repo ?? null,
-    line.subjectType,
-    line.path,
-  ).html_url;
-  // A review asked for opens the changes, where it's given.
-  return line.kind === "review" && line.subjectType === "PullRequest"
-    ? page + "/files"
-    : page;
-}
-
-/** What each kind asks, in a few words beside its title. */
-export const ASK_WORDS: Readonly<Record<InboxClient.AskKind, string>> = {
-  failed: "stopped",
-  build: "a build failed",
-  review: "asks for your review",
-  approval: "a run to approve",
-  key: "asks for a key",
-  invitation: "an invitation",
-  assigned: "assigned to you",
-  mention: "mentions you",
-  ask: "for you",
-};
-
-/** The button an ask offers: the act it asks, by name. */
-export const ASK_ACTS: Readonly<Record<InboxClient.AskKind, string>> = {
-  failed: "Open",
-  build: "Open",
-  review: "Review",
-  approval: "Approve",
-  key: "Give a key",
-  invitation: "Accept",
-  assigned: "Open",
-  mention: "Open",
-  ask: "Open",
-};

@@ -3996,6 +3996,33 @@ describe("the agents' channel and the wake", () => {
     ws.close(1000, "done");
   });
 
+  it("judges an agent gone when it stops listening, though what it was handed waits hours for its own look", async () => {
+    fake.roles.set(
+      String(REPOS.personRepo) + ":" + String(A.stranger),
+      "write",
+    );
+    const name = await fresh("agent");
+    const { ws, frames } = await openChannel(name);
+    await until(() => frames.length >= 1);
+    await deliver(name, delivery(1, { event: "g1" }));
+    await settle(name);
+    await until(() => frames.length >= 2);
+    const ready = frames[1];
+    if (ready?.kind !== "ready") throw new Error("not ready");
+    // Taken in, so nothing waits; the look its handing armed stays queued two hours on.
+    await ok(
+      name,
+      "POST",
+      "/deliveries/" + ready.delivery.deliveryId + "/ack",
+      as("agent"),
+    );
+    ws.close(1000, "done");
+    await until(async () => (await openSockets(name)) === 0);
+    fake.wakes = [];
+    await settle(name, 20 * 60_000);
+    expect(fake.wakes.map((m) => m.kind)).toEqual(["gone"]);
+  });
+
   it("says nothing of an agent that acknowledges what it's handed, however long it listens", async () => {
     fake.roles.set(
       String(REPOS.personRepo) + ":" + String(A.stranger),

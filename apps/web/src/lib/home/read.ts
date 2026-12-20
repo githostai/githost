@@ -7,7 +7,7 @@
 // Each section's read stands alone: one that fails leaves its section saying so (githost#135), and
 // the rest of Home still shows. Only a spent subrequest budget fails the page, since that's a bug.
 //
-// Bounds, in subrequests, 16 and the shell's 2: 3 first (what's ready, the marker, and whose agents
+// Bounds, in subrequests, 17 and the shell's 2: 4 first (what's ready, 2, the visit, and whose agents
 // they answer for); then for the same owners, at most HOME_OWNERS, their
 // agents' newest words and their totals (3 and 3), beside the owners' names (1); then which Projects
 // the named issues are on (at most ORDER_REPOS) and the orders shown (at most ORDERS_SHOWN), 4
@@ -59,8 +59,6 @@ export interface Home {
   readonly readyMore: boolean;
   /** The Inbox's ready read failed: Home says so, never that nothing's ready. */
   readonly readyUnread: boolean;
-  /** A repository's `owner/name` by id, where the viewer reads it now. */
-  readonly repoOf: (id: number) => string | undefined;
   /** Where "since" counts from: the start of their visit before this one; undefined on a first, UNREAD where it failed. */
   readonly seen: number | undefined | Unread;
   /** What the agents the viewer answers for said last, whoever spoke last first. */
@@ -116,7 +114,7 @@ export async function readHome(s: Services): Promise<Home> {
     orUnread(readOrders(s, named)),
     people(s, [...owners, ...told.map((a) => a.agentId)]),
     // The repositories the work is in: those the agents' words name, then those of what's ready. One
-    // read says which the viewer reads (and so names what's ready), and whether each one's default
+    // read says which the viewer reads, and whether each one's default
     // branch passes.
     orUnread(
       readableRepos(s, [
@@ -133,14 +131,11 @@ export async function readHome(s: Services): Promise<Home> {
     readable === UNREAD ? new Map<number, string>() : readable.names,
   );
 
-  const names =
-    readable === UNREAD ? new Map<number, string>() : readable.names;
   return {
     totals,
     ready: lines,
     readyMore: ready !== UNREAD && ready.more,
     readyUnread: ready === UNREAD,
-    repoOf: (id) => names.get(id),
     seen,
     agents,
     agentsUnread: saying.unread,

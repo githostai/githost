@@ -42,6 +42,7 @@ import * as BudgetClient from "../budget/budget-client.ts";
 import * as BudgetOps from "../budget/budget-ops.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as StopOps from "../stop/stop-ops.ts";
+import * as Stop from "../stop/stop.ts";
 import * as CredentialClient from "../credential/credential-client.ts";
 import type * as Credential from "../credential/credential.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
@@ -217,7 +218,8 @@ function constructGrant(
       accountId: entity.accountId,
       version: 0,
       grant,
-      stopped: null,
+      // A restored agent's stop, made with it (StopOps.construct); else none yet.
+      stopped: StopOps.homeFactOf(context),
     },
     now,
   );
@@ -1013,8 +1015,15 @@ async function stoppedOf(
   ownerId: number,
   chain: readonly number[],
 ): Promise<Agents.Stopped | null> {
-  const mark = StopOps.saidOf(access.context);
-  if (mark !== null) return { reason: "stopped", ...mark };
+  const mark = StopOps.markOf(access.context);
+  if (mark !== undefined)
+    return {
+      reason: "stopped",
+      at: mark.at,
+      by: mark.by.login,
+      rank: mark.by.rank,
+      why: mark.why,
+    };
   const head = chain.at(-1);
   // A person's agent is headed by its owner; an organization's, by the person who made the first.
   if (head === undefined || head === ownerId) return null;
@@ -1209,7 +1218,7 @@ async function nextId(context: Account.Context): Promise<number> {
   const block = await takeIdBlock(
     {
       reads: reads(context.env.directory),
-      expected: DIRECTORY_MIGRATIONS.length,
+      expected: DIRECTORY_MIGRATIONS,
     },
     context.entity.accountId,
   );
@@ -1351,6 +1360,8 @@ interface Maker extends Lineage {
   readonly tokenId: string | null;
   /** When the agent's first token ends: with the one it's made on (endGivenBy); null: never. */
   readonly tokenEnd: number | null;
+  /** A restore's: the stop that stood on it, made with it (restoreOwned). Absent: none. */
+  readonly stop?: Stop.Mark | undefined;
 }
 
 /** An owned agent made, with its first token when one was asked for. */
@@ -1700,6 +1711,7 @@ async function makeOwned(
         chain,
         budget: body.budget,
         budgetId,
+        ...(lineage.stop === undefined ? {} : { stop: lineage.stop }),
       },
     );
   } catch (error) {
@@ -1729,7 +1741,7 @@ async function makeOwned(
   await putAgent(
     {
       reads: reads(context.env.directory),
-      expected: DIRECTORY_MIGRATIONS.length,
+      expected: DIRECTORY_MIGRATIONS,
     },
     {
       id: held.accountId,
@@ -1791,7 +1803,7 @@ async function makeOwned(
 /** POST /agents/restore's body: main's restore fields (scripts/backup.ts), 422 when malformed. */
 function parseRestoreBody(body: unknown): Agents.RebuildBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { name, displayName, creator, grant, token } = body;
+  const { name, displayName, creator, grant, token, stopped } = body;
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
   if (typeof name !== "string" || !validAgentName(name))
@@ -1814,6 +1826,59 @@ function parseRestoreBody(body: unknown): Agents.RebuildBody {
     creator: creator === "" ? null : creator,
     grant,
     token,
+    stopped: parseRestoredStop(stopped),
+  };
+}
+
+/** A restore's `stopped`: {by, at, rank, why}, or null or absent for none. 422 when malformed. */
+function parseRestoredStop(value: unknown): Agents.RestoredStop | null {
+  if (value === undefined || value === null) return null;
+  const shape =
+    "stopped: null or {by: a login, at: a time in ms, rank: agent, person or owner, why}";
+  if (!AccountOps.isRecord(value)) throw invalid(shape);
+  const { by, at, rank, why } = value;
+  if (
+    typeof by !== "string" ||
+    by === "" ||
+    by.length > 201 ||
+    !isId(at) ||
+    (rank !== "agent" && rank !== "person" && rank !== "owner") ||
+    typeof why !== "string" ||
+    why.length > Stop.MAX_WHY
+  )
+    throw invalid(shape);
+  return { by, at, rank, why };
+}
+
+/**
+ * The stop a restored agent is made under: as the backup has it, when, as what and why, and who by
+ * their login then. Their id is one of this owner's agents by that name, for a stop an agent made
+ * (where it stands in the restored chain says who may lift it, StopOps.compare); anyone else's is the
+ * restoring administrator's, whose act this is. A person here with the same login is never taken
+ * for them: who may lift a person's or an owner's stop is judged by rank alone, so their id would
+ * only put a stranger's name in the audit log.
+ */
+function restoredStop(
+  context: Account.Context,
+  stopped: Agents.RestoredStop,
+  adminId: number,
+): Stop.Mark {
+  const owner = context.entity;
+  const slash = stopped.by.indexOf("/");
+  const agent =
+    stopped.rank === "agent" &&
+    slash > 0 &&
+    stopped.by.slice(0, slash).toLowerCase() === owner.login.toLowerCase()
+      ? AgentsSql.selectLiveByName(context.sql, stopped.by.slice(slash + 1))
+      : undefined;
+  return {
+    at: stopped.at,
+    by: {
+      id: agent?.made === true ? agent.accountId : adminId,
+      login: stopped.by,
+      rank: stopped.rank,
+    },
+    why: stopped.why,
   };
 }
 
@@ -1906,11 +1971,37 @@ async function restoreOwned(
       grant: grant === "none" ? null : Agents.EMPTY_GRANT,
     },
     // A site administrator's restore, which api asked auth about: no token of the creator's made it.
-    { ...lineage, tokenId: null, tokenEnd: null },
+    // A stop that stood is made with it, so it's never here unstopped.
+    {
+      ...lineage,
+      tokenId: null,
+      tokenEnd: null,
+      ...(body.stopped === null
+        ? {}
+        : {
+            stop: restoredStop(context, body.stopped, restoringAdmin(access)),
+          }),
+    },
     now,
     body.token,
   );
   return { agent: made.agent, token: made.token, report: { creator, grant } };
+}
+
+/** The site administrator a restore's S(api, admin) acts for (the route accepts nothing else). */
+function restoringAdmin(access: Account.ContextAccess): number {
+  const { caller } = access;
+  if (
+    caller.kind === "claims" &&
+    caller.opened.claims.kind === "service" &&
+    caller.opened.claims.acting.kind === "for"
+  )
+    return caller.opened.claims.acting.id;
+  throw new HttpError({
+    status: 403,
+    type: "forbidden",
+    message: "Only a site administrator's restore puts back a stop",
+  });
 }
 
 /** POST /agents/placeholders' body: a name as an agent's, and the identity's time. 422 when malformed. */
@@ -2093,7 +2184,7 @@ async function makePlaceholder(
   }
   const writer = {
     reads: reads(context.env.directory),
-    expected: DIRECTORY_MIGRATIONS.length,
+    expected: DIRECTORY_MIGRATIONS,
   };
   // Named in the directory's index, and retired there: a front resolves its name for history only.
   await putAgent(
@@ -2455,7 +2546,7 @@ async function markListed(
   await markAgent(
     {
       reads: reads(context.env.directory),
-      expected: DIRECTORY_MIGRATIONS.length,
+      expected: DIRECTORY_MIGRATIONS,
     },
     agentId,
     {

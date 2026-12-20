@@ -21,6 +21,8 @@ import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
 import { repoByName } from "@githost/directory/read";
 import { reads } from "@githost/directory/d1";
 import type { ReadableStream } from "@cloudflare/workers-types";
+import type * as Acts from "../acts/acts.ts";
+import { mintRepoSeal } from "../repo/mint.ts";
 import { whileStopped } from "../while-stopped.ts";
 import type { Env } from "../cloudflare.ts";
 import type { EnginePort } from "../packs/engine-port.ts";
@@ -37,6 +39,7 @@ import {
   type CoverFollow,
   type FetchPlan,
   GIT_FETCH,
+  GIT_FOLLOW,
   GIT_PUSH,
   type ProposeOptions,
   type ReceiveCommit,
@@ -310,7 +313,15 @@ async function built(
   if (r.kind === "stream") return [...lines, line({ pack: true }), r.pack];
   return [
     ...lines,
-    flightPack(env, engine, repo, followHead(head, plan), b.served, r.flight),
+    flightPack(
+      env,
+      engine,
+      repo,
+      followHead(head, plan),
+      b.served,
+      r.flight,
+      plan.follow?.reader ?? null,
+    ),
   ];
 }
 
@@ -383,6 +394,37 @@ function followHead(head: UploadPackHead, plan: EnginePlan): UploadPackHead {
 }
 
 /**
+ * Whether `reader` may still read the repository, asked of its RepoDomain (1 subrequest) on
+ * RepoService's own claim: git's has expired by the time a follow asks. Undefined for a job.
+ */
+function stillReads(
+  env: Pick<Env, "RepoDomain" | "SERVICE_KEYS">,
+  repo: string,
+  reader: Acts.Def | null,
+): (() => Promise<boolean>) | undefined {
+  if (reader === null) return undefined;
+  return async () => {
+    const token = await mintRepoSeal(env.SERVICE_KEYS, {
+      sub: { kind: "service", purpose: GIT_FOLLOW.purpose, anonymous: true },
+      rid: crypto.randomUUID(),
+    });
+    const res = await env.RepoDomain.getByName(repo).fetch(
+      "https://repo/git/still-reads",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ reader }),
+      },
+    );
+    if (!res.ok) throw await fromHttpErrorResponse(res);
+    return (await res.json<{ reads: boolean }>()).reads;
+  };
+}
+
+/**
  * A flight's pack line and pack, followed from R2, going back for the parts not there yet to
  * whoever built it. The pack line comes from the follow, after the engine's count of what goes in it.
  */
@@ -393,6 +435,7 @@ function flightPack(
   head: UploadPackHead,
   served: string | null,
   flight: FlightPlan,
+  reader: Acts.Def | null,
 ): ReadableStream<Uint8Array> {
   const open = (from: number) =>
     served === null
@@ -411,6 +454,7 @@ function flightPack(
       prefix: flightPrefix(repo, flight.hash),
       plan: flight,
       open,
+      still: stillReads(env, repo, reader),
     },
     {
       progress: (text) => line({ progress: text }),
@@ -465,6 +509,7 @@ async function builtPack(
     followHead(head, plan),
     b.served,
     r.flight,
+    plan.follow?.reader ?? null,
   );
 }
 
@@ -631,7 +676,7 @@ function isPlan(v: unknown): v is FetchPlan {
  * read, so a wait line can't point the follow elsewhere.
  */
 export function coverFollowed(
-  env: Pick<Env, "packs" | "EngineDomain">,
+  env: Pick<Env, "packs" | "EngineDomain" | "RepoDomain" | "SERVICE_KEYS">,
   domain: Pick<EnginePort["domain"], "follow">,
   repo: string,
   cover: CoverFollow,
@@ -643,6 +688,7 @@ export function coverFollowed(
       prefix: cover.prefix,
       plan: cover.plan,
       once: true,
+      still: stillReads(env, repo, cover.reader),
       open: (from) =>
         // `wait`: a follow opened before the cover job reaches the engine waits for its flight
         // rather than 404ing (plat-pack's EngineDomain follow).

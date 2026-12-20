@@ -768,6 +768,22 @@ type AskKind =
   | "mention"
   | "ask";
 
+/** Every AskKind, for a front to check a `kinds` it was given before any call. */
+const ASK_KIND_NAMES: readonly AskKind[] = [
+  "failed",
+  "build",
+  "review",
+  "approval",
+  "key",
+  "invitation",
+  "assigned",
+  "mention",
+  "ask",
+];
+
+const isAskKind = (v: unknown): v is AskKind =>
+  ASK_KIND_NAMES.some((k) => k === v);
+
 /** One subject ready for the owner. */
 interface ReadyAsk {
   readonly kind: AskKind;
@@ -878,7 +894,9 @@ export type {
   WakeMessage,
 };
 export {
+  ASK_KIND_NAMES,
   DEVICES_FULL_MESSAGE,
+  isAskKind,
   MAX_DEVICES,
   PUSH_SERVICE_MESSAGE,
   inboxObjectName as objectName,

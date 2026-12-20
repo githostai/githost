@@ -146,7 +146,7 @@ async function postAccounts(
     // a payer of its own, with its own plan.
     const capped = body.type === "Organization" && body.ownerless !== true;
     const made = await createAccount(
-      { reads: reads(env.directory), expected: DIRECTORY_MIGRATIONS.length },
+      { reads: reads(env.directory), expected: DIRECTORY_MIGRATIONS },
       capped
         ? {
             login: body.login,

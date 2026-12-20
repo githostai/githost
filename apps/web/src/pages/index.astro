@@ -1,6 +1,6 @@
 ---
 // Home: how the work is going, for someone who leads many agents and has come to look (program#393,
-// journey 1; projects/product/home.md). The opening line answers it (lib/home/answer.ts), from what stopped
+// journey 1; the wiki's What-the-main-pages-read). The opening line answers it (lib/home/answer.ts), from what stopped
 // the agents they answer for and what those spent. Under it: what's gone wrong, one entry a cause,
 // with what the agents do next and the one thing a person could; what comes first, from the Projects
 // their agents' issues are on; what someone asked of them by name, from their Inbox (lib/home/ready.ts), a few and the rest on Notifications, never counted; what it costs; and what each
@@ -25,7 +25,6 @@ import Troubles from "../components/home/Troubles.astro";
 import { momentWords } from "../lib/account/cause-words";
 import { answerOf, troublesOf } from "../lib/home/answer";
 import { firstRunOf, readHome, UNREAD } from "../lib/home/read";
-import { ASK_ACTS, ASK_WORDS, pageOfAsk } from "../lib/home/ready";
 import type { AgentSaid } from "../lib/home/agents";
 import { onCard, type OrderCard } from "../lib/home/order";
 import { accountPath, agentShown, issuePath, ownerObvious, plural, repoPath } from "../lib/format";
@@ -42,11 +41,7 @@ const home = await readHome(services);
 
 // Ready for you: what someone asked of them by name, from their Inbox (lib/home/ready.ts, githost#386).
 // A few; the rest are on Notifications, one press away, never counted.
-const ready = home.ready.flatMap((l) => {
-  const repo = l.repoId === null ? undefined : home.repoOf(l.repoId);
-  const href = pageOfAsk(l, repo);
-  return href === null ? [] : [{ ...l, repo, href }];
-});
+const ready = home.ready;
 
 /** An agent's owner from its login (`owner/name`), where nothing else says it. */
 const ownerOfLogin = (login: string): string | undefined => (login.includes("/") ? login.slice(0, login.indexOf("/")) : undefined);
@@ -211,9 +206,9 @@ const filling = totals?.stops.filling ?? [];
               <li class="item-row hm-ask">
                 <div class="item-main">
                   <a class="item-title" href={it.href}>{it.title}</a>
-                  <p class="meta-line hm-segs"><span class="seg">{ASK_WORDS[it.kind]}<span class="sep" aria-hidden="true">&nbsp;·</span></span>{it.repo !== undefined && <> <span class="seg"><a href={repoPath(it.repo)}>{it.repo}</a><span class="sep" aria-hidden="true">&nbsp;·</span></span></>}</p>
+                  <p class="meta-line hm-segs"><span class="seg">{it.words}<span class="sep" aria-hidden="true">&nbsp;·</span></span>{it.repo !== null && <> <span class="seg"><a href={repoPath(it.repo)}>{it.repo}</a><span class="sep" aria-hidden="true">&nbsp;·</span></span></>}</p>
                 </div>
-                <a class="btn btn-sm item-act" href={it.href}>{ASK_ACTS[it.kind]}{it.number !== null && ASK_ACTS[it.kind] === "Open" && ` #${it.number}`}<span class="sr-only"> {it.title}</span></a>
+                <a class="btn btn-sm item-act" href={it.href}>{it.act}<span class="sr-only"> {it.title}</span></a>
               </li>
             ))}
           </ul>

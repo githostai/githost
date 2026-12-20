@@ -49,30 +49,40 @@ export const FOLLOW_CAP_MS = 60 * 60_000;
  */
 export const FOLLOW_STALL_MS = 150_000;
 
+/**
+ * How old a follow is, ms, each time it asks whether its reader may still read the repository
+ * (follow.ts `still`), whether it's waiting or relaying: the plan let them in, and a follow that's
+ * never cut asks nothing else. Two, since each is a call of INVOCATIONS_MAX, and most clones end
+ * before the first.
+ */
+export const READ_CHECKS_MS: readonly number[] = [10 * 60_000, 30 * 60_000];
+
 /** How long a reader holds a flight's room at most, from its head (engine-reader.ts FlightHolds). */
 export const FLIGHT_HOLD_MS = 10 * 60_000;
 
 /**
- * Subrequests the follow makes, in all: the head's calls, the follow's opens, a GET a part and the
- * last looks. RepoService's /git/fetch adds its own (the directory and the plan) beside it.
+ * Subrequests the follow makes, in all: the head's calls, the follow's opens, its reader's checks, a GET
+ * a part and the last looks. RepoService's /git/fetch adds its own (the directory and the plan) beside it.
  */
 export const FOLLOW_SUBREQUESTS =
-  HEAD_CALLS + FOLLOW_OPENS + PARTS_MAX + PART_LOOKS;
+  HEAD_CALLS + FOLLOW_OPENS + READ_CHECKS_MS.length + PARTS_MAX + PART_LOOKS;
 
 /**
  * Subrequests a cover's follow can make before its pack's first byte (RepoService's coverFollowed,
- * `once`): its opens, its R2 looks once the engine forgets the flight, part 0's GET and the part
- * fetched ahead of it. A follow that ends there is planned again, and the clone's pack is the
+ * `once`): its opens, its reader's checks, its R2 looks once the engine forgets the flight, part
+ * 0's GET and the part fetched ahead of it. A follow that ends there is planned again, and the clone's pack is the
  * plan's (FOLLOW_SUBREQUESTS at most), so the two together stay fixed.
  */
-export const COVER_UNFOLLOWED = FOLLOW_OPENS + PART_LOOKS + 2;
+export const COVER_UNFOLLOWED =
+  FOLLOW_OPENS + READ_CHECKS_MS.length + PART_LOOKS + 2;
 
 /**
  * Worker invocations the follow starts, counting each call as two (RepoService's EngineDomain stub,
  * then the DO's own Worker), as if a Durable Object call counted as an invocation too, which the
  * docs don't say either way. R2 calls start none.
  */
-export const FOLLOW_INVOCATIONS = 2 * (HEAD_CALLS + FOLLOW_OPENS);
+export const FOLLOW_INVOCATIONS =
+  2 * (HEAD_CALLS + FOLLOW_OPENS + READ_CHECKS_MS.length);
 
 /** The platform's cap on Worker invocations in one request. */
 export const INVOCATIONS_MAX = 32;
