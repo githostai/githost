@@ -21,9 +21,15 @@ import {
 } from "@githost/lib/route-table";
 import { TOLD_AT_ONCE } from "./reach/reach-askers.ts";
 
+/** Copies one `POST /audit/copies` carries (AuditSql.MAX_COPIES, whose file needs a Worker's loader). */
+const AUDIT_COPIES = 100;
 /** `GET /reach/agent-keys/:accountId/uses`: how many repositories one page asks, at most. */
 const KEY_REPOS = 8;
 
+/** At most this many events in one delivery (and under DO SQL's 100 KB statement limit, applied per event). */
+const MAX_DELIVER_EVENTS = 100;
+/** Most items one receive carries. */
+const MAX_RECEIVE_ITEMS = 100;
 const TENANT_ROUTES: readonly Route[] = [
   // tenant
   {
@@ -43,6 +49,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The entity, and an org's base role: null for a person's, and for a principal outside the org.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "tenant",
@@ -53,17 +60,6 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Delete (a step of Account's deletion saga): deleteAll, which also ends the alarm. Idempotent.",
   },
-  {
-    aspect: "tenant",
-    method: "GET",
-    path: "/version",
-    // Anyone the binding reaches: no seal to mint or open, and it tells only a commit prefix, which
-    // web's /healthz/version tells the world anyway.
-    accepts: [anonymous],
-    subrequests: 0,
-    summary:
-      "Which upload of the repo Worker this object runs: {tag, id} from its version metadata, null where there is none. Answered constructed or not, before anything is read; code older than this route answers 404, which the deploy reads as not yet.",
-  },
   // ingest
   {
     aspect: "ingest",
@@ -73,7 +69,12 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A batch of ≤100 events from one stream, in increasing seq order, applied in one transaction. Answers {acked, refused}. Recipients are computed here; the send runs on the next alarm turn.",
-    rows: { read: 40, written: 32 },
+    // Measured at 16 and 11 for one event, 84 and 83 for ten. The design's event is 8 and 6.
+    rows: {
+      read: 36,
+      written: 20,
+      each: { read: 10, written: 8, most: MAX_DELIVER_EVENTS },
+    },
   },
   {
     aspect: "ingest",
@@ -102,6 +103,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Repositories in GitHub's orders (?sort=name|created|updated|pushed&direction=&ownerId=&privacy=public|private&fork=true|false&cursor=&limit=, ≤100), by a keyset on (key, repoId): what a principal reaches by the one rule, within an agent's grant and the token, each with the reader's role; public ones signed out; all of them for Account acting for an id.",
+    rows: { read: 30, written: 0 },
   },
   {
     aspect: "directory",
@@ -151,6 +153,12 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names}]}. One that's here already changes nothing. auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
+    // Measured at 5 written an entry. The design's entry is 8 and 6.
+    rows: {
+      read: 2,
+      written: 0,
+      each: { read: 2, written: 6, most: AUDIT_COPIES },
+    },
   },
   {
     aspect: "audit",
@@ -296,6 +304,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{ids ≤100} to {members, owners}. 422 too-many-ids, never truncated.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "reach",
@@ -319,6 +328,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 4 + TOLD_AT_ONCE,
     summary:
       "Change a member's role, or invite an account that isn't one (pending until it accepts; an org owner). An agent the org or the caller owns joins at once, as a member only: its owner is read from the directory when it isn't known here (≤1). An owner's demotion asks the directory whether another owner can act (1), and clears the member's source at their home in the request (1). Refuses last-owner (none of the others can act: their accounts are revoked) and not-a-user.",
+    rows: { read: 33, written: 18 },
   },
   {
     aspect: "reach",
@@ -337,6 +347,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
       "Remove a member (an org owner, or the member leaving), and their team memberships, in one transaction; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
+    rows: { read: 33, written: 18 },
   },
   {
     aspect: "reach",
@@ -367,6 +378,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1 + TOLD_AT_ONCE,
     summary: "The org's base role (an org owner). Bumps the epoch.",
+    rows: { read: 33, written: 17 },
   },
   {
     aspect: "reach",
@@ -408,6 +420,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{slugs ≤100} to {teams: [{slug, teamId}]}, the ones this org has (Repo's code owners; auth naming an org's agent). 422 too-many-slugs, never truncated.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "reach",
@@ -426,6 +439,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Create a team (an org owner); the Tenant picks its id, never one used before. 409 slug-taken for another team's slug or one of the org's agents' names (the directory, 1).",
+    rows: { read: 20, written: 11 },
   },
   {
     aspect: "reach",
@@ -453,6 +467,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "{role?: member|maintainer}: add a team member, who must be an org member (not-a-member), or set their role (none: member, or the role they have); answers {role}. An org owner, the team's maintainer, or a site administrator through api.",
+    rows: { read: 30, written: 17 },
   },
   {
     aspect: "reach",
@@ -462,6 +477,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 2 + TOLD_AT_ONCE,
     summary:
       "Remove a team member (an org owner, or the team's maintainer); their home's source is cleared in the request (1).",
+    rows: { read: 30, written: 18 },
   },
   {
     aspect: "reach",
@@ -515,6 +531,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "{role}: as PUT /reach/teams/:teamId/grants/:repoId, the team by its slug (an org owner).",
+    rows: { read: 30, written: 18 },
   },
   {
     aspect: "reach",
@@ -572,6 +589,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "Direct grants in bulk (≤100) at once, in one transaction: acceptance's writers and readers. Another owner's agent's home is learned first, from the directory in one read (none when every one is held), so the grant reaches its lists. No invitations. Idempotent.",
+    rows: { read: 18, written: 10 },
   },
   {
     aspect: "reach",
@@ -581,6 +599,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "A direct grant (a repository admin): an agent, an org member, or a change to a person's grant; a person new to it is invited instead (422). `refs` or `paths` left out stays as it is; null lifts it. It replaces an invitation they have waiting here, and starts from its limits. 200 {role, refs, paths}, the grant in force. The grant is an outbox item to the grantee's home; another owner's agent's home is read from the directory once (1). Or a token with agents: write for this organization, its person an owner: up to maintain, on a repository it names, for the organization's own agent whose grant fits inside it and who isn't an admin there.",
+    rows: { read: 18, written: 10 },
   },
   {
     aspect: "reach",
@@ -608,6 +627,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 2 + TOLD_AT_ONCE,
     summary:
       "Withdraw a direct grant and an invitation waiting here; a non-member's home is told in the request (1), so it's gone at once.",
+    rows: { read: 18, written: 10 },
   },
   {
     aspect: "reach",
@@ -638,6 +658,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Who holds a role on a repository, by login, with each source (?repoId=&affiliation=all|direct|outside&after=&limit=): any reader but a public-only one (403), trimmed to direct grants and the owner outside the org.",
+    rows: { read: 80, written: 0 },
   },
   {
     aspect: "reach",
@@ -675,6 +696,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Invite (an org owner, or a repository admin for a repository). `refs` or `paths` left out stays as the pending invitation, or the grant they hold, has it. An outbox item tells the invitee's home, delivered before the answer (1), so their list has it at once; another owner's agent the Tenant doesn't know has its home read from the directory first (1). A repository's invitation is told in the Inbox of whoever answers it, from the queue.",
+    rows: { read: 33, written: 18 },
   },
   {
     aspect: "reach",
@@ -693,6 +715,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 4 + TOLD_AT_ONCE,
     summary:
       "Accept as the invitee, or for an agent as whoever answers for it: its person, or an owner of its organization (a directory read when the Tenant doesn't hold the agent, 1; the owning org's Tenant asked, 1). The invitation goes and the membership or grant is the invitee's, written in one transaction; the invitee's home is told before the answer (1), so their list and reach show it at once.",
+    rows: { read: 33, written: 18 },
   },
   // usage
   {
@@ -871,6 +894,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "One page ranked for the reader (?kind=&cursor=&limit=), scanning ≤2,000 rows, with the reader's (sig, epoch).",
+    rows: { read: 60, written: 0 },
   },
   {
     aspect: "feed",
@@ -942,6 +966,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "feed",
@@ -962,6 +987,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Where each of ?ids= (at most 100) stands now, its newest session moment or null when none is known, for whoever reads its statuses: itself, its chain, the Tenant's owners (StatusOps.requireAgent). One it may not read is in `refused`, never shown as no session.",
+    rows: { read: 10, written: 0 },
   },
   // reviews
   {
@@ -982,7 +1008,12 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Ordered items from another Tenant's outbox, applied once each. Answers {applied} or {resendFrom}.",
-    rows: { read: 10, written: 12 },
+    // Measured at 2 and 9 for one item, 7 and 30 for five.
+    rows: {
+      read: 4,
+      written: 4,
+      each: { read: 2, written: 6, most: MAX_RECEIVE_ITEMS },
+    },
   },
   {
     aspect: "views",
@@ -1000,6 +1031,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "At the principal's home: the invitations it has received from other Tenants, unexpired, oldest first, ≤100 a page with `cursor`. Each names its tenantId, where it's accepted or declined. With ?accountId=, an agent's homed here, for whoever answers for it (its person, or an owner of its org: the agent's owner from the directory, 1; the org's Tenant asked, 1); anyone else 404.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "stops",
@@ -1018,6 +1050,18 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "An agent's or the Tenant's person's repositories, at the home (?accountId=&after=&limit=): the home's with the role it acts with (an agent's capped by the chain the home keeps), and its direct grants elsewhere with the role as granted. An agent's for the agent, anyone in that chain, or the Tenant's owners; a person's for anyone signed in, where anyone but the person and their agents sees only the home's they can see and the public ones elsewhere. Not what an org's membership reaches.",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "views",
+    method: "GET",
+    path: "/views/public",
+    // Web only, for anyone: ids its home last knew were public, which web asks each as nobody.
+    accepts: [service(["web"], "public-work")],
+    subrequests: 0,
+    summary:
+      "The public repositories an agent homed here last acted in, newest first, at most 4 (?accountId=): {repoIds}, from the last 90 days, among this Tenant's own and those elsewhere it was added to. For its page signed out.",
+    rows: { read: 1100, written: 0 },
   },
   {
     aspect: "views",
@@ -1036,6 +1080,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The orgs the home reads, with their (sig, epoch) and the home account's role in each.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "views",
@@ -1219,4 +1264,4 @@ const TENANT_ROUTES: readonly Route[] = [
   },
 ];
 
-export { KEY_REPOS, TENANT_ROUTES };
+export { KEY_REPOS, MAX_DELIVER_EVENTS, MAX_RECEIVE_ITEMS, TENANT_ROUTES };

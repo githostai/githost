@@ -22,7 +22,7 @@ function receiveRecordMessage(
 const recordPolicies: Queue.Policies<RecordMessage> = {
   "record/compute": {
     kind: "may-be-dropped",
-    why: "Derived from git: a lost pass leaves the record at its last tips until the next branch update arms another (a mark older than a minute is taken as lost and replaced). The engine's record pass 1, the owner's login 1, and a directory batch for the logins authors name 1, or 2 where one names an agent alone.",
+    why: "Derived from git: a lost pass leaves the record at its last tips until the next branch update arms another. The engine's record pass 1, the owner's login 1, and a directory batch for the logins authors name 1, or 2 where one names an agent alone.",
     cost: 4,
     rows: { read: 60, written: 12 },
   },

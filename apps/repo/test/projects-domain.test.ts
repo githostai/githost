@@ -2239,6 +2239,83 @@ describe("its items follow their issues", () => {
       closedBy: { accountId: OWNER },
     });
 
+    // Undo: the Status put back and the issue reopened, though its Repo has told of the close
+    // meanwhile; and telling of the reopening moves the item nowhere, with "Item reopened" on.
+    const reopenedFlow = workflows.find((w) => w.kind === "item_reopened");
+    await turn(reopenedFlow?.number ?? 0, {
+      enabled: true,
+      optionId: option("In Progress"),
+    });
+    const undo = (done: Projects.ChangedItem, token = owner) =>
+      call<Projects.ChangedItem>(
+        P,
+        token,
+        "PATCH",
+        "/items/" + String(done.item.itemId),
+        {
+          values: done.before.values,
+          expect: done.item.updatedAt,
+          reopen: Projects.contentFacts(done.item.content)?.closedAt,
+        },
+      );
+    const u = await issue();
+    await set(owner, u.itemId, "Todo");
+    const did = await set(owner, u.itemId, "Done");
+    expect(Projects.contentFacts(did.item.content)).toMatchObject({
+      state: "closed",
+      stateReason: "completed",
+    });
+    await runDurableObjectAlarm(R);
+    const asClosed = await read(u.number);
+    await new Promise((r) => setTimeout(r, 5));
+    const undone = await ok(undo(did));
+    expect(undone.reopened).toBe("reopened");
+    expect((await read(u.number)).state).toBe("open");
+    await runDurableObjectAlarm(R);
+    expect(await statusNow(u.itemId)).toBe(option("Todo"));
+    // The close told only now, late: the item stays as the reopening left it.
+    const late = await ok(
+      call<Projects.FactsAnswer>(
+        P,
+        await testSeal({
+          iss: "repo",
+          key: TEST_KEYS.repoPrivate,
+          sub: { kind: "service", purpose: "project-facts", anonymous: true },
+        }),
+        "PUT",
+        "/items/facts",
+        {
+          repoId: repo.id,
+          repo: repo.name,
+          issue: asClosed,
+          extras: {
+            parentTitle: null,
+            draft: false,
+            linkedPulls: [],
+            reviewers: [],
+          },
+        },
+      ),
+    );
+    expect(late.status?.optionId).toBe(option("Todo"));
+    const { item: after } = await ok(
+      call<Projects.FramedItem>(P, owner, "GET", "/items/" + String(u.itemId)),
+    );
+    expect(Projects.contentFacts(after.content)?.state).toBe("open");
+
+    // Changed since it closed, by anyone: the item goes back, and the issue stays closed.
+    const again = await set(owner, u.itemId, "Done");
+    expect(again.autoClose).toBe("closed");
+    await new Promise((r) => setTimeout(r, 5));
+    await ok(
+      call(R, owner, "PATCH", "/issues/" + String(u.number), {
+        title: "Ship it twice",
+      }),
+    );
+    expect((await ok(undo(again))).reopened).toBe("changed");
+    expect((await read(u.number)).state).toBe("closed");
+    expect(await statusNow(u.itemId)).toBe(option("Todo"));
+
     // Someone who writes the Project, and only reads the repository.
     await ok(
       call(P, owner, "PUT", "/collaborators", {
@@ -2251,6 +2328,12 @@ describe("its items follow their issues", () => {
     expect((await set(stranger, b.itemId, "Done")).autoClose).toBe("refused");
     expect((await read(b.number)).state).toBe("open");
     expect(await statusNow(b.itemId)).toBe(option("Done"));
+    // Nor may they reopen one that someone else's Status closed.
+    const r = await issue();
+    expect(
+      (await ok(undo(await set(owner, r.itemId, "Done"), stranger))).reopened,
+    ).toBe("refused");
+    expect((await read(r.number)).state).toBe("closed");
 
     // Nor can they read this one: the answer says nothing of it, and it stays open.
     const hidden = await makeRepo(OWNER);
@@ -5021,79 +5104,6 @@ describe("its items follow their issues", () => {
       to,
     );
     expect(again.status).toBe(422);
-  });
-
-  it("is a folder's board by its admin's link, which the folder's repository keeps", async () => {
-    const owner = await sealOf(OWNER);
-    const p = await makeProject(OWNER, "p4801", OWNER, "Hooks folder");
-    const repo = await makeRepo(OWNER);
-    const linked = await ok(
-      call<Projects.ProjectVal>(projectOf(p.id), owner, "PUT", "/folder", {
-        repoId: repo.id,
-        path: "/projects/hooks/",
-      }),
-    );
-    expect(linked.folder).toBe(String(repo.id) + ":projects/hooks");
-    const folders = () =>
-      runInDurableObject(repoOf(repo.id), (_o, state: DurableObjectState) =>
-        state.storage.sql
-          .exec<{ project_id: number; path: string }>(
-            "SELECT project_id, path FROM folder_projects",
-          )
-          .toArray(),
-      );
-    expect(await folders()).toEqual([
-      { project_id: p.id, path: "projects/hooks" },
-    ]);
-    expect(
-      (await projectByNumber(reads(env.directory), "p4801", p.number))?.folder,
-    ).toBe(String(repo.id) + ":projects/hooks");
-    // A path that isn't a folder is refused by the repository, and nothing changes.
-    expect(
-      (
-        await call(projectOf(p.id), owner, "PUT", "/folder", {
-          repoId: repo.id,
-          path: "../up",
-        })
-      ).status,
-    ).toBe(400);
-    // Its items' writes ask the folder's repository (the path rule): its admin writes them.
-    await ok(
-      call(projectOf(p.id), owner, "POST", "/drafts", {
-        title: "In the folder",
-      }),
-    );
-    // To another repository's folder: the old one lets go, the new one keeps it.
-    const other = await makeRepo(OWNER);
-    await ok(
-      call(projectOf(p.id), owner, "PUT", "/folder", {
-        repoId: other.id,
-        path: "docs",
-      }),
-    );
-    const foldersAt = (id: number) =>
-      runInDurableObject(repoOf(id), (_o, state: DurableObjectState) =>
-        state.storage.sql
-          .exec<{ project_id: number; path: string }>(
-            "SELECT project_id, path FROM folder_projects",
-          )
-          .toArray(),
-      );
-    expect(await folders()).toEqual([]);
-    expect(await foldersAt(other.id)).toEqual([
-      { project_id: p.id, path: "docs" },
-    ]);
-    await ok(call(projectOf(p.id), owner, "DELETE", "/folder"));
-    expect(await foldersAt(other.id)).toEqual([]);
-    // A deleted Project lets go of its folder first.
-    await ok(
-      call(projectOf(p.id), owner, "PUT", "/folder", {
-        repoId: repo.id,
-        path: "projects/hooks",
-      }),
-    );
-    await ok(call(projectOf(p.id), owner, "DELETE", "/"));
-    expect(await folders()).toEqual([]);
   });
 
   it("takes the membership routes only from a Project", async () => {

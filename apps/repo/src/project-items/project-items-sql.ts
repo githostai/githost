@@ -73,7 +73,7 @@ function rejoin(
 }
 
 /**
- * A restored Project's items here: each membership with its Status, and the folder it's the board of.
+ * A restored Project's items here: each membership with its Status.
  * A number the repository has no issue or pull request for is passed over. The caller's transaction.
  */
 function restore(
@@ -83,7 +83,6 @@ function restore(
     readonly number: number;
     readonly status: ItemStatus;
   })[],
-  folder: string | null,
   now: number,
 ): void {
   for (const i of items)
@@ -98,7 +97,6 @@ function restore(
       now,
       i.number,
     );
-  if (folder !== null) setFolder(sql, projectId, folder);
 }
 
 /** The issue is no longer an item of `projectId`. */
@@ -266,44 +264,6 @@ function issuesNamedBy(
     .map((r) => r.number);
 }
 
-/** Project `projectId` is the board of folder `path` here, or (null) of none here. */
-function setFolder(
-  sql: SqlStorage,
-  projectId: number,
-  path: string | null,
-): void {
-  if (path === null)
-    sql.exec("DELETE FROM folder_projects WHERE project_id = ?", projectId);
-  else
-    sql.exec(
-      "INSERT INTO folder_projects (project_id, path) VALUES (?, ?) ON CONFLICT (project_id) DO UPDATE SET path = excluded.path",
-      projectId,
-      path,
-    );
-}
-
-/** The folder Project `projectId` is the board of here, if any. */
-function folderOf(sql: SqlStorage, projectId: number): string | undefined {
-  return sql
-    .exec<{ path: string }>(
-      "SELECT path FROM folder_projects WHERE project_id = ?",
-      projectId,
-    )
-    .toArray()[0]?.path;
-}
-
-/** The folders of every folder-Project the issue is an item of: a row for each of its Projects, and that one's folder. */
-function foldersOf(sql: SqlStorage, number: number): string[] {
-  // Made distinct and sorted here: in SQL either builds a table of its own.
-  const rows = sql
-    .exec<{ path: string }>(
-      "SELECT f.path FROM project_items m JOIN folder_projects f ON f.project_id = m.project_id WHERE m.number = ?",
-      number,
-    )
-    .toArray();
-  return [...new Set(rows.map((r) => r.path))].sort();
-}
-
 /** Project `projectId` adds from here by itself, or no longer does. */
 function setAutoAdd(sql: SqlStorage, projectId: number, on: boolean): void {
   if (on)
@@ -376,15 +336,12 @@ export {
   issuesNamedBy,
   linkedPulls,
   projectItemsMigrations as migrations,
-  folderOf,
-  foldersOf,
   join,
   leave,
   markChanged,
   memberships,
   rejoin,
   restore,
-  setFolder,
   setAutoAdd,
   countAutoAddsBut,
   markOffered,

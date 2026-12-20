@@ -25,6 +25,7 @@
 // lists that pack, and collect (collect-ops.ts) deletes the owner's garbage only once the ledger
 // says no member borrows it, so what a fork reaches stays stored. The cost is storage: an old pack
 // lives as long as a fork lists it, as GitHub keeps what any fork in a network reaches.
+import { countItems } from "@githost/lib/row-meter-part";
 import {
   type Job,
   MAX_ROOTS_DELTA,
@@ -123,6 +124,18 @@ const FOLD_PAGE = 512;
 const SYNC_ROWS = 4_096;
 /** Live roots a page of the comparison before a rewrite's swap takes (wrongRoots). */
 const COMPARE_PAGE = 2_048;
+/**
+ * What one page of a sync may cost, and how many a step takes at most: a seed page per query (the
+ * last of each partial), whole pages up to SYNC_ROWS, a settle page and a fold page that end it.
+ * A page reads its FOLD_PAGE rows and, per id, the row it writes, and asks the root queries by
+ * index; it writes each row and the log row it folds. packs/reclaim declares its rows by it.
+ */
+const SYNC_PAGE = {
+  read: 3 * FOLD_PAGE,
+  written: 2 * FOLD_PAGE,
+  most: Math.ceil(SYNC_ROWS / FOLD_PAGE) + ROOT_QUERIES.length + 3,
+} as const;
+
 /** Changes the log may hold before they're folded though no reclaim is due (foldLong). */
 const LOG_LONG = 4_096;
 /** pack_work's cursor while pack_roots is seeded: the query it's at, and the last row it took. */
@@ -193,6 +206,8 @@ async function syncRoots(
       );
       rows += page.rows;
       ({ done } = page);
+      // Each page is one of the message's items (packs-actor.ts's rows for packs/reclaim).
+      countItems(1);
     }
     if (!done) return { asked, marked, done };
     const base = PacksSql.selectRootsBase(sql);
@@ -1353,6 +1368,7 @@ function refused(sql: SqlStorage, now: number): void {
 
 export {
   MAX_ROOTS,
+  SYNC_PAGE,
   noteRootsSent,
   RECLAIM_STATE_LIST,
   state,

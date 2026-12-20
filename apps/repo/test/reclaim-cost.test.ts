@@ -419,6 +419,11 @@ function summary(
   name: string,
   h: Hour,
 ): {
+  readonly rewrites: {
+    readonly tookEffect: number;
+    readonly putOff: number;
+    readonly mostInARow: number;
+  };
   readonly first: number;
   readonly maxWritten: number;
   readonly writtenPerHour: number;
@@ -450,7 +455,25 @@ function summary(
       },
     ]),
   );
+  // Rewrites that took effect, and how often one was put off in a row (refused for a root that
+  // moved, then started again): a rewrite that never lands would need swaps put off only on a real
+  // conflict (MECHANISMS.md, 2c).
+  let row = 0;
+  let mostInARow = 0;
+  for (const j of h.jobs.filter((j) => j.kind === "rewrite")) {
+    row = j.ended === "refused" ? row + 1 : 0;
+    mostInARow = Math.max(mostInARow, row);
+  }
   const out = {
+    rewrites: {
+      tookEffect: h.jobs.filter(
+        (j) => j.kind === "rewrite" && j.ended === "swapped",
+      ).length,
+      putOff: h.jobs.filter(
+        (j) => j.kind === "rewrite" && j.ended === "refused",
+      ).length,
+      mostInARow,
+    },
     first: head === undefined ? 0 : total(head).written,
     maxWritten: Math.max(0, ...rest.map((j) => total(j).written)),
     writtenPerHour: rest.reduce((n, j) => n + total(j).written, 0),
@@ -507,6 +530,10 @@ describe("reclaim's cost on a busy repository", () => {
   it("collects a rewrite a root moved under a minute on, not at once", () => {
     const refused = large.jobs.filter((j) => j.ended === "refused");
     expect(refused.length).toBeGreaterThan(0);
+    // And rewrites still land at this push rate.
+    expect(
+      large.jobs.some((j) => j.kind === "rewrite" && j.ended === "swapped"),
+    ).toBe(true);
     // The next job waits the minute, unless it's a scan a forced push made due on its own cadence
     // (noteHidden: at most one every RECLAIM_STRAY_MS).
     for (const [i, j] of large.jobs.entries()) {

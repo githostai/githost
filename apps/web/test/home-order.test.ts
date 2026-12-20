@@ -67,7 +67,6 @@ function framed(
       template: false,
       creator: person,
       baseRole: "none",
-      folder: null,
       createdAt: 1,
       updatedAt: 1,
     },

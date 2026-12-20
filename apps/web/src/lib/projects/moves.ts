@@ -148,6 +148,8 @@ export interface MoveForm {
   readonly values: readonly KeySet[];
   /** A drop in another person's lane, or its Undo: who its issue is assigned to changes. */
   readonly assign: Assign | undefined;
+  /** Undo of a move that closed its issue: when it did, to reopen it. */
+  readonly reopen: number | undefined;
   /** The board's column field, which the outcome names the item's place by. */
   readonly field: number | undefined;
   readonly undo: boolean;
@@ -648,6 +650,7 @@ export function writeFormOf(
     place,
     values,
     assign,
+    reopen: id(get("reopen")),
     field,
     undo: get("undo") === "1",
     again: get("again") === "1",
@@ -665,6 +668,8 @@ export interface UndoState {
   readonly values: readonly KeySet[];
   /** The people it puts back, and those it takes off again; undefined when the move assigned no one. */
   readonly assign: Assign | undefined;
+  /** When the move closed the issue, for Undo to reopen it; undefined when it closed none. */
+  readonly reopen: number | undefined;
 }
 
 /**
@@ -725,6 +730,7 @@ export function outcomeParam(o: Outcome): string {
     for (const v of o.undo.values) p.append("uv", keySetText(v));
     for (const a of o.undo.assign?.add ?? []) p.append("up", String(a));
     for (const a of o.undo.assign?.remove ?? []) p.append("ur", String(a));
+    if (o.undo.reopen !== undefined) p.set("uo", String(o.undo.reopen));
   }
   return p.toString();
 }
@@ -754,7 +760,7 @@ export function outcomeOf(url: URLSearchParams): Outcome | undefined {
     after !== undefined &&
     expect !== undefined &&
     values.every((v) => v !== undefined)
-      ? { after, expect, values, assign }
+      ? { after, expect, values, assign, reopen: id(q.get("uo") ?? "") }
       : undefined;
   const named = archiveFormOf("restore", (q.get("ar") ?? "").split("."));
   return kind === "archived" && !("bad" in named)

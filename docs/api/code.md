@@ -227,6 +227,17 @@ What the code index holds for a repository you read: `{repository, indexed, upda
 compare it with the commit you pushed to know when your change is searchable. 404 if you can't
 read the repository. 2 subrequests.
 
+githost checks an index as it reads it. If part of it is gone from storage or damaged, githost throws
+the index away and builds it again from the repository. Until that's done, `indexed` is null, and a
+code search says `incomplete_results: true` and lists the repository under `unindexed`. If storage
+only failed to answer, the search fails and the index stays.
+
+### `POST /api/v3/search/index/:owner/:repo` (our addition)
+
+Builds the index again from nothing, for an administrator of the repository (a fine-grained token
+needs `administration: write`). Nothing in the repository changes. 202 with what `GET` answers, its
+`indexed` null until the build is done; searches meanwhile answer as above.
+
 ## Repository, commit and issue search (`/api/v3`, GitHub's shapes)
 
 ### `GET /api/v3/search/repositories?q=<query>&sort=updated&order=desc&page=1&per_page=30`

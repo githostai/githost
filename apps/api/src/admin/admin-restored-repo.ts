@@ -1,4 +1,4 @@
-// A site administrator makes the repository a backup is restored into (scripts/backup.ts restore-all):
+// A site administrator makes the repository a backup is restored into (scripts/backup.ts restoreAll):
 //
 //   POST /api/admin/repos {owner, name} → 201 {name, full_name, id}
 //

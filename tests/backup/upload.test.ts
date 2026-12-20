@@ -233,7 +233,7 @@ void test("a backup goes up with packs once and its index entry last, and comes 
       ],
     );
 
-    // The newest comes back as it went up, ready for restore-all.
+    // The newest comes back as it went up, as it was.
     const back = join(root, "back");
     const d = await download("git.example.com", back, target, whole);
     assert.equal(d.entry.at, "2026-12-17T10:00:00.000Z");
@@ -252,6 +252,12 @@ void test("a backup goes up with packs once and its index entry last, and comes 
     );
     assert.deepEqual(tree(join(root, "older")), tree(first));
     assert.equal(older.entry.at, "2026-12-16T10:00:00.000Z");
+    // Never over another backup's folder: the older one, with the newest in it, is left as it is.
+    await assert.rejects(
+      download("git.example.com", join(root, "older"), target, whole),
+      /holds another backup \(taken 2026-12-16T10:00:00\.000Z\)/,
+    );
+    assert.deepEqual(tree(join(root, "older")), tree(first));
   } finally {
     await b.close();
     rmSync(root, { recursive: true, force: true });

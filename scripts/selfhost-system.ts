@@ -44,7 +44,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -92,14 +91,7 @@ import {
   gitToken,
   type Checked,
 } from "./selfhost/sign-in.ts";
-import {
-  builtShape,
-  readLive,
-  uploadProblems,
-  type BuiltConfig,
-  type Shape,
-} from "./selfhost/drops.ts";
-import { readServing, servingProblems } from "./selfhost/serving.ts";
+import { isLive, readServing, servingProblems } from "./selfhost/serving.ts";
 import {
   keptSecrets,
   readLiveVersion,
@@ -219,10 +211,10 @@ if (flags.remove) {
       const name = `${prefix}-${role}`;
       const target = `${prefix}-${to}`;
       const [here, there] = await Promise.all([
-        readLive((a) => cf.run(a), name).catch(() => undefined),
-        readLive((a) => cf.run(a), target).catch(() => undefined),
+        isLive((a) => cf.run(a), name).catch(() => false),
+        isLive((a) => cf.run(a), target).catch(() => false),
       ]);
-      if (here === undefined || there === undefined) continue;
+      if (!here || !there) continue;
       const file = join(
         root,
         ".cloudflare/selfhost-system",
@@ -1068,43 +1060,10 @@ for (const role of order) {
   say(`  ${workerName(role)}: built`);
 }
 
-// Cloudflare checks each upload against what's live at that moment, and a refusal partway leaves the
-// instance on two releases. So walk the uploads first, from what's live (scripts/selfhost/drops.ts).
-step("Each upload against what's live");
-const liveShapes = new Map<string, Shape>();
-const plannedShapes = new Map<string, Shape>();
-for (const role of order) {
-  const name = workerName(role);
-  let now: Shape | undefined;
-  try {
-    now = await readLive(run, name);
-  } catch (e) {
-    fail(`couldn't read what ${name} serves: ${(e as Error).message}`);
-  }
-  if (now !== undefined) liveShapes.set(name, now);
-  const built = join(
-    roleDir(role),
-    ".cloudflare/output/v1/workers/default/worker.config.json",
-  );
-  if (!existsSync(built))
-    fail(`${name}'s build left no ${relative(root, built)} to check.`);
-  plannedShapes.set(
-    name,
-    builtShape(name, JSON.parse(readFileSync(built, "utf8")) as BuiltConfig),
-  );
-}
-const refused = uploadProblems(
-  order.map(workerName),
-  liveShapes,
-  plannedShapes,
-);
-if (refused.length > 0)
-  fail(
-    `nothing was uploaded, but Cloudflare would refuse an upload partway:\n  ${refused.join("\n  ")}`,
-  );
-say(
-  `  every upload goes through: ${liveShapes.size} of ${order.length} Workers live, no Durable Object class dropped while bound`,
-);
+// Which Workers are live already: on a fresh instance, the first to go up can't bind those that aren't yet.
+const live = new Set<Role>();
+for (const role of order)
+  if (await isLive(run, workerName(role))) live.add(role);
 
 step("D1 migrations");
 for (const d of d1s) {
@@ -1171,7 +1130,7 @@ const buildFor = async (role: Role, env: Record<string, string> = {}) => {
 };
 // A fresh instance: a Worker whose edge against the order binds one that isn't live yet (engine → api) goes up
 // once without that edge, so its target can bind it, and again with it after its target (scripts/selfhost/order.ts).
-const firsts = upFirst(order, (role) => liveShapes.has(workerName(role)));
+const firsts = upFirst(order, (role) => live.has(role));
 for (const role of firsts) {
   say(
     `  ${workerName(role)}: first without its binding against the order, which isn't live yet; again with it later`,
