@@ -162,7 +162,6 @@ fn engine_as(data: &Path, gateway: &str, memory: u64, env: &[(&str, &str)]) -> E
         .arg(data)
         .args(["--gateway", gateway])
         .env("GITHOST_ENGINE_SECRET", SECRET)
-        .env("GITHOST_PROXY_KEY", "0".repeat(64))
         .env("GITHOST_ENGINE_MEMORY", memory.to_string())
         .stdout(Stdio::piped())
         .spawn()

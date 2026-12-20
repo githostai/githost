@@ -191,7 +191,8 @@ export const CEILINGS: Record<string, number> = {
   // and the caller's role too, and a cell's Load more or a group's Show more its page beside it (+1).
   // A write posts to the view (lib/projects/project-write.ts): the
   // shell's 2, the directory's number (1), then one PATCH (1); for a set the fields, which say how
-  // to read its values, and the PATCH (2); for Add item the draft and its column's values (2). Then
+  // to read its values, and the PATCH (2); for Add item the draft and its column's values (2); for
+  // Check other owners one POST (1), which a page with JavaScript makes by itself, a round at a time. Then
   // it redirects (303) to the view, a request of its own. It redirects rather
   // than drawing the view in the same answer so a reload never posts again and the POST stays under
   // the GET's ceiling: drawing it there would add the page (and a Load more's cell) to the write.
@@ -206,10 +207,10 @@ export const CEILINGS: Record<string, number> = {
   // of its updates (1). A post, an edit or a delete is the Project (1) and the write (1), then redirects.
   "orgs/[org]/projects/[n]/updates.astro": 4,
   "users/[user]/projects/[n]/updates.astro": 4,
-  // Export view data (lib/projects/view-export.ts): the Project (1), and the whole view in one read
-  // from its object (1), whatever the number of items. A file, so no shell.
-  "orgs/[org]/projects/[n]/views/[v]/export.ts": 2,
-  "users/[user]/projects/[n]/views/[v]/export.ts": 2,
+  // Export view data (lib/projects/view-export.ts): the shell's 2, the Project (1), and the whole view
+  // in one read from its object (1), whatever the number of items.
+  "orgs/[org]/projects/[n]/views/[v]/export.ts": 4,
+  "users/[user]/projects/[n]/views/[v]/export.ts": 4,
   "orgs/[org]/projects/[n]/views/[v].astro": 9,
   "orgs/[org]/projects/[n]/views/[v]/add.astro": 7, // the Project, then the repository and whether the viewer may read it, its issues and which are already items (or recent repositories), plus the shell's 2
   "users/[user]/projects/[n]/index.astro": 4,
