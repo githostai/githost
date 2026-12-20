@@ -40,6 +40,11 @@ import {
 } from "../signin/claim.ts";
 
 /** The environment variable `k`, or `fallback` where it's unset or empty. */
+/** A page with each login and path read as its text: Path's parts (components/Path.astro) joined again. */
+const pathsAsText = (html: string): string =>
+  html
+    .replaceAll("<wbr>", "")
+    .replace(/<span class="path-part">([^<]*)<\/span>/g, "$1");
 const envOr = (k: string, fallback: string): string => {
   const v = process.env[k] ?? "";
   return v !== "" ? v : fallback;
@@ -10117,7 +10122,7 @@ jobs:
       const list = await me.get(ended.location ?? "");
       const agentId = /name="agent" value="(\d+)"/.exec(list.html)?.[1] ?? "";
       expect(
-        list.html.includes(`${org}/paged`) && agentId !== "",
+        pathsAsText(list.html).includes(`${org}/paged`) && agentId !== "",
         `its agents aren't listed: ${ended.status} ${ended.location ?? ""}`,
       );
       v = await audit(ended.location ?? "", list.html);
@@ -11148,7 +11153,9 @@ jobs:
         `create: ${made.status} ${made.location}`,
       );
       const row = (html: string) =>
-        html.split("<li").find((l) => l.includes(">ada/ada-helper<")) ?? "";
+        pathsAsText(html)
+          .split("<li")
+          .find((l) => l.includes(">ada/ada-helper<")) ?? "";
       expect(
         row((await b.get(page)).html).includes("Helper"),
         "ada-helper isn't listed",
@@ -11358,7 +11365,9 @@ jobs:
         `guild-triage isn't guild's: ${JSON.stringify(listed?.agent_owner)}`,
       );
       const row = (html: string) =>
-        html.split("<li").find((l) => l.includes(">guild/guild-triage<")) ?? "";
+        pathsAsText(html)
+          .split("<li")
+          .find((l) => l.includes(">guild/guild-triage<")) ?? "";
       expect(
         row((await b.get(manage)).html).includes("Triage"),
         "guild-triage isn't listed",
