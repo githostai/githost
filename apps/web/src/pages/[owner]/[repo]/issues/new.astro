@@ -119,7 +119,11 @@ const at = { repoId: found.repoId, ownerId: found.view.repo.ownerId };
 // field searched for, and for who may choose them the types (1) and the linked Projects (2), in parallel.
 const data = await loadFound(Astro, "This repository's labels and milestones", () =>
   Promise.all([
-    onRepo(s, "repo labels", (a) => IssuesClient.pickLabels(a, found.repoId, q.labels, 100)),
+    onRepo(s, "repo labels", (a) =>
+      q.labels !== ""
+        ? IssuesClient.pickLabels(a, found.repoId, q.labels, 100)
+        : IssuesClient.listLabels(a, found.repoId, { limit: 100 }).then((p) => ({ items: p.items, total: p.next === null ? p.items.length : undefined })),
+    ),
     onRepo(s, "repo milestones", (a) => IssuesClient.pickMilestones(a, found.repoId, q.milestones, 100, "open")),
     assignable(s, me !== null, repo.full_name ?? name, q.assignees),
     can.can_label.ok ? typesToSet(s, at.ownerId) : [],
@@ -127,7 +131,7 @@ const data = await loadFound(Astro, "This repository's labels and milestones", (
   ]),
 );
 if (data instanceof Response) return data;
-const labels = { items: data[0].items.map(labelOf), total: exactly(data[0].total) };
+const labels = { items: data[0].items.map(labelOf), total: data[0].total === undefined ? atLeast(data[0].items.length + 1) : exactly(data[0].total) };
 const milestones = { items: data[1].items.map(milestoneOf), total: exactly(data[1].total) };
 const people = { items: data[2].items, total: data[2].more || data[2].items.length >= ASSIGNABLE_LISTED ? atLeast(data[2].items.length + 1) : exactly(data[2].items.length) };
 // Each list is its first 100; past that, or while a search is in force, its field searches the

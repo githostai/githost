@@ -3976,7 +3976,7 @@ void describe("server rendering", () => {
       unnamedPull.headers.get("location") ?? "",
       /^\/acceptance\/atlas\/pull\/3\?.*failed=Not\+added%3A\+Choose\+a\+project\..*#side-projects$/,
     );
-    const open = (fields: readonly (readonly [string, string])[]) =>
+    const open = (fields: [string, string][]) =>
       fetch(`${base}/acceptance/atlas/issues/new`, {
         method: "POST",
         body: new URLSearchParams([
