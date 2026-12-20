@@ -3654,49 +3654,17 @@ void describe("server rendering", () => {
     );
   });
 
-  void test("the Projects tab lists project folders, a folder's page is its status and plan, and New project folder commits one", async () => {
-    const get = (p: string, session = SESSION) =>
+  void test("the Projects tab lists GitHub's Projects only: no folder, no New project folder, and a folder has no project page (githost/githost#417)", async () => {
+    const get = (p: string) =>
       fetch(`${base}/acceptance/atlas/projects${p}`, {
-        headers: { cookie: `githost_session=${session}` },
+        headers: { cookie: `githost_session=${SESSION}` },
         redirect: "manual",
       });
-    const text = (html: string) =>
-      html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     const tab = await (await get("")).text();
-    assert.match(tab, /href="\/acceptance\/atlas\/projects\/csv"/);
-    assert.match(text(tab), /Folders .* csv .*Quoting is next\./);
-    assert.match(tab, /New project folder/);
-    // A reader (builder-1 reads atlas) sees the folders without the form.
-    const read = await (await get("", AGENT_SESSION)).text();
-    assert.match(read, /href="\/acceptance\/atlas\/projects\/csv"/);
-    assert.doesNotMatch(read, /New project folder/);
-    const page = text(await (await get("/csv")).text());
-    assert.match(page, /Quoting is next: quote-aware fields, then escapes\./);
-    assert.match(page, /csv: quoting is next/);
-    assert.equal((await get("/nope")).status, 404);
-    const older = await get("/csv/overview");
-    assert.equal(older.status, 301);
-    assert.equal(
-      older.headers.get("location"),
-      "/acceptance/atlas/projects/csv",
-    );
-    const started = await fetch(`${base}/acceptance/atlas/projects`, {
-      method: "POST",
-      body: new URLSearchParams({ op: "folder", name: "parsers", parent: "" }),
-      headers: {
-        origin: base,
-        "content-type": "application/x-www-form-urlencoded",
-        cookie: `githost_session=${SESSION}`,
-      },
-      redirect: "manual",
-    });
-    assert.equal(started.status, 303);
-    assert.match(
-      new URL(started.headers.get("location") ?? "/", base).searchParams.get(
-        "done",
-      ) ?? "",
-      /^Started parsers, with parsers\/status\.md\./,
-    );
+    assert.doesNotMatch(tab, /href="\/acceptance\/atlas\/projects\/csv"/);
+    assert.doesNotMatch(tab, /New project folder/);
+    assert.doesNotMatch(tab, /Quoting is next/);
+    assert.equal((await get("/csv")).status, 404);
   });
 
   void test("New issue opens one on repo and goes to it", async () => {
@@ -4072,7 +4040,10 @@ void describe("server rendering", () => {
     assert.equal(sized.headers.get("x-githost-web-subrequests"), "4");
     // Who may start agents on it: whoever registered it adds and takes off, by name and by id.
     assert.match(one, /Who can start agents on it/);
-    assert.match(one, /Whoever you add reads, in their agents’ conversations, whatever those agents read here/);
+    assert.match(
+      one,
+      /Whoever you add reads, in their agents’ conversations, whatever those agents read here/,
+    );
     assert.match(one, /aria-label="Remove ada\/builder-1"/);
     assert.match(one, /value="allow"/);
     const asked = await get(
