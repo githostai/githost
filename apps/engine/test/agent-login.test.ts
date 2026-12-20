@@ -332,10 +332,10 @@ void describe("a person's login at login.internal", () => {
       );
   });
 
-  void it("keeps a sign-in that may not be asked about going, unless its account is known, and logs a 403", async (t) => {
+  void it("keeps a sign-in that may not be asked about going, unless the kept one may be, and logs a 403", async (t) => {
     const logged = t.mock.method(console, "error", () => undefined);
     const scopes = ["user:inference"];
-    const forbidden = () => new Response("", { status: 403 });
+    const forbidden = statuses(403, 200);
     const narrow = { ...PAIR, scopes };
     const { scopes: _, ...silent } = PAIR;
     for (const pair of [narrow, silent])
@@ -361,6 +361,37 @@ void describe("a person's login at login.internal", () => {
       );
     assert.equal(logged.mock.callCount(), 5);
     assert.ok(String(logged.mock.calls[0]?.arguments[0]).includes("403"));
+  });
+
+  void it("takes a 403 for the new pair's own only while the kept pair is still answered", async (t) => {
+    const logged = t.mock.method(console, "error", () => undefined);
+    for (const before of [200, 400, 401])
+      assert.equal(
+        (await putOver(KNOWN, FRESH, statuses(403, before))).kept,
+        undefined,
+      );
+    const turnedAway = () =>
+      logged.mock.calls.filter((call) =>
+        String(call.arguments[0]).includes("claude-login-turned-away"),
+      ).length;
+    assert.equal(turnedAway(), 0);
+    // Both turned away, or the kept one answered in a way that can't be read: kept, under the account known before.
+    for (const before of [403, 404])
+      assert.deepEqual(
+        (await putOver(KNOWN, FRESH, statuses(403, before))).kept,
+        { claudeAiOauth: FRESH, account: ANN },
+      );
+    const scopes = ["user:profile"];
+    const unknown = JSON.stringify({ claudeAiOauth: { ...PAIR, scopes } });
+    assert.deepEqual((await putOver(unknown, FRESH, statuses(403, 403))).kept, {
+      claudeAiOauth: FRESH,
+    });
+    assert.equal(turnedAway(), 3);
+    for (const before of [429, 503])
+      await assert.rejects(
+        putOver(KNOWN, FRESH, statuses(403, before)),
+        (error: unknown) => field(error, "status") === 502,
+      );
   });
 
   void it("learns the account from the first live pair when the stored one no longer says", async () => {

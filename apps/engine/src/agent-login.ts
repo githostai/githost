@@ -18,8 +18,8 @@
 //
 // Only the engine sees the pair in the clear: it opens what githost gives (KEYS_PRIVATE_KEYS) and seals what goes
 // back (KEYS_PUBLIC_KEYS). Each route is one call to githost (api: auth's standing, then the person's keys object),
-// and a PUT two of its four: a renewal first, which says whose secret it is to seal to, whether it was set anew meanwhile, and
-// what's kept now. Nothing here logs a body, and no answer but GET's and a reseed's carries the pair.
+// and a PUT two of its four: a renewal first, which says whose secret it is to seal to, whether it was set anew
+// meanwhile, and what's kept now. Nothing here logs a body, and no answer but GET's and a reseed's carries the pair.
 //
 // THE ACCOUNT. A login is replaced only by the same Claude account's. Which account a pair signs in to is asked of
 // Claude's API (accountOf), and kept beside the pair inside the box: {claudeAiOauth, account}. The person's own
@@ -57,7 +57,7 @@ type Account =
   | { readonly is: string }
   /** 401: it doesn't take the pair: expired, revoked, or never one. */
   | "refused"
-  /** 403: the pair may not ask: one without PROFILE, for instance. */
+  /** 403: the pair may not ask (one without PROFILE, for instance), or every call is turned away. */
   | "forbidden"
   /** 400: the token is no token, or the call isn't one it takes any more. The kept pair tells which. */
   | "bad"
@@ -286,6 +286,18 @@ function unsaid(of: AgentGithost.Of, said: Account): void {
   );
 }
 
+/** Logged when Claude's API turns away the kept pair's call too: accounts aren't compared until it answers again. */
+function turnedAway(of: AgentGithost.Of): void {
+  console.error(
+    JSON.stringify({
+      event: "claude-login-turned-away",
+      message:
+        "Claude's API turns away the calls that ask which account a sign-in is, the kept one's too",
+      agentId: of.agentId,
+    }),
+  );
+}
+
 /** Whether a pair says it may ask whose it is. */
 function mayAsk(pair: LoginPair): boolean {
   const scopes = pair["scopes"];
@@ -311,11 +323,16 @@ async function judged(
   const said = await asks(pair);
   unsaid(of, said);
   if (said === "refused") return undefined;
-  // Never once the account is known: that sign-in could ask.
-  if (said === "forbidden")
-    return kept.account === undefined && !mayAsk(kept.pair)
-      ? { account: undefined }
-      : undefined;
+  if (said === "forbidden") {
+    // One that never could ask. Not once the account is known: that sign-in could.
+    if (kept.account === undefined && !mayAsk(kept.pair))
+      return { account: undefined };
+    // Claude's API may be turning every call away, whoever's pair it carries. The kept pair tells which.
+    const before = await asks(kept.pair);
+    if (before !== "forbidden" && before !== "unread") return undefined;
+    turnedAway(of);
+    return { account: kept.account };
+  }
   if (said === "unread") return { account: kept.account };
   if (said === "bad") {
     // A call that still works for the kept pair, if only to refuse it, says it's the new token that's bad.

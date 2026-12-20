@@ -867,6 +867,13 @@ const LEASE_RENEW: Duration = Duration::from_secs(60);
 /// How soon the lease is asked again while the file's token has expired unrefreshed.
 const LEASE_RETRY: Duration = Duration::from_secs(10);
 
+/// The waits between tries to put back a login's last refresh, before its file goes.
+const LAST_REFRESH_AGAIN: [Duration; 3] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+];
+
 /// Why the sessions under Remote Control stopped: the store took the login back.
 const LOGIN_LOST: &str = "the owner's Claude login was taken back (Remote Control turned off, the agent \
                           stopped, another container took it, or its lease lapsed), so its session \
@@ -2639,10 +2646,11 @@ impl Runner {
     /// the lease is renewed each minute, or at once when the file's token has expired unrefreshed
     /// (Claude Code's own refresh failed: the store may have a new login for it). The answer may be
     /// a new login (`reseed`), or that it's lost or forgotten (`lose_login`). The store is asked
-    /// with no lock held: a slow answer holds up nothing else.
-    fn keep_login(&self) {
+    /// with no lock held: a slow answer holds up nothing else. False while the file holds a refresh
+    /// the store hasn't answered for.
+    fn keep_login(&self) -> bool {
         let Some(c) = &self.cfg.container else {
-            return;
+            return true;
         };
         let Some((known, generation, since)) = self
             .login
@@ -2652,16 +2660,16 @@ impl Runner {
             .as_ref()
             .map(|h| (h.known, h.generation, h.renewed.elapsed()))
         else {
-            return;
+            return true;
         };
         let due = since >= LEASE_RENEW
             || (since >= LEASE_RETRY
                 && crate::claude_login::expired(&self.person, crate::util::now() * 1000));
         let store = crate::claude_login::Store::new(c.login_door());
-        let (answer, at) = match crate::claude_login::refreshed(&self.person, known) {
-            Some((pair, at)) => (store.put(&pair, generation), at),
-            None if due => (store.renew(generation), known),
-            None => return,
+        let (answer, at, refreshed) = match crate::claude_login::refreshed(&self.person, known) {
+            Some((pair, at)) => (store.put(&pair, generation), at, true),
+            None if due => (store.renew(generation), known, false),
+            None => return true,
         };
         use crate::claude_login::Answer;
         match answer {
@@ -2676,8 +2684,12 @@ impl Runner {
             Ok(Answer::Gone) => self.lose_login(LOGIN_GONE),
             // Not answered: tried again next tick. Unanswered for five minutes, the lease lapses,
             // and the next answer says it's lost.
-            Err(e) => record(&self.home, json!({ "warning": e })),
+            Err(e) => {
+                record(&self.home, json!({ "warning": e }));
+                return !refreshed;
+            }
         }
+        true
     }
 
     /// The owner set a new login, and the store gave it to this lease (claude_login.rs): the
@@ -2810,7 +2822,15 @@ impl Runner {
             }
             return;
         }
-        self.keep_login();
+        // Once the file's gone nothing can keep the refresh in it, and its owner would have to sign in
+        // again, so a store that can't take it now is asked a few times more.
+        let mut waits = LAST_REFRESH_AGAIN.into_iter();
+        while !self.keep_login() {
+            let Some(wait) = waits.next() else {
+                break;
+            };
+            std::thread::sleep(wait);
+        }
         let still = self
             .login
             .lock()
@@ -6005,8 +6025,16 @@ impl Runner {
         if let Some(saver) = saver {
             let _ = saver.join();
         }
-        self.give_back_login();
+        // Given back before the save, so the next container isn't refused it; but asking again for a
+        // refresh the store couldn't take comes after, as a container told to stop has seconds.
+        let kept = self.keep_login();
+        if kept {
+            self.give_back_login();
+        }
         let saved = self.save_last(LAST_SAVE, Duration::from_secs(5));
+        if !kept {
+            self.give_back_login();
+        }
         if !crate::helper::is_tcp(&self.helper_addr()) {
             let _ = std::fs::remove_file(self.helper_addr());
         }
@@ -6478,6 +6506,60 @@ mod tests {
         ] {
             assert!(deny.iter().any(|d| d == rule), "{rule} in {deny:?}");
         }
+    }
+
+    #[test]
+    fn a_last_refresh_the_store_cant_take_is_tried_again_before_the_file_goes() {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let door = format!("http://{}", server.server_addr().to_ip().unwrap());
+        let answers = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            // Away, then kept; then the lease given back.
+            for status in [502, 204, 204] {
+                let rq = server
+                    .recv_timeout(Duration::from_secs(20))
+                    .unwrap()
+                    .expect("a call to the store");
+                seen.push(format!("{} {}", rq.method(), rq.url()));
+                rq.respond(tiny_http::Response::empty(status)).unwrap();
+            }
+            seen
+        });
+        let d = std::env::temp_dir().join(format!("githostd-last-refresh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let cfg = Config {
+            container: Some(crate::config::Container {
+                gateway: "http://127.0.0.1:9".into(),
+                save_secs: 60,
+                claude_token: false,
+                login_door: door,
+            }),
+            ..Config::default()
+        };
+        std::fs::create_dir_all(d.join("githostd")).unwrap();
+        let mut r = Runner::new(d.join("githostd"), cfg, "t", None);
+        Arc::get_mut(&mut r).unwrap().person = d.join("person");
+        let pair =
+            json!({ "claudeAiOauth": { "accessToken": "a", "refreshToken": "r", "expiresAt": 9 } });
+        crate::claude_login::write(&r.person, &pair).unwrap();
+        r.set_login(|l| {
+            l.held = Some(Held {
+                known: 5,
+                generation: 3,
+                renewed: Instant::now(),
+            })
+        });
+        r.give_back_login();
+        assert_eq!(
+            answers.join().unwrap(),
+            [
+                "PUT /claude-login",
+                "PUT /claude-login",
+                "DELETE /claude-login/lease"
+            ]
+        );
+        assert!(!r.holds_login());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
