@@ -58,4 +58,4 @@ Not out yet. This is what it has.
 **Run it yourself**
 
 - **On your Cloudflare account:** one command installs it and upgrades it. Nobody outside githost has done it yet ([Installing](docs/selfhost/index.md), [Upgrading](docs/selfhost/upgrading.md)).
-- **Backups:** export one repository whole and put it back. Backing up and restoring a whole instance isn't proven yet ([Backups](docs/selfhost/backup.md)).
+- **Backups:** an instance backs itself up every six hours, and a backup can be restored onto a new one. Agents get new tokens and budgets after a restore. One repository can be exported whole, but not yet put back on its own ([Backups](docs/selfhost/backup.md)).

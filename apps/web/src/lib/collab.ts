@@ -22,7 +22,7 @@ export interface User {
 }
 /**
  * Someone as a sentence names them: an agent by its own name ("builder-1"), where the page has said
- * whom it acts for (design-head); anyone else by their login.
+ * whom it acts for; anyone else by their login.
  */
 export const sentenceName = (u: User): string =>
   agentShown(u.login, u.agent_owner?.login ?? undefined);
@@ -142,7 +142,7 @@ export interface GroupCheck {
 /** GitHub Actions' app id: a required check that asks for it counts only githost's own run of the job. */
 export const RUNNER_APP_ID = 15368;
 
-/** Where a required check's answer came from (the gateway's ci/store.ts CheckSource). */
+/** Where a required check's answer came from. */
 export interface CheckSource {
   type: "check_run" | "status";
   id: number;
@@ -195,7 +195,7 @@ export interface Issue {
   state_reason: "completed" | "not_planned" | "reopened" | null;
   title: string;
   body: string | null;
-  /** The body's Markdown as HTML, from the page bundles (gateway bodies.ts); absent where it isn't rendered. */
+  /** The body's Markdown as HTML; absent where it isn't rendered. */
   body_html?: string | undefined;
   user: User;
   /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
@@ -256,7 +256,7 @@ export interface IssueDependencies {
 export interface IssueComment {
   id: number;
   body: string;
-  /** The body's Markdown as HTML, from the page bundles (gateway bodies.ts); absent where it isn't rendered. */
+  /** The body's Markdown as HTML; absent where it isn't rendered. */
   body_html?: string | undefined;
   user: User;
   /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
@@ -364,7 +364,7 @@ export interface PullOverlap {
   pull_request: { number: number; html_url: string } | null;
   /** Who pushed there last; null when no one by account. */
   agent: { login: string; type: string } | null;
-  /** Absent in a stranger's answer (the gateway's auth/strangers.ts): whom an agent acts for is people's business. */
+  /** Absent in a stranger's answer (whom an agent acts for is people's business). */
   on_behalf_of?: { login: string } | null | undefined;
   pushed_at: string;
   paths: string[];
@@ -375,7 +375,7 @@ export interface Pull {
   state: "open" | "closed";
   title: string;
   body: string | null;
-  /** The body's Markdown as HTML, from the page bundles (gateway bodies.ts); absent where it isn't rendered. */
+  /** The body's Markdown as HTML; absent where it isn't rendered. */
   body_html?: string | undefined;
   user: User;
   /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
@@ -439,7 +439,7 @@ export interface Pull {
   merge_method: string | null;
   conflicts: string[] | null;
   waiting_on: WaitingOn;
-  /** Per merge method, once the engine has checked (collab-engine). */
+  /** Per merge method, once the engine has checked. */
   mergeability?: Partial<
     Record<
       "merge" | "squash" | "rebase",
@@ -467,7 +467,7 @@ export interface PullProvenance {
   agents: {
     login: string;
     id: number | null;
-    /** Absent in a stranger's answer (the gateway's auth/strangers.ts). */
+    /** Absent in a stranger's answer. */
     on_behalf_of?: { login: string; id: number | null } | null | undefined;
   }[];
   truncated: boolean;
@@ -480,7 +480,7 @@ export interface CommitProvenance {
     type: "Bot" | "User";
     kind: "agent" | "user" | "admin";
   } | null;
-  /** Absent in a stranger's answer (the gateway's auth/strangers.ts). */
+  /** Absent in a stranger's answer. */
   on_behalf_of?: { login: string; id: number | null } | null | undefined;
   sessions: SessionLink[];
   origin?: string;
@@ -518,7 +518,7 @@ export interface PullReview {
   /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
   via?: string | null | undefined;
   body: string | null;
-  /** The body's Markdown as HTML, from the page bundles (gateway bodies.ts); absent where it isn't rendered. */
+  /** The body's Markdown as HTML; absent where it isn't rendered. */
   body_html?: string | undefined;
   state: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED" | "DISMISSED";
   commit_id: string | null;
@@ -544,7 +544,7 @@ export interface ReviewComment {
   /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
   via?: string | null | undefined;
   body: string;
-  /** The body's Markdown as HTML, from the page bundles (gateway bodies.ts); absent where it isn't rendered. */
+  /** The body's Markdown as HTML; absent where it isn't rendered. */
   body_html?: string | undefined;
   created_at: string;
   updated_at: string;
@@ -619,7 +619,7 @@ export interface Can {
   why: string;
 }
 
-/** One thing blocking a merge (the gateway's pulls/gate.ts). scope pull: blocks everyone; you: only the viewer. */
+/** One thing blocking a merge (repo's merge gate). scope pull: blocks everyone; you: only the viewer. */
 export interface Blocker {
   rule: string;
   reason: string;
@@ -666,9 +666,9 @@ const yes: Can = { ok: true, why: "" };
 const no = (why: string): Can => ({ ok: false, why });
 
 /**
- * What the signed-in viewer may do on an issue or pull request, and why not. Uses the API's
- * `viewer` block when it is there (its hint, else today's wording for the same refusal); without
- * it, today's rules from the repository role (docs/api/pulls.md, "Who may do what").
+ * What the signed-in viewer may do on an issue or pull request, and why not. The answer's
+ * `viewer` block decides, where there is one. The repository role's rules (docs/api/pulls.md, "Who
+ * may do what") word its refusals, and decide for an issue not yet made.
  */
 export function abilities(
   me: Me | null,
@@ -691,7 +691,7 @@ export function abilities(
       v[k] === true
         ? yes
         : no(
-            // Where the role rule refuses too, its words, as the page has always said them
+            // Where the role rule refuses too, its words
             // ("Only people with write access can set labels…"); repo's hint only for a refusal
             // the rule doesn't foresee.
             !rules[k].ok
@@ -801,14 +801,6 @@ function roleRules(
         `It has conflicts with ${pull.base.ref}; the branch needs a rebase onto it.`,
       );
   } else merge = no("Not a pull request.");
-  const base = () => ({
-    can_comment: comment,
-    can_edit: edit,
-    can_close: close,
-    can_label: label,
-    can_review: review,
-    can_merge: merge,
-  });
   const apply =
     pull !== null && !merged && !closed && (author || writer)
       ? yes
@@ -817,15 +809,15 @@ function roleRules(
             ? "Only the author and people with write access can apply suggestions to an open pull request."
             : "Not a pull request.",
         );
-  // Applying needs collab-engine's /suggestions route, which ships with per-method `mergeability`.
-  if (pull !== null && apply.ok && pull.mergeability === undefined)
-    return {
-      ...base(),
-      can_apply_suggestion: no(
-        "Applying suggestions isn't available on this host yet: copy the change by hand.",
-      ),
-    };
-  return { ...base(), can_apply_suggestion: apply };
+  return {
+    can_comment: comment,
+    can_edit: edit,
+    can_close: close,
+    can_label: label,
+    can_review: review,
+    can_merge: merge,
+    can_apply_suggestion: apply,
+  };
 }
 
 /** Whether one of the repository's protection rules covers `branch` (its short name). */

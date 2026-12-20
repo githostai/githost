@@ -1,4 +1,4 @@
-// Dates in the UI are American English with an explicit locale (the owner's rule), never the
+// Dates in the UI are American English with an explicit locale, never the
 // runtime's default.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -37,7 +37,7 @@ void test("long dates are American English: December 3, 2026", () => {
 });
 
 void test("past a month, a relative time is the site's day", () => {
-  // The year only when it isn't the current one (design-head, 2026-12-15).
+  // The year only when it isn't the current one.
   assert.equal(relative(dec3, dec3 + 40 * 86_400_000), "Dec 3, 2026");
   assert.equal(relative(Date.UTC(2026, 9, 6, 9), dec3), "Oct 6");
 });

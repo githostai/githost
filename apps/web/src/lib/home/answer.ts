@@ -323,7 +323,7 @@ export function answerOf(i: {
       .map((t) => t.title);
     const named = [...branches, ...stopped];
     // What it doesn't name has its card under it, or is counted there with a link to Agents: a
-    // sentence here that names nothing would send the reader looking for it (design-chief).
+    // sentence here that names nothing would send the reader looking for it.
     const lead = named.some((t) => t.includes(":"))
       ? `${named.join(". ")}.`
       : `${clauses(named.map((t, k) => (k === 0 ? t : low(elide(t, named.slice(0, k))))))}.`;

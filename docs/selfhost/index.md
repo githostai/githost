@@ -38,7 +38,7 @@ Cloudflare they can reach only the public internet.
 - [Deploying](deploy.md): the steps, then what an instance runs, what limits it, what it costs, and plans and billing.
 - [Sign-in](signin.md): GitHub, Google or your organization's provider.
 - [Upgrading](upgrading.md): deploying a newer githost over yours, which no test covers from one release to the next, and the way back.
-- [Backups](backup.md): exporting a repository whole, and restoring it.
+- [Backups](backup.md): what an instance backs up by itself, restoring it, exporting one repository, and what to do on a bad day.
 - [Watching an instance](watch.md): knowing within minutes when it stops serving, from outside it.
 - [Data retention](retention.md): what's kept forever, and what expires.
 - [Push notifications](push.md): the key they need, and what the push services see.
