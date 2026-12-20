@@ -470,7 +470,7 @@ async function commit(
   };
 }
 
-/** The directory's row as the Project now is: what lists show of it, and its counts (2). */
+/** The directory's row as the Project now is: what lists show of it, its counts and its status (3). */
 async function tellDirectory(env: Env, sql: SqlStorage): Promise<void> {
   const p = ProjectsSql.selectProject(sql) ?? noSuchRestore();
   const w = directoryWriter(env);
@@ -491,6 +491,12 @@ async function tellDirectory(env: Env, sql: SqlStorage): Promise<void> {
     items: ProjectsSql.countOpenItems(sql),
     fields: ProjectsSql.countFields(sql),
   });
+  await DirectoryProjects.setStatus(
+    w,
+    p.id,
+    ProjectsSql.newestStatus(sql),
+    p.updatedAt,
+  );
 }
 
 /**

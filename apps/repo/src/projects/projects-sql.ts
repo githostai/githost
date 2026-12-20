@@ -2,6 +2,7 @@
 // statement reads or writes one Project's rows by key, or a page of them by an index; nothing here
 // reaches beyond the object.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import type { StatusFacts } from "@githost/directory/projects";
 import type { Migration } from "@githost/lib/migrate";
 import migration0019 from "../../migrations/projects/0019-tables.sql";
 import migration0020 from "../../migrations/projects/0020-no-folder.sql";
@@ -2511,6 +2512,15 @@ function selectStatusUpdate(
   return row === undefined ? undefined : statusUpdateOf(row);
 }
 
+/** What the lists of Projects show of the newest status update: its status and target date. */
+function newestStatus(sql: SqlStorage): StatusFacts {
+  const newest = selectStatusUpdates(sql, 1, null).updates[0];
+  return {
+    status: newest?.status ?? undefined,
+    targetDate: newest?.targetDate ?? undefined,
+  };
+}
+
 function countStatusUpdates(sql: SqlStorage): number {
   return sql
     .exec<{ n: number }>("SELECT count(*) AS n FROM status_updates")
@@ -2921,6 +2931,7 @@ export {
   selectStatusUpdates,
   selectStatusUpdate,
   countStatusUpdates,
+  newestStatus,
   insertStatusUpdate,
   updateStatusUpdate,
   deleteStatusUpdate,
