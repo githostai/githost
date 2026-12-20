@@ -40,17 +40,17 @@ function upsertWake(sql: SqlStorage, wake: EndingWake): void {
 
 /**
  * When the account's personal tokens end, the last of them, run out or not; null when one never does,
- * or all are revoked. At most MAX_LIVE_TOKENS live rows, and the ended ones kept 90 days.
+ * or all are revoked. Two rows read, however many tokens there are (TokenEnd).
  */
 function selectLastEnd(sql: SqlStorage, accountId: number): number | null {
   const row = sql
-    .exec<{ lastEnd: number | null; endless: number | null }>(
-      "SELECT max(expiresAt) AS lastEnd, sum(expiresAt IS NULL) AS endless FROM Token " +
-        "WHERE accountId = ? AND kind = 'p' AND revokedAt IS NULL",
+    .exec<{ lastEnd: number | null; endless: number }>(
+      "SELECT (SELECT max(expiresAt) FROM Token INDEXED BY TokenEnd WHERE accountId = ?1 AND kind = 'p' AND revokedAt IS NULL) AS lastEnd, " +
+        "EXISTS (SELECT 1 FROM Token INDEXED BY TokenEnd WHERE accountId = ?1 AND kind = 'p' AND revokedAt IS NULL AND expiresAt IS NULL) AS endless",
       accountId,
     )
     .one();
-  return (row.endless ?? 0) > 0 ? null : row.lastEnd;
+  return row.endless === 1 ? null : row.lastEnd;
 }
 
 /** When any of the account's live personal tokens was last used; null: none ever was. */

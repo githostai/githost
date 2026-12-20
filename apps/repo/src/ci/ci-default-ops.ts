@@ -457,6 +457,7 @@ async function receiveTrigger(
   const on = defaultEventOf(event);
   if (on === undefined) return;
   const workflows = CiDefaultSql.listening(sql, on.event, on.action);
+  countItems(workflows.length);
   if (workflows.length === 0) return;
   let payload: Record<string, unknown>;
   try {
@@ -550,7 +551,9 @@ function fireDue(
       entity.visibility === "public" &&
       state.activeAt !== null &&
       state.activeAt < now - IDLE_MS;
-    for (const s of CiDefaultSql.due(sql, now, SCHEDULE_BATCH)) {
+    const due = CiDefaultSql.due(sql, now, SCHEDULE_BATCH);
+    countItems(due.length);
+    for (const s of due) {
       if (idle) {
         CiRunsSql.setWorkflowState(sql, s.path, "disabled_inactivity", now);
         stop(sql, s.path);

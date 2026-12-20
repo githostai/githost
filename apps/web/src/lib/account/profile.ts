@@ -34,6 +34,7 @@ import type { ModelChoice } from "@githost/lib/agent-model";
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
+import { alreadyFound } from "../already-found";
 import type { GitEvent } from "../api";
 import {
   eventIds,
@@ -378,7 +379,7 @@ export interface ShownCredential {
   readonly expiresAt: number | null;
 }
 
-/** One part of an agent's budget: whose, and what of it is left, in dollars. */
+/** One part of an agent's budget: whose, and what they gave less what went back, in dollars. What it spent isn't taken off. */
 export interface FundedRow {
   /** A login; null for the people who gave it money directly. */
   readonly by: string | null;
@@ -457,8 +458,12 @@ export interface AgentProfile {
   readonly revoked: boolean;
   readonly siteAdmin: boolean;
   readonly creator: string | null;
+  /** An agent made it, by its maker's id: what it spends from without a budget of its own rests on this. */
+  readonly creatorIsAgent: boolean;
   /** Creator first, up to its person: an agent can do no more than any of them. */
   readonly chain: readonly string[];
+  /** The same, by id. */
+  readonly chainIds: readonly number[];
   /** The person it acts for had their account revoked, and it was revoked with them. */
   readonly personRevoked: boolean;
   /**
@@ -853,8 +858,22 @@ export async function agentProfile(
   login: string,
   tab: ProfileTab,
   at: string | null,
+  signedIn: boolean,
 ): Promise<AgentProfile> {
   const agent = await agentNamed(s, login, "retired-too");
+  // Found: a read that fails from here on is an error to try again, never "Not found".
+  return alreadyFound(signedIn, "This agent's profile", () =>
+    profileOf(s, agent, tab, at),
+  );
+}
+
+/** agentProfile, of the agent found. */
+async function profileOf(
+  s: Services,
+  agent: DirectoryAgent,
+  tab: ProfileTab,
+  at: string | null,
+): Promise<AgentProfile> {
   const ref = { accountId: agent.id };
   const home = { tenantId: agent.ownerId };
   const feedAt = tab === "activity" ? at : null;
@@ -1266,7 +1285,9 @@ export async function agentProfile(
     revoked: account.revokedAt !== null,
     siteAdmin: account.siteAdmin,
     creator: tree.creatorId === null ? null : loginOf(tree.creatorId),
+    creatorIsAgent: tree.creatorId !== null && isAgentId(tree.creatorId),
     chain: chain.map(loginOf),
+    chainIds: chain,
     personRevoked: chain.some(personRevoked),
     may: page.may,
     goal:
@@ -1619,6 +1640,79 @@ export async function budgetLeft(s: Services): Promise<number | null> {
   );
   const { headroom } = budgetFrom(state);
   return headroom === null ? null : Math.max(0, headroom);
+}
+
+/**
+ * The budget agent `a` spends from with none of its own, its login and what's left of it in dollars, as
+ * auth tells whoever may set its budget (1 call); null where nothing above it limits it.
+ */
+export async function nextBudget(
+  s: Services,
+  a: Pick<AgentProfile, "agent" | "chain" | "chainIds">,
+): Promise<{ readonly login: string; readonly left: number } | null> {
+  const { next } = await onAccount(s, "auth budget above", (x) =>
+    BudgetClient.getAbove(x, { accountId: a.agent.id }),
+  );
+  if (next === null) return null;
+  // Whose it is stands above this one, so the page has its name; a moved chain hasn't caught up yet.
+  const login = a.chain[a.chainIds.indexOf(next.budgetId)];
+  return { login: login ?? "an agent above it", left: next.left / 1_000_000 };
+}
+
+/**
+ * Take an agent's budget away, from the one its reader saw, in dollars (auth's PUT /budget, 2 calls in
+ * all). Null where it has changed since, and nothing moved; otherwise what went back to the budgets
+ * it came from, in dollars, and whether it goes on at once.
+ */
+export async function takeBudgetAway(
+  s: Services,
+  login: string,
+  was: number,
+): Promise<{ readonly back: number; readonly resumed: boolean } | null> {
+  const agent = await agentNamed(s, login);
+  const answer = await onAccount(s, "auth take budget away", (a) =>
+    BudgetClient.setBudget(
+      a,
+      { accountId: agent.id },
+      // auth keeps micro-dollars.
+      { budget: null, was: Math.round(was * 1_000_000) },
+    ),
+  );
+  return answer.set
+    ? { back: answer.back / 1_000_000, resumed: answer.resumed }
+    : null;
+}
+
+/**
+ * Give an agent that has no budget one, in dollars (auth's PUT /budget, 2 calls in all): a total, which
+ * auth raises to what its own books say has gone already. Null where somebody gave it one meanwhile, and
+ * nothing moved; otherwise its budget, what's left of it, and whether it goes on at once.
+ */
+export async function giveBudget(
+  s: Services,
+  login: string,
+  dollars: number,
+): Promise<{
+  readonly budget: number;
+  readonly left: number;
+  readonly resumed: boolean;
+} | null> {
+  const agent = await agentNamed(s, login);
+  const answer = await onAccount(s, "auth give budget", (a) =>
+    BudgetClient.setBudget(
+      a,
+      { accountId: agent.id },
+      // auth keeps micro-dollars.
+      { budget: Math.round(dollars * 1_000_000), was: null },
+    ),
+  );
+  if (!answer.set) return null;
+  const { budget, headroom } = budgetFrom(answer.state);
+  return {
+    budget: budget ?? dollars,
+    left: headroom ?? dollars,
+    resumed: answer.resumed,
+  };
 }
 
 /**
