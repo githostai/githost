@@ -6,7 +6,10 @@
 // ref moves away.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import type { DurableObjectStub } from "@cloudflare/workers-types";
+import type {
+  DurableObjectStub,
+  SqlStorageValue,
+} from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import {
   type CodeActions,
@@ -24,6 +27,7 @@ import * as GitSql from "../src/git/git-sql.ts";
 import * as CoverOps from "../src/packs/cover-ops.ts";
 import * as CoverSql from "../src/packs/cover-sql.ts";
 import * as JobsOps from "../src/packs/jobs-ops.ts";
+import * as PacksActor from "../src/packs/packs-actor.ts";
 import * as ReclaimOps from "../src/packs/reclaim-ops.ts";
 import type { FetchHead } from "../src/packs/packs.ts";
 import { HttpError } from "@githost/lib/http-error";
@@ -1553,6 +1557,81 @@ describe("what a fetch reads and writes as a repository's refs grow (githost#220
       ]);
       expect(cursors.reduce((n, x) => n + x.rowsRead, 0)).toBeLessThan(10);
     });
+  });
+});
+
+describe("what a rest's reach check reads and writes as a repository's refs grow (githost#220)", () => {
+  /** A suspended rest's reach check, with `branches` more branches than the fixture has: its rows. */
+  async function measured(
+    repoId: number,
+    branches: number,
+  ): Promise<{ read: number; written: number }> {
+    await messy(repoId, []);
+    const { rest } = await baseAndRest(repoId);
+    await inRepo(repoId, (c) => {
+      for (let i = 0; i < branches; i++)
+        c.sql.exec(
+          "INSERT INTO refs (name, oid) VALUES (?, ?)",
+          `refs/heads/b${String(i)}`,
+          MAIN,
+        );
+      queued(c);
+      CoverOps.refsMoved(c, Date.now());
+      expect(
+        CoverSql.selectCoverByJob(c.sql, rest.jobId)?.checkingSeq,
+      ).not.toBeNull();
+    });
+    reaching(repoId, true, []);
+    return inRepo(repoId, async (c) => {
+      const cursors: {
+        readonly rowsRead: number;
+        readonly rowsWritten: number;
+      }[] = [];
+      const bound = (target: object, name: string | symbol): unknown => {
+        const value: unknown = Reflect.get(target, name, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      };
+      const sql = new Proxy(c.sql, {
+        get: (target, name) =>
+          name === "exec"
+            ? (query: string, ...args: SqlStorageValue[]) => {
+                const cursor = target.exec(query, ...args);
+                cursors.push(cursor);
+                return cursor;
+              }
+            : bound(target, name),
+      });
+      const storage = new Proxy(c.storage, {
+        get: (target, name) => (name === "sql" ? sql : bound(target, name)),
+      });
+      await CoverOps.reach(
+        { ...c, sql, storage },
+        { type: "packs/cover-reach", jobId: rest.jobId },
+      );
+      expect(CoverSql.selectCoverByJob(c.sql, rest.jobId)).toMatchObject({
+        state: "ready",
+        checkingSeq: null,
+      });
+      return {
+        read: cursors.reduce((n, x) => n + x.rowsRead, 0),
+        written: cursors.reduce((n, x) => n + x.rowsWritten, 0),
+      };
+    });
+  }
+
+  it("reads two rows more for each clone ref, and writes the same however many there are", async () => {
+    const few = await measured(943, 10);
+    const many = await measured(944, 1000);
+    // Whether a tip moved away from is still reached is judged against every clone ref, as a
+    // clone's advertisement and a cover's start read them: two rows each (its name index's entry and
+    // its row), and nothing else grows. Nothing caps it but the repository's refs (rows.json's
+    // `grows`): a cap would need the engine to read the refs itself.
+    expect(many.read - few.read, JSON.stringify({ few, many })).toBe(2 * 990);
+    expect(many.written).toBe(few.written);
+    const declared = PacksActor.policies["packs/cover-reach"].rows;
+    expect(declared).toBeDefined();
+    expect(few.read).toBeLessThanOrEqual(declared?.read ?? 0);
+    expect(few.written).toBeLessThanOrEqual(declared?.written ?? 0);
   });
 });
 
