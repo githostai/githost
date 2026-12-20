@@ -5,7 +5,8 @@
 //                                             the gate (gate.ts suite "ui", pnpm test:ui): every page
 //                                             scripts/ui-pages.ts lists answers its status, fits its width,
 //                                             keeps its lines on their baseline and its heads on their
-//                                             sheet's inset, at 1440 and 390, by day
+//                                             sheet's inset, and draws no words over other words, at
+//                                             1440 and 390, by day
 //   node tests/ui/run.ts --serve --baselines DIR [--update]
 //                                             shoot into DIR, or compare with it: scripts/ui-same.ts's
 //                                             proof that a refactor changes no pixel (nothing is committed)
@@ -14,7 +15,7 @@
 //                                             the DOM checks alone (pnpm ui:rule): no captures, no self-test;
 //                                             --debug lists every component measured, passing or not;
 //                                             margins lists outer margins that add to a parent's gap
-//   [--only ui,home] [--plant shift|baseline|overflow] [--base URL --seed FILE] [--keep]
+//   [--only ui,home] [--plant shift|baseline|overflow|overlap] [--base URL --seed FILE] [--keep]
 //   [--engines chromium|chromium,webkit]      the DOM checks in WebKit too: by default whenever
 //                                             $PROGRAM_WEBKIT is set (the platform's WebKit endpoint)
 //   --every-page                              every page scripts/ui-pages.ts lists (not only the nine key
@@ -69,6 +70,7 @@ import {
   h1Rule,
   rowRule,
   widthRule,
+  overlapRule,
   tagHidden,
 } from "./rule.ts";
 import type { Overflow } from "./rule.ts";
@@ -82,6 +84,7 @@ import {
   pack,
 } from "./shoot.ts";
 import { SELFTEST_CAPTURES, selfTest } from "./selftest.ts";
+import { overlapProof } from "./overlap-proof.ts";
 import { scan as inlineBaseline } from "./inline-baseline.ts";
 import { findCommits, shots as allPages } from "../../scripts/ui-pages.ts";
 import type { Seed } from "../../scripts/ui-pages.ts";
@@ -227,6 +230,8 @@ const PLANTS: Record<string, string> = {
   baseline: ".who, .ref { position: relative; top: 3px; }",
   // Every page's first heading, 1px down.
   shift: "main h1, main h2 { position: relative; top: 1px; }",
+  // Every link and name pulled back over the words before it.
+  overlap: "main a, main .who { margin-inline-start: -3em; }",
 };
 if (given(PLANT) && !(PLANT in PLANTS)) {
   console.error(`--plant: one of ${Object.keys(PLANTS).join(", ")}`);
@@ -374,6 +379,22 @@ try {
         ? "self-test FAILED"
         : "self-test passed: a name 3px low, an ellipsis ref off its baseline, a mark's letter 3px below its name's baseline, a count 3px low, an icon 3px low, a label centered on a chip in a row, a pill hanging under its heading, a page wider than its viewport, a 1px shift and a faint fill each fail; a planted late raster is retaken, a page that never settles fails capture; clean controls pass",
     );
+
+  // The text-over-text check proves itself in each engine, before the pages: it catches each kind of
+  // fault it's for and lets fair layouts be (tests/ui/overlap-proof.ts).
+  if (given(RULE) && RULE !== "overflow" && RULE !== "margins") {
+    for (const { engine, browser: eb } of ENGINES) {
+      const page = await eb.newPage();
+      const wrong = await overlapProof(page);
+      await page.close();
+      for (const w of wrong) console.log(`FAIL self-test (${engine}): ${w}`);
+      failures += wrong.length;
+    }
+    if (failures === 0)
+      say(
+        "text-over-text check: catches each planted fault, flags no fair page",
+      );
+  }
 
   // 2. A seeded host.
   if (BASE === "" || seedFile === "") {
@@ -651,6 +672,11 @@ try {
                       baselines.push(
                         `${p.id} (${p.path}) ${view}: a box ${v.offset}px short of its column, with nothing past it: ${v.selector} (${v.text})`,
                       );
+                  if (RULE !== "overflow")
+                    for (const v of await page.evaluate(overlapRule, {}))
+                      baselines.push(
+                        `${p.id} (${p.path}) ${view}: text over text, ${v.offset}px across: ${v.selector} ${v.text}`,
+                      );
                   return;
                 }
                 const shot = await fullShot(page);
@@ -761,6 +787,10 @@ try {
                   baselines.push(
                     `${p.id} (${p.path}) ${view}: a box ${v.offset}px short of its column, with nothing past it: ${v.selector} (${v.text})`,
                   );
+                for (const v of await page.evaluate(overlapRule, {}))
+                  baselines.push(
+                    `${p.id} (${p.path}) ${view}: text over text, ${v.offset}px across: ${v.selector} ${v.text}`,
+                  );
               } catch (e) {
                 // One page that won't settle (a diagram still busy under load) is that page's failure,
                 // named with its view; the other pages are still measured.
@@ -855,7 +885,7 @@ try {
     say(`overflow: every page fits its width, on ${views} page views`);
   if (baselines.length > 0) {
     console.log(
-      `\nFAIL baseline rule: ${baselines.length} inline components sit off their line (text more than 0.5px off its baseline, a box more than 2px off its text's middle; docs/contributing/ui.md "Checking your page"):`,
+      `\nFAIL baseline rule: ${baselines.length} parts sit off their line, or words over other words (text more than 0.5px off its baseline, a box more than 2px off its text's middle; docs/contributing/ui.md "Checking your page"):`,
     );
     for (const b of baselines) console.log(`  ${b}`);
   } else if (RULE !== "overflow")

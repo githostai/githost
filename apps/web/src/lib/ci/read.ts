@@ -1,7 +1,7 @@
 // The Actions pages' reads on repo's CI client (plat-actors' ci-runs), as the pages render them:
 // repo's runs and jobs carry people as account ids, so a page names everyone it shows in one
 // directory batch, then maps repo's values onto the GitHub-shaped CiRun and CiJob it already
-// draws. What repo doesn't answer yet is a gap (lib/gaps.ts), rendered absent.
+// draws. What repo doesn't answer is rendered absent.
 //
 // Bounds, in subrequests: runsPage 3 (the workflows, a page of runs, the people they name), 4 with
 // an actor (its login looked up first);
