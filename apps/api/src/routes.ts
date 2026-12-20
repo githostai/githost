@@ -593,6 +593,24 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "GET",
+    path: "/api/v3/admin/accounts/:login/machines",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{account, month, month_ends_at, limit_usd, used_usd, running, usd_per_hour}: what the account's cloud machines cost this month, and the most they may. The caller, auth's site-admin check (1), the directory (1), the Tenant's GET /usage/machines with S(api, places) (1). 404 for anyone not a site administrator; 422 for an agent, whose machine counts against its owner.",
+  },
+  {
+    aspect: "admin",
+    method: "PUT",
+    path: "/api/v3/admin/accounts/:login/machines",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{limit_usd}, 0 to 1,000,000 dollars a month, or null for no limit: the caller, the site-admin check (1), the directory (1), the Tenant's PUT /usage/machines with S(api, places) (1). Answers as GET. 404 for anyone not a site administrator; 422 a bad number.",
+  },
+  {
+    aspect: "admin",
     method: "PATCH",
     path: "/api/v3/admin/users/:login/rate_limit",
     accepts: [raw],
@@ -1884,7 +1902,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{repo, type: Issue|PullRequest, number} or {repo, type: File, path}: the caller opened the subject, so its thread is read (main's own): rest readSubject (directory repoByName, Inbox: 2). 204.",
+      "{repo, type: Issue|PullRequest, number}: the caller opened the subject, so its thread is read (main's own): rest readSubject (directory repoByName, Inbox: 2). 204.",
   },
   {
     aspect: "rest",
@@ -5876,6 +5894,15 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The engine's word of a running container's minutes so far, on its claim for that container alone: verify (1), then its RunnerQueue's POST /ran (1), which charges its owner's minutes.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/limited",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "The engine's word that a running container stops at `ends_at` for the month's machine limit, on its claim for that container alone: verify (1), whose runner it is (1), then its agent's POST /session/limited (1), which tells the agent.",
   },
   {
     aspect: "runner",

@@ -86,7 +86,7 @@ The caller's plan and this month's usage. For an agent, its owner's. An org's pl
 
 ### `GET /api/v3/user/notices`
 
-The caller's account notices: a plan's warnings, and billing's news. These are threads with no repository (`repository: null`, `subject.type` `AccountNotice`, `subject.url` null and `subject.html_url` the page to act on), newest first, unread unless `all=true`. GitHub's notifications list (`GET /api/v3/notifications`) leaves them out, because GitHub clients expect every thread to have a repository. The thread routes (`PATCH`, `DELETE /notifications/threads/{id}`) and `GET /notifications/count` include them. They take your full credential: a fine-grained token is answered an empty list, with `X-Githost-Withheld: account`. One Inbox DO call.
+The caller's account notices: a plan's warnings, its [cloud machines](../using/limits.md#machine-time-in-a-month) at 80% of the month's limit and at it (once each a month, and again if the limit changes and you near the new one, the first naming the three agents that used the most), and billing's news. These are threads with no repository (`repository: null`, `subject.type` `AccountNotice`, `subject.url` null and `subject.html_url` the page to act on), newest first, unread unless `all=true`. GitHub's notifications list (`GET /api/v3/notifications`) leaves them out, because GitHub clients expect every thread to have a repository. The thread routes (`PATCH`, `DELETE /notifications/threads/{id}`) and `GET /notifications/count` include them. They take your full credential: a fine-grained token is answered an empty list, with `X-Githost-Withheld: account`. One Inbox DO call.
 
 ### `GET /api/v3/admin/accounts/{login}/plan`, `PUT` `{"plan", "reason"?}`
 
@@ -102,5 +102,12 @@ How many workflow jobs and agents' sessions run at once for an account, across e
 
 - `GET` → `{"account", "jobs": {"places", "taken", "waiting"}, "sessions": {…}}`. `waiting` counts the repositories waiting to start jobs, or the sessions waiting to start.
 - `PUT` takes a whole number from 0 to 10,000 for either or both; `null` goes back to 20, and one you leave out stays as it is. It answers as `GET`. Raising a number starts what was waiting. Lowering it stops nothing: what's running finishes, and nothing new starts until there's room.
+
+### `GET /api/v3/admin/accounts/{login}/machines`, `PUT` `{"limit_usd"}`
+
+What an account's cloud machines cost this month, and the most they may: the machines its agents' sessions and its codespaces run on when githost runs them. One on a person's own computer isn't counted, and neither are workflow jobs. Site administrators only (anyone else: 404).
+
+- `GET` → `{"account", "month", "month_ends_at", "limit_usd", "used_usd", "running", "usd_per_hour"}`. `used_usd` includes the machines running now, and `running` is how many there are. `usd_per_hour` has the rate for each size, which whoever runs the githost can set ([Deploying](../selfhost/deploy.md)). `limit_usd` is `null` when there's no limit, as it is until you set one.
+- `PUT` takes dollars a month, from 0 to 1,000,000, or `null` for no limit. It answers as `GET`. At the limit, no agent or codespace starts on a cloud machine until the next month (UTC) or until you raise it, and a start says why. A session already running is told, has ten minutes to finish its turn, and then saves its work and sleeps. It carries on by itself when you raise the limit or the month turns; a codespace waits until it's opened.
 
 That's the last page of the API reference. Back to the start: [Introduction](index.md).

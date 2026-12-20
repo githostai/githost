@@ -651,8 +651,14 @@ function failWaiting(
   why: string,
   nothingRuns: boolean,
   now: number,
+  /** Leave the wakes queued: their sessions sleep, and say why. */
+  wakesWait = false,
 ): void {
-  for (const job of JobsSql.selectTakeable(context.sql, now))
+  for (const job of JobsSql.selectTakeable(context.sql, now)) {
+    if (wakesWait && job.kind === "wake") {
+      SessionsOps.saySleepsWhy(context, job.session, "failed: " + why, now);
+      continue;
+    }
     finish(
       context,
       job,
@@ -662,6 +668,7 @@ function failWaiting(
       now,
       false,
     );
+  }
 }
 
 /** A job no runner took fails with `why`, as the runner's own answer would (untaken-actor.ts). */

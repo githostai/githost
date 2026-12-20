@@ -1,10 +1,12 @@
 // The boot aspect's one row: where a `container` runner's boot stands. Only this module writes it.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0002 from "../../../migrations/runner-queue/boot/0002-tables.sql";
+import migration0003 from "../../../migrations/runner-queue/boot/0003-limited.sql";
 import type { Migration } from "@githost/lib/migrate";
 
 const bootMigrations: readonly Migration[] = [
   { aspect: "boot", version: 2, name: "tables", sql: migration0002 },
+  { aspect: "boot", version: 3, name: "limited", sql: migration0003 },
 ];
 
 type BootRow = {
@@ -101,14 +103,32 @@ function selectPlaceUntil(sql: SqlStorage): number | null {
   );
 }
 
-function setPlaceUntil(sql: SqlStorage, until: number | null): void {
+/** What the Tenant answered of its place: until when it has one, and when the month's limit is reached. */
+function setPlace(
+  sql: SqlStorage,
+  until: number | null,
+  limitedAt: number | null,
+): void {
   sql
     .exec(
-      "INSERT INTO boot (k, place_until) VALUES (1, ?) " +
-        "ON CONFLICT (k) DO UPDATE SET place_until = excluded.place_until RETURNING k",
+      "INSERT INTO boot (k, place_until, limited_at) VALUES (1, ?, ?) " +
+        "ON CONFLICT (k) DO UPDATE SET place_until = excluded.place_until, " +
+        "limited_at = excluded.limited_at RETURNING k",
       until,
+      limitedAt,
     )
     .toArray();
+}
+
+/** When its owner's cloud machines reach the month's limit, ms, past or to come; null: not this month. */
+function selectLimitedAt(sql: SqlStorage): number | null {
+  return (
+    sql
+      .exec<{ limitedAt: number | null }>(
+        "SELECT limited_at AS limitedAt FROM boot WHERE k = 1",
+      )
+      .toArray()[0]?.limitedAt ?? null
+  );
 }
 
 export type { BootRow as Row };
@@ -120,7 +140,8 @@ export {
   recordAnswer,
   restartWait,
   selectBoot as select,
+  selectLimitedAt,
   selectPlaceUntil,
-  setPlaceUntil,
+  setPlace,
   settle,
 };

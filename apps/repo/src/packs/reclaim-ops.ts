@@ -125,16 +125,22 @@ const SYNC_ROWS = 4_096;
 /** Live roots a page of the comparison before a rewrite's swap takes (wrongRoots). */
 const COMPARE_PAGE = 2_048;
 /**
- * What one page of a sync may cost, and how many a step takes at most: a seed page per query (the
- * last of each partial), whole pages up to SYNC_ROWS, a settle page and a fold page that end it.
- * A page reads its FOLD_PAGE rows and, per id, the row it writes, and asks the root queries by
- * index; it writes each row and the log row it folds. packs/reclaim declares its rows by it.
+ * What one page of a sync may cost, and how many full pages a step takes at most. A step stops
+ * starting pages once it has taken SYNC_ROWS rows, so it takes at most SYNC_ROWS + FOLD_PAGE rows
+ * however they fall: full pages, and partial ones (the last of each root query's seed, the
+ * settle and fold pages that end it) that write only the rows they took, plus their cursor. A page
+ * reads its FOLD_PAGE rows and, per id, the row it writes, and asks the root queries by index; it
+ * writes each row and the log row it folds. packs/reclaim declares its rows by it, and a partial
+ * page's cursor in its fixed part (SYNC_CURSORS), so the ceiling is what a step can do and no
+ * more: a step past the cap is caught.
  */
 const SYNC_PAGE = {
   read: 3 * FOLD_PAGE,
   written: 2 * FOLD_PAGE,
-  most: Math.ceil(SYNC_ROWS / FOLD_PAGE) + ROOT_QUERIES.length + 3,
+  most: SYNC_ROWS / FOLD_PAGE + 2,
 } as const;
+/** A cursor row read and written for each partial page a step may take: one per root query and the two that end it. */
+const SYNC_CURSORS = ROOT_QUERIES.length + 2;
 
 /** Changes the log may hold before they're folded though no reclaim is due (foldLong). */
 const LOG_LONG = 4_096;
@@ -1368,6 +1374,7 @@ function refused(sql: SqlStorage, now: number): void {
 
 export {
   MAX_ROOTS,
+  SYNC_CURSORS,
   SYNC_PAGE,
   noteRootsSent,
   RECLAIM_STATE_LIST,

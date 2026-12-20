@@ -1006,8 +1006,7 @@ export const WATCH_THREAD: Inbox.Thread = {
     visibility: "public",
   },
   subject: {
-    type: "File",
-    path: "src/a.ts",
+    type: "Commit",
     title: "src/a.ts",
     url: "/hubber/web/blob/main/src/a.ts",
   },

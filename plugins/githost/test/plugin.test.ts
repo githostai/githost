@@ -196,7 +196,6 @@ void describe("the message", () => {
       type: "watch",
       repo: "acme/web",
       number: undefined,
-      path: undefined,
       title: "docs/**",
       url: "https://git.example.com/acme/web/compare/a...b",
     },
@@ -541,7 +540,7 @@ void describe("the message", () => {
     assert.ok(shown.endsWith("."), shown);
   });
 
-  void test("an issue file is named by its path; a goal closed says so", () => {
+  void test("a goal closed says so", () => {
     const d = parseDelivery({
       delivery: {
         id: "f",
@@ -552,9 +551,9 @@ void describe("the message", () => {
             subject: {
               type: "issue",
               repo: "acme/web",
-              path: "issues/tabs.md",
+              number: 7,
               title: "Tabs",
-              url: "https://git.example.com/acme/web/blob?path=issues%2Ftabs.md",
+              url: "https://git.example.com/acme/web/issues/7",
             },
             change: "closed by ana",
           },
@@ -565,7 +564,7 @@ void describe("the message", () => {
     assert.ok(d !== null && d !== undefined);
     assert.equal(
       render(d).split("\n")[1],
-      `- acme/web:issues/tabs.md "Tabs": a goal you set was closed; closed by ana. Read: https://git.example.com/acme/web/blob?path=issues%2Ftabs.md`,
+      `- acme/web#7 "Tabs": a goal you set was closed; closed by ana. Read: https://git.example.com/acme/web/issues/7`,
     );
   });
 
@@ -656,7 +655,7 @@ void describe("the message", () => {
     assert.equal(flat("x".repeat(100), 10), `${"x".repeat(9)}…`);
   });
 
-  void test("an issue file by its path; a reason or type this version doesn't know, in githost's word", () => {
+  void test("an issue by its number; a reason or type this version doesn't know, in githost's word", () => {
     const d = parseDelivery({
       delivery: {
         id: "f",
@@ -667,9 +666,9 @@ void describe("the message", () => {
             subject: {
               type: "issue",
               repo: "githost/program",
-              path: "projects/notify/issues/plugin-in-use.md",
+              number: 12,
               title: "Agents receive notifications",
-              url: "https://g.example/githost/program/blob/main/projects/notify/issues/plugin-in-use.md",
+              url: "https://g.example/githost/program/issues/12",
             },
             change: "assigned to you by notify-lead",
           },
@@ -692,7 +691,7 @@ void describe("the message", () => {
     const lines = render(d).split("\n");
     assert.equal(
       lines[1],
-      '- githost/program:projects/notify/issues/plugin-in-use.md "Agents receive notifications": assigned to you by notify-lead. Read: https://g.example/githost/program/blob/main/projects/notify/issues/plugin-in-use.md',
+      '- githost/program#12 "Agents receive notifications": assigned to you by notify-lead. Read: https://g.example/githost/program/issues/12',
     );
     assert.equal(
       lines[2],

@@ -46,6 +46,7 @@ import { readObject } from "../tenant/tenant-parse.ts";
 import * as BootActor from "./boot/boot-actor.ts";
 import * as Minutes from "./boot/minutes.ts";
 import * as CutOps from "./boot/cut-ops.ts";
+import * as LimitOps from "./limit/limit-ops.ts";
 import * as ForgetActor from "./boot/forget-actor.ts";
 import * as BootSql from "./boot/boot-sql.ts";
 import * as JobsOps from "./jobs/jobs-ops.ts";
@@ -311,6 +312,17 @@ class RunnerQueueDomain extends DurableObject<Env> {
       }
       case "POST /jobs": {
         if (enqueued === undefined) return notFound();
+        // A person is waiting for it to open, so a limit that keeps it shut is said now, not at its boot.
+        if (enqueued.spec.kind === "open") {
+          const { ownerId, runnerId } = context.entity;
+          const refused = await context.ports.admitMinutes(ownerId, runnerId);
+          if (refused !== null)
+            throw new HttpError({
+              status: 403,
+              type: "over-limit",
+              message: refused.why,
+            });
+        }
         const answer = storage.transactionSync(() => {
           const queued = JobsOps.enqueue(context, enqueued, now);
           BootActor.queueAsk(context, now);
@@ -424,6 +436,9 @@ class RunnerQueueDomain extends DurableObject<Env> {
           );
         return json(out.answer);
       }
+      case "POST /limit/lifted":
+        storage.transactionSync(() => LimitOps.lifted(context, now));
+        return noContent();
       case "POST /ran": {
         const ran = Parse.parseRan(
           Reflect.get(await readObject(request), "ran"),
@@ -431,7 +446,12 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (context.entity.agentId !== null)
           await context.ports.chargeMinutes(
             context.entity.ownerId,
-            Minutes.minutesCharge(context.entity.runnerId, ran, false),
+            Minutes.minutesCharge(
+              context.entity.runnerId,
+              Minutes.machineOf(context.entity.agentId, context.entity.size),
+              ran,
+              false,
+            ),
           );
         return noContent();
       }
@@ -444,7 +464,12 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (ran !== undefined && context.entity.agentId !== null)
           await context.ports.chargeMinutes(
             context.entity.ownerId,
-            Minutes.minutesCharge(context.entity.runnerId, ran, true),
+            Minutes.minutesCharge(
+              context.entity.runnerId,
+              Minutes.machineOf(context.entity.agentId, context.entity.size),
+              ran,
+              true,
+            ),
           );
         const moved = storage.transactionSync(() => {
           // A container's githostd is gone with it, and so is any job it had taken and not answered:
@@ -467,7 +492,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
           }
           return [
             // Before the reconcile, which would put them to sleep as if they'd finished.
-            ...(cut === undefined ? [] : CutOps.cutOff(context, cut, now)),
+            ...(cut === undefined
+              ? ran === undefined
+                ? []
+                : LimitOps.stopped(context, now)
+              : CutOps.cutOff(context, cut, now)),
             // A container's githostd always has the plugin: what it last said stands.
             ...SessionsOps.reconcile(
               context,
@@ -556,11 +585,17 @@ class RunnerQueueDomain extends DurableObject<Env> {
       });
     if (row.agentId === null || claims.acting.id !== row.agentId)
       return notFound();
-    return await context.ports.machine(
+    const answer = await context.ports.machine(
       { runnerId: row.runnerId, agentId: row.agentId },
       op,
       request,
     );
+    // Whoever is in it hears when the month's limit stops it, on what they ask for anyway.
+    const limitedAt = BootSql.selectLimitedAt(context.sql);
+    if (limitedAt === null || answer.status === 101) return answer;
+    const said = new Response(answer.body, answer);
+    said.headers.set("x-limited-at", String(limitedAt));
+    return said;
   }
 
   /**
@@ -697,6 +732,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
       folders: context.heard?.folders ?? SessionsSql.selectFolders(sql),
       jobs: JobsSql.selectRecent(sql, 20).map(JobsSql.stored),
       openJobs: JobsSql.countOpen(sql),
+      limitedAt: BootSql.selectLimitedAt(sql),
       jobsPrunedBefore: JobsSql.selectPrunedBefore(sql),
       askedAt: this.askedAt ?? context.entity.askedAt,
       online,

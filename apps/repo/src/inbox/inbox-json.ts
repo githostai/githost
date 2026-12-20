@@ -24,7 +24,6 @@ const SUBJECT_TYPES: readonly Inbox.SubjectType[] = [
   "Release",
   "CheckSuite",
   "Discussion",
-  "File",
   "AccountNotice",
   "Session",
   "Message",
@@ -44,7 +43,6 @@ const INVOLVED_KINDS: readonly Inbox.Involved["kind"][] = [
   "issue",
   "pull",
   "commit",
-  "file",
   "session",
 ];
 
@@ -90,9 +88,8 @@ function subjectOf(v: unknown): Inbox.Subject | undefined {
   if (!isObject(v) || !isSubjectType(v.type)) return undefined;
   if (!isStr(v.title) || !isStr(v.url)) return undefined;
   const number = optional(v.number, isInt);
-  const path = optional(v.path, isStr);
   const id = optional(v.id, isStr);
-  if (!number.ok || !path.ok || !id.ok) return undefined;
+  if (!number.ok || !id.ok) return undefined;
   const many = manyOf(v.many);
   if (many === null) return undefined;
   const folded = optional(v.folded, isFolded);
@@ -102,7 +99,6 @@ function subjectOf(v: unknown): Inbox.Subject | undefined {
     title: v.title,
     url: v.url,
     ...(number.value === undefined ? {} : { number: number.value }),
-    ...(path.value === undefined ? {} : { path: path.value }),
     ...(id.value === undefined ? {} : { id: id.value }),
     ...(many === undefined ? {} : { many }),
     ...(folded.value === undefined ? {} : { folded: folded.value }),

@@ -546,6 +546,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postAssign(access, request);
       case "GET /session/ends":
         return SessionDomain.getEnds(access);
+      case "POST /session/limited":
+        return await SessionDomain.postLimited(access, request);
       case "GET /session/start-of":
         return SessionDomain.getStartOf(access);
       case "POST /session/moved":

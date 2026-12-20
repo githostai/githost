@@ -482,7 +482,7 @@ describe("a broken index", () => {
       await SearchOps.index(c);
       const { req, job } = indexJob(engine.started[0]);
       expect(job).toMatchObject({ target: oid(1), base: null, segments: [] });
-      finish(c, req.job_id, {
+      await finish(c, req.job_id, {
         indexed: oid(1),
         segments: [seg(9311, "fresh")],
         drop: [],
@@ -518,7 +518,7 @@ describe("a broken index", () => {
       await SearchOps.index(c);
       const { req } = indexJob(engine.started[0]);
       // The same commit, built again.
-      finish(c, req.job_id, {
+      await finish(c, req.job_id, {
         indexed: oid(1),
         segments: [seg(9315, "fresh")],
         drop: [],
@@ -548,7 +548,7 @@ describe("a broken index", () => {
           JSON.stringify({ ok: false, error: "index broken: b is missing" }),
         );
       });
-      JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
+      await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
       return job;
     };
     await inRepo(9313, async (c) => {
