@@ -18,6 +18,7 @@ import { formText } from "../../../../lib/form";
 import { accountPath, commitPath, repoParam, repoPath, repoSettingsPath } from "../../../../lib/format";
 import { keysList } from "../../../../lib/repo/keys";
 import { pushMirror, readMirror, removeMirror, setMirror } from "../../../../lib/repo/mirror";
+import { pushFailure } from "../../../../lib/repo/mirror-words";
 import { repoPage } from "../../../../lib/repo/page";
 
 const { services } = Astro.locals;
@@ -120,6 +121,8 @@ const cant = ((): { kind: "gone" | "taken" | "other"; who: string | null; mine: 
   if (w === undefined) return { kind: "taken", who: null, mine: false };
   return { kind: st.kind, who: w.byViewer ? "You" : (w.by ?? "Someone who's gone"), mine: w.byViewer };
 })();
+// The last push, when it failed and none is on its way: why, in plain words, and when.
+const failure = mirror === null || mirror.pending || mirror.lastPush === null || mirror.lastPush.ok ? undefined : { at: mirror.lastPush.at, ...pushFailure(mirror.lastPush.error ?? "", mirror.remote.host) };
 const reached = mirror === null ? "" : mirror.refs.map((r) => r.replace(/^refs\/heads\//, "").replace(/^refs\/tags\/v\*$/, "tags starting with v")).join(" and ");
 ---
 {shut ? (
@@ -185,11 +188,19 @@ const reached = mirror === null ? "" : mirror.refs.map((r) => r.replace(/^refs\/
                 <p class="mi-remote"><Icon name="repo" /> <code>{mirror.remote.host}/{mirror.remote.path}</code></p>
                 <p class="key-plain">Pushes {reached}, after every push here.</p>
                 <p class="key-plain">With {mirror.key.number === undefined ? <code>{mirror.key.name}</code> : <a href={`${repoSettingsPath(name, "keys")}/${String(mirror.key.number)}`}><code>{mirror.key.name}</code></a>}, {mirror.setByViewer ? "your key" : <>{mirror.setBy === undefined ? "the key of someone who's gone" : <><a href={accountPath(mirror.setBy)}>{mirror.setBy}</a>'s key</>}</>}. {mirror.setByViewer ? "Only you can change where it pushes." : `Only ${who(mirror.setBy, false)} can change where it pushes.`}</p>
-                <p class="mi-facts">{mirror.pending ? <><Icon name="clock" /> A push is on its way.</> : mirror.lastPush === null ? "Not pushed yet." : mirror.lastPush.ok ? <>Pushed <Time at={mirror.lastPush.at} /> · {mirror.lastPush.sha === null ? "nothing new" : <a href={commitPath(name, mirror.lastPush.sha)}><code>{short(mirror.lastPush.sha)}</code></a>} · OK</> : <>Tried <Time at={mirror.lastPush.at} /> · didn't go{mirror.lastPush.error !== null && <>: {mirror.lastPush.error}</>}{mirror.retryAt !== null && <> · tries again <Time at={mirror.retryAt} /></>}</>}</p>
+                {failure !== undefined && cant === undefined ? (
+                  <Flash variant="attention" title="Last push failed">
+                    <Time at={failure.at} />: {failure.said}{mirror.retryAt !== null && <> It tries again <Time at={mirror.retryAt} />.</>}
+                    <details class="mi-details"><summary>Details</summary><code>{failure.details}</code></details>
+                    <form slot="actions" method="post" action={here}><Button type="submit" size="sm" name="action" value="push">Push now</Button></form>
+                  </Flash>
+                ) : (
+                  <p class="mi-facts">{mirror.pending && cant === undefined ? <><Icon name="clock" /> A push is on its way.</> : mirror.lastPush === null ? "Not pushed yet." : mirror.lastPush.ok ? <>Pushed <Time at={mirror.lastPush.at} /> · {mirror.lastPush.sha === null ? "nothing new" : <a href={commitPath(name, mirror.lastPush.sha)}><code>{short(mirror.lastPush.sha)}</code></a>} · OK</> : <>Last tried <Time at={mirror.lastPush.at} />{failure !== undefined && <>: {failure.said}</>}</>}</p>
+                )}
               </div>
               {!removing && (
                 <div class="set-foot">
-                  <form method="post" action={here}><Button type="submit" size="sm" name="action" value="push" disabled={mirror.pending}>Push now</Button></form>
+                  {cant === undefined && failure === undefined && <form method="post" action={here}><Button type="submit" size="sm" name="action" value="push" disabled={mirror.pending}>Push now</Button></form>}
                   <Button size="sm" href={`${here}?confirm=remove#remove`}>Stop mirroring…</Button>
                 </div>
               )}
@@ -209,6 +220,8 @@ const reached = mirror === null ? "" : mirror.refs.map((r) => r.replace(/^refs\/
   .mi-remote { margin: 0; display: flex; align-items: center; gap: var(--space-inline); font-weight: 600; overflow-wrap: anywhere; }
   .mi-facts { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .mi-facts .octicon { vertical-align: text-bottom; margin-inline-end: var(--space-pair); }
+  .mi-details { margin-block-start: var(--space-pair); font-size: var(--text-sm); }
+  .mi-details code { display: block; margin-block-start: var(--space-pair); white-space: pre-wrap; overflow-wrap: anywhere; }
   .key-plain { margin: 0; }
   .set-foot form { display: contents; }
 </style>
