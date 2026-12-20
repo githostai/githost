@@ -63,18 +63,18 @@ import LineCounts from "../LineCounts.astro";
 </ul>
 <style>
   .pull-list { list-style: none; margin: 0; padding: 0; }
-  .pull-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--space-3); }
-  .pull-mark { display: inline-flex; padding-top: 3px; color: var(--fg-muted); }
+  .pull-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--space-parts); }
+  .pull-mark { display: inline-flex; padding-top: 3px; color: var(--fg-muted); } /* spacing: sets it on the line beside it by eye */
   .pull-mark.is-merged { color: var(--fg-done); }
   .pull-mark.is-wrong { color: var(--fg-danger); }
   .pull-mark.is-open { color: var(--fg-open); }
-  .pull-body { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+  .pull-body { min-width: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
   .pull-body p { margin: 0; }
   .pull-title a { font-weight: var(--fw-medium); }
   .pull-where { color: var(--fg-muted); }
   .pull-wrong { color: var(--fg-danger); font-size: var(--text-sm); }
   .pull-wrong a { color: inherit; }
-  .pull-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: var(--text-meta); color: var(--fg-muted); }
+  .pull-meta { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-parts); font-size: var(--text-meta); color: var(--fg-muted); }
   .pull-size { font-variant-numeric: tabular-nums; }
   .pull-checks.is-ok { color: var(--fg-success); }
   .pull-checks.is-bad, .pull-checks.is-bad a { color: var(--fg-danger); }

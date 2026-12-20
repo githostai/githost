@@ -13,6 +13,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import * as RecordEvent from "../events/record.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import * as JobsOps from "../packs/jobs-ops.ts";
@@ -397,22 +398,22 @@ function addPacks(
 ): void {
   const listed = new Set(PacksSql.select(sql).map((p) => p.key));
   const fresh = packs.filter((p) => !listed.has(p.key));
-  const against = packs.map((p) => p.key);
-  for (const { key, objects, bytes, duplicates, stray } of fresh)
-    PacksSql.insert(
-      sql,
-      {
-        key,
-        objects,
-        bytes,
-        agent: "fork",
-        cut: null,
-        merged: null,
-        stray: stray ? [PacksSql.UNKNOWN_TIP] : [],
-      },
-      { kind: "counted", duplicates, against },
-      now,
-    );
+  // Every pack of the page is among those each was counted against: what's listed is read once.
+  PacksSql.insertPacks(
+    sql,
+    fresh.map(({ key, objects, bytes, duplicates, stray }) => ({
+      key,
+      objects,
+      bytes,
+      duplicates,
+      agent: "fork",
+      cut: null,
+      merged: null,
+      stray: stray ? [PacksSql.UNKNOWN_TIP] : [],
+    })),
+    packs.map((p) => p.key),
+    now,
+  );
   if (fresh.length > 0) JobsOps.noteInsert(sql, now);
 }
 
@@ -495,6 +496,8 @@ async function copyRefsStep(
   );
   // Gone, or made less widely read than this fork: the copy stops with what it has.
   if (page === "gone") return;
+  // Each ref and pack the page carried is one of the step's items (forks-actor.ts's rows).
+  countItems(page.refs.length + page.packs.length);
   const listed = new Set(PacksSql.select(context.sql).map((p) => p.key));
   const fresh = page.packs.filter((p) => !listed.has(p.key));
   if (fresh.length > 0)
@@ -743,6 +746,8 @@ async function followStep(
     }),
   );
   if (follows.size === 0) return;
+  // Each pull that follows is one of the step's items (forks-actor.ts's rows): its head moves.
+  countItems(follows.size);
   const pushed = ActsSql.select(context.sql, m.act);
   // It held no role here to push with: the one it had was the head repository's.
   const act: Acts.Def = {

@@ -75,7 +75,7 @@ const actions = linkable !== undefined || tab.canCreate;
   {page.open + page.closed > 0 && <p class="rp-all"><a href={ownersList}>All of {owner}'s projects</a></p>}
 </Layout>
 <style>
-  .rp-all { margin: var(--space-3) 0 0; }
+  .rp-all { margin: var(--space-parts) 0 0; }
   .rp-link-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   /* A linked one carries the check; the others keep its room, so the names line up. */
   :global(.rp-link [aria-pressed="false"] .rp-check) { visibility: hidden; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Menu and its items) */

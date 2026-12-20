@@ -17,7 +17,7 @@ import Layout from "../../../../layouts/Layout.astro";
 import { nested } from "../../../../lib/nest";
 import { editReleasePath, newReleasePath, plural, releasePath, releasesPath, repoParam, tagsPath } from "../../../../lib/format";
 import { viewerCan } from "../../../../lib/can";
-import { flash, load } from "../../../../lib/page";
+import { flash, loadFound } from "../../../../lib/page";
 import { repoPage } from "../../../../lib/repo/page";
 import { readReleases } from "../../../../lib/repo/releases";
 
@@ -25,7 +25,7 @@ const name = repoParam(Astro.params);
 const before = Astro.url.searchParams.get("before");
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
-const data = await load(Astro, () => readReleases(Astro.locals.services, found, before));
+const data = await loadFound(Astro, "This repository's releases", () => readReleases(Astro.locals.services, found, before));
 if (data instanceof Response) return data;
 const { items, next, latest } = data;
 const note = flash(Astro.url);
@@ -73,10 +73,10 @@ const writer = viewerCan(found.detail, "contents:write");
 </Layout>
 <style>
   .releases { list-style: none; margin: 0; padding: 0; }
-  .rel-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); border-bottom: 1px solid var(--border-muted); }
+  .rel-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-pair) var(--space-parts); border-bottom: 1px solid var(--border-muted); }
   .rel-head h2 { margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
-  .rel-badges { display: inline-flex; gap: var(--space-1); align-items: baseline; }
-  .rel-meta { grid-column: 1 / -1; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; }
+  .rel-badges { display: inline-flex; gap: var(--space-pair); align-items: baseline; }
+  .rel-meta { grid-column: 1 / -1; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-inline); align-items: baseline; }
   /* An icon in the line centers on its text's cap height. */
   .rel-meta :global(.octicon) { vertical-align: calc((1cap - 16px) / 2); } /* global: an icon this page draws (Icon's svg carries no scope), in running text */
   .rel-body { overflow-wrap: anywhere; }

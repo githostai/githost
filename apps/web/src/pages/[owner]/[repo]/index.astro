@@ -26,7 +26,7 @@ import { viewerCan } from "../../../lib/can";
 import { missingDefault, newestOf, sideIds, sideOf, sideReads } from "../../../lib/code-home";
 import NoDefault from "../../../components/repo/NoDefault.astro";
 import { addFilePath, cloneUrl, refName, repoParam } from "../../../lib/format";
-import { flash, load } from "../../../lib/page";
+import { flash, loadFound } from "../../../lib/page";
 import { recentPushes } from "../../../lib/propose";
 import { people } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
@@ -43,7 +43,7 @@ const empty = found.view.empty;
 const code = await s.code();
 // One fixed set of reads, side by side: refs, the ref log, open pull requests and the README. A ref
 // without a README: null.
-const reads = await load(Astro, () =>
+const reads = await loadFound(Astro, "This repository's front page", () =>
   Promise.all([
     sideReads(s, found),
     empty ? null : code.readme(name, {}),
@@ -63,7 +63,7 @@ const ref = repo.defaultBranch ?? "";
 const missing = noBranch ? undefined : missingDefault(repo.defaultBranch, sideRead.refs, sideRead.capped);
 // No README: the files stand in its place, so the page still says what's here. Beside the people's names.
 const bare = !noBranch && missing === undefined && readme === null;
-const rest = await load(Astro, () =>
+const rest = await loadFound(Astro, "This repository's front page", () =>
   Promise.all([
     people(s, sideIds(sideRead)),
     bare ? code.tree(name, {}) : null,
@@ -106,6 +106,6 @@ const note = flash(Astro.url);
   </div>
 </Layout>
 <style>
-  .no-readme { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+  .no-readme { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-inline) var(--gap-rows); }
   .no-readme p { margin: 0; flex: 1 1 18rem; }
 </style>

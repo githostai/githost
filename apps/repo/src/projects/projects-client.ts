@@ -465,12 +465,12 @@ function insightsParams(q: Projects.InsightsQuery): URLSearchParams {
   return p;
 }
 
-/** GET /insights: one chart drawn, and the saved charts. */
+/** GET /insights: one chart drawn (a saved one over time as a Burnup), and the saved charts. */
 async function insights(
   access: Projects.ProjectAccess,
   projectId: number,
   q: Projects.InsightsQuery,
-): Promise<Projects.Insights> {
+): Promise<Projects.Insights | Projects.Burnup> {
   return (
     await callProject(
       access,
@@ -478,16 +478,23 @@ async function insights(
       "GET",
       "/insights?" + insightsParams(q).toString(),
     )
-  ).json<Projects.Insights>();
+  ).json<Projects.Insights | Projects.Burnup>();
 }
 
-/** GET /insights/burnup: GitHub's burn-up over a range, through a filter. */
+/** GET /insights/burnup: GitHub's burn-up, or a saved chart over time, with unsaved changes. */
 async function burnup(
   access: Projects.ProjectAccess,
   projectId: number,
   q: Projects.BurnupQuery,
 ): Promise<Projects.Burnup> {
-  const p = new URLSearchParams({ range: q.range });
+  const p = new URLSearchParams();
+  if (q.chart !== null) p.set("chart", String(q.chart));
+  if (q.range !== null) p.set("range", q.range);
+  if (q.sumField !== null)
+    p.set(
+      "sumField",
+      q.sumField.field === null ? "" : String(q.sumField.field),
+    );
   if (q.from !== null) p.set("from", String(q.from));
   if (q.to !== null) p.set("to", String(q.to));
   if (q.filter !== null) p.set("filter", q.filter);
@@ -514,16 +521,19 @@ async function createChart(
   ).number;
 }
 
-/** PATCH /charts/:n: part of a chart changed. */
+/** PATCH /charts/:n: a chart renamed, or what it draws changed. */
 async function patchChart(
   access: Projects.ProjectAccess,
   projectId: number,
   number: number,
-  p: Partial<Projects.ChartSave>,
+  p: Projects.ChartPatch,
 ): Promise<number> {
   return (
     await (
-      await callProject(access, projectId, "PATCH", "/charts/" + seg(number), p)
+      await callProject(access, projectId, "PATCH", "/charts/" + seg(number), {
+        ...(p.name === null ? {} : { name: p.name }),
+        ...p.drawn,
+      })
     ).json<{ number: number }>()
   ).number;
 }

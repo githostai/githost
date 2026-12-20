@@ -165,6 +165,8 @@ function sentence(
       return "its owner's machine minutes are used up";
     case "machine-limit":
       return "its account's cloud machines reached their limit for the month";
+    case "no-place":
+      return "waiting for another of its owner's agents to finish: as many are running as may at once";
     case "never-taken":
       return "couldn't start: its computer was off";
     case "credential":
@@ -261,6 +263,7 @@ const TOLD: Readonly<Record<Cause, Told>> = {
       "stopped: your cloud machines reached their limit for the month. It carries on when the limit is raised or the month turns",
     act: "billing",
   },
+  "no-place": { words: null, act: "look" },
   "never-taken": {
     words: "couldn't start: its computer was off",
     act: "start",
@@ -285,7 +288,7 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   },
   unanswered: {
     words:
-      "hasn't answered since it was last started, though githost tried again. Start it again, or send it a message",
+      "hasn't answered since it was last started, though githost tried again. Wake it, or send it a message",
     act: "start",
   },
   "no-model": {
@@ -352,6 +355,8 @@ interface EndingFacts {
   readonly waitsUntil: number | null;
   /** Its budget is spent. */
   readonly exhausted: boolean;
+  /** It waits for a place among its owner's agents running at once (Session.View.queued). */
+  readonly queued?: boolean | undefined;
   /** Who ended it (or started the session that renewed it), by login; null when none. */
   readonly by: string | null;
   /** The cause its runner reported, when it did; null to read its text. */
@@ -362,7 +367,7 @@ interface EndingFacts {
 
 /**
  * Why a session isn't working, or null while it is (running, starting, or asleep with nothing
- * against it). Ended: by `endedWhy`. Asleep: on a spent budget, on its owner's Claude limit until
+ * against it). Ended: by `endedWhy`. Starting or being woken, with no place yet to run in: that. Asleep: on a spent budget, on its owner's Claude limit until
  * `waitsUntil`, or refused a wake (`wakeRefused`).
  */
 function endingOf(f: EndingFacts): Ending | null {
@@ -397,6 +402,8 @@ function endingOf(f: EndingFacts): Ending | null {
   }
   if (f.exhausted && f.state !== "running")
     return ending("budget", null, "", null, false);
+  if (f.queued === true && (f.state === "starting" || f.state === "asleep"))
+    return ending("no-place", null, "", null, true);
   if (f.state !== "asleep") return null;
   if (f.waitsUntil !== null)
     return ending("limit", null, "", f.waitsUntil, true);

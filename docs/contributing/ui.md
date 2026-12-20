@@ -145,7 +145,8 @@ its own (`lib/zone.ts`, `lib/local-times.ts`). So a wrong guess corrects itself.
 Say what happened in words, with the one step that helps, and never lose what someone typed.
 
 **A failed read says so.** Shown as an empty list or a zero, "couldn't look" reads as "nothing here". A read that fails after
-the page has found its subject is an error with Try again, not "Page not found" (`lib/already-found.ts`).
+the page has found its subject is an error with Try again, not "Page not found". `load` in `lib/page.ts`
+is for the read that finds the subject, and `loadFound` beside it for the reads after.
 
 **What someone may not read is a 404,** so a page never confirms that a private thing exists. Other refusals no page caught
 show `Refused.astro`. The middleware gives a caught refusal or miss its real status (`lib/caught-page.ts`), because agents
@@ -186,9 +187,22 @@ leaves an empty strip on a wide window, and the page reads as broken. `Document.
 
 ### Spacing
 
-Every padding, margin and gap is one of the levels in `styles/tokens.css`, such as `--pad-row` and `--gap-section`. Components
-have no outer margin: the stack around them spaces them. A control's own padding keeps its value with its reason beside it, in a
-`/* spacing: … */` comment. `node tests/ui/spacing.ts` lists what's off the levels.
+Every padding, margin and gap is one of the levels in `styles/tokens.css`. A level is a meaning, not a number: choosing one
+says what two things are to each other.
+
+- `--space-line`: the lines of one label, such as a title over its meta line.
+- `--space-pair`: an icon and its own word.
+- `--space-inline`: things in a line.
+- `--space-parts`: the parts of one thing, such as a row's lead, words and side, or a form's fields.
+- `--gap-rows`: items in a stack, and a page's head or row of tabs over its content.
+- `--gap-columns`: columns, a page's or a row's.
+- `--gap-section`: sections, and the blocks of a page.
+- `--pad-row` and `--pad-sheet`: inside a row, and inside a sheet's head, body and foot. They share one inset,
+  `--pad-inline`.
+
+Components have no outer margin: the stack around them spaces them. A control's own padding keeps its value with its reason
+beside it, in a `/* spacing: … */` comment, as do a nudge that sets an icon on its line and the marks of a drawing.
+`apps/web/test/spacing.test.ts` fails on anything that's neither, and `node tests/ui/spacing.ts` lists it.
 
 ### Sheet
 

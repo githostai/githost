@@ -1003,32 +1003,70 @@ function filterOf(v: unknown): string | null {
   return f === "" ? null : f;
 }
 
-/** POST /charts: every part; groupField, sumField and filter may be null. */
-function parseChartSave(b: Json): Projects.ChartSave {
+/** A custom range's two moments, in order. */
+function spanOf(
+  range: Projects.BurnupRange | null,
+  from: number | null,
+  to: number | null,
+): { readonly from: number | null; readonly to: number | null } {
+  if (range !== "custom" && (from !== null || to !== null))
+    contract("from and to go with range=custom");
+  if (from !== null && to !== null && from > to) contract("from is after to");
+  return { from, to };
+}
+
+const rangeOf = (v: unknown): Projects.BurnupRange =>
+  Projects.BURNUP_RANGES.find((r) => r === v) ??
+  contract("range must be " + Projects.BURNUP_RANGES.join(", "));
+
+/** What a chart draws, every part: by `kind`, a field across X or Time. The rest but these may be null. */
+function chartDrawnOf(b: Json): Projects.ChartDrawn {
+  const sumField = idOrNull(b["sumField"], "sumField");
+  const filter = filterOf(b["filter"]);
+  if (b["kind"] === "field")
+    return {
+      kind: "field",
+      layout: chartLayoutOf(b["layout"]),
+      xField: id(b["xField"], "xField"),
+      groupField: idOrNull(b["groupField"], "groupField"),
+      sumField,
+      filter,
+    };
+  if (b["kind"] !== "time") return contract("kind must be field or time");
+  const asked = rangeOf(b["range"]);
+  const moment = (k: "from" | "to"): number | null => {
+    const v = b[k];
+    if (v === null || v === undefined) return null;
+    return typeof v === "number" && Number.isSafeInteger(v) && v >= 0
+      ? v
+      : contract(k + " is a moment in milliseconds");
+  };
+  const span = spanOf(asked, moment("from"), moment("to"));
+  // A custom range with neither day is everything: kept one way, as Max.
+  const range =
+    asked === "custom" && span.from === null && span.to === null
+      ? "max"
+      : asked;
   return {
-    name: str(b["name"], "name"),
-    layout: chartLayoutOf(b["layout"]),
-    xField: id(b["xField"], "xField"),
-    groupField: idOrNull(b["groupField"], "groupField"),
-    sumField: idOrNull(b["sumField"], "sumField"),
-    filter: filterOf(b["filter"]),
+    kind: "time",
+    range,
+    ...span,
+    sumField,
+    filter,
   };
 }
 
-/** PATCH /charts/:n: what's present changes; groupField, sumField and filter present and null clear it. */
-function parseChartPatch(b: Json): Partial<Projects.ChartSave> {
-  const out: {
-    -readonly [K in keyof Projects.ChartSave]?: Projects.ChartSave[K];
-  } = {};
-  if (b["name"] !== undefined) out.name = str(b["name"], "name");
-  if (b["layout"] !== undefined) out.layout = chartLayoutOf(b["layout"]);
-  if (b["xField"] !== undefined) out.xField = id(b["xField"], "xField");
-  if (b["groupField"] !== undefined)
-    out.groupField = idOrNull(b["groupField"], "groupField");
-  if (b["sumField"] !== undefined)
-    out.sumField = idOrNull(b["sumField"], "sumField");
-  if (b["filter"] !== undefined) out.filter = filterOf(b["filter"]);
-  return out;
+/** POST /charts. */
+function parseChartSave(b: Json): Projects.ChartSave {
+  return { name: str(b["name"], "name"), ...chartDrawnOf(b) };
+}
+
+/** PATCH /charts/:n: `name`, and with `kind` all of what it draws. */
+function parseChartPatch(b: Json): Projects.ChartPatch {
+  return {
+    name: b["name"] === undefined ? null : str(b["name"], "name"),
+    drawn: b["kind"] === undefined ? null : chartDrawnOf(b),
+  };
 }
 
 /**
@@ -1059,30 +1097,33 @@ function parseInsightsQuery(url: URL): Projects.InsightsQuery {
   };
 }
 
-/** GET /insights/burnup: `range` (2w by default; `from` and `to` with a custom one) and `filter`. */
+/**
+ * GET /insights/burnup: `chart` (a saved chart's number; absent, the Project's Burn up), and unsaved
+ * changes: `range` (with a custom one's `from` and `to`), `sumField` and `filter` (empty: none).
+ */
 function parseBurnupQuery(url: URL): Projects.BurnupQuery {
   const p = url.searchParams;
-  const named = p.get("range") ?? "2w";
-  const range =
-    Projects.BURNUP_RANGES.find((r) => r === named) ??
-    contract("range must be " + Projects.BURNUP_RANGES.join(", "));
+  const named = p.get("range");
+  const range = named === null ? null : rangeOf(named);
+  const chart = p.get("chart");
+  const sum = p.get("sumField");
   const filter = p.get("filter");
   const moment = (k: "from" | "to"): number | null => {
     const v = p.get(k);
     if (v === null) return null;
-    if (range !== "custom") contract(k + " goes with range=custom");
     return /^\d{1,15}$/.test(v)
       ? Number(v)
       : contract(k + " is a moment in milliseconds");
   };
-  const from = moment("from");
-  const to = moment("to");
-  if (from !== null && to !== null && from > to) contract("from is after to");
   return {
+    chart: chart === null || chart === "0" ? null : id(Number(chart), "chart"),
     range,
-    from,
-    to,
-    filter: filter === null ? null : filterOf(filter),
+    ...spanOf(range, moment("from"), moment("to")),
+    sumField:
+      sum === null
+        ? null
+        : { field: sum === "" ? null : id(Number(sum), "sumField") },
+    filter: filter === null ? null : (filterOf(filter) ?? ""),
   };
 }
 

@@ -72,7 +72,7 @@ const attemptQ = Number(Astro.url.searchParams.get("attempt")) || undefined;
 // A run's jobs, 100 a page: a run with more pages them by cursor (jobs_cursor), each page's
 // stages drawn from its jobs.
 const jobsCursor = Astro.url.searchParams.get("jobs_cursor") ?? undefined;
-const data = await load(Astro, () => runPage(Astro.locals.services, found.repoId, runId, attemptQ !== undefined && attemptQ >= 1 ? attemptQ : undefined, jobsCursor));
+const data = await load(Astro, () => runPage(Astro.locals.services, found.repoId, runId, attemptQ !== undefined && attemptQ >= 1 ? attemptQ : undefined, jobsCursor, Astro.locals.me !== null));
 if (data instanceof Response) return data;
 const { run, jobs, heldFor } = data;
 const attempt = attemptQ && attemptQ >= 1 && attemptQ < run.run_attempt ? attemptQ : undefined;
@@ -314,14 +314,14 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
   }
 </script>
 <style>
-  .failing { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
-  .failing li { display: flex; align-items: center; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+  .failing { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--gap-rows); }
+  .failing li { display: flex; align-items: center; gap: var(--space-pair); min-width: 0; overflow-wrap: anywhere; }
   .failing :global(svg) { color: var(--fg-danger); flex: none; } /* global: an icon this page draws (Icon's svg carries no scope) */
   /* The page is asking by itself: no need to reload it by hand. */
   [data-asking] .run-reload { display: none; }
   .run-actions form { display: inline; }
-  .artifacts { list-style: none; margin-bottom: 0; padding: 0 var(--card-pad); }
-  .artifacts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); padding-block: var(--space-3); }
+  .artifacts { list-style: none; margin-bottom: 0; padding: 0 var(--pad-inline); }
+  .artifacts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-parts); padding-block: var(--space-parts); }
   .artifacts li + li { border-top: 1px solid var(--border-muted); }
   .artifacts li > :global(svg) { align-self: center; color: var(--fg-muted); } /* global: an icon this page draws (Icon's svg carries no scope) */
   .artifacts .num { font-variant-numeric: tabular-nums; }
@@ -330,16 +330,16 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
   /* A long API path breaks anywhere rather than run past the banner on a phone. */
   .api-call { overflow-wrap: anywhere; }
   /* The run at a glance: one row of facts, small labels over values, as GitHub's run summary. */
-  .sum { padding: var(--space-4) var(--card-pad); }
+  .sum { padding: var(--pad-sheet); }
   /* After a banner (an earlier attempt, a run waiting for approval), the stack's room, which margin 0 took. */
-  :global(.flash) + .sum { margin-top: var(--space-4); } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (space after a Flash) */
+  :global(.flash) + .sum { margin-top: var(--gap-rows); } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (space after a Flash) */
   /* A long branch name wraps: cut short, a phone has no way to read the rest. */
   .sum .num { font-variant-numeric: tabular-nums; }
   .run-workflow { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration-line: underline; text-decoration-color: var(--border-default); }
   .run-workflow:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration-color: currentColor; }
   /* For agents: the run's ids, quieter, after the jobs. */
-  .for-agents { padding: var(--space-4) var(--head-inset) 0; border-top: 1px solid var(--border-muted); }
-  .for-agents h2 { margin: 0 0 var(--space-3); font-size: var(--text-sm); font-weight: var(--fw-medium); color: var(--fg-muted); }
+  .for-agents { padding: var(--gap-rows) var(--head-inset) 0; border-top: 1px solid var(--border-muted); }
+  .for-agents h2 { margin: 0 0 var(--space-parts); font-size: var(--text-sm); font-weight: var(--fw-medium); color: var(--fg-muted); }
   .jc-state { display: inline-flex; flex: none; color: var(--fg-muted); }
   .jc-success .jc-state { color: var(--fg-success); }
   .jc-danger .jc-state { color: var(--fg-danger); }
@@ -352,9 +352,9 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(12rem, 1fr);
-    gap: var(--space-6);
+    gap: var(--gap-section);
     overflow-x: auto;
-    padding-bottom: var(--space-2);
+    padding-bottom: var(--space-inline);
   }
   /* A connector from one stage to the next: a line with an arrowhead in the gap, in the subtle ink
      (a border's tone was too faint to read as an arrow), level with the stage's first job. */
@@ -376,19 +376,19 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
     border-left: 6px solid var(--fg-subtle);
   }
   @media (max-width: 47.99rem) {
-    .stages { grid-auto-flow: row; grid-auto-columns: auto; gap: var(--space-5); }
+    .stages { grid-auto-flow: row; grid-auto-columns: auto; gap: var(--gap-columns); }
     .stage + .stage::before { top: calc(-1 * var(--space-5) + var(--space-1)); left: var(--space-4); width: 0; height: calc(var(--space-5) - var(--space-2)); border-top: 0; border-left: 1px solid var(--fg-subtle); }
     .stage + .stage::after { top: calc(-1 * var(--space-1) - 4px); left: calc(var(--space-4) - 3.5px); border: 4px solid transparent; border-top: 6px solid var(--fg-subtle); }
   }
-  .agent-ids .input-group { display: flex; align-items: center; gap: var(--space-2); max-width: 40rem; }
+  .agent-ids .input-group { display: flex; align-items: center; gap: var(--space-inline); max-width: 40rem; }
   .run-api { flex: 1 1 auto; min-width: 0; }
-  .stage-jobs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+  .stage-jobs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-inline); }
   .job-card {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-1) var(--space-2);
-    padding: var(--space-2) var(--space-3);
+    gap: var(--space-pair) var(--space-inline);
+    padding: var(--space-inline) var(--space-parts);
     background: var(--bg-canvas);
     border: 1px solid var(--border-surface);
     border-radius: var(--radius-container);
@@ -398,5 +398,5 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
   .job-name { font-weight: var(--fw-medium); overflow-wrap: anywhere; flex: 1 1 8rem; color: var(--fg-default); text-decoration: none; }
   .job-name:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
   /* Where it failed, on the name's edge: past the 16px state icon and the row's gap. */
-  .failed-at { flex-basis: 100%; padding-left: calc(16px + var(--space-2)); color: var(--fg-danger); }
+  .failed-at { flex-basis: 100%; padding-left: calc(16px + var(--space-inline)); color: var(--fg-danger); } /* spacing: in line with the words after the mark above */
 </style>

@@ -225,6 +225,24 @@ void describe("ending: a session that isn't running", () => {
     });
   });
 
+  void it("waits for a place, starting or asleep, and for nothing once it runs", () => {
+    for (const state of ["starting", "asleep"] as const)
+      assert.deepEqual(endingOf(asleep({ state, queued: true })), {
+        cause: "no-place",
+        why: "waiting for another of its owner's agents to finish: as many are running as may at once",
+        until: null,
+        detail: null,
+        next: "wait",
+      });
+    assert.equal(endingOf(asleep({ state: "running", queued: true })), null);
+    assert.equal(endingOf(asleep({ state: "starting" })), null);
+    // A spent budget is what it waits for first: a place wouldn't let it go on.
+    assert.equal(
+      endingOf(asleep({ exhausted: true, queued: true }))?.cause,
+      "budget",
+    );
+  });
+
   void it("a spent budget asks for funds", () => {
     const e = endingOf(asleep({ exhausted: true }));
     assert.ok(e !== null);
@@ -428,7 +446,7 @@ void describe("ending: a failure in a notice, in plain words", () => {
       }),
       {
         words:
-          "hasn't answered since it was last started, though githost tried again. Start it again, or send it a message",
+          "hasn't answered since it was last started, though githost tried again. Wake it, or send it a message",
         act: "start",
       },
     );

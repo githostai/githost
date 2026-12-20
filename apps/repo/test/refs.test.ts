@@ -23,6 +23,7 @@ import { engineHooks, type EngineCall } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 import { placeRepo } from "./directory.ts";
+import { rowsOf } from "./rows-of.ts";
 
 type LogPage = Repo.Page<Repo.RefUpdate>;
 type RefPage = Repo.Page<Refs.Val>;
@@ -596,9 +597,9 @@ describe("refs", () => {
     const wrong = await stub.fetch("https://repo/log", {
       headers: { authorization: "Bearer " + (await seal("transfer")) },
     });
-    // Service claims from the right issuer for another purpose: lib's requireService, 403.
-    expect(wrong.status).toBe(403);
-    expect(await wrong.json()).toMatchObject({ type: "service-refused" });
+    // The right issuer's claims for another purpose: the route's row doesn't name them.
+    expect(wrong.status).toBe(401);
+    expect(await wrong.json()).toMatchObject({ type: "unauthenticated" });
   });
 
   it("pages newest first before `before` for anyone who can read; a stranger to a private one finds nothing", async () => {
@@ -642,6 +643,46 @@ describe("refs", () => {
     expect((await open.fetch("https://repo/log?limit=1001")).status).toBe(400);
     const closed = await fresh("refs-private");
     expect((await closed.fetch("https://repo/log")).status).toBe(404);
+  });
+
+  it("reads one more row of the log for each it skips, and says which tips are still kept", async () => {
+    const stub = await fresh("refs-log-skips", "public");
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        const tip = (i: number): string => i.toString(16).padStart(40, "0");
+        for (let i = 0; i < 30; i++)
+          RefsSql.apply(
+            state.storage.sql,
+            [
+              {
+                name: "refs/heads/main",
+                old: tip(i),
+                new: tip(i + 1),
+                forced: true,
+              },
+            ],
+            pushBy(7, 11),
+            i + 1,
+            true,
+          );
+      },
+    );
+    const log = (skip: number): Promise<Repo.RefUpdate[]> =>
+      runInDurableObject(
+        stub,
+        (_instance: RepoDomain, state: DurableObjectState) =>
+          RefsSql.selectLog(state.storage.sql, {
+            before: null,
+            limit: 2,
+            skip,
+          }),
+      );
+    const first = await rowsOf(stub, () => log(0));
+    const deep = await rowsOf(stub, () => log(20));
+    expect(deep.read).toBe(first.read + 20);
+    // Every update after the first replaced a tip, kept still; the first made the branch.
+    expect((await log(28)).map((u) => u.kept)).toEqual([true, false]);
   });
 
   it("lists refs under a prefix by name, page by page, and counts branches and tags", async () => {
@@ -1539,9 +1580,9 @@ describe("refs", () => {
       ).json();
     expect(await list("?protected=true")).toEqual({
       items: [{ name: "main", oid: B, protected: true }],
-      total: 1,
+      more: false,
     });
-    expect(await list("?protected=false")).toEqual({ items: [], total: 0 });
+    expect(await list("?protected=false")).toEqual({ items: [], more: false });
     expect(await list("?name=main")).toEqual({
       name: "main",
       oid: B,
@@ -1551,6 +1592,52 @@ describe("refs", () => {
       headers: await owner(),
     });
     expect(none.status).toBe(404);
+  });
+
+  it("reads a page of branches and one more, however many there are, and says whether a page follows", async () => {
+    const stub = await fresh("refs-branch-pages");
+    const grow = (from: number, to: number): Promise<void> =>
+      runInDurableObject(
+        stub,
+        (_instance: RepoDomain, state: DurableObjectState) => {
+          RefsSql.apply(
+            state.storage.sql,
+            Array.from({ length: to - from }, (_, i) => ({
+              name: `refs/heads/b${String(from + i).padStart(3, "0")}`,
+              old: ZERO_OID,
+              new: A,
+            })),
+            pushBy(7, 11),
+            1,
+            true,
+          );
+        },
+      );
+    const headers = await owner();
+    const page = async (q: string): Promise<Refs.BranchPage> =>
+      (
+        await stub.fetch("https://repo/refs/branches?per_page=2" + q, {
+          headers,
+        })
+      ).json<Refs.BranchPage>();
+    const names = (p: Refs.BranchPage): string[] => p.items.map((b) => b.name);
+    await grow(0, 4);
+    // A page that ends the list says so, even when it's full.
+    const last = await page("&page=2");
+    expect([names(last), last.more]).toEqual([["b002", "b003"], false]);
+    const past = await page("&page=3");
+    expect([names(past), past.more]).toEqual([[], false]);
+    const few = await rowsOf(stub, () => page("&page=1"));
+    await grow(4, 60);
+    const first = await page("&page=1");
+    expect([names(first), first.more]).toEqual([["b000", "b001"], true]);
+    const many = await rowsOf(stub, () => page("&page=1"));
+    expect(many).toEqual(few);
+    // Nothing is protected: every branch is in the unprotected list, and none in the other.
+    const open = await page("&page=2&protected=false");
+    expect([names(open), open.more]).toEqual([["b002", "b003"], true]);
+    const covered = await page("&protected=true");
+    expect([names(covered), covered.more]).toEqual([[], false]);
   });
 
   it("lists a picker's refs with the default branch first, then the latest pushed", async () => {
@@ -1625,6 +1712,64 @@ describe("refs", () => {
       { headers: await owner() },
     );
     expect(paged.status).toBe(400);
+  });
+
+  it("reads two rows a ref for a picker they all fit in, however often they're pushed to", async () => {
+    const stub = await fresh("refs-recent-busy");
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        const names = ["a", "b", "c", "d"].map((n) => "refs/heads/" + n);
+        for (const [i, name] of names.entries())
+          RefsSql.apply(
+            sql,
+            [{ name, old: ZERO_OID, new: A }],
+            pushBy(7, 11),
+            i + 1,
+            true,
+          );
+        // b, then c, over and over: c last.
+        for (let i = 0; i < 400; i++)
+          RefsSql.apply(
+            sql,
+            [
+              {
+                name: i % 2 === 0 ? "refs/heads/b" : "refs/heads/c",
+                old: i % 4 < 2 ? A : B,
+                new: i % 4 < 2 ? B : A,
+              },
+            ],
+            pushBy(7, 11),
+            10 + i,
+            true,
+          );
+        const cursors: { readonly rowsRead: number }[] = [];
+        const counted = new Proxy(sql, {
+          get: (target, key): unknown =>
+            key === "exec"
+              ? (query: string, ...bindings: unknown[]) => {
+                  const cursor = target.exec(query, ...bindings);
+                  cursors.push(cursor);
+                  return cursor;
+                }
+              : Reflect.get(target, key),
+        });
+        const listed = (limit: number): string[] =>
+          RefsSql.selectRecent(
+            counted,
+            "refs/heads/",
+            "refs/heads/a",
+            limit,
+          ).map((r) => r.name.slice("refs/heads/".length));
+        expect(listed(4)).toEqual(["a", "c", "b", "d"]);
+        const read = cursors.reduce((n, c) => n + c.rowsRead, 0);
+        // Four counted, then each and its latest move, and the log's last number.
+        expect(read).toBeLessThanOrEqual(4 + 4 * 2 + 2);
+        // One short, it goes by the log's rows, and keeps the same order.
+        expect(listed(3)).toEqual(["a", "c", "b"]);
+      },
+    );
   });
 
   it("takes a front's collab claim on the caller's seal, deciding as that caller", async () => {

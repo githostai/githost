@@ -1,8 +1,7 @@
 // What web does to the engine's code answers before a page or a browser sees them: blobs read to
 // at most INLINE + 1 bytes and shown as text or base64, raw bytes served so nothing raw can run,
-// and the parameters the code pages take. Ported from the gateway's code/routes.ts, which did the
-// same under /api/repos/:repo/; the Repo DO now resolves refs and joins provenance on the /code path,
-// so what's left here is pure: no binding, no call.
+// and the parameters the code pages take. The Repo DO resolves refs and joins provenance on the
+// /code path, so what's here is pure: no binding, no call.
 
 import type { CodeBytes } from "@githost/repo/packs";
 
