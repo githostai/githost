@@ -37,7 +37,7 @@ const which = /^[A-Z_][A-Z0-9_]{0,254}$/.exec(Astro.url.searchParams.get("key") 
     {canSave && <Button slot="actions" variant="primary" href={`${here}/new`}>Save a key</Button>}
   </PageHeader>
   <div class="stack-lg">
-    {!canSave && <Flash>This githost isn't set up to keep keys yet. Whoever runs it can do that.</Flash>}
+    {!canSave && <Flash>This githost isn't set up to keep keys. Whoever runs it can set that up.</Flash>}
     {did === "removed" && <Flash variant="success" title="Removed." focus>{which ?? "The key"} is gone, and the next use of it fails.</Flash>}
     {did === "gone" && <Flash title={which === undefined ? "That key isn't here any more." : `Someone removed ${which}.`} focus />}
     {did === "answered" && <Flash variant="success" title="Done." focus>{which ?? "The key"} is the agent's to use from its next request.</Flash>}

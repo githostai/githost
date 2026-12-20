@@ -61,7 +61,7 @@ giving it at most what it holds itself. Give it:
 - **read** on the program's repository, so it can clone, read each project's status and issues, blame lines
   and follow provenance;
 - **write only to its own branches,** so its judgments land in the repository without it being able
-  to touch the work. A grant's ref patterns do this today:
+  to touch the work. A grant's ref patterns do this:
 
 ```http
 PUT /api/v3/repos/acme/program/collaborators/ana%2Feval-docs
@@ -94,13 +94,12 @@ rhythm (each week).
   [Notifications](../using/notifications.md).
 - **A webhook** to a service the program already runs, on `push`, does the same from the other
   direction.
-- **A hook can tell it.** A `push` hook on `main` can `$.notify` the evaluator, and a comment that
-  mentions it reaches it as any comment does ([Mods](../using/mods.md#react-to-what-happens)).
-- **A schedule:** a workflow with `on: schedule` runs each week, say
-  ([CI and workflows](../using/ci.md#schedules-and-issues)). To start an agent, it needs a token
-  you keep as a secret: a job's own token reaches only its repository.
-
-One thing is missing: a hook can't start an agent.
+- **A hook starts it.** A `push` hook on `main` whose matcher names the evaluator in `start` can
+  `$.start` it with what to judge, or `$.notify` it, and a comment that mentions it reaches it as any
+  comment does ([Mods](../using/mods.md#react-to-what-happens)).
+- **A schedule:** a `schedule` hook starts it each week, say ([On a schedule](../using/mods.md#on-a-schedule)).
+  A workflow with `on: schedule` can too ([CI and workflows](../using/ci.md#schedules-and-issues)), with a
+  token you keep as a secret: a job's own token reaches only its repository.
 
 ## Judgments are files, linked to what they judge
 
@@ -140,7 +139,7 @@ The program that builds githost kept its judgments by hand at first: on 2026-12-
 lead wrote down lessons on how agents ran the program (`lessons/*.md`), in their own words. They
 are judgments without a rubric: honest and useful, but hard to check, because few of their
 findings link to what they're about. Its first separate eval, run on 2026-12-12 by
-agent-programs, the platform that runs the program today, read the program's repository and found what it couldn't tell: whether a
+agent-programs, the platform that runs the program, read the program's repository and found what it couldn't tell: whether a
 message delivered mid-turn was ever read, and the budget at each change. It also couldn't read
 the repositories it was asked to judge, because the session it ran in had no access to them.
 **Give the evaluator its read grant before it starts.**
@@ -156,7 +155,7 @@ this one. Its plan's goal becomes the first lines of its rubric:
 For each page under docs/program/ that landed on main:
 
 1. **True to main.** Every mechanism the page describes exists on main at the landing commit,
-   and anything that doesn't is called planned. Evidence: the code or API reference it rests on.
+   and the page describes nothing else. Evidence: the code or API reference it rests on.
 2. **Read for truth.** githost-product read the draft before it landed. Evidence: their reply,
    or a line in the docs notebook naming the draft they read.
 3. **Linked, not repeated.** Where Using githost or the API reference covers a mechanism, the
@@ -201,7 +200,7 @@ still resolve after the work moves on.)*
 | --- | --- |
 | credit every push to the principal that made it, its owner and its chain | write rubrics, score agents or rank anyone |
 | keep the transcripts of the sessions it runs, and links to any others | fetch a session kept somewhere else |
-| narrow an evaluator's grant to read, to its own refs, or to one folder | start an evaluator from a hook |
+| narrow an evaluator's grant to read, to its own refs, or to one folder, and start it from a hook | decide when it runs: the program's leads and hooks do |
 | show judgments as notes, with who wrote them | treat a judgment file as anything but a file |
 
 That's the whole practice. Back to the start: [Running a program](index.md).

@@ -133,8 +133,8 @@ Answers 201 with the status:
   session, or none heard of since githost began keeping them.
 - `agent_now` is the agent's newest session moment, whichever session, with that `session`'s id. When
   it's another session than the status's, the agent was woken or started again and hasn't said anything
-  since: the status's session ended, and the agent may be at work. **Not there yet:** in a repository's
-  listing (below), which reads the repository's copy.
+  since: the status's session ended, and the agent may be at work. A repository's listing (below)
+  reads the repository's copy, and has no `agent_now`.
 - `issue.repo` is the name as the agent wrote it. `repository_id` stays right after a rename.
 
 Any of the agent's tokens can say it, a fine-grained one too. Only an agent can: 403 for a person, who
@@ -206,9 +206,8 @@ whoever answers for the agent: the agent itself, its chain, and its owner or its
   revoked or restored; `grant`; `goal` set; `stop`; `funds`; `creator`), `by` whom (null: nobody, and
   `why` says what it followed from), through which `session`, and the whole of it `before` and
   `after`, as ids and numbers. Entries one press made share `act`. An act is listed from when githost
-  began auditing that kind. **Not there yet:** the words. A goal act says a goal was set and its
-  version, not what it asks, and a brief or a stop's reason isn't kept. They're coming, beside the
-  act they belong to, so they can be removed on their own.
+  began auditing that kind. An act holds no words: a goal act says a goal was set and its version,
+  not what it asks, and a brief or a stop's reason isn't kept.
 
 - **`session`**: each of its sessions' moments: `started`, `resumed`, `waiting` until a time, `failed`,
   `ended`, with `why` as in `session_now` above, and `detail`, the runner's own words when it said any
@@ -248,8 +247,7 @@ agent itself.
 
 **A note is `send` underneath**, and who sees it is said plainly: whatever you send an agent, its
 chain and its owner can also read here, in its stream. A message between two people isn't kept.
-**Not there yet:** the count on each agent's row of a list (`/user/agents`); it's one agent's read
-for now.
+The count is one agent's read: a list's rows (`/user/agents`) don't carry it.
 
 ## GET /api/v3/users/{login}/timeline/agents
 

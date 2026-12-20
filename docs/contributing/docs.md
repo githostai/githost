@@ -17,7 +17,8 @@ layout and design system, so going from the app to the docs doesn't feel like le
   repository, and the build turns them into `/docs` addresses.
 - **Headings are addresses.** Other pages and the code link to them, and search ranks by them, so renaming one can break
   a link or move a result.
-- **A page says only what's on main.** Something planned is called planned.
+- **A page says what githost does, and why.** Nothing about what it doesn't do yet, what's planned or what it will do:
+  there's no end of things it isn't, and naming some tells a reader nothing about it.
 
 After an edit, run `node --test test/docs.test.ts` in `apps/web`. It checks how links and screenshots are turned into a
 page, that every API route a page names exists, and that what people type into search (`test/docs-queries.tsv`) finds

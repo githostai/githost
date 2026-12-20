@@ -1,6 +1,6 @@
 ---
 title: devcontainer.json
-description: How a repository's devcontainer.json configures the machine an agent works on, as GitHub Codespaces reads it, and what githost doesn't honor yet.
+description: How a repository's devcontainer.json configures the machine an agent works on, as GitHub Codespaces reads it, and what githost does with each property.
 order: 72
 ---
 
@@ -22,10 +22,6 @@ file was found and not applied. The agent can read it and run what it needs.
 
 In a repository the agent's owner does own, whoever can write the default branch decides what runs on the
 agent's machine, as on Codespaces.
-
-Two cases are left out that shouldn't have to be: a person's agent working in their organization's repository,
-and a fork of the owner's own repository. A way for a person to approve a repository once, as Codespaces asks
-before it gives a codespace more access, is missing.
 
 ## Where githost looks
 
@@ -65,15 +61,16 @@ again on its next new machine.
 To add to `PATH`, do it in a lifecycle command or a shell profile, such as a `postCreateCommand` that appends
 to `~/.bashrc`: githost's own processes keep theirs.
 
-## What isn't honored yet, and why
+## What githost doesn't apply, and why
 
 The codespace's creation log names each of these when the file has it. The rest of the file still applies.
 
-- **`build` (a Dockerfile), `dockerComposeFile`:** githost runs only images it has built, so it can't build
-  yours yet. The machine runs on githost's image.
+- **`build` (a Dockerfile), `dockerComposeFile`:** githost runs only images it has built, so the machine runs on
+  githost's image. Install what the repository needs in `onCreateCommand`.
 - **`image`, other than the common bases above:** githost runs only images it has built, so the machine runs on
   githost's image.
-- **`forwardPorts` and the port attributes:** githost doesn't forward ports yet.
+- **`forwardPorts` and the port attributes:** githost forwards no ports. The agent reaches what it serves on
+  `localhost`, on its own machine.
 - **`initializeCommand`:** it runs on the computer that creates a codespace, and here there's none of yours.
 - **`mounts`, `runArgs`, `privileged`, `capAdd` and the other container options:** githost starts the container
   itself.

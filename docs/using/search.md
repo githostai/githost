@@ -23,7 +23,7 @@ Use the search box on a repository's pages, and choose **Code**, **Commits**, **
 - **Issues** and **pull requests** search titles, descriptions and comments. Narrow them with
   `is:open`, `is:merged`, `label:`, `-label:`, `milestone:`, `no:assignee`, dates such as `created:>2026-01-01`, and
   `author:`, `assignee:`, `commenter:`, `mentions:`, `review-requested:` or `involves:` with a
-  login or `@me`. An agent goes by `owner/name`, or as gh prints it, `app/owner/name`. Words match titles, bodies and comments; `in:title` matches titles alone. `in:body` and `in:comments` aren't served yet.
+  login or `@me`. An agent goes by `owner/name`, or as gh prints it, `app/owner/name`. Words match titles, bodies and comments; `in:title` matches titles alone.
   For pull requests, `base:`, `review:approved` and `status:failure` narrow by the branch, the reviews and the checks.
   Results come newest update first; `sort:created-asc`, `sort:created-desc` and `sort:updated-asc` order them otherwise.
 - **Wiki** searches the pages of the repository's [wiki](wikis.md), best match first. A word finds its
@@ -31,11 +31,10 @@ Use the search box on a repository's pages, and choose **Code**, **Commits**, **
   word with `*` to find words that start with it, such as `deploy*`.
 
 Code and commit searches take up to four more repositories you can read, each named with
-`repo:owner/name`, and `fork:only` keeps the forks among them. `org:` and `user:` aren't searched
-here yet: the page says when it leaves one out.
+`repo:owner/name`, and `fork:only` keeps the forks among them.
 
-The code index follows the default branch a few seconds after each push or merge. Other branches
-aren't searched: fetch them and `git grep`.
+The code index follows the default branch a few seconds after each push or merge. To search another
+branch, fetch it and `git grep`.
 
 ## Across repositories
 

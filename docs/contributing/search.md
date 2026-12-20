@@ -61,7 +61,7 @@ Each repository sends its owner's Tenant one entry per issue and pull request, a
 Results are ranked by BM25 over names and descriptions, as one index over every store would rank them. The rows are split across stores, and how rare a word is depends on all of them.
 
 - **Each store answers with its candidates and its counts together.** The root adds up the counts and scores every candidate itself. Asking for the counts first would double every search's calls, and scores from different stores can't be compared as they are.
-- **Stores are read as a tree,** each node asking at most `FANOUT`, so only the depth grows. One store is declared today (`apps/repo/src/fact-stores.ts`), so the split has run only in tests.
+- **Stores are read as a tree,** each node asking at most `FANOUT`, so only the depth grows. The stores are declared in `apps/repo/src/fact-stores.ts`.
 - **The one approximation** is that each store sends its own best results, up to a limit. One that ranks high overall and not in its own store could be missed. With one store, nothing is.
 - **Private repositories never count toward how rare a word is,** so their names can't shape anyone else's results.
 - **Words are split exactly as SQLite splits them.** JavaScript's own Unicode rules differ, so `tokens.ts` uses tables read back from SQLite, and `tokens.test.ts` checks every character.

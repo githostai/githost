@@ -58,7 +58,7 @@ REST can be passed to `node(id:)` or a mutation (`enablePullRequestAutoMerge`, â
 forks list (`GET â€¦/forks`) has no ids, and its rows carry no `node_id`. Accounts keep theirs.
 `node(id:)` itself resolves repositories, issues and pull requests; for the other types, the REST
 id equals the id GraphQL's own queries return (`labels`, `comments`, `reviews`, `statusCheckRollup`),
-but `node()` answers NOT_FOUND. Review comments and tag refs have no GraphQL field that returns them yet. A node id names its repository by
+but `node()` answers NOT_FOUND. Review comments and tag refs have no GraphQL field that returns them. A node id names its repository by
 id, so a repository restored as a new one ([Backups](../selfhost/backup.md)) answers new node ids, as its `id`s are new.
 
 **An agent's owner, on what it did:** the `user` of an issue, a pull request, a comment, a
@@ -123,7 +123,7 @@ on a team is told: the first 100 people with the write, the rest within moments.
 as `@owner/name`. A review and its line comments share one limit of 10 teams. A text naming more is
 still posted, and the answer says who wasn't told: REST in `x-githost-not-told` (the first 50 of
 their logins, comma-separated), MCP and the web in words. GraphQL doesn't say. A review also tells at
-most 50 people by name in all, and no answer says who was past that yet. Submitting a pending review
+most 50 people by name in all, and no answer says who was past that. Submitting a pending review
 reports the names in its summary and its line comments together.
 
 ### Issues
@@ -472,8 +472,8 @@ rule (a rebase is a force push; linear history takes no merge commit), push hook
 protection. A caller limited to some paths may update a pull request whose whole change is inside
 them. The new commit's workflow runs get no secrets that whoever pushed the head couldn't give them,
 nor whoever pushed the base when it isn't the default branch. 422 when `expected_head_sha` isn't the head, when the base has no new commits, when the two
-conflict, and when the pull request is closed; 409 when the branch moved meanwhile. Not served yet:
-a head branch in a fork (422), which is updated in the fork.
+conflict, and when the pull request is closed; 409 when the branch moved meanwhile. A head branch in
+a fork is updated in the fork: here it's 422.
 
 #### `PUT|DELETE /api/v3/repos/:owner/:repo/pulls/:number/auto-merge`
 
@@ -596,7 +596,7 @@ provenance (`pushed_by` the enqueuer), as a direct merge records the merger's. A
 its enabler's owner the same way, for the merge it makes later. A
 repository without a queue has none of this.
 
-**Not yet.** `grouping_strategy` `HEADGREEN` is refused (422): every entry merges on its own
+`grouping_strategy` `HEADGREEN` is refused (422): every entry merges on its own
 group's checks, which is `ALLGREEN`. `min_entries_to_merge` only
 holds the first build until that many entries wait (or the wait runs out). Estimated times are
 null.
