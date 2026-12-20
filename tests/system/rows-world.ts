@@ -324,7 +324,11 @@ export async function startWorld(): Promise<World> {
       "POST",
       `/api/v3/repos/${repo}/pulls/${String(asked)}/requested_reviewers`,
       writer.token,
-      { reviewers: [reader.name] },
+      {
+        reviewers: [
+          field(await rest("GET", "/api/v3/user", reader.token), "login"),
+        ],
+      },
     );
 
     // More open work, beside the round's: each step's branches hold one new file of their own, so none
