@@ -115,8 +115,8 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, job, COLLAB],
     subrequests: 2,
     summary:
-      "The repository and the caller's permission, whether they're inside, whether it keeps a record, how many forks the caller's list shows (forks_count: the public ones, one row, and the caller's own private ones, ≤ 100 by index), and for an administrator the payer's usage. Not-found for a caller who can't read it.",
-    rows: { read: 111, written: 0 },
+      "The repository and the caller's permission, whether they're inside, whether they watch it, whether it keeps a record, how many forks the caller's list shows (forks_count: the public ones, one row, and the caller's own private ones, ≤ 100 by index), and for an administrator the payer's usage. Not-found for a caller who can't read it.",
+    rows: { read: 112, written: 0 },
   },
   {
     aspect: "repo",
