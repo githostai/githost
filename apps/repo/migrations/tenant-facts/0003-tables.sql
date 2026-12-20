@@ -1,4 +1,4 @@
--- The Tenant's search facts (githost's wiki, How-search-works): its public
+-- The Tenant's search facts (docs/contributing/search.md): its public
 -- repositories' rows in a fact store, written by its own queue. facts_out holds the repositories
 -- whose facts changed since they were last written, each with the version (its Repo stream's epoch
 -- and seq) it changed at; a write clears only what it wrote, so a newer change waits for the next.
