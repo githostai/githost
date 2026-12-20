@@ -1231,8 +1231,13 @@ describe("overlaps migration 4", () => {
       const sweep = { type: "overlaps/sweep", after: "" };
       const pulls = { type: "overlaps/pulls", after: 0 };
       put("overlaps/pulls", { type: "overlaps/pulls", after: 7 });
-      put("queue/group", { steps: [step(sweep, 900), step(pulls, 901)] });
+      const other = { type: "overlaps/check", number: 4, head: "h" };
+      put("queue/group", {
+        steps: [step(sweep, 900), step(pulls, 901), step(other, 903)],
+      });
+      // Two of nothing else: each goes whole, rather than both becoming one empty group's key.
       put("queue/group", { steps: [step(pulls, 902)] });
+      put("queue/group", { steps: [step({ ...pulls, after: 5 }, 904)] });
       put("merge/compute", { type: "merge/compute", number: 1 });
       storage.transactionSync(() => sql.exec(migration0004));
       return {
@@ -1255,6 +1260,11 @@ describe("overlaps migration 4", () => {
             {
               message: { type: "overlaps/sweep", after: "" },
               messageId: 900,
+              priority: 1,
+            },
+            {
+              message: { type: "overlaps/check", number: 4, head: "h" },
+              messageId: 903,
               priority: 1,
             },
           ],
