@@ -35,6 +35,8 @@ const SUB_ISSUE_LINK = service(["repo"], "sub-issue-link");
 const DEPENDENCY_LINK = service(["repo"], "dependency-link");
 /** An agent's Inbox telling this one it heard the comments that mentioned it: S(repo, mention-heard). */
 const MENTION_HEARD = service(["repo"], "mention-heard");
+/** Most mentions one heard names. */
+const MAX_MENTIONS_HEARD = 100;
 /** An agent's Account, acting for the agent it started (session-ops.ts): S(auth, session). */
 const STARTED = service(["auth"], "session");
 
@@ -144,6 +146,12 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "From an agent's Inbox, {heard: [{seq, accountId, at, session}]}: the agent heard the comments whose events (seq) mentioned it, its session having acknowledged the delivery (program#379). Kept the first time only; an event that isn't a comment mentioning it keeps nothing. 200 {kept}.",
+    // Each heard is one UPDATE by its key (mention_heard), ≤ MAX_MENTIONS_HEARD.
+    rows: {
+      read: 10,
+      written: 4,
+      each: { read: 1, written: 2, most: MAX_MENTIONS_HEARD },
+    },
   },
   {
     aspect: "issues",
@@ -775,4 +783,4 @@ const ISSUES_ROUTES: readonly Route[] = [
   },
 ];
 
-export { ISSUES_ROUTES };
+export { ISSUES_ROUTES, MAX_MENTIONS_HEARD };

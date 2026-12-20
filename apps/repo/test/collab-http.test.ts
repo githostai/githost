@@ -3925,7 +3925,7 @@ describe("labels and milestones in rows, beside few issues and many", () => {
   it("holds each to its rows at 3 issues and at 60, and grows only where rows.json says", async () => {
     const small = await measured(3);
     const large = await measured(60);
-    const routes = OBJECT_ROUTES.RepoDomain;
+    const routes = OBJECT_ROUTES.RepoDomain ?? [];
     const problems: string[] = [];
     const figures: string[] = [];
     for (const [key, s] of small) {
