@@ -65,13 +65,8 @@ function selectRegistration(sql: SqlStorage): Registration | null {
   return {
     tree: row.tree,
     bundle: row.bundle,
-    // Written only by writeRegistration from a checked Registration; one written before hooks
-    // could hear other work has no `work`, which is false.
-    hooks: (
-      JSON.parse(row.hooks) as (Omit<RegisteredHook, "work"> & {
-        readonly work?: boolean;
-      })[]
-    ).map((h) => ({ ...h, work: h.work === true })),
+    // Written only by writeRegistration, from a checked Registration.
+    hooks: JSON.parse(row.hooks) as RegisteredHook[],
     permissions:
       row.permissions === null
         ? null
