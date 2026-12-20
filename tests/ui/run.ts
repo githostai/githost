@@ -14,7 +14,7 @@
 //                                             the DOM checks alone (pnpm ui:rule): no captures, no self-test;
 //                                             --debug lists every component measured, passing or not;
 //                                             margins lists outer margins that add to a parent's gap
-//   [--only ui,needs-you] [--plant shift|baseline|overflow] [--base URL --seed FILE] [--keep]
+//   [--only ui,home] [--plant shift|baseline|overflow] [--base URL --seed FILE] [--keep]
 //   [--engines chromium|chromium,webkit]      the DOM checks in WebKit too: by default whenever
 //                                             $PROGRAM_WEBKIT is set (the platform's WebKit endpoint)
 //   --every-page                              every page scripts/ui-pages.ts lists (not only the nine key
@@ -195,7 +195,7 @@ const wantWebkit =
 /** The pages, from the seed's ids. `mask`: selectors hidden in the shot (what the seed can't freeze). */
 const PAGES = (s: { pulls: Record<string, string | number> }): UiPage[] => [
   { id: "ui", path: "/-/ui" },
-  { id: "needs-you", path: "/" },
+  { id: "home", path: "/" },
   // The public front page: what a signed-out visitor sees at / (this instance has no PLANS).
   { id: "front", path: "/", auth: false },
   { id: "pull", path: `/geo/atlas/pull/${s.pulls.diacritics}` },

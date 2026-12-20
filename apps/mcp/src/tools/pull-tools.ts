@@ -369,7 +369,7 @@ const pullRequest: Tool = {
           { InboxDomain: ctx.bindings.InboxDomain, token },
           { accountId: ctx.principal.id },
           {
-            subjects: [{ repoId, type: "PullRequest", number, path: null }],
+            subjects: [{ repoId, type: "PullRequest", number }],
           },
         ),
       INBOX_PURPOSE,

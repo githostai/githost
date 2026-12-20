@@ -686,8 +686,8 @@ const BUDGET_EXCEEDED: &str = "budget_exceeded_error";
 /// How the conversation's last turn ended, when it ended without an answer.
 #[derive(Debug, PartialEq)]
 pub(crate) struct TurnEnd {
-    /// Why, in githost's causes: `budget`, `limit`, `provider-away`, `credential` or
-    /// `turn-refused`.
+    /// Why, in githost's causes: `budget`, `limit`, `provider-away`, `credential`,
+    /// `no-model` or `turn-refused`.
     pub cause: Cause,
     /// What the harness said, for people (at most 200 characters).
     pub text: String,
@@ -763,6 +763,10 @@ pub(crate) fn turn_end(conversation: &Path) -> Option<TurnEnd> {
         || last["apiErrorType"] == json!("authentication_error")
     {
         Cause::Credential
+    } else if status == Some(404) {
+        // The only thing a turn names that may not be there is its model. The API answers the same
+        // for one that doesn't exist and one this account can't use.
+        Cause::NoModel
     } else {
         Cause::TurnRefused
     };
@@ -1096,7 +1100,8 @@ mod tests {
             told("API Error: 400 away", Cause::TurnRefused)
         );
         assert!(!turn_end(&p).unwrap().passing());
-        // A limit, or the provider away, passes; a sign-in refused is the credential's.
+        // A limit, or the provider away, passes; a sign-in refused is the credential's, and a model
+        // there isn't is its own.
         for (status, text, cause) in [
             (429, "API Error: 429 rate_limit_error", Cause::Limit),
             (529, "API Error: 529 overloaded_error", Cause::ProviderAway),
@@ -1106,6 +1111,7 @@ mod tests {
                 "API Error: 401 authentication_error",
                 Cause::Credential,
             ),
+            (404, "API Error: 404 not_found_error", Cause::NoModel),
         ] {
             let record = json!({"type": "assistant", "isApiErrorMessage": true,
                 "apiErrorStatus": status, "message": {"content": [{"type": "text", "text": text}]}});
@@ -1113,7 +1119,7 @@ mod tests {
             assert_eq!(turn_end(&p), told(text, cause), "{status}");
             assert_eq!(
                 turn_end(&p).unwrap().passing(),
-                cause != Cause::Credential,
+                !matches!(cause, Cause::Credential | Cause::NoModel),
                 "{status}"
             );
         }

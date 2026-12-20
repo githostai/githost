@@ -174,6 +174,16 @@ function aboutOf(w: WebhookEvent, body: Body, draft: boolean): About {
         build: null,
       };
     }
+    case "member":
+      // Nobody is named, since whoever accepted an invitation is who was added, and these words go
+      // wherever the hook sends them.
+      return {
+        subject: { type: "member", id: "" },
+        path: "",
+        key: "member",
+        credit: "when who collaborates here changed",
+        build: null,
+      };
     case "fork":
     case "repository":
       return {
@@ -222,7 +232,7 @@ interface ModLine {
   readonly url: string;
   /** GitHub's name for the event, with its action (`issues.opened`), or "its daily schedule". */
   readonly event: string;
-  /** Who caused it; null for a schedule, which nobody did. */
+  /** Who caused it; null for a schedule, which nobody did, and for a collaborator's change, which names nobody. */
   readonly by: string | null;
   /** The commit that landed the register.ts that ran, and by whom, as it stood then; null: unknown. */
   readonly landed: {

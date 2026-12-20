@@ -21,6 +21,7 @@ import * as AdminAccountBackup from "./admin/admin-account-backup.ts";
 import * as AdminOwners from "./admin/admin-owners.ts";
 import * as AdminOrgs from "./admin/admin-orgs.ts";
 import * as AdminLists from "./admin/admin-lists.ts";
+import * as AdminMachines from "./admin/admin-machines.ts";
 import * as AdminPlaces from "./admin/admin-places.ts";
 import * as AdminSignIn from "./admin/admin-signin.ts";
 import * as AdminRepos from "./admin/admin-repos.ts";
@@ -566,6 +567,20 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
   if (
     s.length === 4 &&
     a === "admin" &&
+    b === "accounts" &&
+    c !== undefined &&
+    s[3] === "machines"
+  ) {
+    const m = routing.request.method;
+    return m === "GET"
+      ? await AdminMachines.getAdminMachines(adminCall(routing), c)
+      : m === "PUT"
+        ? await AdminMachines.putAdminMachines(adminCall(routing), c)
+        : notAllowed();
+  }
+  if (
+    s.length === 4 &&
+    a === "admin" &&
     b === "users" &&
     c !== undefined &&
     s[3] === "rate_limit"
@@ -1099,7 +1114,9 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     c !== undefined &&
     indexed !== undefined
   )
-    return await get(() => CodeOps.searchIndex(call, c, indexed));
+    return routing.request.method === "POST"
+      ? await CodeOps.rebuildIndex(call, c, indexed)
+      : await get(() => CodeOps.searchIndex(call, c, indexed));
   if (s.length === 2 && a === "search" && b === "issues")
     return await get(() => CodeOps.searchIssues(call));
   if (s.length === 2 && a === "search" && b === "repositories")

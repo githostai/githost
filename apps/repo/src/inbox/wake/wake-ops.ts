@@ -2,7 +2,7 @@
 // "How delivery costs nothing while idle"). The rule:
 //
 //   while a settled line ready for the agent (a reason github-shapes' READY_FOR_YOU names, or a
-//   comment that asks it to look now) is unacked (ready, or leased to a delivery never acked) and no
+//   comment that asks it to look now) is unacked (ready, or in a delivery never acked) and no
 //   channel is open, the agent is woken, whoever caused the line: one message on the wake queue. Its
 //   own act alone is no news to it, unless it's its message to itself or the answer to its watch. If
 //   nothing listens after a wake, it's said again with backoff (REWAKE_MS doubling, at most WAKE_TRIES
@@ -54,6 +54,7 @@ import {
 import type * as Inbox from "../inbox.ts";
 import * as AsksSql from "../asks/asks-sql.ts";
 import * as ChainSql from "../chain/chain-sql.ts";
+import * as Handed from "../slots/handed.ts";
 import * as SlotsSql from "../slots/slots-sql.ts";
 import * as WakeSql from "./wake-sql.ts";
 
@@ -484,9 +485,9 @@ function letIn(context: Ctx.Context, at: number): void {
   armJudge(context, at);
 }
 
-/** The session slept: its leases are offered again, and what waits is judged now. In a transaction. */
+/** The session slept: what it was handed is offered again, and what waits is judged now. In a transaction. */
 function asleep(context: Ctx.Context, at: number): void {
-  SlotsSql.releaseLeases(context.sql);
+  Handed.clear(context);
   WakeSql.slept(context.sql);
   armJudge(context, at);
 }
