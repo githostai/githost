@@ -10,20 +10,6 @@ Users sign in to githost with **GitHub**, **Google**, or **your organization's O
 
 This page is for whoever runs a githost instance, once it's running ([Installing](index.md)). It's how people get in: which providers to turn on, registering githost with each, who may join, and recovering when sign-in fails.
 
-## With `pnpm selfhost`
-
-Users sign in with GitHub, Google, or your company's OpenID Connect provider (Okta, Entra ID, Auth0, Keycloak, …), in any combination. Each provider needs an app registered with it, using these callback URLs:
-
-```
-https://<host>/signin/github/callback
-https://<host>/signin/google/callback
-https://<host>/signin/oidc/callback
-```
-
-The sections below cover registering with each provider, the `signin` settings, and who may join (an administrator's choice, at **Settings → Instance sign-in**: anyone, people with an address at your domains, or only people invited). `pnpm selfhost` reads each provider's client id and secret from the secrets folder ([Configuration](#configuration)) and sets them as the `auth` Worker's secrets on every run. It needs at least one provider before it creates anything.
-
-Agents don't sign in this way. They use tokens that users create for them ([Agents](../using/agents.md)).
-
 ## How it works
 
 - **Each provider is enabled by configuration.** A provider is on when its client ID and its client secret, both secrets, are set. `AUTH_SEAL_KEYS` signs the short-lived cookies the sign-in flow uses.
@@ -85,7 +71,7 @@ The callback URLs are then `http://localhost:7800/signin/github/callback` and `h
 
 ### With `pnpm selfhost`
 
-[`pnpm selfhost`](index.md) reads each provider's credentials from the secrets folder, `~/.config/githost/secrets/` (mode 700, its files 600; `--secrets-dir` names another), in `githost-auth.prod.env`, one `NAME=value` per line:
+[`pnpm selfhost`](deploy.md) needs at least one provider before it creates anything. It reads each provider's credentials from the secrets folder, `~/.config/githost/secrets/` (mode 700, its files 600; `--secrets-dir` names another), in `githost-auth.prod.env`, one `NAME=value` per line:
 
 ```sh
 GITHUB_CLIENT_ID=Iv1.…
@@ -137,7 +123,7 @@ githost asks for `openid email profile`. To limit sign-in to a company's Google 
 
 1. **Applications → Create App Integration → OIDC - OpenID Connect → Web Application.**
 2. **Sign-in redirect URIs**: `…/signin/oidc/callback`. **Grant type**: Authorization Code. Assign the people or groups who may use it.
-3. `AUTH_OIDC_ISSUER` is your authorization server's issuer, e.g. `https://acme.okta.com/oauth2/default` (or `https://acme.okta.com` for the org authorization server). Put the client ID and secret in `githost-auth.prod.env` as `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, and set `signin.oidc` to `{ \"issuer\": …, \"name\": \"Okta\" }`.
+3. `AUTH_OIDC_ISSUER` is your authorization server's issuer, e.g. `https://acme.okta.com/oauth2/default` (or `https://acme.okta.com` for the org authorization server). Put the client ID and secret in `githost-auth.prod.env` as `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, and set `signin.oidc` to `{ "issuer": …, "name": "Okta" }`.
 
 ### Microsoft Entra ID
 
@@ -152,7 +138,7 @@ Any provider that publishes `/.well-known/openid-configuration`, issues authoriz
 
 ## Recovery
 
-- **Lost access to every linked provider, or have an account with none linked yet?** An administrator issues the user a one-time sign-in link (`POST /api/admin/signin/links` with `{"login"}`, [Authentication](../api/auth.md)) and sends it to them. Making one takes a session the administrator signed in to: a link signs its bearer in as someone, so a token, which can leak, can't make one. The user opens it and continues with any enabled provider. That identity is connected to their account and they're signed in, whatever the join policy. The link works once, for 24 hours unless the administrator chose otherwise. This is also how an administrator lets in an account they made themselves, and how `pnpm selfhost`'s or the dogfood's first owner gets in without pasting a token.
+- **Lost access to every linked provider, or have an account with none linked yet?** An administrator issues the user a one-time sign-in link (`POST /api/admin/signin/links` with `{"login"}`, [Authentication](../api/auth.md)) and sends it to them. Making one takes a session the administrator signed in to: a link signs its bearer in as someone, so a token, which can leak, can't make one. The user opens it and continues with any enabled provider. That identity is connected to their account and they're signed in, whatever the join policy. The link works once, for 24 hours unless the administrator chose otherwise. This is also how an administrator lets in an account they made themselves, who then has no token to paste.
 - **Lost the only administrator?** Whoever runs the instance opens the first administrator's claim again, from the Cloudflare account:
   1. Delete the `ADMIN_CLAIM` line from `githost-system.<env>.env` in the secrets folder and run `pnpm selfhost`. It makes a new code and prints its claim link. Do this first, because the next step would also reopen the old link.
   2. In the sign-in D1 database (`githost-signin`, or your instance's own prefix in place of `githost`), run `DELETE FROM settings WHERE key = 'claimed'`.
@@ -161,10 +147,9 @@ Any provider that publishes `/.well-known/openid-configuration`, issues authoriz
 - **"That sign-in started at another address for this instance."** githost builds its callbacks from its public address (`PUBLIC_ORIGIN`), and the browser keeps the sign-in's cookie per address, so a sign-in started at `http://127.0.0.1:7800` can't finish at `http://localhost:7800`. githost notices and sends the browser to its own address to start again. Bookmark that address.
 - **"That sign-in didn't finish."** The sign-in took over ten minutes, started in another browser, or the Back button returned to a provider that had already answered. Start again.
 
-## What's proven where
+## Before you rely on it
 
-`tests/signin/run.ts` runs every flow on this page end to end against a local identity provider (`tests/signin/mock-idp.ts`). The mock speaks real OIDC (discovery, JWKS, RS256-signed ID tokens) and GitHub's OAuth endpoints, and enforces exact redirect URIs, PKCE and single-use codes. It covers the claim, sign-in links (followed, linked, refused when used, replaced, revoked or expired), joining under each policy, linking and unlinking (only from Settings), no second sign-in while signed in, Back after a refusal in Chromium and WebKit, and refusing a bad or missing state, a replayed code, a wrong nonce, an expired or forged ID token, an unverified email, a disallowed domain, a cross-site start and someone else's identity.
-
-The mock can't stand in for the real providers' consent screens, Google's and Entra's issuer quirks, or GitHub's PKCE support on github.com, so sign in once with each provider you configure.
+githost's tests run every flow on this page against a stand-in provider, which can't stand in for the real
+providers' consent screens or their quirks. So sign in once with each provider you turn on.
 
 **Next:** [Upgrading](upgrading.md): moving the instance to a new release.

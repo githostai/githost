@@ -56,7 +56,7 @@ const SHAPE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
  * Whether a key may be set under `name` in a container. Whoever gives an agent a key chooses its name, and
  * needn't be its owner, so a name that means something to the container, a shell or a program's loader is
  * refused: by keys-store's one list (lib's key-names.ts), which refused it already as the key was saved, and
- * again here in case a row was written otherwise (rev-authority, 2026-12-15).
+ * again here in case a row was written otherwise.
  */
 const isKeyName = (name: string): boolean =>
   SHAPE.test(name) && refusedName(name) === null;
@@ -138,7 +138,8 @@ async function keyClaim(
           : caller.kind === "mirror"
             ? { kind: "service", purpose: "mirror-key", anonymous: true }
             : { kind: "service", purpose: "job-key", anonymous: true },
-      aud: ["api", "repo"],
+      // auth too, for an agent's: api asks its account whether it may use them now (key-ops.ts).
+      aud: caller.kind === "agent" ? ["api", "auth", "repo"] : ["api", "repo"],
       exp: now + CLAIMS_MS,
       rid: crypto.randomUUID(),
     },

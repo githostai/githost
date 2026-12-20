@@ -241,7 +241,7 @@ const SCRUBS: readonly (readonly [
 /**
  * The error with SCRUBS applied, then cut to ERROR_MAX_CHARS. Cut first to twice that, so each
  * pattern sees a bounded string: some backtrack in proportion to the square of what they're given
- * (rev-eng: a megabyte of `a.a.a…` would pass a Worker's CPU limit and lose the report). A secret
+ * (a megabyte of `a.a.a…` would pass a Worker's CPU limit and lose the report). A secret
  * across that first cut lies past what's kept anyway.
  */
 function cut(s: string): string {
