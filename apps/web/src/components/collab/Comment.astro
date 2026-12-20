@@ -59,10 +59,11 @@ interface Props {
   editing?: { action: string; entry: string; cancel: string; value?: string | undefined } | undefined;
   /** Confirm the deletion: `action=delete-comment` and `entry`, posted to `action`; `consequence` in words. */
   deleting?: { action: string; entry: string; cancel: string; consequence: string } | undefined;
-  /** For whoever may delete the images it shows from this repository (their uploader, or anyone who
-      may triage; the repository decides): the page, and the image `?delete-image=` names, if any.
-      The ⋯ menu lists them, and deleting asks first, posting `action=delete-image` and `image`. */
-  images?: { here: string; deleting: string | null } | undefined;
+  /** The images it shows from this repository that the viewer may delete (their own, or all of them
+      for triage: the repository's answer, lib/repo/deletable-images.ts), the page, and the image
+      `?delete-image=` names, if any. The ⋯ menu lists them, and deleting asks first, posting
+      `action=delete-image` and `image`. */
+  images?: { here: string; deleting: string | null; deletable: ReadonlySet<string> } | undefined;
   /** The agents its author asked to look now: the verb grows, "commented and asked builder-7 to look now". A plain send has no mark. */
   reach?: ReachMark[] | undefined;
   /** The agents it mentions that the viewer may see heard (lib/collab.ts heardBy): a line at its foot says which have heard it, and when. */
@@ -70,7 +71,7 @@ interface Props {
 }
 const { id, user, at, verb = "commented", body, html, reactions, target, canReact = false, isAuthor = false, empty, variant = "default", forWhom, via, note, edited = null, editedBy, actions, editing, deleting, images, reach = [], heard = [] } = Astro.props;
 // The images it shows from this repository, for its menu (lib/comment-images.ts).
-const shown = images === undefined || Astro.params.repo === undefined ? [] : imagesIn(body, repoParam(Astro.params));
+const shown = images === undefined || Astro.params.repo === undefined ? [] : imagesIn(body, repoParam(Astro.params)).filter((i) => images.deletable.has(i.id));
 const deletingImage = images === undefined ? undefined : shown.find((i) => i.id === images.deleting);
 // An image named by its sentence, cut to a menu's width, or by its place among them when it has none.
 const imageName = (alt: string, i: number) => (alt === "" ? `image ${String(i + 1)} of ${String(shown.length)}` : alt.length > 60 ? `${alt.slice(0, 57)}…` : alt);
