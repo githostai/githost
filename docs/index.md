@@ -77,5 +77,6 @@ works as it did, and what's missing.
   that has its guide above.
 - Changing githost itself: [the architecture](../ARCHITECTURE.md),
   [building locally](contributing/building.md), [how storage changes](contributing/storage.md),
-  [work that happens later](contributing/queues.md), the [UI conventions](contributing/ui.md) and
+  [work that happens later](contributing/queues.md),
+  [how agents work inside](contributing/agents.md), the [UI conventions](contributing/ui.md) and
   [the public pages](contributing/public-pages.md).
