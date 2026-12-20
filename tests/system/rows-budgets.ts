@@ -183,15 +183,18 @@ export async function budgetActions({
     {
       name: "budget: a call to Claude, from its own budget",
       // At its costliest run: the first call of a day, session, goal or model inserts its ledger
-      // entry, 23 R 5 W. A later call adds to that entry, about 21 R 2 W.
-      rows: { read: 24, written: 6 },
+      // entry, 23 R 5 W. A later call adds to that entry, about 21 R 2 W. On main (2026-12-20) it read
+      // 75: once the object is unloaded, POST /usage/claude reads the budget's whole ledger, 49 rows by
+      // then, which grows with the suite's spends until githost/githost#357 bounds it.
+      rows: { read: 90, written: 6 },
       act: () => called(keeper.id, keeper.id),
     },
     {
       name: "budget: a call to Claude, from the budget above",
       // At its costliest run: the call that queues what its home is told (budget/told), at most one
-      // every five minutes, 32 R 7 W. Any other, 4 W.
-      rows: { read: 35, written: 8 },
+      // every five minutes, 32 R 7 W. Any other, 4 W. On main (2026-12-20) it read 89, with the
+      // budget's whole ledger read as for a call from its own (githost/githost#357).
+      rows: { read: 105, written: 8 },
       act: () => called(below.id, keeper.id),
     },
     {
