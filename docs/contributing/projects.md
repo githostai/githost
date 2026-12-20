@@ -35,6 +35,9 @@ A view is one read of the Project, however many items it has: the object filters
 - **Archive all** takes one page of a column at a press and says how many are left.
 - **Export view data** is one call too, since the object holds every item. A cell that a spreadsheet would run as a
   formula starts with an apostrophe.
+- **A paste in a table** is one write of one field on up to `MAX_PASTE` items. Setting Status tells each issue's
+  repository once for all its issues, `MAX_PASTE_REPOS` repositories at a time. Items of the rest are left unset, and the
+  page says to paste again.
 - **How many items use a field**, said before it's deleted, stops counting at `FIELD_USE_COUNTED`. A kept count would
   be written on every value change, the busiest path there is, to save reads on a page that's rarely opened.
 
@@ -92,7 +95,7 @@ object's alarm.
 **Auto-close issue** closes an issue when a person sets its Status to the option chosen.
 
 - **It costs no extra call.** Setting a Status already tells the issue's repository, so the same call asks for the
-  close. The table, the panel, a drag, the API and the tools all set values through `patchItem`, so all of them close.
+  close. The table, the panel, a drag, the API and the tools all set values through `patchItem`, and a paste through `setValues`, so all of them close.
 - **The repository decides.** The issue closes as the person who set the Status, only if they could press Close there
   themselves. Otherwise the Status still changes and the page says the issue stayed open.
 - **Only a person's write closes an issue,** never another workflow's, so two workflows can't chase each other.
@@ -117,6 +120,8 @@ changes; past that, the chart starts at the oldest one it read and says so.
   which would add it twice. A move or a value names the item's time (`expect`), and archiving or restoring twice does no
   more than once. If a second try is refused, the page says the item "had changed already", since the change may have
   been the first try.
+- **A paste** posts what the page drew in each cell (`was`) in place of the item's time, so an unrelated change to an item
+  doesn't stop it. A cell that no longer holds that is left and counted in the answer. Undo is the same write the other way.
 - **A field's save** changes one thing on the field as it is now, read just before, and is refused if the field changed
   in between. So it can't write over options someone else has just added.
 

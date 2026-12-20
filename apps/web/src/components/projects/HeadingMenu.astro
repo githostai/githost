@@ -48,8 +48,8 @@ const sorts = [
       return <li><a href={sortHref(on ? undefined : s.direction)} aria-current={on ? "true" : undefined}><Icon name={s.icon} />{s.label}{on && <Icon name="check" class="hm-check" />}</a></li>;
     })}
     {(left !== undefined || right !== undefined) && <li class="hm-sep" role="separator"></li>}
-    {left !== undefined && <li><a href={left}><Icon name="arrow-left" />Move left</a></li>}
-    {right !== undefined && <li><a href={right}><Icon name="arrow-right" />Move right</a></li>}
+    {left !== undefined && <li><a href={left} data-move><Icon name="arrow-left" />Move left</a></li>}
+    {right !== undefined && <li><a href={right} data-move><Icon name="arrow-right" />Move right</a></li>}
     {hide !== undefined && (
       <>
         <li class="hm-sep" role="separator"></li>

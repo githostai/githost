@@ -339,6 +339,13 @@ function portsOf(
         number,
         m,
       ),
+    statuses: async (repoId, projectId, items) =>
+      ProjectItemsClient.statuses(
+        await membershipAccess(env, seal),
+        repoId,
+        projectId,
+        items,
+      ),
     leave: async (repoId, number, projectId) =>
       ProjectItemsClient.leave(
         await membershipAccess(env, seal),
@@ -804,6 +811,13 @@ class ProjectDomain extends DurableObject<Env> {
             ProjectsParse.parseItemAdd(await readObject(request)),
           ),
           201,
+        );
+      case "POST /items/values":
+        return json(
+          await ProjectsOps.setValues(
+            ctx,
+            ProjectsParse.parseValuesSet(await readObject(request)),
+          ),
         );
       case "POST /items/batch":
         return json(

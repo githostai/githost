@@ -244,7 +244,7 @@ function otherLinkRank(
  * the repository (agent_made_repos) neither raises nor lowers the rank there: a chain answers for
  * an agent, it doesn't own what the agent makes (product-head), so the maker keeps what it made
  * whatever the agents above it reach. The person at the chain's root still caps it, so an agent
- * whose person leaves loses what it made too (rev-auth).
+ * whose person leaves loses what it made too.
  */
 function chainLinkRank(
   accounts: readonly number[],
