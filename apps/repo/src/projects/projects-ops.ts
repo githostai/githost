@@ -3721,24 +3721,30 @@ async function burnup(
     now: ctx.now,
   });
   const items = readableItems.filter(match);
-  const asked = ProjectsBurnup.rangeFrom(q.range, items, ctx.now);
+  const { since, from: asked, to } = ProjectsBurnup.askedSpan(q, ctx.now);
   const states = ProjectsSql.selectStates(
     ctx.sql,
-    asked,
+    since,
     Projects.MAX_STATE_ROWS,
   );
+  // Days before the first item have nothing to draw, so a range that reads every change starts there.
+  const begins =
+    since > 0
+      ? asked
+      : Math.min(
+          Math.max(asked, ProjectsBurnup.firstAdd(items, states, ctx.now)),
+          to,
+        );
   // Past the most read, the chart starts at the oldest change read: before it, a state is a guess.
-  const cut =
+  const oldest =
     states.length >= Projects.MAX_STATE_ROWS
       ? (states[states.length - 1]?.at ?? null)
       : null;
-  const from = cut ?? asked;
-  const drawn = ProjectsBurnup.burnupPoints({
-    items,
-    states,
-    from,
-    to: ctx.now,
-  });
+  const cut = oldest !== null && oldest > begins ? oldest : null;
+  const from = cut ?? begins;
+  // A custom range may end before the oldest change read: nothing in it is known.
+  const unknown = from > to;
+  const drawn = ProjectsBurnup.burnupPoints({ items, states, from, to });
   const reading = ProjectsSql.itemStatesPending(ctx.sql);
   return {
     project,
@@ -3749,10 +3755,10 @@ async function burnup(
       resolveChart(named, c),
     ),
     step: drawn.step,
-    points: reading ? [] : drawn.points,
+    points: reading || unknown ? [] : drawn.points,
     reading,
     from,
-    to: ctx.now,
+    to,
     historyFrom: ProjectsSql.statesFrom(ctx.sql),
     cut,
     total: items.length,

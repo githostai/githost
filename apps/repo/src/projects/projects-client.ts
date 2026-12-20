@@ -436,6 +436,8 @@ async function burnup(
   q: Projects.BurnupQuery,
 ): Promise<Projects.Burnup> {
   const p = new URLSearchParams({ range: q.range });
+  if (q.from !== null) p.set("from", String(q.from));
+  if (q.to !== null) p.set("to", String(q.to));
   if (q.filter !== null) p.set("filter", q.filter);
   return (
     await callProject(

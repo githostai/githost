@@ -1031,15 +1031,29 @@ function parseInsightsQuery(url: URL): Projects.InsightsQuery {
   };
 }
 
-/** GET /insights/burnup: `range` (2w by default) and `filter`. */
+/** GET /insights/burnup: `range` (2w by default; `from` and `to` with a custom one) and `filter`. */
 function parseBurnupQuery(url: URL): Projects.BurnupQuery {
   const p = url.searchParams;
-  const range = p.get("range") ?? "2w";
+  const named = p.get("range") ?? "2w";
+  const range =
+    Projects.BURNUP_RANGES.find((r) => r === named) ??
+    contract("range must be " + Projects.BURNUP_RANGES.join(", "));
   const filter = p.get("filter");
+  const moment = (k: "from" | "to"): number | null => {
+    const v = p.get(k);
+    if (v === null) return null;
+    if (range !== "custom") contract(k + " goes with range=custom");
+    return /^\d{1,15}$/.test(v)
+      ? Number(v)
+      : contract(k + " is a moment in milliseconds");
+  };
+  const from = moment("from");
+  const to = moment("to");
+  if (from !== null && to !== null && from > to) contract("from is after to");
   return {
-    range:
-      Projects.BURNUP_RANGES.find((r) => r === range) ??
-      contract("range must be " + Projects.BURNUP_RANGES.join(", ")),
+    range,
+    from,
+    to,
     filter: filter === null ? null : filterOf(filter),
   };
 }
