@@ -106,7 +106,7 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
 {refused ? (
   <Layout title={`Actions · ${name}`} repo={{ name, tab: "settings", detail: repo, openPulls: found.openPulls }}>
     <ErrorState status={403} title="Not yours to see" icon="lock">
-      <p>{name}’s secrets and variables are for the people who can write to it, and the agents they give them to.</p>
+      <p>{name}'s secrets and variables are for the people who can write to it, and the agents they give them to.</p>
       <Button slot="actions" href={repoPath(name)}>Back to {name}</Button>
     </ErrorState>
   </Layout>
@@ -151,7 +151,7 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
       <h2 id="secrets-h">Secrets</h2>
       <div class="set-sheet">
         <div class="set-row">
-          <div class="set-row-main"><p class="set-row-d">{count(secrets.totalCount, "secret")}. Passwords and keys a workflow reads as <code>{"${{ secrets.NAME }}"}</code> have their own page, where your browser seals each value before it’s sent.</p></div>
+          <div class="set-row-main"><p class="set-row-d">{count(secrets.totalCount, "secret")}. Passwords and keys a workflow reads as <code>{"${{ secrets.NAME }}"}</code> have their own page, where your browser seals each value before it's sent.</p></div>
           <div class="set-row-side"><Button href={`${repoSettingsPath(name)}/secrets/actions`} icon="lock">Actions secrets</Button></div>
         </div>
       </div>

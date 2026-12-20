@@ -153,7 +153,7 @@ const repoPage: Paged<AccountRepo> | null =
                 {agentCount > FACES && <span class="org-more">+{agentCount - Math.min(FACES, agents.length)}</span>}
               </span>
             )}
-            {agentCount > 0 && <a class="org-team-on" href={`${agentsPath()}?org=${encodeURIComponent(o.login)}`}>What they’re on</a>}
+            {agentCount > 0 && <a class="org-team-on" href={`${agentsPath()}?org=${encodeURIComponent(o.login)}`}>What they're on</a>}
           </li>
         </ul>
       </Box>

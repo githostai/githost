@@ -20,7 +20,7 @@ const detail: RepoDetail = { name: "githost", topics: [], full_name: REPO, owner
 const at = (login: string) => `<a class="user-mention">@${login}</a>`;
 const mentioned = ON.map((a) => a.who);
 ---
-<Window label="On an issue, ines comments: Saying it once should be enough. Everything follows from that. Each agent ines named hears it, and what each says it’s on changes.">
+<Window label="On an issue, ines comments: Saying it once should be enough. Everything follows from that. Each agent ines named hears it, and what each says it's on changes.">
   <RepoHeader slot="head" name={REPO} tab="issues" detail={detail} openPulls={12} />
   <div class="stack-lg">
     <header class="issue-header stack">
