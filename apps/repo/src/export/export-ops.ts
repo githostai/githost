@@ -18,6 +18,7 @@ import { migrateUnderExport } from "./export-migrate.ts";
 import { MIGRATIONS } from "../repo/repo-domain.ts";
 import * as ExportSql from "./export-sql.ts";
 import { NOT_EXPORTED } from "./export-tables.ts";
+import { SEGMENT_PREFIX } from "./restore-segment.ts";
 import {
   API_ADMIN,
   API_EXPORT,
@@ -31,8 +32,11 @@ import {
   type Page,
 } from "./export.ts";
 
-/** The other objects an export lists: CI logs and release assets (export-restore.md, 5). */
-const PREFIXES = ["ci/{key}/logs/", "releases/{id}/"];
+/**
+ * The other objects an export lists: CI logs, release assets (export-restore.md, 5), and the event
+ * log's segments past its window (githost#197).
+ */
+const PREFIXES = ["ci/{key}/logs/", "releases/{id}/", SEGMENT_PREFIX];
 
 /** No snapshot by that id: it was dropped, replaced by a newer one, or expired (B-2). */
 const noSuchExport = (): never => {

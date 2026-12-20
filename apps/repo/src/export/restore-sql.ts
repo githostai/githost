@@ -28,6 +28,7 @@ import type {
 import type { Migration } from "@githost/lib/migrate";
 import { applyAspectMigrations, appliedMigrations } from "@githost/lib/migrate";
 import { PEOPLE, SEQUENCES, type IdKind } from "./export.ts";
+import { GHOST_ID } from "./restore-remap.ts";
 
 /** What a restore keeps of the manifest the client sent: what it checks and what it moves. */
 interface RestoreManifest {
@@ -946,6 +947,14 @@ function adjust(
         set("conclusion", "cancelled");
       }
       return out;
+    case "event_segment_people":
+      return get("account_id") === GHOST_ID ? undefined : out;
+    case "event_segments": {
+      // A segment's object went in under this repository's prefix, rewritten; a page of machinery has none ("").
+      const key = get("key");
+      if (typeof key === "string" && key !== "") set("key", rekey(key));
+      return out;
+    }
     case "packs": {
       const key = get("key");
       if (typeof key === "string") set("key", rekey(key));

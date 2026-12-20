@@ -174,6 +174,11 @@ interface Account {
   grant?: unknown;
   /** The ceiling a person chose for an agent (#105): {by: login, or null for one gone since; at: ISO; grant}, in the grant's names. */
   chosen?: unknown;
+  /**
+   * The stop that stood on an agent (#197): {by: login then, at: ISO, rank, why}, or null for none.
+   * Absent: a backup from before stops were carried, which can't say.
+   */
+  stopped?: unknown;
   plan?: { plan: string } | null;
   members?: Member[];
   teams?: Team[];
@@ -1481,7 +1486,8 @@ export async function* pages<T>(
 // Since 2026-12-17 an agent's line also carries `chosen`, the ceiling a person chose for it, which a
 // restore gives back with its grant (PUT /api/admin/accounts/:login/grant's `chosen`, the chooser's
 // login read there, one gone since given to the agent's owner or the restoring administrator); a line
-// without it had none to keep.
+// without it had none to keep. Since 2026-12-19 it also carries `stopped`, the stop that stood on it,
+// which a restore makes it with; a line without it is from before, and can't say (restoreAccounts).
 const ACCOUNTS_FORMAT = 2;
 
 /**
@@ -1737,6 +1743,8 @@ export async function restoreAccounts(
       return {
         creator: a.creator ?? null,
         grant: a.grant !== undefined && a.grant !== null ? "pending" : null,
+        // Made stopped, as it was: never here unstopped (#197).
+        stopped: a.stopped ?? null,
       };
     const login = a.owner ?? "";
     const owner = login !== "" ? byLogin.get(login.toLowerCase()) : undefined;
@@ -1771,6 +1779,14 @@ export async function restoreAccounts(
               },
             );
       if (ok !== null) fresh.add(a.login);
+      // A backup from before stops were kept can't say whether one stood (#197): said, not guessed.
+      if (ok !== null && a.type === "Bot" && !("stopped" in a))
+        failed.push({
+          login: a.login,
+          step: "stopped",
+          error:
+            "this backup is from before stops were kept, so whether someone had stopped it isn't known: it comes back not stopped, and its owner stops it again if they had",
+        });
       const r = ok?.restore;
       if (r?.creator === "unresolved")
         failed.push({

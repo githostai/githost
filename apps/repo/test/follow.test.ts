@@ -9,6 +9,7 @@ import {
   FOLLOW_OPENS,
   PART_LOOKS,
   PARTS_MAX,
+  READ_CHECKS_MS,
 } from "@githost/engine/flights";
 import {
   followAnswer,
@@ -780,7 +781,7 @@ describe("coverFollowed", () => {
           },
         },
         "r4242",
-        { prefix: `r4242/${name}`, plan, head },
+        { reader: null, prefix: `r4242/${name}`, plan, head },
       ),
     );
     const text = new TextDecoder("latin1").decode(out);
@@ -812,6 +813,7 @@ describe("coverFollowed", () => {
         },
         "r4242",
         {
+          reader: null,
           prefix: `r4242/${name}`,
           plan: { hash: "c".repeat(64), ...PLAN },
           head,
@@ -862,6 +864,7 @@ describe("coverFollowed", () => {
         },
         "r4242",
         {
+          reader: null,
           prefix: `r4242/${name}`,
           plan: { hash: "c".repeat(64), ...PLAN },
           head,
@@ -886,6 +889,7 @@ describe("coverFollowed", () => {
         },
         "r4242",
         {
+          reader: null,
           prefix: `r4243/${name}`,
           plan: { hash: "c".repeat(64), ...PLAN },
           head,
@@ -946,5 +950,68 @@ describe("orElse", () => {
         ),
       ),
     ).rejects.toThrow("again");
+  });
+});
+
+describe("a followed clone's reader, asked again as it goes", () => {
+  /** A whole pack whose parts are all stored, the clock moving `step` ms each time it's read. */
+  async function following(still: () => Promise<boolean>, step: number) {
+    const c = await stored(34);
+    let at = 0;
+    return {
+      pack: c.pack,
+      out: followPack({
+        bucket: env.packs,
+        repo: c.repo,
+        prefix: `flights/${c.repo}/${c.plan.hash}`,
+        plan: c.plan,
+        open: async () =>
+          events([
+            { stored: 0 },
+            { stored: 1 },
+            { stored: 2 },
+            { done: true, total: 34, trailer: c.trailer, parts: c.parts },
+          ]),
+        still,
+        now: () => (at += step),
+        sleep: () => new Promise<void>(() => undefined),
+      }),
+    };
+  }
+
+  it("ends the pack once they may no longer read, though the follow was never cut", async () => {
+    let asked = 0;
+    const f = await following(async () => {
+      asked++;
+      return false;
+    }, 2 * 60_000);
+    await expect(read(f.out)).rejects.toThrow(/can no longer be read/);
+    expect(asked).toBe(1);
+  });
+
+  it("relays it whole while they may, asking at most once for each of its checks", async () => {
+    let asked = 0;
+    const f = await following(async () => {
+      asked++;
+      return true;
+    }, 5 * 60_000);
+    expect(await read(f.out)).toEqual(f.pack);
+    expect(asked).toBeGreaterThan(0);
+    expect(asked).toBeLessThanOrEqual(READ_CHECKS_MS.length);
+  });
+
+  it("goes on when a check fails, and asks nothing of a clone that ends before the first", async () => {
+    const failing = await following(
+      () => Promise.reject(new Error("the object was reset")),
+      5 * 60_000,
+    );
+    expect(await read(failing.out)).toEqual(failing.pack);
+    let asked = 0;
+    const quick = await following(async () => {
+      asked++;
+      return false;
+    }, 1);
+    expect(await read(quick.out)).toEqual(quick.pack);
+    expect(asked).toBe(0);
   });
 });
