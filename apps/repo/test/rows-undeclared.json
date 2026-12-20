@@ -351,8 +351,6 @@
   "RepoDomain message ci/schedule",
   "RepoDomain message ci/step",
   "RepoDomain message ci/trigger",
-  "RepoDomain message export/expire",
-  "RepoDomain message export/restore-expire",
   "RepoDomain message forks/adopt",
   "RepoDomain message forks/copy-head",
   "RepoDomain message forks/copy-refs",
