@@ -74,20 +74,20 @@ const SERVICE_ROUTES: readonly Route[] = [
   {
     aspect: "backup",
     method: "GET",
+    path: "/backup/newest",
+    accepts: [service(["api"], "backup.newest")],
+    subrequests: 1,
+    summary:
+      "When the newest run whose copy read back whole ended, for anyone who asks api: BackupDomain.instance (1). {at}, epoch ms or null (lib's backup-run.ts NewestBackup), and nothing else of it.",
+  },
+  {
+    aspect: "backup",
+    method: "GET",
     path: "/instance",
     accepts: [service(["api"], "backup")],
     subrequests: 1,
     summary:
-      "The instance's line for a site administrator (api checked with auth; program#393): this engine's version and when it was uploaded, and BackupDomain.instance (1): the newest verified run in counts, whether one runs, the last deploy recorded. {version, deployed_at, backup, backup_running, deploy} (lib's backup-run.ts InstanceStatus), times in epoch ms.",
-  },
-  {
-    aspect: "backup",
-    method: "POST",
-    path: "/instance/deploy",
-    accepts: [service(["api"], "backup")],
-    subrequests: 1,
-    summary:
-      'A deploy, as the deploying tool records it at its end: {version, outcome: "held" | "failed", why} (lib\'s parseDeploy; why a sentence when it failed, else null), kept by BackupDomain.deployed (1). 201 the record with its at; 400 another shape; 413 past 4 KB.',
+      "The instance's line for a site administrator (api checked with auth; program#393): this engine's version and when it was uploaded, and BackupDomain.instance (1): the newest verified run in counts, whether one runs. {version, deployed_at, backup, backup_running} (lib's backup-run.ts InstanceStatus), times in epoch ms.",
   },
   {
     aspect: "plan",
@@ -232,6 +232,7 @@ const DOMAIN_ROUTES: readonly Route[] = [
     subrequests: 2 * (FORWARD + 1) + 1,
     summary:
       "Built, then once more forced if its tmp object is gone: each pass a FORWARD and an R2 head; then the get it streams.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "code",

@@ -800,6 +800,10 @@ const CALLS = {
   },
   "GET /session/ends": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.getEnds(account(f, sent), refOf(f)),
+  "POST /session/limited": (
+    f: Fixture<{ readonly endsAt: number }, unknown>,
+    sent: Sent[],
+  ) => SessionClient.machineLimited(account(f, sent), refOf(f), f.body),
   "GET /session/start-of": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.getStartOf(account(f, sent), refOf(f)),
   "POST /session/moved": (
@@ -1097,6 +1101,13 @@ const CALLS = {
   ) => {
     const access = service(f, sent);
     return ServiceClient.endLeaked(access, f.body);
+  },
+  "POST /service/restore-seal": (
+    f: Fixture<{ readonly restore: string }, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = service(f, sent);
+    return ServiceClient.restoreSeal(access, f.body);
   },
   "POST /service/credentials/verify": (
     f: Fixture<Credential.ServiceVerifyBody, unknown>,

@@ -14,6 +14,9 @@
 // - The engine refuses a second build of one repository ("indexing", the gateway's IndexFlight):
 //   tried again after BUSY_RETRY_MS. Any other failure: after RETRY_MS, so an engine that keeps
 //   failing isn't asked again at once.
+// - A segment that's gone from R2, or whose checksum doesn't match, is "index broken" (search.rs), to
+//   a build that merges it or a query that reads it. The index is thrown away and built from nothing
+//   (startOver), by the same job as a first build. A read that only failed throws nothing away.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { IndexResult } from "@githost/engine/contract";
 import * as Queue from "@githost/lib/queue";
@@ -42,6 +45,8 @@ const INDEX_DELAY_MS = 10_000;
 const SEARCH_ASK_MS = 10 * 60_000;
 /** The engine was building this repository's index already: tried again after this. */
 const BUSY_RETRY_MS = 60_000;
+/** What the engine's error starts with when a segment is gone or damaged (search.rs handle). */
+const BROKEN = "index broken";
 /** A build that failed otherwise: tried again after this. */
 const RETRY_MS = 5 * 60_000;
 
@@ -219,8 +224,50 @@ function swapIndex(
     markIndex(sql, now);
 }
 
-/** An index job refused: the engine was building already ("indexing"), or anything else. */
+/**
+ * Throw the index away and want a build from nothing now: the manifest emptied, its segments made
+ * garbage. Until that build swaps in, searches answer as before the first one: nothing found, and
+ * `behind`. A build running meanwhile from the old manifest is dropped by its swap. In the
+ * caller's transaction.
+ */
+function startOver(sql: SqlStorage, now: number): void {
+  for (const s of SearchSql.select(sql).segments)
+    PacksSql.insertGarbage(sql, s.key, "the index started over", now);
+  SearchSql.clear(sql);
+  markIndex(sql, now);
+}
+
+/**
+ * A query found a broken segment among those it read: start over, unless another query or a build
+ * replaced them meanwhile. By their keys, since a build from nothing is usually of the same commit.
+ * In the caller's transaction.
+ */
+function foundBroken(
+  context: Repo.Context,
+  read: SearchSql.Manifest["segments"],
+  reason: string,
+  now: number,
+): void {
+  const keys = new Set(
+    SearchSql.select(context.sql).segments.map((s) => s.key),
+  );
+  if (!read.every((s) => keys.has(s.key))) return;
+  console.warn(
+    `search: r${String(context.entity.repoId)} starts its index over: ${reason}`,
+  );
+  startOver(context.sql, now);
+}
+
+/**
+ * An index job refused: a broken segment starts the index over; the engine building already
+ * ("indexing"), or anything else, is tried again later. With no segments left to blame, "broken"
+ * is tried again later too, so a build that can't be read back doesn't go round at once.
+ */
 function refused(sql: SqlStorage, reason: string, now: number): void {
+  if (reason.includes(BROKEN) && SearchSql.select(sql).segments.length > 0) {
+    startOver(sql, now);
+    return;
+  }
   markIndex(
     sql,
     now + (reason.includes("indexing") ? BUSY_RETRY_MS : RETRY_MS),
@@ -231,6 +278,7 @@ export {
   afterJob,
   ask,
   BUSY_RETRY_MS,
+  foundBroken,
   index,
   INDEX_DELAY_MS,
   markIndex,
@@ -238,5 +286,6 @@ export {
   refused,
   RETRY_MS,
   SEARCH_ASK_MS,
+  startOver,
   swapIndex,
 };

@@ -568,7 +568,7 @@ export async function tokenChecks(h: Helpers) {
         (
           await call(
             "POST",
-            `${V}/notifications/deliveries/0123456789abcdef/ack`,
+            `${V}/notifications/deliveries/0123456789ab/ack`,
             asFt,
           )
         ).status,

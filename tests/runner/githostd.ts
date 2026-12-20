@@ -293,7 +293,7 @@ async function main(): Promise<void> {
     cwd: root,
     stdio: "inherit",
   });
-  const githostd = join(root, "target", "debug", "githostd");
+  const githostd = join(root, "target", "debug", "githost-runner");
 
   // The person, as an administrator hands one in: made, then signed in once through their link.
   // A sign-in link is made in the administrator's signed-in session, never with a token.
@@ -473,7 +473,7 @@ async function main(): Promise<void> {
     must(r.status === 200, `the computer's page → ${r.status}`);
     return text;
   };
-  const SAYS = "githostd on this computer says";
+  const SAYS = "githost-runner on this computer says";
 
   let session = "";
   const state = async (): Promise<Sessions> =>
@@ -782,8 +782,9 @@ async function main(): Promise<void> {
         `the ended commit's author is ${author}; the agent's own commit's is ${own}`,
       );
       must(
-        git(check, "log", "-1", "--format=%cn", "refs/e2e/kept") === "githostd",
-        "the ended commit's committer isn't githostd",
+        git(check, "log", "-1", "--format=%cn", "refs/e2e/kept") ===
+          "githost-runner",
+        "the ended commit's committer isn't githost-runner",
       );
       // Create-only: the agent can't move or delete its ended work, even with the same ref name.
       const topic = git(check, "rev-parse", "origin/topic");
@@ -1035,13 +1036,21 @@ async function main(): Promise<void> {
   await check(
     "where it runs: an agent nobody chose for has its person's computer, says what it lacks for githost, and changes back",
     async () => {
-      const choose = (place: string | null) =>
-        call<{ runs_on: unknown; runs_on_now: { place: string } | null }>(
-          "PATCH",
-          `/api/v3/user/agents/${encodeURIComponent(second.login)}`,
-          person.token,
-          { runs_on: place === null ? null : { place } },
-        );
+      // A person chooses on the agent's page, signed in: a token can't (auth's sign-in-required).
+      const choose = async (where: string): Promise<string> => {
+        const r = await fetch(new URL(`/agents/${second.login}`, BASE), {
+          method: "POST",
+          redirect: "manual",
+          headers: {
+            cookie: `githost_session=${webSession}`,
+            origin: BASE,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          body: new URLSearchParams({ action: "where", where }),
+        });
+        await r.body?.cancel();
+        return `${String(r.status)} ${r.headers.get("location") ?? ""}`;
+      };
       const page = async (): Promise<string> =>
         (
           await fetch(new URL(`/agents/${second.login}?tab=sessions`, BASE), {
@@ -1053,10 +1062,7 @@ async function main(): Promise<void> {
         "its page doesn't say where its next start is",
       );
       const cloud = await choose("githost");
-      must(
-        cloud.status === 200 && cloud.json.runs_on_now?.place === "githost",
-        `choosing githost: ${String(cloud.status)} ${cloud.text}`,
-      );
+      must(cloud.includes("Saved"), `choosing githost: ${cloud}`);
       // No Claude credential is kept here, so a start on githost is refused, never sent to the computer.
       const refused = await call("POST", secondPath, person.token, {
         message: "Nowhere to go.",
@@ -1066,7 +1072,7 @@ async function main(): Promise<void> {
         `a start on githost with no credential: ${String(refused.status)}`,
       );
       const back = await choose("computer-or-githost");
-      must(back.status === 200, `choosing both: ${String(back.status)}`);
+      must(back.includes("Saved"), `choosing both: ${back}`);
     },
   );
 
@@ -1108,7 +1114,7 @@ async function main(): Promise<void> {
       });
       const r = leave();
       must(
-        r.status === 2 && r.stderr.includes("githostd is running with"),
+        r.status === 2 && r.stderr.includes("githost-runner is running with"),
         `leave beside a running githostd: ${String(r.status)} ${r.stderr}`,
       );
       must(

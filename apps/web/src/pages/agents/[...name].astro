@@ -173,10 +173,10 @@ if (Astro.request.method === "POST") {
   if (action === "release") {
     try {
       await agentAct(s, name, { kind: "release" });
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: "Its session is ending, its work pushed first, and Remote Control is off: it won't be given your Claude login again unless you turn that on." })}`, 303);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: "Remote Control is off: it won't be given your Claude login again unless you turn that on. If it had a session, that's ending, its work pushed first." })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
-      return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "release", failed: `Your Claude login wasn't taken back: ${e.message}.` })}#release`, 303);
+      return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "release", failed: `Remote Control wasn't turned off: ${e.message}.` })}#release`, 303);
     }
   }
   // Stop (the API's suspension, githost#146), confirmed with why: it does nothing anywhere until
@@ -538,10 +538,10 @@ const haltRunner = live === undefined ? null : (() => {
       </Confirm>
     </div>
   )}
-  {retired === null && halt === null && canAct && !revoked && confirm === "release" && a?.uses.claudeLogin?.holds === true && (
+  {retired === null && canAct && !revoked && confirm === "release" && (a?.uses.claudeLogin?.holds === true || sess?.yourLogin === true) && (
     <div class="profile-flash">
-      <Confirm id="release" level={2} title={`Take your Claude login back from ${short}?`} action={here} value="release" confirm="Take it back" cancel={here}>
-        This ends its session, its work pushed first, and turns Remote Control off for it. {short} isn't stopped: it can start again on the Claude credential saved for it, without your login.
+      <Confirm id="release" level={2} title={a?.uses.claudeLogin?.holds === true ? `Take your Claude login back from ${short}?` : `Turn Remote Control off for ${short}?`} action={here} value="release" confirm={a?.uses.claudeLogin?.holds === true ? "Take it back" : "Turn it off"} cancel={here}>
+        {a?.uses.claudeLogin?.holds === true ? "This ends its session, its work pushed first, and turns Remote Control off for it." : live !== undefined ? "It won't run on your Claude login when it next starts. This also ends the session it has, its work pushed first." : "It won't run on your Claude login when it next starts."}{" "}{halt !== null ? `${short} stays stopped. Started again, it runs on the Claude credential saved for it, without your login.` : `${short} isn't stopped: it can start again on the Claude credential saved for it, without your login.`}
       </Confirm>
     </div>
   )}
@@ -595,7 +595,7 @@ const haltRunner = live === undefined ? null : (() => {
           <SaidToYou asks={asks} labelledby="asks-h" />
         </section>
       )}
-      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && (e.moment === "started" || e.moment === "resumed"))) && <Stream stream={on.rest} links={a.links} login={login} short={short} viewer={me.name} />}
+      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && (e.moment === "started" || e.moment === "resumed"))) && <Stream stream={on.rest} links={a.links} login={login} short={short} viewer={me.name} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} />}
       {pulls !== null && pulls.open.length > 0 && (
         <section aria-labelledby="open-h" class="pf-sec">
           <div class="pf-head"><h2 id="open-h">Open pull requests</h2></div>
@@ -647,8 +647,9 @@ const haltRunner = live === undefined ? null : (() => {
               <li class="item-row started-row">
                 <a class="started-who" href={agentPath(c.login)}><IdentityMark name={c.login} kind="Bot" size={24} />{c.name}</a>
                 <div class="started-said">
-                  {c.said !== null ? <WithLinks said={c.said} links={a.links}><div class="started-text"><StatusText text={c.said.text} home={c.said.issue?.repo} links={a.links} /></div></WithLinks> : <p class="started-text"><span class="muted">{c.saidWithheld ? "You can't read its statuses." : "Hasn't said what it's on yet."}</span></p>}
-                  <p class="started-meta">{(() => { const w = stateWords(c.state, { exhausted: c.budget !== null && c.spent !== null && c.spent >= c.budget, stopped: c.stopped, hadWork: c.said !== null }); return <StateLabel kind="session" state={w.state} label={w.label} size="sm" />; })()}{c.said !== null && <> · <Time at={c.said.at} /></>}</p>
+                  {c.said !== null ? <WithLinks said={c.said} links={a.links}><div class="started-text"><StatusText text={c.said.text} home={c.said.issue?.repo} links={a.links} /></div></WithLinks> : <p class="started-text"><span class="muted">{c.saidWithheld ? "You can't read its statuses or what it spends." : "Hasn't said what it's on yet."}</span></p>}
+                  {/* With its statuses withheld, a rest can't be told from never having started: say neither. */}
+                  {!(c.saidWithheld && c.state === "none" && !c.stopped) && <p class="started-meta">{(() => { const w = stateWords(c.state, { exhausted: c.exhausted, stopped: c.stopped, hadWork: c.said !== null }); return <StateLabel kind="session" state={w.state} label={w.label} size="sm" />; })()}{c.said !== null && <> · <Time at={c.said.at} /></>}</p>}
                 </div>
                 {c.spent !== null && <span class="started-spend">{usd(c.spent)}{c.budget !== null && <span class="muted"> of {usd(c.budget)}</span>}</span>}
               </li>

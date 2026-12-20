@@ -18,7 +18,9 @@ import migration0012 from "../../migrations/record/0012-workers.sql";
 import migration0013 from "../../migrations/record/0013-unfound.sql";
 import migration0014 from "../../migrations/record/0014-no-decisions.sql";
 import migration0015 from "../../migrations/record/0015-rewritten.sql";
+import migration0016 from "../../migrations/record/0016-no-close.sql";
 import credit0001 from "../../migrations/record-credit/0001-credit.sql";
+import retired0001 from "../../migrations/record-retired/0001-retired.sql";
 import * as Record_ from "./record.ts";
 
 const migrations: readonly Migration[] = [
@@ -42,17 +44,20 @@ const migrations: readonly Migration[] = [
   { aspect: "record", version: 13, name: "unfound", sql: migration0013 },
   { aspect: "record", version: 14, name: "no-decisions", sql: migration0014 },
   { aspect: "record", version: 15, name: "rewritten", sql: migration0015 },
+  { aspect: "record", version: 16, name: "no-close", sql: migration0016 },
   // Its own aspect, so it runs once on every object whatever versions of record it has recorded:
   // an object can hold a record/16 from a history main doesn't have, which a record/16 here would
   // be taken for and skipped. It reads commit_pushes, whose aspect comes before this list.
   { aspect: "record-credit", version: 1, name: "credit", sql: credit0001 },
+  // Its own aspect for the same reason: the queued messages issue files left, which nothing receives.
+  { aspect: "record-retired", version: 1, name: "retired", sql: retired0001 },
 ];
 
 // ---- meta ----
 
 type MetaKey =
   /** The branches moved last, how many there are, and the ref generation (record-tips.ts). */
-  "moved" | "armed" | "places";
+  "moved" | "places";
 
 function metaGet(sql: SqlStorage, k: MetaKey): string | undefined {
   return sql

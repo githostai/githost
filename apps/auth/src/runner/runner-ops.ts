@@ -90,7 +90,7 @@ function parseCreateBody(body: unknown): Runner.CreateBody {
       "name: 1 to " + String(Runner.MAX_RUNNER_NAME) + " characters",
     );
   if (kind !== "local")
-    throw invalid("kind: local, a computer running githostd");
+    throw invalid("kind: local, a computer running githost-runner");
   if (capacity !== null && !isCapacity(capacity)) throw invalid(CAPACITY);
   return { name: trimmed, kind, capacity };
 }

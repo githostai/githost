@@ -205,6 +205,17 @@ async function getEnds(
   return response.json<Session.Ends>();
 }
 
+/** `POST /session/limited`: its container stops at `endsAt` for the month's limit, from its owner's runner. */
+async function machineLimited(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: { readonly endsAt: number },
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/limited", {
+    json: body,
+  });
+}
+
 /** `PUT /session/model`: choose the model and effort its next session starts on. */
 async function setSessionModel(
   access: Client.AccountAccess,
@@ -769,6 +780,7 @@ export {
   listSessions,
   getSessionToken,
   getEnds,
+  machineLimited,
   getRunsOn,
   getLastRan,
   getSessionModel,

@@ -501,7 +501,7 @@ const iconNames = Object.keys(ICONS) as IconName[];
         </Specimen>
       ))}
       <Specimen title="PeopleSheet" note="a repository's people: Admin / Write / Read with counts, the exact role at the side, where it comes from under the name" wide scope="pp">
-        <PeopleSheet owner="acme" groups={peopleGroups} counted />
+        <PeopleSheet owner="acme" groups={peopleGroups} />
       </Specimen>
       <Specimen title="ReviewForm" note="Review: three equal answers, the act names the one chosen; the author only asks someone; once you've approved this head, one row and Review again" wide scope="rf">
         <ReviewForm pull={pull()} can={writer} me="rhea" />
