@@ -28,7 +28,8 @@ interface Props {
 }
 const { outcome: o, action, field } = Astro.props;
 const variant = o === undefined ? "default" : o.kind === "conflict" || o.kind === "stood" ? "attention" : o.kind === "refused" ? "danger" : "quiet";
-const title = o?.kind === "conflict" ? "Someone changed this meanwhile." : o?.kind === "stood" ? "It had changed already." : o?.kind === "refused" ? "Not done." : undefined;
+// A paste's own sentence says someone changed it; only one about an item needs the title to.
+const title = o?.kind === "conflict" ? (o.item === undefined ? undefined : "Someone changed this meanwhile.") : o?.kind === "stood" ? "It had changed already." : o?.kind === "refused" ? "Not done." : undefined;
 ---
 <div class="pj-flash" data-pj-flash>
   {o !== undefined && (

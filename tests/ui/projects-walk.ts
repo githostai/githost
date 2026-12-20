@@ -1608,7 +1608,7 @@ try {
       "Undo leaves what someone changed since the paste, and says so",
       same((await priorities()).slice(0, 3), [before[0], changed, before[2]]) &&
         (await flash(page)).some((t) =>
-          /1 item left as it is: changed since you saw it/.test(t),
+          /“.+” wasn't put back: someone changed it since\./.test(t),
         ),
       [await priorities(), await flash(page)],
     );
@@ -1617,7 +1617,7 @@ try {
     await theirs(0, "Low");
     await toPriority();
     await paste("Medium");
-    await settle(/1 item left as it is: changed since you saw it/);
+    await settle(/“.+” wasn't changed: someone changed it after you opened/);
     check(
       "a paste leaves a cell someone changed since the page was drawn, and shows theirs",
       (await priorities())[0] === "Low",
