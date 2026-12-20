@@ -2482,7 +2482,7 @@ async function fakeTenant(
         filling: false,
       },
     };
-  // The owner's listing rows (MECHANISMS.md §1): scout, made by mona, nothing known of its run yet.
+  // The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads): scout, made by mona, nothing known of its run yet.
   if (s.method === "GET" && s.path.startsWith("/agents/listing?"))
     return {
       status: 200,

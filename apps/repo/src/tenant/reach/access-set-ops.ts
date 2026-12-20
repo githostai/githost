@@ -1,4 +1,4 @@
-// The access set's acts in the repository owner's Tenant (MECHANISMS.md §2): an agent's path on what
+// The access set's acts in the repository owner's Tenant (docs/contributing/access.md): an agent's path on what
 // it's given, "all of <owner>'s repositories", and a withdrawal that cascades in the same act: the
 // agent's own row goes and one mark refuses the repository to everything below its path from that
 // moment (reach-sql.ts agentRank), then the queue deletes the subtree's rows a page at a time and
@@ -781,7 +781,7 @@ const COPY_WAITS = 30;
 const COPY_WAIT_MS = 60_000;
 
 /**
- * Give an agent another agent made its maker's rows (MECHANISMS.md §2: "never more than it has",
+ * Give an agent another agent made its maker's rows (docs/contributing/access.md: "never more than it has",
  * and what today's agents had by inheritance): at its home (`tenantId` null) a page of its maker's
  * collaborator rows from `after`, then its "all of" row, then one message per other owner's Tenant
  * the maker holds a role at (its home's sources); there (`tenantId`), one call a page.
@@ -958,7 +958,7 @@ const namedBy = (grant: Reach.AgentGrant | null): CopyRepos =>
  * has them again when it's restored. No grant at all gives the base role, as a ceiling on nothing else.
  *
  * Reads every row the agent holds here, at each new version, a rotated token's too: it goes when an
- * agent's access is its rows alone and grants go (MECHANISMS.md §2).
+ * agent's access is its rows alone and grants go (docs/contributing/access.md).
  */
 function regranted(
   context: Tenant.Context,
@@ -1412,7 +1412,7 @@ interface RetiredMessage {
 const RETIRED_AT_ONCE = 4;
 
 /**
- * An agent retired at its home: its rows here go (MECHANISMS.md §1, a deleted agent's rows leave),
+ * An agent retired at its home: its rows here go (docs/contributing/agents.md#the-row-every-list-reads, a deleted agent's rows leave),
  * audited as the retirement: the first few now, the rest queued. It stays retired, so a row that waits
  * gives it nothing. What it made keeps its own rows; they answer to its creator now.
  */

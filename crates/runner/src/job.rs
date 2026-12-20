@@ -80,7 +80,7 @@ pub struct Plan {
 /// The job's reports. One is sent when what it says changes: a step starts or ends, the job ends.
 /// Between them the last is said again every `every` (`said_again`), so githost knows the runner is
 /// there (its pump ends a job it hasn't heard from in 15 minutes); for a report that changes
-/// nothing githost writes only that it heard, at most once in 5 minutes (MECHANISMS.md §7). Not past
+/// nothing githost writes only that it heard, at most once in 5 minutes (docs/contributing/runners.md). Not past
 /// the job's own time, so that work which never ends doesn't keep its container.
 ///
 /// Said again isn't progress. The runner's own work beats `pulse` (the job's thread at each turn of

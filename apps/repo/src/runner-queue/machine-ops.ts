@@ -1,4 +1,4 @@
-// A container's machine, which is its agent's codespace (MECHANISMS.md §8): its state told to the
+// A container's machine, which is its agent's codespace (docs/contributing/runners.md): its state told to the
 // agent's Account on a transition, and never again while nothing changes.
 //
 // What says what it is: the boot's ask (`Starting`, or `Queued` while it has no place to run in), a githostd's report (`Available`, or what it says

@@ -1,5 +1,5 @@
 // Budgets in the rows world (rows-world.ts): what a call to Claude costs to count, from an agent's own
-// budget and from the one above it, and what moving money costs (MECHANISMS.md §3). The calls are told as
+// budget and from the one above it, and what moving money costs (docs/contributing/agents.md#budgets-and-spend). The calls are told as
 // the engine tells them, signed with the serve's own key.
 import { keysIn } from "../../config/keys.ts";
 import {

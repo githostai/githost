@@ -371,7 +371,7 @@ function putGrant(
     // Revoked or retired: what it was given until now isn't its again if it's restored.
     endedAt: ended ? now : null,
   });
-  // An organization's agent's rows follow its grant until grants go (MECHANISMS.md §2).
+  // An organization's agent's rows follow its grant until grants go (docs/contributing/access.md).
   const was = old === undefined ? undefined : storedGrant(old.limits);
   // With what it made (withMade), as its stored limits count it.
   const is = storedGrant(limits);
@@ -1504,7 +1504,7 @@ async function grantAtHome(
  * the repositories it reaches, and an organization's own agent has at most the role its grant gives
  * (AccessSetOps.grantCap). One that's revoked or retired has a grant of nothing, and keeps its rows for
  * when it's back, so it's given one as before. This goes when an agent's access is its rows alone
- * (MECHANISMS.md §2).
+ * (docs/contributing/access.md).
  */
 function requireGrantTakes(
   context: Tenant.Context,
@@ -1759,7 +1759,7 @@ function writeAccess(
         grant,
         root !== undefined ? root : giverRoot(access),
       );
-      // An agent's row carries its path and when it was given (MECHANISMS.md §2); lowered, what it
+      // An agent's row carries its path and when it was given (docs/contributing/access.md); lowered, what it
       // gave the agents below goes down with it, in this act.
       if (isAgentId(accountId)) {
         AccessSetSql.stampAccess(
@@ -1901,7 +1901,7 @@ async function agentHomeToLearn(
 /**
  * `DELETE /reach/access/:repoId/:accountId`: a direct grant withdrawn, and an invitation they have
  * waiting here, as on GitHub, so they can't accept their way back in. From an agent, the repository
- * is withdrawn from every agent it made too, in the same act (MECHANISMS.md §2): one mark at its
+ * is withdrawn from every agent it made too, in the same act (docs/contributing/access.md): one mark at its
  * path, and the cascade queued. The grantee's home the change goes to (null: none), which the route
  * delivers to before it answers, so the home stops listing the repository at once (main's
  * hideRemoved).
@@ -1957,7 +1957,7 @@ async function removeAccess(
 
 /**
  * `PUT /reach/agents/:accountId/all`: one of this owner's agents given "all of <owner>'s
- * repositories" at `role` (MECHANISMS.md §2), covering repositories made later: one row. The owner
+ * repositories" at `role` (docs/contributing/access.md), covering repositories made later: one row. The owner
  * (the person, or an organization's owner) on a full credential; never the agent itself. Lowered,
  * what it gave the agents below goes down with it, in the same act. Calls: the directory once, for
  * its path, when this Tenant doesn't hold its tree.
@@ -2296,7 +2296,7 @@ function personHere(
 
 /**
  * An agent's row (personHere): it holds what its own rows give, as withdrawal marks leave them
- * (MECHANISMS.md §2), never a team's role, the base role or the agents' above it. An administrator is
+ * (docs/contributing/access.md), never a team's role, the base role or the agents' above it. An administrator is
  * told of one kept out of this repository though it has "all of" the owner's.
  */
 function agentHere(

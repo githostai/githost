@@ -455,7 +455,7 @@ function summary(
   );
   // Rewrites that took effect, and how often one was put off in a row (refused for a root that
   // moved, then started again): a rewrite that never lands would need swaps put off only on a real
-  // conflict (MECHANISMS.md, 2c).
+  // conflict (the wiki's What-githost-may-cost, rule 7).
   let row = 0;
   let mostInARow = 0;
   for (const j of h.jobs.filter((j) => j.kind === "rewrite")) {

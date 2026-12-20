@@ -1,4 +1,4 @@
--- The goal aspect at an agent's own object (MECHANISMS.md, "The goal"): the one goal it has, kept on
+-- The goal aspect at an agent's own object (docs/contributing/agents.md#the-goal): the one goal it has, kept on
 -- the agent so it outlives its sessions, and every act on it. `acts` numbers the acts, so writing
 -- one reads nothing but this row.
 CREATE TABLE Goal (
@@ -35,7 +35,7 @@ CREATE TABLE GoalAct (
   PRIMARY KEY (accountId, seq)
 ) STRICT, WITHOUT ROWID;
 
--- How an agent's turns end against its goal, for each of its sessions (MECHANISMS.md, "The goal"), as
+-- How an agent's turns end against its goal, for each of its sessions (docs/contributing/agents.md#the-goal), as
 -- githost's plugin says: the nudges given at a turn's end, how many of them got work done, and its last
 -- rest with the goal unmet, with what it rested on (session.ts Rest, as JSON); NULL before one.
 CREATE TABLE GoalRest (

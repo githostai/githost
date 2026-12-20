@@ -1383,7 +1383,7 @@ function selectSubKeys(sql: SqlStorage, parent: number): Issues.SubIssueKey[] {
 /**
  * One list of sub-issues, here and elsewhere, in their order: by position, those here first, then by
  * repository and number. In memory, not SQL's ORDER BY: no one index orders a UNION ALL of two tables,
- * and a parent has at most Issues.MAX_SUB_ISSUES (MECHANISMS.md rule 4).
+ * and a parent has at most Issues.MAX_SUB_ISSUES (the wiki's What-githost-may-cost, rule 4).
  */
 function bySubPosition(
   a: {

@@ -1,7 +1,7 @@
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
 
-// The listing aspect's contract (MECHANISMS.md §1, "Reading agents as a team"): one row per agent
+// The listing aspect's contract (docs/contributing/agents.md#the-row-every-list-reads): one row per agent
 // this Tenant is home to, copied from facts that arrive here anyway, and read a page at a time by
 // GET /agents/listing, which the agents pages, GET /user/agents and GET /orgs/:org/agents read.
 

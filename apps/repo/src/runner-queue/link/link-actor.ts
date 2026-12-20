@@ -1,4 +1,4 @@
-// The link aspect's message: `link/lost`, a self-hosted runner gone past its grace (MECHANISMS.md §8,
+// The link aspect's message: `link/lost`, a self-hosted runner gone past its grace (docs/contributing/runners.md,
 // "Liveness without heartbeats").
 //
 // A person's computer holds a socket to its queue (`GET /socket`). When the last one closes, or goes

@@ -605,7 +605,7 @@ function computerAt(
 /**
  * What stopped the agent that nobody chose, and what it's about, or null while it works, rests with
  * nothing against it, or was stopped by someone. Its home counts the agents stopped by one thing
- * together, so `about` is the one thing that would put it right (MECHANISMS.md "Home"). A budget
+ * together, so `about` is the one thing that would put it right (the wiki's What-the-main-pages-read). A budget
  * above it is known spent here by what it refused: its last turn, or a wake (`heldAt`). Its own being
  * spent is enough by itself, with a session still open or none yet: no call of its goes until it's funded.
  */
@@ -4159,7 +4159,7 @@ function recordMachine(
 
 /**
  * Tell the agent's home its machine where it changed (account/machine): the listing row's copy, which
- * GitHub's codespace lists read (MECHANISMS.md §8). What was told last is kept, so each change is told
+ * GitHub's codespace lists read (docs/contributing/runners.md). What was told last is kept, so each change is told
  * once whichever write made it; `again` tells it as it stands (the owner's retell). Call it in the
  * transaction of the change.
  */
@@ -6700,7 +6700,7 @@ function endMachineSession(
 
 /**
  * POST /session/machine: the agent itself, from githost's plugin, as a Claude Code session starts on
- * a person's own machine with no runner. Its run (MECHANISMS §7): started by hand by the agent's
+ * a person's own machine with no runner. Its run (docs/contributing/runners.md): started by hand by the agent's
  * person, on that machine, idempotent there on Claude Code's session id, so a resumed conversation is the
  * same run, woken if it was asleep. Another conversation of the agent's on a machine ends the one
  * before it, renewed. A live session on a runner refuses (409 busy): that one's runner holds it.
