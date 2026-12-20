@@ -47,6 +47,9 @@ const LISTED = 3;
 /** What a line of Markdown opens with, before its words. */
 const MARKER = /^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)*/;
 
+/** A whole row of a table: its cells, between the first bar and the last. */
+const ROW = /^(\s*\|\s*)(.*?)\s*\|\s*$/;
+
 type Span = readonly [from: number, to: number];
 
 /** Markdown written around words: code, a [[link]] with its label, a [link](address) or image, strong, emphasis. */
@@ -103,12 +106,20 @@ export function passage(
   written: string,
   matches: readonly { readonly indices: readonly [number, number] }[],
 ): Piece[] {
-  const { line, matches: spans } = asWords(
+  const read = asWords(
     written,
     matches.map((m) => m.indices).toSorted((a, b) => a[0] - b[0]),
   );
+  const spans = read.matches;
+  const [, bar, cells] = ROW.exec(read.line) ?? [];
+  // A dot for each bar between cells takes the bar's place, so every match is still where it was.
+  const line =
+    bar === undefined || cells === undefined
+      ? read.line
+      : bar + cells.replace(/(?<!\\)\|/g, "·");
+  const opening = bar?.length ?? MARKER.exec(line)?.[0].length ?? 0;
   const first = spans[0]?.[0] ?? 0;
-  let from = Math.min(MARKER.exec(line)?.[0].length ?? 0, first);
+  let from = Math.min(opening, first);
   let to = line.trimEnd().length;
   if (to - from > LONGEST) {
     if (first - from > LONGEST / 3) {
@@ -123,8 +134,7 @@ export function passage(
   }
   const out: Piece[] = [];
   const opens = line.slice(0, from);
-  if (opens.length > (MARKER.exec(line)?.[0].length ?? 0))
-    out.push(["… ", false]);
+  if (opens.length > opening) out.push(["… ", false]);
   let at = from;
   for (const [s, e] of spans) {
     const start = Math.max(s, at);

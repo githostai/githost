@@ -89,6 +89,26 @@ void test("a line reads without its Markdown, and its match stays marked", () =>
   );
 });
 
+void test("a table's row reads as its cells, and its match stays marked", () => {
+  const row = "| Lobby kiosk | **TM-30** |";
+  assert.deepEqual(passage(row, [at(row, "kiosk")]), [
+    ["Lobby ", false],
+    ["kiosk", true],
+    [" · TM-30", false],
+  ]);
+  const last = "|Printer|Lobby kiosk|";
+  assert.deepEqual(passage(last, [at(last, "kiosk")]), [
+    ["Printer·Lobby ", false],
+    ["kiosk", true],
+  ]);
+  // A bar in a sentence is the writer's own.
+  const said = "Run a | b on the kiosk";
+  assert.deepEqual(passage(said, [at(said, "kiosk")]), [
+    ["Run a | b on the ", false],
+    ["kiosk", true],
+  ]);
+});
+
 void test("a long paragraph is shown around its first match", () => {
   const line = `${"before ".repeat(100)}needle ${"after ".repeat(100)}`;
   const p = passage(line, [at(line, "needle")]);
