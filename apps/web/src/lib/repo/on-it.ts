@@ -1,7 +1,6 @@
 // What agents said they're on about one issue, for its page (issues/[n].astro): each agent's newest
 // status that named it, newest first, never a removed one. One Said read (repo's said aspect), the
 // agents' names from the page's own directory batch.
-import type * as Said from "@githost/repo/said";
 import * as SaidClient from "@githost/repo/said-client";
 import { onRepo } from "./collab";
 import type { Services } from "../services/request";
@@ -23,9 +22,12 @@ export async function onIt(
   repoId: number,
   number: number,
 ): Promise<OnIt[]> {
-  const of: Said.Of = { kind: "issue", number };
   const list = await onRepo(s, "repo issue statuses", (a) =>
-    SaidClient.list(a, repoId, { of, before: null, limit: READ }),
+    SaidClient.list(a, repoId, {
+      of: { kind: "issue", number },
+      before: null,
+      limit: READ,
+    }),
   ).catch(() => null);
   const seen = new Set<number>();
   return (list?.statuses ?? [])

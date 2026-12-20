@@ -2,10 +2,11 @@
 // has said something about that. Pure, over a page's rows (./spoke.ts reads them).
 import { statusWords } from "../status-html.ts";
 
-/** An issue, pull request or issue file a status is indexed by. */
-export type SpokeIssue =
-  | { readonly repo: string; readonly number: number }
-  | { readonly repo: string; readonly path: string };
+/** The issue or pull request a status is indexed by. */
+export interface SpokeIssue {
+  readonly repo: string;
+  readonly number: number;
+}
 
 /** An agent, and the newest thing it said. */
 export interface Spoke {

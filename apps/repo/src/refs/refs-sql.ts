@@ -8,6 +8,7 @@ import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0018 from "../../migrations/refs/0018-tables.sql";
 import migration0019 from "../../migrations/refs/0019-roots-log.sql";
+import migration0020 from "../../migrations/refs/0020-one-target-index.sql";
 import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -19,6 +20,7 @@ import { ZERO_OID } from "./refs.ts";
 const refsMigrations: readonly Migration[] = [
   { aspect: "refs", version: 18, name: "tables", sql: migration0018 },
   { aspect: "refs", version: 19, name: "roots-log", sql: migration0019 },
+  { aspect: "refs", version: 20, name: "one-target-index", sql: migration0020 },
 ];
 
 /** The merge queue's own branches: rebuilt as the queue moves, never anyone's work to restore. */
@@ -287,12 +289,12 @@ function selectTargets(sql: SqlStorage): Set<string> {
   );
 }
 
-/** The branches whose tip is `oid`, by name, at most `limit`: a seek of refs_target. */
+/** The branches whose tip is `oid`, by name, at most `limit`: a seek each of refs_peeled and refs_oid. */
 function branchesAt(sql: SqlStorage, oid: string, limit: number): string[] {
   return sql
     .exec<{ name: string }>(
-      "SELECT name FROM refs WHERE COALESCE(peeled, oid) = ? AND name >= 'refs/heads/' " +
-        "AND name < 'refs/heads0' ORDER BY name LIMIT ?",
+      "SELECT name FROM refs WHERE (peeled = ?1 OR (peeled IS NULL AND oid = ?1)) AND name >= 'refs/heads/' " +
+        "AND name < 'refs/heads0' ORDER BY name LIMIT ?2",
       oid,
       limit,
     )
@@ -359,7 +361,7 @@ function selectFacts(sql: SqlStorage): RefFactsRow {
 /**
  * Whether `oid` has been the tip of a branch or a tag here, so a writer limited to some paths may
  * start at it: what's in it was checked against whoever put it there. `why` not, in a sentence. Two
- * seeks (ref_log_new, refs_target).
+ * seeks (ref_log_new, and refs_peeled with refs_oid).
  */
 function wasTip(
   sql: SqlStorage,
@@ -368,7 +370,7 @@ function wasTip(
   const found = sql
     .exec(
       "SELECT 1 FROM ref_log WHERE new = ?1 AND (ref GLOB 'refs/heads/*' OR ref GLOB 'refs/tags/*') " +
-        "UNION ALL SELECT 1 FROM refs WHERE COALESCE(peeled, oid) = ?1 LIMIT 1",
+        "UNION ALL SELECT 1 FROM refs WHERE peeled = ?1 OR (peeled IS NULL AND oid = ?1) LIMIT 1",
       oid,
     )
     .toArray();
@@ -609,15 +611,15 @@ function selectLastReplaced(sql: SqlStorage, ref: string): number {
   );
 }
 
-/** Whether a ref points at `oid` now: any ref's target (refs_target), or `ref`'s own tag object. */
+/** Whether a ref points at `oid` now: any ref's target (refs_peeled, refs_oid), or `ref`'s own tag object. */
 function isTip(sql: SqlStorage, ref: string, oid: string): boolean {
   return (
     sql
       .exec(
-        "SELECT 1 FROM refs WHERE COALESCE(peeled, oid) = ? UNION ALL SELECT 1 FROM refs WHERE name = ? AND oid = ? LIMIT 1",
+        "SELECT 1 FROM refs WHERE peeled = ?1 OR (peeled IS NULL AND oid = ?1) " +
+          "UNION ALL SELECT 1 FROM refs WHERE name = ?2 AND oid = ?1 LIMIT 1",
         oid,
         ref,
-        oid,
       )
       .toArray().length > 0
   );

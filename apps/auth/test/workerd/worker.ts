@@ -60,6 +60,17 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         await this.ctx.storage.put("owners", [firstOwner]);
       return Response.json({ createdAt: Date.now() }, { status: 201 });
     }
+    // An Account's audit copies, refused as a Tenant refuses them when it isn't that account's home
+    // (audit-copies.ts there), while a test has stored `auditRefused`.
+    if (
+      request.method === "POST" &&
+      url.pathname === "/audit/copies" &&
+      (await this.ctx.storage.get<boolean>("auditRefused")) === true
+    )
+      return Response.json(
+        { type: "forbidden", message: "This Tenant isn't account's home" },
+        { status: 403 },
+      );
     // A delivery (repo's ingest), answered as the Tenant does: a batch that follows on the stream's
     // last ack is applied whole; one that doesn't is answered with where to resend from. A test may
     // make the next delivery fail (deliverFails: true, or how many), with a Retry-After
