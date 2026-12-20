@@ -114,6 +114,9 @@ function fakes(
             warnings: [],
           }),
         teamIds: async () => [],
+        startable: async (_home, b) => ({
+          states: b.agents.map(() => "could" as const),
+        }),
         expandTeams: async () => ({ members: [], next: null }),
         owns: async () => false,
         issueTypes: async () => [],
@@ -140,7 +143,6 @@ function fakes(
       },
       directory: {
         claimWiki: () => Promise.reject(new Error("unused")),
-        liveRepos: async (ids: readonly number[]) => new Set(ids),
         wikiOf: async () => null,
         settle: () => Promise.reject(new Error("unused")),
         restore: async () => undefined,

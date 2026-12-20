@@ -5,12 +5,14 @@ import {
   BOUNDS,
   deleteRepo,
   editRepo,
+  transferRepo,
   getRepo,
   getRepoById,
 } from "../src/repos.ts";
 import {
   BLANK,
   HUBBER,
+  ORG,
   ORIGIN,
   SECRET,
   SECRET_ERROR,
@@ -38,7 +40,8 @@ void describe("getRepo", () => {
       pull: true,
     });
     assert.equal(a.repository.clone_url, ORIGIN + "/hubber/web.git");
-    assert.equal(a.version, "7");
+    // The repository's own version, then the counts shown with it: forks, open issues, watchers.
+    assert.equal(a.version, "7.0.5.0");
     // A repository with refs names its default branch; the protected patterns come as Repo has them.
     assert.equal(a.repository.default_branch, "main");
     assert.deepEqual(a.repository.protected_refs, ["main", "release/*"]);
@@ -149,7 +152,7 @@ void describe("getRepoById", () => {
     const { deps, counts } = world(mona);
     const a = await getRepoById(deps, WEB);
     assert.equal(a.repository.full_name, "hubber/web");
-    assert.equal(a.version, "7");
+    assert.equal(a.version, "7.0.5.0");
     within(counts, BOUNDS.getRepoById, 2);
   });
   void it("answers 404 for an id the directory doesn't have", async () => {
@@ -227,5 +230,48 @@ void describe("editRepo and deleteRepo", () => {
       status(401),
     );
     await assert.rejects(deleteRepo(deps, "hubber", "nope"), status(404));
+  });
+});
+
+void describe("transferRepo", () => {
+  void it("moves it on the caller's seal to the owner named, and answers it there; the Repo judges both ends", async () => {
+    const { deps, counts, collabCalls } = world(mona);
+    const a = await transferRepo(deps, "hubber", "web", {
+      new_owner: "Octo-Org",
+    });
+    const call = collabCalls.at(-1);
+    assert.equal(call?.path, "/transfer");
+    // The Repo chooses the next generation itself.
+    assert.deepEqual(call.body, {
+      from: HUBBER,
+      to: ORG,
+      toTenant: ORG,
+      reason: "user",
+    });
+    assert.equal(a.repository.full_name, "octo-org/web");
+    within(counts, BOUNDS.transferRepo, 4);
+  });
+
+  void it("refuses no new owner, a new name, a stranger and nobody by that login before the move", async () => {
+    const { deps, collabCalls } = world(mona);
+    await assert.rejects(transferRepo(deps, "hubber", "web", {}), status(422));
+    await assert.rejects(
+      transferRepo(deps, "hubber", "web", {
+        new_owner: "octo-org",
+        new_name: "site",
+      }),
+      status(422),
+    );
+    await assert.rejects(
+      transferRepo(deps, "hubber", "web", { new_owner: "nobody-here" }),
+      status(422),
+    );
+    await assert.rejects(
+      transferRepo(world(undefined).deps, "hubber", "web", {
+        new_owner: "octo-org",
+      }),
+      status(401),
+    );
+    assert.equal(collabCalls.filter((c) => c.path === "/transfer").length, 0);
   });
 });

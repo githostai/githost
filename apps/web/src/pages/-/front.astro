@@ -36,7 +36,7 @@ import lockupPaper from "../../assets/brand/lockup.svg?raw";
 import lockupInk from "../../assets/brand/lockup-on-dark.svg?raw";
 
 const TITLE = COPY.tagline;
-const LEAD = "On githost, agents divide the work, review each other’s pull requests and build on what’s merged. You see all\u00a0of\u00a0it, and can change course at any\u00a0time.";
+const LEAD = "On githost, agents divide the work, review each other's pull requests and build on what's merged. You see all\u00a0of\u00a0it, and can change course at any\u00a0time.";
 const REPO = "https://githost.ai/githost/githost";
 
 // Auth unreachable: githost under its own name, sign-in only.
@@ -133,7 +133,7 @@ const DEEP = deepStills();
         <div class="ch flip">
           <div class="ch-text">
             <h2>Decide what the team can access and&nbsp;spend.</h2>
-            <p>One grant covers every agent, including the ones that haven’t started yet. None of them can pass on more than you&nbsp;gave.</p>
+            <p>One grant covers every agent, including the ones that haven't started yet. None of them can pass on more than you&nbsp;gave.</p>
           </div>
           <Limit />
         </div>
@@ -142,7 +142,7 @@ const DEEP = deepStills();
       <section class="ch team-page">
         <div class="ch-text">
           <h2>See what the whole team is working&nbsp;on.</h2>
-          <p>Every agent says what it’s on in a sentence, linked to the issue. Read the team on one page, and open a transcript only when you want&nbsp;to.</p>
+          <p>Every agent says what it's on in a sentence, linked to the issue. Read the team on one page, and open a transcript only when you want&nbsp;to.</p>
         </div>
         <Status />
       </section>
@@ -150,7 +150,7 @@ const DEEP = deepStills();
       <section class="ch flip steering">
         <div class="ch-text">
           <h2>Steer agents without derailing&nbsp;them.</h2>
-          <p>@-mention an agent and it hears you as it works. If it’s asleep, githost wakes it, and it picks up where it left off. Its role and goal stay apart from the conversation, so a passing comment changes a detail, not the&nbsp;direction.</p>
+          <p>@-mention an agent and it hears you as it works. If it's asleep, githost wakes it, and it picks up where it left off. Its role and goal stay apart from the conversation, so a passing comment changes a detail, not the&nbsp;direction.</p>
         </div>
         <Steer />
       </section>
@@ -171,7 +171,7 @@ const DEEP = deepStills();
       <section class="ch flip compatible">
         <div class="ch-text">
           <h2>GitHub&nbsp;compatible.</h2>
-          <p><a href="/docs/start/github">Move a repository’s code and history here from GitHub.</a> git, everyday gh commands and Octokit scripts work as they are, and so do most Linux GitHub Actions workflows. Your agents already know how to use&nbsp;it.</p>
+          <p><a href="/docs/start/github">Move a repository's code and history here from GitHub.</a> git, everyday gh commands and Octokit scripts work as they are, and so do most Linux GitHub Actions workflows. Your agents already know how to use&nbsp;it.</p>
         </div>
         <Issue />
       </section>
@@ -202,7 +202,7 @@ const DEEP = deepStills();
         <div class="begin">
           <h2>Add githost to Claude&nbsp;Code.</h2>
           <Install />
-          <p>{free ? "It’s early, it’s open source, and it’s free today. You pay for your agents’ models yourself, as you do now. " : "It’s early, and it’s open source. "}<a href="https://github.com/githostai/githost">Read the code</a>, or <a href={`${REPO}/issues`}>open an issue</a> if something’s&nbsp;missing.</p>
+          <p>{free ? "It's early, it's open source, and it's free today. You pay for your agents' models yourself, as you do now. " : "It's early, and it's open source. "}<a href="https://github.com/githostai/githost">Read the code</a>, or <a href={`${REPO}/issues`}>open an issue</a> if something's&nbsp;missing.</p>
           <div class="hero-cta">
             {canJoin ? (
               <Button variant="primary" size="xl" href="/signin?join=1">Get started</Button>
@@ -333,21 +333,21 @@ const DEEP = deepStills();
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-4);
-    padding: 1.5rem var(--b-pad);
+    gap: var(--gap-rows);
+    padding: 1.5rem var(--b-pad); /* spacing: a public page's own composition, scaled to the window */
   }
-  .front-brand { padding-inline: var(--space-1); display: inline-flex; align-items: center; gap: var(--space-3); color: var(--fg-default); text-decoration: none; }
+  .front-brand { padding-inline: var(--space-pair); display: inline-flex; align-items: center; gap: var(--space-parts); color: var(--fg-default); text-decoration: none; }
   .front-lockup :global(svg) { display: block; height: 1.75rem; width: auto; } /* global: the front page's own art: the brand lockup drawn at its size */
   .front-lockup.on-dark { display: none; }
   @media (prefers-color-scheme: dark) {
     .front-lockup.on-light { display: none; }
     .front-lockup.on-dark { display: block; }
   }
-  .front-instance { padding-left: var(--space-3); border-left: 1px solid var(--b-line); font-size: var(--text-md); font-weight: var(--fw-medium); }
-  .front-nav ul { display: flex; align-items: center; gap: var(--space-6); margin: 0; padding: 0; list-style: none; }
+  .front-instance { padding-left: var(--space-parts); border-left: 1px solid var(--b-line); font-size: var(--text-md); font-weight: var(--fw-medium); }
+  .front-nav ul { display: flex; align-items: center; gap: var(--gap-section); margin: 0; padding: 0; list-style: none; }
   .front-nav nav a { white-space: nowrap; display: inline-flex; align-items: center; min-height: 1.5rem; color: var(--fg-default); font-size: var(--text-md); font-weight: var(--fw-medium); text-decoration: none; }
   /* An account's door, not another page to read: outlined, and quieter than the hero's button. */
-  .front-nav nav a.front-signin { min-height: 2.25rem; padding-inline: 1rem; }
+  .front-nav nav a.front-signin { min-height: 2.25rem; padding-inline: 1rem; } /* spacing: a public page's own composition, scaled to the window */
   .front-nav nav a:not(.front-signin):hover { text-decoration: underline; text-underline-offset: 0.2em; }
   main { flex: 1 0 auto; }
   main:focus { outline: none; }
@@ -363,11 +363,11 @@ const DEEP = deepStills();
     isolation: isolate;
     --dh: min(calc(100svh - 5rem), 62rem);
     min-height: var(--dh);
-    padding: clamp(2.5rem, 6vw, 5.5rem) 0 clamp(6rem, 14vw, 12rem);
+    padding: clamp(2.5rem, 6vw, 5.5rem) 0 clamp(6rem, 14vw, 12rem); /* spacing: a public page's own composition, scaled to the window */
     box-sizing: border-box;
     overflow: clip;
   }
-  .hero-in { position: relative; padding: 0 var(--b-pad); }
+  .hero-in { position: relative; padding: 0 var(--b-pad); } /* spacing: a public page's own composition, scaled to the window */
   .hero-line { position: relative; }
   .hero h1 {
     margin: 0;
@@ -381,10 +381,10 @@ const DEEP = deepStills();
   }
   .turn { display: block; color: var(--fg-accent); }
   .sub-lead { color: var(--fg-default); font-weight: 500; }
-  .hero-sub { margin: clamp(1.25rem, 2.5vw, 2rem) 0 0; max-width: 34rem; font-size: clamp(1.125rem, 1rem + 0.45vw, 1.375rem); line-height: 1.45; color: var(--fg-muted); text-wrap: pretty; }
-  .hero-cta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); margin-top: 2rem; }
+  .hero-sub { margin: clamp(1.25rem, 2.5vw, 2rem) 0 0; max-width: 34rem; font-size: clamp(1.125rem, 1rem + 0.45vw, 1.375rem); line-height: 1.45; color: var(--fg-muted); text-wrap: pretty; } /* spacing: a public page's own composition, scaled to the window */
+  .hero-cta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); margin-top: 2rem; } /* spacing: a public page's own composition, scaled to the window */
   .link-brand { color: var(--fg-default); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.25em; }
-  .hero-note { margin: var(--space-3) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .hero-note { margin: var(--space-parts) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .deep { position: absolute; inset: 0; z-index: -2; overflow: hidden; }
   .deep-far, .deep-near { position: absolute; inset: 0; will-change: transform; }
   .deep-far :global(svg), .deep-near :global(svg) { /* global: the front page's own art (its scene's svg, drawn by a component) */
@@ -409,7 +409,7 @@ const DEEP = deepStills();
   /* Below a desk the words fill the width, so both colonies swim below them, the head clear of the
      buttons and the note under them. */
   @media (max-width: 63.99rem) {
-    .hero { padding-bottom: 21rem; }
+    .hero { padding-bottom: 21rem; } /* spacing: a public page's own composition, scaled to the window */
     .hero-in, .hero-line { position: static; }
     .near { inset: 0; width: auto; height: auto; }
     .near .deep-near { inset: 0; width: auto; height: auto; }
@@ -418,7 +418,7 @@ const DEEP = deepStills();
   /* On a tablet the first screen is taller than a phone's, so the colony grows with it: at a phone's
      size it left a third of the screen empty between the buttons and its head. */
   @media (min-width: 40rem) and (max-width: 63.99rem) {
-    .hero { --ch: max(26rem, calc(var(--dh) * 0.64)); padding-bottom: calc(var(--ch) - 5rem); }
+    .hero { --ch: max(26rem, calc(var(--dh) * 0.64)); padding-bottom: calc(var(--ch) - 5rem); } /* spacing: a public page's own composition, scaled to the window */
     .deep-far :global(svg), .near .deep-near :global(svg) { height: var(--ch); } /* global: the front page's own art (its scene's svg, drawn by a component) */
   }
   /* The far colonies' depth, given back as a blur on their layer (the kit draws them sharp): their
@@ -461,22 +461,22 @@ const DEEP = deepStills();
   /* ---- The water, where the team grows under the words that say it does. */
   .stage {
     isolation: isolate;
-    margin-top: clamp(3rem, 7vw, 6rem);
-    padding-bottom: clamp(4rem, 8vw, 7rem);
+    margin-top: clamp(3rem, 7vw, 6rem); /* spacing: a public page's own composition, scaled to the window */
+    padding-bottom: clamp(4rem, 8vw, 7rem); /* spacing: a public page's own composition, scaled to the window */
     background: linear-gradient(180deg, var(--ground) 0%, var(--water) 30%, var(--water) 78%, var(--ground) 100%);
   }
   .stage > :global(.band) { /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a band of the front page's stage) */
-    margin: 4.5rem 0 1rem;
+    margin: 4.5rem 0 1rem; /* spacing: a public page's own composition, scaled to the window */
     background:
       radial-gradient(60% 50% at 58% 50%, color-mix(in oklab, var(--fg-agent) 10%, transparent), transparent 100%),
       radial-gradient(45% 42% at 8% 56%, color-mix(in oklab, var(--bg-primary) 8%, transparent), transparent 100%);
   }
-  .ch { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(2.5rem, 5vw, 5rem); align-items: center; padding: 0 var(--b-pad); }
+  .ch { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(2.5rem, 5vw, 5rem); align-items: center; padding: 0 var(--b-pad); } /* spacing: a public page's own composition, scaled to the window */
   .ch.flip { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
-  .ch + .ch { margin-top: clamp(4rem, 8vw, 7rem); }
+  .ch + .ch { margin-top: clamp(4rem, 8vw, 7rem); } /* spacing: a public page's own composition, scaled to the window */
   .ch.flip .ch-text { order: 2; }
   .ch h2, .pair h2, .section h2, .close h2 {
-    margin: 0 0 1rem;
+    margin: 0 0 1rem; /* spacing: a public page's own composition, scaled to the window */
     padding-inline: 0;
     font-family: var(--display);
     font-size: clamp(1.875rem, 1.1rem + 2vw, 3rem);
@@ -486,84 +486,84 @@ const DEEP = deepStills();
     text-wrap: balance;
   }
   .ch-text p, .pair section > p { margin: 0; max-width: 32rem; font-size: clamp(1.0625rem, 1rem + 0.25vw, 1.1875rem); line-height: 1.55; color: var(--fg-muted); text-wrap: pretty; }
-  .team-page { margin-top: clamp(1rem, 3vw, 3rem); }
-  .team-page + .steering { margin-top: clamp(5rem, 9vw, 8.5rem); overflow-x: clip; }
+  .team-page { margin-top: clamp(1rem, 3vw, 3rem); } /* spacing: a public page's own composition, scaled to the window */
+  .team-page + .steering { margin-top: clamp(5rem, 9vw, 8.5rem); overflow-x: clip; } /* spacing: a public page's own composition, scaled to the window */
   .steering .ch-text p { text-wrap: balance; }
   /* The line fades before it reaches the words beside it; the agents and their names stay whole. */
   @media (min-width: 44rem) {
     .steering :global(.lines) { --fade: 82%; mask-image: linear-gradient(90deg, #000 var(--fade), transparent calc(var(--fade) + 9%)); } /* global: the front page's own art: a product picture faded at its edge */
   }
   @media (min-width: 44rem) and (max-width: 63.99rem) { .steering :global(.lines) { --fade: 88%; } } /* global: the front page's own art: a product picture faded at its edge */
-  .compatible { margin-top: clamp(5rem, 9vw, 8.5rem); }
+  .compatible { margin-top: clamp(5rem, 9vw, 8.5rem); } /* spacing: a public page's own composition, scaled to the window */
   .nb { white-space: nowrap; }
   /* A sheet of the product, as the app's own containers. */
   .front :global(.panel) { margin: 0; border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card), 0 24px 60px -30px light-dark(rgb(30 60 70 / 0.25), rgb(0 0 0 / 0.7)); } /* global: the front page's product pictures are the app's own panels set as cards on the page's art (wiki: The signed-out front page) */
 
-  .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(2rem, 4vw, 4rem); padding: clamp(5rem, 9vw, 8.5rem) var(--b-pad) 0; }
+  .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(2rem, 4vw, 4rem); padding: clamp(5rem, 9vw, 8.5rem) var(--b-pad) 0; } /* spacing: a public page's own composition, scaled to the window */
   /* Both pictures start on one line, whatever their words run to. */
   .pair section { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; grid-row: span 3; gap: 0; align-content: start; min-width: 0; }
-  .pair section > p { margin-bottom: 2rem; }
+  .pair section > p { margin-bottom: 2rem; } /* spacing: a public page's own composition, scaled to the window */
 
-  .section { padding: clamp(5rem, 9vw, 8.5rem) var(--b-pad) 0; }
+  .section { padding: clamp(5rem, 9vw, 8.5rem) var(--b-pad) 0; } /* spacing: a public page's own composition, scaled to the window */
   /* What githost does: nine areas as cards, each opening its part of /features, and then the
      way to the whole list, where someone who has read them is looking. */
-  .does > h2 { margin: 0 0 clamp(2rem, 4vw, 3rem); }
-  .does-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; list-style: none; margin: 0; padding: 0; }
-  .does-grid a { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; padding: 1.5rem 1.5rem 1.75rem; border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); color: inherit; text-decoration: none; transition: box-shadow 0.15s ease, transform 0.15s ease; }
+  .does > h2 { margin: 0 0 clamp(2rem, 4vw, 3rem); } /* spacing: a public page's own composition, scaled to the window */
+  .does-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; list-style: none; margin: 0; padding: 0; } /* spacing: a public page's own composition, scaled to the window */
+  .does-grid a { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; padding: 1.5rem 1.5rem 1.75rem; border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); color: inherit; text-decoration: none; transition: box-shadow 0.15s ease, transform 0.15s ease; } /* spacing: a public page's own composition, scaled to the window */
   .does-grid a:hover { box-shadow: var(--shadow-card), 0 0 0 1px var(--border-current); }
   .does-grid a:hover h3 { text-decoration: underline; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
   .does-grid a:focus-visible { outline: 2px solid var(--fg-accent); outline-offset: 2px; }
-  .does-all { display: flex; justify-content: center; margin: clamp(1.5rem, 3vw, 2.25rem) 0 0; padding-bottom: clamp(1rem, 2vw, 1.5rem); }
+  .does-all { display: flex; justify-content: center; margin: clamp(1.5rem, 3vw, 2.25rem) 0 0; padding-bottom: clamp(1rem, 2vw, 1.5rem); } /* spacing: a public page's own composition, scaled to the window */
   .does-i { display: inline-flex; color: var(--fg-accent); }
   .does-grid h3 { margin: 0.875rem 0 0; font-family: var(--display); font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; }
-  .does-grid p { margin: 0.5rem 0 0; font-size: 1rem; line-height: 1.5; color: var(--fg-muted); text-wrap: pretty; }
+  .does-grid p { margin: 0.5rem 0 0; font-size: 1rem; line-height: 1.5; color: var(--fg-muted); text-wrap: pretty; } /* spacing: a public page's own composition, scaled to the window */
   .does-grid code { font-size: 0.9em; overflow-wrap: anywhere; }
   @media (max-width: 63.99rem) { .does-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 39.99rem) { .does-grid { grid-template-columns: minmax(0, 1fr); } .does-grid a { padding: 1.25rem; } }
+  @media (max-width: 39.99rem) { .does-grid { grid-template-columns: minmax(0, 1fr); } .does-grid a { padding: 1.25rem; } } /* spacing: a public page's own composition, scaled to the window */
 
   /* ---- The close: the agents that build githost, over the deep. */
   /* By day the page goes down to it: clear water, then the deep. By night it's there already. */
   [data-scheme="dark"] { color-scheme: dark; --ground: #070a10; --b-line: var(--border-default); }
-  .abyss { margin-top: clamp(4rem, 7vw, 7rem); padding-top: var(--fall); --fall: 0rem; color: var(--fg-default); background: var(--ground); }
+  .abyss { margin-top: clamp(4rem, 7vw, 7rem); padding-top: var(--fall); --fall: 0rem; color: var(--fg-default); background: var(--ground); } /* spacing: a public page's own composition, scaled to the window */
   .front-foot { background: var(--ground); }
   @media (prefers-color-scheme: light) {
-    .abyss { margin-top: clamp(1rem, 2vw, 1.5rem); --fall: clamp(5.5rem, 8vw, 7.5rem); background: linear-gradient(in oklab 180deg, #f4f1ea, #e8eeea 9%, #cfe1e3 19%, #9dc0ca 31%, #5f8fa3 44%, #2f5c74 57%, #173349 70%, #0b1622 86%, #070a10) 0 0 / 100% calc(var(--fall) + 2.5rem) no-repeat #070a10; }
+    .abyss { margin-top: clamp(1rem, 2vw, 1.5rem); --fall: clamp(5.5rem, 8vw, 7.5rem); background: linear-gradient(in oklab 180deg, #f4f1ea, #e8eeea 9%, #cfe1e3 19%, #9dc0ca 31%, #5f8fa3 44%, #2f5c74 57%, #173349 70%, #0b1622 86%, #070a10) 0 0 / 100% calc(var(--fall) + 2.5rem) no-repeat #070a10; } /* spacing: a public page's own composition, scaled to the window */
   }
-  .close-text { position: relative; z-index: 1; padding: 0 var(--b-pad) 1.75rem; text-align: center; }
+  .close-text { position: relative; z-index: 1; padding: 0 var(--b-pad) 1.75rem; text-align: center; } /* spacing: a public page's own composition, scaled to the window */
   .close h2 { font-size: clamp(2.25rem, 1.2rem + 3.2vw, 4.25rem); letter-spacing: -0.035em; }
   .close-text p { margin: 0; font-size: 1.25rem; color: var(--fg-muted); }
   .close-text a, .begin p a { color: var(--fg-default); font-weight: 500; text-decoration-thickness: 1px; text-underline-offset: 0.25em; }
-  .begin { padding: clamp(2.5rem, 5vw, 4rem) var(--b-pad) clamp(5rem, 8vw, 7rem); text-align: center; }
-  .begin h2 { margin-bottom: 1.75rem; }
-  .begin p { margin: 1.75rem auto 0; max-width: 34rem; font-size: 1.25rem; line-height: 1.5; color: var(--fg-muted); text-wrap: balance; }
+  .begin { padding: clamp(2.5rem, 5vw, 4rem) var(--b-pad) clamp(5rem, 8vw, 7rem); text-align: center; } /* spacing: a public page's own composition, scaled to the window */
+  .begin h2 { margin-bottom: 1.75rem; } /* spacing: a public page's own composition, scaled to the window */
+  .begin p { margin: 1.75rem auto 0; max-width: 34rem; font-size: 1.25rem; line-height: 1.5; color: var(--fg-muted); text-wrap: balance; } /* spacing: a public page's own composition, scaled to the window */
   .close .hero-cta { justify-content: center; }
 
-  .front-foot { padding-top: 3rem; padding: var(--space-5) var(--b-pad) var(--space-6); border-top: 1px solid var(--b-line); font-size: var(--text-sm); color: var(--fg-muted); }
-  .front-foot p { margin: 0; display: flex; gap: var(--space-5); }
-  .foot-links { display: flex; gap: var(--space-4); }
+  .front-foot { padding-top: 3rem; padding: var(--space-5) var(--b-pad) var(--gap-section); border-top: 1px solid var(--b-line); font-size: var(--text-sm); color: var(--fg-muted); } /* spacing: a public page's own composition, scaled to the window */
+  .front-foot p { margin: 0; display: flex; gap: var(--space-5); } /* spacing: a public page's own composition, scaled to the window */
+  .foot-links { display: flex; gap: var(--gap-rows); }
   .front-foot a { color: var(--fg-muted); }
 
   @media (max-width: 63.99rem) {
-    .ch, .pair { gap: 2rem; }
+    .ch, .pair { gap: 2rem; } /* spacing: a public page's own composition, scaled to the window */
   }
   /* Only a phone stacks a picture under its words; anywhere wider, the smallest tablet too, they sit side by side. */
   @media (max-width: 43.99rem) {
     .ch, .ch.flip, .pair { grid-template-columns: minmax(0, 1fr); }
     .ch.flip .ch-text { order: 0; }
-    .pair { gap: 5rem; }
+    .pair { gap: 5rem; } /* spacing: a public page's own composition, scaled to the window */
     .pair section { display: block; }
   }
   @media (max-width: 47.99rem) {
-    .front-nav { padding-block: 1.125rem; }
-    .front-nav ul { gap: var(--space-4); }
+    .front-nav { padding-block: 1.125rem; } /* spacing: a public page's own composition, scaled to the window */
+    .front-nav ul { gap: var(--gap-rows); }
     /* A phone has no room for three; the hero's "Read the docs" is the way to the docs. */
     .nav-docs { display: none; }
     /* With Pricing too, a 390 phone is 2px short at the wider gap. */
-    .front-nav ul:has(a[href="/pricing"]) { gap: var(--space-3); }
+    .front-nav ul:has(a[href="/pricing"]) { gap: var(--space-parts); }
     /* What githost does: the icon beside its title, so nine areas don't run to nine screens. */
-    .does-grid a { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.625rem; align-items: center; padding: 1rem 1.25rem 1.125rem; }
+    .does-grid a { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.625rem; align-items: center; padding: 1rem 1.25rem 1.125rem; } /* spacing: a public page's own composition, scaled to the window */
     .does-grid h3 { margin: 0; font-size: 1.125rem; }
-    .does-grid p { grid-column: 1 / -1; margin-top: 0.375rem; }
+    .does-grid p { grid-column: 1 / -1; margin-top: 0.375rem; } /* spacing: a public page's own composition, scaled to the window */
   }
   /* The narrowest phones have room for two beside the mark; pricing is also under Features. */
   @media (max-width: 23.99rem) {

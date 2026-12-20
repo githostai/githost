@@ -481,6 +481,10 @@ const ITEM: Projects.ItemVal = {
       labels: [{ name: "bug", color: "d73a4a", description: null }],
       milestone: null,
       parent: null,
+      parentTitle: null,
+      draft: false,
+      linkedPulls: [],
+      reviewers: [],
       subIssues: { total: 0, completed: 0 },
       createdAt: 1,
       updatedAt: 1,
@@ -776,6 +780,62 @@ describe("gh's recorded GraphQL texts", () => {
     });
 });
 
+describe("a Project's items whose repositories' owners weren't all asked", () => {
+  const unasked: Projects.ItemVal = {
+    ...ITEM,
+    content: { type: "Redacted", unasked: true },
+    values: [],
+  };
+  const answering = (body: object) =>
+    fakeWorld({
+      repo: graphqlRepo,
+      tenant: graphqlTenant,
+      project: (s) =>
+        /^\/(views\/\d+\/)?items(\/1)?(\?|$)/.test(s.path)
+          ? { status: 200, body: { ...FRAMED, ...body } }
+          : graphqlProject(s),
+    });
+  const rest = (w: ReturnType<typeof answering>, path: string) =>
+    call(w, "GET", "/api/v3/users/mona/projectsV2/1" + path, {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+
+  it("GraphQL fails such an item, to be tried again, and never calls it REDACTED", async () => {
+    const r = await gql(
+      answering({ page: { rows: [unasked], total: 1, after: null } }),
+      'query{user(login:"mona"){projectV2(number:1){items(first:5){nodes{type content{__typename}}}}}}',
+    );
+    const a = answerOf(r);
+    expect(JSON.stringify(a.errors)).toContain("try again");
+    expect(JSON.stringify(a.data)).not.toContain("REDACTED");
+  });
+
+  it("REST asks for a whole view three times at most, then says 202 with a Link that goes on", async () => {
+    const w = answering({
+      page: { rows: [], total: 0, after: "Qz" },
+      unasked: true,
+    });
+    const r = await rest(w, "/views/1/items?per_page=5");
+    expect(r.status).toBe(202);
+    expect(r.body).toEqual([]);
+    expect(r.headers.get("Link")).toMatch(/after=Qz.*rel="next"/);
+    expect(
+      w.sent
+        .filter((s) => s.path.startsWith("/views/1/items"))
+        .map((s) => s.path),
+    ).toEqual([
+      "/views/1/items?first=5&texts=1&whole=1",
+      "/views/1/items?first=5&after=Qz&texts=1&whole=1",
+      "/views/1/items?first=5&after=Qz&texts=1&whole=1",
+    ]);
+  });
+
+  it("REST answers 503 for one item whose owner didn't answer, not an item without content", async () => {
+    const r = await rest(answering({ item: unasked }), "/items/1");
+    expect(r.status).toBe(503);
+  });
+});
+
 describe("a Project item's repository", () => {
   // Every Repository field GitHub never answers null, as gh and other clients may ask for it.
   const WHOLE =
@@ -1018,6 +1078,116 @@ describe("a Project's status updates (GitHub's ProjectV2StatusUpdate)", () => {
       ["PATCH", "/status-updates/4", { status: "COMPLETE", targetDate: null }],
       ["DELETE", "/status-updates/4", null],
     ]);
+  });
+});
+
+describe("a Project's multi-select field (GitHub's ProjectV2MultiSelectField)", () => {
+  const option = (id: string, name: string): Projects.FieldOption => ({
+    id,
+    name,
+    color: "BLUE",
+    description: "",
+  });
+  const AREAS = field(23, "Areas", "MULTI_SELECT", [
+    option("w", "Web"),
+    option("a", "API"),
+    option("d", "Docs"),
+  ]);
+  const world = () => {
+    const fields = [...FIELDS, AREAS];
+    const framed = { project: PROJECT, fields };
+    // Chosen in another order than the field's.
+    const item: Projects.ItemVal = {
+      ...ITEM,
+      values: [{ fieldId: 23, kind: "options", optionIds: ["a", "w"] }],
+    };
+    return fakeWorld({
+      repo: graphqlRepo,
+      tenant: graphqlTenant,
+      project: (s) => {
+        if (s.path === "/")
+          return {
+            status: 200,
+            body: { ...PROJECT_VIEW, fieldVals: fields, fields: fields.length },
+          };
+        if (s.path === "/fields" && s.method === "POST")
+          return { status: 201, body: { ...framed, field: AREAS } };
+        if (s.path.split("?")[0] === "/items" && s.method === "GET")
+          return {
+            status: 200,
+            body: {
+              ...framed,
+              page: { rows: [item, DRAFT], total: 2, after: null },
+            },
+          };
+        return graphqlProject(s);
+      },
+    });
+  };
+
+  it("answers its options, and what an item holds in the field's order, nothing where it holds none", async () => {
+    const r = await gql(
+      world(),
+      'query{user(login:"mona"){projectV2(number:1){field(name:"Areas"){... on ProjectV2MultiSelectField{name dataType multiSelectOptions(names:["web","DOCS"]){id name color}}} items(first:5){nodes{fieldValueByName(name:"Areas"){... on ProjectV2ItemFieldMultiSelectValue{value options{id name} field{... on ProjectV2MultiSelectField{name}}}}}}}}}',
+    );
+    bounded(r);
+    const a = answerOf(r);
+    expect(a.errors).toEqual([]);
+    expect(a.data).toEqual({
+      user: {
+        projectV2: {
+          field: {
+            name: "Areas",
+            dataType: "MULTI_SELECT",
+            multiSelectOptions: [
+              { id: "w", name: "Web", color: "BLUE" },
+              { id: "d", name: "Docs", color: "BLUE" },
+            ],
+          },
+          items: {
+            nodes: [
+              {
+                fieldValueByName: {
+                  value: "Web, API",
+                  options: [
+                    { id: "w", name: "Web" },
+                    { id: "a", name: "API" },
+                  ],
+                  field: { name: "Areas" },
+                },
+              },
+              { fieldValueByName: null },
+            ],
+          },
+        },
+      },
+    });
+  });
+
+  it("is made with its options, and sets every option an item holds in one value", async () => {
+    const w = world();
+    const project = projectNodeId("ProjectV2", PROJECT.id);
+    const made = await gql(
+      w,
+      `mutation{createProjectV2Field(input:{projectId:"${project}",name:"Areas",dataType:MULTI_SELECT,multiSelectOptions:[{name:"Web",color:BLUE,description:""}]}){projectV2Field{... on ProjectV2MultiSelectField{id name}}}}`,
+    );
+    expect(answerOf(made).errors).toEqual([]);
+    expect(w.sent.find((s) => s.path === "/fields")?.body).toMatchObject({
+      dataType: "MULTI_SELECT",
+      options: [{ id: null, name: "Web", color: "BLUE", description: "" }],
+    });
+    const fieldId = projectNodeId("ProjectV2MultiSelectField", PROJECT.id, 23);
+    const itemId = projectNodeId("ProjectV2Item", PROJECT.id, 1);
+    await gql(
+      w,
+      `mutation{updateProjectV2ItemFieldValue(input:{projectId:"${project}",itemId:"${itemId}",fieldId:"${fieldId}",value:{multiSelectOptionIds:["w","d"]}}){projectV2Item{id}}}`,
+    );
+    expect(
+      w.sent.find((s) => s.method === "PATCH" && s.path.startsWith("/items/"))
+        ?.body,
+    ).toMatchObject({
+      values: [{ fieldId: 23, value: { optionIds: ["w", "d"] } }],
+    });
   });
 });
 
@@ -2926,6 +3096,7 @@ describe("links to issues in other repositories", () => {
                 createdAt: 1,
                 archived: false,
                 description: null,
+                topics: [],
                 defaultBranch: "main",
                 parentId: null,
                 updatedAt: 2,
@@ -3610,6 +3781,12 @@ describe("search, and gh pr status", () => {
     expect(answerOf(r2).errors).toEqual([]);
     expect(answerOf(r2).data).toMatchObject({ search: { issueCount: 7 } });
     expect(reads(next, "/reads/reviews")[0]).toContain("cursor=c1");
+    const oldest = finding();
+    const r3 = await gql(oldest, q, {
+      q: "repo:acceptance/pin no:assignee sort:created-asc",
+    });
+    expect(answerOf(r3).errors).toEqual([]);
+    expect(reads(oldest, "/reads/reviews")[0]).toContain("order=created-asc");
   });
 
   it("finds nothing for a login nobody has, with no search made", async () => {
@@ -3650,6 +3827,11 @@ describe("search, and gh pr status", () => {
       "a qualifier it can't apply",
       '{ search(query: "repo:a/b reason:completed", type: ISSUE, first: 5){ issueCount } }',
       "reason:completed",
+    ],
+    [
+      "an order it can't read in",
+      '{ search(query: "repo:a/b sort:comments", type: ISSUE, first: 5){ issueCount } }',
+      "sort:comments",
     ],
     [
       "the status of more than 30 pulls",

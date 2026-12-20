@@ -180,6 +180,8 @@ interface WikiSync {
    * to every reader and writer), and back, with its pages, when it's turned on again.
    */
   readonly hasWiki: boolean;
+  /** The parent's row's last change: the wiki's own, unless it changed later. */
+  readonly updatedAt: number;
 }
 
 /** One page a wiki hands its repository: as it stands now, or null for gone (wiki-index-ops.ts share). */

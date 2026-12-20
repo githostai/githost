@@ -12,6 +12,7 @@ export interface RepoFacts {
   readonly visibility: "public" | "private" | "internal";
   readonly description: string | null;
   readonly homepage: string | null;
+  readonly topics: readonly string[];
   /** A branch name (a `refs/heads/` prefix is taken off); null for an empty repository, as GitHub. */
   readonly defaultBranch: string | null;
   readonly parentId: number | null;
@@ -47,6 +48,8 @@ export interface RepoShaping {
   readonly protectedRefs?: readonly string[] | undefined;
   /** Its public forks, where the facts come with them (the Repo's view); else 0. */
   readonly forksCount?: number | undefined;
+  /** How many watch it, where the facts come with it (the Repo's view); else 0. */
+  readonly subscribersCount?: number | undefined;
   /** Its open issues and pull requests together, as GitHub counts them, where the Repo's view comes with them; else 0. */
   readonly openIssues?: number | undefined;
 }
@@ -155,7 +158,7 @@ export function repoUnscopedShape(
     archived: r.settings.archived,
     disabled: false,
     visibility: r.visibility,
-    topics: [],
+    topics: r.topics,
     default_branch:
       r.defaultBranch === null
         ? null
@@ -219,6 +222,7 @@ export function repoShape(r: RepoFacts, s: RepoShaping) {
     ...repoUnscopedShape(r, s),
     ...mergeSettingsShape(r, s.role),
     ...securityShape(r, s.role),
+    subscribers_count: s.subscribersCount ?? 0,
     permissions: permissionsOf(s.role),
     // Ours.
     role_name: s.role,
@@ -299,6 +303,7 @@ export function repoMinimalShape(
  */
 export interface RepoListedFacts {
   readonly description: string | null;
+  readonly topics: readonly string[];
   /** A bare branch name or a full ref; null before the first push. */
   readonly defaultBranch: string | null;
   /** The repository this is a fork of; null when it isn't one. */
@@ -326,6 +331,7 @@ export function repoListShape(
     ...("defaultBranch" in r
       ? {
           description: r.description,
+          topics: r.topics,
           fork: r.parentId !== null,
           default_branch:
             r.defaultBranch === null

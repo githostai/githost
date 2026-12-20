@@ -46,10 +46,7 @@ describe("the scheduled backup's reads", () => {
       ["/api/admin/signin", "/api/admin/signin"],
       ["/api/admin/accounts/mona", "/api/admin/accounts/:name"],
       ["/api/admin/accounts/mona%2Fscout", "/api/admin/accounts/:name"],
-      [
-        "/api/v3/admin/accounts/mona/plan",
-        "/api/v3/admin/accounts/:login/plan",
-      ],
+      ["/api/admin/accounts/mona/plan", "/api/admin/accounts/:login/plan"],
       [
         "/api/admin/orgs/acceptance/members?limit=100&after=",
         "/api/admin/orgs/:org/members",
@@ -133,14 +130,20 @@ describe("the scheduled backup's reads", () => {
       204,
     );
     const at = `/api/repos/acceptance/pin/export/${ID}`;
-    for (const what of ["collaborators", "teams", "shut-out"])
+    for (const what of [
+      "collaborators",
+      "teams",
+      "shut-out",
+      "invitations",
+      "makers",
+    ])
       expect((await call(w, "GET", `${at}/${what}`, { auth })).status).toBe(
         200,
       );
     const sent = w.sent.filter(
       (s) => s.to === "repo-service" || s.to === "tenant",
     );
-    expect(sent).toHaveLength(9);
+    expect(sent).toHaveLength(11);
     for (const s of sent) {
       expect(await claimAt(s, "repo")).toEqual({
         iss: "api",
@@ -151,7 +154,7 @@ describe("the scheduled backup's reads", () => {
     }
     // Her standing was never asked of a repository or a Tenant: auth's word, once a request.
     expect(w.sent.filter((s) => s.path === "/service/site-admin")).toHaveLength(
-      9,
+      11,
     );
   });
 
@@ -194,7 +197,7 @@ describe("the scheduled backup's reads", () => {
       ["POST", `/api/repos/acme/pin/restore/${ID}/commit`],
       ["POST", "/api/repos/acme/pin/restore/publish"],
       ["PUT", "/api/admin/accounts/mona%2Fscout/grant"],
-      ["PUT", "/api/v3/admin/accounts/mona/plan"],
+      ["PUT", "/api/admin/accounts/mona/plan"],
       ["GET", "/api/v3/user"],
       ["GET", "/api/instance/x"],
       ["GET", "/api/admin/backup"],
@@ -202,10 +205,11 @@ describe("the scheduled backup's reads", () => {
       ["GET", "/api/admin/restore"],
       ["POST", "/api/admin/restore"],
       ["POST", "/api/instance"],
-      ["GET", "/api/v3/admin/accounts/mona/caps"],
+      ["GET", "/api/admin/accounts/mona/caps"],
       ["POST", "/api/admin/repos"],
       ["GET", "/api/v3/users/mona/projectsV2/1/items"],
       ["POST", "/api/admin/accounts/mona/statuses"],
+      ["POST", "/api/admin/accounts/mona/audit"],
       ["POST", "/api/admin/projects/restore"],
       ["POST", `/api/admin/projects/7/restore/${ID}/commit`],
       ["GET", "/api/admin/projects/7%2F8/export/x"],

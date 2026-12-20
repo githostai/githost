@@ -4,12 +4,18 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0002 from "../../migrations/watches-repo/0002-tables.sql";
+import migration0003 from "../../migrations/watches-repo/0003-fewer-indexes.sql";
+import migration0004 from "../../migrations/watches-repo/0004-glob-count.sql";
+import migration0005 from "../../migrations/watches-repo/0005-once-count.sql";
 import type * as Repo from "../repo/repo.ts";
 import * as Watches from "./watches.ts";
 import { prefixOf as prefixOfGlob } from "./watches-glob.ts";
 
 const watchesMigrations: readonly Migration[] = [
   { aspect: "watches", version: 2, name: "tables", sql: migration0002 },
+  { aspect: "watches", version: 3, name: "fewer-indexes", sql: migration0003 },
+  { aspect: "watches", version: 4, name: "glob-count", sql: migration0004 },
+  { aspect: "watches", version: 5, name: "once-count", sql: migration0005 },
 ];
 
 const VERSIONS_TABLE = "watches_versions";
@@ -106,10 +112,15 @@ function selectAllWatchRefs(sql: SqlStorage): Watches.Ref[] {
     .toArray();
 }
 
-/** Globs the repository holds, over every watcher. */
+/** Globs the repository holds, over every watcher: watch_glob_count's one row, kept by triggers. */
 function countGlobs(sql: SqlStorage): number {
-  return sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM watch_globs").one()
-    .n;
+  return (
+    sql
+      .exec<{ globs: number }>(
+        "SELECT globs FROM watch_glob_count WHERE one = 1",
+      )
+      .toArray()[0]?.globs ?? 0
+  );
 }
 
 /** Index the globs of `w`, a watch on paths (none, for one on a thing). */
@@ -196,10 +207,13 @@ function putWatch(sql: SqlStorage, w: Watches.Val): Watches.Val {
   );
 }
 
+/** A watch's globs go, from under the ref its row still names: call before the row changes. */
 function deleteGlobs(sql: SqlStorage, ref: Watches.Ref): void {
   sql
     .exec(
-      "DELETE FROM watch_globs WHERE account_id = ? AND watch_id = ? RETURNING glob",
+      "DELETE FROM watch_globs INDEXED BY watch_globs_ref_watch WHERE " +
+        "ref = (SELECT ref FROM watches WHERE account_id = ?1 AND watch_id = ?2) " +
+        "AND account_id = ?1 AND watch_id = ?2 RETURNING glob",
       ref.accountId,
       ref.watchId,
     )
@@ -280,9 +294,17 @@ function selectNextExpiry(sql: SqlStorage): number | null {
 
 /** How many things `accountId` waits on here, or (null) everyone does. */
 function countOnce(sql: SqlStorage, accountId: Repo.AccountId | null): number {
+  if (accountId === null)
+    return (
+      sql
+        .exec<{
+          watches: number;
+        }>("SELECT watches FROM watch_once_count WHERE one = 1")
+        .toArray()[0]?.watches ?? 0
+    );
   return sql
     .exec<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM watches WHERE thing IS NOT NULL AND (?1 IS NULL OR account_id = ?1)",
+      "SELECT COUNT(*) AS n FROM watches WHERE account_id = ? AND thing IS NOT NULL",
       accountId,
     )
     .one().n;

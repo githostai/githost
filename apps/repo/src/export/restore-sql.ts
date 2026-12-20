@@ -19,6 +19,7 @@
 // the restore's (`committing`): RepoDomain answers nothing else and holds its queue. A commit that
 // ends unfinished is undone, a step at a time too.
 import * as EventsSql from "../events/events-sql.ts";
+import * as PacksSql from "../packs/packs-sql.ts";
 import { SLOTS } from "../replication/replication-ops.ts";
 import type {
   DurableObjectStorage,
@@ -45,6 +46,14 @@ interface RestoreManifest {
   }[];
   readonly packs: readonly { readonly key: string; readonly bytes: number }[];
   readonly prefixes: readonly string[];
+  /**
+   * It was deleted and could still be undeleted: by whom, by the source's id (null for nobody), and
+   * for how long yet.
+   */
+  readonly deleted: {
+    readonly by_id: number | null;
+    readonly left_ms: number;
+  } | null;
 }
 
 const q = (name: string): string => `"${name.replaceAll('"', '""')}"`;
@@ -119,6 +128,21 @@ function isIds(v: unknown): v is Record<string, IdKind> {
   );
 }
 
+/** A manifest's `deleted`: null in one of a repository that was there; undefined when it's malformed. */
+function deletionOf(v: unknown): RestoreManifest["deleted"] | undefined {
+  // Absent from a backup made before it held deleted ones.
+  if (v === null || v === undefined) return null;
+  if (!isObject(v)) return undefined;
+  const { by_id, left_ms } = v;
+  // Absent: nobody, as a backup made before it was kept has it.
+  const by = by_id === undefined ? null : by_id;
+  if (by !== null && !(typeof by === "number" && Number.isSafeInteger(by)))
+    return undefined;
+  return typeof left_ms === "number" && left_ms >= 0
+    ? { by_id: by, left_ms }
+    : undefined;
+}
+
 /**
  * `v` as a manifest a restore reads, or a reason it isn't one: the format first, then the shape.
  * Only what a restore reads is kept.
@@ -158,8 +182,12 @@ function restorable(v: unknown, format: number): RestoreManifest | string {
       return "the manifest's packs are each {key, r2, bytes, objects}";
     keptPacks.push({ key: p.key, bytes: p.bytes });
   }
+  const deleted = deletionOf(v.deleted);
+  if (deleted === undefined)
+    return "the manifest's deleted is {at, by, by_id, left_ms}, or null";
   return {
     format,
+    deleted,
     repo: {
       id: repo.id,
       full_name: repo.full_name,
@@ -272,6 +300,11 @@ type Phase =
   | "forward"
   /** What an export leaves out as derived, built again from the rows a page at a time (`step`, `after`). */
   | "derive"
+  /**
+   * Whole, of one the backup has as deleted: it waits for what's put back around it, and answers
+   * nobody meanwhile, until it's marked deleted (restore-ops.ts markDeleted) or undone.
+   */
+  | "held"
   /** Ended unfinished (dropped, or its time up): the rows it moved taken out a step at a time. */
   | "undo"
   /** Committed: what's left is only this, so the commit asked again answers as it did. */
@@ -282,6 +315,7 @@ const PHASES: readonly Phase[] = [
   "rows",
   "forward",
   "derive",
+  "held",
   "undo",
   "done",
 ];
@@ -391,7 +425,7 @@ function readHeld(sql: SqlStorage): Held | undefined {
   if (!stateHere(sql)) return undefined;
   const [r] = sql
     .exec<{ id: string; phase: string; until: number }>(
-      "SELECT restore_id AS id, phase, until FROM _r_state WHERE phase IN ('rows', 'forward', 'derive', 'undo')",
+      "SELECT restore_id AS id, phase, until FROM _r_state WHERE phase IN ('rows', 'forward', 'derive', 'held', 'undo')",
     )
     .toArray();
   return r === undefined
@@ -415,6 +449,12 @@ function setPhase(
     after,
     id,
   );
+}
+
+/** Restore `id` is whole and held, until `until` at the latest. */
+function hold(sql: SqlStorage, id: string, until: number): void {
+  setPhase(sql, id, "held");
+  sql.exec("UPDATE _r_state SET until = ? WHERE restore_id = ?", until, id);
 }
 
 /** The people map: source ids to this instance's. */
@@ -559,7 +599,10 @@ const REPO_SETTINGS = [
   "homepage",
   "default_branch",
   "settings",
+  "archived_at",
   "created_at",
+  "updated_at",
+  "pushed_at",
 ];
 
 const CREATES =
@@ -686,8 +729,10 @@ function dropAspects(
 ): void {
   const owner = owners(list);
   for (const t of [...owner.keys()].reverse())
-    if (rebuilt.has(owner.get(t) ?? ""))
+    if (rebuilt.has(owner.get(t) ?? "")) {
+      writing(sql, t);
       sql.exec(`DROP TABLE IF EXISTS ${q(t)}`);
+    }
   sql.exec(
     "DELETE FROM _migrations WHERE aspect IN (SELECT value FROM json_each(?))",
     JSON.stringify([...rebuilt]),
@@ -712,6 +757,14 @@ function encodeRow(
 }
 
 /**
+ * A write to `table` by its name, as a restore makes it: the pack list an object keeps in memory
+ * (PacksSql.selectPacks) is read again after a write to packs, as after PacksSql's own writes.
+ */
+function writing(sql: SqlStorage, table: string): void {
+  if (table === "packs") PacksSql.forgetPacks(sql);
+}
+
+/**
  * `row`, as encodeRow keeps it, put in whole as `table`'s one row, by the columns the table has: never
  * by an update, which the audit log (repo/0002) would record as a change.
  */
@@ -722,6 +775,7 @@ function putWhole(
 ): void {
   const cols = new Set(columnsOf(sql, table));
   const use = Object.entries(row).filter(([c]) => cols.has(c));
+  writing(sql, table);
   sql.exec(`DELETE FROM ${q(table)}`);
   sql.exec(
     `INSERT INTO ${q(table)} (${use.map(([c]) => q(c)).join(", ")}) VALUES (${use.map(() => "?").join(", ")})`,
@@ -871,6 +925,11 @@ function adjust(
       return undefined;
     case "release_assets":
       return get("state") === "uploading" ? undefined : out;
+    case "images":
+      // A gone image's bytes were deleted; its row only held a place under the uploader's cap.
+      return get("state") === "uploading" || (get("gone_at") ?? null) !== null
+        ? undefined
+        : out;
     case "ci_checks":
       if (get("kind") === "job" && unfinished()) {
         set("status", "completed");
@@ -997,6 +1056,7 @@ function moveSome(
           use.map(([, i]) => decode(vals[i])),
         );
         if (row === undefined) continue;
+        writing(sql, t);
         sql.exec(
           `INSERT OR REPLACE INTO ${q(t)} (${use.map(([c]) => q(c)).join(", ")}) VALUES (${use.map(() => "?").join(", ")})`,
           ...row,
@@ -1140,6 +1200,7 @@ function deleteSome(sql: SqlStorage, t: string, limit: number): number {
         .toArray()
         .map((c) => q(c.name))
         .join(", ")})`;
+  writing(sql, t);
   return sql
     .exec(
       `DELETE FROM ${q(t)} WHERE ${key} IN (SELECT ${key.replace(/^\(|\)$/g, "")} FROM ${q(t)} LIMIT ?) RETURNING 1`,
@@ -1252,6 +1313,7 @@ export {
   insertRows,
   insertUpload,
   finish,
+  hold,
   forward,
   madeByRestore,
   moveRows,

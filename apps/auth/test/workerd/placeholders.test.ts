@@ -129,7 +129,10 @@ async function sealOf(agent: Agent): Promise<string> {
 const entityOf = (id: number) =>
   runInDurableObject(stub(id), (instance) => {
     if (!(instance instanceof AccountDomain)) throw new Error("not an Account");
-    const context = instance.initContext();
+    const context = instance.initContext(
+      reads(env.directory),
+      reads(env.signin),
+    );
     if (context === undefined) throw new Error("not constructed");
     return context.entity;
   });
@@ -335,7 +338,6 @@ describe("a placeholder agent", () => {
           runner: "r-none",
           goal: null,
           message: null,
-          role: null,
           fresh: true,
           resume: false,
         },

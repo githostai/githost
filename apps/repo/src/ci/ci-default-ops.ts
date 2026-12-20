@@ -17,6 +17,7 @@
 import { isBuiltinBot } from "@githost/directory/read";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import * as Acts from "../acts/acts.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import { codeGrant } from "../code/code-ops.ts";
@@ -25,6 +26,7 @@ import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { eventBody } from "../webhooks/webhooks-body.ts";
 import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
+import type * as CiAsks from "./ci-asks.ts";
 import { nextRun, runAfter, type Schedule } from "./ci-cron.ts";
 import * as CiDefaultSql from "./ci-default-sql.ts";
 import * as CiDispatchOps from "./ci-dispatch-ops.ts";
@@ -276,8 +278,8 @@ function readAlready(
   }
   if (push["workflows"] !== false || CiDefaultSql.schedules(sql).length > 0)
     return false;
-  CiDefaultSql.clearListeners(sql);
-  CiRunsSql.clearAsks(sql);
+  CiDefaultSql.putListeners(sql, []);
+  CiRunsSql.putAsks(sql, new Map());
   CiDefaultSql.setRead(sql, next);
   return true;
 }
@@ -320,8 +322,9 @@ async function learn(
     const gone = new Map(
       CiDefaultSql.schedules(sql).map((s) => [s.path + "\n" + keyOf(s), s]),
     );
-    CiDefaultSql.clearListeners(sql);
-    CiRunsSql.clearAsks(sql);
+    const asks = new Map<string, readonly CiAsks.Ask[]>();
+    const listeners: CiDefaultSql.Listener[] = [];
+    countItems(files.length);
     for (const { path, content } of files) {
       const on = listeningOf(content);
       // A file that doesn't parse listens for nothing: its push's run says what's wrong with it.
@@ -333,9 +336,9 @@ async function learn(
         { path, name },
         now,
       );
-      CiRunsSql.setAsks(sql, path, on.asks);
+      asks.set(path, on.asks);
       for (const e of on.events)
-        CiDefaultSql.insertListener(sql, e.event, path, e.types);
+        listeners.push({ event: e.event, path, types: e.types });
       const wanted = new Map(on.schedules.map((s) => [keyOf(s), s]));
       const added = [...wanted].flatMap(([key, s]) =>
         gone.delete(path + "\n" + key) ? [] : [s],
@@ -361,6 +364,8 @@ async function learn(
       if (problem !== null && commit !== null)
         refuse(context, path, name, commit, next, problem);
     }
+    CiRunsSql.putAsks(sql, asks);
+    CiDefaultSql.putListeners(sql, listeners);
     for (const s of gone.values()) CiDefaultSql.deleteSchedule(sql, s);
     CiDefaultSql.setRead(sql, next);
     if (runsSchedules(entity)) arm(sql);
@@ -452,6 +457,7 @@ async function receiveTrigger(
   const on = defaultEventOf(event);
   if (on === undefined) return;
   const workflows = CiDefaultSql.listening(sql, on.event, on.action);
+  countItems(workflows.length);
   if (workflows.length === 0) return;
   let payload: Record<string, unknown>;
   try {
@@ -545,7 +551,9 @@ function fireDue(
       entity.visibility === "public" &&
       state.activeAt !== null &&
       state.activeAt < now - IDLE_MS;
-    for (const s of CiDefaultSql.due(sql, now, SCHEDULE_BATCH)) {
+    const due = CiDefaultSql.due(sql, now, SCHEDULE_BATCH);
+    countItems(due.length);
+    for (const s of due) {
       if (idle) {
         CiRunsSql.setWorkflowState(sql, s.path, "disabled_inactivity", now);
         stop(sql, s.path);
@@ -595,6 +603,10 @@ function setEnabled(
   CiDefaultSql.markActive(sql, now);
   start(sql, path, now);
   if (runsSchedules(context.entity)) arm(sql);
+  // Its workflows not read here yet (a restored repository's, until a push): read now, so enabling
+  // starts its schedules, as GitHub's does.
+  if (CiDefaultSql.unread(sql, refOf(context.entity)) !== undefined)
+    enqueue(sql, { type: "ci/learn" }, now);
 }
 
 export type { CiDefaultMessage as Message };

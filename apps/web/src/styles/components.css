@@ -14,7 +14,7 @@
   overflow: clip;
 }
 .list > li {
-  padding: var(--space-3) var(--space-4);
+  padding: var(--pad-row);
   border-bottom: 1px solid var(--border-muted);
 }
 .list > li:last-child {
@@ -29,7 +29,7 @@ label {
 .field {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-pair);
 }
 .hint {
   color: var(--fg-muted);
@@ -48,10 +48,12 @@ select {
   font: inherit;
   font-size: var(--text-sm);
   color: var(--fg-default);
-  background: var(--bg-canvas);
+  /* The color alone: a shorthand here would clear the select's chevron (below) on a
+     <select class="input">, as .input outranks select. */
+  background-color: var(--bg-canvas);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-control);
-  padding: var(--space-1) var(--space-3);
+  padding: var(--space-pair) var(--space-3) /* spacing: a control's own padding */;
   min-height: var(--control-md);
   width: 100%;
 }
@@ -68,7 +70,7 @@ input[type="search"]:not(:hover, :focus)::-webkit-search-cancel-button {
    forced colors the native control comes back and draws its own arrow in system colors. */
 select {
   appearance: none;
-  padding-right: 36px;
+  padding-right: 36px; /* spacing: room for the control set over it */
   background-image:
     linear-gradient(
       45deg,
@@ -88,14 +90,14 @@ select {
   text-overflow: ellipsis;
 }
 select[multiple] {
-  padding-right: var(--space-3);
+  padding-right: var(--space-3) /* spacing: a control's own padding */;
   background-image: none;
 }
 @media (forced-colors: active) {
   select {
     appearance: auto;
     background-image: none;
-    padding-right: var(--space-3);
+    padding-right: var(--space-3) /* spacing: a control's own padding */;
   }
 }
 :is(input, textarea, select)::placeholder {
@@ -108,7 +110,7 @@ input.mono {
 }
 textarea {
   min-height: 6rem;
-  padding-block: var(--space-2);
+  padding-block: var(--space-inline);
   resize: vertical;
   line-height: var(--lh-normal);
 }
@@ -124,7 +126,7 @@ input[readonly] {
 }
 .input-group {
   display: flex;
-  gap: var(--space-1);
+  gap: var(--space-pair);
 }
 .input-group .input {
   flex: 1;
@@ -133,7 +135,7 @@ input[readonly] {
 .clone-url {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-pair);
   min-width: 0;
 }
 .clone-label {
@@ -159,14 +161,14 @@ legend {
   font-weight: var(--fw-medium);
   font-size: var(--text-sm);
   padding: 0;
-  margin-bottom: var(--space-1);
+  margin-bottom: var(--space-pair);
 }
 /* A check or radio and its words: the words (a name, a hint) share a baseline, and the box centers on
    the capitals of their first line, however many lines a hint under them takes. */
 .choice {
   display: flex;
   align-items: baseline;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   font-weight: var(--fw-normal);
   min-height: 24px;
 }
@@ -285,7 +287,7 @@ legend {
 dl.facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-inline) var(--gap-rows);
   margin: 0;
   /* Baselines, so a smaller monospace value (a login, a URL) lines up with its label. */
   align-items: baseline;
@@ -307,7 +309,7 @@ dl.facts dd {
 dl.summary {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3) var(--space-7);
+  gap: var(--space-parts) var(--gap-columns);
   margin: 0;
 }
 dl.summary > div {
@@ -327,13 +329,14 @@ dl.summary dd {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 var(--gap);
+  gap: 0 var(--gap); /* spacing: the separator's own measure, shared with its dot */
   min-width: 0;
   font-size: var(--text-sm);
 }
 dl.summary dd::before {
   content: "\200b";
   line-height: 1.5rem;
+  /* spacing: the separator's own measure, shared with its dot */
   margin-inline-end: calc(
     -1 * var(--gap)
   ); /* spacing: the strut takes no room */
@@ -343,13 +346,13 @@ dl.summary dd::before {
 @media (max-width: 39.99rem) {
   dl.summary {
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-pair);
   }
   dl.summary > div {
     display: grid;
     grid-template-columns: 6.5rem minmax(0, 1fr);
     align-items: baseline;
-    gap: var(--space-3);
+    gap: var(--space-parts);
   }
 }
 
@@ -359,7 +362,7 @@ dl.summary dd::before {
   width: 0.5rem;
   height: 0.5rem;
   border-radius: var(--radius-full);
-  margin-right: var(--space-1);
+  margin-right: var(--space-pair);
   background: var(--fg-muted);
   vertical-align: 0.05em;
 }

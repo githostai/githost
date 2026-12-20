@@ -440,7 +440,7 @@ export type CodeAction =
   | "markdown"
   | "readme"
   | "branches"
-  | "record"
+  | "config"
   | "workflows"
   | "merge"
   | "make"
@@ -720,98 +720,10 @@ export interface CodeBranches {
   }[];
 }
 
-/** A commit as the record pass names it (crates/engine/src/record.rs): time in ms, its git author. */
-export interface CodeRecordCommit {
-  sha: string;
-  subject: string;
-  at: number;
-  author: { name: string; email: string };
-  merge?: boolean;
-}
-
-/** A status document as the record pass reads it: at most 16 KiB per project. */
-export interface CodeRecordDoc {
-  path: string;
-  branch: string;
-  markdown: string | null;
-  html?: string;
-  truncated: boolean;
-  too_large?: number;
-  last: CodeRecordCommit | null;
-}
-
-/** A project: a directory holding a status or plan file ("" is the root). */
-export interface CodeRecordProject {
-  path: string;
-  name: string;
-  /** Its status file's first line, when that's a level-one heading. */
-  heading: string | null;
-  parent: string | null;
-  status_path: string | null;
-  status_line: string | null;
-  plan: { path: string; heading: string } | null;
-  last: CodeRecordCommit | null;
-  authors: { name: string; email: string }[];
-  branch: {
-    name: string;
-    sha: string;
-    ahead: number;
-    behind: number;
-    capped: boolean;
-    ahead_capped: boolean;
-    behind_capped: boolean;
-    last: CodeRecordCommit;
-    status_line: string | null;
-  } | null;
-  activity: (CodeRecordCommit & { branch: string; project: string })[];
-  status: CodeRecordDoc | null;
-}
-
-/** Where the pass found the projects, sent back with the next pass (opaque to the Repo). */
-export interface CodeRecordPlaces {
-  from: string;
-  sig: string;
-  projects: string[];
-  truncated: boolean;
-}
-
-/** The record pass's answer: nothing to read (no branches), or the summary. */
-export type CodeRecordAnswer =
-  | { githost?: undefined; built_from: null; ref: string | null }
-  | {
-      githost: true;
-      config: {
-        tree: string | null;
-        parsed:
-          | { keys: Record<string, unknown>; warnings: string[] }
-          | { error: string };
-      };
-      places: CodeRecordPlaces;
-      built_from: string;
-      ref: string | null;
-      status: CodeRecordDoc | null;
-      plan: { path: string; heading: string } | null;
-      projects: CodeRecordProject[];
-      projects_truncated: boolean;
-      notes: {
-        path: string;
-        project: string | null;
-        heading: string;
-        last: CodeRecordCommit;
-      }[];
-      branches: {
-        name: string;
-        sha: string;
-        ahead: number;
-        behind: number;
-        capped: boolean;
-        ahead_capped: boolean;
-        behind_capped: boolean;
-        last: CodeRecordCommit;
-      }[];
-      branches_total: number;
-      activity: (CodeRecordCommit & { branch: string; project: string })[];
-    };
+/** `.githost/config` as the engine parses it (config.rs): its keys and what it ignored, or why it failed. */
+export type CodeConfig =
+  | { keys: Record<string, unknown>; warnings: string[] }
+  | { error: string };
 
 /** Each JSON action's parameters (as a surface sends them: refs by name) and its answer. */
 export interface CodeActions {
@@ -835,18 +747,10 @@ export interface CodeActions {
       files: { path: string; oid: string | null; text?: string | null }[];
     };
   };
-  /**
-   * The record pass (record.rs): projects, status and activity, for these tips (at most 10,000
-   * branches) with `head` the default branch.
-   */
-  record: {
-    params: {
-      head: string | null;
-      tips: [string, string][];
-      places: CodeRecordPlaces | null;
-      links: { blob: string; tree: string; raw: string } | null;
-    };
-    answer: CodeRecordAnswer;
+  /** `.githost/config` at a commit (code.rs config): parsed, or null where there's none. */
+  config: {
+    params: { commit: string };
+    answer: { config: CodeConfig | null };
   };
   /**
    * What is at a path (code.rs contents): a directory's entries (at most `limit`, `truncated` past
@@ -1322,11 +1226,18 @@ export interface CodeActions {
    * (1-based) and its text in each, with the draft (no conflict markers) and where each sits in
    * it. 413 when any of the three is over 1 MiB, 404 for an id that isn't a blob here, 400 for
    * bad params. The blobs' text comes back, and the engine reads any id it's given: an id from
-   * the client (the editor's `base`) must be listed in the call's `readable.ids`, or resolved by
-   * the caller from the page's own history, never passed through.
+   * the client (the editor's `base`) must be listed in the call's `readable.ids`, never passed
+   * through. One `readable` doesn't vouch for is still merged when it's the page's own text: the blob
+   * at `at.path` in one of the newest commits `at.commit` reaches. `at.commit` is a branch's tip, as
+   * the caller's own refs have it, never an id from the client.
    */
   merge3: {
-    params: { base: string | null; theirs: string; ours: string };
+    params: {
+      base: string | null;
+      theirs: string;
+      ours: string;
+      at?: { commit: string; path: string } | undefined;
+    };
     answer:
       | { merged: string }
       | {
@@ -1398,7 +1309,8 @@ export interface CodeActions {
       };
       /**
        * Rebase: each commit it wrote, as [original, new], in order (a commit dropped as already
-       * applied has no pair). Empty otherwise: a merge or squash writes the one commit, `oid`.
+       * applied has no pair), at most REBASE_LIMIT. Empty otherwise: a merge or squash writes the
+       * one commit, `oid`.
        */
       rewritten: readonly (readonly [string, string])[];
       /** Push hooks' inputs for the merge, when `hooks` asked; `error`: the engine couldn't read them. */
@@ -1572,6 +1484,9 @@ export interface RootsDelta {
   kept: string[];
   removed: string[];
 }
+
+/** The most commits a rebase replays (merge.rs REBASE_LIMIT): a longer one is refused. */
+export const REBASE_LIMIT = 5_000;
 
 /** The most ids a job's RootsDelta carries, its three lists together. */
 export const MAX_ROOTS_DELTA = 8192;
@@ -2295,6 +2210,9 @@ export interface ListRequest extends Granted {
    */
   area?: "search" | "flights" | undefined;
 }
+/** The most objects one list page holds: a step of the repository's orphan sweep reads one. */
+export const LIST_PAGE = 1000;
+
 export interface ListPage {
   objects: { key: string; uploaded: number; size: number }[];
   cursor: string | null;

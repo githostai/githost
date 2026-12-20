@@ -1,6 +1,7 @@
 // GitHub's Projects in the directory, written: repo's alone (config/directory-writers.ts), from a
 // Project's object and its owner's Tenant (project-reads.ts reads them).
 import { write, type Query, type Writer } from "./d1.ts";
+import type { ProjectStatus } from "./project-reads.ts";
 
 /** A statement whose rows are `T`. */
 const statement = <T>(q: Query<T>): Query<T> => q;
@@ -120,11 +121,36 @@ export async function setCounts(
   ] as const);
 }
 
+/** What a list shows of the Project's newest status update; undefined for none, or what it leaves out. */
+export interface StatusFacts {
+  readonly status: ProjectStatus | undefined;
+  readonly targetDate: string | undefined;
+}
+
+/** The Project's newest status update, as it is now: an update to the Project, at `at`. One subrequest. */
+export async function setStatus(
+  w: Writer,
+  id: number,
+  s: StatusFacts,
+  at = Date.now(),
+): Promise<void> {
+  await write(w, [
+    statement<{ id: number }[]>({
+      sql: "UPDATE projects SET status = ?, target_date = ?, updated_at = ? WHERE id = ? RETURNING id",
+      params: [s.status ?? null, s.targetDate ?? null, at, id],
+    }),
+  ] as const);
+}
+
 /** The Project and its links leave the index; its number stays used. One subrequest. */
 export async function releaseProject(w: Writer, id: number): Promise<void> {
   await write(w, [
     statement<{ repo_id: number }[]>({
       sql: "DELETE FROM project_links WHERE project_id = ? RETURNING repo_id",
+      params: [id],
+    }),
+    statement<{ team_id: number }[]>({
+      sql: "DELETE FROM project_teams WHERE project_id = ? RETURNING team_id",
       params: [id],
     }),
     statement<{ id: number }[]>({
@@ -152,5 +178,29 @@ export async function setLink(
           sql: "DELETE FROM project_links WHERE project_id = ? AND repo_id = ? RETURNING repo_id",
           params: [projectId, repoId],
         }),
+  ] as const);
+}
+
+/**
+ * The teams of its organization the Project gives a role, as it has them now (≤ its 100): the rows
+ * it had are replaced. One subrequest.
+ */
+export async function setTeams(
+  w: Writer,
+  projectId: number,
+  ownerId: number,
+  teams: readonly { readonly teamId: number; readonly role: string }[],
+): Promise<void> {
+  await write(w, [
+    statement<{ team_id: number }[]>({
+      sql: "DELETE FROM project_teams WHERE project_id = ? RETURNING team_id",
+      params: [projectId],
+    }),
+    statement<{ team_id: number }[]>({
+      sql:
+        "INSERT INTO project_teams (owner_id, team_id, project_id, role)" +
+        " SELECT ?, t.value ->> '$.teamId', ?, t.value ->> '$.role' FROM json_each(?) t RETURNING team_id",
+      params: [ownerId, projectId, JSON.stringify(teams)],
+    }),
   ] as const);
 }

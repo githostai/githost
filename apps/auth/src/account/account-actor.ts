@@ -53,6 +53,7 @@ async function receiveAccountMessage(
 ): Promise<void> {
   switch (message.type) {
     case "agents/member-left":
+    case "agents/owner-demoted":
     case "agents/repath":
     case "agents/retell":
       return await AgentsActor.receive(access, message);
@@ -75,6 +76,7 @@ async function receiveAccountMessage(
     case "notice/page":
       return await NoticeActor.receive(access, message);
     case "runner/removed":
+    case "runner/back":
       return await RunnerActor.receive(access, message);
     case "credential/retention":
     case "credential/carry":

@@ -8,7 +8,7 @@
 //
 // The producers' contract: repo's Inbox puts `WakeMessage` and `TookMessage` on `githost-wake`,
 // repo's RunnerQueue puts `SessionMovedMessage` and its machine's messages (`runner/…`) on `githost-session-moved`, and repo's Tenant puts
-// `MemberLeftMessage` on `githost-member-left` and `UsageNoticeMessage` on `githost-usage-notice`.
+// `MemberLeftMessage` and `OwnerDemotedMessage` on `githost-member-left` and `UsageNoticeMessage` on `githost-usage-notice`.
 // repo's push hooks put `ModStartMessage` on `githost-mod-start`, and auth answers each on the
 // repository's `POST /push-hooks/start-answer`; repo's issues put `AssignStartMessage` there too. repo's receive puts `CredentialLeakedMessage` on
 // `githost-credential-leaked` for the githost tokens a refused push held.
@@ -52,17 +52,40 @@ const USAGE_AGENTS = 3;
 const WAKE_AUTHORS = 100;
 
 const WROTE_WHATS = ["comment", "review_comment", "review"] as const;
+const ON_WHATS = ["assignment", "review_request"] as const;
 
-/** A comment, review or line comment that woke an agent: whose, and where it is. */
-interface InboundWakeFrom {
-  /** Who wrote it: one of the wake's authors. */
-  readonly by: number;
-  readonly repoId: number;
-  /** The issue's or pull request's number. */
-  readonly number: number;
-  readonly what: (typeof WROTE_WHATS)[number];
-  readonly id: number;
-}
+/** The longest message id a wake names (the Inbox's are 16 hex digits). */
+const MESSAGE_ID_MAX = 64;
+
+/** The most things one wake names beside `from`; it counts the rest (`count`). */
+const WAKE_ALSO = 4;
+
+/**
+ * One thing that woke an agent, as its page names and links it: whose it was (one of the wake's authors),
+ * and where. A comment, review or line comment they wrote on an issue or pull request; their
+ * assigning it an issue or pull request, or asking it for a review of one; or their message to it.
+ */
+type InboundWakeFrom =
+  | {
+      readonly by: number;
+      readonly repoId: number;
+      /** The issue's or pull request's number. */
+      readonly number: number;
+      readonly what: (typeof WROTE_WHATS)[number];
+      readonly id: number;
+    }
+  | {
+      readonly by: number;
+      readonly repoId: number;
+      readonly number: number;
+      readonly what: (typeof ON_WHATS)[number];
+    }
+  | {
+      readonly by: number;
+      readonly what: "message";
+      /** The message's id, as its sender's messages with the agent show it. */
+      readonly id: string;
+    };
 
 /** Something addressed to an agent (but an assignment, a start of its own) by its owner or someone in its chain: whose, and when. */
 interface InboundWakeAsked {
@@ -82,8 +105,15 @@ interface InboundWakeMessage {
    * session says who woke it.
    */
   readonly authors: readonly number[];
-  /** What its first author wrote that waits, so the session can say what woke it; absent for anything else. */
+  /**
+   * What its first author did that waits, so the session can say what woke it: on the newest line that
+   * waits. Absent when that's nothing the session can name (a bare approval, a run's end).
+   */
   readonly from?: InboundWakeFrom | undefined;
+  /** The other things that wait that it can name, newest first, at most WAKE_ALSO. Absent when none. */
+  readonly also?: readonly InboundWakeFrom[] | undefined;
+  /** How many lines wait that others caused, when more than one: `from` and `also` name some of them. */
+  readonly count?: number | undefined;
   /**
    * The newest that its owner or someone in its chain addressed to it, of what waits: the one thing that
    * starts it again once its session was canceled. Absent when none of it is.
@@ -205,6 +235,12 @@ interface InboundSessionMovedMessage {
    * Absent for any other move.
    */
   readonly cut?: string | undefined;
+  /**
+   * Who asked for a stopping move, where a person asked its runner for it rather than the agent's own
+   * Account (the computer's owner stopping every session on it, githost#245): the Account records it
+   * as it does a stop asked of the agent. Absent for any other move.
+   */
+  readonly by?: number | undefined;
 }
 
 /**
@@ -370,17 +406,25 @@ function isKeptWork(v: unknown): v is InboundKeptWork {
   );
 }
 
-/** Is `v` a comment, review or line comment a wake names? */
+/** Is `v` one thing a wake names: something written, an assignment or review request, or a message? */
 function isWakeFrom(v: unknown): v is InboundWakeFrom {
+  if (!isRecord(v) || !isAuthor(v["by"])) return false;
+  if (v["what"] === "message")
+    return (
+      typeof v["id"] === "string" &&
+      v["id"] !== "" &&
+      v["id"].length <= MESSAGE_ID_MAX
+    );
+  if (!isId(v["repoId"]) || !isId(v["number"])) return false;
   return (
-    isRecord(v) &&
-    isAuthor(v["by"]) &&
-    isId(v["repoId"]) &&
-    isId(v["number"]) &&
-    isId(v["id"]) &&
-    WROTE_WHATS.some((w) => w === v["what"])
+    ON_WHATS.some((w) => w === v["what"]) ||
+    (isId(v["id"]) && WROTE_WHATS.some((w) => w === v["what"]))
   );
 }
+
+/** Is `v` the other things a wake names (`also`)? */
+const isWakeAlso = (v: unknown): v is readonly InboundWakeFrom[] =>
+  Array.isArray(v) && v.length <= WAKE_ALSO && v.every(isWakeFrom);
 
 /** Is `v` what someone addressed to an agent, as a wake names it? */
 function isWakeAsked(v: unknown): v is InboundWakeAsked {
@@ -398,6 +442,8 @@ function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
     v["authors"].length <= WAKE_AUTHORS &&
     v["authors"].every(isAuthor) &&
     (v["from"] === undefined || isWakeFrom(v["from"])) &&
+    (v["also"] === undefined || isWakeAlso(v["also"])) &&
+    (v["count"] === undefined || isId(v["count"])) &&
     (v["asked"] === undefined || isWakeAsked(v["asked"])) &&
     isStrings(v["reasons"])
   );
@@ -415,11 +461,25 @@ interface InboundMemberLeftMessage {
   readonly at: number;
 }
 
+/**
+ * An owner of an organization became a member of it: the credentials they made for its agents end,
+ * but for agents they head. `at` is the Tenant's clock at the change; being made an owner again after
+ * it doesn't bring them back.
+ */
+interface InboundOwnerDemotedMessage {
+  readonly kind: "owner-demoted";
+  readonly orgId: number;
+  readonly memberId: number;
+  readonly at: number;
+}
+
 /** Is `v` a message auth's `githost-member-left` consumer accepts? */
-function isMemberLeftMessage(v: unknown): v is InboundMemberLeftMessage {
+function isMemberLeftMessage(
+  v: unknown,
+): v is InboundMemberLeftMessage | InboundOwnerDemotedMessage {
   return (
     isRecord(v) &&
-    v["kind"] === "member-left" &&
+    (v["kind"] === "member-left" || v["kind"] === "owner-demoted") &&
     isId(v["orgId"]) &&
     isId(v["memberId"]) &&
     isTime(v["at"])
@@ -679,7 +739,8 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
     (v["cut"] === undefined ||
       (typeof v["cut"] === "string" &&
         v["cut"] !== "" &&
-        v["cut"].length <= INCIDENT_MAX))
+        v["cut"].length <= INCIDENT_MAX)) &&
+    (v["by"] === undefined || isId(v["by"]))
   );
 }
 
@@ -694,6 +755,8 @@ interface InboundCredentialLeakedMessage {
   readonly accountId: number;
   readonly hashes: readonly string[];
   readonly where: string;
+  /** Whether the write that held them wasn't stopped, so they may be there to read; not said is yes. */
+  readonly kept?: boolean;
 }
 
 /** Is `v` a message auth's `githost-credential-leaked` consumer accepts? */
@@ -703,6 +766,7 @@ function isCredentialLeakedMessage(
   if (!isRecord(v)) return false;
   const hashes = v["hashes"];
   const where = v["where"];
+  const kept = v["kept"];
   return (
     v["kind"] === "credential-leaked" &&
     isId(v["accountId"]) &&
@@ -712,7 +776,8 @@ function isCredentialLeakedMessage(
     hashes.every((h) => typeof h === "string" && /^[0-9a-f]{64}$/.test(h)) &&
     typeof where === "string" &&
     where.length > 0 &&
-    where.length <= LEAKED_WHERE
+    where.length <= LEAKED_WHERE &&
+    (kept === undefined || typeof kept === "boolean")
   );
 }
 
@@ -733,6 +798,7 @@ export type {
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
   InboundMemberLeftMessage as MemberLeftMessage,
+  InboundOwnerDemotedMessage as OwnerDemotedMessage,
   InboundUsageAgent as UsageAgent,
   InboundUsageMetric as UsageMetric,
   InboundUsageNoticeMessage as UsageNoticeMessage,
@@ -756,10 +822,12 @@ export {
   USAGE_AGENTS,
   USAGE_METRICS,
   WAKE_AUTHORS,
+  WAKE_ALSO,
   SESSION_STATES,
   isAuthor,
   isWakeAsked,
   isWakeFrom,
+  isWakeAlso,
   isWakeQueueMessage,
   isRunnerDiskMessage,
   isRunnerMachineMessage,

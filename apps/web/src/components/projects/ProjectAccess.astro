@@ -2,7 +2,8 @@
 /**
  * Who can use a Project (GitHub's Manage access): what every member of its organization may do, then
  * the people and agents with a role of their own, each changed in place or removed behind the Confirm
- * pattern (?confirm=remove&login=), and a form to add one (lib/projects/project-access.ts).
+ * pattern (?confirm=remove&login=), and a form to add one; for an organization's Project, its teams
+ * the same way (?confirm=team-remove&team=) (lib/projects/project-access.ts).
  *
  * @example <ProjectAccess page={page} url={Astro.url} />
  */
@@ -21,12 +22,13 @@ interface Props {
   url: URL;
 }
 const { page, url } = Astro.props;
-const { read, base, here } = page;
+const { read, teams, base, here } = page;
 const note = flash(url);
 const q = url.searchParams;
 const project = read?.project;
 const org = project?.ownerType === "Organization";
 const removing = q.get("confirm") === "remove" ? read?.collaborators.find((c) => c.person.login === q.get("login")) : undefined;
+const unteaming = q.get("confirm") === "team-remove" ? teams?.find((t) => t.slug === q.get("team")) : undefined;
 const crumbs = [
   ...(project === undefined ? [] : [{ label: project.ownerLogin, href: org ? orgPath(project.ownerLogin) : profilePath(project.ownerLogin) }]),
   { label: project?.title ?? "Project", href: base },
@@ -37,7 +39,7 @@ const crumbs = [
 <Layout title={`Access · ${project?.title ?? "Project"}`} crumbs={crumbs}>
   <div class="pja">
     <PageHeader title="Access" description={`Who can use ${project?.title ?? "this Project"}, and what each can do.`} />
-    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus={removing === undefined} class="pja-flash">{note.text}</Flash>}
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus={removing === undefined && unteaming === undefined} class="pja-flash">{note.text}</Flash>}
     {read === null || project === undefined ? (
       <p class="muted">Only the Project's admins see and change who can use it.</p>
     ) : (
@@ -57,7 +59,7 @@ const crumbs = [
                   <span class="hint" id="pja-base-hint">Owners of {project.ownerLogin} are always admins. A role given below counts when it's higher.{project.public ? " The Project is public, so anyone can read it." : ""}</span>
                 </div>
               </div>
-              <div class="set-foot"><Button type="submit" variant="primary">Save</Button></div>
+              <div class="set-foot"><Button type="submit">Save</Button></div>
             </form>
           </section>
         )}
@@ -94,7 +96,7 @@ const crumbs = [
                       )}
                     </div>
                     {removing === c && (
-                      <Confirm id="remove" title={`Remove ${c.person.login}?`} action={here} value="remove" confirm="Yes, remove this role" cancel={here}>
+                      <Confirm id="remove" title={`Remove ${c.person.login}?`} action={here} value="remove" confirm={`Remove ${c.person.login}`} cancel={here}>
                         {c.person.login} loses the role given here at once. {org ? "What membership, or a public Project, gives stays." : "A public Project stays readable."}
                         <input slot="fields" type="hidden" name="login" value={c.person.login} />
                       </Confirm>
@@ -123,18 +125,89 @@ const crumbs = [
                 </select>
               </div>
             </div>
-            <div class="set-foot"><Button type="submit" variant="primary">Give this role</Button></div>
+            <div class="set-foot"><Button type="submit">Give this role</Button></div>
           </form>
         </section>
+
+        {org && (
+          <section class="set-sec" aria-labelledby="pja-teams-h">
+            <h2 id="pja-teams-h">Teams</h2>
+            <div class="set-sheet">
+              {teams === undefined ? (
+                <p class="set-empty">Only members of {project.ownerLogin} see and change its teams' roles here.</p>
+              ) : teams.length === 0 ? (
+                <p class="set-empty">No team of {project.ownerLogin} has a role here.</p>
+              ) : (
+                <ul class="set-rows" aria-labelledby="pja-teams-h">
+                  {teams.map((t) => (
+                    <li>
+                      <div class="set-row pja-row">
+                        <div class="set-who">
+                          <IdentityMark name={t.slug} kind="Organization" size={32} />
+                          <div class="set-row-main">
+                            <p class="set-row-h"><a href={`${orgPath(project.ownerLogin)}/teams/${encodeURIComponent(t.slug)}`} class="set-name">{t.name}</a> <span class="set-kind">team</span></p>
+                            <p class="set-row-d">Its members {(ROLES.find((r) => r.key === t.role)?.hint ?? "").replace(/^Can (also )?/, "can ")}</p>
+                          </div>
+                        </div>
+                        {unteaming !== t && (
+                          <div class="set-row-side pja-side">
+                            <form method="post" action={here} class="pja-change">
+                              <input type="hidden" name="action" value="team-add" />
+                              <input type="hidden" name="team" value={t.slug} />
+                              <select name="role" aria-label={`The ${t.name} team's role`}>
+                                {ROLES.map((r) => <option value={r.key} selected={r.key === t.role}>{r.label}</option>)}
+                              </select>
+                              <Button type="submit" size="sm" aria-label={`Save the ${t.name} team's role`}>Save</Button>
+                            </form>
+                            <Button size="sm" href={`${here}?${new URLSearchParams({ confirm: "team-remove", team: t.slug }).toString()}#remove-team`} aria-label={`Remove the ${t.name} team`}>Remove…</Button>
+                          </div>
+                        )}
+                      </div>
+                      {unteaming === t && (
+                        <Confirm id="remove-team" title={`Remove the ${t.name} team?`} action={here} value="team-remove" confirm={`Remove ${t.name}`} cancel={here}>
+                          Its members lose the role it gives here at once. What their membership of {project.ownerLogin}, or a role of their own, gives stays.
+                          <input slot="fields" type="hidden" name="team" value={t.slug} />
+                        </Confirm>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+        )}
+
+        {org && teams !== undefined && (
+          <section class="set-sec" aria-labelledby="pja-addteam-h">
+            <h2 id="pja-addteam-h">Add a team</h2>
+            <form method="post" action={here} class="set-sheet">
+              <input type="hidden" name="action" value="team-add" />
+              <div class="set-body">
+                <div class="field">
+                  <label for="pja-team">Team</label>
+                  <input id="pja-team" name="team" type="text" class="mono" required autocomplete="off" spellcheck="false" aria-describedby="pja-team-hint" />
+                  <span class="hint" id="pja-team-hint">The team's name in its address, as in <code>{project.ownerLogin}/</code><em>team</em>. Its members get the role as people; an agent never gets one through a team.</span>
+                </div>
+                <div class="field">
+                  <label for="pja-team-role">Role</label>
+                  <select id="pja-team-role" name="role">
+                    {ROLES.map((r) => <option value={r.key} selected={r.key === "read"}>{r.label}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div class="set-foot"><Button type="submit">Give this role</Button></div>
+            </form>
+          </section>
+        )}
       </div>
     )}
   </div>
 </Layout>
 <style>
   .pja { max-width: 48rem; }
-  :global(.pja-flash) { margin-bottom: var(--space-4); }
-  .pja-row { flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
-  .pja-side, .pja-change { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
+  :global(.pja-flash) { margin-bottom: var(--gap-rows); }
+  .pja-row { flex-wrap: wrap; gap: var(--space-inline) var(--space-parts); }
+  .pja-side, .pja-change { display: flex; align-items: center; gap: var(--space-inline); margin: 0; }
   .pja-side { flex-wrap: wrap; }
   .pja-change select { width: auto; min-width: 7rem; }
 </style>

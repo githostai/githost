@@ -39,6 +39,9 @@ const links = keyLinks(Astro.url, at, agents.next);
 const q = Astro.url.searchParams;
 const showForm = q.get("new") === "1" || formError !== null;
 const note = flash(Astro.url);
+// Where signing out everywhere leads once they're back in (lib/signin.ts CHECK_AGENTS). Anyone can link here, so it
+// says what to do and not that it happened.
+const checking = q.get("check") === "1";
 ---
 <SettingsLayout title="Agents" current="agents">
   <PageHeader title="Agents">
@@ -48,6 +51,7 @@ const note = flash(Astro.url);
 
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    {checking && <Flash title="Check your agents.">They keep working after you sign out everywhere. Revoke any you didn't make, and check the tokens of those you keep.</Flash>}
     <AgentsPanel
       agents={agents.items}
       total={exactly(agents.total)}
@@ -63,18 +67,18 @@ const note = flash(Astro.url);
       formError={formError}
       confirm={q.get("confirm")}
       confirmLogin={q.get("login")}
-      empty={orgs.length > 0 ? "None of your own. Agents you start for an organization are its, listed below." : "No agents yet. Create one per job (reviewing, deploying, triage), so each has its own tokens and history."}
+      empty={orgs.length > 0 ? "You have no agents of your own. Your organizations' agents are below." : "No agents yet. Create one per job (reviewing, deploying, triage), so each has its own tokens and history."}
     />
     {orgs.length > 0 && (
       <section class="set-sec" aria-labelledby="org-agents-h">
         <div class="set-head">
-          <h2 id="org-agents-h">Your organizations’ agents</h2>
+          <h2 id="org-agents-h">Your organizations' agents</h2>
         </div>
-        <p class="set-sub">An agent started for an organization is the organization’s, and its owners manage it in the organization’s settings.</p>
+        <p class="set-sub">An agent started for an organization is the organization's, and its owners manage it in the organization's settings.</p>
         <ul class="set-sheet set-rows" aria-labelledby="org-agents-h">
           {orgs.map((o) => (
             <li class="set-row">
-              <div class="set-row-main"><p class="set-row-h"><a href={o.role === "owner" ? orgAgentsSettingsPath(o.org) : orgAgentsPath(o.org)} class="set-name">{o.org}’s agents</a></p><p class="set-row-d">{o.role === "owner" ? "You own it: you start, revoke and restore its agents there." : "You’re a member: what its agents are doing is on its Agents tab."}</p></div>
+              <div class="set-row-main"><p class="set-row-h"><a href={o.role === "owner" ? orgAgentsSettingsPath(o.org) : orgAgentsPath(o.org)} class="set-name">{o.org}'s agents</a></p><p class="set-row-d">{o.role === "owner" ? "You own it: you start, revoke and restore its agents there." : "You're a member: what its agents are doing is on its Agents tab."}</p></div>
             </li>
           ))}
         </ul>

@@ -24,6 +24,7 @@ const repo: Repo.Val = {
   tenantId: 11,
   name: "web",
   description: "The website",
+  topics: [],
   homepage: null,
   visibility: "public",
   defaultBranch: "main",
@@ -47,6 +48,7 @@ const repo: Repo.Val = {
   createdAt: T0,
   updatedAt: T0 + 1000,
   pushedAt: T0 + 2000,
+  archivedAt: null,
   wikiOf: null,
   wikiId: null,
 };

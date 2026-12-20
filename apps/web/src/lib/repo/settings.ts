@@ -5,12 +5,16 @@
 //
 // Bounds, in subrequests: settingsBranches 1; editAbout 1, or 2 when the default branch changes
 // (the branch's tip first); setVisibility 1; renameRepository 1;
-// deleteRepository 1.
+// deleteRepository 1; transferRepository 2 (the new owner by login, then the move).
 
+import { accountByLogin, isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as RefsClient from "@githost/repo/refs-client";
 import * as RepoClient from "@githost/repo/repo-client";
+import * as CodespacesRepo from "@githost/repo/codespaces-repo-client";
+import * as KeysClient from "@githost/repo/keys-repo-client";
 import type * as Repo from "@githost/repo/repo";
+import * as Tenant from "@githost/repo/tenant";
 import type { Services } from "../services/request";
 import { REFS_LISTED } from "./read";
 
@@ -43,15 +47,39 @@ export async function settingsBranches(
   return page.items.map((r) => r.name.slice("refs/heads/".length));
 }
 
+/** A repository's topics at most, as GitHub's (repo-messages.ts holds it too). */
+export const MAX_TOPICS = 20;
+
+/** A topic as a repository takes it: lowercase letters, digits and hyphens, from a letter or digit, 50 at most. */
+export function isTopic(t: string): boolean {
+  return /^[a-z0-9][a-z0-9-]{0,49}$/.test(t);
+}
+
+/** The topics a person typed: split at spaces and commas, lowercased, each once, in order. */
+export function topicsOf(typed: string): string[] {
+  return [
+    ...new Set(
+      typed
+        .toLowerCase()
+        .split(/[\s,]+/)
+        .filter((t) => t !== ""),
+    ),
+  ];
+}
+
 /**
- * Sets the description (null clears it) and, when given and different, the default branch. The
+ * Sets the description (null clears it), the topics (the whole list) and, when given and different, the default branch. The
  * Repo object takes any name, so a branch that doesn't exist is refused here first: a 422 naming
  * it.
  */
 export async function editAbout(
   s: Services,
   repo: { repoId: number; defaultBranch: string },
-  about: { description?: string | null; defaultBranch?: string },
+  about: {
+    description?: string | null;
+    topics?: readonly string[];
+    defaultBranch?: string;
+  },
 ): Promise<void> {
   const branch =
     about.defaultBranch !== undefined &&
@@ -73,6 +101,7 @@ export async function editAbout(
     ...(about.description === undefined
       ? {}
       : { description: about.description }),
+    ...(about.topics === undefined ? {} : { topics: about.topics }),
     ...(branch === undefined ? {} : { defaultBranch: branch }),
   };
   await onRepo(s, "repo edit", (a) => RepoClient.edit(a, repo.repoId, edit));
@@ -87,11 +116,11 @@ export function nameRefused(name: string): string | null {
   if (name.length > 100)
     return "A name is at most 100 characters. Nothing was changed.";
   if (name.startsWith("."))
-    return "A name can’t start with a dot. Nothing was changed.";
+    return "A name can't start with a dot. Nothing was changed.";
   if (!/^[A-Za-z0-9._-]+$/.test(name))
     return "A name is letters, digits, “.”, “-” and “_” only. Nothing was changed.";
   if (/\.(git|wiki)$/i.test(name))
-    return "A name can’t end in .git or .wiki. Nothing was changed.";
+    return "A name can't end in .git or .wiki. Nothing was changed.";
   return null;
 }
 
@@ -207,4 +236,105 @@ export async function deleteRepository(
   repoId: number,
 ): Promise<void> {
   await onRepo(s, "repo delete", (a) => RepoClient.remove(a, repoId));
+}
+
+/**
+ * Moves the repository to the person or organization `login` names. The Repo judges both ends on
+ * the viewer's seal: they administer it, and may create repositories at the new owner. The new
+ * owner's login as the directory has it, for the address it moved to. 422 for a login nobody has.
+ */
+/** What a person's move would leave behind, counted for its confirmation. */
+export interface StaysBehind {
+  /** People and agents given it directly, and its teams; `more` when there are more than a page of grants. */
+  readonly people: number;
+  readonly agents: number;
+  readonly more: boolean;
+  readonly teams: number;
+  readonly hooks: number;
+  readonly secrets: number;
+  readonly variables: number;
+  readonly keys: number;
+  readonly codespacesSecrets: number;
+  readonly bypassRules: number;
+}
+
+/** A page of direct grants: past it, the confirmation says "more than". */
+const GRANTS_COUNTED = 100;
+
+/**
+ * Counts what stays behind for the move's confirmation, and only there: a call each to the
+ * repository, its keys, its Codespaces secrets and its Tenant (grants and teams).
+ */
+export async function staysBehind(
+  s: Services,
+  repo: { readonly repoId: number; readonly tenantId: number },
+): Promise<StaysBehind> {
+  const e = await s.env();
+  const ref: Tenant.Ref = { tenantId: repo.tenantId };
+  const [left, keys, codespaces, [people, teams]] = await Promise.all([
+    onRepo(s, "repo left behind", (a) => RepoClient.leftBehind(a, repo.repoId)),
+    onRepo(s, "repo keys", (a) => KeysClient.list(a, repo.repoId)),
+    onRepo(s, "repo codespaces secrets", (a) =>
+      CodespacesRepo.list(a, repo.repoId, 1, 0),
+    ),
+    s.withSeal((on) => {
+      s.budget.spend("tenant people");
+      s.budget.spend("tenant repository teams");
+      const t = { TenantDomain: e.TenantDomain, token: on ?? undefined };
+      return Promise.all([
+        Tenant.people(t, ref, {
+          repoId: repo.repoId,
+          affiliation: "direct",
+          after: null,
+          limit: GRANTS_COUNTED,
+        }),
+        // A person's Tenant has no teams, and refuses.
+        Tenant.repoTeams(t, ref, repo.repoId).catch((x: unknown) => {
+          if (x instanceof HttpError && x.status < 500) return { teams: [] };
+          throw x;
+        }),
+      ]);
+    }),
+  ]);
+  const direct = people.people.filter((p) =>
+    p.sources.some((x) => x.kind === "direct"),
+  );
+  const agents = direct.filter((p) => isAgentId(p.accountId)).length;
+  return {
+    people: direct.length - agents,
+    agents,
+    more: people.next !== null,
+    teams: teams.teams.length,
+    hooks: left.hooks,
+    secrets: left.secrets,
+    variables: left.variables,
+    keys: keys.keys.length,
+    codespacesSecrets: codespaces.totalCount,
+    bypassRules: left.bypassRules,
+  };
+}
+
+export async function transferRepository(
+  s: Services,
+  repo: { readonly repoId: number; readonly ownerId: number },
+  login: string,
+): Promise<string> {
+  const dir = await s.directory();
+  s.budget.spend("directory account by login");
+  const to = await accountByLogin(dir, login);
+  if (to === undefined)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: `nobody is named ${login}`,
+    });
+  await onRepo(s, "repo transfer", (a) =>
+    RepoClient.transfer(a, repo.repoId, {
+      from: repo.ownerId,
+      to: to.id,
+      toTenant: to.id,
+      reason: "user",
+    }),
+  );
+  return to.login;
 }

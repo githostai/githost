@@ -3,6 +3,7 @@
 // POST /packs/jobs/:job_id, and swapped in or refused by packs/swap.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectStub,
   Message,
@@ -20,7 +21,7 @@ import { processBatch } from "../src/packs/jobs-queue.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
-import { listPack } from "./fixtures/packs.ts";
+import { listPack, writePacksByHand } from "./fixtures/packs.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -37,7 +38,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -51,7 +52,7 @@ async function repository(
 ): Promise<string[]> {
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
     instance.ports = {
-      ...instance.portsOf(),
+      ...instance.portsOf(reads(env.directory)),
       engine: {
         ...noEngine,
         startJob(req) {
@@ -252,8 +253,18 @@ describe("pack jobs", () => {
     if (a === undefined || b === undefined) throw new Error("two packs");
     const tips = ["a".repeat(40), "b".repeat(40)];
     await inRepo(9101, (c) => {
-      c.sql.exec("UPDATE packs SET stray = ? WHERE key = ?", tips[0], a);
-      c.sql.exec("UPDATE packs SET stray = ? WHERE key = ?", tips[1], b);
+      writePacksByHand(
+        c.sql,
+        "UPDATE packs SET stray = ? WHERE key = ?",
+        tips[0],
+        a,
+      );
+      writePacksByHand(
+        c.sql,
+        "UPDATE packs SET stray = ? WHERE key = ?",
+        tips[1],
+        b,
+      );
     });
     expect(req.scope.keys).toEqual(keys);
     expect(req.objects).toBe(90);

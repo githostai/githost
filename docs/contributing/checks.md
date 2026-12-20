@@ -17,11 +17,22 @@ Read this before you land a change, write a test, or change what either runs.
 **If `main` is already failing something your change meets, fix or list that first.** Most failed runs on a busy evening were that, and not the change.
 
 - **The source scans and the format** of the files you touched, **lint** of everything, since a changed type can break a file nobody touched, and the **types** of the packages you touched and of those that import them.
-- **The tests nearest your change** (`scripts/bearing.ts`): the test files that import what you changed, or if none do, those that import what imports it. Also those named for its part of the code, since they often reach it over HTTP and import none of it: `apps/repo/src/merge/` has `merge.test.ts`.
+- **The tests nearest your change** (`scripts/bearing.ts`): the test files that import what you changed, or if none do, those that import what imports it. Also those named for its part of the code, since they often reach it over HTTP and import none of it: `apps/repo/src/merge/` has `merge.test.ts`. And any test that names a file by its path, for that file and everything it imports: `tests/backup/image.test.ts` names the backup's entry points to check the image copies all they import.
 - **Only the named ones, for a file that's near everything.** Past `SHARED` test files, being near says little, and the output says it did this. Every Worker's tests reach every file in it through its entry, so following imports to the end would run most of them for any change.
-- **More where a miss would cost the most.** A change to `apps/repo` brings the alarm budgets and the list of tables an export accounts for, a migration brings the queries run on the real schema, and `crates/` brings clippy and the crate's own tests. A change to config, to a route table or to what imports the directory brings `config/check.ts`, which holds each route's calls under the limit that only production enforces. Every change runs the test that holds the docs to the routes they name, because removing a route breaks a page nobody touched.
+- **More where a miss would cost the most.** A change to `apps/repo` brings the alarm budgets and the list of tables an export accounts for, a migration brings the queries run on the real schema, and `crates/` brings clippy and the crate's own tests. A change to config, to a route table or to what imports the directory brings `config/check.ts`, which holds each route's calls under the limit that only production enforces. Every change runs the test that holds the docs to the routes they name, because removing a route breaks a page nobody touched. A change that reaches a web page, or to the web's own code or its mock API, runs `apps/web/test/ui.test.ts`, which serves the built Worker and so imports no page for an import to lead to.
 
 `node scripts/gate.ts --preflight` runs only the scans and the format, in seconds. Run it before any plain push: one cast in a test, pushed without it, once stopped everyone's landings for 40 minutes. It also refuses a path from your own machine.
+
+## Landing it
+
+`main` often moves while a check runs, and repeating the check for each move costs more than it catches. So:
+
+1. **Check your change once,** with whatever it could fail. If it reaches a page or a browser suite, run that suite now, because `main`'s own run of it may be two hours off.
+2. **Fetch, merge `main` and push, straight away.** If the push is refused, somebody landed first: fetch, merge and push again at once.
+3. **Check again before you push only if what came in touches the same files,** or something your change relies on.
+4. **For code, run the types on the commit that landed,** right after: `pnpm --filter ./apps/<worker> typecheck`, which covers the tests' types too. If they fail, fix it on `main`.
+
+That leaves a small chance that two good changes break each other, which is what the runs on `main` are for.
 
 ## What it can't see
 
@@ -44,7 +55,7 @@ The workflows ask for this on a githost. GitHub, where the public mirror is, ski
 | A push to `main`           | Types, lint and format of everything, and a few unit tests (`push.yml`)                       |
 | Each night                 | Every suite (`gate.ts --all`)                                                                 |
 
-Before githost.ai is deployed, the program runs every suite on the exact commit it deploys, and not on `main`'s tip.
+While `main` is moving, the program building githost also runs the unit tests, types and row limits on it about every half hour, and every suite about every two hours. Before githost.ai is deployed, it runs every suite on the exact commit it deploys, and not on `main`'s tip.
 
 - **A test runs only if a suite in `scripts/gate.ts` takes it.** Two deploys went out on the word of a run that had left out 32 of the 34 files in `tests/system`. Give a suite a whole folder, not a list of files.
 - **A web page's checks are found by page.** `tests/web/pages.json` says which checks request each page, and `gate.ts --plan` picks those your change reaches by imports. A change to `apps/auth/src` runs all of them, because any rule there can refuse any signed-in page, and no import shows it. Two rules hold only in a whole run: that every page is requested, and that no page's calls grow with what's stored.
@@ -68,7 +79,7 @@ The `rows` and `system` suites fail when a use reads or writes more stored rows 
 
 ## How the TypeScript is held strict
 
-[AGENTS.md](../../AGENTS.md) has the standards and their reasons. `tsconfig.base.json` and `.oxlintrc.json` hold most of them, and `scripts/sources.ts` refuses JavaScript, a double cast and any comment that turns a check off. A few things the checker doesn't tell you:
+[AGENTS.md](../../AGENTS.md) has the standards and their reasons. `tsconfig.base.json` and `.oxlintrc.json` hold most of them, and `scripts/sources.ts` refuses JavaScript, a double cast, a curly apostrophe and any comment that turns a check off. A few things the checker doesn't tell you:
 
 - **A type guard can hide a change from it.** After a value went from `null` to `undefined`, a filter written `(t): t is number => t !== null` kept every `undefined`, and nothing complained. After a change like that, search for `is number =>` and guards like it.
 - **An export that's `undefined` when a module loads** is usually an import cycle. Put what both files need in a third.

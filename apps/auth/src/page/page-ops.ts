@@ -9,6 +9,7 @@ import * as AgentsOps from "../agents/agents-ops.ts";
 import * as BudgetOps from "../budget/budget-ops.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as GoalOps from "../goal/goal-ops.ts";
+import * as MachineOps from "../machine/machine-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as StopOps from "../stop/stop-ops.ts";
 import * as TreeOps from "../tree/tree-ops.ts";
@@ -48,22 +49,48 @@ async function mayOf(
   access: Account.ContextAccess,
   now: number,
 ): Promise<Page.May> {
-  const [goal, start, wake, stop, fund, give, revoke, restore] =
-    await Promise.all([
-      allows(() => SessionOps.requireMayRun(access, "set the goal of", now)),
-      allows(async () => {
-        const by = await StopOps.standingOf(access, "start", now);
-        if (by.rank === "agent")
-          await AgentsOps.requireStartsAgents(access, by, now);
-      }),
-      allows(() => SessionOps.requireMayRun(access, "wake", now)),
-      allows(() => StopOps.standingOf(access, "stop", now)),
-      allows(() => BudgetOps.requireFunder(access)),
-      allows(() => BudgetOps.requireAgentFunder(access, now)),
-      allows(() => TreeOps.requireRevoker(access)),
-      allows(() => TreeOps.requireRestorer(access)),
-    ]);
-  return { goal, start, wake, stop, fund, give, revoke, restore };
+  const [
+    goal,
+    bio,
+    start,
+    wake,
+    stop,
+    fund,
+    give,
+    revoke,
+    restore,
+    retire,
+    grant,
+  ] = await Promise.all([
+    allows(() => SessionOps.requireMayRun(access, "set the goal of", now)),
+    allows(() => SessionOps.requireMayDescribe(access, now)),
+    allows(async () => {
+      const by = await StopOps.standingOf(access, "start", now);
+      if (by.rank === "agent")
+        await AgentsOps.requireStartsAgents(access, by, now);
+    }),
+    allows(() => SessionOps.requireMayRun(access, "wake", now)),
+    allows(() => StopOps.standingOf(access, "stop", now)),
+    allows(() => BudgetOps.requireFunder(access)),
+    allows(() => BudgetOps.requireAgentFunder(access, now)),
+    allows(() => TreeOps.requireRevoker(access)),
+    allows(() => TreeOps.requireRestorer(access)),
+    allows(() => TreeOps.requireRetirer(access, now)),
+    allows(() => AgentsOps.requireGrantChooser(access)),
+  ]);
+  return {
+    goal,
+    bio,
+    start,
+    wake,
+    stop,
+    fund,
+    give,
+    revoke,
+    restore,
+    retire,
+    grant,
+  };
 }
 
 /** ?sessions=&ledger=&tokens=1: a page of each when not said. The ops refuse a number past theirs. */
@@ -90,7 +117,7 @@ async function read(
   const access: Account.ContextAccess = { ...given, asked: new Map() };
   const limited = (limit: number) =>
     new URLSearchParams({ limit: String(limit) });
-  const [account, tree, grant, goal, sessions, budget, tokens, may] =
+  const [account, tree, grant, goal, sessions, budget, machines, tokens, may] =
     await Promise.all([
       part(async () => {
         const whole = await AccountOps.readsWhole(access);
@@ -102,10 +129,21 @@ async function read(
       part(() => GoalOps.read(access)),
       part(() => SessionOps.listSessions(access, limited(q.sessions))),
       part(() => BudgetOps.getBudget(access, limited(q.ledger))),
+      part(() => MachineOps.listChoices(access)),
       q.tokens ? part(() => CredentialOps.tokensOf(access)) : null,
       mayOf(access, now),
     ]);
-  return { account, tree, grant, goal, sessions, budget, tokens, may };
+  return {
+    account,
+    tree,
+    grant,
+    goal,
+    sessions,
+    budget,
+    machines,
+    tokens,
+    may,
+  };
 }
 
 export { parseQuery, read };

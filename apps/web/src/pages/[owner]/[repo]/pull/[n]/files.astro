@@ -45,7 +45,7 @@ import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
 import { repoPage } from "../../../../../lib/repo/page";
 import { pullChanges } from "../../../../../lib/repo/pull-changes";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
-import { laterReplies, threads, withMore, type Thread } from "../../../../../lib/threads";
+import { laterReplies, threads, withMore, type Thread, withResolved } from "../../../../../lib/threads";
 
 const name = repoParam(Astro.params);
 const n = Astro.params.n!;
@@ -173,7 +173,7 @@ const notesMore = notes ? notes.total_count - notes.annotations.length + notes.d
 // Your pending review's comments sit on their lines with everyone's, labeled (only you get them).
 // Whom each agent here acts for, so its comments read "builder-1 for ada", as on the conversation.
 const owners = ownersOf(undefined, [pull.user, ...comments.map((c) => c.user)]);
-const ts = withMore(threads([...comments, ...(pending?.comments ?? [])], pull.head.sha), laterReplies(data.ts.items));
+const ts = withResolved(withMore(threads([...comments, ...(pending?.comments ?? [])], pull.head.sha), laterReplies(data.ts.items)), data.ts.items, who);
 const draft = pending === null ? null : { id: pending.review.id, comments: pending.comments.length };
 const open = Astro.url.searchParams.get("line");
 const [openFile, ...openAt] = (open ?? "").split(":");
@@ -197,10 +197,11 @@ const total = listed.total ?? 0;
         <section class="files" aria-labelledby="files-h">
           <h2 id="files-h" class="sr-only">Changed files</h2>
           <DiffOptions choice={dv} back={here} />
-          {files.map((f, i) => (
-            <FileDiff split={dv.split} reach={{ kind: "pull", repo: name, number: pull.number }} change={lineChange} file={f} index={i} threads={ts.filter((t) => t.path === f.filename)} here={here} can={can} head={pull.head.sha} author={pull.user.login} open={openFile === String(i) ? openAt.join(":") : null} annotations={notesOf(f.filename)} pending={draft?.id ?? null} owners={owners} load={`${view(f.filename)}#f${i}`} moreOf={replies ? undefined : withReplies} />
-          ))}
-          {listed.last > 1 && <Pagination label="Changed file pages" page={pageNo} last={listed.last} href={filesPage} />}
+          <Pagination label="Changed file pages" page={pageNo} last={listed.last} href={filesPage}>
+            {files.map((f, i) => (
+              <FileDiff split={dv.split} reach={{ kind: "pull", repo: name, number: pull.number }} change={lineChange} file={f} index={i} threads={ts.filter((t) => t.path === f.filename)} here={here} can={can} head={pull.head.sha} author={pull.user.login} open={openFile === String(i) ? openAt.join(":") : null} annotations={notesOf(f.filename)} pending={draft?.id ?? null} owners={owners} load={`${view(f.filename)}#f${i}`} moreOf={replies ? undefined : withReplies} />
+            ))}
+          </Pagination>
           <ReviewForm pull={pull} can={can} counts={viewerCan(repo, "pulls:review")} me={me?.name} pending={draft} here={{ kind: "pull", repo: name, number: pull.number }} />
         </section>
       </div>
@@ -210,7 +211,7 @@ const total = listed.total ?? 0;
 </Layout>
 <style>
   /* The files beside a tree of them (FileTree), as GitHub sets it today. */
-  .files-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+  .files-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-columns); align-items: start; }
   @media (min-width: 64rem) { .files-layout { grid-template-columns: 17rem minmax(0, 1fr); } }
-  .files { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+  .files { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; }
 </style>

@@ -72,36 +72,37 @@ const description = belowShort !== null ? `The agents ${belowShort} started, and
         ...orgs.map((o) => ({ label: o.org, href: `/agents/tree?org=${encodeURIComponent(o.org)}`, current: org?.id === o.id })),
       ]} />
     )}
-    {page === null ? (
-      <p class="tr-note">Only those who answer for {owner.login}'s agents see how they started one another.</p>
-    ) : page.agents.length === 0 && at.after === null ? (
-      <Blankslate icon="cpu" title={belowShort !== null ? `${belowShort} hasn't started any agents` : under !== null ? "You haven't started any agents" : "No agents yet"} level={2}>
-        When an agent starts another for part of its work, it shows here under the one that started it.
-      </Blankslate>
-    ) : page.agents.length === 0 ? (
-      <p class="tr-note">Nobody on this page.</p>
-    ) : (
-      <div class="tr-sheet">
-        <p class="tr-sum">{page.next !== null && "On this page: "}{plural(page.agents.length, "agent")}{spent > 0 && <> · {usdDown(spent)} spent{hidden && <> by the {seen} whose spend you can see</>}</>}{unheard > 0 && <> · <span class="tr-unheard">{unheard} {unheard === 1 ? "hasn't" : "haven't"} heard you</span></>}{stopped > 0 && <> · <span class="tr-stopped">{stopped} stopped</span></>}{chosen > 0 && <> · {chosen} stopped by choice</>}</p>
-        <AgentTreeList nodes={nestTeam(page.agents)} owner={owner.login} full teams top />
-      </div>
-    )}
-    <Pagination label="Tree pages" previous={links.previous} following={links.next} />
+    <Pagination label="Tree pages" previous={links.previous} following={links.next}>
+      {page === null ? (
+        <p class="tr-note">Only those who answer for {owner.login}'s agents see how they started one another.</p>
+      ) : page.agents.length === 0 && at.after === null ? (
+        <Blankslate icon="cpu" title={belowShort !== null ? `${belowShort} hasn't started any agents` : under !== null ? "You haven't started any agents" : "No agents yet"} level={2}>
+          When an agent starts another for part of its work, it shows here under the one that started it.
+        </Blankslate>
+      ) : page.agents.length === 0 ? (
+        <p class="tr-note">Nobody on this page.</p>
+      ) : (
+        <div class="tr-sheet">
+          <p class="tr-sum">{page.next !== null && "On this page: "}{plural(page.agents.length, "agent")}{spent > 0 && <> · {usdDown(spent)} spent{hidden && <> by the {seen} whose spend you can see</>}</>}{unheard > 0 && <> · <span class="tr-unheard">{unheard} {unheard === 1 ? "hasn't" : "haven't"} heard you</span></>}{stopped > 0 && <> · <span class="tr-stopped">{stopped} stopped</span></>}{chosen > 0 && <> · {chosen} stopped by choice</>}</p>
+          <AgentTreeList nodes={nestTeam(page.agents)} owner={owner.login} full teams top />
+        </div>
+      )}
+    </Pagination>
   </div>
 </Layout>
 <style>
   .tr {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--gap-rows);
   }
   .tr-sheet { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); overflow: hidden; }
-  .tr-sum { margin: 0; padding: var(--space-3) var(--card-pad); border-bottom: 1px solid var(--border-muted); font-size: var(--text-sm); color: var(--fg-muted); }
+  .tr-sum { margin: 0; padding: var(--pad-row); border-bottom: 1px solid var(--border-muted); font-size: var(--text-sm); color: var(--fg-muted); }
   .tr-stopped { color: var(--fg-danger); }
   .tr-unheard { color: var(--fg-attention); }
   .tr-note {
     margin: 0;
-    padding: var(--space-4) var(--card-pad);
+    padding: var(--pad-sheet);
     border: 1px solid var(--border-surface);
     border-radius: var(--radius-container);
     background: var(--bg-canvas);

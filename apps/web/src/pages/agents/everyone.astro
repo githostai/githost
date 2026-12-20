@@ -115,42 +115,44 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
     )}
     {!onlyReady && <section aria-labelledby="agents-h" class="ag-sec">
       <h2 id="agents-h" class:list={["ag-h", { "sr-only": work.ready.length === 0 }]}>{work.ready.length > 0 ? "Everyone else" : "Everyone"}</h2>
-      {work.rest.length > 0 ? (
-        <ul class="ag-sheet">{work.rest.map((r) => <AgentRow row={r} links={work.links} owner={everyone ? "" : owner.login} act={actOf(r.agent.name)} session={sessionOfAgent.get(r.agent.name)} sameReach={sameReach !== null} />)}</ul>
-      ) : index.agents === null && !work.byWord && noAgents ? (
-        <p class="ag-note">Only {owner.login} sees {owner.login}'s agents.</p>
-      ) : noAgents && work.next === null && agentsAt.after === null ? (
-        <Blankslate icon="cpu" title="No agents yet" level={3}>An agent works in your repositories with its own name and token. Make one in <a href="/settings/agents">Settings › Agents</a>, then give it access to a repository.</Blankslate>
-      ) : (
-        <p class="ag-note">{work.next !== null ? <>None on this page. <a href={agentLinks.next}>Next</a> has more.</> : "Nobody on this page."}</p>
-      )}
-      <Pagination label="Agents pages" previous={agentLinks.previous} following={agentLinks.next} />
+      <Pagination label="Agents pages" previous={agentLinks.previous} following={agentLinks.next}>
+        {work.rest.length > 0 ? (
+          <ul class="ag-sheet">{work.rest.map((r) => <AgentRow row={r} links={work.links} owner={everyone ? "" : owner.login} act={actOf(r.agent.name)} session={sessionOfAgent.get(r.agent.name)} sameReach={sameReach !== null} />)}</ul>
+        ) : index.agents === null && !work.byWord && noAgents ? (
+          <p class="ag-note">Only {owner.login} sees {owner.login}'s agents.</p>
+        ) : noAgents && work.next === null && agentsAt.after === null ? (
+          <Blankslate icon="cpu" title="No agents yet" level={3}>An agent works in your repositories with its own name and token. Make one in <a href="/settings/agents">Settings › Agents</a>, then give it access to a repository.</Blankslate>
+        ) : (
+          <p class="ag-note">{work.next !== null ? <>None on this page. <a href={agentLinks.next}>Next</a> has more.</> : "Nobody on this page."}</p>
+        )}
+      </Pagination>
     </section>}
     {index.moreOthers && <p class="ag-foot">Other people's agents may work in {org === null ? "your" : `${owner.login}'s`} repositories too. This page reads only some of them.</p>}
     {!everyone && <p class="ag-foot ink-links"><a href={org !== null ? `/agents/tree?org=${encodeURIComponent(org.org)}` : "/agents/tree"}>Who started whom</a>{org !== null && <> · <a href={orgPeoplePath(org.org)}>People in {org.org}</a></>}</p>}
     {index.users !== null && <section aria-labelledby="people-h" class="ag-sec">
       <h2 id="people-h" class="ag-h">Users <span class="ag-n">{countOf(humans.length, usersOne)}</span></h2>
-      {humans.length === 0 && usersLinks.next !== undefined ? <p class="ag-note">None on this page. <a href={usersLinks.next}>Next</a> has more.</p> : (
-        <ul class="ag-sheet">
-          {humans.map((p) => (
-            <li class="ag-row">
-              <IdentityMark name={p.name} kind={p.kind} size={32} />
-              <div class="ag-body">
-                <p class="ag-who">
-                  <a class="ag-name" href={accountPath(p.name, p.kind)}>{p.name}</a>
-                  {p.admin && <Label size="sm">administrator</Label>}
-                </p>
-                {p.reposCount !== undefined && <p class="ag-access">{p.reposCount === 0 ? "In no repositories" : `In ${p.reposCount} ${p.reposCount === 1 ? "repository" : "repositories"}`}</p>}
-              </div>
-              <span class="ag-side">
-                {lastBy.get(p.name) && <span class="ag-last">{lastAct(lastBy.get(p.name)!)} in <a href={repoPath(lastBy.get(p.name)!.repo)}>{lastBy.get(p.name)!.repo}</a> <span class="muted"><Time at={lastBy.get(p.name)!.at} format="words" /></span></span>}
-                {p.createdAt !== null && <span class="ag-since">joined <Time at={p.createdAt} format="date" /></span>}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      <Pagination label="Users pages" previous={usersLinks.previous} following={usersLinks.next} />
+      <Pagination label="Users pages" previous={usersLinks.previous} following={usersLinks.next}>
+        {humans.length === 0 && usersLinks.next !== undefined ? <p class="ag-note">None on this page. <a href={usersLinks.next}>Next</a> has more.</p> : (
+          <ul class="ag-sheet">
+            {humans.map((p) => (
+              <li class="ag-row">
+                <IdentityMark name={p.name} kind={p.kind} size={32} />
+                <div class="ag-body">
+                  <p class="ag-who">
+                    <a class="ag-name" href={accountPath(p.name, p.kind)}>{p.name}</a>
+                    {p.admin && <Label size="sm">administrator</Label>}
+                  </p>
+                  {p.reposCount !== undefined && <p class="ag-access">{p.reposCount === 0 ? "In no repositories" : `In ${p.reposCount} ${p.reposCount === 1 ? "repository" : "repositories"}`}</p>}
+                </div>
+                <span class="ag-side">
+                  {lastBy.get(p.name) && <span class="ag-last">{lastAct(lastBy.get(p.name)!)} in <a href={repoPath(lastBy.get(p.name)!.repo)}>{lastBy.get(p.name)!.repo}</a> <span class="muted"><Time at={lastBy.get(p.name)!.at} format="words" /></span></span>}
+                  {p.createdAt !== null && <span class="ag-since">joined <Time at={p.createdAt} format="date" /></span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Pagination>
     </section>}
   </div>
 </Layout>
@@ -158,12 +160,12 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
   .ag {
     display: flex;
     flex-direction: column;
-    gap: var(--space-6);
+    gap: var(--gap-section);
   }
   .ag-sec {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: var(--space-parts);
   }
   /* Over a sheet, in line with the sheet's words (docs/contributing/ui.md, "Heads over sheets"). */
   .ag-h {
@@ -175,11 +177,11 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
     font-size: var(--text-sm);
     font-weight: var(--fw-normal);
     color: var(--fg-subtle);
-    margin-left: var(--space-1);
+    margin-left: var(--space-pair);
   }
   .ag-note {
     margin: 0;
-    padding: var(--space-4) var(--card-pad);
+    padding: var(--pad-sheet);
     border: 1px solid var(--border-surface); border-radius: var(--radius-container);
     background: var(--bg-canvas);
     font-size: var(--text-sm);
@@ -197,9 +199,9 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
   .ag-row {
     display: grid;
     grid-template-columns: 2rem minmax(0, 1fr) auto;
-    gap: var(--space-1) var(--space-4);
+    gap: var(--space-pair) var(--gap-rows);
     align-items: start;
-    padding: var(--space-4) var(--card-pad);
+    padding: var(--pad-sheet);
   }
   .ag-row + .ag-row {
     border-top: 1px solid var(--border-muted);
@@ -211,13 +213,13 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-line);
   }
   .ag-who {
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;
-    gap: var(--space-1) var(--space-2);
+    gap: var(--space-pair) var(--space-inline);
     font-size: var(--text-body);
   }
   /* A standalone link: a 24px line, the least target (WCAG 2.5.8). */
@@ -239,8 +241,8 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 2px;
-    padding-top: 0.15rem;
+    gap: var(--space-line);
+    padding-top: 0.15rem; /* spacing: sets it on the line beside it by eye */
     text-align: right;
   }
   .ag-last {
@@ -262,7 +264,7 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
   @media (max-width: 33.99rem) {
     .ag-row {
       grid-template-columns: 2rem minmax(0, 1fr);
-      padding: var(--space-3) var(--space-4);
+      padding: var(--pad-row);
     }
     .ag-side {
       grid-column: 2;

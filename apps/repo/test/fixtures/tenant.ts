@@ -30,6 +30,7 @@ const personRepoEntry: Directory.RepoEntry = {
   visibility: "public",
   createdAt: 0,
   description: null,
+  topics: [],
   defaultBranch: null,
   parentId: null,
   updatedAt: 0,
@@ -396,14 +397,15 @@ const TENANT_FIXTURES = {
           paths: null,
           limitedBy: null,
         },
-        // The org's agent, unrestricted: its grant is its role, all the org may.
+        // The org's agent, with "all of" the org's.
         {
           accountId: ACCOUNTS.orgAgent,
           role: "admin",
-          sources: [{ kind: "grant", role: "admin" }],
+          sources: [{ kind: "all", role: "admin" }],
           refs: null,
           paths: null,
           limitedBy: null,
+          maker: ACCOUNTS.person,
         },
       ],
       shutOut: [],
@@ -468,6 +470,7 @@ const TENANT_FIXTURES = {
           visibility: "private",
           createdAt: 0,
           description: null,
+          topics: [],
           defaultBranch: null,
           parentId: null,
           updatedAt: 0,

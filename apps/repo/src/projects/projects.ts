@@ -59,6 +59,11 @@ interface StandingAnswer {
    * organization_projects ("none" without it); null for anyone else, and for an agent neither bounds.
    */
   readonly cap: "read" | "write" | "none" | null;
+  /**
+   * Of the teams asked about (the Project's own, ≤ MAX_TEAM_COLLABORATORS), those the caller is in,
+   * as a person: an agent is in none, and a person's Tenant has no teams.
+   */
+  readonly teams: readonly number[];
 }
 
 /** The most repositories one standing call asks about. */
@@ -86,6 +91,32 @@ interface OwnersChecked {
   readonly left: number;
 }
 
+/**
+ * Which other owners a standing call asks beside the Project's own:
+ * - `read`: the two with the most repositories here, for a page that shows the rest as unasked.
+ * - `inOrder`: the two whose repositories come first in those asked about, for a page that ends
+ *   before the first item it couldn't ask about (ItemsQuery.whole).
+ * - `whole`: the next three, for an answer that needs every owner's. While some are left their
+ *   answers are remembered (OWNER_ANSWER_MS), so the next call goes on from them.
+ * - `check`: the next three, always remembered (POST /owners/check).
+ */
+type OwnersAsk = "read" | "inOrder" | "whole" | "check";
+
+/**
+ * What a standing call says of its owners: how many other owners these repositories have (`owners`),
+ * and how many of them it neither remembered nor had room to ask (`left`).
+ */
+interface OwnersAsked extends OwnersChecked {
+  readonly owners: number;
+}
+
+/**
+ * The calls past one for each MAX_OWNERS_ASKED owners that a whole read goes on checking for: room
+ * for answers that expired or were lost with the object's memory. Past it, the read says it can't
+ * be done rather than hand out cursors for good.
+ */
+const SPARE_CHECKS = 3;
+
 /** An account as a Project shows it: a creator, an assignee. */
 interface ProjectPerson {
   readonly id: number;
@@ -108,6 +139,24 @@ interface CollaboratorSet {
 /** A Project's collaborators, at most. */
 const MAX_COLLABORATORS = 100;
 
+/** One of its organization's teams given a role on the Project (GitHub's Manage access, Teams). */
+interface TeamCollaborator {
+  readonly teamId: number;
+  readonly role: ProjectRole;
+}
+
+/** One team's change: a role given, or "none" taking it away. */
+interface TeamCollaboratorSet {
+  readonly teamId: number;
+  readonly role: ProjectRole | "none";
+}
+
+/**
+ * The most teams a Project gives a role: the standing call asks which of them the caller is in, so
+ * the check is exact however many teams the caller is in.
+ */
+const MAX_TEAM_COLLABORATORS = 100;
+
 /** GitHub's ProjectV2FieldType: the kinds of field a Project has. */
 type FieldType =
   | "TITLE"
@@ -124,14 +173,16 @@ type FieldType =
   | "NUMBER"
   | "DATE"
   | "SINGLE_SELECT"
+  | "MULTI_SELECT"
   | "ITERATION";
 
-/** The kinds a person can add (GitHub's ProjectV2CustomFieldType, less multi-select, which GitHub's REST lacks). */
+/** The kinds a person can add (GitHub's ProjectV2CustomFieldType). */
 type CustomFieldType =
   | "TEXT"
   | "NUMBER"
   | "DATE"
   | "SINGLE_SELECT"
+  | "MULTI_SELECT"
   | "ITERATION";
 
 const CUSTOM_TYPES: readonly CustomFieldType[] = [
@@ -139,6 +190,7 @@ const CUSTOM_TYPES: readonly CustomFieldType[] = [
   "NUMBER",
   "DATE",
   "SINGLE_SELECT",
+  "MULTI_SELECT",
   "ITERATION",
 ];
 
@@ -275,16 +327,16 @@ interface ContentFacts {
     readonly state: "open" | "closed";
   } | null;
   readonly parent: number | null;
-  /** The parent's title as its Repo last told it (stale until this issue's next change); absent before 4b. */
-  readonly parentTitle?: string | null | undefined;
-  /** A draft pull request; absent before 4b, and false for an issue. */
-  readonly draft?: boolean | undefined;
+  /** The parent's title as its Repo last told it (stale until this issue's next change); null for none. */
+  readonly parentTitle: string | null;
+  /** A draft pull request; false for an issue. */
+  readonly draft: boolean;
   /** Blocked by an open issue (GitHub's Blocked icon); absent: not blocked. */
   readonly blocked?: boolean | undefined;
-  /** An issue's linked pull requests (LinkedPull), newest first; absent until its Repo next tells it. */
-  readonly linkedPulls?: readonly LinkedPull[] | undefined;
-  /** A pull request's reviewers (Reviewer); absent until its Repo next tells it. */
-  readonly reviewers?: readonly Reviewer[] | undefined;
+  /** An issue's linked pull requests (LinkedPull), newest first. */
+  readonly linkedPulls: readonly LinkedPull[];
+  /** A pull request's reviewers (Reviewer). */
+  readonly reviewers: readonly Reviewer[];
   readonly subIssues: { readonly total: number; readonly completed: number };
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -331,6 +383,12 @@ type ItemValue =
       readonly kind: "option";
       readonly optionId: string;
     }
+  /** A multi-select's: at least one, none twice. The field's own order is the one to show them in. */
+  | {
+      readonly fieldId: number;
+      readonly kind: "options";
+      readonly optionIds: readonly string[];
+    }
   | {
       readonly fieldId: number;
       readonly kind: "iteration";
@@ -364,6 +422,8 @@ interface ValueSet {
     | { readonly number: number }
     | { readonly date: string }
     | { readonly optionId: string }
+    /** Every option a multi-select holds from now on; none clears it. */
+    | { readonly optionIds: readonly string[] }
     | { readonly iterationId: string }
     /** REST's value, read by the field's kind: an option's or iteration's id, a date, text or a number. */
     | { readonly raw: string | number }
@@ -372,11 +432,11 @@ interface ValueSet {
 
 /**
  * A value set by names, as people say it: the field's name, and an option's or iteration's name, a
- * date, text or a number (null clears it). The Project resolves it against its fields.
+ * date, text or a number, or a multi-select's options' names (null clears it). The Project resolves it against its fields.
  */
 interface NamedSet {
   readonly field: string;
-  readonly value: string | number | null;
+  readonly value: string | number | readonly string[] | null;
 }
 
 /** PATCH /items/:id: values set, archived or not, and a draft's own title, body and assignees. */
@@ -452,6 +512,8 @@ interface ArchiveQuery {
   readonly words: readonly string[];
   readonly first: number;
   readonly after: string | undefined;
+  /** As ItemsQuery's. */
+  readonly whole: boolean;
 }
 
 /** PUT /items/:id/position. */
@@ -597,13 +659,20 @@ interface ItemConvert {
   readonly repo: string;
 }
 
-/** GitHub's built-in workflows on an item's Status (ProjectV2Workflow), by what sets them off; the last, by what it does. */
+/**
+ * GitHub's built-in workflows (ProjectV2Workflow), by what sets them off: most set an item's Status;
+ * `issue_auto_close` closes an issue by its Status, and `sub_issues_added` adds items.
+ */
 type WorkflowKind =
   | "item_added"
   | "item_reopened"
   | "item_closed"
   | "pull_request_merged"
-  | "issue_auto_close";
+  | "issue_auto_close"
+  | "code_review_approved"
+  | "code_changes_requested"
+  | "pull_request_linked"
+  | "sub_issues_added";
 
 /**
  * Each workflow as GitHub has it: its number and name, on or off by default, and the Status option
@@ -614,7 +683,8 @@ const WORKFLOWS: readonly {
   readonly number: number;
   readonly name: string;
   readonly enabled: boolean;
-  readonly status: string;
+  /** The Status option it sets by default, by name; null for one that sets no Status. */
+  readonly status: string | null;
 }[] = [
   {
     kind: "item_added",
@@ -651,6 +721,35 @@ const WORKFLOWS: readonly {
     name: "Auto-close issue",
     enabled: false,
     status: "Done",
+  },
+  {
+    kind: "code_review_approved",
+    number: 6,
+    name: "Code review approved",
+    enabled: false,
+    status: "In Progress",
+  },
+  {
+    kind: "code_changes_requested",
+    number: 7,
+    name: "Code changes requested",
+    enabled: false,
+    status: "In Progress",
+  },
+  {
+    kind: "pull_request_linked",
+    number: 8,
+    name: "Pull request linked to issue",
+    enabled: false,
+    status: "In Progress",
+  },
+  // Adds a new sub-issue of an item, as whoever last changed this workflow; it sets no Status.
+  {
+    kind: "sub_issues_added",
+    number: 9,
+    name: "Auto-add sub-issues to project",
+    enabled: false,
+    status: null,
   },
 ];
 
@@ -824,11 +923,9 @@ interface FramedStatusUpdates {
 const MAX_STATUS_UPDATE_BODY = 65_536;
 const MAX_STATUS_UPDATES_PAGE = 50;
 
-/** A chart: a field across X, optionally one it's grouped by, items counted or a number field summed. */
-interface ChartVal {
-  /** Its number in the Project, from 1; 0 for the chart a Project shows before any is saved. */
-  readonly number: number;
-  readonly name: string;
+/** A chart of the items as they stand (GitHub's current charts): a field across X, optionally one it's grouped by. */
+interface FieldChart {
+  readonly kind: "field";
   readonly layout: ChartLayout;
   readonly xField: number;
   readonly groupField: number | null;
@@ -837,10 +934,41 @@ interface ChartVal {
   readonly filter: string | null;
 }
 
-/** POST /charts, PATCH /charts/:n: a chart as saved. */
-type ChartSave = Omit<ChartVal, "number">;
+/** A chart with Time across X (GitHub's historical charts): the items by state over a range, as the burn-up is. */
+interface TimeChart {
+  readonly kind: "time";
+  readonly range: BurnupRange;
+  /** A custom range's first moment (null: the first item's add) and last (null: now); else null. */
+  readonly from: number | null;
+  readonly to: number | null;
+  /** The number field summed, as each item has it now; null counts items. */
+  readonly sumField: number | null;
+  readonly filter: string | null;
+}
 
-/** GET /insights: one chart's read, the saved one (`chart`) or the query's unsaved changes. */
+type ChartDrawn = FieldChart | TimeChart;
+
+interface ChartNamed {
+  /** Its number in the Project, from 1; 0 for the two a Project shows unsaved (Burn up, and by Status). */
+  readonly number: number;
+  readonly name: string;
+}
+
+type ChartVal = ChartDrawn & ChartNamed;
+
+/** POST /charts: a chart as saved. */
+type ChartSave = ChartDrawn & Pick<ChartNamed, "name">;
+
+/** PATCH /charts/:n: its new name, or all of what it draws; null leaves either as it is. */
+interface ChartPatch {
+  readonly name: string | null;
+  readonly drawn: ChartDrawn | null;
+}
+
+/**
+ * GET /insights: one chart's read, the saved one (`chart`) or the query's unsaved changes. A saved
+ * chart over time answers a Burnup, unless `xField` puts a field in Time's place.
+ */
 interface InsightsQuery {
   readonly chart: number | null;
   readonly layout: ChartLayout | null;
@@ -861,7 +989,7 @@ type Insights = Framed & {
   readonly role: ProjectRole;
   readonly charts: readonly ChartVal[];
   /** The chart as drawn, the query's changes applied. */
-  readonly chart: ChartVal;
+  readonly chart: FieldChart & ChartNamed;
   readonly x: readonly Heading[];
   /** One heading for an ungrouped chart: everything. */
   readonly groups: readonly Heading[];
@@ -899,18 +1027,25 @@ function itemStateOf(c: StoredContent): ItemState {
     : "completed";
 }
 
-/** The burn-up's time ranges (GitHub's 2 weeks, 1 month, 3 months, and everything). */
-const BURNUP_RANGES = ["2w", "1m", "3m", "max"] as const;
+/** The burn-up's time ranges (GitHub's 2 weeks, 1 month, 3 months, everything, and a custom one). */
+const BURNUP_RANGES = ["2w", "1m", "3m", "max", "custom"] as const;
 type BurnupRange = (typeof BURNUP_RANGES)[number];
 
-/** GET /insights/burnup. */
+/** GET /insights/burnup: a saved chart (`chart`; null: the Project's Burn up), with the query's unsaved changes. */
 interface BurnupQuery {
-  readonly range: BurnupRange;
-  /** A view's filter; null: none. */
+  readonly chart: number | null;
+  /** Null leaves the chart's, its two moments with it. */
+  readonly range: BurnupRange | null;
+  /** A custom range's, as TimeChart's are; else null. */
+  readonly from: number | null;
+  readonly to: number | null;
+  /** `{field: null}` counts items; null leaves the chart's. */
+  readonly sumField: { readonly field: number | null } | null;
+  /** Empty drops the filter; null leaves the chart's. */
   readonly filter: string | null;
 }
 
-/** The items in each state at the end of one day (or week): those added by then, not since archived or deleted. */
+/** The items in each state, counted or a field of theirs summed, at the end of one day (or week): those added by then, not since archived or deleted. */
 interface BurnupPoint {
   readonly at: number;
   readonly open: number;
@@ -930,7 +1065,8 @@ const BURNUP_DAILY_DAYS = 120;
 
 type Burnup = Framed & {
   readonly role: ProjectRole;
-  readonly range: BurnupRange;
+  /** The chart as drawn, the query's changes applied. */
+  readonly chart: TimeChart & ChartNamed;
   /** The saved charts, for the list beside it. */
   readonly charts: readonly ChartVal[];
   /** Its points' spacing. */
@@ -945,11 +1081,20 @@ type Burnup = Framed & {
    * kept from the Project's start.
    */
   readonly historyFrom: number | null;
-  /** Its items' past is still being seeded (soon after historyFrom): no points yet, rather than a short past. */
-  readonly reading: boolean;
   /** Past MAX_STATE_ROWS changes, where what was read begins (the chart starts there); else null. */
   readonly cut: number | null;
-  /** The filter's items now, the counts' last point. */
+  /**
+   * When the Project began counting each day (migration 0026, #483): from then, a chart of every item,
+   * counted rather than summed, by someone who reads them all, is exact without reading the changes.
+   * Null: nothing counted yet.
+   */
+  readonly countedFrom: number | null;
+  /**
+   * Cut short by a filter or a sum: whether the same range counting every item would show every day.
+   * False otherwise.
+   */
+  readonly wholeWithout: boolean;
+  /** How many items the filter keeps now. */
   readonly total: number;
   /** Items in repositories the caller doesn't read: in no count, and said beside the chart. */
   readonly unread: number;
@@ -1235,6 +1380,8 @@ type FramedViews = Framed & { readonly views: readonly ViewVal[] };
 
 type FramedCollaborators = Framed & {
   readonly collaborators: readonly Collaborator[];
+  /** Its teams' roles (an organization's Project; [] for a person's). Names are the Tenant's. */
+  readonly teams: readonly TeamCollaborator[];
 };
 
 /** GET /access: who has a role here, and what the organization's members get (project.baseRole). */
@@ -1527,6 +1674,8 @@ interface ViewItemsQuery {
   readonly after: string | null;
   /** As ItemsQuery's. */
   readonly texts: boolean;
+  /** As ItemsQuery's. */
+  readonly whole: boolean;
 }
 
 /** GET /items: a page of items in order. */
@@ -1539,6 +1688,14 @@ interface ItemsQuery {
    * MAX_TEXT_REPOS repositories, so one GET /items/texts answers them all. The next page goes on.
    */
   readonly texts: boolean;
+  /**
+   * Never a partial answer (the API's and MCP's, whose reader has no page to compare with): no item
+   * is shown as unasked. A list in the Project's order ends before the first item whose owner
+   * wasn't asked, and the next page goes on. A filter, a sort or a search needs every owner's answer
+   * first, so while some are left it answers no rows, `unasked`, and a cursor that checks the next
+   * ones: what's said depends on the Project's repositories alone, never on what would match.
+   */
+  readonly whole: boolean;
 }
 
 /** The most repositories one GET /items/texts reads: one call each. */
@@ -1609,6 +1766,31 @@ function parseItemCursor(
     : null;
 }
 
+/** A whole read's cursor while owners are left: how many calls have checked, and the page it's for. */
+function checkCursor(checks: number, after: string | null): string {
+  return btoa("C" + String(checks) + ":" + (after ?? ""))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+/** The calls so far and the page a cursor is for: any cursor but a checkCursor is the page's own. */
+function parseCheckCursor(raw: string | null): {
+  readonly checks: number;
+  readonly after: string | null;
+} {
+  let s = "";
+  try {
+    s = atob((raw ?? "").replace(/-/g, "+").replace(/_/g, "/"));
+  } catch {
+    // Not base64url: the page's reader says so.
+  }
+  const m = /^C(\d{1,4}):([\w-]*)$/.exec(s);
+  return m === null
+    ? { checks: 0, after: raw }
+    : { checks: Number(m[1]), after: m[2] === "" ? null : (m[2] ?? null) };
+}
+
 /**
  * What a field's or an item's route answers beside its own value: the Project and its fields, so a
  * front shapes GitHub's answer (its URLs, an item's values by field) from the one call.
@@ -1677,7 +1859,15 @@ type ChangedItem = FramedItem & {
   /** What reopening did; null when the write didn't ask, or the issue was open already. */
   readonly reopened: Reopened | null;
 };
-type FramedItems = Framed & { readonly page: Page<ItemVal> };
+type FramedItems = Framed & {
+  readonly page: Page<ItemVal>;
+  /**
+   * Some owners weren't asked whether the caller reads their items. Judged before any filter, so it
+   * never says a hidden item matched. On a `whole` read the page is then empty, its total 0 (nothing
+   * is counted yet) and its `after` goes on checking.
+   */
+  readonly unasked: boolean;
+};
 /**
  * GET /views/:n/items's answer: the page, with the view it's of and every view (≤ MAX_VIEWS), so
  * one call draws a view and its tabs. View 0 asks for the first view.
@@ -1689,11 +1879,6 @@ type FramedViewItems = FramedItems & {
 /** The archived items, and what the caller may do here: a writer brings them back. */
 type FramedArchive = FramedItems & {
   readonly role: ProjectRole;
-  /**
-   * Some of the repositories read are from owners who weren't asked (MAX_OWNERS_ASKED), so a search
-   * may be partial. Judged by the repositories, never by what matched.
-   */
-  readonly unasked: boolean;
 };
 /** The items a POST /archive changed, as they are now; one gone, or already so, isn't among them. */
 type FramedArchived = Framed & { readonly items: readonly ItemVal[] };
@@ -1733,6 +1918,12 @@ interface Page<T> {
 const MAX_PAGE = 100;
 /** The most fields a Project has (GitHub's 50). */
 const MAX_FIELDS = 50;
+/**
+ * The most iterations one save of an iteration field gives: the window a writer sees (the active
+ * one, KEPT_UPCOMING upcoming and the last completed) with room to add, so a save writes a bounded
+ * number of rows. Older ones aren't given and stay.
+ */
+const MAX_ITERATIONS_SAVED = 100;
 /** The most options a single select has. */
 const MAX_OPTIONS = 50;
 /**
@@ -1848,8 +2039,13 @@ export type {
   Contains,
   DraftAdd,
   ChartLayout,
+  ChartDrawn,
+  ChartNamed,
+  ChartPatch,
   ChartSave,
   ChartVal,
+  FieldChart,
+  TimeChart,
   StatusUpdateStatus,
   StatusUpdateVal,
   StatusUpdateSave,
@@ -1903,6 +2099,8 @@ export type {
   ItemContent,
   StandingAnswer,
   OwnersChecked,
+  OwnersAsk,
+  OwnersAsked,
   StoredContent,
   AssigneesChange,
   ItemBefore,
@@ -1924,6 +2122,8 @@ export type {
   ProjectStanding,
   Collaborator,
   CollaboratorSet,
+  TeamCollaborator,
+  TeamCollaboratorSet,
   ProjectVal,
   ProjectView,
   ValueSet,
@@ -1962,12 +2162,16 @@ export {
   ZOOMS,
   itemCursor,
   parseItemCursor,
+  checkCursor,
+  parseCheckCursor,
+  SPARE_CHECKS,
   START_CURSOR,
   MAX_DRAWN_COLUMNS,
   COLORS,
   CUSTOM_TYPES,
   MAX_BODY,
   MAX_FIELDS,
+  MAX_ITERATIONS_SAVED,
   MAX_ITEM_LINKED,
   MAX_ITEM_REVIEWERS,
   MAX_ITEMS,
@@ -1981,6 +2185,7 @@ export {
   ROLE_RANK,
   REPO_RANK,
   MAX_COLLABORATORS,
+  MAX_TEAM_COLLABORATORS,
   MAX_STANDING_REPOS,
   MAX_OWNERS_ASKED,
   OWNER_ANSWER_MS,

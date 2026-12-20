@@ -108,19 +108,30 @@ const issuesPolicies: Queue.Policies<IssuesMessage> = {
     kind: "must-not-be-lost",
     why: "The sweep's mark stays set while a step is queued, so nothing else re-enqueues it: a lost step would keep every later version and tombstone past the window, counted against the payer.",
     cost: 0,
+    // A page of versions, comments, labels and milestones, with SWEEP_ATTACHED rows attached to each
+    // kind: measured at 12,186 read and 2,500 written when every page is full.
+    rows: { read: 14_000, written: 3_000 },
   },
   "issues/closes": {
     kind: "must-not-be-lost",
     why: "A page of a default-branch move's commits read for closing keywords (issues-closing.ts): ordered after the move, and paged so no step grows with the push. The message is its record, and its range's row once a step leaves more to do; a failed read is counted and retried, and a range that keeps failing is dropped, logged. Lost, the issues it names would stay open.",
-    // The engine's log and the directory's owner login.
+    // The engine's log and the directory's owner login. At most 15 read past a message's floor in the
+    // rows and system suites: the pack list it reads is kept in memory until something writes packs.
     cost: 2,
-    rows: { read: 40, written: 6 },
+    rows: { read: 30, written: 6 },
   },
   "issues/pull-closes": {
     kind: "must-not-be-lost",
     why: "A page of a squash-merged pull's own commits read for closing keywords (issues-closing.ts), which the squash commit doesn't carry: queued by the closing pass in its transaction, a page a step, PULL_COMMITS_MAX in all. A failed read is retried. Lost, the issues those commits name would stay open.",
     // A fork head's loan, the engine's log and the directory's owner login.
     cost: 3,
+    // Its items are the issues the commits name, CLOSES_PER_STEP at most: closing one is about 61 read
+    // and 16 written.
+    rows: {
+      read: 20,
+      written: 10,
+      each: { read: 65, written: 18, most: IssuesClosing.CLOSES_PER_STEP },
+    },
   },
 };
 

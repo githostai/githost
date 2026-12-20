@@ -48,6 +48,8 @@ export interface RunnerPage extends Runner {
   readonly allowed: readonly RunnerAllowed[];
   /** Only whoever registered it adds someone, whatever anyone's role: it's their machine. */
   readonly mayAllow: boolean;
+  /** Where its key was last found leaked; it still works. Null: never, or the viewer isn't an owner, who can end it. */
+  readonly keyFound: AuthRunner.KeyFound | null;
   /** Work a session's end couldn't push, so it's only on this computer: the newest jobs' word. */
   readonly unsaved: readonly Unsaved[];
 }
@@ -235,6 +237,7 @@ export async function loadRunner(
       addedAt: a.addedAt,
     })),
     mayAllow: list.createdBy === s.viewerId,
+    keyFound: row.keyFound,
     unsaved: unsavedWork(
       view.jobs.map((j) => ({
         agent: name(j.agentId),
@@ -394,6 +397,28 @@ export async function runnersPost(
       );
       return back(`${list}/${encodeURIComponent(id)}`, r);
     }
+    if (action === "stop-sessions") {
+      // Removing a computer asks this first (githost#245): each session stops as its agent's own stop
+      // would, its work pushed, and the person comes back to Remove, still there.
+      const { stopped } = await s.withSeal(async (on) => {
+        s.budget.spend("runner queue stop sessions");
+        return RunnerQueueClient.stopSessions(await queueAccess(s, on), {
+          runnerId: id,
+        });
+      });
+      const name =
+        field(form, "name") !== "" ? field(form, "name") : "the computer";
+      const q = new URLSearchParams({
+        confirm: "remove",
+        done:
+          stopped === 0
+            ? `Nothing on ${name} was left to stop.`
+            : stopped === 1
+              ? `The session on ${name} is stopping, pushing its work. Remove ${name} once it's ended.`
+              : `The ${String(stopped)} sessions on ${name} are stopping, pushing their work. Remove ${name} once they've ended.`,
+      });
+      return { redirect: `${list}/${encodeURIComponent(id)}?${q}#remove` };
+    }
     if (action === "remove") {
       const name =
         field(form, "name") !== "" ? field(form, "name") : "the runner";
@@ -417,7 +442,7 @@ export async function runnersPost(
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (action === "join") return { formError: e.message };
     const at =
-      action === "allow" || action === "disallow"
+      action === "allow" || action === "disallow" || action === "stop-sessions"
         ? `${list}/${encodeURIComponent(field(form, "id"))}`
         : list;
     return back(at, { failed: `That didn't work: ${e.message}.` });

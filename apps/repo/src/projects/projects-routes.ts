@@ -31,8 +31,7 @@ const MCP = service(["mcp"], "projects");
 
 /**
  * The principal mcp's Projects tools act on and its seal, when the claims are mcp's for `projects`.
- * A route open to a signed-out caller lets any claims through, so this names the issuer and purpose
- * itself: another service's claim on a person's seal stays a stranger's.
+ * It names the issuer and purpose itself, since a route may take other services' claims beside them.
  */
 function underMcp(opened: OpenedClaims | undefined) {
   if (opened?.iss !== "mcp" || opened.claims.kind !== "service")
@@ -182,6 +181,11 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "Projects.FieldPatch (a writer's): renamed, options replaced, or the iterations it showed (the active one, 50 upcoming, the last 3 completed) replaced, older ones kept; values naming one gone are cleared. 409 when expectUpdatedAt is given and the field has changed since. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+    // A rename measured 14 read and 3 written. Options are the field's row rewritten whole (≤ 50), and the
+    // values naming one gone are cleared later, a step at a time (stale_options). Iterations are the
+    // costliest: the window read (≤ 54), each given id looked up and inserted, the window's deleted,
+    // at most MAX_ITERATIONS_SAVED (100) given.
+    rows: { read: 200, written: 160 },
   },
   {
     aspect: "projects",
@@ -210,7 +214,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: READ,
     subrequests: 4,
     summary:
-      "A page of items in order (?first ≤ 100, ?after the last page's cursor, ?archived=no|yes|all): Projects.Page<ItemVal>. With ?texts=1 the page ends before its items come from more than MAX_TEXT_REPOS repositories. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "A page of items in order (?first ≤ 100, ?after the last page's cursor, ?archived=no|yes|all): Projects.Page<ItemVal>. With ?texts=1 the page ends before its items come from more than MAX_TEXT_REPOS repositories. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). With ?whole=1 (the API's and MCP's) it ends before the first item whose owner wasn't asked.",
     rows: { read: 100, written: 0 },
   },
   {
@@ -238,9 +242,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/archive",
     accepts: READ,
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "The archived items, the latest archived first (?first ≤ 100, ?after the last page's cursor, ?query words of a title, matched only in what the caller reads): Projects.FramedArchive. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "The archived items, the latest archived first (?first ≤ 100, ?after the last page's cursor, ?query words of a title, matched only in what the caller reads): Projects.FramedArchive. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). With ?whole=1 a page ends before the first item whose owner wasn't asked, and a search asks three more owners (3), answering no rows, `unasked` and a cursor that goes on while some are left.",
     rows: { read: 100, written: 0 },
   },
   {
@@ -262,6 +266,10 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 5,
     summary:
       "Projects.ArchiveSet {items ≤ 100, archived} (a writer's): items archived, or brought back, in one write → Projects.FramedArchived, the ones it changed. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the directory's counts (1).",
+    // 100 items of three changes each, an hour apart, measured 2,824 read and 2,327 written: the
+    // items and their indexes, and the burn-up's tree, a row a level for each change, summed across
+    // all 100 so the levels they share are written once (#483). An item changed more often writes more.
+    rows: { read: 3_200, written: 2_700 },
   },
   {
     aspect: "projects",
@@ -339,7 +347,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: READ,
     subrequests: 4,
     summary:
-      "Projects.Insights: GitHub's Insights (current charts), one chart drawn from the items (`chart`, a saved chart's number, else the first or the default by Status), with unsaved `layout`, `xField`, `groupField`, `sumField` (empty: none) and `filter`; and every saved chart. Redacted before filtering. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items.",
+      "Projects.Insights: GitHub's Insights (current charts), one chart drawn from the items (`chart`, a saved chart's number, else the first of a field or the default by Status), with unsaved `layout`, `xField`, `groupField`, `sumField` (empty: none) and `filter`; and every saved chart. A saved chart over time answers a Projects.Burnup. Redacted before filtering. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items.",
   },
   {
     aspect: "projects",
@@ -348,11 +356,14 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: READ,
     subrequests: 4,
     summary:
-      "Projects.Burnup: GitHub's burn-up, the items open, completed, not planned and closed at the end of each day (a week past BURNUP_DAILY_DAYS) over `range` (2w, 1m, 3m, max), through `filter`; with where the kept history starts and how many items the caller can't read. Redacted before filtering. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items.",
+      "Projects.Burnup: GitHub's burn-up, the items open, completed, not planned and closed at the end of each day (a week past BURNUP_DAILY_DAYS) over `range` (2w, 1m, 3m, max, or custom with `from` and `to`), through `filter`, counted or `sumField` summed; or a saved `chart` over time with those changes; with where the kept history starts and how many items the caller can't read. Redacted before filtering. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items.",
     // The changes in range, MAX_STATE_ROWS at most, one entry each of the covering item_states_at;
-    // the Project, its fields and the caller's role. The open items' copy is kept warm, as the
-    // Project page's is (its first read after a wake reads them whole). Estimated from the query.
-    rows: { read: 5_200, written: 0 },
+    // the Project, its fields and the caller's role. A chart the log serves (#483) reads, for each
+    // point, the log's row and at most 166 of removed_tree's, only those its archived and deleted
+    // items fill: 121 daily points at worst is 20,200, beside the changes from before the log. The
+    // open items' copy is kept warm, as the Project page's is (its first read after a wake reads them
+    // whole). Estimated from the queries; measured on #483.
+    rows: { read: 26_000, written: 0 },
   },
   {
     aspect: "projects",
@@ -371,9 +382,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/status-updates",
     accepts: WRITE,
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "Projects.StatusUpdateSave {status, startDate, targetDate, body} (createProjectV2StatusUpdate; a writer's, as the caller) → 201 Projects.StatusUpdateVal. 422 for one that says nothing, or a start after its target. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "Projects.StatusUpdateSave {status, startDate, targetDate, body} (createProjectV2StatusUpdate; a writer's, as the caller) → 201 Projects.StatusUpdateVal. 422 for one that says nothing, or a start after its target. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). Then the directory, told the newest (1).",
     // The Project and the caller's role as GET / reads them (12), the update read back (1); written: its
     // row and AUTOINCREMENT's sqlite_sequence (2), with room for the Project's own row touched.
     rows: { read: 24, written: 4 },
@@ -383,9 +394,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "PATCH",
     path: "/status-updates/:updateId(\\d+)",
     accepts: WRITE,
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "Part of a Projects.StatusUpdateSave (updateProjectV2StatusUpdate; its writer's or an admin's; present and null clears a status or a date) → Projects.StatusUpdateVal. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "Part of a Projects.StatusUpdateSave (updateProjectV2StatusUpdate; its writer's or an admin's; present and null clears a status or a date) → Projects.StatusUpdateVal. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). Then the directory, told the newest (1).",
     // The Project and the caller's role (12), the update before and after (2); its one row written.
     rows: { read: 24, written: 2 },
   },
@@ -394,9 +405,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/status-updates/:updateId(\\d+)",
     accepts: WRITE,
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "A status update deleted (deleteProjectV2StatusUpdate; its writer's or an admin's) → 204. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "A status update deleted (deleteProjectV2StatusUpdate; its writer's or an admin's) → 204. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). Then the directory, told the newest (1).",
     // The Project and the caller's role (12), the update (1); its one row deleted.
     rows: { read: 24, written: 2 },
   },
@@ -407,7 +418,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: WRITE,
     subrequests: 4,
     summary:
-      "Projects.ChartSave {name, layout, xField, groupField, sumField, filter} (a writer's) → 201 {number}. 422 for a field that can't go there, or past MAX_CHARTS. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "Projects.ChartSave {name, kind: 'field', layout, xField, groupField, sumField, filter} or {name, kind: 'time', range, from, to, sumField, filter} (a writer's) → 201 {number}. 422 for a field that can't go there, or past MAX_CHARTS. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
   {
     aspect: "projects",
@@ -416,7 +427,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: WRITE,
     subrequests: 4,
     summary:
-      "Part of a Projects.ChartSave (a writer's; present and null clears groupField, sumField or filter) → {number}. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "A chart renamed (`name`), or with `kind` all of what it draws, as a Projects.ChartSave has it (a writer's) → {number}. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
   {
     aspect: "projects",
@@ -454,10 +465,12 @@ const PROJECTS_ROUTES: readonly Route[] = [
     summary:
       "Projects.ItemPatch (a writer's): values set or cleared, archived or not, a draft's title and body; for githost's web a move in the same write, its issue's assignees and `expect` → Projects.ChangedItem (the item, and what it changed as it was), or 409 conflict with the item now. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the directory's counts when archiving (1), an issue's Repo told its Status when Status changed, and to close it or, with `reopen`, take that close back (1); with `assignees`, its Repo's POST and DELETE /issues/:n/assignees as the caller (2) and the directory's logins (1).",
     // The answer is the item with all its values: 20, and 1 for each (≤ 50 fields). Writes are 2, and
-    // 2 for each value set, up to all 50 in one call (MECHANISMS §4). A Status that changes reads what
+    // 2 for each value set, up to all 50 in one call (docs/contributing/issues.md). A Status that changes reads what
     // it was (1) and writes the item's row once more (movedAt). Closing or reopening its issue
-    // adds its row read and written again, and its change of state for the burn-up (2, and 4 more for
-    // a Project whose past is still being seeded).
+    // adds its row read and written again, and its change of state for the burn-up (2), with its
+    // place in the burn-up's log (3). Archiving or restoring reads the item's changes and writes a
+    // row of the log's tree at each of 11 levels for each (#483): within this for an item changed
+    // a few times.
     rows: { read: 80, written: 110 },
   },
   {
@@ -539,6 +552,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Projects.FactsTold, from a repository this Project adds from (S(repo, project-facts)) → Projects.OfferAnswer: the item it's added as, or already is, or null where no auto-add's filter takes it. The directory's logins (1), its counts (1).",
+    // 39 read and 18 written measured for an issue added with its Status, 11 and none for one it has.
+    // Then for each field with options: its row, its value's, and its column's place and count.
+    rows: { read: 60 + 4 * MAX_FIELDS, written: 24 + 2 * MAX_FIELDS },
   },
   {
     aspect: "projects",
@@ -663,6 +679,19 @@ const PROJECTS_ROUTES: readonly Route[] = [
   },
   {
     aspect: "projects",
+    method: "PUT",
+    path: "/collaborators/teams",
+    accepts: WRITE,
+    subrequests: 5,
+    summary:
+      "{teams: [{teamId, role}]} (an admin's, an organization's Project): each of its organization's teams given a role here, or none to take it away; a member of the team holds at least that role, as a person, never an agent → Projects.FramedCollaborators. At most MAX_TEAM_COLLABORATORS teams (422). 422 on a person's Project. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), then the directory's copy for the team's page (1).",
+    // The Project, its fields, collaborators (≤ 100) and teams (≤ 100, read three times); written:
+    // each team changed (≤ 100) and its audit entry.
+    rows: { read: 600, written: 250 },
+  },
+
+  {
+    aspect: "projects",
     method: "GET",
     path: "/views/:viewNumber(\\d+)/page",
     accepts: READ,
@@ -684,10 +713,11 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/views/:viewNumber(\\d+)/items",
     accepts: READ,
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "Projects.FramedViewItems: GitHub's view items, the view's filter applied, in its order, a page (first, after, texts as GET /items's), with the view and every view (≤ MAX_VIEWS); view 0 is the first view. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
-    rows: { read: 100, written: 0 },
+      "Projects.FramedViewItems: GitHub's view items, the view's filter applied, in its order, a page (first, after, texts as GET /items's), with the view and every view (≤ MAX_VIEWS); view 0 is the first view. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). With ?whole=1 a page in the Project's order ends before the first item whose owner wasn't asked, and a filtered or sorted one asks three more owners (3), answering no rows, `unasked` and a cursor that goes on while some are left.",
+    // And a filter's iteration offsets past the kept window: at most 212 rows (projects-sql.ts fieldsTitled).
+    rows: { read: 100 + 212, written: 0 },
   },
   {
     aspect: "projects",
@@ -761,9 +791,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/restore/:restore/commit",
     accepts: [RESTORE],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "The staged rows made the Project, private → {rows, repositories}. The directory's row (1) and counts (1).",
+      "The staged rows made the Project, private → {rows, repositories}. The directory's row (1), counts (1) and status (1).",
     rows: {
       read: 2 * PROJECT_ROWS + PROJECT_PEOPLE + PROJECT_REPOS + 100,
       written:

@@ -123,6 +123,53 @@ export function momentDay(ms: number, now = Date.now()): string {
   }).format(ms);
 }
 
+/** The day a moment fell on in the reader's zone, as a date field holds it ("2026-12-20"). */
+export const dateValue = (ms: number): string =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: currentZone() ?? "UTC",
+  }).format(ms);
+
+/**
+ * The moment `time` ("12:00:00.000") comes on `day` ("2026-12-20") in the reader's zone; undefined
+ * when that's no day. A time the clocks skip reads as the one an hour on.
+ */
+export function momentOn(day: string, time: string): number | undefined {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return undefined;
+  const wall = Date.parse(`${day}T${time}Z`);
+  if (Number.isNaN(wall) || new Date(wall).toISOString().slice(0, 10) !== day)
+    return undefined;
+  const zone = currentZone() ?? "UTC";
+  /** What the zone's clocks are ahead of UTC at `ms`. */
+  const ahead = (ms: number): number => {
+    const p = new Map(
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: zone,
+        hourCycle: "h23",
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+        hour: "numeric",
+        minute: "numeric",
+        second: "numeric",
+      })
+        .formatToParts(ms)
+        .map((x) => [x.type, Number(x.value)]),
+    );
+    const at = (k: Intl.DateTimeFormatPartTypes): number => p.get(k) ?? 0;
+    const shown = Date.UTC(
+      at("year"),
+      at("month") - 1,
+      at("day"),
+      at("hour"),
+      at("minute"),
+      at("second"),
+    );
+    return shown - Math.floor(ms / 1000) * 1000;
+  };
+  // The offset is asked at the guess, then at where that lands: right on either side of a change.
+  return wall - ahead(wall - ahead(wall));
+}
+
 /** The day someone chose, written out ("December 20, 2026"), from the end of that day the API
  * keeps (lib/keys-form.ts readUntil: 23:59:59.999 UTC of the day chosen). A day, so in no zone. */
 export function longDay(ms: number): string {
@@ -304,6 +351,10 @@ export const sessionPath = (login: string, id: string) =>
 /** Runners in settings: yours (`/settings/runners`) or an organization's (`/orgs/<org>/settings/runners`); one runner with `id`. */
 export const runnersPath = (org?: string | null, id?: string | null) =>
   `${org !== undefined && org !== null && org !== "" ? `/orgs/${seg(org)}/settings/runners` : "/settings/runners"}${id !== undefined && id !== null && id !== "" ? `/${seg(id)}` : ""}`;
+/** The agents `login`, a person, made, and those those made: a site administrator's list. */
+export const agentsMadeByPath = (login: string): string =>
+  `/agents?${new URLSearchParams({ everyone: "1", by: login })}`;
+
 /** An account's page when its kind is known: an agent's at agentPath, anyone else's at profilePath. */
 export const accountPath = (login: string, kind?: string | null) =>
   kind === "agent" || kind === "Bot" ? agentPath(login) : profilePath(login);
@@ -487,6 +538,13 @@ export const newIssuePath = (repo: string) => `${repoPath(repo)}/issues/new`;
 /** Target: `/<owner>/<repo>/issues/<n>`. */
 export const issuePath = (repo: string, n: string | number) =>
   `${repoPath(repo)}/issues/${seg(String(n))}`;
+/** Target: `/<owner>/<repo>/issues/<n>/projects/<projectId>/fields/<field>`: one Project field's value on an issue or pull request (`field` an id, or `status`). */
+export const fieldChoicePath = (
+  repo: string,
+  n: number,
+  projectId: number,
+  field: string,
+) => `${issuePath(repo, n)}/projects/${String(projectId)}/fields/${seg(field)}`;
 /** Target: `/<owner>/<repo>/actions` (ci). */
 export const repoActionsPath = (repo: string) => `${repoPath(repo)}/actions`;
 /** The runs list, filtered (`workflow` id, `branch`, `actor`, `status`, `page`). Target: `/<owner>/<repo>/actions?…`. */
@@ -750,9 +808,16 @@ export function editPath(repo: string, branch: string, path: string): string {
   return `${repoPath(repo)}/edit?${new URLSearchParams({ ref: branch, path })}`;
 }
 /** "Add file" › "Create new file": the editor on a new file in the folder `dir` at `branch`. */
-export function addFilePath(repo: string, branch: string, dir = ""): string {
+export function addFilePath(
+  repo: string,
+  branch: string,
+  dir = "",
+  /** The name the editor opens with. */
+  filename = "",
+): string {
   const q = new URLSearchParams({ ref: branch, new: "1" });
   if (dir !== "") q.set("path", dir);
+  if (filename !== "") q.set("filename", filename);
   return `${repoPath(repo)}/edit?${q}`;
 }
 /** "Add file" › "Upload files" into the folder `dir` at `branch`. */
@@ -841,6 +906,57 @@ export function ownerObvious(
   if (me === null) return false;
   if (me.name === owner) return true;
   return me.kind === "agent" && me.name.startsWith(`${owner}/`);
+}
+
+/**
+ * The owner a page stands under, for naming agents on it (agentNamed's `where`): a repository's
+ * owner, or on an agent's own pages (/agents/ines/builder-7/…) the agent's owner. Pure.
+ */
+export const pageWhere = (
+  params: Readonly<Record<string, string | undefined>>,
+  pathname: string,
+): string | undefined => {
+  if (params.owner !== undefined) return params.owner;
+  const name = params.name;
+  if (!pathname.startsWith("/agents/") || name === undefined) return undefined;
+  const slash = name.indexOf("/");
+  return slash > 0 ? name.slice(0, slash) : undefined;
+};
+
+/** How an agent is named on one page: its name, and whom it acts for where that's a fact of its own. */
+export interface AgentNamed {
+  shown: string;
+  forWhom: string | undefined;
+}
+
+/**
+ * An agent named the same way everywhere on a page (docs/contributing/ui.md, Names): its short
+ * name ("builder-7") where the page makes its owner unmistakable (ownerObvious, from the page's
+ * `where` and the viewer, so the same for every mention on the page), its login ("ines/builder-7")
+ * anywhere else. Whom it acts for is a different fact from its name: it's said only when it isn't
+ * the owner the login already names, nor obvious. A name with no "/" is nobody's agent and reads
+ * as it is. `also`: more owners the whole page makes unmistakable (the reader's organizations on
+ * their notifications). Pure.
+ */
+export function agentNamed(
+  login: string,
+  forWhom: string | undefined,
+  where: string | undefined,
+  me: { readonly name: string; readonly kind: string } | null,
+  also: ReadonlySet<string> = new Set(),
+): AgentNamed {
+  const slash = login.indexOf("/");
+  if (slash < 0) return { shown: login, forWhom: undefined };
+  const owner = login.slice(0, slash);
+  const obvious = (o: string): boolean =>
+    also.has(o) || ownerObvious(o, where, me);
+  return {
+    shown: obvious(owner) ? login.slice(slash + 1) : login,
+    forWhom:
+      forWhom !== undefined && forWhom !== owner && !obvious(forWhom)
+        ? forWhom
+        : undefined,
+  };
 }
 
 /** A Project's page: GitHub's, under its owner's kind. */

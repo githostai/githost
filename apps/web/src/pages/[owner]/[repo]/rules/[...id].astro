@@ -15,7 +15,7 @@ import Ref from "../../../../components/Ref.astro";
 import Layout from "../../../../layouts/Layout.astro";
 import { viewerCan } from "../../../../lib/can";
 import { refName, repoParam, repoSettingsPath, rulesPath } from "../../../../lib/format";
-import { load } from "../../../../lib/page";
+import { loadFound } from "../../../../lib/page";
 import { rulePath } from "../../../../lib/protection";
 import { repoPage } from "../../../../lib/repo/page";
 import { rulesOf } from "../../../../lib/repo/protection";
@@ -26,7 +26,7 @@ const asked = Astro.params.id;
 if (asked !== undefined && !/^\d{1,16}$/.test(asked)) return Astro.rewrite("/404");
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
-const all = await load(Astro, () => rulesOf(Astro.locals.services, found.repoId));
+const all = await loadFound(Astro, "This repository's rules", () => rulesOf(Astro.locals.services, found.repoId));
 if (all instanceof Response) return all;
 const rules = asked === undefined ? all : all.filter((r) => rulesetId(found.repoId, r) === Number(asked));
 if (asked !== undefined && rules.length === 0) return Astro.rewrite("/404");
@@ -57,10 +57,10 @@ const isBranch = (p: string) => p.startsWith("refs/heads/");
   </div>
 </Layout>
 <style>
-  .rule { padding: var(--space-4) var(--sheet-inset); }
-  .rule-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+  .rule { padding: var(--pad-sheet); }
+  .rule-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-parts); }
   .rule-head h2 { margin: 0; min-width: 0; font-size: var(--text-body); }
-  .rule-lines { margin: var(--space-3) 0 0; padding-left: var(--space-5); overflow-wrap: anywhere; }
-  .rule-lines li + li { margin-top: var(--space-1); }
-  .rule-checks { margin: var(--space-1) 0; padding-left: var(--space-5); }
+  .rule-lines { margin: var(--space-parts) 0 0; padding-left: var(--space-5); overflow-wrap: anywhere; } /* spacing: room for the list's own numbers and bullets */
+  .rule-lines li + li { margin-top: var(--space-pair); }
+  .rule-checks { margin: var(--space-pair) 0; padding-left: var(--space-5); } /* spacing: room for the list's own numbers and bullets */
 </style>

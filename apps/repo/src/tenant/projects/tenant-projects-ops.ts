@@ -1,7 +1,6 @@
 // An owner's side of its Projects (docs/contributing/projects.md): who someone is
 // to the owner, which a Project asks to decide its roles, and making a Project, numbered in the
 // directory and then constructed. The Project decides everything after that.
-import { reads } from "@githost/directory/d1";
 import * as DirectoryProjects from "@githost/directory/projects";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import type { Principal as ClaimsPrincipal } from "@githost/lib/claims";
@@ -121,17 +120,25 @@ function standingHeld(
  * and which of `repos` (a Project's items'
  * repositories) the caller reads here, as GET /reach/role judges it: an agent's chain, grant and token
  * narrow it; a public one for anyone, signed out too. A repository that isn't this Tenant's isn't
- * read here. A Project redacts an item whose repository isn't in it. No subrequests.
+ * read here. A Project redacts an item whose repository isn't in it. And which of `teams`, the
+ * Project's own (≤ MAX_TEAM_COLLABORATORS), the caller is in, as a person. No subrequests.
  */
 function standingWith(
   access: Tenant.ContextAccess,
-  repos: readonly number[],
+  ask: { readonly repos: readonly number[]; readonly teams: readonly number[] },
 ): Projects.StandingAnswer {
+  const { repos, teams } = ask;
   if (repos.length > Projects.MAX_STANDING_REPOS)
     throw new HttpError({
       status: 422,
       type: "validation",
       message: `at most ${String(Projects.MAX_STANDING_REPOS)} repositories`,
+    });
+  if (teams.length > Projects.MAX_TEAM_COLLABORATORS)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: `at most ${String(Projects.MAX_TEAM_COLLABORATORS)} teams`,
     });
   const read = ReachSql.rankOf("read");
   const unique = [...new Set(repos)];
@@ -142,15 +149,26 @@ function standingWith(
       standing: "outside",
       cap: null,
       unasked: [],
+      teams: [],
       readable: unique.filter(
         (id) => ReachSql.publicRankOn(access.context.sql, id) >= read,
       ),
     };
   const p = TenantAuth.principalOf(access);
+  const held = standing(access);
   return {
-    standing: standing(access),
+    standing: held,
     cap: collaboratorCap(access, p),
     unasked: [],
+    // Which of the Project's teams the caller is in: a person inside an organization only. An agent
+    // is never given a role through a team, and a person's Tenant has none.
+    teams:
+      teams.length === 0 ||
+      p.kind === "agent" ||
+      access.context.entity.kind !== "Organization" ||
+      held === "outside"
+        ? []
+        : ReachSql.teamsAmong(access.context.sql, p.id, teams),
     readable: unique.filter(
       (id) =>
         TenantAuth.rankWithin(access, p, id, { public: true, direct: true }) >=
@@ -193,9 +211,9 @@ async function create(
       type: "validation",
       message: "title must be 1 to 256 characters",
     });
-  const { env, entity } = access.context;
+  const { env, entity, directory } = access.context;
   const writer = {
-    reads: reads(env.directory),
+    reads: directory,
     expected: DIRECTORY_MIGRATIONS,
   };
   const claimed = await DirectoryProjects.claimProject(writer, {

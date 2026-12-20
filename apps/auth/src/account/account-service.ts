@@ -3,8 +3,12 @@
 // restore's). auth claims the login and id in the directory (D1, 1), then constructs the Account
 // (1), which constructs its Tenant and Inbox in its own invocation. A person or an ownerless
 // organization costs one more: the caller's Account says whether they administer.
-import { Conflict, reads } from "@githost/directory/d1";
-import { createAccount, TooManyMade } from "@githost/directory/accounts";
+import { Conflict, type Reads } from "@githost/directory/d1";
+import {
+  createAccount,
+  raiseIds,
+  TooManyMade,
+} from "@githost/directory/accounts";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import { HttpError } from "@githost/lib/http-error";
 import type { Env } from "../cloudflare.ts";
@@ -25,7 +29,7 @@ const invalid = (message: string): HttpError =>
 
 function parseBody(body: unknown): Service.AccountCreateBody {
   if (!AccountOps.isRecord(body)) throw invalid("The body must be an object");
-  const { login, type, name, bio, ownerless } = body;
+  const { login, type, name, bio, ownerless, createdAt, formerIds } = body;
   if (typeof login !== "string" || !validLogin(login))
     throw invalid(
       invalidLogin(
@@ -43,14 +47,34 @@ function parseBody(body: unknown): Service.AccountCreateBody {
     throw invalid("ownerless: true or false");
   if (ownerless === true && type !== "Organization")
     throw invalid("ownerless: an organization's only");
+  if (
+    createdAt !== undefined &&
+    !(
+      typeof createdAt === "number" &&
+      Number.isSafeInteger(createdAt) &&
+      createdAt >= 0 &&
+      createdAt <= Date.now()
+    )
+  )
+    throw invalid("createdAt: a time in ms, not ahead");
+  if (formerIds !== undefined && !isFormerIds(formerIds))
+    throw invalid("formerIds: at most 100 account ids");
   return {
     login,
     type,
     name: name === "" ? login : name,
     bio,
     ownerless: ownerless === true,
+    createdAt,
+    formerIds,
   };
 }
+
+/** An account's former ids: whole numbers above zero, at most 100 (a chain of restores, each adding one). */
+const isFormerIds = (v: unknown): v is readonly number[] =>
+  Array.isArray(v) &&
+  v.length <= 100 &&
+  v.every((x) => Number.isSafeInteger(x) && Number(x) > 0);
 
 /**
  * The person the front acts for: a service claim `for` them, or `on` their seal. A session's
@@ -128,15 +152,43 @@ async function organizationsCap(
   return view.caps.organizations.cap;
 }
 
+/**
+ * Whether the front acts on an instance restore's seal (api's restore-seal): the one caller whose
+ * word on when an account was made is taken, since it's the backup's.
+ */
+function isRestore(caller: Caller): boolean {
+  if (caller.kind !== "claims" || caller.opened.claims.kind !== "service")
+    return false;
+  const { acting } = caller.opened.claims;
+  return (
+    acting.kind === "on" &&
+    acting.claims.kind === "user" &&
+    acting.claims.credential.kind === "instance-restore"
+  );
+}
+
 /** POST /service/accounts: the account made, its id and login. */
 async function postAccounts(
   env: Env,
+  directory: Reads,
   caller: Caller,
   request: Request,
   rid: string,
 ): Promise<Response> {
   const body = parseBody(await AccountOps.readJson(request));
   const creator = creatorOf(caller);
+  if (body.createdAt !== undefined && !isRestore(caller))
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "Only an instance restore says when an account was made",
+    });
+  if (body.formerIds !== undefined && !isRestore(caller))
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "Only an instance restore says what ids an account had before",
+    });
   // A person, or an organization with no owner, only a site administrator makes.
   if (body.type === "User" || body.ownerless === true)
     await requireSiteAdmin(env, rid, creator);
@@ -146,15 +198,17 @@ async function postAccounts(
     // a payer of its own, with its own plan.
     const capped = body.type === "Organization" && body.ownerless !== true;
     const made = await createAccount(
-      { reads: reads(env.directory), expected: DIRECTORY_MIGRATIONS },
+      { reads: directory, expected: DIRECTORY_MIGRATIONS },
       capped
         ? {
             login: body.login,
             type: body.type,
             creatorId: creator,
             maxByCreator: await organizationsCap(env, rid, creator),
+            formerIds: body.formerIds,
           }
-        : { login: body.login, type: body.type },
+        : { login: body.login, type: body.type, formerIds: body.formerIds },
+      body.createdAt,
     );
     id = made.id;
   } catch (error) {
@@ -193,6 +247,7 @@ async function postAccounts(
           name: body.name,
           bio: body.bio,
           firstOwner: body.ownerless === true ? null : creator,
+          createdAt: body.createdAt,
         }
       : {
           accountId: id,
@@ -200,10 +255,37 @@ async function postAccounts(
           type: "User",
           name: body.name,
           bio: body.bio,
+          createdAt: body.createdAt,
         },
   );
   const answer: Service.AccountCreated = { accountId: id, login: body.login };
   return AccountOps.json(answer, 201);
 }
 
-export { postAccounts };
+/** POST /service/accounts/ids-above: every id given from now on is above a backup's (githost#197). */
+async function postIdsAbove(
+  directory: Reads,
+  caller: Caller,
+  request: Request,
+): Promise<Response> {
+  if (!isRestore(caller))
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "Only an instance restore raises the next ids",
+    });
+  const body = await AccountOps.readJson(request);
+  if (!AccountOps.isRecord(body)) throw invalid("The body must be an object");
+  const { account, agent } = body;
+  const isAt = (v: unknown): v is number =>
+    typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+  if (!isAt(account) || !isAt(agent))
+    throw invalid("account and agent: the backup's highest ids, 0 for none");
+  await raiseIds(
+    { reads: directory, expected: DIRECTORY_MIGRATIONS },
+    { account, agent },
+  );
+  return new Response(null, { status: 204 });
+}
+
+export { postAccounts, postIdsAbove };

@@ -189,7 +189,7 @@ const allowed = (c: RowCeiling, runs = 1, items = 0): RowCeiling => {
 const over = (r: RowCeiling, c: RowCeiling): boolean =>
   r.read > c.read || r.written > c.written;
 
-/** What a wake may read and write where its class declares no more (MECHANISMS.md §0). */
+/** What a wake may read and write where its class declares no more (the wiki's What-githost-may-cost, rule 2). */
 const WAKE: RowCeiling = { read: 5, written: 0 };
 const NONE: RowCeiling = { read: 0, written: 0 };
 
@@ -234,7 +234,7 @@ const costliestFirst = (a: RowCeiling, b: RowCeiling): number =>
   b.written !== a.written ? b.written - a.written : b.read - a.read;
 
 /**
- * Each use held to its declared rows (MECHANISMS.md rule 1): one finding per key, its costliest
+ * Each use held to its declared rows (the wiki's What-githost-may-cost, rule 1): one finding per key, its costliest
  * use, for each use over its ceiling or reached with none. A request: its class's `request` rows
  * plus its route's own. An alarm, outside its messages: its class's `alarm` rows. Each queued
  * message: its type's `rows`, per message. Any other entry point (WebSocket handlers, RPC, rows
@@ -282,7 +282,7 @@ export function findCeilings(uses: readonly Use[]): Finding[] {
       }
     } else if (u.kind === "alarm") {
       const outside = alarmOwn(u);
-      const ceiling = plus(own.alarm, wake);
+      const ceiling = plus(allowed(own.alarm, 1, u.items), wake);
       if (over(outside, ceiling))
         add({
           ...measured,
@@ -364,7 +364,7 @@ const past = (now: number, was: number): boolean =>
   now > was * (1 + GROWTH.fraction) + GROWTH.rows;
 
 /**
- * Growth the gate doesn't fail on, listed every time it runs (MECHANISMS.md rule 1), so the list
+ * Growth the gate doesn't fail on, listed every time it runs (the wiki's What-githost-may-cost, rule 1), so the list
  * shrinks where people can see it as fixes land, and an entry added to rows.json shows in the diff.
  * `why` is rows.json's reason, or pack upkeep's. `was` and `now` are its mean rows per use on the
  * fresh and grown repositories, where both rounds reached it. `grows` says whether it still grows
@@ -517,7 +517,7 @@ function withinListed(
 
 /**
  * One action of the round, whole: every request it made, on every object, and every alarm that ran
- * before the serve went quiet after it (MECHANISMS.md rule 1, "a use that reaches several objects
+ * before the serve went quiet after it (the wiki's What-githost-may-cost, rule 1, "a use that reaches several objects
  * is also held as a whole"). Each object's ceiling allows for all its callers, so their sum is
  * looser than the action; this holds the action itself.
  */
@@ -833,6 +833,44 @@ export async function readWindow(base: string, since: number): Promise<Use[]> {
   return uses.map((u) => ({ ...u, sentBy: senders.get(u.trace ?? "") }));
 }
 
+/**
+ * A `rows` span as a use, from its attributes by their names less `rows.` (and the trace's `start` and
+ * `trace`): the collector's columns, or what a Workers-pool suite printed (rows-from-units.ts).
+ */
+export function useOf(cell: (name: string) => unknown): Use {
+  const str = (k: string): string | undefined => {
+    const v = cell(k);
+    return typeof v === "string" ? v : undefined;
+  };
+  const num = (k: string): number => {
+    const v = cell(k);
+    return typeof v === "number" ? v : v === true ? 1 : 0;
+  };
+  const parts = str("parts");
+  const queued = str("queued");
+  return {
+    class: str("class") ?? "?",
+    kind: str("kind") ?? "?",
+    object: str("object") ?? "",
+    method: str("method"),
+    path: str("path"),
+    read: num("read"),
+    written: num("written"),
+    statements: num("statements"),
+    fts: num("fts"),
+    parts: parts === undefined ? {} : partsOf(JSON.parse(parts)),
+    top: topOf(str("top")),
+    plans: plansOf(str("plans")),
+    first: num("first") === 1,
+    migrated: num("migrated") === 1,
+    items: num("items"),
+    waiting: waitingOf(str("waiting")),
+    trace: str("trace"),
+    queued: queued === undefined ? [] : hashesOf(JSON.parse(queued)),
+    start: Number(cell("start") ?? 0),
+  };
+}
+
 /** One page of readRows: at most PAGE spans from `since` (trace ms) on, in order of start. */
 async function readPage(base: string, since: number): Promise<Use[]> {
   const res = await fetch(base + COUNT_QUERY, {
@@ -852,40 +890,7 @@ async function readPage(base: string, since: number): Promise<Use[]> {
   const uses: Use[] = [];
   for (const row of rows) {
     if (!Array.isArray(row)) continue;
-    const start = Number(row[at("start")]);
-    const str = (k: string): string | undefined => {
-      const v: unknown = row[at(k)];
-      return typeof v === "string" ? v : undefined;
-    };
-    const num = (k: string): number => {
-      const v: unknown = row[at(k)];
-      return typeof v === "number" ? v : 0;
-    };
-    const parts = str("parts");
-    uses.push({
-      class: str("class") ?? "?",
-      kind: str("kind") ?? "?",
-      object: str("object") ?? "",
-      method: str("method"),
-      path: str("path"),
-      read: num("read"),
-      written: num("written"),
-      statements: num("statements"),
-      fts: num("fts"),
-      parts: parts === undefined ? {} : partsOf(JSON.parse(parts)),
-      top: topOf(str("top")),
-      plans: plansOf(str("plans")),
-      first: num("first") === 1,
-      migrated: num("migrated") === 1,
-      items: num("items"),
-      waiting: waitingOf(str("waiting")),
-      trace: str("trace"),
-      queued: (() => {
-        const q = str("queued");
-        return q === undefined ? [] : hashesOf(JSON.parse(q));
-      })(),
-      start,
-    });
+    uses.push(useOf((k) => row[at(k)] as unknown));
   }
   return uses;
 }
@@ -1150,7 +1155,7 @@ export function field(v: unknown, ...keys: readonly string[]): unknown {
 
 /**
  * How long no alarm may have run before a timed action starts and ends: past the shortest delay the
- * code queues its own work at (a record pass, 1.5 s after a push), so the run before doesn't leak
+ * code queues its own work at (1.5 s), so the run before doesn't leak
  * into it, and long enough between the steps an action sets off (a push to a base computes each of
  * its open pull requests' merges, each with its Engine call) that none is left out of it.
  */

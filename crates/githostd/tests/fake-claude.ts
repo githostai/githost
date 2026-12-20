@@ -26,9 +26,11 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   renameSync,
-  rmdirSync,
+  rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -98,6 +100,30 @@ type Knobs = {
   daemonEnv?: Record<string, string>;
 };
 type Script = {
+  /**
+   * The first `launches` processes in this folder never begin: each stays up, or is `gone` at once,
+   * listed as `status` (busy unless said). With `told`, what it was launched with is in its
+   * conversation; with `readyMs`, it writes there every 500 ms that long and then begins.
+   */
+  silent?: {
+    launches: number;
+    told?: boolean;
+    gone?: boolean;
+    status?: "busy" | "idle";
+    readyMs?: number;
+  };
+  /**
+   * Its turn runs `times` commands (its Bash tool), each failing with `text`, and then goes on
+   * working, as an agent retrying them does, until it's stopped. Only while `runs` is at most `runs`.
+   */
+  failing?: { text: string; times: number; runs?: number };
+  /**
+   * Its turn runs these commands through Claude Code's own sandbox (`srt -c`, from
+   * @anthropic-ai/sandbox-runtime), with the system's bubblewrap rather than the test's stand-in, and
+   * writes each result as its Bash tool's, as Claude Code frames a failure ("Exit code N" first).
+   * Then it goes on working until it's stopped.
+   */
+  srt?: string[];
   /** Folders (relative to the session's) to wait for before anything else, as an agent waits for a clone githostd makes after launch. */
   waitFor?: string[];
   write?: Record<string, string>;
@@ -201,14 +227,20 @@ function sleepMs(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/**
+ * The roster, held by one process at a time. The lock is a link that names its holder: githostd's
+ * whole process group can be killed while one of these holds it, and nothing else would let go of it.
+ */
 function withRoster<T>(f: (rows: Row[]) => T): T {
   const lock = join(dir, "lock");
   for (let i = 0; ; i++) {
     try {
-      mkdirSync(lock);
+      symlinkSync(String(process.pid), lock);
       break;
     } catch {
       if (i > 400) throw new Error("roster lock");
+      const holder = heldBy(lock);
+      if (holder !== undefined && !alive(holder)) rmSync(lock, { force: true });
       sleepMs(10);
     }
   }
@@ -219,7 +251,16 @@ function withRoster<T>(f: (rows: Row[]) => T): T {
     renameSync(rosterPath + ".tmp", rosterPath);
     return r;
   } finally {
-    rmdirSync(lock);
+    rmSync(lock, { force: true });
+  }
+}
+
+/** Whose lock it is; undefined once it's let go. */
+function heldBy(lock: string): number | undefined {
+  try {
+    return Number(readlinkSync(lock));
+  } catch {
+    return undefined;
   }
 }
 
@@ -484,6 +525,33 @@ async function session(id: string): Promise<void> {
       }) + "\n",
     );
   };
+  const { silent } = readJson<Script>(join(row.cwd, ".fake-claude.json"), {});
+  if (silent !== undefined) {
+    const count = join(row.cwd, ".fake-launches");
+    appendFileSync(count, row.sessionId + "\n");
+    if (readFileSync(count, "utf8").split("\n").length - 1 <= silent.launches) {
+      if (silent.told === true)
+        line({ type: "user", message: row.runs === 1 ? row.prompt : row.next });
+      if (silent.readyMs !== undefined)
+        for (let i = 0; i < silent.readyMs; i += 500) {
+          line({ type: "system", subtype: "getting_ready" });
+          sleepMs(500);
+        }
+      else if (silent.gone === true) return;
+      else {
+        withRoster((rows) => {
+          const r = rows.find((x) => x.id === id);
+          if (
+            r !== undefined &&
+            r.pid === process.pid &&
+            silent.status !== undefined
+          )
+            r.status = silent.status;
+        });
+        await new Promise<void>((r) => setTimeout(r, 3_600_000));
+      }
+    }
+  }
   line({
     type: "user",
     message: row.runs === 1 ? row.prompt : (row.next ?? "(resumed)"),
@@ -549,6 +617,85 @@ async function session(id: string): Promise<void> {
     });
   };
   await plugin();
+  const commands = script.srt ?? [];
+  if (commands.length > 0) {
+    // The test's stand-ins for bubblewrap sit in the runner's home (beside CLAUDE_CONFIG_DIR): srt
+    // takes a bare `bwrap` from PATH, and has to find the system's.
+    const stand = join(dirname(process.env.CLAUDE_CONFIG_DIR ?? ""), "bin");
+    const path = (process.env.PATH ?? "")
+      .split(":")
+      .filter((d) => d !== stand)
+      .join(":");
+    commands.forEach((command, i) => {
+      const r = spawnSync("srt", ["-c", command], {
+        cwd: row.cwd,
+        encoding: "utf8",
+        timeout: 30_000,
+        env: { ...process.env, PATH: path },
+      });
+      const out = `${r.stdout}${r.stderr}`.trim();
+      const failed = r.status !== 0;
+      const use = `toolu_srt_${String(row.runs)}_${String(i)}`;
+      line({
+        type: "assistant",
+        message: {
+          content: [
+            { type: "tool_use", id: use, name: "Bash", input: { command } },
+          ],
+        },
+      });
+      line({
+        type: "user",
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: use,
+              is_error: failed,
+              content: failed
+                ? `Exit code ${String(r.status ?? 1)}\n${out}`
+                : out,
+            },
+          ],
+        },
+      });
+    });
+    await new Promise<void>((r) => setTimeout(r, 3_600_000));
+  }
+  const failing = script.failing;
+  if (failing !== undefined && row.runs <= (failing.runs ?? Infinity)) {
+    for (let i = 0; i < failing.times; i++) {
+      const use = `toolu_${String(row.runs)}_${String(i)}`;
+      line({
+        type: "assistant",
+        message: {
+          content: [
+            {
+              type: "tool_use",
+              id: use,
+              name: "Bash",
+              input: { command: "ls" },
+            },
+          ],
+        },
+      });
+      line({
+        type: "user",
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: use,
+              is_error: true,
+              content: failing.text,
+            },
+          ],
+        },
+      });
+      sleepMs(300);
+    }
+    await new Promise<void>((r) => setTimeout(r, 3_600_000));
+  }
   const uncounted = process.env.GITHOST_UNCOUNTED ?? "";
   if (
     script.uncounted !== undefined &&

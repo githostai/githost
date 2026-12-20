@@ -19,6 +19,7 @@ const stateOf = (row: Repo.Val): Wiki.Sync => ({
   state: row.state,
   archived: row.settings.archived,
   hasWiki: row.settings.hasWiki,
+  updatedAt: row.updatedAt,
 });
 
 /** The repository's row as it is now, to its wiki, if it has one. One call, none without a wiki. */

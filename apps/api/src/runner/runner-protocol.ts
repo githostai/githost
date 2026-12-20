@@ -14,6 +14,7 @@
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions} → {stop, unknown}
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
+//        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
 //        → {bytes, final}; 409 {have} when offset isn't where it ends; 409 {final: true} once closed
 //   POST /api/runner/claude                  → may this container's agent call Claude, and with what key
 //   POST /api/runner/claude/used {agent, stream, seq, call, at, usage} → what one of its calls used: its spend,
@@ -56,8 +57,10 @@ import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client"
 import * as RunnerClient from "@githost/auth/runner-client";
 import * as SessionClient from "@githost/auth/session-client";
 import * as Credential from "@githost/auth/credential";
-import { namedByIds, reads } from "@githost/directory/read";
+import { namedByIds, type Reads } from "@githost/directory/read";
 import { ranOnOf } from "@githost/lib/agent-model";
+import { BodyChanged } from "@githost/lib/body-changed";
+import { CONTENT_DIGEST, sha256OfDigest } from "@githost/lib/content-digest";
 import { HttpError } from "@githost/lib/http-error";
 import { chargeVerify } from "@githost/lib/shed";
 import { formatAuthorization } from "@githost/lib/domain-fetch";
@@ -83,6 +86,8 @@ const CLAIM = /^v\d+\./;
 /** A runner call: the request and api's bindings. */
 interface ProtocolCall {
   readonly env: Bindings;
+  /** The request's one Reads of the directory, made where it starts (@githost/directory/read). */
+  readonly directory: Reads;
   readonly request: Request;
   readonly url: URL;
 }
@@ -348,7 +353,11 @@ async function secrets(call: ProtocolCall): Promise<Response> {
   await call.request.body?.cancel();
   try {
     const response = answer(
-      await SecretsOps.startSecrets({ env: call.env, ...container }),
+      await SecretsOps.startSecrets({
+        env: call.env,
+        directory: call.directory,
+        ...container,
+      }),
     );
     response.headers.set("Cache-Control", "no-store");
     return response;
@@ -371,7 +380,10 @@ async function secretUse(call: ProtocolCall): Promise<Response> {
     throw refuse(400, "secret: the stand-in's id, <scope>:<NAME>");
   try {
     const response = answer(
-      await SecretsOps.useSecret({ env: call.env, ...container }, { secret }),
+      await SecretsOps.useSecret(
+        { env: call.env, directory: call.directory, ...container },
+        { secret },
+      ),
     );
     response.headers.set("Cache-Control", "no-store");
     return response;
@@ -647,7 +659,7 @@ async function view(call: ProtocolCall, who: Verified): Promise<Response> {
   const v = await RunnerQueueClient.view(queueAccess(call, who), {
     runnerId: who.runnerId,
   });
-  const named = await namedByIds(reads(call.env.directory), [
+  const named = await namedByIds(call.directory, [
     v.runner.ownerId,
     ...v.sessions.map((s) => s.agentId),
   ]);
@@ -682,7 +694,7 @@ async function view(call: ProtocolCall, who: Verified): Promise<Response> {
     // waits on a save, a clone or a job, which a report can. Its silence with work open is a dead one.
     asked_at: v.askedAt,
     // A computer's: whether its socket is open and heard now, and when and how it last left
-    // ("shutdown" or "failed"; MECHANISMS.md §8). A container's online is false: it takes over HTTP.
+    // ("shutdown" or "failed"; docs/contributing/runners.md). A container's online is false: it takes over HTTP.
     online: v.online,
     left_at: v.runner.leftAt,
     left_how: v.runner.leftHow,
@@ -774,7 +786,7 @@ async function take(call: ProtocolCall, who: Verified): Promise<Response> {
 }
 
 /**
- * GET /api/runner/channel: a computer's own socket (MECHANISMS.md §8), passed through to its queue's
+ * GET /api/runner/channel: a computer's own socket (docs/contributing/runners.md), passed through to its queue's
  * `GET /socket` as it comes. Its jobs are pushed down it, so it never polls; its open socket is its
  * being online, and its close or silence is how githost sees it gone. A Hibernatable WebSocket at the
  * queue: this invocation ends once the socket is handed over. A container takes over HTTP (409).
@@ -868,9 +880,10 @@ async function state(
         state: to,
         why: to === "asleep" ? str(b["why"], 500) : undefined,
         until: to === "asleep" ? untilOf(b["until"]) : undefined,
-        machineStopped:
-          to === "asleep" && b["cause"] === "machine-stopped"
-            ? true
+        cut:
+          to === "asleep" &&
+          (b["cause"] === "machine-stopped" || b["cause"] === "harness-failed")
+            ? b["cause"]
             : undefined,
       },
     );
@@ -1045,6 +1058,34 @@ async function bytesOf(request: Request): Promise<Uint8Array> {
   return out;
 }
 
+/**
+ * Refuse an append that isn't the one its sender hashed, before any of it is kept: what crosses from a
+ * container can arrive at its full length with blocks out of place (githost/githost#423). One that
+ * states no hash is taken as it came, from a githostd that doesn't send one.
+ */
+async function requireUnchanged(
+  request: Request,
+  bytes: Uint8Array,
+): Promise<void> {
+  const stated = request.headers.get(CONTENT_DIGEST);
+  if (stated === null) return;
+  const sent = sha256OfDigest(stated);
+  if (sent === undefined)
+    throw refuse(
+      400,
+      "an append's Content-Digest states its sha256 (sha-256=:<base64>:)",
+    );
+  const arrived = [
+    ...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+  ]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  if (arrived === sent) return;
+  const { message } = new BodyChanged(bytes.byteLength, { arrived, sent });
+  console.warn(`runner protocol: a transcript's append: ${message}`);
+  throw refuse(422, message);
+}
+
 /** PUT /api/runner/sessions/:id/transcript?offset=N[&final=1]: an append, at the transcript's end. */
 async function transcript(
   call: ProtocolCall,
@@ -1056,6 +1097,7 @@ async function transcript(
     throw refuse(422, "offset is required: the byte the append starts at");
   const final = call.url.searchParams.get("final") === "1";
   const bytes = await bytesOf(call.request);
+  await requireUnchanged(call.request, bytes);
   const agentId = await agentOf(call, who, session);
   const r = await SessionClient.appendTranscript(
     { AccountDomain: call.env.AccountDomain, token: who.seal },

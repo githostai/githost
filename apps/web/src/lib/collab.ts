@@ -2,7 +2,7 @@
 // lib/repo/collab.ts reads them, and what the viewer may do on each.
 import type { ReachMark } from "./reach";
 import type { Kind, Me, RepoDetail } from "./api";
-import { agentShown } from "./format";
+import { agentNamed } from "./format";
 import type * as Issues from "@githost/repo/issues";
 
 export interface User {
@@ -20,12 +20,17 @@ export interface User {
    *  no page, so it's never a link. Absent otherwise. */
   nobody?: true | undefined;
 }
+/** The page a name is read on: the owner it stands under (lib/format.ts pageWhere) and its reader. */
+export interface PageNaming {
+  readonly where: string | undefined;
+  readonly me: { readonly name: string; readonly kind: string } | null;
+}
 /**
- * Someone as a sentence names them: an agent by its own name ("builder-1"), where the page has said
- * whom it acts for; anyone else by their login.
+ * Someone as a sentence names them: an agent as Who names it on the same page (lib/format.ts
+ * agentNamed), anyone else by their login.
  */
-export const sentenceName = (u: User): string =>
-  agentShown(u.login, u.agent_owner?.login ?? undefined);
+export const sentenceName = (u: User, at: PageNaming): string =>
+  agentNamed(u.login, undefined, at.where, at.me).shown;
 
 /** `agent_owner`: a person, an organization, or (later) another agent. */
 export interface AgentOwner {
@@ -84,7 +89,9 @@ export type Ability =
   | "can_label"
   | "can_review"
   | "can_merge"
-  | "can_apply_suggestion";
+  | "can_apply_suggestion"
+  /** Resolve or unresolve a review thread: the pull's author, or anyone who can write here. */
+  | "can_resolve";
 /** On a merge queue base only: "Merge when ready" and "Remove from queue". */
 export type QueueAbility = "can_enqueue" | "can_dequeue";
 export interface Viewer extends Partial<
@@ -453,7 +460,7 @@ export interface Pull {
   merge_queue_entry?: QueueEntry | null;
   /** GitHub's auto_merge: who turned it on, or null. On a queue base it means "joins when ready". */
   auto_merge?: { enabled_by: User; merge_method: string } | null;
-  /** Provenance (docs/api/record.md "Provenance"; GET pull, not the list): the sessions of pushes to the
+  /** Provenance (docs/api/provenance.md "Provenance"; GET pull, not the list): the sessions of pushes to the
    * head branch since it opened, and the agents that pushed it, with whom each acts for. */
   provenance?: PullProvenance;
 }
@@ -725,6 +732,7 @@ const SIGNED_OUT: Abilities = {
   can_review: no("Sign in to review."),
   can_merge: no("Sign in to merge."),
   can_apply_suggestion: no("Sign in to apply suggestions."),
+  can_resolve: no("Sign in to resolve conversations."),
 };
 
 /** An archived repository (GitHub's): read-only for everyone, said once on every control. */
@@ -737,6 +745,7 @@ const ARCHIVED: Abilities = {
   can_review: no(READ_ONLY),
   can_merge: no(READ_ONLY),
   can_apply_suggestion: no(READ_ONLY),
+  can_resolve: no(READ_ONLY),
 };
 
 function roleRules(
@@ -809,6 +818,14 @@ function roleRules(
             ? "Only the author and people with write access can apply suggestions to an open pull request."
             : "Not a pull request.",
         );
+  const resolve =
+    pull !== null && (author || writer)
+      ? yes
+      : no(
+          pull !== null
+            ? "Only the author and people with write access can resolve conversations."
+            : "Not a pull request.",
+        );
   return {
     can_comment: comment,
     can_edit: edit,
@@ -817,6 +834,7 @@ function roleRules(
     can_review: review,
     can_merge: merge,
     can_apply_suggestion: apply,
+    can_resolve: resolve,
   };
 }
 

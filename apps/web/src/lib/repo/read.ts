@@ -183,6 +183,7 @@ export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
     owner: d.owner,
     id: d.id,
     description: view.repo.description,
+    topics: view.repo.topics,
     // The header knows public and private; an internal repository isn't public, so it reads private.
     visibility: view.repo.visibility === "public" ? "public" : "private",
     url:
@@ -193,6 +194,7 @@ export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
       encodeURIComponent(d.name) +
       ".git",
     archived: view.repo.settings.archived,
+    archivedAt: view.repo.archivedAt,
     role: roleOf(p),
     permissions: permissionsOf(p),
     // The pages read the default branch as its full ref.
@@ -207,6 +209,7 @@ export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
     has_wiki: view.repo.settings.hasWiki,
     open_issues: view.openIssues,
     forks_count: view.forksCount ?? 0,
+    subscribed: view.subscribed === true,
     // Everyone who can read it may open its Agents page once an administrator says so; until then,
     // those with a role in it.
     agents_page: view.repo.settings.publicStatuses || view.inside,

@@ -1,6 +1,7 @@
 // An agent's goal at its own object: set with no session and by whom, followed by its live session and
 // the next start, claimed by the agent and called by whoever set it or someone above them; a call
 // overruled only from above; a goal called done not taken up again; and each act's rows.
+import { reads } from "@githost/directory/d1";
 import type { Principal } from "@githost/lib/claims";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
 import {
@@ -87,9 +88,10 @@ async function call(
 
 async function inAgent<T>(run: (c: Account.Context) => T): Promise<T> {
   return await runInDurableObject(stubOf("agent"), (instance) => {
-    if (!(instance instanceof AccountDomain) || instance.context === undefined)
-      throw new Error("no context");
-    return run(instance.context);
+    if (!(instance instanceof AccountDomain)) throw new Error("no context");
+    const context = instance.view(reads(env.directory), reads(env.signin));
+    if (context === undefined) throw new Error("no context");
+    return run(context);
   });
 }
 
@@ -105,7 +107,6 @@ const start = async (goal: unknown): Promise<void> => {
     runner: null,
     goal,
     message: null,
-    role: null,
     fresh: false,
     resume: false,
   });
@@ -155,6 +156,7 @@ describe("an agent's goal", () => {
     expect((await call("person", "GET", "/goal")).body).toEqual({
       goal: null,
       lastCall: null,
+      met: null,
       mayCall: false,
       rest: null,
     });
@@ -297,12 +299,21 @@ describe("an agent's goal", () => {
     expect((await judge("done")).body).toMatchObject({
       goal: null,
       lastCall: { verdict: "done" },
+      met: null,
+    });
+    expect((await call("person", "GET", "/goal")).body).toMatchObject({
+      goal: null,
+      met: { sentence: WORDS.sentence, issue: WORDS.issue },
     });
     expect((await live())?.goal).toBeNull();
     expect((await claim()).status).toBe(409);
     await call("person", "DELETE", "/session");
     await inAgent((c) => {
-      c.sql.exec("UPDATE Session SET state = 'ended' RETURNING id").toArray();
+      c.sql
+        .exec(
+          "UPDATE Session SET state = 'ended', endedAt = since RETURNING id",
+        )
+        .toArray();
     });
     await start(null);
     expect((await live())?.goal).toBeNull();
@@ -458,12 +469,9 @@ describe("an agent's goal", () => {
     expect(await wakesQueued()).toEqual([later + 1]);
     const fire = (wakeAt: number) =>
       runInDurableObject(stubOf("agent"), async (instance) => {
-        if (
-          !(instance instanceof AccountDomain) ||
-          instance.context === undefined
-        )
-          throw new Error("no context");
-        const { context } = instance;
+        if (!(instance instanceof AccountDomain)) throw new Error("no context");
+        const context = instance.view(reads(env.directory), reads(env.signin));
+        if (context === undefined) throw new Error("no context");
         const session = SessionSql.selectLive(context.sql, AGENT)?.id ?? "";
         await SessionOps.tellRested(context, { session, wakeAt });
       });

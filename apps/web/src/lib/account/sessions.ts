@@ -24,7 +24,7 @@ import {
 import * as IssuesClient from "@githost/repo/issues-client";
 import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
-import { onRepo, people } from "../repo/collab";
+import { onRepo, people, readableNames } from "../repo/collab";
 import { repoNames } from "../reviews/read";
 import {
   keptListOf,
@@ -39,9 +39,10 @@ import type { Services } from "../services/request";
 import type { StartCause } from "../started";
 import type { HeaderFacts } from "./agent-header";
 import { aboutIds, aboutOf, readAbout } from "./agent-about";
+import { restingSince } from "./agent-state";
 import { isCurrent, sessionIds } from "./page-parts";
 import { listRunners } from "./runners";
-import { wokenFromOf, wokenOn } from "./woken-from";
+import { alsoRepos, wokenFromOf, wokenOn } from "./woken-from";
 
 const notFound = (): HttpError =>
   new HttpError({ status: 404, type: "not-found", message: "Not Found" });
@@ -223,6 +224,7 @@ export function sessionFrom(
     endedWhy: d.endedWhy,
     endedBy: d.endedBy === null ? null : who(d.endedBy),
     unheardSince: d.unheardAt,
+    queued: d.queued === true,
     asleepWhy:
       d.state !== "asleep"
         ? null
@@ -312,7 +314,8 @@ export interface SessionPage {
  *
  * Bounds, in subrequests: directory 1, the session 1, the two it follows 2 at most, the agent itself 1
  * (auth's page read) and what it may use 2, the transcript 1, names 1, runners 1, the agent's activity 4,
- * what woke it 1: 15 at most.
+ * what woke it 2 (its first cause's issue, and which of the others' repositories the viewer reads): 16
+ * at most.
  */
 export async function sessionPage(
   s: Services,
@@ -333,33 +336,38 @@ export async function sessionPage(
             SessionClient.getSessionById(a, ref, other),
           ),
         );
-  const [older, resumed, self, read, runners, feed, on] = await Promise.all([
-    byId(d.renews),
-    d.resumes === d.renews ? Promise.resolve(undefined) : byId(d.resumes),
-    readAbout(s, agent),
-    transcriptPage(s, agent.id, id, from).catch(
-      (e: unknown): TranscriptChunk | null | "deleted" => {
-        if (e instanceof HttpError && e.status === 404) return null;
-        // Deleted for good by a person (requirements §7): said as that, not as unreadable.
-        if (e instanceof HttpError && e.status === 410) return "deleted";
-        throw e;
-      },
-    ),
-    listRunners(s, { id: agent.ownerId, login: agent.owner }).catch(
-      (e: unknown): Runner[] => {
-        // Another owner's runners aren't the viewer's to list: the page names the runner by id.
-        if (e instanceof HttpError && e.status < 500) return [];
-        throw e;
-      },
-    ),
-    // Its acts, wherever it acted, in repositories the viewer reads.
-    agentActivity(s, agent, null, ACTS_SHOWN),
-    wokenOn(d.wokenFrom, agent.id, (from) =>
-      onRepo(s, "repo issue", (a) =>
-        IssuesClient.get(a, from.repoId, from.number),
+  const [older, resumed, self, read, runners, feed, on, readable] =
+    await Promise.all([
+      byId(d.renews),
+      d.resumes === d.renews ? Promise.resolve(undefined) : byId(d.resumes),
+      readAbout(s, agent),
+      transcriptPage(s, agent.id, id, from).catch(
+        (e: unknown): TranscriptChunk | null | "deleted" => {
+          if (e instanceof HttpError && e.status === 404) return null;
+          // Deleted for good by a person (requirements §7): said as that, not as unreadable.
+          if (e instanceof HttpError && e.status === 410) return "deleted";
+          throw e;
+        },
       ),
-    ),
-  ]);
+      listRunners(s, { id: agent.ownerId, login: agent.owner }).catch(
+        (e: unknown): Runner[] => {
+          // Another owner's runners aren't the viewer's to list: the page names the runner by id.
+          if (e instanceof HttpError && e.status < 500) return [];
+          throw e;
+        },
+      ),
+      // Its acts, wherever it acted, in repositories the viewer reads.
+      agentActivity(s, agent, null, ACTS_SHOWN),
+      wokenOn(d.wokenFrom, agent.id, (from) =>
+        onRepo(s, "repo issue", (a) =>
+          IssuesClient.get(a, from.repoId, from.number),
+        ),
+      ),
+      // Like the first cause's read, worth less than the page: a failure names none of them.
+      readableNames(s, alsoRepos(d.wokenAlso, agent.id)).catch(
+        (): ReadonlyMap<number, string> => new Map(),
+      ),
+    ]);
   const deleted = read === "deleted";
   const transcript = deleted ? null : read;
   const viewer = s.viewerId;
@@ -386,7 +394,9 @@ export async function sessionPage(
   const named = await namedByIdsWithRepos(
     await s.directory(),
     ids,
-    woke === null || on === null ? [] : [woke.repoId],
+    woke === null || on === null || woke.what === "message"
+      ? []
+      : [woke.repoId],
   );
   const who = (n: number): string =>
     (isAgentId(n)
@@ -402,11 +412,18 @@ export async function sessionPage(
     about,
     session: {
       ...sessionFrom(d, agent.login, who),
-      wokenFrom: wokenFromOf(
-        woke,
+      wokenFrom: wokenFromOf({
+        from: woke,
         on,
-        woke === null ? undefined : named.repos.get(woke.repoId),
-      ),
+        repo:
+          woke === null || woke.what === "message"
+            ? undefined
+            : named.repos.get(woke.repoId),
+        also: d.wokenAlso,
+        readable,
+        viewer,
+        agent,
+      }),
     },
     renewedBy:
       d.renewedBy === null
@@ -456,6 +473,8 @@ export async function deleteTranscript(
 export interface SessionTick {
   /** As the page's header says it (shownState): out of budget, unreachable, and the rest. */
   readonly state: string;
+  /** It's up and between turns (agent-state.ts restingSince). */
+  readonly resting: boolean;
   readonly events: readonly GitEvent[];
 }
 
@@ -491,6 +510,7 @@ export async function sessionTick(
         ? budgetFrom(budget.state)
         : null,
     ),
+    resting: restingSince(session) !== null,
     events: feed.events,
   };
 }

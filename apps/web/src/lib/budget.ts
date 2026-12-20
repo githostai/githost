@@ -2,12 +2,15 @@
 // through a binding (repo, auth, the Cache API, KV) spends one, so a page's count is fixed by
 // construction and a page that would pass the limit fails in tests, not in production.
 
+import { FOUND_RETRIES } from "@githost/directory/read";
+
 /**
- * 21, a fixed count far inside the Workers Paid limit. Home sets it, 19 of its own and the shell's 2
- * (lib/home/read.ts), and so does an agent's page (lib/account/profile.ts). Each page's own count is
- * held by its ceiling, not by this.
+ * 22, a fixed count far inside the Workers Paid limit. Home sets it, 19 of its own and the shell's 2
+ * (lib/home/read.ts), and so does an agent's page (lib/account/profile.ts), plus found()'s one
+ * primary retry for the directory, the one database a page reads through it (d1.ts FOUND_RETRIES).
+ * Each page's own count is held by its ceiling, not by this.
  */
-export const BUDGET = 21;
+export const BUDGET = 21 + FOUND_RETRIES;
 
 /**
  * Calls a page may make again, apart from its BUDGET, when a seal is refused for its grant

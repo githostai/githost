@@ -12,6 +12,7 @@ const facts: RepoFacts = {
   name: "cat",
   visibility: "private",
   description: null,
+  topics: [],
   homepage: null,
   defaultBranch: "refs/heads/main",
   parentId: null,
@@ -61,7 +62,8 @@ void describe("users", () => {
       type: "Bot",
       owner: { login: "acme", type: "Organization" },
     });
-    assert.equal(bot.html_url, "https://githost.test/acme%2Fops");
+    assert.equal(bot.html_url, "https://githost.test/agents/acme/ops");
+    assert.equal(u.html_url, "https://githost.test/octo");
     assert.deepEqual(bot.agent_owner, { login: "acme", type: "Organization" });
     assert.equal(
       simpleUser(ORIGIN, { id: 9, login: "b", type: "Bot" }).agent_owner,

@@ -7,10 +7,13 @@
 // - online, when the computer connects and the Account doesn't have it so already;
 // - offline, when githostd says it's shutting down, when its socket is found silent (it's been gone for
 //   minutes by then), or once a socket that dropped has been gone past the grace (link-actor.ts). A laptop that drops and comes back all day tells nothing: until the grace is over
-//   the list says online, while this object, which a start asks, knows better.
+//   the list says online, while this object, which a start asks, knows better. A drop past the grace
+//   is told offline as of when it left even if it's back by the time this runs, and online after:
+//   its sessions were moved and their people told it went offline, so its Account has to hear it
+//   went, or it never hears it's back (githost#229's "back online" line).
 //
 // The message says how things stand when it's sent, TELL_MS after it was queued, so a githostd that
-// restarts tells nothing either.
+// restarts tells nothing either. One that starts and shuts down within that time tells offline again.
 //
 // - await ports.sendLink: one queue send.
 //
@@ -27,6 +30,8 @@ interface ToldMessage {
   readonly type: "link/told";
   /** It was found silent, so it's already been gone for minutes: no grace before its owner hears. */
   readonly silent?: true;
+  /** It was gone past the grace, having left at this time: told offline as of then, back or not. */
+  readonly lost?: number;
 }
 
 const MESSAGE: ToldMessage = { type: "link/told" };
@@ -43,6 +48,19 @@ function queueTold(context: Ctx.Context, now: number, silent = false): void {
   });
 }
 
+/** In the caller's transaction: it was gone past the grace, having left at `leftAt`. */
+function queueToldLost(
+  context: Ctx.Context,
+  now: number,
+  leftAt: number,
+): void {
+  QueueSql.ensure<ToldMessage>(
+    context.sql,
+    { type: "link/told", lost: leftAt },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now + TELL_MS },
+  );
+}
+
 async function receiveToldMessage(
   access: Queue.ReceiveAccess<Ctx.Context>,
   message: ToldMessage,
@@ -50,12 +68,24 @@ async function receiveToldMessage(
   const { context } = access;
   const now = Date.now();
   const since = LinkOps.onlineSince(context, now);
-  const at = since ?? context.entity.leftAt;
+  const told = RunnerSql.selectLinkTold(context.sql);
+  // Gone past the grace and not told so: offline as of then, whatever it is now.
+  const lost = message.lost !== undefined && told !== false;
+  const at = lost ? message.lost : (since ?? context.entity.leftAt);
   if (at === null) return;
-  const online = since !== undefined;
-  if (RunnerSql.selectLinkTold(context.sql) === online) return;
+  const online = !lost && since !== undefined;
+  // A shutdown is told though offline was the last thing told: a computer gone again before its owner
+  // heard it was back had called as it started, and the Account has it online for that call until it
+  // hears of this later leaving.
+  if (
+    !lost &&
+    told === online &&
+    (online || context.entity.leftHow !== "shutdown")
+  )
+    return;
   // Dropped, and within the grace: `link/lost` tells it if it stays away.
   if (
+    !lost &&
     !online &&
     message.silent !== true &&
     context.entity.leftHow === "failed" &&
@@ -103,5 +133,6 @@ export {
   TELL_MS,
   toldPolicies as policies,
   queueTold,
+  queueToldLost,
   receiveToldMessage as receive,
 };

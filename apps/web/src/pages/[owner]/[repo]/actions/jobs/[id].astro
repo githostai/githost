@@ -26,7 +26,7 @@ import { lines as logLines, LOG_CUT, LOG_END_BYTES, logProgress, tailText } from
 import Layout from "../../../../../layouts/Layout.astro";
 import { bytes, ciState, ciWord, commitPath, jobPath, ms, runPath, settledSteps, took as tookOf, DIDNT_START, repoParam } from "../../../../../lib/format";
 import { viewerCan } from "../../../../../lib/can";
-import { flash, load } from "../../../../../lib/page";
+import { flash, load, loadFound } from "../../../../../lib/page";
 import { jobLiveLog, jobLogRange, jobPage, jobSummary, rerunJob, type JobLogRange } from "../../../../../lib/ci/read";
 import { readRepo } from "../../../../../lib/repo/read";
 import { repoPage } from "../../../../../lib/repo/page";
@@ -63,7 +63,7 @@ const moreLine = num(Astro.url.searchParams.get("log_line"));
 const atEnd = Astro.url.searchParams.has("log_end");
 const s = Astro.locals.services;
 const at = moreFrom ?? 0;
-const data = await load(Astro, () => Promise.all([jobPage(s, found.repoId, jobId), jobLogRange(s, found.repoId, jobId, at)]));
+const data = await load(Astro, () => Promise.all([jobPage(s, found.repoId, jobId, Astro.locals.me !== null), jobLogRange(s, found.repoId, jobId, at)]));
 if (data instanceof Response) return data;
 const [{ job, run }, read] = data;
 // A later range that isn't there (expired, or past the end): the job's page from the start says why.
@@ -71,7 +71,7 @@ if (at > 0 && read.state !== "stored") return Astro.redirect(Astro.url.pathname)
 // A check that isn't a workflow job has no job page.
 if (run === null) return Astro.rewrite("/404");
 // Its step summary, above the steps; a later range of the log leaves it out, as it does the steps.
-const summary = at === 0 ? await load(Astro, () => jobSummary(s, { repoId: found.repoId, full: name }, job)) : null;
+const summary = at === 0 ? await loadFound(Astro, "This job's summary", () => jobSummary(s, { repoId: found.repoId, full: name }, job)) : null;
 if (summary instanceof Response) return summary;
 const jobTook = tookOf(job.started_at, job.completed_at, job.status === "completed", job.conclusion);
 type Stored = Extract<JobLogRange, { state: "stored" }>;
@@ -169,8 +169,8 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
 </Layout>
 <style>
   /* The job at a glance: a row of facts, small labels over values (as the run page). */
-  .sum { padding: var(--space-4) var(--card-pad); }
-  .job-summary { padding: var(--space-4) var(--card-pad); overflow-x: auto; }
+  .sum { padding: var(--pad-sheet); }
+  .job-summary { padding: var(--pad-sheet); overflow-x: auto; }
   .back a { color: var(--fg-muted); text-decoration: none; }
   .back a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
 </style>
@@ -183,21 +183,21 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
     border: 1px solid var(--border-default);
     border-radius: 0;
   }
-  .job-log .step + .step { margin-top: -1px; }
+  .job-log .step + .step { margin-top: -1px; } /* spacing: overlaps the border beside it */
   .job-log .step:first-of-type { border-radius: var(--radius-container) var(--radius-container) 0 0; }
   .job-log .step:last-of-type { border-radius: 0 0 var(--radius-container) var(--radius-container); }
   .job-log .step:only-of-type { border-radius: var(--radius-container); }
   .job-log summary {
     display: flex;
     align-items: baseline;
-    gap: var(--space-2);
+    gap: var(--space-inline);
     min-height: 2.5rem;
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-inline) var(--space-parts);
     cursor: pointer;
     background: transparent;
     /* A tall target with its words on one baseline: the padding puts their line in its middle.
        No wrapping: a phone keeps the icon, words and count on one line. */
-    padding-block: max(var(--space-2), calc((2.5rem - 1lh) / 2));
+    padding-block: max(var(--space-inline), calc((2.5rem - 1lh) / 2)); /* spacing: centers on its line, whatever the type's size */
   }
   .job-log summary > :global(.state-icon) { align-self: center; } /* a box among words: centered on them */ /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a state icon centered on its words) */
   /* A chevron says the row opens (GitHub's job view has one): the system's disclosure chevron
@@ -212,7 +212,7 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
   .job-log details[open] > summary .step-name { font-weight: var(--fw-medium); }
   .job-log .step-time { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--fg-muted); font-size: var(--text-meta); }
   .job-log .state-icon { padding: 0; border: 0; background: none; }
-  .job-log .step-empty { margin: 0; padding: var(--space-2) var(--space-3); }
+  .job-log .step-empty { margin: 0; padding: var(--space-inline) var(--space-parts); }
   /* No vertical cap: the page scrolls (a nested scroller is a trap on phones). Long lines wrap
      on wide screens and scroll sideways on narrow ones, where wrapping breaks code frames. */
   .job-log .step-body { overflow-x: auto; }
@@ -222,14 +222,14 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
   .job-log .step-body:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: -2px; }
   .job-log table.log td { white-space: pre-wrap; overflow-wrap: anywhere; }
   /* The lines keep off the sheet's right edge and its bottom, as its other rows do. */
-  .job-log table.log td:last-child { padding-right: var(--space-3); }
-  .job-log table.log tr:last-child td { padding-bottom: var(--space-2); }
+  .job-log table.log td:last-child { padding-right: var(--space-parts); }
+  .job-log table.log tr:last-child td { padding-bottom: var(--space-inline); }
   @media (max-width: 37.49rem) {
     .job-log table.log td { white-space: pre; overflow-wrap: normal; }
   }
   .job-log table.log td.ln { white-space: nowrap; position: sticky; left: 0; background: var(--bg-canvas); padding: 0; }
   /* The whole number cell is the link's target, at least 24px tall on touch. */
-  .job-log table.log td.ln a { display: block; padding: 0 var(--space-2); color: inherit; text-decoration: none; }
+  .job-log table.log td.ln a { display: block; padding: 0 var(--space-inline); color: inherit; text-decoration: none; }
   @media (pointer: coarse) {
     .job-log table.log td.ln a { min-height: 24px; min-width: 24px; line-height: 24px; }
   }

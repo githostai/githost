@@ -5,10 +5,13 @@
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import { actBy, actOf, byOf } from "./fixtures/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { AGENT_IDS, JOB_ID } from "@githost/directory/read";
 import type * as Plan from "@githost/engine/plan";
 import { describe, expect, it } from "vitest";
+import * as CiActor from "../src/ci/ci-actor.ts";
 import * as CiControlOps from "../src/ci/ci-control-ops.ts";
 import * as CiDefaultOps from "../src/ci/ci-default-ops.ts";
 import type * as Dispatch from "../src/ci/ci-dispatch.ts";
@@ -40,6 +43,7 @@ import {
 } from "./fixtures/ci-world.ts";
 import { workflow } from "./fixtures/planner-fake.ts";
 import { recorded } from "../src/repo/acting.ts";
+import { rowsOf } from "./rows-of.ts";
 
 const NIGHTLY = ".github/workflows/nightly.yml";
 const TRIAGE = ".github/workflows/triage.yml";
@@ -127,7 +131,7 @@ async function moveMain(
 /** Run the queued ci/learn, ci/trigger and ci/schedule due by `now`, as the alarm would; how many. */
 async function drain(w: World, now: number): Promise<number> {
   return runInDurableObject(w.stub, async (instance: RepoDomain) => {
-    const context = instance.context;
+    const context = instance.view(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     let n = 0;
     for (; n < 100; n++) {
@@ -878,7 +882,7 @@ describe("the default branch's events", () => {
       ),
     ]);
     await runInDurableObject(w.stub, async (instance: RepoDomain) => {
-      const context = instance.context;
+      const context = instance.view(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       await CiSecretsOps.putSecret(
         context,
@@ -963,7 +967,7 @@ describe("the default branch's events", () => {
 
     // Public, it's held, and the run says how to allow it.
     await runInDurableObject(w.stub, (instance: RepoDomain) => {
-      const context = instance.context;
+      const context = instance.view(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       context.entity = { ...context.entity, visibility: "public" };
       expect(CiTargetOps.pullTarget(context)).toEqual({
@@ -986,7 +990,7 @@ describe("the default branch's events", () => {
 
     // Allowed, the next pull event runs it.
     await runInDurableObject(w.stub, (instance: RepoDomain) => {
-      const context = instance.context;
+      const context = instance.view(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       expect(CiTargetOps.setPullTarget(context, { allowed: true })).toEqual({
         allowed: true,
@@ -1133,6 +1137,29 @@ describe("the default branch's events", () => {
     expect(await rows(w)).toMatchObject([{ state: "cancelled" }]);
   });
 
+  it("reads a restored repository's workflows when one is enabled, and starts its schedule", async () => {
+    const w = await withFiles([
+      { path: NIGHTLY, content: nightly("0 4 * * *") },
+    ]);
+    await drain(w, at("2031-03-01T00:00:00Z"));
+    // As a restore leaves it (export.test.ts): its workflows registered, none read, nothing queued.
+    await withAccess(w, ({ context: { sql } }) => {
+      sql.exec("DELETE FROM ci_schedules");
+      sql.exec(
+        "UPDATE ci_default_state SET learned = NULL, read_to = 0, armed = NULL WHERE id = 1",
+      );
+      sql.exec("DELETE FROM actor_queue WHERE type LIKE 'ci/%'");
+    });
+    await drain(w, at("2031-03-03T00:00:00Z"));
+    expect(await nextRuns(w)).toEqual([]);
+    expect(await made(w)).toEqual([]);
+    await set(w, "nightly.yml", true, at("2031-03-05T12:00:00Z"));
+    await drain(w, at("2031-03-05T12:00:00Z"));
+    expect((await nextRuns(w))[0]?.next).toBe("2031-03-06T04:00:00.000Z");
+    await drain(w, at("2031-03-06T04:00:00Z"));
+    expect(await made(w)).toHaveLength(1);
+  });
+
   it("disables a public repository's schedules after 60 days without activity, until someone changes or enables them", async () => {
     const w = await withFiles([
       { path: NIGHTLY, content: nightly("0 4 * * *") },
@@ -1213,5 +1240,101 @@ describe("the default branch's events", () => {
     expect(await made(w)).toEqual([]);
     await drain(w, at("2031-03-06T04:00:00Z"));
     expect(await made(w)).toHaveLength(1);
+  });
+});
+
+describe("what a push to the default branch writes of its workflows", () => {
+  it("is what changed in them, and nothing when they're as they were", async () => {
+    const files = (types: string) =>
+      ["a", "b", "c", "d"].map((n) => ({
+        path: `.github/workflows/${n}.yml`,
+        content: `name: ${n}\non:\n  push:\n  issues:\n    types: [${n === "d" ? types : "opened"}]\n`,
+      }));
+    const w = await withFiles(files("opened"));
+    const listened = () =>
+      withAccess(w, ({ context }) => [
+        context.sql
+          .exec("SELECT event, path, types FROM ci_listeners ORDER BY path")
+          .toArray(),
+        context.sql
+          .exec("SELECT path, name, asks FROM ci_workflows ORDER BY path")
+          .toArray(),
+      ]);
+    const first = await rowsOf(w.stub, () => drain(w, Date.now()));
+    const was = await listened();
+    expect(was.map((l) => l.length)).toEqual([4, 4]);
+
+    await moveMain(w, B);
+    const same = await rowsOf(w.stub, () => drain(w, Date.now()));
+    expect(await listened()).toEqual(was);
+
+    w.files = files("closed");
+    await moveMain(w, C);
+    const one = await rowsOf(w.stub, () => drain(w, Date.now()));
+    const changed = await listened();
+    expect(changed[0]?.slice(0, 3)).toEqual(was[0]?.slice(0, 3));
+    expect(changed[0]?.[3]).toMatchObject({ types: '["closed"]' });
+
+    // A file that's gone asks for nothing and listens to nothing.
+    w.files = files("closed").slice(0, 3);
+    await moveMain(w, A);
+    await drain(w, Date.now());
+    const left = await listened();
+    expect(left[0]).toHaveLength(3);
+    expect(left[1]?.[3]).toMatchObject({ asks: "[]" });
+
+    expect(same.written).toBeLessThanOrEqual(5);
+    expect(first.written).toBeGreaterThan(same.written);
+    // Its row, its listener, and its place among the workflows that ask for something.
+    expect(one.written).toBeLessThanOrEqual(same.written + 3);
+  });
+});
+
+describe("ci/trigger's rows", () => {
+  it("are so much for each workflow listening, and each read when a push is read first", async () => {
+    const ceiling = CiActor.policies["ci/trigger"].rows;
+    if (ceiling?.each === undefined) throw new Error("no ceiling for each");
+    for (const n of [5, 50]) {
+      const w = await withFiles(
+        Array.from({ length: n }, (_, i) => ({
+          path: `.github/workflows/w${String(i)}.yml`,
+          content: "on: [issues]",
+        })),
+      );
+      await drain(w, Date.now());
+      // Listening, and then those too, the files read and those registered.
+      for (const items of [n, 3 * n]) {
+        if (items > n) {
+          await setRef(w, "refs/heads/main", B, person);
+          await withAccess(w, ({ context }) => {
+            context.sql.exec("DELETE FROM actor_queue WHERE type = 'ci/learn'");
+          });
+        }
+        await open(w, "It breaks");
+        const m = await withAccess(
+          w,
+          ({ context }) =>
+            context.sql
+              .exec<{ payload: string }>(
+                "DELETE FROM actor_queue WHERE type = 'ci/trigger' RETURNING payload",
+              )
+              .toArray()[0],
+        );
+        if (m === undefined) throw new Error("no trigger queued");
+        const message = JSON.parse(m.payload) as CiDefaultOps.Message;
+        if (message.type !== "ci/trigger") throw new Error("not a trigger");
+        const r = await rowsOf(w.stub, () =>
+          withAccess(w, ({ context }) =>
+            CiDefaultOps.receiveTrigger(context, message, Date.now()),
+          ),
+        );
+        expect(r.read).toBeLessThanOrEqual(
+          ceiling.read + ceiling.each.read * items,
+        );
+        expect(r.written).toBeLessThanOrEqual(
+          ceiling.written + ceiling.each.written * items,
+        );
+      }
+    }
   });
 });

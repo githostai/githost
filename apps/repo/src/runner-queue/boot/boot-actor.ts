@@ -88,8 +88,7 @@ async function giveUp(
       wakesWait,
     );
     BootSql.settle(context.sql);
-    if (!wakesWait && JobsSql.countOpen(context.sql) > 0)
-      queueAsk(context, now);
+    if (!wakesWait && JobsSql.anyOpen(context.sql)) queueAsk(context, now);
   });
   await MachineOps.noteGone(context, true, now);
 }
@@ -101,21 +100,26 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
   const asked = storage.transactionSync((): BootSql.Row | undefined => {
     BootSql.clearAsk(sql);
     if (agentId === null || revokedAt !== null) return undefined;
-    if (JobsSql.countQueued(sql, now) > 0) return BootSql.countAsk(sql, now);
+    if (JobsSql.anyQueued(sql, now)) return BootSql.countAsk(sql, now);
     // None to take: the container holds what's open, and is asked for again if its lease lapses.
     BootSql.settle(sql);
     const lapses = JobsSql.selectNextLapse(sql);
     if (lapses !== undefined) queueAsk(context, lapses);
     return undefined;
   });
-  if (asked === undefined || agentId === null) return;
+  if (asked === undefined || agentId === null) {
+    // What waited for a place was called off, or went another way: nothing waits for its machine now.
+    if (context.entity.machineState === "Queued")
+      await MachineOps.noteGone(context, false, now);
+    return;
+  }
   if (asked.since !== null && now - asked.since >= GIVE_UP_MS) {
     await giveUp(context, asked.lastError ?? NEVER_ASKED, false, now);
     return;
   }
   // What would start a session needs its owner's minutes, asked once a wait (its first ask), and a
   // place among its owner's agents running at once. A stop or a retire is never held up for either.
-  const starts = JobsSql.countQueuedEnds(sql, now) === 0;
+  const starts = !JobsSql.anyQueuedEnd(sql, now);
   if (starts && asked.asks === 1) {
     const refused = await context.ports.admitMinutes(ownerId, runnerId);
     if (refused !== null) {
@@ -140,7 +144,7 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
   }
   if (answer.kind === "up") await MachineOps.noteAsked(context, after);
   storage.transactionSync(() => {
-    if (JobsSql.countOpen(sql) === 0) return;
+    if (!JobsSql.anyOpen(sql)) return;
     BootSql.recordAnswer(sql, answer.error);
     const wait = Math.min(ASK_MAX_MS, ASK_FIRST_MS * 2 ** (asked.asks - 1));
     queueAsk(context, after + wait);
@@ -184,6 +188,8 @@ async function placed(
             String(answer.places) +
             " agents at once are running",
     );
+    // What its session says it waits for: told once, however long it waits (1 send).
+    if (answer !== undefined) await MachineOps.noteQueued(context, Date.now());
     return false;
   }
   const limitedAt = context.storage.transactionSync(() => {
@@ -228,7 +234,7 @@ function waitForPlace(context: Ctx.Context, why: string): void {
   const { sql, storage } = context;
   const now = Date.now();
   storage.transactionSync(() => {
-    if (JobsSql.countOpen(sql) === 0) return;
+    if (!JobsSql.anyOpen(sql)) return;
     BootSql.restartWait(sql, now);
     BootSql.recordAnswer(sql, why);
     queueAsk(context, now + ASK_MAX_MS);
@@ -300,6 +306,13 @@ const bootPolicies: Queue.Policies<BootMessage> = {
     // At the month's limit: may it start, its place, why it has none, the place back, and its
     // machine's state. An ordinary start is 4: may it start, its place, the boot and the state.
     cost: 5,
+    // An ask reads a row or two of the jobs however many are open (JobsSql.anyQueued, anyQueuedEnd):
+    // 24 read and 6 written for a wait's first ask, 19 and 4 for the next, with 20 jobs open or 900
+    // (measured 2026-12-20). Giving up costs most: it fails at most 20 waiting jobs a pass
+    // (JobsSql.selectTakeable), each pruning as an answer does, at most 20 done jobs and 20 ended
+    // sessions: 1828 read and 367 written with 900 open and jobs and sessions past their keeping to
+    // prune, and the same with 40 open, and a fifth more.
+    rows: { read: 2200, written: 440 },
   },
 };
 

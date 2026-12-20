@@ -18,7 +18,7 @@
 // one call to it on the caller's seal; the Project decides who may. A list is the directory and
 // the owner's Tenant once, for whether the caller sees its private Projects; an item added by owner,
 // repository and number reads that repository's id from the directory first.
-import { batch, reads, type Query, type Reads } from "@githost/directory/read";
+import { batch, type Query, type Reads } from "@githost/directory/read";
 import {
   listAfter,
   listCursor,
@@ -59,6 +59,8 @@ const BOUNDS = {
   one: 2,
   /** Items, a page, one read or changed: as `one`, and what their issues say now (1). */
   items: 3,
+  /** As `items`, and up to 2 more while a filtered or sorted view's items' owners are being checked. */
+  viewItems: 5,
   /** As `items`, and the repository's id from the directory (1). */
   addItem: 4,
   /** And the owner's login by its id, GitHub's `/user/:user_id` path (1). */
@@ -92,11 +94,7 @@ async function located(
   call: RestCall,
   path: ProjectPath,
 ): Promise<DirectoryProject> {
-  const found = await projectByNumber(
-    reads(call.env.directory),
-    path.owner,
-    path.number,
-  );
+  const found = await projectByNumber(call.directory, path.owner, path.number);
   if (found === undefined) return notFound();
   const isOrg = found.ownerType === "Organization";
   if ((path.kind === "orgs") !== isOrg) return notFound();
@@ -200,9 +198,11 @@ function listedShape(origin: string, p: DirectoryProject) {
 const fieldNodeType = (f: Projects.FieldVal) =>
   f.dataType === "SINGLE_SELECT"
     ? "ProjectV2SingleSelectField"
-    : f.dataType === "ITERATION"
-      ? "ProjectV2IterationField"
-      : "ProjectV2Field";
+    : f.dataType === "MULTI_SELECT"
+      ? "ProjectV2MultiSelectField"
+      : f.dataType === "ITERATION"
+        ? "ProjectV2IterationField"
+        : "ProjectV2Field";
 
 /** An iteration is over once its last day has passed. */
 const completed = (it: Projects.FieldIteration, now: number): boolean =>
@@ -220,7 +220,7 @@ function fieldShape(
     project_url: projectUrl(origin, p),
     name: f.name,
     data_type: f.dataType.toLowerCase(),
-    ...(f.dataType === "SINGLE_SELECT"
+    ...(f.dataType === "SINGLE_SELECT" || f.dataType === "MULTI_SELECT"
       ? {
           options: f.options.map((o) => ({
             id: o.id,
@@ -306,6 +306,14 @@ function contentShape(
       created_at: iso(item.createdAt),
       updated_at: iso(item.updatedAt),
     };
+  // Its repository's owner didn't answer: not the same as no, so it's never answered as redacted.
+  if (c.type === "Redacted" && c.unasked === true)
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message:
+        "Whether you can read this item's repository couldn't be checked just now: try again",
+    });
   // A redacted item (its repository not the caller's to read) has no content, as GitHub answers.
   if (c.type === "Redacted") return null;
   const f = c.facts;
@@ -426,6 +434,18 @@ function valueOf(
             description: rawHtml(o.description),
           };
     }
+    // GitHub's REST describes no multi-select; here it's a single select's value, a list of them.
+    case "MULTI_SELECT":
+      return own?.kind === "options"
+        ? field.options
+            .filter((o) => own.optionIds.includes(o.id))
+            .map((o) => ({
+              id: o.id,
+              name: rawHtml(o.name),
+              color: o.color,
+              description: rawHtml(o.description),
+            }))
+        : null;
     case "ITERATION": {
       const it =
         own?.kind === "iteration"
@@ -554,7 +574,7 @@ async function getProjects(
 ): Promise<Response> {
   const caller = await callerOf(call, READ_METER);
   const origin = originOf(call.env, call.url);
-  const r = reads(call.env.directory);
+  const r = call.directory;
   const [account] = await rows<{ id: number; type: "User" | "Organization" }>(
     r,
     {
@@ -822,6 +842,7 @@ async function getItems(call: RestCall, path: ProjectPath): Promise<Response> {
     first: perPageOf(call.url),
     after: call.url.searchParams.get("after") ?? undefined,
     texts: true,
+    whole: true,
   });
   const texts = await ProjectsClient.texts(
     access(call, caller),
@@ -884,7 +905,7 @@ async function itemAddOf(
         "id is the issue's id, as its JSON gives it, and not its number",
       );
     const [at] = await rows<{ id: number; owner: string; name: string }>(
-      reads(call.env.directory),
+      call.directory,
       {
         sql:
           "SELECT r.id, a.login AS owner, r.name FROM repos r JOIN accounts a ON a.id = r.owner_id " +
@@ -910,7 +931,7 @@ async function itemAddOf(
   )
     return unprocessable("give the issue's id, or its owner, repo and number");
   const [row] = await rows<{ id: number; owner: string; name: string }>(
-    reads(call.env.directory),
+    call.directory,
     {
       sql:
         "SELECT r.id, a.login AS owner, r.name FROM repos r JOIN accounts a ON a.id = r.owner_id " +
@@ -1323,10 +1344,12 @@ async function getViewItems(
     project,
     fields: all,
     page,
+    unasked,
   } = await ProjectsClient.viewItems(access(call, caller), found.id, view, {
     first: perPageOf(call.url),
     after: call.url.searchParams.get("after"),
     texts: true,
+    whole: true,
   });
   const texts = await ProjectsClient.texts(
     access(call, caller),
@@ -1337,7 +1360,9 @@ async function getViewItems(
   const shown = shownFields(all, asked);
   return json(
     page.rows.map((i) => itemShape(origin, project, i, shown, texts)),
-    200,
+    // Still checking which of its items the caller reads: nothing yet, as GitHub answers what it's
+    // still working out, and the Link goes on with it.
+    unasked ? 202 : 200,
     page.after === null ? {} : { Link: nextLink(origin, call.url, page.after) },
   );
 }
@@ -1365,7 +1390,7 @@ async function ownerLoginOf(call: RestCall, rawId: string): Promise<string> {
     // GitHub types it a string: a login works too.
     return rawId;
   }
-  const [row] = await rows<{ login: string }>(reads(call.env.directory), {
+  const [row] = await rows<{ login: string }>(call.directory, {
     sql: "SELECT login FROM accounts WHERE id = ?",
     params: [id],
   });

@@ -50,7 +50,7 @@ void describe("what a form offers", () => {
         ["githost", "On githost"],
         [
           "computer-or-githost",
-          "On any of your computers, or on githost when they’re off or full",
+          "On any of your computers, or on githost when they're off or full",
         ],
         ["r2", "On laptop"],
         ["r1", "On studio"],
@@ -62,7 +62,7 @@ void describe("what a form offers", () => {
         ["githost", "On githost"],
         [
           "computer-or-githost:r1",
-          "On studio, or on githost when it’s off or full",
+          "On studio, or on githost when it's off or full",
         ],
         ["r1", "On studio"],
       ],
@@ -162,7 +162,7 @@ void describe("a choice", () => {
     );
     assert.equal(
       words("computer-or-githost:r1"),
-      "on studio, or on githost when it’s off or full",
+      "on studio, or on githost when it's off or full",
     );
     assert.equal(overflowWords("full"), "because its computer was full");
   });

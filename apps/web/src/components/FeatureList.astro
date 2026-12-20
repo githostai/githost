@@ -17,6 +17,7 @@
  *
  * @example <FeatureList level={2} />
  */
+import Label from "./Label.astro";
 import { FEATURES, docsHref, pieces, type Feature } from "../lib/features";
 import Icon from "./Icon.astro";
 
@@ -58,7 +59,7 @@ function split(f: Feature): { head: string[]; tail: string[] } {
           const words = (
             <>
               {head.map((p, j) => (j % 2 === 1 ? <code>{p}</code> : p))}
-              {f.soon && <span class="fl-end">{tail[0]}<span class="fl-soon">Soon</span></span>}
+              {f.soon && <span class="fl-end">{tail[0]}<Label size="sm" class="fl-soon">Soon</Label></span>}
             </>
           );
           return (
@@ -112,11 +113,11 @@ function split(f: Feature): { head: string[]; tail: string[] } {
   .fl-s {
     display: grid;
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    gap: var(--space-4) clamp(2rem, 5vw, 4.5rem);
-    padding: clamp(2rem, 3.5vw, 3rem) 0;
+    gap: var(--gap-rows) clamp(2rem, 5vw, 4.5rem); /* spacing: a public page's own composition, scaled to the window */
+    padding: clamp(2rem, 3.5vw, 3rem) 0; /* spacing: a public page's own composition, scaled to the window */
     border-top: 1px solid var(--border-default);
   }
-  .fl-mark { display: inline-flex; margin-bottom: 0.75rem; color: var(--fg-accent); }
+  .fl-mark { display: inline-flex; margin-bottom: 0.75rem; color: var(--fg-accent); } /* spacing: a public page's own composition, scaled to the window */
   .fl-h {
     margin: 0;
     font-family: var(--font-display);
@@ -126,12 +127,12 @@ function split(f: Feature): { head: string[]; tail: string[] } {
     letter-spacing: -0.02em;
     text-wrap: balance;
   }
-  .fl-claim { margin: 0.625rem 0 0; font-size: 1.0625rem; line-height: 1.55; color: var(--fg-default); text-wrap: pretty; }
+  .fl-claim { margin: 0.625rem 0 0; font-size: 1.0625rem; line-height: 1.55; color: var(--fg-default); text-wrap: pretty; } /* spacing: a public page's own composition, scaled to the window */
   .fl-claim code { font-size: 0.9em; overflow-wrap: anywhere; }
   .fl-shot {
     position: relative;
     display: block;
-    margin-top: 1.5rem;
+    margin-top: 1.5rem; /* spacing: a public page's own composition, scaled to the window */
     border-radius: var(--radius-container);
     overflow: hidden;
     box-shadow: 0 0 0 1px var(--border-default), var(--shadow-card);
@@ -145,7 +146,7 @@ function split(f: Feature): { head: string[]; tail: string[] } {
     right: 0.5rem;
     bottom: 0.5rem;
     display: inline-flex;
-    padding: 0.375rem;
+    padding: 0.375rem; /* spacing: a public page's own composition, scaled to the window */
     border-radius: var(--radius-full);
     background: var(--bg-overlay);
     box-shadow: var(--shadow-card);
@@ -176,8 +177,8 @@ function split(f: Feature): { head: string[]; tail: string[] } {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
-    padding: 0.5rem 0.5rem 0.5rem 1rem;
+    gap: 1rem; /* spacing: a public page's own composition, scaled to the window */
+    padding: 0.5rem 0.5rem 0.5rem 1rem; /* spacing: a public page's own composition, scaled to the window */
     border-bottom: 1px solid var(--border-default);
     background: var(--bg-overlay);
   }
@@ -202,7 +203,7 @@ function split(f: Feature): { head: string[]; tail: string[] } {
   .fl-lines { margin: 0; padding: 0; list-style: none; }
   .fl-lines li { border-bottom: 1px solid color-mix(in oklab, var(--border-default) 60%, transparent); text-wrap: pretty; }
   .fl-lines li:last-child { border-bottom: 0; }
-  .fl-lines li > :is(a, span) { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 0.625rem 0; font-size: 1.0625rem; line-height: 1.45; }
+  .fl-lines li > :is(a, span) { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 0.625rem 0; font-size: 1.0625rem; line-height: 1.45; } /* spacing: a public page's own composition, scaled to the window */
   .fl-lines a { color: var(--fg-default); text-decoration: none; }
   .fl-lines a:hover > span, .fl-lines a:focus-visible > span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
   .fl-lines a:focus-visible { outline: 2px solid var(--fg-accent); outline-offset: 2px; border-radius: var(--radius-control); }
@@ -212,20 +213,10 @@ function split(f: Feature): { head: string[]; tail: string[] } {
   .fl-lines code { font-size: 0.9em; }
   .fl-lines .soon > span { color: var(--fg-muted); }
   .fl-end { white-space: nowrap; }
-  .fl-soon {
-    display: inline-block;
-    margin-inline-start: 0.375em;
-    padding: 0 0.5em;
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-full);
-    font-size: var(--text-xs);
-    line-height: 1.5;
-    color: var(--fg-muted);
-    vertical-align: baseline;
-  }
+  .fl-end :global(.fl-soon) { margin-inline-start: 0.375em; } /* spacing: a public page's own composition, scaled to the window */
   @media (max-width: 47.99rem) {
     .fl-s { grid-template-columns: minmax(0, 1fr); }
     /* A line is a link: a finger's height each. */
-    .fl-lines li > :is(a, span) { padding: 0.75rem 0; }
+    .fl-lines li > :is(a, span) { padding: 0.75rem 0; } /* spacing: a public page's own composition, scaled to the window */
   }
 </style>

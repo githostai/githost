@@ -17,7 +17,14 @@ import Button from "../Button.astro";
 import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
 import TitleText from "../TitleText.astro";
-import { issuePath, pullPath } from "../../lib/format";
+import ItemFields from "./ItemFields.astro";
+import { ownOf } from "../../lib/projects/item-fields";
+import { keyName, keyOn } from "../../lib/projects/moves";
+import { issuePath, profilePath, pullPath } from "../../lib/format";
+import IdentityMark from "../IdentityMark.astro";
+import Time from "../Time.astro";
+// A draft has no repository to render it, so it's rendered as the Project's README is, here.
+import { readmeHtml } from "../../lib/projects/readme";
 
 interface Props {
   item: Pane;
@@ -46,6 +53,14 @@ const link = facts === undefined ? undefined : (c.type === "PullRequest" ? pullP
 const editing = draft !== undefined && (can.write || refused !== undefined);
 const typed = refused?.typed;
 const was = draft === undefined ? "" : await draftMark(draft);
+// Its own fields, set together here by a writer, read by anyone else.
+const own = ownOf(framed);
+// Anyone signed in may try; the issue's repository decides, and a refusal comes back with the words.
+const commenting = facts !== undefined && Astro.locals.me !== null;
+const unposted = commenting && refused?.op === "comment" ? refused.typed.body : "";
+// Its title and text, edited as its own page edits them; the repository decides who may.
+const editable = commenting && framed.text !== undefined;
+const reediting = editable && refused?.op === "edit" ? refused.typed : undefined;
 const unsaved = draft !== undefined && typed !== undefined && (typed.title !== draft.title || typed.body !== draft.body);
 ---
 <aside class="pj-pane" id="pj-pane" aria-labelledby="pj-pane-h" data-pj-pane tabindex="-1" data-focus-on-load>
@@ -96,17 +111,75 @@ const unsaved = draft !== undefined && typed !== undefined && (typed.title !== d
       </form>
     </>
   ) : draft !== undefined ? (
-    <Body text={draft.body} empty="No description." />
+    <Body text={draft.body} html={readmeHtml(draft.body)} empty="No description." />
   ) : facts !== undefined ? (
     <>
       <p class="small"><span class:list={["pj-pane-state", facts.state]}>{facts.merged ? "Merged" : facts.state === "open" ? "Open" : "Closed"}</span>{facts.author !== null && <span class="muted"> · opened by {facts.author.login}</span>}</p>
       {framed.text === undefined ? <p class="muted">Its description couldn't be read just now.</p> : <Body text={framed.text} html={framed.html} empty="No description." />}
-      {link !== undefined && <p><Button href={link}>Open {c.type === "PullRequest" ? "pull request" : "issue"}</Button></p>}
+      {editable && facts !== undefined && (
+        <details class="pj-pane-edit" open={reediting !== undefined}>
+          <summary class="small">Edit title and description</summary>
+          <form method="post" action={action} class="pj-pane-form stack" data-pj-comment data-unsaved={reediting !== undefined ? "" : undefined}>
+            <input type="hidden" name="back" value={back} />
+            <input type="hidden" name="title_was" value={facts.title} />
+            <input type="hidden" name="body_was" value={framed.text ?? ""} />
+            <div class="field">
+              <label for="pj-pane-etitle">Title</label>
+              <input id="pj-pane-etitle" name="title" type="text" required maxlength="256" value={reediting?.title ?? facts.title} autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="pj-pane-ebody">Description</label>
+              <textarea id="pj-pane-ebody" name="body" rows="8" set:text={"\n" + (reediting?.body ?? framed.text ?? "")} />
+            </div>
+            <div><Button type="submit" name="op" value="edit" variant="primary">Save</Button></div>
+          </form>
+        </details>
+      )}
+      {framed.comments !== undefined && framed.comments.length > 0 && (
+        <section class="pj-pane-sec" aria-labelledby="pj-pane-comments-h">
+          <h3 id="pj-pane-comments-h" class="pj-pane-sub">{framed.commentCount > framed.comments.length ? `The last ${String(framed.comments.length)} of ${String(framed.commentCount)} comments` : framed.comments.length === 1 ? "1 comment" : `${String(framed.comments.length)} comments`}</h3>
+          {framed.commentCount > framed.comments.length && link !== undefined && <p class="small"><a href={link}>See all {framed.commentCount} on the {c.type === "PullRequest" ? "pull request" : "issue"}</a></p>}
+          <ol class="pj-pane-comments">
+            {framed.comments.map((m) => (
+              <li class="pj-pane-comment">
+                <p class="small muted pj-pane-by"><IdentityMark name={m.login} kind={m.kind} size={16} /><a href={profilePath(m.login)}>{m.login}</a> <a href={link === undefined ? undefined : `${link}#issuecomment-${m.id}`}><Time at={m.at} /></a></p>
+                <Body text={m.text} html={m.html} empty="No text." />
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      {commenting && (
+        <form method="post" action={action} class="pj-pane-form pj-pane-reply stack" data-pj-comment data-unsaved={unposted !== "" ? "" : undefined}>
+          <input type="hidden" name="back" value={back} />
+          <div class="field">
+            <label for="pj-pane-comment">Add a comment</label>
+            <textarea id="pj-pane-comment" name="body" rows="4" required aria-describedby="pj-pane-comment-hint" set:text={"\n" + unposted} />
+            <span class="hint" id="pj-pane-comment-hint">Markdown. It's posted on the {c.type === "PullRequest" ? "pull request" : "issue"}, as you.</span>
+          </div>
+          <div class="pj-pane-acts"><Button type="submit" name="op" value="comment">Comment</Button>{link !== undefined && <a href={link}>Open {c.type === "PullRequest" ? "pull request" : "issue"}</a>}</div>
+        </form>
+      )}
+      {!commenting && link !== undefined && <p><Button href={link}>Open {c.type === "PullRequest" ? "pull request" : "issue"}</Button></p>}
     </>
   ) : (
     <p class="muted">You can't read the repository it's in.</p>
   )}
-  {draft === undefined && typed !== undefined && (typed.title !== "" || typed.body !== "") && (
+  {c.type !== "Redacted" && own.fields.length > 0 && (
+    <section class="pj-pane-sec" aria-labelledby="pj-pane-fields-h">
+      <h3 id="pj-pane-fields-h" class="pj-pane-sub">Fields</h3>
+      {can.write ? (
+        <ItemFields at={own} action={action} hidden={[["back", back], ["op", "fields"]]} />
+      ) : (
+        <dl class="pj-pane-dl">
+          {own.fields.map(({ field: f, value }) => (
+            <div><dt>{f.name}</dt><dd class:list={[value === "" && "muted"]}>{value === "" ? "None" : keyName(f, keyOn(item, f.fieldId))}</dd></div>
+          ))}
+        </dl>
+      )}
+    </section>
+  )}
+  {draft === undefined && typed !== undefined && (refused?.op === "draft" || refused?.op === "convert") && (typed.title !== "" || typed.body !== "") && (
     <section class="pj-pane-sec" aria-labelledby="pj-pane-typed-h">
       <h3 id="pj-pane-typed-h" class="pj-pane-sub">What you typed</h3>
       <p class="pj-pane-theirs-t">{typed.title}</p>
@@ -123,41 +196,43 @@ const unsaved = draft !== undefined && typed !== undefined && (typed.title !== d
   });
   // Leaving with something typed and not saved (Escape, Close, any link, a reload) asks first, in the
   // browser's own words; a save isn't leaving.
-  const draft = document.querySelector<HTMLFormElement>("form[data-pj-draft]");
-  if (draft !== null) {
-    let sending = false;
-    const changed = () =>
-      draft.hasAttribute("data-unsaved") ||
-      [...draft.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[name=title], [name=body]")].some((f) => f.value !== f.defaultValue);
-    draft.addEventListener("submit", () => (sending = true));
+  // A draft's edit or a comment: whichever is on the panel.
+  const typing = [...document.querySelectorAll<HTMLFormElement>("form[data-pj-draft], form[data-pj-comment]")];
+  let sending = false;
+  const changed = (f: HTMLFormElement) =>
+    f.hasAttribute("data-unsaved") ||
+    [...f.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[name=title], [name=body]")].some((x) => x.value.trim() !== x.defaultValue.trim());
+  for (const f of typing) f.addEventListener("submit", () => (sending = true));
+  if (typing.length > 0) {
     addEventListener("pageshow", () => (sending = false));
-    addEventListener("beforeunload", (e) => { if (!sending && changed()) e.preventDefault(); });
-    // Enter in the repository's field converts; the form's first button, Save, would take it.
-    draft.querySelector("#pj-pane-repo")?.addEventListener("keydown", (e) => {
-      if (!(e instanceof KeyboardEvent) || e.key !== "Enter" || e.isComposing) return;
-      e.preventDefault();
-      draft.requestSubmit(draft.querySelector<HTMLButtonElement>("[data-pj-convert]"));
-    });
+    addEventListener("beforeunload", (e) => { if (!sending && typing.some(changed)) e.preventDefault(); });
   }
+  // Enter in the repository's field converts; the form's first button, Save, would take it.
+  const draft = document.querySelector<HTMLFormElement>("form[data-pj-draft]");
+  draft?.querySelector("#pj-pane-repo")?.addEventListener("keydown", (e) => {
+    if (!(e instanceof KeyboardEvent) || e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    draft.requestSubmit(draft.querySelector<HTMLButtonElement>("[data-pj-convert]"));
+  });
 </script>
 <style>
   .pj-pane {
     position: fixed; inset-block: 0; inset-inline-end: 0; z-index: 30;
     width: min(36rem, 100vw); overflow-y: auto;
-    display: grid; align-content: start; gap: var(--space-3);
-    padding: var(--space-4) var(--space-5) var(--space-6);
+    display: grid; align-content: start; gap: var(--space-parts);
+    padding: var(--gap-rows) var(--pad-inline) var(--gap-section);
     background: var(--bg-canvas); border-inline-start: 1px solid var(--border-default);
     box-shadow: var(--shadow-overlay, 0 8px 24px rgba(0, 0, 0, 0.2));
   }
   .pj-pane:focus { outline: none; }
-  .pj-pane-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
-  .pj-pane-kind { display: inline-flex; align-items: center; gap: var(--space-1); margin: 0; overflow-wrap: anywhere; }
+  .pj-pane-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-inline); }
+  .pj-pane-kind { display: inline-flex; align-items: center; gap: var(--space-pair); margin: 0; overflow-wrap: anywhere; }
   .pj-pane-close { display: inline-grid; place-items: center; inline-size: var(--control-md); block-size: var(--control-md); border-radius: var(--radius-control); color: var(--fg-muted); }
   .pj-pane-close:hover { background: var(--bg-hover); color: var(--fg-default); }
   .pj-pane-h { margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
   .pj-pane-flash { margin: 0; }
   .pj-pane-form textarea { min-height: 10rem; resize: vertical; }
-  .pj-pane-sec { display: grid; gap: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--border-muted); }
+  .pj-pane-sec { display: grid; gap: var(--space-inline); padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); }
   .pj-pane-sub { margin: 0; font-size: var(--text-md); }
   .pj-pane-sec p { margin: 0; }
   .pj-pane-theirs-t { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
@@ -170,5 +245,17 @@ const unsaved = draft !== undefined && typed !== undefined && (typed.title !== d
   .pj-pane-state { font-weight: var(--fw-medium); }
   .pj-pane-state.open { color: var(--fg-open, var(--fg-success)); }
   .pj-pane-state.closed { color: var(--fg-done); }
-  @media (max-width: 767px) { .pj-pane { width: 100vw; border-inline-start: 0; padding-inline: var(--space-4); } }
+  @media (max-width: 767px) { .pj-pane { width: 100vw; border-inline-start: 0; padding-inline: var(--gap-rows); } }
+  .pj-pane-dl { display: grid; gap: var(--space-inline); margin: 0; }
+  .pj-pane-dl > div { display: grid; grid-template-columns: minmax(6rem, 40%) 1fr; gap: var(--space-inline); }
+  .pj-pane-form.pj-pane-reply textarea { min-height: 5rem; }
+  .pj-pane-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-parts); }
+  .pj-pane-acts > a { color: var(--fg-accent); }
+  .pj-pane-edit > summary { color: var(--fg-accent); cursor: pointer; }
+  .pj-pane-edit[open] > summary { margin-bottom: var(--space-parts); }
+  .pj-pane-comments { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--gap-rows); }
+  .pj-pane-comment { display: grid; gap: var(--space-inline); padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); }
+  .pj-pane-by { margin: 0; display: flex; align-items: center; gap: var(--space-pair); flex-wrap: wrap; }
+  .pj-pane-dl dt { font-size: var(--text-sm); color: var(--fg-muted); }
+  .pj-pane-dl dd { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
 </style>

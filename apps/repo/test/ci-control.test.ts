@@ -2,6 +2,7 @@
 import type * as Acts from "../src/acts/acts.ts";
 import { actBy, actOf } from "./fixtures/acts.ts";
 import { HttpError } from "@githost/lib/http-error";
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as CiControlOps from "../src/ci/ci-control-ops.ts";
@@ -41,6 +42,8 @@ import {
   world,
 } from "./fixtures/ci-world.ts";
 import { workflow } from "./fixtures/planner-fake.ts";
+import { TEST_KEYS } from "./keys.ts";
+import { testSeal } from "./seal.ts";
 import { recorded } from "../src/repo/acting.ts";
 
 /** can()'s answer for the owner writing: what run control is asked with. */
@@ -108,7 +111,54 @@ const THREE = workflow({
   jobs: { build: {}, test: { needs: ["build"] }, lint: {} },
 });
 
+/** The organization's own `name`, for every repository of it. */
+const orgSets = async (name: string, value: string) => {
+  const response = await env.KeysDomain.getByName("o" + String(OWNER)).fetch(
+    "https://keys.local/org-variables/variables",
+    {
+      method: "POST",
+      headers: {
+        Authorization:
+          "Bearer " +
+          (await testSeal({
+            iss: "auth",
+            key: TEST_KEYS.authPrivate,
+            sub: { kind: "service", purpose: "codespaces", for: OWNER },
+          })),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name, value, visibility: "all" }),
+    },
+  );
+  expect(response.status).toBe(201);
+};
+
 describe("run control", () => {
+  it("gives a re-run of an older run its concurrency group, as the newest to ask", async () => {
+    const w = await world();
+    w.files = [
+      workflow({ concurrency: { group: "deploy", cancelInProgress: true } }),
+    ];
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    await pushed(w, "refs/heads/main", A, B);
+    await drive(w);
+    const older = await runNow(w, 1);
+    expect(older.conclusion).toBe("cancelled");
+    expect((await runNow(w, 2)).status).toBe("queued");
+    await rerun(w, older.runId, { kind: "all" });
+    await drive(w);
+    expect(await runNow(w, 1)).toMatchObject({
+      attempt: 2,
+      status: "queued",
+      cancelRequested: false,
+    });
+    expect(await runNow(w, 2)).toMatchObject({
+      conclusion: "cancelled",
+      canceled: { kind: "replaced", run: older.runId },
+    });
+  });
+
   it("takes a workflow_dispatch at a branch or a tag, never a sha, and plans it like any", async () => {
     const w = await world();
     const T = "c".repeat(40);
@@ -523,6 +573,33 @@ describe("runs of code that isn't the repository's own", () => {
     expect(approved.status, await approved.clone().text()).toBe(201);
   });
 
+  it("gives a fork's pull the repository's variables and not the organization's, approved or not", async () => {
+    const w = await world();
+    w.files = [workflow({ name: "To ${{ vars.ZONE }}", jobs: { build: {} } })];
+    await orgSets("FORKED", "theirs");
+    await withAccess(w, ({ context }) => {
+      CiSecretsOps.putVariable(
+        context,
+        undefined,
+        { name: "region", value: "eu" },
+        1,
+      );
+    });
+    w.roles.set(STRANGER.accountId, null);
+    await forkPull(w, STRANGER);
+    const { runId } = await runNow(w);
+    expect(await runNow(w)).toMatchObject({ conclusion: "action_required" });
+    await approve(w, runId, person);
+    await drive(w);
+    // Planned once as it's held, and again once approved.
+    const starts = w.planned.flatMap((p) => ("event" in p ? [p.event] : []));
+    expect(starts.map((event) => event.vars)).toEqual([
+      { REGION: "eu" },
+      { REGION: "eu" },
+    ]);
+    expect(w.started.at(-1)?.vars).toEqual({ REGION: "eu" });
+  });
+
   /** A token that may push, but not change workflows. */
   const PUSHES: Acts.Credential = {
     kind: "token",
@@ -925,6 +1002,47 @@ describe("runs of code that isn't the repository's own", () => {
         .toArray())
         expect(r.payload).not.toContain("s3cr3t");
     });
+  });
+});
+
+describe("an organization's variables in a run", () => {
+  const NAMES = workflow({
+    name: "Deploy to ${{ vars.ZONE }}",
+    jobs: { build: {}, test: { needs: ["build"] } },
+  });
+  it("are the repository's `vars`, its own value over theirs, for as long as the run goes on", async () => {
+    const w = await world();
+    w.files = [NAMES];
+    await orgSets("ZONE", "west");
+    await orgSets("REGION", "us");
+    await withAccess(w, ({ context }) => {
+      CiSecretsOps.putVariable(
+        context,
+        undefined,
+        { name: "region", value: "eu" },
+        1,
+      );
+    });
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    const vars = { ZONE: "west", REGION: "eu" };
+    expect(w.planned[0]).toMatchObject({ event: { vars } });
+    expect(w.started[0]).toMatchObject({ vars });
+    // Set since, it isn't this run's: what it was planned with is what its later jobs read.
+    await orgSets("LATER", "x");
+    await ends(w, (await jobsNow(w))["build"]?.id ?? 0);
+    await drive(w);
+    expect(w.started).toHaveLength(2);
+    expect(w.started[1]?.vars).toEqual(w.started[0]?.vars);
+  });
+
+  it("are read only where a workflow file names `vars`", async () => {
+    const w = await world();
+    w.files = [THREE];
+    await orgSets("UNASKED", "1");
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    expect(w.planned[0]).toMatchObject({ event: { vars: {} } });
   });
 });
 

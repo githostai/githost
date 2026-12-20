@@ -45,6 +45,7 @@ const REPO_FIXTURES = {
     answer: {
       ...created,
       description: null,
+      topics: [],
       homepage: null,
       defaultBranch: "main",
       state: "live",
@@ -67,6 +68,7 @@ const REPO_FIXTURES = {
       createdAt: 0,
       updatedAt: 0,
       pushedAt: null,
+      archivedAt: null,
       wikiOf: null,
       wikiId: null,
     },
@@ -220,17 +222,16 @@ const REPO_FIXTURES = {
     match: ["merging", "pulls", "running", "runs"],
   } satisfies Fixture<null, AgentWork.Answer>,
   aFrontTransfers: {
-    name: "a front transfers person's repository to org",
+    name: "a person moves their repository to an organization they own",
     method: "POST",
     route: "/transfer",
     path: "/transfer",
     object: repoObject(WORLD_REPOS.transferred),
-    caller: { kind: "service", iss: "api", purpose: "transfer", for: "person" },
+    caller: { kind: "seal", as: "person" },
     body: {
       from: ACCOUNTS.person,
       to: ACCOUNTS.org,
       toTenant: ACCOUNTS.org,
-      generation: 1,
       reason: "user",
     },
     status: 200,
@@ -352,7 +353,7 @@ const REPO_FIXTURES = {
     match: ["name", "oid"],
   } satisfies Fixture<null, Refs.Branch>,
   anonymousListsTheBranches: {
-    name: "anyone lists a public repository's branches, a page at a time, with the total",
+    name: "anyone lists a public repository's branches, a page at a time, and whether another follows",
     method: "GET",
     route: "/refs/branches",
     path: "/refs/branches?page=1&per_page=30",
@@ -362,9 +363,9 @@ const REPO_FIXTURES = {
     status: 200,
     answer: {
       items: [{ name: "main", oid: MAIN, protected: false }],
-      total: 1,
+      more: false,
     },
-    match: ["total"],
+    match: ["more"],
   } satisfies Fixture<null, Refs.BranchPage>,
   webCountsBranchesAndTags: {
     name: "web counts the branches and tags for the repository home",

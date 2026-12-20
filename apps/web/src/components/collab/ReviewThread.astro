@@ -16,11 +16,17 @@
  * now"), as a conversation comment's verb does. With `here`, the reply box has the reach line
  * (Reach.astro) under it: each agent the reply mentions, and when it reads it.
  *
+ * A resolved thread (`thread.resolved`) folds behind one line saying who resolved it and when; opened,
+ * it reads as before. With `canResolve` allowing it, a thread ends with "Resolve conversation" (or,
+ * resolved, "Unresolve conversation"): a plain form posting `action=resolve` or `unresolve` back to
+ * the page, so it works by keyboard and without JavaScript (githost#358).
+ *
  * @example <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} context here={{ kind: "pull", repo: "acme/atlas", number: 11 }} />
  */
+import MarkdownBox from "../MarkdownBox.astro";
 import type { Can } from "../../lib/collab";
 import { kindOf, ms } from "../../lib/collab";
-import { agentPath, moment, plural } from "../../lib/format";
+import { moment, plural } from "../../lib/format";
 import type { ReachHere } from "../../lib/reach";
 import Reach from "./Reach.astro";
 import { hasSuggestion } from "../../lib/markdown";
@@ -32,6 +38,7 @@ import Icon from "../Icon.astro";
 import Menu from "../Menu.astro";
 import Label from "../Label.astro";
 import Time from "../Time.astro";
+import AgentName from "../AgentName.astro";
 import Who from "../Who.astro";
 import Body from "./Body.astro";
 import Reactions from "./Reactions.astro";
@@ -41,6 +48,8 @@ interface Props {
   thread: Thread;
   canReply: Can;
   canApply: Can;
+  /** Whether the viewer may resolve and unresolve it; absent, no control is offered. */
+  canResolve?: Can | undefined;
   /** Show the file, line and the diff hunk above the comments (the conversation view). */
   context?: boolean;
   /** The lines a suggestion replaces, when the page knows them better than the diff hunk. */
@@ -64,7 +73,7 @@ interface Props {
   /** The pull request, for the reach line under the reply box; absent, no line. */
   here?: ReachHere | undefined;
 }
-const { thread: t, canReply, canApply, context = false, original, head, author, tokensAt, owners, rootNamed = false, pending = null, change, moreHref, moreLabel, here } = Astro.props;
+const { thread: t, canReply, canApply, canResolve, context = false, original, head, author, tokensAt, owners, rootNamed = false, pending = null, change, moreHref, moreLabel, here } = Astro.props;
 // "builder-7", "builder-7 and scout", "builder-7, scout and planner": the agents a comment asked to look now.
 const joinOf = (i: number, n: number) => (i === 0 ? "" : i === n - 1 ? " and " : ", ");
 const askedOf = (c: { reach?: { agent: string; act: "now" }[] | undefined }) => (c.reach ?? []).filter((m) => m.act === "now").map((m) => m.agent);
@@ -85,6 +94,8 @@ const hunkTokens = (l: DiffLine) => (l.t === "hunk" || l.t === "meta" ? null : l
 const originalTokens = t.line !== null && t.line !== undefined ? lines.map((text, i) => tk(t.side, t.line! - (lines.length - 1 - i), text)) : undefined;
 const anyHl = hunk.some((l) => hunkTokens(l) !== null);
 const replyId = `reply-${t.id}`;
+// Resolved, everything below its place folds behind the line saying so; open, it's a plain block.
+const Fold = t.resolved !== undefined ? "details" : "div";
 ---
 <div class="thread" id={`thread-${t.id}`}>
   {context && (
@@ -93,6 +104,14 @@ const replyId = `reply-${t.id}`;
       {t.side === "LEFT" && <Label size="sm">old side</Label>}
       {t.outdated && <Label size="sm" variant="attention">outdated</Label>}
     </p>
+  )}
+  <Fold class="thread-fold">
+  {t.resolved !== undefined && (
+    <summary class="thread-resolved">
+      <Icon name="check" />
+      <span class="tr-said">Resolved by <b class="tr-who">{t.resolved.by.login}</b> <Time at={t.resolved.at} /></span>
+      <span class="tr-show" aria-hidden="true"><span class="tr-open">Show</span><span class="tr-close">Hide</span></span>
+    </summary>
   )}
   {hunk.length > 0 && (
     <div class="thread-hunk" tabindex="0" role="region" aria-label={`Lines around ${t.path}${t.line ? `:${t.line}` : ""}, ${t.root.user.login}'s comment ${t.root.id}`}>
@@ -112,7 +131,7 @@ const replyId = `reply-${t.id}`;
         {(!(rootNamed && i === 0) || isDraft(c) || mayChange(c)) && (
           <div class:list={["tc-head", { "tc-menu-only": rootNamed && i === 0 && !isDraft(c) }]}>
             <p class="tc-who">
-              {!(rootNamed && i === 0) && <><Who name={c.user.login} kind={kindOf(c.user)} showKind forWhom={owners?.get(c.user.login)} via={c.via ?? undefined} />{askedOf(c).length > 0 && <span class="tc-asked"> asked {askedOf(c).map((a, j, all) => <>{joinOf(j, all.length)}<a href={agentPath(a)}>{a}</a></>)} to look now</span>}{!isDraft(c) && <>{askedOf(c).length > 0 ? " · " : " "}<a class="muted" href={`#discussion_r${c.id}`}><Time at={ms(c.created_at)} /></a></>}</>}
+              {!(rootNamed && i === 0) && <><Who name={c.user.login} kind={kindOf(c.user)} showKind forWhom={owners?.get(c.user.login)} via={c.via ?? undefined} />{askedOf(c).length > 0 && <span class="tc-asked"> asked {askedOf(c).map((a, j, all) => <>{joinOf(j, all.length)}<AgentName login={a} /></>)} to look now</span>}{!isDraft(c) && <>{askedOf(c).length > 0 ? " · " : " "}<a class="muted" href={`#discussion_r${c.id}`}><Time at={ms(c.created_at)} /></a></>}</>}
               {edited(c) && !(rootNamed && i === 0) && <span class="tc-edited muted" title={`Edited ${moment(ms(c.updated_at ?? c.created_at))}`}> · edited</span>}
               {author === c.user.login && !(rootNamed && i === 0) && <> <Label size="sm">Author</Label></>}{isDraft(c) && <> <Label size="sm" variant="attention">Pending</Label></>}
             </p>
@@ -127,17 +146,17 @@ const replyId = `reply-${t.id}`;
           </div>
         )}
         {mayChange(c) && change !== undefined && change.deleting === String(c.id) && (
-          <Confirm id={`discussion_r${c.id}-delete`} title="Delete this comment?" action={change.here} value="line-delete" confirm="Yes, delete the comment" cancel={`${change.here}#discussion_r${c.id}`}>
+          <Confirm id={`discussion_r${c.id}-delete`} title="Delete this comment?" action={change.here} value="line-delete" confirm="Delete this comment" cancel={`${change.here}#discussion_r${c.id}`}>
             It's gone for everyone, with its reactions{c.id === t.root.id && t.comments.length > 1 ? "; the replies stay" : ""}.
             <input slot="fields" type="hidden" name="comment" value={String(c.id)} />
           </Confirm>
         )}
         {mayChange(c) && change !== undefined && change.editing === String(c.id) ? (
-          <form method="post" action={change.here} class="tc-change stack-sm">
+          <form method="post" action={change.here} class="tc-change stack-sm" data-awaits>
             <input type="hidden" name="comment" value={String(c.id)} />
             <input type="hidden" name="body_was" value={c.body} />
             <label for={`line-text-${c.id}`} class="sr-only">Comment text</label>
-            <textarea id={`line-text-${c.id}`} name="body" data-keep={`line-edit:${c.id}`} rows="4" required data-focus-on-load>{c.body}</textarea>
+            <MarkdownBox original={lines.join("\n")}><textarea id={`line-text-${c.id}`} name="body" data-keep={`line-edit:${c.id}`} rows="4" required data-focus-on-load>{c.body}</textarea></MarkdownBox>
             <div class="tc-change-acts">
               <a class="btn" href={`${change.here}#discussion_r${c.id}`} data-keep-cancel>Cancel</a>
               <button class="btn btn-primary" type="submit" name="action" value="line-edit">Update comment</button>
@@ -153,7 +172,7 @@ const replyId = `reply-${t.id}`;
                 <input type="hidden" name="comment" value={String(c.id)} />
                 <input type="hidden" name="body_was" value={c.body} />
                 <label for={`edit-${c.id}`} class="sr-only">Edit your pending comment on {t.path}{t.line ? ` line ${t.line}` : ""}</label>
-                <textarea id={`edit-${c.id}`} name="body" data-keep={`pending-edit:${c.id}`} rows="3" required>{c.body}</textarea>
+                <MarkdownBox original={lines.join("\n")}><textarea id={`edit-${c.id}`} name="body" data-keep={`pending-edit:${c.id}`} rows="3" required>{c.body}</textarea></MarkdownBox>
                 <div class="btn-group"><button type="submit" class="btn btn-sm">Save</button></div>
               </form>
             </details>
@@ -187,51 +206,71 @@ const replyId = `reply-${t.id}`;
         <input type="hidden" name="action" value="reply" />
         <input type="hidden" name="comment" value={String(t.id)} />
         <label for={replyId} class="sr-only">Reply to the thread on {t.path}{t.line ? ` line ${t.line}` : ""}</label>
-        <textarea id={replyId} name="body" data-keep={`reply:${t.id}`} rows="3" required></textarea>
+        <MarkdownBox original={lines.join("\n")}><textarea id={replyId} name="body" data-keep={`reply:${t.id}`} rows="3" required></textarea></MarkdownBox>
         {here !== undefined && <Reach repo={here.repo} here={here} />}
         <div class="btn-group"><button type="submit" class="btn btn-sm">Reply</button></div>
       </form>
     </details>
   ) : Astro.locals.me !== null && <p class="hint">{canReply.why}</p>}
+  {canResolve?.ok === true && !draftThread && (
+    <form method="post" class="thread-resolve">
+      <input type="hidden" name="comment" value={String(t.id)} />
+      <button type="submit" class="btn btn-sm" name="action" value={t.resolved !== undefined ? "unresolve" : "resolve"}>{t.resolved !== undefined ? "Unresolve conversation" : "Resolve conversation"}</button>
+    </form>
+  )}
+  </Fold>
 </div>
 <style>
   .thread { border: 1px solid var(--border-surface); border-radius: var(--radius-container); font-size: var(--text-sm); background: var(--bg-canvas); overflow: hidden; min-width: 0; }
-  .thread-where { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; margin: 0; padding: var(--space-2) var(--space-3); background: var(--bg-subtle); color: var(--fg-muted); border-bottom: 1px solid var(--border-default); font-size: var(--text-xs); overflow-wrap: anywhere; }
+  .thread-where { display: flex; flex-wrap: wrap; gap: var(--space-inline); align-items: baseline; margin: 0; padding: var(--space-inline) var(--space-parts); background: var(--bg-subtle); color: var(--fg-muted); border-bottom: 1px solid var(--border-default); font-size: var(--text-xs); overflow-wrap: anywhere; }
   .thread-hunk { overflow-x: auto; border-bottom: 1px solid var(--border-default); }
   .thread-hunk table.code { width: 100%; }
   .thread-comments { list-style: none; margin: 0; padding: 0; }
-  .thread-comment { padding: var(--space-3) var(--space-4); font-size: var(--text-body); line-height: var(--lh-body); border-top: 1px solid var(--border-muted); display: flex; flex-direction: column; gap: var(--space-2); }
+  .thread-comment { padding: var(--pad-row); font-size: var(--text-body); line-height: var(--lh-body); border-top: 1px solid var(--border-muted); display: flex; flex-direction: column; gap: var(--space-inline); }
   .thread-comment:first-child { border-top: 0; }
-  .tc-more { margin: 0; padding: var(--space-2) var(--space-4); border-top: 1px solid var(--border-muted); }
+  .tc-more { margin: 0; padding: var(--space-inline) var(--gap-rows); border-top: 1px solid var(--border-muted); }
   /* The card already names the first comment's author: its head holds only the ⋯ menu, which sits
      in the comment's corner beside the text rather than on a row of its own. */
-  .thread-comment:has(> .tc-menu-only) { position: relative; padding-inline-end: calc(var(--space-4) + 2rem); }
+  .thread-comment:has(> .tc-menu-only) { position: relative; padding-inline-end: calc(var(--gap-rows) + 2rem); } /* spacing: room for the control set over it */
   .tc-head.tc-menu-only { position: absolute; inset-block-start: var(--space-3); inset-inline-end: var(--space-3); }
   .tc-head.tc-menu-only > .tc-who { display: none; }
   /* Its links are 24px targets (WCAG 2.5.8): a 25px line keeps the name's padded box off the time
      on the next line when a narrow thread wraps, and the name wraps whole rather than clipping. */
-  .tc-head { display: flex; align-items: flex-start; gap: var(--space-2); }
+  .tc-head { display: flex; align-items: flex-start; gap: var(--space-inline); }
   .tc-who { margin: 0; flex: 1 1 10rem; min-width: 0; font-size: var(--text-sm); line-height: 1.5625rem; }
   /* The agents it asked to look now: muted words, the names in ink, as a conversation comment's verb. */
   .tc-asked { color: var(--fg-muted); }
-  .tc-asked a { color: var(--fg-default); font-weight: var(--fw-medium); }
+  /* global: AgentName draws the link, outside this component's scope */
+  .tc-asked :global(a) { color: var(--fg-default); font-weight: var(--fw-medium); }
   .tc-asked a:hover { color: var(--fg-accent); text-decoration: underline; }
   .tc-who > :global(.who) { flex-wrap: wrap; }
   .tc-who > a.muted { text-decoration: none; }
-  .tc-head :global(.tc-menu) { margin-block: calc(-1 * var(--space-1)); /* spacing: the 28px toggle sits on the head's 25px line */ }
+  .tc-head :global(.tc-menu) { margin-block: calc(-1 * var(--space-pair)); /* spacing: the 28px toggle sits on the head's 25px line */ }
   .tc-head :global(.tc-menu .menu-danger) { color: var(--fg-danger); }
   .tc-head :global(.tc-menu .menu-danger:hover) { background: var(--bg-danger-subtle); }
-  .tc-change-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }
-  .apply { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-  .thread-reply { padding: var(--space-2) var(--space-4); border-top: 1px solid var(--border-muted); background: var(--bg-subtle); }
-  .thread-reply summary { cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); min-height: 24px; display: flex; align-items: center; gap: var(--space-2); }
+  .tc-change-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); justify-content: flex-end; }
+  .apply { display: flex; flex-wrap: wrap; gap: var(--space-inline); align-items: center; }
+  /* A resolved thread's fold: one quiet line, with who resolved it and Show or Hide. */
+  .thread-resolved { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); padding: var(--space-inline) var(--space-parts); color: var(--fg-muted); font-size: var(--text-sm); cursor: pointer; min-height: 24px; list-style: none; }
+  .thread-resolved::-webkit-details-marker { display: none; }
+  .thread-resolved :global(.octicon) { color: var(--fg-success); }
+  .tr-said { flex: 1 1 12rem; min-width: 0; }
+  /* A summary holds no links (nested-interactive): the name is plain ink here, a link in the thread. */
+  .tr-who { color: var(--fg-default); font-weight: var(--fw-medium); }
+  .tr-show { color: var(--fg-accent); }
+  .tr-show .tr-close, .thread-fold[open] .tr-show .tr-open { display: none; }
+  .thread-fold[open] .tr-show .tr-close { display: inline; }
+  .thread-fold[open] > .thread-resolved { border-bottom: 1px solid var(--border-muted); }
+  .thread-resolve { display: flex; justify-content: flex-end; padding: var(--space-inline) var(--gap-rows); border-top: 1px solid var(--border-muted); background: var(--bg-subtle); }
+  .thread-reply { padding: var(--space-inline) var(--gap-rows); border-top: 1px solid var(--border-muted); background: var(--bg-subtle); }
+  .thread-reply summary { cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); min-height: 24px; display: flex; align-items: center; gap: var(--space-inline); }
   .thread-reply summary:hover { color: var(--fg-default); }
-  .thread-reply form { padding-top: var(--space-2); }
-  .thread > .hint { margin: 0; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border-muted); }
+  .thread-reply form { padding-top: var(--space-inline); }
+  .thread > .hint { margin: 0; padding: var(--space-inline) var(--space-parts); border-top: 1px solid var(--border-muted); }
   .thread-comment .hint { margin: 0; }
-  .tc-draft { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+  .tc-draft { display: flex; flex-wrap: wrap; gap: var(--space-inline); align-items: center; }
   .tc-edit { flex-basis: 100%; }
   .tc-edit:not([open]) { flex-basis: auto; }
   .tc-edit summary { cursor: pointer; color: var(--fg-accent); font-size: var(--text-sm); min-height: 24px; display: inline-flex; align-items: center; }
-  .tc-edit form { padding-top: var(--space-2); }
+  .tc-edit form { padding-top: var(--space-inline); }
 </style>

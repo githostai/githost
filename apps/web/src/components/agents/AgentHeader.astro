@@ -12,9 +12,11 @@
  *
  * @example <AgentHeader login="ines/builder-7" short="builder-7" state={s} viewer="ines" … />
  */
+import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import type { AgentState } from "../../lib/account/agent-state";
 import type { RestShown } from "../../lib/account/rest-words";
+import type { Outran } from "../../lib/account/spend-since";
 import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
 import StartedBy from "../sessions/StartedBy.astro";
@@ -66,6 +68,8 @@ interface Props {
   tokens: string | null;
   /** The viewer may revoke it (its person or chain, not itself). */
   mayRevoke: boolean;
+  /** Retire… in More (agent-header.ts). */
+  mayRetire?: boolean | undefined;
   /** Revoked: Restore… is offered, for those who may (auth's check). */
   mayRestore?: boolean | undefined;
   /** Where Change goal opens its goal's form: the overview's, where its goal is known; else the Sessions tab's. */
@@ -82,8 +86,10 @@ interface Props {
   personRevoked?: boolean | undefined;
   /** Its name's heading level: the page's title (1), or lower where the page has a title of its own (a session's). */
   level?: 1 | 2 | 3 | undefined;
+  /** What it spent since its work last showed, where that has outrun the work (spend-since.ts): said under its spend. */
+  outran?: Outran | null | undefined;
 }
-const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, reaches = true, personRevoked = false, level = 1 } = Astro.props;
+const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, reaches = true, personRevoked = false, level = 1, outran = null } = Astro.props;
 const here = agentPath(login);
 const Title = `h${level}` as const;
 const who = (l: string) => (l === viewer ? "you" : l);
@@ -152,20 +158,22 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
     <IdentityMark name={login} kind="Bot" size={48} class="ah-mark" />
     <div class="ah-names">
       <Title class="ah-name">{name ?? short}{labels.map((l) => <> <Label variant={l.variant ?? "default"}>{l.text}</Label></>)}</Title>
-      {name !== null && <p class="ah-login mono">{login}</p>}
+      {name !== null && <p class="ah-login mono"><Login name={login} /></p>}
       <p class="ah-line">
         {stateKnown && <span class="ah-state">
           {state.session !== null ? <a href={sessionPath(login, state.session)} class="ah-state-link"><StateLabel id="ah-state" kind="session" state={state.state} label={state.label} size="sm" /></a> : <StateLabel id="ah-state" kind="session" state={state.state} label={state.label} size="sm" />}
           {working !== null && <span>on {working.href !== null ? <a href={working.href}>{working.words}</a> : <q>{working.words}</q>}</span>}
           {state.at !== null && <slot name="since"><span>{state.by !== null && !sameHand && <>by {who(state.by)} · </>}<Time at={state.at} format={state.live ? "lasting" : "relative"} /></span></slot>}
           {state.unheard !== undefined && <span class="ah-unheard">not getting messages <Time at={state.unheard} format="lasting" /></span>}
+          {/* Starting it again is the way out until a session can recover by itself (#470). */}
+          {state.unheard !== undefined && steer && !halted && <a href={`${sessionsPath(login, { confirm: "renew" })}#renew`}>Restart…</a>}
         </span>}
       </p>
       {resting !== null && <Resting rest={resting} viewer={viewer} stateAt={state.at} />}
-      <p class="ah-line ah-from">
-        {sameHand ? <span class="ah-sep">started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span class="ah-sep"><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span class="ah-sep">started by <a href={whoHref(creator)}>{who(creator)}</a></span>}
-        {forWhom !== null && <span class="ah-sep">for <a href={profilePath(forWhom)}>{who(forWhom)}</a></span>}
-        {org !== null && !login.startsWith(`${org}/`) && <span class="ah-sep">in <a href={orgPath(org)}>{org}</a></span>}
+      <p class="ah-line facts-line">
+        {sameHand ? <span>started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span>started by <a href={whoHref(creator)}>{who(creator)}</a></span>}
+        {forWhom !== null && <span>for <a href={profilePath(forWhom)}>{who(forWhom)}</a></span>}
+        {org !== null && !login.startsWith(`${org}/`) && <span>in <a href={orgPath(org)}>{org}</a></span>}
       </p>
       {usesLine !== null && !gone && <p class="ah-uses">{usesLine}</p>}
       {revoked && !retired && (
@@ -178,20 +186,36 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           <p><span class="ah-usd">{usd(budget.spent)}</span><span class="ah-of">{budget.budget !== null ? ` of ${usd(budget.budget)}` : " spent"}</span></p>
           {limited && <div class="ah-meter" aria-hidden="true"><span style={`--spent: ${spentShare}`} class:list={{ out: budget.exhausted }}></span>{givenShare > 0 && <span class="given" style={`--spent: ${givenShare}`}></span>}</div>}
           {limited && budget.allotted > 0 && <p class="ah-given"><slot name="given">{usd(budget.allotted)} given to the agents it started · {usd(left)} left</slot></p>}
+          {outran !== null && (() => {
+            const spent = usd(outran.spent / 1_000_000);
+            const at = <Time at={outran.seen.at} format="words" />;
+            const { kind } = outran.seen;
+            return (
+              <p class="ah-outran">
+                {outran.over === "since"
+                  ? kind === "push" ? <>{spent} since its last push, {at}</>
+                  : kind === "start" ? <>No push yet. It started {at}</>
+                  : <>{spent} since {at}, with no push in that time</>
+                  : kind === "push" ? <>{spent} in the last day. Its last push was {at}</>
+                  : kind === "start" ? <>{spent} in the last day, and no push since it started {at}</>
+                  : <>{spent} in the last day, and no push since {at}</>}
+              </p>
+            );
+          })()}
         </div>
       )}
       {hasActs && (
         <div class="ah-acts">
           {steer && !halted && (running
-            ? !goalHere && <Button size="sm" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
-            : !state.live && !startHere && <Button size="sm" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : "Start a session…"}</Button>)}
+            ? !goalHere && <Button href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
+            : !state.live && !startHere && <Button href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : "Start a session…"}</Button>)}
           {steer && !halted && asleep && (
         <form method="post" action={sessionsPath(login)} class="ah-wake">
           <input type="hidden" name="session" value={live.id} />
-          <Button type="submit" size="sm" name="action" value="wake" icon="play">Wake</Button>
+          <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>
         </form>
       )}
-          {mayRestore && <Button size="sm" href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}
+          {mayRestore && <Button href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}
           {actsSlot !== "" && <Fragment set:html={actsSlot} />}
           {hasMore && <Menu label="More" caret class="ah-more" panelClass="ah-more-panel">
             <ul class="menu-list">
@@ -201,6 +225,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
               {tokens !== null && !gone && <li><a href={tokens}><Icon name="key" />Its tokens…</a></li>}
               {steer && !halted && <li><a href={`${here}?confirm=stop#stop`} class="ah-danger"><Icon name="stop" />Stop…</a></li>}
               {mayRevoke && !gone && <li><a href={`${here}?confirm=revoke#revoke`} class="ah-danger"><Icon name="x-circle" />Revoke…</a></li>}
+              {mayRetire && !gone && <li><a href={`${here}?confirm=retire#retire`} class="ah-danger"><Icon name="archive" />Retire…</a></li>}
             </ul>
             {!gone && (keys !== null || holds || willHold) && (
               <div class="menu-foot ah-uses-menu">
@@ -238,8 +263,9 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
     </div>
   </div>
 </header>
-{/* On its Claude limit, a wake as the page opens would only be refused again: githost starts it when the limit resets. */}
-{reaches && steer && !halted && asleep && state.next !== "wait" && (
+{/* On its Claude limit, a wake as the page opens would only be refused again: githost starts it when the limit resets.
+    One that kept failing the same way is started by a press: each look would set it off again (githost#240). */}
+{reaches && steer && !halted && asleep && state.next !== "wait" && state.keptFailing !== true && (
   <form method="post" action={sessionsPath(login)} data-wake-on-open hidden>
     <input type="hidden" name="session" value={live.id} />
     <input type="hidden" name="action" value="wake" />
@@ -254,56 +280,58 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
     void fetch(wake.getAttribute("action") ?? "", { method: "POST", body: new FormData(wake), redirect: "manual", credentials: "same-origin" }).catch(() => undefined);
 </script>
 <style>
-  .ah { display: flex; flex-direction: column; gap: var(--space-4); }
-  .ah-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-4); align-items: start; }
-  .ah-names { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+  .ah { display: flex; flex-direction: column; gap: var(--gap-rows); }
+  .ah-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--gap-rows); align-items: start; }
+  .ah-names { min-width: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
   .ah-name { margin: 0; font-size: var(--text-title); line-height: 1.2; overflow-wrap: anywhere; }
   .ah-name :global(.label) { font-size: var(--text-xs); }
   /* People know an agent by its login: under a display name, as GitHub's profile puts it. */
   .ah-login { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
-  .ah-line { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); font-size: var(--text-sm); color: var(--fg-muted); }
-  .ah-state { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
+  .ah-line { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); }
+  .ah-state { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); }
   .ah-state-link { text-decoration: none; }
   .ah-unheard { color: var(--fg-attention); }
   /* Who started it, for whom, where: a middle dot between the facts that never starts a line. Each
      fact is pulled left over its dot, and the line clips what's pulled past its edge, so the first
      fact of every line shows no dot. */
-  .ah-from { gap: var(--space-1) 1.25rem; overflow: hidden; padding: 2px; margin: -2px; }
-  .ah-sep { margin-left: -1.25rem; }
-  .ah-sep::before { content: "·"; display: inline-block; width: 1.25rem; text-align: center; }
+  /* Its facts take the shared line's gap, which its dots are measured by (styles/components/meta-line.css). */
+  .ah-line.facts-line { gap: 0 var(--dot-gap); } /* spacing: the facts-line separator's own measure (meta-line.css) */
   .ah-line a, .ah-uses a { color: var(--fg-default); }
   .ah-uses { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* Its money, then its acts, on the right: More never takes a row of its own. */
-  .ah-side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-3); }
+  .ah-side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-parts); }
   .ah-spend { text-align: right; min-width: 7rem; }
   .ah-spend p { margin: 0; }
   .ah-usd { font-size: var(--text-lg); font-variant-numeric: tabular-nums; color: var(--fg-default); }
   .ah-of { font-size: var(--text-sm); color: var(--fg-muted); }
   /* What's gone of its budget: a quiet bar under the figure that backs up the words. */
-  .ah-meter { display: flex; height: 4px; margin-top: var(--space-1); border-radius: 2px; background: var(--border-muted); overflow: hidden; }
+  .ah-meter { display: flex; height: 4px; margin-top: var(--space-pair); border-radius: 2px; background: var(--border-muted); overflow: hidden; } /* spacing: a drawn mark's corner, smaller than any control's */
   .ah-meter span.given { background: var(--fg-muted); opacity: 0.5; }
-  .ah-spend p.ah-given { font-size: var(--text-meta); color: var(--fg-muted); margin-top: var(--space-1); }
+  .ah-spend p.ah-given { font-size: var(--text-meta); color: var(--fg-muted); margin-top: var(--space-pair); }
+  /* Said in ink, not muted: it's there only when the spend has outrun the work. */
+  .ah-spend p.ah-outran { font-size: var(--text-meta); color: var(--fg-default); margin-top: var(--space-pair); max-width: 18rem; margin-left: auto; }
   .ah-meter span { display: block; height: 100%; width: calc(var(--spent) * 100%); background: var(--fg-accent); }
   .ah-meter span.out { background: var(--fg-attention); }
-  .ah-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); align-items: center; }
+  .ah-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-inline); align-items: center; }
   .ah-acts form { margin: 0; }
   .ah-danger { color: var(--fg-danger) !important; }
   /* What it may use, at More's foot: quiet lines, each with its one act on the right. */
-  .ah-uses-h { margin: 0 0 var(--space-1); padding: 0 var(--space-2); font-size: var(--text-xs); font-weight: var(--fw-semibold); color: var(--fg-muted); }
+  .ah-uses-h { margin: 0 0 var(--space-pair); padding: 0 var(--space-inline); font-size: var(--text-xs); font-weight: var(--fw-semibold); color: var(--fg-muted); }
   .ah-keys { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-  .ah-key { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: var(--space-1) var(--space-2); font-size: var(--text-sm); }
+  .ah-key { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-parts); padding: var(--space-pair) var(--space-inline); font-size: var(--text-sm); }
   .ah-key-what { min-width: 0; overflow-wrap: anywhere; }
   .ah-key-when { color: var(--fg-muted); }
   .ah-key-none { color: var(--fg-muted); }
   .ah-key-act { flex-shrink: 0; }
   :global(.ah-more-panel) { max-width: min(24rem, calc(100vw - 2 * var(--space-4))); }
   @media (max-width: 47.99rem) {
-    .ah-top { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); }
+    .ah-top { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-parts); }
     .ah-top :global(.ah-mark) { --size: 40px !important; }
     .ah-name { font-size: var(--text-xl); }
     /* Its money under its names, its acts across the whole width below. */
     .ah-side { display: contents; }
     .ah-spend { grid-column: 2; text-align: left; }
+    .ah-spend p.ah-outran { margin-left: 0; }
     .ah-acts { grid-column: 1 / -1; justify-content: flex-start; }
     .ah-spend .ah-meter { max-width: 10rem; }
   }

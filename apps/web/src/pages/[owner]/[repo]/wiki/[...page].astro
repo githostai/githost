@@ -444,8 +444,9 @@ const merged = Astro.url.searchParams.get("merged") === "1";
           <>
             <PageHeader title={heading} />
             <p class="wk-lede">Every edit to this wiki, newest first.</p>
-            {recent.length === 0 ? <p class="empty">No edits past this point.</p> : <WikiEdits commits={recent} href={(oid) => wikiChangePath(name, oid)} />}
-            <Pagination label="Edit pages" newest={q.has("after") ? wikiRecentPath(name) : undefined} older={recent.length === PAGE ? `${wikiRecentPath(name)}?after=${recent.at(-1)?.oid ?? ""}` : undefined} />
+            <Pagination label="Edit pages" newest={q.has("after") ? wikiRecentPath(name) : undefined} older={recent.length === PAGE ? `${wikiRecentPath(name)}?after=${recent.at(-1)?.oid ?? ""}` : undefined}>
+              {recent.length === 0 ? <p class="empty">No edits past this point.</p> : <WikiEdits commits={recent} href={(oid) => wikiChangePath(name, oid)} />}
+            </Pagination>
           </>
         ) : route.view === "pages" ? (
           <>
@@ -471,13 +472,14 @@ const merged = Astro.url.searchParams.get("merged") === "1";
             {deleted === "1" && goneRecord !== undefined && <Flash variant="success" title="Deleted." focus>Its history stays here. To bring the page back, open the edit that deleted it.</Flash>}
             <p class="wk-lede">Every edit to {goneRecord === undefined ? <a href={wikiPath(name, page)}>{title}</a> : before?.is !== undefined ? <>{title}, now called <a href={wikiPath(name, before.is)}>{titleOf(before.is)}</a></> : <>{title}, a page since deleted</>}, newest first. Each opens as what it changed{canWrite && ", where you can revert it"}.</p>
             {q.get("pick") === "1" && <Flash variant="attention" title="Choose two edits to compare." focus>The page is compared as each of them left it.</Flash>}
-            <form action={`${wikiPath(name, page === HOME ? "" : page)}${page === HOME ? `/${HOME}` : ""}/_compare`}>
-              {goneRecord !== undefined && <input type="hidden" name="file" value={goneRecord} />}
-              {edits.commits.length > 1 && <Button type="submit" size="sm" icon="git-compare">Compare revisions</Button>}
-              <WikiEdits commits={edits.commits} href={(oid) => withFile(wikiEditPath(name, page, oid), goneRecord)} pick={edits.commits.length > 1} />
-            </form>
-            {before?.was !== undefined && recordFile !== undefined && !edits.next && <p class="wk-before">Renamed from {titleOf(before.was)}. <a href={withFile(wikiView(name, before.was, "_history"), renamedFile(recordFile, before.was))}>See its earlier edits</a></p>}
-            <Pagination label="Edit pages" newest={q.has("cursor") ? withFile(wikiView(name, page, "_history"), goneRecord) : undefined} older={edits.next ? withFile(`${wikiView(name, page, "_history")}?${new URLSearchParams({ cursor: edits.next }).toString()}`, goneRecord) : undefined} />
+            <Pagination label="Edit pages" newest={q.has("cursor") ? withFile(wikiView(name, page, "_history"), goneRecord) : undefined} older={edits.next ? withFile(`${wikiView(name, page, "_history")}?${new URLSearchParams({ cursor: edits.next }).toString()}`, goneRecord) : undefined}>
+              <form action={`${wikiPath(name, page === HOME ? "" : page)}${page === HOME ? `/${HOME}` : ""}/_compare`}>
+                {goneRecord !== undefined && <input type="hidden" name="file" value={goneRecord} />}
+                {edits.commits.length > 1 && <Button type="submit" size="sm" icon="git-compare">Compare revisions</Button>}
+                <WikiEdits commits={edits.commits} href={(oid) => withFile(wikiEditPath(name, page, oid), goneRecord)} pick={edits.commits.length > 1} />
+              </form>
+              {before?.was !== undefined && recordFile !== undefined && !edits.next && <p class="wk-before">Renamed from {titleOf(before.was)}. <a href={withFile(wikiView(name, before.was, "_history"), renamedFile(recordFile, before.was))}>See its earlier edits</a></p>}
+            </Pagination>
           </>
         ) : change !== null ? (
           <>
@@ -556,10 +558,8 @@ const merged = Astro.url.searchParams.get("merged") === "1";
                 {outlined && <OutlineButton slot="actions" for="wk-outline" words class="outline-btn-narrow" />}
               </PageHeader>
               {last !== null && (
-                <p class="wk-by">
-                  <Who name={last.by.name} kind={last.by.kind} size={20} />
-                  <span>edited this <Time at={last.at} /></span>
-                  <span aria-hidden="true">·</span>
+                <p class="facts-line wk-by">
+                  <span><Who name={last.by.name} kind={last.by.kind} size={20} /> edited this <Time at={last.at} /></span>
                   <a href={wikiView(name, page, "_history")}><Icon name="history" size={16} />History</a>
                 </p>
               )}
@@ -573,12 +573,10 @@ const merged = Astro.url.searchParams.get("merged") === "1";
                   {next !== undefined && <a class="next" href={next.href} rel="next"><span>Next</span>{next.label}</a>}
                 </nav>
               )}
-              <p class="docs-source">
-                <Icon name="file" size={16} />
-                <a href={blobPath(wiki, "", file ?? "")}>{file}</a>
-                <span aria-hidden="true">·</span>
+              <p class="docs-source facts-line">
+                <span class="docs-file"><Icon name="file" size={16} /><a href={blobPath(wiki, "", file ?? "")}>{file}</a></span>
                 <a href={repoPath(wiki)}>Clone this wiki</a>
-                {canWrite && version === undefined && <><span aria-hidden="true">·</span><a href={wikiView(name, FOOTER, "_edit")}>{index.own.has(FOOTER) ? "Edit the footer" : "Add a custom footer"}</a></>}
+                {canWrite && version === undefined && <a href={wikiView(name, FOOTER, "_edit")}>{index.own.has(FOOTER) ? "Edit the footer" : "Add a custom footer"}</a>}
               </p>
             </footer>
           </>

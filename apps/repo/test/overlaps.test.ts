@@ -1,4 +1,4 @@
-// The overlaps aspect (MECHANISMS.md §5), over real DO SQL: merge/compute writes a pull request's
+// The overlaps aspect (docs/contributing/pull-requests.md#overlaps), over real DO SQL: merge/compute writes a pull request's
 // branch row from mergeability's paths (+0 engine calls) and its `overlaps` check run, by
 // githost[bot], neutral either way; the first of two pull requests hears of the second without a
 // push; a merge takes its row away and the other's check stops naming it; one line of work never
@@ -1341,7 +1341,7 @@ describe("overlaps: the watch on the files every agent works by", () => {
         access,
         "main",
         C,
-        changed(["AGENTS.md", "CODEOWNERS", "src/x.ts"], ["CLAUDE.md"]),
+        changed(["AGENTS.md", "CODEOWNERS", "src/x.ts"], ["docs/old.md"]),
         false,
         agent,
       );
@@ -1374,7 +1374,7 @@ describe("overlaps: the watch on the files every agent works by", () => {
         T0 - Overlaps.OPEN_MS - 1,
       );
       OverlapsSql.forget(access.context.sql);
-      push(access, "main", B, changed(["CLAUDE.md"]), false, person);
+      push(access, "main", B, changed(["AGENTS.md"]), false, person);
       await drainWatched(access);
       expect(notices(access, AGENT3)).toEqual([]);
     });
@@ -1385,7 +1385,7 @@ describe("overlaps: the watch on the files every agent works by", () => {
     await withCollab(async (plain) => {
       const access = measuring(
         plain,
-        { [B]: paths("AGENTS.md", "src/a.ts"), [D]: paths("CLAUDE.md") },
+        { [B]: paths("AGENTS.md", "src/a.ts"), [D]: paths("AGENTS.md") },
         calls,
       );
       seed(access, { guide: B, "onto-nav": D });

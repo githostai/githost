@@ -1,4 +1,4 @@
-// A session's role (V11; apps/repo/src/record/record-guide.ts), against the real engine: a start
+// A session's role (V11; apps/repo/src/starts/starts-guide.ts), against the real engine: a start
 // with a role records its guide, read from the program's repository at its tip: the role's file,
 // githost's own section, then AGENTS.md with its `@` imports in place. A renew reads the current
 // file; a role set mid-session is read then; a guide past 64 KB is cut, saying so; a missing role

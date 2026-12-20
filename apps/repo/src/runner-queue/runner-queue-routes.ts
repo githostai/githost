@@ -53,6 +53,16 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
   {
     aspect: "jobs",
     method: "POST",
+    path: "/sessions/stop",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "The owner stops every session the runner runs, as removing its computer asks first (githost#245): a stop job for each live session not already stopping, its work pushed as an agent's own stop would, and each agent's Account told it's stopping, and who asked. Answers how many.",
+    rows: { read: 60, written: 40 },
+  },
+  {
+    aspect: "jobs",
+    method: "POST",
     path: "/jobs",
     accepts: [
       principal,
@@ -121,7 +131,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     accepts: [runner],
     subrequests: 0,
     summary:
-      "A self-hosted runner's own socket (MECHANISMS.md §8): a Hibernatable WebSocket its jobs are pushed down, held while it's connected; open is online, and its close or silence past the watch is how a silent death is seen. Connecting writes nothing but a lease per job handed. 409 for a container.",
+      "A self-hosted runner's own socket (docs/contributing/runners.md): a Hibernatable WebSocket its jobs are pushed down, held while it's connected; open is online, and its close or silence past the watch is how a silent death is seen. Connecting writes nothing but a lease per job handed. 409 for a container.",
   },
   {
     aspect: "jobs",

@@ -17,7 +17,7 @@ import {
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { nextPathSegment, isPathEnd, type Routing } from "@githost/lib/routing";
 import { repoByName } from "@githost/directory/read";
-import { reads } from "@githost/directory/d1";
+import type { Reads } from "@githost/directory/d1";
 import type { ImportResult as EngineImport } from "@githost/engine/contract";
 import type { Env } from "../cloudflare.ts";
 import { isRecord } from "../git/git-messages.ts";
@@ -54,6 +54,7 @@ const json = (body: unknown, status = 200): Response =>
 async function routeImportsService(
   routing: Routing<Env>,
   engine: EnginePort,
+  directory: Reads,
 ): Promise<Response> {
   const { env, request } = routing;
   const keys = await importIssuerKeys(
@@ -70,7 +71,7 @@ async function routeImportsService(
   const [what, afterWhat] = nextPathSegment(afterId);
   const [n = "", end] = nextPathSegment(afterWhat);
   if (owner === "" || name === "") return notFound();
-  const repoId = (await repoByName(reads(env.directory), owner, name))?.id;
+  const repoId = (await repoByName(directory, owner, name))?.id;
   if (repoId === undefined) return notFound();
   const repo = env.RepoDomain.getByName(storageKey(repoId));
   const call = async <T>(

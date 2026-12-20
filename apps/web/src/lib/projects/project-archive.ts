@@ -63,6 +63,7 @@ export async function archivePage(
         query,
         first: LISTED,
         after: at.cursor,
+        whole: false,
       }),
     );
     const base = projectBase(route, read.project.number);
@@ -106,7 +107,7 @@ export async function archiveWrite(
         e.status === 403
           ? "You can read this Project but not change it."
           : e.status === 404
-            ? "Nothing changed: that item isn’t in this project now."
+            ? "Nothing changed: that item isn't in this project now."
             : `Nothing changed: ${e.message.replace(/\.$/, "")}.`,
       );
     }

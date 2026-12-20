@@ -65,8 +65,8 @@ const noneOf = (f: Projects.FieldVal): Projects.Heading =>
   heading(NONE, "No " + f.name);
 
 /**
- * The keys an item falls under for field `f`: one for most fields, one per assignee or label (it
- * shows in each), [] for none (it goes under "No <field>").
+ * The keys an item falls under for field `f`: one for most fields, one per assignee, label or multi-select option
+ * (it shows in each), [] for none (it goes under "No <field>").
  */
 function keysOf(i: Projects.ItemVal, f: Projects.FieldVal): string[] {
   const facts = factsOf(i);
@@ -74,6 +74,10 @@ function keysOf(i: Projects.ItemVal, f: Projects.FieldVal): string[] {
     case "SINGLE_SELECT": {
       const v = valueOf(i, f.fieldId);
       return v?.kind === "option" ? [v.optionId] : [];
+    }
+    case "MULTI_SELECT": {
+      const v = valueOf(i, f.fieldId);
+      return v?.kind === "options" ? [...v.optionIds] : [];
     }
     case "ITERATION": {
       const v = valueOf(i, f.fieldId);
@@ -115,7 +119,7 @@ function keysOf(i: Projects.ItemVal, f: Projects.FieldVal): string[] {
 }
 
 /**
- * Every heading field `f` gives the items, "No <field>" first; then a single select's options and an
+ * Every heading field `f` gives the items, "No <field>" first; then a select's options and an
  * iteration's iterations in their order (each, whether or not an item has it), or the values items
  * hold: people and labels by name, repositories by full name, milestones by due date (undated last),
  * types and text by value, numbers and dates ascending.
@@ -125,7 +129,7 @@ function headingsOf(
   items: readonly Projects.ItemVal[],
   now: number,
 ): Projects.Heading[] {
-  if (f.dataType === "SINGLE_SELECT")
+  if (f.dataType === "SINGLE_SELECT" || f.dataType === "MULTI_SELECT")
     return [
       noneOf(f),
       ...f.options.map((o) => ({
@@ -238,6 +242,13 @@ function sortKey(
         v?.kind === "option"
           ? f.options.findIndex((o) => o.id === v.optionId)
           : -1;
+      return at < 0 ? undefined : at;
+    }
+    // By the first it holds in the field's order, as labels sort by their first.
+    case "MULTI_SELECT": {
+      const v = valueOf(i, f.fieldId);
+      if (v?.kind !== "options") return undefined;
+      const at = f.options.findIndex((o) => v.optionIds.includes(o.id));
       return at < 0 ? undefined : at;
     }
     case "ITERATION": {
@@ -394,18 +405,16 @@ function rowOf(
     state: f.state,
     stateReason: f.stateReason,
     merged: f.merged,
-    draft: f.draft ?? false,
+    draft: f.draft,
     blocked: f.state === "open" && f.blocked === true,
     issueType: f.type,
     assignees: f.assignees,
     labels: f.labels.map((l) => ({ name: l.name, color: l.color })),
     parent:
-      f.parent === null
-        ? null
-        : { number: f.parent, title: f.parentTitle ?? null },
+      f.parent === null ? null : { number: f.parent, title: f.parentTitle },
     subIssues: f.subIssues,
-    linkedPulls: f.linkedPulls ?? [],
-    reviewers: f.reviewers ?? [],
+    linkedPulls: f.linkedPulls,
+    reviewers: f.reviewers,
     updatedAt: f.updatedAt,
     itemUpdatedAt: i.updatedAt,
     values,
@@ -1006,10 +1015,19 @@ function viewItems(
 /** What an insights chart is drawn from: the chart as resolved (its fields exist), every item not archived. */
 interface ChartInput {
   readonly fields: readonly Projects.FieldVal[];
-  readonly chart: Projects.ChartVal;
+  readonly chart: Projects.FieldChart;
   readonly items: readonly Projects.ItemVal[];
   readonly callerLogin: string | undefined;
   readonly now: number;
+}
+
+/** What an item adds to a chart: 1, or its number in the field summed (none: 0). */
+function amounts(sumField: number | null): (i: Projects.ItemVal) => number {
+  if (sumField === null) return () => 1;
+  return (i) => {
+    const v = valueOf(i, sumField);
+    return v?.kind === "number" ? v.number : 0;
+  };
 }
 
 /**
@@ -1035,11 +1053,7 @@ function chart(
   const xField = fieldOf(c.xField);
   const groupField = fieldOf(c.groupField);
   const sumField = fieldOf(c.sumField);
-  const amountOf = (i: Projects.ItemVal): number => {
-    if (sumField === undefined) return 1;
-    const v = valueOf(i, sumField.fieldId);
-    return v?.kind === "number" ? v.number : 0;
-  };
+  const amountOf = amounts(sumField?.fieldId ?? null);
   const keys = (
     i: Projects.ItemVal,
     f: Projects.FieldVal | undefined,
@@ -1102,6 +1116,7 @@ export type { ChartInput, GridInput };
 export {
   ALL,
   NONE,
+  amounts,
   appliedOf,
   chart,
   datesGuessed,

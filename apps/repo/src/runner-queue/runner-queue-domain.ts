@@ -11,7 +11,7 @@
 //
 // A person's computer holds a Hibernatable WebSocket (`GET /socket`, link/link-ops.ts) and is handed
 // its jobs down it; whether that socket is open is whether it's online, and its closing or going silent
-// is how a silent death is seen (MECHANISMS.md §8). A container's githostd still takes over HTTP, and
+// is how a silent death is seen (docs/contributing/runners.md). A container's githostd still takes over HTTP, and
 // api's take waits on `GET /channel`, which says "ready". The fetch path makes no outside call but the owner check's one
 // Tenant read. Moves go to the outbox, and only the alarm's drain sends them.
 //
@@ -81,6 +81,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...SessionsSql.migrations,
   ...OutboxSql.migrations,
   ...OutboxSql.cutMigrations,
+  ...OutboxSql.stopMigrations,
   ...BootSql.migrations,
 ];
 
@@ -340,6 +341,23 @@ class RunnerQueueDomain extends DurableObject<Env> {
         LinkOps.offer(context, Date.now());
         return json(answer, 201);
       }
+      case "POST /sessions/stop": {
+        const c = opened?.claims;
+        // requireOwner let in only a person: the owner, or an owner of the owning organization.
+        if (c?.kind !== "user") return notFound();
+        const answer = storage.transactionSync(() => {
+          const { jobs, stopped } = JobsOps.stopAll(
+            context,
+            { id: c.id, login: c.login },
+            now,
+          );
+          for (const job of jobs) UnansweredActor.queueBound(context, job, now);
+          if (jobs.length > 0) BootActor.queueAsk(context, now);
+          return { stopped };
+        });
+        LinkOps.offer(context, Date.now());
+        return json(answer);
+      }
       case "GET /machine/:op":
       case "PUT /machine/file":
       case "POST /machine/down":
@@ -381,8 +399,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         this.askedAt = now;
         // A githostd asking for work is a container that's up: one whose boot's answer was lost, and whose
         // machine was last told gone, is Starting again, so its reports count (machine-ops.ts noteReport).
-        const gone = context.entity.machineState;
-        if (gone === "Shutdown" || gone === "Failed")
+        if (MachineOps.isDown(context.entity.machineState))
           await MachineOps.noteAsked(context, now);
         // Before the transaction: a silent socket found here is closed, and its leaving written.
         const connected = LinkOps.online(context, now);
@@ -407,8 +424,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
         const body = Parse.parseState(await readObject(request));
         const sessionId = params.sessionId ?? "";
         const out = storage.transactionSync(() =>
-          body.machineStopped === true
-            ? CutOps.stopped(context, sessionId, now)
+          body.cut !== undefined
+            ? CutOps.stopped(context, sessionId, body.cut, now)
             : SessionsOps.sessionState(context, sessionId, body, now),
         );
         if (!out.found) return notFound();
@@ -490,7 +507,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
             // A job it was held back from (another size, jobs-ops.ts `resizing`) was never taken, so
             // it isn't released, but it waits all the same: the next container is booted for it too.
             (JobsOps.releaseHeld(context, now) > 0 ||
-              JobsSql.countQueued(context.sql, now) > 0)
+              JobsSql.anyQueued(context.sql, now))
           ) {
             BootSql.settle(context.sql);
             BootActor.queueAsk(context, now);
@@ -732,7 +749,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
     // Asked first: a silent socket found here is closed, and the row then says when it left.
     const online = LinkOps.online(context);
     return {
-      runner: context.entity,
+      runner: LinkOps.withPing(context, context.entity),
       sessions: SessionsSql.selectLive(sql).map(SessionsSql.view),
       folders: context.heard?.folders ?? SessionsSql.selectFolders(sql),
       jobs: JobsSql.selectRecent(sql, 20).map(JobsSql.stored),

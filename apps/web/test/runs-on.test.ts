@@ -8,6 +8,10 @@ import {
   UNCHOSEN,
   choicesOf,
   nextRunsOn,
+  nextWithoutRole,
+  withRole,
+  fromRoleWords,
+  roleUnsaid,
   postedRunsOn,
   runsOnWords,
   pickedWords,
@@ -48,7 +52,7 @@ void test("what's next: what was chosen, else what it last got from its role or 
   assert.deepEqual(nextRunsOn(none, undefined, false), NEW_RUNS_ON);
   assert.equal(
     runsOnWords(nextRunsOn(none, undefined, true)),
-    "as its creator’s",
+    "as its creator's",
   );
 });
 
@@ -127,11 +131,11 @@ void test("the line says what's picked: an option's label, a model typed by name
   );
   assert.equal(
     pickedWords(
-      { value: "", label: "Its creator’s" },
-      { value: "", label: "Its creator’s" },
+      { value: "", label: "Its creator's" },
+      { value: "", label: "Its creator's" },
       "",
     ),
-    "Its creator’s, its creator’s effort",
+    "Its creator's, its creator's effort",
   );
 });
 
@@ -164,4 +168,36 @@ void test("what a grant lets it start agents on reads as a sentence, and nothing
   );
   assert.equal(startsOnWords({ models: null, effortMax: null }), null);
   assert.equal(startsOnWords(null), null);
+});
+
+void test("a picked role gives what its file names; what was chosen for the agent goes first", () => {
+  const ran = {
+    model: "claude-haiku-5-5",
+    effort: "high",
+    modelFrom: "role",
+    effortFrom: "role",
+  } as const;
+  // To someone who isn't told of its role: what it last ran on, and not where that's from.
+  const quiet = roleUnsaid(nextRunsOn(none, ran, false));
+  assert.equal(runsOnWords(quiet), "Haiku 5.5, high effort");
+  assert.equal(fromRoleWords(quiet), "");
+  // What its last role gave is gone with that role.
+  const base = nextWithoutRole(none, ran, false);
+  assert.equal(runsOnWords(base), "Opus 5.5, medium effort");
+  assert.equal(fromRoleWords(base), "");
+  assert.deepEqual(withRole(base, null), base);
+  const both = withRole(base, { model: "claude-sonnet-5-5", effort: "low" });
+  assert.equal(runsOnWords(both), "Sonnet 5.5, low effort");
+  assert.equal(fromRoleWords(both), ", from its role");
+  const one = withRole(base, { model: "claude-sonnet-5-5", effort: null });
+  assert.equal(runsOnWords(one), "Sonnet 5.5, medium effort");
+  assert.equal(fromRoleWords(one), ", the model from its role");
+  const chosen = nextWithoutRole(
+    { model: "claude-fable-5-2", effort: null },
+    ran,
+    false,
+  );
+  const mixed = withRole(chosen, { model: "claude-sonnet-5-5", effort: "low" });
+  assert.equal(runsOnWords(mixed), "Fable 5.2, low effort");
+  assert.equal(fromRoleWords(mixed), ", the effort from its role");
 });

@@ -41,3 +41,15 @@ export function ruleWords(rule: Protection.Rule): string[] {
 /** The line of ruleWords that the rule's check names follow. */
 export const beforeChecks = (line: string): boolean =>
   line.startsWith("These checks have to pass");
+
+/**
+ * A branch rule's refusal, as git and REST word it ("protected: what (what to do)"), in sentences for a
+ * page; undefined for any other refusal.
+ */
+export function refusedByRule(message: string): string | undefined {
+  const rule = /^protected: (.+?)(?: \((.+)\))?$/.exec(message);
+  if (rule === null) return undefined;
+  const what = rule[1] ?? "";
+  const todo = rule[2];
+  return `A branch rule stops it: ${what}.${todo === undefined ? "" : ` ${todo.charAt(0).toUpperCase()}${todo.slice(1)}.`}`;
+}

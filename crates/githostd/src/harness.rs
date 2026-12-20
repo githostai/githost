@@ -820,12 +820,17 @@ fn last_lines(a: &str, b: &str) -> String {
 
 /// The end of a conversation file, its last record first.
 pub(crate) fn last_records(conversation: &Path) -> Vec<serde_json::Value> {
+    records_within(conversation, 256 << 10)
+}
+
+/// The records in the last `bytes` of a conversation, newest first.
+fn records_within(conversation: &Path, bytes: u64) -> Vec<serde_json::Value> {
     use std::io::{Seek, SeekFrom};
     let mut b = Vec::new();
     let read = || -> std::io::Result<Vec<u8>> {
         let mut f = std::fs::File::open(conversation)?;
         let len = f.metadata()?.len();
-        f.seek(SeekFrom::Start(len.saturating_sub(256 << 10)))?;
+        f.seek(SeekFrom::Start(len.saturating_sub(bytes)))?;
         f.read_to_end(&mut b)?;
         Ok(b)
     };
@@ -839,6 +844,135 @@ pub(crate) fn last_records(conversation: &Path) -> Vec<serde_json::Value> {
 /// A record of something said, by either side, rather than one of Claude Code's own.
 pub(crate) fn is_said(v: &serde_json::Value) -> bool {
     matches!(v["type"].as_str(), Some("assistant" | "user"))
+}
+
+/// How far a session got on what it was launched with, as its conversation shows it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Begun {
+    /// Nothing of it is there.
+    No,
+    /// It's there, and nothing has been asked of the model.
+    Told,
+    /// The model has been asked, or has answered.
+    Asked,
+}
+
+/// How far the conversation got since `at`. A request left last by a turn that was cut off is that
+/// turn's: its own time says so, or, where it has none, what comes before it in the file.
+pub(crate) fn begun_since(conversation: &Path, at: i64) -> Begun {
+    // Enough to reach past one request's own records, which can hold all it sent.
+    let most = 4 << 20;
+    let mut begun = Begun::No;
+    let mut asked = false;
+    for v in records_within(conversation, most) {
+        let time = v["timestamp"].as_str().and_then(crate::util::parse_time);
+        if time.is_some_and(|t| t < at) {
+            return begun;
+        }
+        if asked && time.is_some() {
+            return Begun::Asked;
+        }
+        match v["type"].as_str() {
+            Some("assistant") => return Begun::Asked,
+            Some("api-request") if time.is_some() => return Begun::Asked,
+            Some("api-request") => asked = true,
+            // A tool's result is the turn going on, though what asked for it is further back.
+            Some("user") if v["message"]["content"][0]["type"] == "tool_result" => {
+                return Begun::Asked;
+            }
+            Some("user") => begun = Begun::Told,
+            _ => {}
+        }
+    }
+    // Nothing older was found. With more of the file unread, it can't be told, and a session that may
+    // be at work isn't cut off.
+    let unread = std::fs::metadata(conversation).is_ok_and(|m| m.len() > most);
+    if asked || (unread && begun == Begun::No) {
+        return Begun::Asked;
+    }
+    begun
+}
+
+/// How many of a session's newest commands failing in a row, with nothing run since, can say its
+/// sandbox can't run: fewer is any agent's bad minute.
+pub(crate) const WALLED_AFTER: usize = 3;
+
+/// Claude Code's sandbox helper on Linux (@anthropic-ai/sandbox-runtime's apply-seccomp), failing to
+/// set itself up inside bubblewrap: it prints this before any command runs, so it's never the
+/// command's own error. Seen on Ubuntu 24.04 and later with Ubuntu's restriction on user namespaces:
+/// "apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted; …)". A bare
+/// `bwrap:` isn't counted alone: an agent working on sandboxes runs bubblewrap itself.
+const SANDBOX_DIDNT_START: &str = "apply-seccomp:";
+
+/// How a session's newest commands went, when the last WALLED_AFTER all failed.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Walled {
+    /// The line of one of them in which Claude Code's sandbox said it couldn't start, if any did.
+    pub said: Option<String>,
+    /// The newest one's error, for this machine's record (at most 200 characters).
+    pub newest: String,
+}
+
+/// Whether the session's newest WALLED_AFTER commands (its Bash tool's results) all failed, with none
+/// run since: a command that was refused or failed for its own reasons counts as failed too, so what
+/// this says is only that they did. Other tools don't count either way: they don't run in its sandbox.
+/// Only what ran since `since` (s) counts: before its last wake is the turn it was stopped in.
+pub(crate) fn walled(conversation: &Path, since: i64) -> Option<Walled> {
+    let records = records_within(conversation, 1 << 20);
+    // A result comes after what asked for it, and these are newest first.
+    let bash: std::collections::HashSet<&str> = records
+        .iter()
+        .filter(|v| v["type"] == "assistant")
+        .filter_map(|v| v["message"]["content"].as_array())
+        .flatten()
+        .filter(|c| c["type"] == "tool_use" && c["name"] == "Bash")
+        .filter_map(|c| c["id"].as_str())
+        .collect();
+    let results = records
+        .iter()
+        .filter(|v| v["type"] == "user")
+        .take_while(|v| {
+            v["timestamp"]
+                .as_str()
+                .and_then(crate::util::parse_time)
+                .is_none_or(|t| t >= since)
+        })
+        .filter_map(|v| v["message"]["content"].as_array())
+        .flat_map(|c| c.iter().rev())
+        .filter(|c| {
+            c["type"] == "tool_result"
+                && c["tool_use_id"]
+                    .as_str()
+                    .is_some_and(|id| bash.contains(id))
+        })
+        .take(WALLED_AFTER)
+        .collect::<Vec<_>>();
+    if results.len() < WALLED_AFTER || results.iter().any(|r| r["is_error"] != true) {
+        return None;
+    }
+    let text = |r: &serde_json::Value| -> String {
+        match &r["content"] {
+            serde_json::Value::String(s) => s.clone(),
+            serde_json::Value::Array(parts) => parts
+                .iter()
+                .filter_map(|p| p["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => String::new(),
+        }
+    };
+    // Near the top: Claude Code puts its own line ("Exit code 1") first, and the command never ran.
+    let said = results.iter().find_map(|r| {
+        text(r)
+            .lines()
+            .take(5)
+            .find(|l| l.trim_start().starts_with(SANDBOX_DIDNT_START))
+            .map(|l| l.trim().chars().take(200).collect())
+    });
+    Some(Walled {
+        said,
+        newest: text(results[0]).chars().take(200).collect(),
+    })
 }
 
 /// How long a session asleep on a usage limit that didn't say when it resets waits before githost
@@ -1056,6 +1190,83 @@ pub(crate) fn ran(conversation: &Path) -> Option<Ran> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Three commands that failed in a row, read from the conversation: Claude Code's sandbox that
+    /// couldn't start says so, a write its sandbox refused doesn't, and anything run since starts again.
+    #[test]
+    fn commands_that_all_failed_are_told_apart_from_a_sandbox_that_cant_start() {
+        let p = std::env::temp_dir().join(format!("githostd-walled-{}.jsonl", std::process::id()));
+        let ask = |id: &str, tool: &str| {
+            json!({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": id, "name": tool, "input": {}}
+            ]}})
+            .to_string()
+        };
+        let got = |id: &str, error: bool, text: &str| {
+            json!({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": id, "is_error": error, "content": text}
+            ]}})
+            .to_string()
+        };
+        let seccomp = "Exit code 1\napply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted; caller must provide CAP_SYS_ADMIN): Permission denied";
+        let denied = "Exit code 1\ntouch: cannot touch '/etc/x': Read-only file system";
+        let lines = |rs: &[(&str, &str, bool, &str)]| -> String {
+            rs.iter()
+                .flat_map(|(id, tool, error, text)| [ask(id, tool), got(id, *error, text)])
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        // The sandbox couldn't start: every command failed before it ran.
+        std::fs::write(
+            &p,
+            lines(&[
+                ("a", "Bash", true, seccomp),
+                ("b", "Bash", true, seccomp),
+                ("c", "Bash", true, seccomp),
+            ]),
+        )
+        .unwrap();
+        let w = walled(&p, 0).unwrap();
+        assert!(
+            w.said
+                .unwrap()
+                .starts_with("apply-seccomp: write /proc/self/setgroups")
+        );
+        // Writes its sandbox refused, as it should: they failed, and nothing says the sandbox can't start.
+        std::fs::write(
+            &p,
+            lines(&[
+                ("a", "Bash", true, denied),
+                ("b", "Bash", true, denied),
+                ("c", "Bash", true, denied),
+            ]),
+        )
+        .unwrap();
+        let w = walled(&p, 0).unwrap();
+        assert_eq!(w.said, None);
+        assert!(w.newest.contains("Read-only file system"));
+        // One run since: not three in a row. A file read between them doesn't count either way.
+        std::fs::write(
+            &p,
+            lines(&[
+                ("a", "Bash", true, seccomp),
+                ("b", "Bash", false, "ok"),
+                ("c", "Bash", true, seccomp),
+                ("r", "Read", false, "text"),
+                ("d", "Bash", true, seccomp),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(walled(&p, 0), None);
+        // Two aren't enough.
+        std::fs::write(
+            &p,
+            lines(&[("a", "Bash", true, seccomp), ("b", "Bash", true, seccomp)]),
+        )
+        .unwrap();
+        assert_eq!(walled(&p, 0), None);
+        let _ = std::fs::remove_file(&p);
+    }
 
     #[test]
     fn what_ran_is_the_newest_main_answers_whose_request_is_there() {

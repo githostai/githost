@@ -41,6 +41,8 @@ import * as Reach from "../tenant/reach/reach.ts";
 
 /** Rows a sweep step purges per table: a bounded page. */
 const SWEEP_PAGE = 100;
+/** The most reactions on those one step clears. */
+const SWEEP_ATTACHED = 500;
 /** Comments a thread read returns. */
 const THREAD_COMMENTS = 100;
 
@@ -160,11 +162,11 @@ interface WaitingFacts {
  */
 function waitingOn(
   access: Repo.ContextAccess,
-  number: number,
+  pull: PullsSql.PullRow,
   facts: WaitingFacts,
 ): Pulls.WaitingOn {
   const { sql } = access.context;
-  const pull = mustPullRow(access, number);
+  const { number } = pull;
   const issue = mustIssueRow(access, number);
   const author = issue.authorId;
   if (issue.state === "closed" || pull.mergedAt !== null)
@@ -184,14 +186,15 @@ function waitingOn(
     };
   }
   if (conflicted) return { kind: "author", accounts: [author] };
+  const spoken = PullsSql.selectSpoken(sql, number);
   const lastOther = (before: number): number =>
     Math.max(
-      PullsSql.selectLastSpoke(sql, number, author, true, before),
+      lastSpoke(spoken, author, true, before),
       IssuesSql.selectLastCommentAt(sql, number, author, true, before),
     );
   const lastAuthor = (before: number): number =>
     Math.max(
-      PullsSql.selectLastSpoke(sql, number, author, false, before),
+      lastSpoke(spoken, author, false, before),
       IssuesSql.selectLastCommentAt(sql, number, author, false, before),
       PullsSql.selectLastPushAt(sql, number, before),
     );
@@ -211,10 +214,29 @@ function waitingOn(
   const since = other > 0 ? lastAuthor(other) : 0;
   const accounts = new Set<number>([
     ...PullsSql.selectReviewers(sql, number).accounts,
-    ...PullsSql.selectSpeakers(sql, number, author, since, other),
+    ...spoken
+      .filter((s) => s.authorId !== author && s.at > since && s.at <= other)
+      .map((s) => s.authorId),
     ...IssuesSql.selectCommenters(sql, number, author, since, other),
   ]);
   return { kind: "reviewers", accounts: [...accounts].sort((a, b) => a - b) };
+}
+
+/**
+ * The latest review or review comment at or before `before`: by anyone but the author (`others`), or
+ * by the author; 0 when there is none. Read from one list of what was said (PullsSql.selectSpoken).
+ */
+function lastSpoke(
+  spoken: readonly PullsSql.Spoke[],
+  author: Repo.AccountId,
+  others: boolean,
+  before: number,
+): number {
+  let latest = 0;
+  for (const s of spoken)
+    if ((s.authorId !== author) === others && s.at <= before && s.at > latest)
+      latest = s.at;
+  return latest;
 }
 
 /**
@@ -230,21 +252,10 @@ function turnAt(
 ): number {
   const { sql } = access.context;
   const author = mustIssueRow(access, number).authorId;
+  const spoken = PullsSql.selectSpoken(sql, number);
   const latest = Math.max(
-    PullsSql.selectLastSpoke(
-      sql,
-      number,
-      author,
-      true,
-      Number.MAX_SAFE_INTEGER,
-    ),
-    PullsSql.selectLastSpoke(
-      sql,
-      number,
-      author,
-      false,
-      Number.MAX_SAFE_INTEGER,
-    ),
+    lastSpoke(spoken, author, true, Number.MAX_SAFE_INTEGER),
+    lastSpoke(spoken, author, false, Number.MAX_SAFE_INTEGER),
     IssuesSql.selectLastCommentAt(
       sql,
       number,
@@ -266,40 +277,72 @@ function turnAt(
 }
 
 /**
+ * `row`'s waiting-on as it now stands, for the caller to store, when that isn't what it holds.
+ * Everyone asked to review hears whether it's the author's move when that changes, and one just
+ * `asked` while it is, so what's ready for them follows (NotifyRecord.recordTurn). So do those whose
+ * review the author's answer hands back to them (selectAnswerable), though not when it passes to
+ * whoever merges it.
+ */
+function nextWaiting(
+  access: Repo.ContextAccess,
+  row: PullsSql.PullRow,
+  asked: readonly Repo.AccountId[] = [],
+): Pulls.WaitingOn | undefined {
+  const { context } = access;
+  const { number } = row;
+  const next = waitingOn(access, row, {
+    requiredChecksFailing:
+      PullsChecks.failingRequired(context.sql, row).length > 0,
+  });
+  const onAuthor = next.kind === "author";
+  const turned =
+    onAuthor !== (PullsSql.waitingOnOf(row.waitingOn).kind === "author");
+  const told = new Set(
+    turned
+      ? PullsSql.selectReviewers(context.sql, number).accounts
+      : onAuthor
+        ? asked
+        : [],
+  );
+  if (turned && (onAuthor || next.kind === "reviewers"))
+    for (const id of PullsSql.selectAnswerable(
+      context.sql,
+      number,
+      mustIssueRow(access, number).authorId,
+    ))
+      told.add(id);
+  if (told.size > 0) {
+    const now = Date.now();
+    ReplicationOps.batched(context, now, (outbox) => {
+      NotifyRecord.recordTurn(
+        context,
+        number,
+        [...told],
+        onAuthor,
+        outbox,
+        now,
+      );
+    });
+  }
+  return JSON.stringify(next) === row.waitingOn ? undefined : next;
+}
+
+/**
  * Store the pull's waiting-on, if it changed; whether it did. Called by every op that can change
  * it, mostly after it recorded its event, whose Tenant entry was translated then, with the old
  * waiting-on: so a change sends the entry again, as it stands now (a comment that hands the turn
- * to the author moves the review out of the front page's Open questions). Everyone asked to review
- * hears whether it's the author's move when that changes, and one just `asked` while it is, so what's
- * ready for them follows (NotifyRecord.recordTurn).
+ * to the author moves the review out of the front page's Open questions). One just `asked` to
+ * review may be told (nextWaiting).
  */
 function refreshWaiting(
   access: Repo.ContextAccess,
   number: number,
   asked: readonly Repo.AccountId[] = [],
 ): boolean {
-  const row = mustPullRow(access, number);
-  const next = waitingOn(access, number, {
-    requiredChecksFailing:
-      PullsChecks.failingRequired(access.context.sql, row).length > 0,
-  });
-  const { context } = access;
-  const now = Date.now();
-  const onAuthor = next.kind === "author";
-  const turned =
-    onAuthor !== (PullsSql.waitingOnOf(row.waitingOn).kind === "author");
-  const told = turned
-    ? PullsSql.selectReviewers(context.sql, number).accounts
-    : onAuthor
-      ? asked
-      : [];
-  if (told.length > 0)
-    ReplicationOps.batched(context, now, (outbox) => {
-      NotifyRecord.recordTurn(context, number, told, onAuthor, outbox, now);
-    });
-  if (JSON.stringify(next) === row.waitingOn) return false;
-  PullsSql.update(context.sql, { number, waitingOn: next });
-  ReplicationOps.recordReview(context, number, now);
+  const next = nextWaiting(access, mustPullRow(access, number), asked);
+  if (next === undefined) return false;
+  PullsSql.update(access.context.sql, { number, waitingOn: next });
+  ReplicationOps.recordReview(access.context, number, Date.now());
   return true;
 }
 
@@ -946,6 +989,8 @@ function moveHead(
  * The engine's facts for a head: stored only while that's still the head. No pull event records
  * them, so when they change what the Tenant's review lists show (mergeability, the size, whose
  * move it is: a conflict waits on the author), its entry is sent here, as checksChanged sends one.
+ * The pull's row is written once, with whose move it is by these facts, and not at all when it holds
+ * them already, as after a base's move that changes nothing for it.
  */
 function recordFacts(
   access: Repo.ContextAccess,
@@ -963,8 +1008,21 @@ function recordFacts(
       row.additions !== facts.additions ||
       row.deletions !== facts.deletions ||
       row.changedFiles !== facts.changedFiles;
-    PullsSql.update(context.sql, { number, facts });
-    if (!refreshWaiting(access, number) && shown)
+    const waitingOn = nextWaiting(access, {
+      ...row,
+      factsHead: facts.head,
+      mergeable: facts.mergeable,
+    });
+    const rebaseable =
+      facts.rebaseable === null ? null : facts.rebaseable ? 1 : 0;
+    if (
+      shown ||
+      waitingOn !== undefined ||
+      row.factsHead !== facts.head ||
+      row.rebaseable !== rebaseable
+    )
+      PullsSql.update(context.sql, { number, facts, waitingOn });
+    if (shown || waitingOn !== undefined)
       ReplicationOps.recordReview(context, number, now);
     return true;
   });
@@ -1436,7 +1494,10 @@ function writeComments(
     const commentId = ids[i] ?? PullsSql.nextId(sql, "review-comment");
     const mentions = newlyTold(tell, c.mentions ?? []);
     IssuesSql.insertMentions(sql, number, mentions);
-    const reach = IssuesReach.judgeReach(mentions);
+    const reach = IssuesReach.judgeReach(
+      mentions,
+      IssuesOps.atLeast(acting, "write"),
+    );
     PullsSql.insertReviewComment(sql, {
       commentId,
       number,
@@ -1506,7 +1567,10 @@ function settleReview(
   const tell = asked.tell ?? reviewTell();
   const mentions = newlyTold(tell, asked.mentions);
   IssuesSql.insertMentions(sql, row.number, mentions);
-  const reach = IssuesReach.judgeReach(mentions);
+  const reach = IssuesReach.judgeReach(
+    mentions,
+    IssuesOps.atLeast(acting, "write"),
+  );
   PullsSql.insertReview(sql, {
     reviewId,
     number: row.number,
@@ -2855,6 +2919,7 @@ function sweep(access: Repo.ContextAccess, now: number): SweepStep {
       context.sql,
       before,
       SWEEP_PAGE,
+      SWEEP_ATTACHED,
     );
     const swept = sweepVersions(context.sql, PullsSql.VERSIONS_TABLE, now, {
       page: SWEEP_PAGE,

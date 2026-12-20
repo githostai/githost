@@ -632,7 +632,7 @@ function finish(
       ForgetActor.queueForget(context, result.ok, now);
       break;
   }
-  JobsSql.pruneDone(sql);
+  JobsSql.pruneDone(sql, j.seq);
   SessionsSql.pruneEnded(sql, now);
   return moved.filter((m): m is RunnerQueue.QueueSession => m !== undefined);
 }
@@ -705,6 +705,41 @@ function failUntaken(
   finish(context, job, { ok: false, error: why }, now, false);
 }
 
+/**
+ * `POST /sessions/stop`: the runner's owner stops every session it runs, as removing its computer asks
+ * first (githost#245). Each is a stop as an agent's own would be (its work pushed, then ended), queued
+ * as `by` asked it, and told to its agent's Account as stopping now, with who asked: that Account
+ * didn't. One already stopping is left to its stop. Bounded by the sessions a runner keeps
+ * (MAX_LIVE_SESSIONS). The stops' jobs, for their bounds (unanswered-actor.ts).
+ */
+function stopAll(
+  context: Ctx.Context,
+  by: { readonly id: number; readonly login: string },
+  now: number,
+): RunnerQueue.StopSessionsAnswer & { readonly jobs: readonly string[] } {
+  const r = context.entity;
+  if (r.revokedAt !== null)
+    return refuse("revoked", "Its computer was removed");
+  const jobs: string[] = [];
+  for (const s of SessionsSql.selectLive(context.sql)) {
+    if (s.state === "stopping") continue;
+    const agent = JobsSql.selectAgent(context.sql, s.id);
+    if (agent === undefined) continue;
+    const queued = enqueue(
+      context,
+      {
+        spec: { kind: "stop", agent, session: s.id, by: by.login },
+        agentId: s.agentId,
+        ownerId: r.ownerId,
+      },
+      now,
+    );
+    SessionsOps.tellStopping(context, s.id, by.id, now);
+    jobs.push(queued.jobId);
+  }
+  return { stopped: jobs.length, jobs };
+}
+
 export {
   STOP_BOUND_MS,
   ack,
@@ -716,5 +751,6 @@ export {
   requeueHeld,
   push,
   settleOverdue,
+  stopAll,
   take,
 };

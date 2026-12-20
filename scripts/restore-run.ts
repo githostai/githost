@@ -198,6 +198,8 @@ const reader: BackupReader = {
 
 const t0 = Date.now();
 let ended: { ok: boolean; why: string };
+// Joining is by invitation after a restore that reached its end: what it was, and where to change it.
+let joining = "";
 let counts: RestoreCounts = run.counts;
 try {
   const out = await restoreAll(
@@ -215,6 +217,8 @@ try {
     },
   );
   counts = out.counts;
+  if (out.joinWas !== undefined)
+    joining = ` Only people with an invitation can join now. In the backup, ${out.joinWas === "open" ? "anyone could" : "so could anyone with an email at one of its domains"}: an administrator can change it back at Settings, Instance sign-in, once you've looked at what came back.`;
   const r = out.counts.repositories;
   ended = {
     ok: out.failed.length === 0,
@@ -235,7 +239,7 @@ try {
     `/api/v3/users/${encodeURIComponent(run.by.login)}/messages`,
     {
       body: {
-        text: `The restore you started from ${host}/${prefix} has ${ended.ok ? "finished" : "ended"}: ${ended.why}. What failed, by name, and the repositories the backup had public (private here until you publish each), are on the instance's administration page and at GET /api/admin/restore.`,
+        text: `The restore you started from ${host}/${prefix} has ${ended.ok ? "finished" : "ended"}: ${ended.why}. What failed, by name, and the repositories the backup had public (private here until you publish each), are at GET /api/admin/restore. Scheduled workflows are off in each restored repository until its next push to its default branch, or until someone enables a workflow there.${joining}`,
       },
     },
   );

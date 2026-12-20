@@ -56,6 +56,7 @@ import {
   type Viewer,
   type WaitingOn,
 } from "../collab";
+import { alreadyFound } from "../already-found";
 import type { CheckRun, CommitStatus, DiffFile } from "../api";
 import { pullPath, repoPath, runPath, sessionPath } from "../format";
 import { webUrl } from "../web-url.ts";
@@ -1130,17 +1131,21 @@ export async function readPull(
   s: Services,
   repoId: number,
   number: number,
+  signedIn: boolean,
 ): Promise<{ stored: Pulls.Val; pull: Pull; who: People }> {
   const stored = await onRepo(s, "repo pull", (a) =>
     PullsClient.get(a, repoId, number),
   );
-  const [who, owners] = await Promise.all([
-    people(s, [
-      ...pullIds(stored),
-      ...(stored.queueEntry === null ? [] : queueIds([stored.queueEntry])),
+  // The pull request is there: a read that fails from here on is an error, never "Not found".
+  const [who, owners] = await alreadyFound(signedIn, "This pull request", () =>
+    Promise.all([
+      people(s, [
+        ...pullIds(stored),
+        ...(stored.queueEntry === null ? [] : queueIds([stored.queueEntry])),
+      ]),
+      headOwners(s, stored),
     ]),
-    headOwners(s, stored),
-  ]);
+  );
   return {
     stored,
     pull: withHeadOwner(
@@ -1217,6 +1222,13 @@ export function pullViewerOf(v: Pulls.Viewer, p: Pulls.Stored): Viewer {
         : !headHere
           ? "This pull request's branch is in another repository: apply the change there."
           : "Only the author and people with write access can apply suggestions.",
+    };
+  // Resolving a thread is the Repo's to allow its author and writers (pulls-ops resolveThread).
+  out.can_resolve = writer || author;
+  if (!out.can_resolve)
+    reasons.can_resolve = {
+      reason:
+        "Only the author and people with write access can resolve conversations.",
     };
   out.reasons = reasons;
   return out;
@@ -1346,12 +1358,14 @@ export function reviewIds(
       r.author.accountId,
       ...(r.reach ?? []).map((m) => m.accountId),
     ]),
-    ...threads.flatMap((t) =>
-      t.comments.flatMap((c) => [
+    ...threads.flatMap((t) => [
+      ...t.comments.flatMap((c) => [
         c.author.accountId,
         ...(c.reach ?? []).map((m) => m.accountId),
       ]),
-    ),
+      // Who resolved it, named on its fold.
+      ...(t.resolved === null ? [] : [t.resolved.by.accountId]),
+    ]),
     ...(pending === null ? [] : [pending.review.author.accountId]),
   ];
 }

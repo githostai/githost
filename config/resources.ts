@@ -13,6 +13,11 @@ export interface D1Resource {
   readonly id?: string | undefined;
   /** Its migration files, relative to the declaring Worker's package. */
   readonly migrationsDir: string;
+  /**
+   * Read replicas near readers, which `pnpm selfhost` turns on. Only for a database whose code reads the
+   * primary wherever a read must see an earlier request's write (docs/contributing/storage.md).
+   */
+  readonly replicated?: true | undefined;
 }
 
 export interface R2Resource {
@@ -69,6 +74,13 @@ export interface ContainerResource {
   readonly buildContext: string;
   /** A registry reference by digest; absent, the image is built from `dockerfile`. */
   readonly image?: string | undefined;
+  /**
+   * The moving base this stage is built on (`devcontainers/rust`: MCR's
+   * `mcr.microsoft.com/devcontainers/rust`). Its tag is the commit's layer and the base's current digest
+   * (images.ts `onBase`): a deploy takes it from the registry, where CI's daily build may have put it,
+   * or builds it, as any image.
+   */
+  readonly base?: string | undefined;
   /**
    * Its Container's stdout and stderr go to Workers Logs. Only for an image whose output never holds
    * a secret: the engine's does not (lines of repository names, counts and timings), while an

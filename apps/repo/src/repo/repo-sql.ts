@@ -4,6 +4,8 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0003 from "../../migrations/repo/0003-tables.sql";
 import migration0004 from "../../migrations/repo/0004-deletion-told.sql";
+import migration0005 from "../../migrations/repo/0005-archived-at.sql";
+import topics0001 from "../../migrations/repo-topics/0001-topics.sql";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Migration } from "@githost/lib/migrate";
@@ -14,6 +16,9 @@ import type * as Repo from "./repo.ts";
 const repoMigrations: readonly Migration[] = [
   { aspect: "repo", version: 3, name: "tables", sql: migration0003 },
   { aspect: "repo", version: 4, name: "deletion-told", sql: migration0004 },
+  { aspect: "repo", version: 5, name: "archived-at", sql: migration0005 },
+  // Its own aspect, starting at 1, so it waits on no other change to the repo aspect's numbers.
+  { aspect: "repo-topics", version: 1, name: "topics", sql: topics0001 },
 ];
 
 /** The row as SQL holds it: settings as JSON, the version as a counter. */
@@ -24,6 +29,8 @@ type RepoRow = {
   readonly name: string;
   readonly description: string | null;
   readonly homepage: string | null;
+  /** A JSON array of names. */
+  readonly topics: string;
   readonly visibility: Repo.Visibility;
   readonly defaultBranch: string;
   readonly state: Repo.State;
@@ -34,15 +41,16 @@ type RepoRow = {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly pushedAt: number | null;
+  readonly archivedAt: number | null;
   readonly wikiOf: number | null;
   readonly wikiId: number | null;
 };
 
 const COLUMNS =
-  "repo_id AS repoId, owner_id AS ownerId, tenant_id AS tenantId, name, description, homepage, " +
+  "repo_id AS repoId, owner_id AS ownerId, tenant_id AS tenantId, name, description, homepage, topics, " +
   "visibility, default_branch AS defaultBranch, state, generation, parent_id AS parentId, settings, " +
   "version, created_at AS createdAt, updated_at AS updatedAt, pushed_at AS pushedAt, " +
-  "wiki_of AS wikiOf, wiki_id AS wikiId";
+  "archived_at AS archivedAt, wiki_of AS wikiOf, wiki_id AS wikiId";
 
 const DEFAULT_SETTINGS: Repo.Settings = {
   hasIssues: true,
@@ -58,6 +66,14 @@ const DEFAULT_SETTINGS: Repo.Settings = {
   secretScanningPushProtection: true,
 };
 
+/** The stored topics: an array of names, or none where the column holds anything else. */
+function topicsOf(stored: string): readonly string[] {
+  const parsed: unknown = JSON.parse(stored);
+  return Array.isArray(parsed)
+    ? parsed.filter((t): t is string => typeof t === "string")
+    : [];
+}
+
 function fromRepoRow(row: RepoRow): Repo.Val {
   const parsed: unknown = JSON.parse(row.settings);
   const settings: Repo.Settings = {
@@ -71,6 +87,7 @@ function fromRepoRow(row: RepoRow): Repo.Val {
     name: row.name,
     description: row.description,
     homepage: row.homepage,
+    topics: topicsOf(row.topics),
     visibility: row.visibility,
     defaultBranch: row.defaultBranch,
     state: row.state,
@@ -81,6 +98,7 @@ function fromRepoRow(row: RepoRow): Repo.Val {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     pushedAt: row.pushedAt,
+    archivedAt: row.archivedAt,
     wikiOf: row.wikiOf,
     wikiId: row.wikiId,
   };
@@ -170,15 +188,23 @@ function updateRepo(
     ...(moved ? { publicStatuses: false } : {}),
     ...edit.settings,
   };
+  // When it was archived: kept by an edit that leaves it archived, gone once it's unarchived.
+  const archivedAt = !settings.archived
+    ? null
+    : current.settings.archived
+      ? current.archivedAt
+      : now;
   sql.exec(
-    "UPDATE repo SET name = ?, description = ?, homepage = ?, visibility = ?, default_branch = ?, " +
-      "settings = ?, version = version + 1, updated_at = ?",
+    "UPDATE repo SET name = ?, description = ?, homepage = ?, topics = ?, visibility = ?, default_branch = ?, " +
+      "settings = ?, archived_at = ?, version = version + 1, updated_at = ?",
     edit.name ?? current.name,
     edit.description !== undefined ? edit.description : current.description,
     edit.homepage !== undefined ? edit.homepage : current.homepage,
+    JSON.stringify(edit.topics ?? current.topics),
     edit.visibility ?? current.visibility,
     edit.defaultBranch ?? current.defaultBranch,
     JSON.stringify(settings),
+    archivedAt,
     now,
   );
   const after = selectRepo(sql);
@@ -223,13 +249,14 @@ function selectPushedBytes(sql: SqlStorage): number {
 function updateRepoOwner(
   sql: SqlStorage,
   t: Repo.Transfer,
+  generation: number,
   now: number,
 ): Repo.Val {
   sql.exec(
     "UPDATE repo SET owner_id = ?, tenant_id = ?, generation = ?, version = version + 1, updated_at = ?",
     t.to,
     t.toTenant,
-    t.generation,
+    generation,
     now,
   );
   const after = selectRepo(sql);
@@ -256,7 +283,8 @@ function selectRepoWikiSynced(sql: SqlStorage): number | null {
  * In a wiki, what it follows of its parent's row (wiki/wiki-ops.ts sync), when `sync.version` is
  * newer than the last it applied; or, when the wiki `asked`, also when that's still the one it had
  * applied as it asked, whatever the version. Two asks can be out at once, so the older answer landing
- * first doesn't keep out the newer. Whether it changed.
+ * first doesn't keep out the newer. Its last change is its parent's (`sync.updatedAt`), or its own if
+ * later: a restored repository's wiki keeps the backup's time. Whether it changed.
  */
 function syncRepoWiki(
   sql: SqlStorage,
@@ -269,15 +297,15 @@ function syncRepoWiki(
     readonly state: Repo.State;
     readonly archived: boolean;
     readonly hasWiki: boolean;
+    readonly updatedAt: number;
   },
-  now: number,
   asked?: { readonly since: number | null },
 ): boolean {
   return (
     sql
       .exec(
         "UPDATE repo SET name = ?, owner_id = ?, tenant_id = ?, visibility = ?, state = ?, " +
-          "settings = json_set(settings, '$.archived', json(?), '$.hasWiki', json(?)), wiki_synced = ?, version = version + 1, updated_at = ? " +
+          "settings = json_set(settings, '$.archived', json(?), '$.hasWiki', json(?)), wiki_synced = ?, version = version + 1, updated_at = MAX(updated_at, ?) " +
           "WHERE wiki_of IS NOT NULL AND " +
           (asked === undefined
             ? "(wiki_synced IS NULL OR wiki_synced < ?)"
@@ -291,7 +319,7 @@ function syncRepoWiki(
         sync.archived ? "true" : "false",
         sync.hasWiki ? "true" : "false",
         sync.version,
-        now,
+        sync.updatedAt,
         ...(asked === undefined ? [] : [asked.since]),
         sync.version,
       )

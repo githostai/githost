@@ -5,6 +5,7 @@
 
 import * as CommitsClient from "@githost/repo/commits-client";
 import {
+  accountByLogin,
   accountsByIds,
   repoByName,
   reposByIds,
@@ -28,7 +29,10 @@ export const BOUNDS = {
   createUserRepo: 4,
   createOrgRepo: 5,
   editRepo: 4 + NETWORK_CALLS,
+  getTopics: 2,
+  replaceTopics: 3,
   deleteRepo: 2,
+  transferRepo: 4 + NETWORK_CALLS,
 } as const;
 
 type RepoShape = ReturnType<typeof repoShape>;
@@ -80,6 +84,15 @@ export async function getRepo(
   return await withNetwork(deps, d, view);
 }
 
+/** What its ETag stands for: the repository's row, and the counts shown with it, which change without it. */
+const versionOf = (view: RepoView): string =>
+  [
+    view.repo.version,
+    view.forksCount ?? 0,
+    (view.openIssues ?? 0) + view.openPulls,
+    view.subscribersCount ?? 0,
+  ].join(".");
+
 /** The repository as GitHub shapes it, from its directory row and the Repo's answer. */
 export function found(deps: Deps, d: DirectoryRepo, view: RepoView): RepoFound {
   return {
@@ -93,11 +106,12 @@ export function found(deps: Deps, d: DirectoryRepo, view: RepoView): RepoFound {
         cloneUrl: cloneUrl(deps.origin, d.owner, d.name),
         protectedRefs: view.protectedRefs,
         forksCount: view.forksCount,
+        subscribersCount: view.subscribersCount,
         // GitHub's open_issues_count counts open pull requests too.
         openIssues: (view.openIssues ?? 0) + view.openPulls,
       },
     ),
-    version: view.repo.version,
+    version: versionOf(view),
   };
 }
 
@@ -498,6 +512,95 @@ export async function editRepo(
   return await withNetwork(
     deps,
     { ...d, name: after.name, redirected: false },
+    view,
+  );
+}
+
+/** GitHub's topics answer. */
+export interface Topics {
+  readonly names: readonly string[];
+}
+
+/**
+ * `GET /repos/:owner/:repo/topics`: its topics, for whoever can read it. Calls: directory
+ * repoByName (1), the Repo's GET / (1).
+ */
+export async function getTopics(
+  deps: Deps,
+  owner: string,
+  name: string,
+): Promise<Topics> {
+  const d = await repoByName(deps.directory, owner, name);
+  if (d === undefined) throw notFound();
+  const view = await deps.repo.get({ repoId: d.id });
+  return { names: view.repo.topics };
+}
+
+/**
+ * `PUT /repos/:owner/:repo/topics {names}`: the whole list, replacing what was there, as GitHub's;
+ * an empty list clears them. The Repo edits it on the caller's seal (members:admin), lowercasing
+ * each and refusing one GitHub wouldn't take (422). Calls: directory repoByName (1), the Repo's
+ * PATCH / (2).
+ */
+export async function replaceTopics(
+  deps: Deps,
+  owner: string,
+  name: string,
+  b: Body,
+): Promise<Topics> {
+  signedIn(deps);
+  const names = b.names;
+  if (!Array.isArray(names) || !names.every((n) => typeof n === "string"))
+    throw invalid("names must be an array of strings");
+  const d = await repoByName(deps.directory, owner, name);
+  if (d === undefined) throw notFound();
+  const after = await RepoClient.edit(deps.collab, d.id, { topics: names });
+  return { names: after.topics };
+}
+
+/**
+ * `POST /repos/:owner/:repo/transfer` {new_owner}: the Repo moves it on the caller's seal, judging
+ * both ends (it administers the repository; the new owner's Tenant lets it create repositories
+ * there). Answered as GitHub does, with the repository at its new owner. `new_name` is refused
+ * unless it's the name it has: rename it before or after. Calls: directory repoByName and
+ * accountByLogin (2), the Repo's POST /transfer (1), and the answer's GET / (1) with its network.
+ */
+export async function transferRepo(
+  deps: Deps,
+  owner: string,
+  name: string,
+  b: Body,
+): Promise<RepoFound> {
+  signedIn(deps);
+  const to = text(b, "new_owner");
+  if (to === undefined || to === "") throw invalid("new_owner is required");
+  const newName = text(b, "new_name");
+  if (newName !== undefined && newName.toLowerCase() !== name.toLowerCase())
+    throw invalid(
+      "new_name: a repository keeps its name when it moves; rename it before or after",
+    );
+  const d = await repoByName(deps.directory, owner, name);
+  if (d === undefined) throw notFound();
+  const account = await accountByLogin(deps.directory, to);
+  if (account === undefined)
+    throw invalid(`new_owner: no person or organization is named ${to}`);
+  const after = await RepoClient.transfer(deps.collab, d.id, {
+    from: d.ownerId,
+    to: account.id,
+    toTenant: account.id,
+    reason: "user",
+  });
+  const view = await deps.repo.get({ repoId: d.id });
+  return await withNetwork(
+    deps,
+    {
+      ...d,
+      ownerId: account.id,
+      owner: account.login,
+      ownerType: account.type,
+      name: after.name,
+      redirected: false,
+    },
     view,
   );
 }

@@ -89,6 +89,13 @@ interface PacksCoverReachMessage {
  */
 const MAX_REACH = 8;
 
+/**
+ * How far behind the ref log a ready rest's mark may fall before refsMoved moves it up, when nothing
+ * moved away: what each fetch served by the rest reads of the log, at most, against one write per
+ * that many ref updates.
+ */
+const CLEAR_AFTER = 32;
+
 /** Ended covers whose rows stay, for what the last ones say. */
 const COVERS_KEPT = 8;
 
@@ -701,7 +708,15 @@ function suspend(
   );
   const [first] = rows;
   const last = rows.at(-1);
-  if (first === undefined || last === undefined) return false;
+  if (first === undefined || last === undefined) {
+    // Nothing moved away through the log's end. Once the rest's mark is CLEAR_AFTER rows behind, it
+    // moves up to here, so what a fetch reads to say the same (movedAwaySince, from the mark) stays
+    // within CLEAR_AFTER rows however long the log grows: a write every CLEAR_AFTER ref updates.
+    const newest = RefsSql.selectNewestSeq(sql);
+    if (newest - checkedThrough(rest) > CLEAR_AFTER)
+      CoverSql.setCleared(sql, rest.id, newest);
+    return false;
+  }
   if (rows.length > MAX_REACH) {
     drop(
       sql,

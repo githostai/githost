@@ -5,6 +5,7 @@
 // write before: can(), path grants, push protection and the push hooks.
 import type { CodeActions } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
+import { countItems } from "@githost/lib/row-meter-part";
 import * as Acts from "../acts/acts.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import * as JobsOps from "../packs/jobs-ops.ts";
@@ -58,7 +59,6 @@ async function hold(context: Repo.Context): Promise<Receive> {
   });
   if (!held.ok) throw overLimit(held);
   const now = Date.now();
-  const id = crypto.randomUUID();
   const key =
     storageKey(repo.repoId) +
     "/" +
@@ -67,6 +67,7 @@ async function hold(context: Repo.Context): Promise<Receive> {
     crypto.randomUUID() +
     ".pack";
   const exp = now + REQUEST_GRANT_MS;
+  const id = PacksSql.receiveId(exp);
   context.storage.transactionSync(() => {
     PacksSql.insertReceive(context.sql, {
       id,
@@ -151,7 +152,9 @@ function land(
         "push",
         ref,
       );
-    else if (out.method === "rebase")
+    else if (out.method === "rebase") {
+      // Each replayed commit is a batch item: its route's `each`.
+      countItems(out.rewritten.length);
       ProvenanceSql.recordRewrites(
         sql,
         out.rewritten,
@@ -160,6 +163,7 @@ function land(
         now,
         ref,
       );
+    }
     RefsOps.recordPushed(
       access,
       { ref, old, new: out.oid },

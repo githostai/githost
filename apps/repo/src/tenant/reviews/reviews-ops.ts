@@ -1,5 +1,5 @@
 // The reviews aspect's read: the Tenant's issues and pull requests as a
-// reader may see them, newest update first. A page scans at most MAX_SCAN rows, and each row's
+// reader may see them, newest update first. A page walks at most MAX_SCAN rows (#489), and each row's
 // repository is ranked for the reader by the one rule, as the directory's listing is.
 import { HttpError } from "@githost/lib/http-error";
 import * as DirectoryOps from "../directory/directory-ops.ts";
@@ -11,30 +11,32 @@ import type * as Tenant from "../tenant.ts";
 import * as ReviewsSql from "./reviews-sql.ts";
 import * as Reviews from "./reviews.ts";
 
-const MAX_SCAN = 2000;
+const MAX_SCAN = 1000;
 const STEP = 100;
 
 const contract = (message: string): never => {
   throw new HttpError({ status: 400, type: "contract", message });
 };
 
-/** The waiting order's cursors start with this; the update order's are the bare keyset. */
-const WAITING = "waiting.";
+/**
+ * What an order's cursors start with: its name, but for newest update first, whose cursors are the
+ * bare keyset.
+ */
+const cursorHead = (order: ReviewsSql.ReviewOrder): string =>
+  order === "updated" ? "" : order + ".";
 
 /**
- * A cursor: `<updatedAt>.<repoId>.<number>` of the last row scanned, or in the waiting order
- * `waiting.<waitingSince>.<repoId>.<number>`; one from the other order is refused.
+ * A cursor: `<updatedAt>.<repoId>.<number>` of the last row scanned, or in another order its name
+ * and its own keyset (`waiting.<waitingSince>.<repoId>.<number>`); one from another order is refused.
  */
 function keysetOf(
   cursor: string,
   order: ReviewsSql.ReviewOrder,
 ): ReviewsSql.ReviewKeyset {
-  const waiting = cursor.startsWith(WAITING);
-  if (waiting !== (order === "waiting"))
+  const head = cursorHead(order);
+  if (!cursor.startsWith(head))
     return contract("cursor is not one this list gave");
-  const [k, r, n] = (waiting ? cursor.slice(WAITING.length) : cursor)
-    .split(".")
-    .map(Number);
+  const [k, r, n] = cursor.slice(head.length).split(".").map(Number);
   if (
     k === undefined ||
     r === undefined ||
@@ -49,7 +51,7 @@ const cursorOf = (
   k: ReviewsSql.ReviewKeyset,
   order: ReviewsSql.ReviewOrder,
 ): string =>
-  (order === "waiting" ? WAITING : "") +
+  cursorHead(order) +
   String(k.key) +
   "." +
   String(k.repoId) +
@@ -250,14 +252,19 @@ function list(
 ): Reviews.ReviewsAnswer {
   // One public repository's, which the reader's token or grant leaves out: a visitor's page.
   const reader = DirectoryOps.readerOn(context, asked, q.repoId, now);
-  const order = q.sort ?? "updated";
+  const sorted = q.narrow?.order;
+  if (sorted?.startsWith("created-") === true && q.repoId === null)
+    return contract("a created order is one repository's");
+  const order = q.sort === "waiting" ? q.sort : (sorted ?? "updated");
   const waiting = order === "waiting";
   const self = reader.kind === "account" ? (reader.accounts[0] ?? null) : null;
   if (q.filter !== "all" && self === null)
     return {
       reviews: [],
       cursor: null,
-      ...(q.narrow?.count === true ? { total: totalOf(0) } : {}),
+      ...(q.narrow?.count === true
+        ? { total: totalOf({ n: 0, cut: false }) }
+        : {}),
     };
   const kinds: readonly Reviews.Entry["kind"][] = waiting
     ? ["pull"]
@@ -278,6 +285,19 @@ function list(
   const granted = DirectoryOps.readerGrants(reader, now);
   let after = q.cursor === null ? null : keysetOf(q.cursor, order);
   const narrow = q.narrow ?? {};
+  // A title no live milestone has matches nothing: answered here, since the walk would read every entry.
+  if (
+    narrow.milestone !== undefined &&
+    !ReviewsSql.hasMilestone(context.sql, q.repoId, narrow.milestone)
+  )
+    return {
+      reviews: [],
+      cursor: null,
+      ...(narrow.count === true
+        ? { total: totalOf({ n: 0, cut: false }) }
+        : {}),
+      ...withheld,
+    };
   const match =
     q.q === null
       ? null
@@ -287,10 +307,11 @@ function list(
           narrow.inTitle === true,
         );
   // Waiting is a pull request's, and only while it's open.
+  const pulls = waiting || (q.kind === null && ReviewsSql.pullsOnly(narrow));
   const filters: ReviewsSql.ReviewFilters = {
     state: waiting ? "open" : q.state,
     repoId: q.repoId,
-    kind: waiting ? "pull" : q.kind,
+    kind: pulls ? "pull" : q.kind,
     authorId: q.filter === "authored" ? self : null,
     involvedId: q.filter === "involved" ? self : null,
     match,
@@ -303,6 +324,7 @@ function list(
       ? totalOf(
           ReviewsSql.reviewsCount(context.sql, {
             ...filters,
+            order,
             rank,
             granted,
             cap: Reviews.MAX_COUNT,
@@ -312,13 +334,14 @@ function list(
   const out: Reviews.Listed[] = [];
   // One person's open pull requests, newest update first: their keys read once and sorted, then
   // the page's rows by key.
-  const person = waiting
-    ? null
-    : ReviewsSql.personUpdated(context.sql, {
-        ...filters,
-        after,
-        cap: Reviews.MAX_COUNT,
-      });
+  const person =
+    order !== "updated"
+      ? null
+      : ReviewsSql.personUpdated(context.sql, {
+          ...filters,
+          after,
+          cap: Reviews.MAX_COUNT,
+        });
   if (person !== null) {
     let i = 0;
     while (out.length < q.limit && i < person.keys.length) {
@@ -350,25 +373,38 @@ function list(
   while (out.length < q.limit && scanned < MAX_SCAN) {
     // What the page still lacks and one more, so a page whose rows the reader sees reads no more.
     const step = Math.min(STEP, q.limit - out.length + 1);
-    const rows = ReviewsSql.reviewsPage(context.sql, {
+    const page: ReviewsSql.ReviewPage = {
       ...filters,
       self,
       after,
       order,
       rank,
       limit: step,
-    });
+    };
+    const rows = ReviewsSql.reviewsPage(context.sql, page);
+    // Short of the page from a walk that stopped (#489): the next step resumes where it ended, and
+    // when the walk reached the end, so has the list.
+    const bounded =
+      rows.length < step && ReviewsSql.walkOf(page) === ReviewsSql.WALK;
+    const end = bounded
+      ? ReviewsSql.walkEnd(context.sql, page, ReviewsSql.WALK)
+      : undefined;
+    scanned += end === undefined ? rows.length : ReviewsSql.WALK;
     for (const r of rows) {
-      scanned++;
       after = {
-        key: waiting ? r.waitingSince : r.updatedAt,
+        key: waiting
+          ? r.waitingSince
+          : order === "created-asc" || order === "created-desc"
+            ? r.number
+            : r.updatedAt,
         repoId: r.repoId,
         number: r.number,
       };
       if (DirectoryOps.readerSees(r, granted)) out.push(entryOf(reader, r));
       if (out.length === q.limit) break;
     }
-    if (rows.length < step && out.length < q.limit)
+    if (end !== undefined && out.length < q.limit) after = end;
+    else if (rows.length < step && out.length < q.limit)
       return {
         reviews: out,
         cursor: null,
@@ -380,14 +416,16 @@ function list(
     reviews: out,
     cursor: after === null ? null : cursorOf(after, order),
     ...(total === undefined ? {} : { total }),
+    // Stopped short of a full page with more to walk: what it lists isn't all there is so far.
+    ...(out.length < q.limit ? { incomplete: true as const } : {}),
     ...withheld,
   };
 }
 
-/** A count as the answer's total: past MAX_COUNT, capped there. */
-const totalOf = (n: number): Reviews.Total =>
+/** A count as the answer's total: past MAX_COUNT, or a walk cut short, capped. */
+const totalOf = ({ n, cut }: { n: number; cut: boolean }): Reviews.Total =>
   n > Reviews.MAX_COUNT
     ? { count: Reviews.MAX_COUNT, capped: true }
-    : { count: n, capped: false };
+    : { count: n, capped: cut };
 
 export { list, parsePull };

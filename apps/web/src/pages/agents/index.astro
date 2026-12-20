@@ -22,6 +22,8 @@ import { readStatusLinks } from "../../lib/status-links";
 const { services, me } = Astro.locals;
 const q = Astro.url.searchParams;
 const admin = me?.admin === true;
+// Those one person made, on a page of their own (pages/agents/made-by.astro).
+if (admin && q.get("everyone") === "1" && q.get("by") !== null) return Astro.rewrite(`/agents/made-by${Astro.url.search}`);
 if (admin && q.get("everyone") === "1") return Astro.rewrite(`/agents/everyone${Astro.url.search}`);
 // Signed out: whose agents these are depends on who you are, so sign in first and come back here.
 if (services.viewerId === null) return Astro.redirect(`/signin?${new URLSearchParams({ next: Astro.url.pathname + Astro.url.search }).toString()}`, 303);
@@ -89,7 +91,7 @@ const tabs = [
   </div>
 </Layout>
 <style>
-  .ags { display: flex; flex-direction: column; gap: var(--space-5); }
+  .ags { display: flex; flex-direction: column; gap: var(--gap-section); }
   /* On the title's baseline, and tall enough to tap. */
-  .ags-tree { display: inline-block; padding-block: var(--space-1); font-size: var(--text-sm); }
+  .ags-tree { display: inline-block; padding-block: var(--space-pair); font-size: var(--text-sm); }
 </style>

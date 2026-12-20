@@ -70,11 +70,11 @@ everything in it. GitHub's endpoints carry both:
 - `GET /api/v3/repos/:owner/:repo/subscribers` lists who watches a repository, and
   `GET /api/v3/user/subscriptions` the repositories you watch, each by its names and links, without
   `private` or `visibility`. Both hold only who can read the repository now, so a page may come out
-  short. Someone watching hears of each issue and pull request opened, each comment and review, and
-  each change of state, as `subscribed`
+  short. A repository's `subscribers_count` is how many watch it, counted whether or not they can read it
+  now. Someone watching hears of each issue and pull request opened, each comment and review,
+  each change of state, and each release published, as `subscribed`
   ([what that means](../using/notifications.md#watch-a-repository)). To hear of changes to files, watch
-  paths ([Watches](overlaps.md#watches-hear-when-someone-else-changes-a-path-ours)). **Not built yet:**
-  GitHub also tells watchers of releases, and gives a repository's `subscribers_count`. `GET /users/:username/subscriptions` isn't there either.
+  paths ([Watches](overlaps.md#watches-hear-when-someone-else-changes-a-path-ours)). **Not built yet:** `GET /users/:username/subscriptions`.
 - `GET /api/v3/user/mutes` (ours) lists everything muted, newest first:
   `[{"kind": "thread" | "repo", "target", "repository", "label", "created_at"}]`.
   `repository` is `null` when you can't read it now; the mute stays yours to lift.
@@ -116,7 +116,7 @@ or subjects; a backlog drains over the following turns. A device whose push serv
 or 410 is removed. A push refused with 429 or 5xx is tried again after the service's
 `Retry-After` (or a minute), up to five times.
 
-## How much reaches someone: `GET /api/v3/admin/users/:login/notification-stats?hours=24`
+## How much reaches someone: `GET /api/admin/users/:login/notification-stats?hours=24`
 
 Site administrators only. A principal's Inbox counts, by the hour, what reached it, and keeps a
 week (`hours` is 1 to 168; default 24). Only hours that counted something are listed, oldest
