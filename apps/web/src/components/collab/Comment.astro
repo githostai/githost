@@ -119,7 +119,7 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
       </Confirm>
     )}
     {editing !== undefined ? (
-      <form method="post" action={editing.action} class="comment-edit">
+      <form method="post" action={editing.action} class="comment-edit" data-awaits>
         <input type="hidden" name="entry" value={editing.entry} />
         <input type="hidden" name="markdown_was" value={body ?? ""} />
         <label for={`${id}-text`} class="sr-only">Comment text</label>

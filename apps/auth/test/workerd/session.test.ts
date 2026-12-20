@@ -4995,6 +4995,33 @@ describe("the wake check", () => {
     expect(await woken({ authors: [person] })).toMatchObject({
       wokenFrom: null,
     });
+    // An assignment, with a message and a review request beside it, of four: all kept, and the next
+    // wake, of one, keeps no others.
+    const assigned = {
+      by: person,
+      repoId: 7,
+      number: 13,
+      what: "assignment",
+    } as const;
+    const also = [
+      { by: stranger, what: "message", id: "0123456789abcdef" },
+      { by: person, repoId: 7, number: 14, what: "review_request" },
+    ] as const;
+    expect(
+      await woken({
+        authors: [person, stranger],
+        from: assigned,
+        also,
+        count: 4,
+      }),
+    ).toMatchObject({
+      wokenFrom: assigned,
+      wokenAlso: { count: 4, also },
+    });
+    expect(await woken({ authors: [person], from })).toMatchObject({
+      wokenFrom: from,
+      wokenAlso: null,
+    });
   });
 
   it("is covered by a budget with something left, its own, never by none or a spent one", async () => {

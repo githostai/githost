@@ -212,15 +212,30 @@ function fromPackRow(r: PackRow): PackVal {
 
 /**
  * Each object's list of live packs, as selectPacks last read it, until something writes packs: a wake
- * reads it once, and so does the first read after any write, not every request (rule 2). Keyed by the
- * object's SqlStorage, since objects may share an isolate. Dropped by every write here (writePacks),
- * by a transaction that throws (the Repo's storage, repo-domain.ts), and by a restore's writes.
+ * reads it once, and so does the first read after any write, not every request (rule 2). Kept per
+ * object, since objects may share an isolate: under a token held on the object's SqlStorage itself
+ * (holderOf), not under the SqlStorage, so a Proxy around it (a test's row counter) reads and drops
+ * the same list as the object it wraps, rather than keeping a second one that goes stale when a write
+ * comes the other way. Dropped by every write here (writePacks), by a transaction that throws (the
+ * Repo's storage, repo-domain.ts), and by a restore's writes.
  */
-const lists = new WeakMap<SqlStorage, readonly PackVal[]>();
+const lists = new WeakMap<object, readonly PackVal[]>();
+
+/** The token `sql`'s list is kept under, made on first use: a property a Proxy passes through. */
+const HOLDER = Symbol("pack list");
+
+function holderOf(sql: SqlStorage): object {
+  const held: unknown = Reflect.get(sql, HOLDER);
+  if (typeof held === "object" && held !== null) return held;
+  const made = {};
+  if (!Reflect.defineProperty(sql, HOLDER, { value: made }))
+    throw new Error("the pack list can't be kept on this SqlStorage");
+  return made;
+}
 
 /** Forget `sql`'s cached list: its next selectPacks reads the table. */
 function forgetPacks(sql: SqlStorage): void {
-  lists.delete(sql);
+  lists.delete(holderOf(sql));
 }
 
 /** A statement that writes packs: run, and the cached list forgotten. The only way packs is written. */
@@ -229,7 +244,7 @@ function writePacks(
   query: string,
   ...bindings: (string | number | null)[]
 ): void {
-  lists.delete(sql);
+  forgetPacks(sql);
   sql.exec(query, ...bindings);
 }
 
@@ -256,7 +271,8 @@ function frozen(p: PackVal): PackVal {
  * by how soon scans and merges run, which the routes' row ceilings stand guard over.
  */
 function selectPacks(sql: SqlStorage): readonly PackVal[] {
-  const kept = lists.get(sql);
+  const holder = holderOf(sql);
+  const kept = lists.get(holder);
   if (kept !== undefined) return kept;
   const list = Object.freeze(
     sql
@@ -266,7 +282,7 @@ function selectPacks(sql: SqlStorage): readonly PackVal[] {
       .toArray()
       .map((r) => frozen(fromPackRow(r))),
   );
-  lists.set(sql, list);
+  lists.set(holder, list);
   return list;
 }
 

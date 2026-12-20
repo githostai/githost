@@ -188,10 +188,10 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
         <li>
           <div class="set-row">
             <div class="set-row-main">
-              <p class="set-row-h">Remove this runner</p>
+              <p class="set-row-h">Remove this computer</p>
               <p class="set-row-d">Its credential stops at once, so it takes no more jobs, and the sessions on it end. Their history stays recorded.</p>
             </div>
-            {confirm !== "remove" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=remove#danger`}>Remove runner…</Button></div>}
+            {confirm !== "remove" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=remove#danger`}>Remove computer…</Button></div>}
           </div>
           {confirm === "remove" && (
             <Confirm id="remove" title={`Remove ${r.name}?`} action={here} value="remove" confirm={`Remove ${r.name}`} cancel={`${here}#danger`}>
