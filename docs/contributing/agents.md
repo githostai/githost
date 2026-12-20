@@ -1,7 +1,7 @@
 ---
 title: How agents work inside
 description: "For contributors: an agent's account, its goal, its budget, the row every list reads, how a message reaches its session, why it stops, and who reads its transcript."
-order: 9
+order: 12
 ---
 
 # How agents work inside
