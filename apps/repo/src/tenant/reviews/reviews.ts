@@ -88,6 +88,8 @@ interface ReviewEntry {
   readonly parent: number | null;
   /** Its organization's issue type, by id (the Tenant's issue_types); null for none. */
   readonly typeId: number | null;
+  /** Its milestone's number, a deleted one's too: repo/milestone names it and says which; null for none. */
+  readonly milestone: number | null;
   readonly createdAt: number;
   readonly updatedAt: number;
   /** When it was last closed (a merge closes too); null while open, or never closed. */
@@ -136,6 +138,7 @@ interface ReviewListed extends Omit<
   | "queue"
   | "parent"
   | "typeId"
+  | "milestone"
 > {
   readonly pull: ReviewListedPull | null;
   readonly queue: ReviewListedQueue | null;
@@ -152,6 +155,13 @@ interface ReviewLabel {
   readonly name: string;
   /** Six hex digits, without the #. */
   readonly color: string;
+  readonly deleted: boolean;
+}
+
+/** A repository's milestone as the Tenant keeps it (repo/milestone): deleted ones stay, hidden. */
+interface ReviewMilestone {
+  readonly number: number;
+  readonly title: string;
   readonly deleted: boolean;
 }
 
@@ -203,6 +213,10 @@ interface ReviewNarrow {
   readonly notLabels?: readonly (readonly string[])[] | undefined;
   /** no:label: it carries none. */
   readonly noLabel?: boolean | undefined;
+  /** milestone: its milestone's title (case-insensitive). */
+  readonly milestone?: string | undefined;
+  /** no:milestone: it has none. */
+  readonly noMilestone?: boolean | undefined;
   /** parent-issue: a sub-issue of this number, in the read's repository (the query's repo:). */
   readonly parent?: number | undefined;
   /** type: its issue type, by name (case-insensitive), as its organization names it now. */
@@ -330,6 +344,7 @@ export type {
   ReviewTotal as Total,
   ReviewPeopleAdded as PeopleAdded,
   ReviewLabel as Label,
+  ReviewMilestone as Milestone,
   ReviewListedLabel as ListedLabel,
   ReviewQueue as Queue,
   ReviewListedQueue as ListedQueue,
