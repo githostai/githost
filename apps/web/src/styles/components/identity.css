@@ -76,6 +76,13 @@
   vertical-align: top;
   text-decoration: inherit;
 }
+/* Without a mark to stay beside, the name gets a line to itself before it breaks: what follows it
+   ("agent", "for ines") goes to the next line first (Members, githost#388). With a mark the row
+   stays one row, so a name never drops below its mark. */
+.who.who-agent:not(:has(> .mark)) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
 /* The kind after a name ("agent"): a quiet tag with its chip, lighter than the name it qualifies. */
 .who > .kind-label {
   align-items: center;
