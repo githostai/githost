@@ -13403,9 +13403,6 @@ describe("retention", () => {
       expect(seen).toMatchObject({ went: 20, left: open });
       // Twice: an entry of the index by age, and its row for its state. Then a few for each that goes.
       expect(seen.read).toBeLessThan(2 * (open + 20) + 20 * 15);
-      console.log(
-        `prune beside ${String(open)} open: ${String(seen.read)} rows read`,
-      );
     });
 
   it("prunes in bounded steps, each queuing the next, until one comes up short", async () => {
