@@ -1,5 +1,5 @@
 // Home's reads: the open pull requests (longest waiting first) across every repository the viewer
-// reads, on repo's merged reads; when they last said they were caught up, from the Inbox; what the
+// reads, on repo's merged reads; where "since" counts from, their visit before this one, from the Inbox; what the
 // agents they answer for said last (./agents.ts), what stopped them and what they spent
 // (@githost/rest/home); the top of the order their work is in (./order.ts); and the people and
 // repositories these name, from the directory in one batch each.
@@ -8,7 +8,7 @@
 // the rest of Home still shows. Only a spent subrequest budget fails the page, since that's a bug.
 //
 // Bounds, in subrequests, 19 and the shell's 2: 5 first (the open pull requests, those requesting the
-// viewer's review, the open items mentioning them, the marker, and whose agents they answer for); then
+// viewer's review, the open items mentioning them, the visit, and whose agents they answer for); then
 // for the same owners, at most HOME_OWNERS, their agents' newest words and their totals (3 and 3),
 // beside the owners' names (1); then which Projects the named issues are on (at most ORDER_REPOS) and
 // the orders shown (at most ORDERS_SHOWN), 4 together, beside the people and repositories (2) and which
@@ -22,7 +22,7 @@ import { orderRepos, readOrders, type Orders } from "./order";
 import { agentsOwned, issuesReadable } from "./whose";
 import { failingOf, type Failing } from "./failing";
 import { homeRow, type HomeRow } from "./row";
-import { feedSeen } from "../inbox/read";
+import { visitSince } from "../inbox/read";
 import { people, type People } from "../repo/collab";
 import {
   readReviews,
@@ -74,7 +74,7 @@ export interface Home {
   readonly rowOf: (e: Listed) => HomeRow | undefined;
   /** A repository's `owner/name` by id, where Home read it. */
   readonly repoOf: RepoNames;
-  /** When they last said they were caught up (the Inbox's marker); undefined when never, UNREAD where it failed. */
+  /** Where "since" counts from: the start of their visit before this one; undefined on a first, UNREAD where it failed. */
   readonly seen: number | undefined | Unread;
   /** Owners' repositories the merged reads left out (past their 16 sources). */
   readonly omitted: number;
@@ -135,7 +135,7 @@ export async function readHome(s: Services): Promise<Home> {
       open(undefined),
       viewer === null ? none : open({ requestedId: viewer }),
       viewer === null ? none : open({ mentionedId: viewer }, null),
-      orUnread(feedSeen(s)),
+      orUnread(visitSince(s)),
       // Whose agents (1), then their words, HOME_OWNERS at most; its own failures are its `unread`.
       teams.then((t) => agentsSaid(s, t)),
       // And beside the words, one call to each owner and their names: what stopped, and what they spent.

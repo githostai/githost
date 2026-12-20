@@ -2,7 +2,7 @@
 // object is the one `performed_via_github_app` carries on the acts made through a person's named
 // token, so a client following the slug finds what the field names.
 //
-// It is never a directory of people's tokens (rev-auth): the slug carries the token's app id, random
+// It is never a directory of people's tokens: the slug carries the token's app id, random
 // and shown only on those acts, so holding one means having read one of them. It answers anyone who
 // holds the exact slug, as appSlug makes it, the name part included, so nothing matches by prefix
 // or case. Any other slug gets the same 404, after the same one lookup when it parses.

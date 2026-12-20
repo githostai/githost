@@ -1,7 +1,7 @@
-// An organization backed up and restored (admin/admin-orgs.ts), as scripts/backup.ts asks (program
-// tests/parity/backup.ts B-13, B-25..B-30), and its audit log (rest/org-people-ops.ts). The fake
-// world's org is `acceptance` (1): hubot (102) is its member, mona (101) the site administrator
-// outside it, and its one team is `core` (7), with mona on it.
+// An organization backed up and restored (admin/admin-orgs.ts), as scripts/backup.ts asks, and its
+// audit log (rest/org-people-ops.ts). The fake world's org is `acceptance` (1): hubot (102) is its
+// member, mona (101) the site administrator outside it, and its one team is `core` (7), with mona
+// on it.
 import { describe, expect, it } from "vitest";
 import { API_ROUTES } from "../src/routes.ts";
 import {
@@ -22,7 +22,7 @@ function bound(method: string, path: string): number {
 const tenantCalls = (w: FakeWorld): string[] =>
   w.sent.filter((s) => s.to === "tenant").map((s) => s.method + " " + s.path);
 
-describe("an administrator's restored member (PUT /api/admin/orgs/:org/members/:login, B-26)", () => {
+describe("an administrator's restored member (PUT /api/admin/orgs/:org/members/:login)", () => {
   const PATH = "/api/admin/orgs/acceptance/members/Acceptance-Agents";
 
   it("adds the member with their role, with no invitation, on the Tenant's restore route", async () => {
@@ -82,7 +82,7 @@ describe("an administrator's restored member (PUT /api/admin/orgs/:org/members/:
 describe("an org's audit log (GET /api/v3/orgs/:org/audit-log)", () => {
   const LOG = "/api/v3/orgs/acceptance/audit-log";
 
-  it("gives a site administrator the entries in GitHub's keys, filtered and Link-paged by `before`, within its bound", async () => {
+  it("gives a site administrator the entries in GitHub's keys, filtered and Link-paged by `after`, as GitHub's, within its bound", async () => {
     const w = fakeWorld();
     const r = await call(w, "GET", LOG + "?why=repository-made&per_page=1", {
       auth: "Bearer " + w.accounts.admin.token,
@@ -103,7 +103,10 @@ describe("an org's audit log (GET /api/v3/orgs/:org/audit-log)", () => {
         origin: "r501",
       }),
     ]);
-    expect(r.headers.get("link")).toContain("before=9");
+    // A client reads the next page from `after`, and a `before` there as the way back.
+    const next = /<([^>]+)>; rel="next"/.exec(r.headers.get("link") ?? "")?.[1];
+    const q = new URL(next ?? "https://none.test").searchParams;
+    expect([q.get("after"), q.get("before")]).toEqual(["9", null]);
     expect(w.subrequests()).toBeLessThanOrEqual(
       bound("GET", "/api/v3/orgs/:org/audit-log"),
     );
@@ -117,6 +120,10 @@ describe("an org's audit log (GET /api/v3/orgs/:org/audit-log)", () => {
       purpose: "admin",
       acting: "for",
     });
+    await call(w, "GET", LOG + "?per_page=1&after=9", {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(tenantCalls(w).at(-1)).toBe("GET /audit?before=9&limit=1");
   });
 
   it("refuses a member and anyone outside 403 in GitHub's words, signed out 401, an org that isn't there 404, and a filter that isn't a word 400", async () => {

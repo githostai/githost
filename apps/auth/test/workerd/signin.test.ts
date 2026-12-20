@@ -122,7 +122,7 @@ describe("unlinking an identity", () => {
   });
 });
 
-describe("restoring an identity from a backup (B-21)", () => {
+describe("restoring an identity from a backup", () => {
   /** Who the identity signs in as now, and its times. */
   async function stored(subject: string) {
     return await env.signin
@@ -217,7 +217,7 @@ describe("inviting", () => {
     });
   });
 
-  it("restores an invitation as a backup carries it (B-15)", async () => {
+  it("restores an invitation as a backup carries it", async () => {
     await makeWorld(invite);
     const restored = {
       invitedBy: ACCOUNTS.person,
