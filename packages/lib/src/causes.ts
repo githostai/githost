@@ -75,6 +75,8 @@ const CAUSE_TABLE = {
   "no-machine": failed,
   /** Its owner's machine minutes are used up. */
   "machine-minutes": failed,
+  /** Its account's cloud machines reached their monthly limit: raised, or the month turned, it goes on. */
+  "machine-limit": waits,
   /** No machine ever took its start. */
   "never-taken": failed,
   /** Its machine has no working credential for its model provider. */

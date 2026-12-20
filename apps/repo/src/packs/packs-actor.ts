@@ -394,7 +394,11 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     cost: 2,
     // Its items are the pages its sync of the roots takes (ReclaimOps.SYNC_PAGE): none on most
     // steps, a seed's on the first and after a deploy that changes the root queries.
-    rows: { read: 100, written: 27, each: ReclaimOps.SYNC_PAGE },
+    rows: {
+      read: 100 + ReclaimOps.SYNC_CURSORS,
+      written: 27 + ReclaimOps.SYNC_CURSORS,
+      each: ReclaimOps.SYNC_PAGE,
+    },
   },
   "packs/index": {
     kind: "may-be-dropped",

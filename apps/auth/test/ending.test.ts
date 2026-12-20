@@ -105,6 +105,12 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "restart",
   ],
   [
+    "failed: its account's cloud machines reached their limit for the month",
+    "machine-limit",
+    "its account's cloud machines reached their limit for the month",
+    "restart",
+  ],
+  [
     "failed: never started: no runner took it, and studio has never been in touch with githost",
     "never-taken",
     "couldn't start: its computer was off",
@@ -153,7 +159,7 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "couldn't start",
     "restart",
   ],
-  ["ended on its machine", "closed", "closed on its machine", "none"],
+  ["ended on its machine", "closed", "closed on its computer", "none"],
   ["something new", "ended", "its session ended on its machine", "restart"],
 ];
 
@@ -278,6 +284,35 @@ void describe("ending: from a session moment", () => {
       "no-machine",
     );
     assert.equal(m("started", null, null), null);
+  });
+
+  void it("tells a close on its computer from a lost one, where it knows the place", () => {
+    const m = (detail: string, place: "computer" | "codespace" | null) =>
+      momentEnding({
+        moment: "ended",
+        why: "runner-lost",
+        until: null,
+        detail,
+        by: null,
+        place,
+      });
+    assert.deepEqual(
+      [
+        m("ended on its machine", "computer")?.cause,
+        m("ended on its machine", "computer")?.why,
+      ],
+      ["closed", "closed on its computer"],
+    );
+    assert.equal(
+      m("githostd stopped reporting, and its container was ended", "codespace")
+        ?.why,
+      "lost contact with its codespace",
+    );
+    // Only a person's own computer is closed by hand, so that's where, said or not.
+    assert.equal(
+      m("ended on its machine", null)?.why,
+      "closed on its computer",
+    );
   });
 });
 

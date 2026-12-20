@@ -895,7 +895,7 @@ interface SessionDef extends SessionRef {
   readonly chosen?: ModelChoice | undefined;
 }
 
-/** The SQL row (migrations/session/0001-initial.sql), its guide's columns joined, `g`-prefixed. */
+/** The SQL row (migrations/session), its guide's columns joined, `g`-prefixed. */
 type SessionRow = {
   readonly accountId: number;
   readonly id: string;

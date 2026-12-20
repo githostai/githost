@@ -1,10 +1,7 @@
 // The protection table: the protected patterns and their rules, in the order they were protected
 // (their numbers, migration 3), which breaks ties between equally specific patterns as the gateway's list order did.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../migrations/protection/0001-protection.sql";
-import migration0002 from "../../migrations/protection/0002-audit.sql";
-import migration0003 from "../../migrations/protection/0003-numbers.sql";
-import migration0004 from "../../migrations/protection/0004-block-creations.sql";
+import migration0004 from "../../migrations/protection/0004-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import { normalizePattern } from "../repo/patterns.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -12,15 +9,7 @@ import type * as Protection from "./protection.ts";
 import { MIGRATED } from "./protection.ts";
 
 const protectionMigrations: readonly Migration[] = [
-  { aspect: "protection", version: 1, name: "protection", sql: migration0001 },
-  { aspect: "protection", version: 2, name: "audit", sql: migration0002 },
-  { aspect: "protection", version: 3, name: "numbers", sql: migration0003 },
-  {
-    aspect: "protection",
-    version: 4,
-    name: "block-creations",
-    sql: migration0004,
-  },
+  { aspect: "protection", version: 4, name: "tables", sql: migration0004 },
 ];
 
 type ProtectionRow = {

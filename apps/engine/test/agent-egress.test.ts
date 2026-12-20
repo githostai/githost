@@ -290,6 +290,7 @@ void describe("ContainerEgress", () => {
       ["POST", "/api/runner/claude"],
       ["POST", "/api/runner/claude/used"],
       ["POST", "/api/runner/ended"],
+      ["POST", "/api/runner/limited"],
       ["POST", "/api/runner/report/../ended"],
       ["POST", "/api/runner/%65nded"],
       ["POST", "/api/runner/ci/dispatches/d/runs"],

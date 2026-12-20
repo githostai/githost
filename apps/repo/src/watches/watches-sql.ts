@@ -3,15 +3,13 @@
 // a repository ≤ REPO_GLOBS, and a ring page ≤ RING_PAGE watches.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/watches-repo/0001-watches.sql";
-import migration0002 from "../../migrations/watches-repo/0002-once.sql";
+import migration0002 from "../../migrations/watches-repo/0002-tables.sql";
 import type * as Repo from "../repo/repo.ts";
 import * as Watches from "./watches.ts";
 import { prefixOf as prefixOfGlob } from "./watches-glob.ts";
 
 const watchesMigrations: readonly Migration[] = [
-  { aspect: "watches", version: 1, name: "watches", sql: migration0001 },
-  { aspect: "watches", version: 2, name: "once", sql: migration0002 },
+  { aspect: "watches", version: 2, name: "tables", sql: migration0002 },
 ];
 
 const VERSIONS_TABLE = "watches_versions";

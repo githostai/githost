@@ -66,6 +66,7 @@ function queue(s: Sent): Answer | undefined {
         folders: [],
         jobs: [],
         openJobs: 0,
+        limitedAt: null,
         jobsPrunedBefore: null,
       },
     };
