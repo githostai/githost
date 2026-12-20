@@ -375,8 +375,10 @@ Each comment and notice names them, and so does each run.
 - **Suspending or revoking an agent doesn't stop the mods it put in place.** Their schedules wait, as a scheduled
   workflow it last changed does, until that's lifted or someone else pushes or merges the file. Their other hooks
   still run, comment and notify, and start no agent.
-- **Its comments start no workflow:** one on `issue_comment` doesn't run for them, as it doesn't for a
-  comment made with a workflow job's own token.
+- **Its comments start no workflow, and set off no hook:** one on `issue_comment` doesn't run for them,
+  as it doesn't for a comment made with a workflow job's own token. Nor does any hook, the mod's own or
+  another in `register.ts`: an `issue_comment` hook never hears what a mod wrote, so one mod can't
+  hand on to another through a comment or a notice.
 - **Starting an agent rests on them, not on the bot,** since it spends the agent's budget: they have to
   be able to start it by hand, each time, with the credential they put the file in place with (see `$.start`).
   One that merges by auto-merge or the merge queue has the credential of whoever turned that on, or queued
