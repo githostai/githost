@@ -111,6 +111,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The triage pickers in one read (Issues.Lists): labels and open milestones whose names contain `q` (all when absent), the first `limit` (at most 100) of each with totals, and the issue's current labels, milestone and assignees. Assignee candidates are the Tenant's collaborators.",
+    // Rows: 25 R / 0 W beside a few issues, 167 R / 0 W beside 120 with as many comments and labels (it reads every live label and milestone to filter and count them, and nothing caps a repository's labels (rows.json)) (collab-http.test.ts), and a quarter more.
+    rows: { read: 210, written: 0 },
   },
   {
     aspect: "issues",
@@ -160,6 +162,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     path: "/issues/:number(\\d+)/cross-references",
     accepts: [CROSS_REFERENCE],
     subrequests: 0,
+    // Rows: 51 R / 7 W beside a few issues, 148 R / 7 W beside 120 with as many comments and labels (it remakes the issue's search text, from its first SEARCH_COMMENTS comments at most) (collab-http.test.ts), and a quarter more.
+    rows: { read: 190, written: 10 },
     summary:
       "From another Repo whose public body names this issue or pull request ({repoId, number, title, isPull}, issues-xref.ts): a cross-referenced event, once per source. 204; 404 for no such issue.",
   },
@@ -171,6 +175,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The caller's subscription to the issue or pull request (issues:read): {number, subscribed, reason, at}; 404 when it has none.",
+    // Rows: 7 R / 0 W beside a few issues, 7 R / 0 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "issues",
@@ -180,6 +186,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{subscribed: boolean}: the caller subscribes to the issue or pull request (`manual`), or unsubscribes, which nothing but subscribing again undoes (issues:read). 200 the subscription.",
+    // Rows: 7 R / 2 W beside a few issues, 7 R / 2 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 10, written: 10 },
   },
   {
     aspect: "issues",
@@ -207,6 +215,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "Unlock the conversation (triage). 204.",
+    // Rows: 56 R / 10 W beside a few issues, 56 R / 10 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 70, written: 20 },
   },
   {
     aspect: "issues",
@@ -226,6 +236,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 16,
     summary: "Replace the issue's labels (triage).",
+    // Rows: 172 R / 29 W beside a few issues, 366 R / 29 W beside 120 with as many comments and labels (it remakes the issue's search text twice, from its first SEARCH_COMMENTS comments at most) (collab-http.test.ts), and a quarter more.
+    rows: { read: 460, written: 40 },
   },
   {
     aspect: "issues",
@@ -275,6 +287,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "{sub_issue_id, replace_parent?}: that issue made this one's last sub-issue (triage), the parent after (201). Both are this repository's issues, never a pull request; at most Issues.MAX_SUB_ISSUES under a parent and Issues.MAX_SUB_DEPTH levels, no loop, and one that has a parent only with replace_parent. 422 otherwise.",
+    // Rows: 130 R / 17 W beside a few issues, 227 R / 17 W beside 120 with as many comments and labels (it remakes the issue's search text, from its first SEARCH_COMMENTS comments at most) (collab-http.test.ts), and a quarter more.
+    rows: { read: 290, written: 30 },
   },
   {
     aspect: "issues",
@@ -284,6 +298,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "{sub_issue_id}: that issue no longer this one's sub-issue (triage), the parent after. 404 if it isn't one.",
+    // Rows: 115 R / 18 W beside a few issues, 213 R / 18 W beside 120 with as many comments and labels (it remakes the issue's search text, from its first SEARCH_COMMENTS comments at most) (collab-http.test.ts), and a quarter more.
+    rows: { read: 270, written: 30 },
   },
   {
     aspect: "issues",
@@ -293,6 +309,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "{sub_issue_id, after_id | before_id, and sub_issue_repo, after_repo, before_repo for one in another repository}: a sub-issue moved just after or before a sibling (triage), the parent after.",
+    // Rows: 27 R / 6 W beside a few issues, 27 R / 6 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 40, written: 10 },
   },
   {
     aspect: "issues",
@@ -386,6 +404,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "{issue_id}: that issue blocks this one (triage), this one after (201). Both are this repository's issues, never a pull request, nor one issue twice; at most Issues.MAX_DEPENDENCIES each way. 422 otherwise.",
+    // Rows: 105 R / 19 W beside a few issues, 205 R / 19 W beside 120 with as many comments and labels (it remakes the issue's search text, from its first SEARCH_COMMENTS comments at most) (collab-http.test.ts), and a quarter more.
+    rows: { read: 260, written: 30 },
   },
   {
     aspect: "issues",
@@ -406,6 +426,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "That issue no longer blocks this one (triage), this one after. 404 if it doesn't block it.",
+    // Rows: 105 R / 17 W beside a few issues, 205 R / 17 W beside 120 with as many comments and labels (it remakes the issue's search text, from its first SEARCH_COMMENTS comments at most) (collab-http.test.ts), and a quarter more.
+    rows: { read: 260, written: 30 },
   },
   {
     aspect: "issues",
@@ -601,6 +623,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "Remove the caller's own reaction to a comment. 204.",
+    // Rows: 25 R / 7 W beside a few issues, 25 R / 7 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 40, written: 10 },
   },
   {
     aspect: "issues",
@@ -704,6 +728,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The text of each of `numbers` (comma-separated, at most 100) that's an issue or pull request here: Issues.Texts, for a Project's items, which keep no copy of it. Judged as reading each is, issues by issues:read (1) and pull requests by pulls:read (1); one the caller may not read is left out.",
+    // Rows: 301 R / 0 W beside a few issues, 301 R / 0 W beside 120 with as many comments and labels (100 numbers asked, its most) (collab-http.test.ts), and a quarter more.
+    rows: { read: 380, written: 0 },
   },
   {
     aspect: "issues",
@@ -713,6 +739,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A thing's prior versions, newest first (`thing`, e.g. issue/12/body or comment/40; `before`, `limit`): the ⋯ menu's history. Shown to whoever may read the thing.",
+    // Rows: 4 R / 0 W beside a few issues, 4 R / 0 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "issues",
@@ -722,6 +750,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Restore `{thingId, version}` as the current value, under the same rules as the change it undoes. The restore is a new version; history is never rewritten.",
+    // Rows: 56 R / 10 W beside a few issues, 153 R / 10 W beside 120 with as many comments and labels (it remakes the issue's search text, from its first SEARCH_COMMENTS comments at most) (collab-http.test.ts), and a quarter more.
+    rows: { read: 200, written: 20 },
   },
 ];
 

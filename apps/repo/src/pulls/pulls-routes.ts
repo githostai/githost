@@ -52,6 +52,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The open pull requests from this repository's branches named in `refs` (comma-separated, at most 100), by branch then number, at most 100 in all: the branches page's one read. {items: Pulls.Stored[]}.",
+    // Rows: 13 R / 0 W beside a few issues, 13 R / 0 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "pulls",
@@ -185,6 +187,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Change a draft comment's body ({body}) in the caller's pending review; 404 for one that isn't in it. Pulls.PendingReviewVal.",
+    // Rows: 9 R / 2 W beside a few issues, 9 R / 2 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 20, written: 10 },
   },
   {
     aspect: "pulls",
@@ -194,6 +198,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Remove a draft comment from the caller's pending review; 404 for one that isn't in it. Pulls.PendingReviewVal.",
+    // Rows: 8 R / 2 W beside a few issues, 8 R / 2 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 10, written: 10 },
   },
   {
     aspect: "pulls",
@@ -368,6 +374,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "React to a review comment: 201 when new, 200 when already there. A locked conversation takes reactions from write up.",
+    // Rows: 24 R / 5 W beside a few issues, 24 R / 5 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 30, written: 10 },
   },
   {
     aspect: "pulls",
@@ -376,6 +384,8 @@ const PULLS_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "Remove the caller's own reaction to a review comment. 204.",
+    // Rows: 24 R / 5 W beside a few issues, 24 R / 5 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 30, written: 10 },
   },
   {
     aspect: "pulls",
@@ -406,6 +416,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A thing's prior versions, newest first (`thing`: review/40, review-comment/7, thread/7, pending/41, pull/3/base…). A discarded pending review's versions show only to its author.",
+    // Rows: 3 R / 0 W beside a few issues, 3 R / 0 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "pulls",
@@ -415,6 +427,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Restore `{thingId, version}` under the same rules as the change it undoes; a new version, never a rewrite.",
+    // Rows: 43 R / 8 W beside a few issues, 43 R / 8 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 60, written: 10 },
   },
 ];
 

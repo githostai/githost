@@ -11,6 +11,7 @@
 // The engine fails two ways (engine-port.ts): a refusal is an answer, recorded and shown; a
 // transient failure throws, and the queue retries it. A throw records nothing, so the pull's facts
 // stay empty ("checking…") rather than guessed.
+import { REBASE_LIMIT } from "@githost/engine/contract";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
@@ -295,8 +296,13 @@ const mergePolicies: Queue.Policies<MergeMessage> = {
     why: "Queued when a pull with auto-merge may have become mergeable (a check, a review, a compute), coalesced by its mark: a lost attempt waits for the next such cause. can() as the enabler 1, the reviewers' roles ≤1 (merge-reviewers.ts), then MergePath's ≤12 (merge-path.ts), or on a queue's base the path check's ≤2 (forks/lend, the dry run).",
     cost: 14,
     // One pull's merge, or its entry in a queue: 348 read and 96 written merging, 118 and 32 entering,
-    // the same beside 100 other open pulls, measured.
-    rows: { read: 420, written: 120 },
+    // the same beside 100 other open pulls, measured. `each`: a commit a rebase replays, as PUT
+    // /pulls/:number/merge has it (merge-routes.ts).
+    rows: {
+      read: 420,
+      written: 120,
+      each: { read: 3, written: 3, most: REBASE_LIMIT },
+    },
   },
   "merge/sweep": {
     kind: "must-not-be-lost",

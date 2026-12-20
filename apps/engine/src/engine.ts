@@ -1309,7 +1309,8 @@ export interface CodeActions {
       };
       /**
        * Rebase: each commit it wrote, as [original, new], in order (a commit dropped as already
-       * applied has no pair). Empty otherwise: a merge or squash writes the one commit, `oid`.
+       * applied has no pair), at most REBASE_LIMIT. Empty otherwise: a merge or squash writes the
+       * one commit, `oid`.
        */
       rewritten: readonly (readonly [string, string])[];
       /** Push hooks' inputs for the merge, when `hooks` asked; `error`: the engine couldn't read them. */
@@ -1483,6 +1484,9 @@ export interface RootsDelta {
   kept: string[];
   removed: string[];
 }
+
+/** The most commits a rebase replays (merge.rs REBASE_LIMIT): a longer one is refused. */
+export const REBASE_LIMIT = 5_000;
 
 /** The most ids a job's RootsDelta carries, its three lists together. */
 export const MAX_ROOTS_DELTA = 8192;
