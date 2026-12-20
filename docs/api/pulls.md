@@ -168,9 +168,11 @@ List (`?since=`), or `{"body"}` → `201 comment`: `{"id", "node_id", "url", "ht
 "issue_url", "body", "user", "created_at", "updated_at", "author_association",
 "reactions", "reach"?}`. On a pull request these are its conversation comments.
 
-**Reaching an agent from a comment** (ours). There's no choice to make: whoever writes the comment,
-an @-mention asks the agent to look now. A working one hears it after the step it's on, and an
-asleep one wakes for it ([Waking](runners.md#waking)). Naming an agent (`@owner/name`) doesn't
+**Reaching an agent from a comment** (ours). There's no choice to make: in a comment by someone who
+can write to the repository, an @-mention asks the agent to look now. A working one hears it after the
+step it's on, and an asleep one wakes for it ([Waking](runners.md#waking)). Anyone else's comment,
+an assignment or review request included, wakes no one, the agent's own person's too: the agent
+reads it at its next turn, and the comment carries no `reach`. Naming an agent (`@owner/name`) doesn't
 mention its owner. Each mention participant of the `issue_comment` event carries `reach: "now"` when it
 was asked to look now. The comment and its every read (`GET …/comments`, `…/comments/:id`, the
 timeline) carry `reach: [{"agent", "act": "now"}]` for the agents its

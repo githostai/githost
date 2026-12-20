@@ -100,8 +100,8 @@ On the web, it's **Settings › Codespaces**, and **Settings › Runners** links
   for that agent only, so it could write there something that didn't happen. What the agent did on
   githost is in githost's own record.
 
-A limit on how many containers an account runs at once is missing. When a sleeping agent's container can't start again, the session stays asleep without
-saying why, which is missing too.
+When a sleeping agent's container can't start again, the session stays asleep without saying why,
+which is missing.
 
 An operator who'd rather githost ran no agents in its containers sets auth's `AGENT_CONTAINERS` to
 anything but `on`, its default. Then `containers` is false, `PUT` answers 501, a start never picks a
@@ -1080,9 +1080,10 @@ or narrow its grant.
 
 `GET /api/v3/users/<agent>/reach?repo=<owner>/<name>` is what a comment box shows before someone
 writes to an agent: how it stands, and whether this viewer manages it, for the repository the
-comment is in. A mention asks the agent to look now, whoever writes it
-([Reaching an agent from a comment](pulls.md)), but without a budget covering the agent, what people
-and agents from outside ask waits for a turn something else starts ([Waking](#waking)). It's a pure
+comment is in. A writer's mention asks the agent to look now
+([Reaching an agent from a comment](pulls.md)); anyone else's waits for a turn something else starts,
+and so, without a budget covering the agent, does what people and agents from outside ask
+([Waking](#waking)). It's a pure
 read of what's stored, at most 7 subrequests.
 
 It answers someone who can read `repo`, about an agent that was given a role there, or about any agent

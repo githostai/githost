@@ -1162,7 +1162,11 @@ function commentOn(
     const row = mustIssueRow(access, post.number);
     if (row.locked !== 0 && !atLeast(acting, "write"))
       forbidden("this conversation is locked");
-    const reach = IssuesReach.judgeReach(post.now ?? post.mentions);
+    // A mod's comment says whom its hook may wake (waitingReach); anyone else's asks only from a writer.
+    const reach =
+      post.now !== undefined
+        ? IssuesReach.judgeReach(post.now, true)
+        : IssuesReach.judgeReach(post.mentions, atLeast(acting, "write"));
     const comment = IssuesSql.insertComment(
       context.sql,
       context.entity.repoId,

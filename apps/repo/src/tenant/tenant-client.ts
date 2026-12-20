@@ -1197,10 +1197,10 @@ async function removeTenantStatusFrom(
 async function backupTenantSettings(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-): Promise<SettingsBackup.Settings> {
+): Promise<SettingsBackup.Read> {
   return (
     await callTenant(access, ref, "GET", "/settings/backup")
-  ).json<SettingsBackup.Settings>();
+  ).json<SettingsBackup.Read>();
 }
 
 /** `POST /settings/backup` (api `instance-restore`): a backup's put back here. */
