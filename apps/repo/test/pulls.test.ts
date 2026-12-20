@@ -2738,7 +2738,7 @@ describe("pulls: linked pull requests on an issue page", () => {
 });
 
 describe("pulls: who's asked to look now, on reviews and line comments", () => {
-  it("asks a line comment's and a review's mentioned to look now as a comment does, and a pending review's at submit", async () => {
+  it("asks a writer's line comment's and review's mentioned to look now as a comment does, a pending review's at submit, and no one for a reader", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
       const n = open(access).number;
@@ -2820,13 +2820,13 @@ describe("pulls: who's asked to look now, on reviews and line comments", () => {
       { accountId: 21, act: "now" },
       { accountId: 22, act: "now" },
     ]);
-    expect(out.reader).toEqual(out.writer);
+    expect(out.reader).toBeUndefined();
     expect(out.review).toEqual([{ accountId: 21, act: "now" }]);
     expect(out.pending).toEqual([{ accountId: 22, act: "now" }]);
     expect(out.reread).toEqual(out.writer);
     expect(out.comments).toEqual([
       { "21": "now", "22": "now" },
-      { "21": "now", "22": "now" },
+      { "*": "send" },
       // The pending review's draft comment: its mentions are told with the review, at submit.
       undefined,
     ]);
