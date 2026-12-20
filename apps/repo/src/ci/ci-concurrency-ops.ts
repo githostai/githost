@@ -14,6 +14,7 @@
 // GitHub says). When a run's job or the run itself is over, its next step gives its places back and
 // lets whoever waited go on (`release`). Every function here runs in its caller's transaction and
 // makes no subrequest.
+import { countItems } from "@githost/lib/row-meter-part";
 import type * as Repo from "../repo/repo.ts";
 import * as CiCancelOps from "./ci-cancel-ops.ts";
 import type * as Dispatch from "./ci-dispatch.ts";
@@ -22,6 +23,9 @@ import * as CiConcurrencySql from "./ci-concurrency-sql.ts";
 import type * as CiJobsOps from "./ci-jobs-ops.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
+
+/** What ending a run takes besides its jobs, in the items a use counts (countItems): its state, events and charge. */
+const ENDED_RUN_ITEMS = 3;
 
 /** A group's most characters, as main's. */
 const MAX_GROUP = 400;
@@ -130,6 +134,20 @@ function acquireRun(
   return place;
 }
 
+/** End run `runId`, replaced by run `by`, and count what that takes to the use that does it. */
+function endRun(
+  access: Repo.ContextAccess,
+  runId: number,
+  by: number,
+  said: CiJobsOps.Failure,
+  now: number,
+): void {
+  const why = { kind: "replaced", run: by } as const;
+  countItems(
+    ENDED_RUN_ITEMS + CiCancelOps.cancelRun(access, runId, now, why, said),
+  );
+}
+
 /** End run `runId`, which was registered after the newer run `newer` of its group `g`. */
 function giveWay(
   access: Repo.ContextAccess,
@@ -138,13 +156,7 @@ function giveWay(
   { newer }: ConcurrencyNewer,
   now: number,
 ): void {
-  CiCancelOps.cancelRun(
-    access,
-    runId,
-    now,
-    { kind: "replaced", run: newer },
-    superseded(g.group.trim()),
-  );
+  endRun(access, runId, newer, superseded(g.group.trim()), now);
 }
 
 /** Take a place in `g` for a run (as it's registered) or a job (once it's ready). */
@@ -181,14 +193,7 @@ function acquire(
   // whatever its spelling).
   const stop = (p: CiConcurrencySql.Val): void => {
     const said = superseded(p.label === "" ? label : p.label);
-    if (p.kind === "run")
-      return CiCancelOps.cancelRun(
-        access,
-        p.id,
-        now,
-        { kind: "replaced", run: runId },
-        said,
-      );
+    if (p.kind === "run") return endRun(access, p.id, runId, said, now);
     const job = CiRunsSql.selectJob(sql, repoId, p.id);
     if (job !== undefined)
       CiCancelOps.cancelJob(access, p.runId, job, now, said);

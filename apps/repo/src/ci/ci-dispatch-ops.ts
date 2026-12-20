@@ -1068,8 +1068,6 @@ function registerRun(
     );
   }
   if (typeof place === "object" && group !== undefined) {
-    // Each of its jobs is ended as well as made.
-    countItems(planned.jobs.length);
     CiConcurrencyOps.giveWay(access, runId, group, place, now);
   } else CiPlansSql.armStep(sql, runId, now);
   return true;

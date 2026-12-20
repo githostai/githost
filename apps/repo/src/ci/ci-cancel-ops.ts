@@ -71,6 +71,7 @@ function cancelJob(
  * Stop run `runId`, unless it's over: nothing more of it starts, and what runs is told to stop.
  * `why` is kept with it, so its page can say who or what canceled it; `said` is what each stopped
  * job's check run says, where GitHub has words for it (a concurrency group's).
+ * How many jobs it ended here.
  */
 function cancelRun(
   access: Repo.ContextAccess,
@@ -78,12 +79,12 @@ function cancelRun(
   now: number,
   why: Ci.CancelWhy,
   said?: CiJobsOps.Failure,
-): void {
+): number {
   const { sql, entity } = access.context;
   const run = CiRunsSql.selectRun(sql, entity.repoId, runId);
-  if (run === undefined || run.status === "completed") return;
+  if (run === undefined || run.status === "completed") return 0;
   CiRunsSql.requestCancel(sql, runId, now, why);
-  let ended = false;
+  let ended = 0;
   for (const job of CiRunsSql.selectJobs(
     sql,
     entity.repoId,
@@ -92,10 +93,11 @@ function cancelRun(
     0,
     CiJobsOps.MAX_JOBS,
   ))
-    ended = stopJob(access, run, job, now, said) || ended;
-  if (ended) CiJobsOps.settleRun(access, run, now);
+    if (stopJob(access, run, job, now, said)) ended++;
+  if (ended > 0) CiJobsOps.settleRun(access, run, now);
   CiPlansSql.releaseRun(sql, runId);
   CiPlansSql.armStep(sql, runId, now);
+  return ended;
 }
 
 export { cancelJob, cancelRun };

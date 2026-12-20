@@ -377,7 +377,7 @@ describe("a ci/dispatch step's rows", () => {
       ["A", path(0), "cancelled", 200],
     ]);
     // The run and its jobs are made, then its jobs are ended.
-    const items = 203 + 200;
+    const items = 203 + 203;
     expect(used.read).toBeLessThanOrEqual(
       ceiling.read + ceiling.each.read * items,
     );

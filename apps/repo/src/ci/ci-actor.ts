@@ -95,12 +95,13 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     cost: CiDispatchOps.DISPATCH_COST,
     // The step's own, then each job it registers: its check and that one's indexes, its plan, its
     // place among its commit's checks, and two events. A run counts as three jobs more
-    // (CiDispatchOps.RUN_ITEMS). Runs its own replace in their concurrency group end in it too, and
-    // aren't in this figure.
+    // (CiDispatchOps.RUN_ITEMS). The runs its own replace in their concurrency group end in it too, and
+    // count the same way. Ending a job is what reads the most, about 77: its two events, and why it
+    // ended, on its check.
     rows: {
       read: 40,
       written: 10,
-      each: { read: 58, written: 14, most: CiDispatchOps.DISPATCH_ITEMS },
+      each: { read: 80, written: 14, most: CiDispatchOps.DISPATCH_ITEMS },
     },
   },
   "ci/step": {
