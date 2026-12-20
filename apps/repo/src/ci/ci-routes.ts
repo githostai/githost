@@ -248,6 +248,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The payer's Tenant says a place is free: this repository's jobs that wait for one ask again (ci/pump). 204.",
+    // The pump's mark, armed.
+    rows: { read: 10, written: 2 },
   },
   {
     aspect: "ci",

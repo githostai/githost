@@ -9,6 +9,7 @@ import type { DurableObjectState } from "@cloudflare/workers-types";
 import { AGENT_IDS, JOB_ID } from "@githost/directory/read";
 import type * as Plan from "@githost/engine/plan";
 import { describe, expect, it } from "vitest";
+import * as CiActor from "../src/ci/ci-actor.ts";
 import * as CiControlOps from "../src/ci/ci-control-ops.ts";
 import * as CiDefaultOps from "../src/ci/ci-default-ops.ts";
 import type * as Dispatch from "../src/ci/ci-dispatch.ts";
@@ -1260,5 +1261,54 @@ describe("what a push to the default branch writes of its workflows", () => {
     expect(same.written).toBeLessThanOrEqual(5);
     expect(first.written).toBeGreaterThan(same.written);
     expect(one.written).toBeLessThanOrEqual(same.written + 2);
+  });
+});
+
+describe("ci/trigger's rows", () => {
+  it("are so much for each workflow listening, and each read when a push is read first", async () => {
+    const ceiling = CiActor.policies["ci/trigger"].rows;
+    if (ceiling?.each === undefined) throw new Error("no ceiling for each");
+    for (const n of [5, 50]) {
+      const w = await withFiles(
+        Array.from({ length: n }, (_, i) => ({
+          path: `.github/workflows/w${String(i)}.yml`,
+          content: "on: [issues]",
+        })),
+      );
+      await drain(w, Date.now());
+      // Listening, and then those too, the files read and those registered.
+      for (const items of [n, 3 * n]) {
+        if (items > n) {
+          await setRef(w, "refs/heads/main", B, person);
+          await withAccess(w, ({ context }) => {
+            context.sql.exec("DELETE FROM actor_queue WHERE type = 'ci/learn'");
+          });
+        }
+        await open(w, "It breaks");
+        const m = await withAccess(
+          w,
+          ({ context }) =>
+            context.sql
+              .exec<{ payload: string }>(
+                "DELETE FROM actor_queue WHERE type = 'ci/trigger' RETURNING payload",
+              )
+              .toArray()[0],
+        );
+        if (m === undefined) throw new Error("no trigger queued");
+        const message = JSON.parse(m.payload) as CiDefaultOps.Message;
+        if (message.type !== "ci/trigger") throw new Error("not a trigger");
+        const r = await rowsOf(w.stub, () =>
+          withAccess(w, ({ context }) =>
+            CiDefaultOps.receiveTrigger(context, message, Date.now()),
+          ),
+        );
+        expect(r.read).toBeLessThanOrEqual(
+          ceiling.read + ceiling.each.read * items,
+        );
+        expect(r.written).toBeLessThanOrEqual(
+          ceiling.written + ceiling.each.written * items,
+        );
+      }
+    }
   });
 });
