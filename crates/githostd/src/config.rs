@@ -12,6 +12,9 @@ pub struct Config {
     /// Whose computer it is on githost, as `join` was told it. For the person to read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    /// Whether that account is an organization, whose computers are in its own settings.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub organization: bool,
     /// Sessions running at once, at most. githost never sends more; the runner refuses past it too.
     pub capacity: usize,
     /// Where agents' folders live (one per agent, kept across its sessions). Default `<home>/agents`.
@@ -106,6 +109,7 @@ impl Default for Config {
         Config {
             host: String::new(),
             account: None,
+            organization: false,
             capacity: 4,
             root: None,
             helper: None,
@@ -142,6 +146,15 @@ impl Config {
             return Err(format!("{}: `host` is required", p.display()));
         }
         Ok(c)
+    }
+
+    /// The page that lists this computer, for the person to open.
+    pub fn computers(&self) -> String {
+        let host = self.host();
+        match &self.account {
+            Some(org) if self.organization => format!("{host}/orgs/{org}/settings/runners"),
+            _ => format!("{host}/settings/runners"),
+        }
     }
 
     pub fn root(&self, home: &Path) -> PathBuf {
@@ -263,6 +276,21 @@ pub fn runner_token(home: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_computers_page_is_its_owners() {
+        let mut c = Config {
+            host: "https://githost.ai/".into(),
+            account: Some("acme".into()),
+            ..Config::default()
+        };
+        assert_eq!(c.computers(), "https://githost.ai/settings/runners");
+        c.organization = true;
+        assert_eq!(
+            c.computers(),
+            "https://githost.ai/orgs/acme/settings/runners"
+        );
+    }
 
     fn container(extra: &[(&str, &str)]) -> Config {
         let mut vars = vec![
