@@ -72,11 +72,11 @@ void test("a typical Codespaces file: env, features, commands, size", async () =
   });
   strictEqual(d.waitFor, "postCreateCommand");
   strictEqual(s.size, "standard-3");
-  // The base isn't built yet: githost's image, said.
-  strictEqual(s.image, undefined);
-  strictEqual(d.base, undefined);
+  // A common base: the image githost builds on it, with nothing said of it. Its user is vscode.
+  strictEqual(s.image, "devcontainers/typescript-node");
+  strictEqual(d.base, "typescript-node");
   const notes = d.notes.join("\n");
-  ok(notes.includes("typescript-node"), notes);
+  ok(!notes.includes("typescript-node"), notes);
   ok(notes.includes("forwardPorts is ignored"), notes);
   ok(notes.includes("remoteUser is ignored"), notes);
   ok(notes.includes("GITHOST_URL"), notes);

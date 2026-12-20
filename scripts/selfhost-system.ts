@@ -936,18 +936,15 @@ if (newImages.size > 0 && !keepImages)
       const tag = imageTag(dockerfile, root, c.target);
       const repo = `${accountId}/githost-${c.key}`;
       // A stage on a moving base (a devcontainer image): CI's newest build of this commit's layer,
-      // never built here, since its base is CI's to follow.
+      // never built here, since its base is CI's to follow. One CI hasn't pushed yet is left out of
+      // this deploy, and an agent asking for it starts on the standard image (engine agent-start.ts).
       if (c.base !== undefined) {
         const built = await newestBuilt(reg, repo, tag);
         if (built === undefined) {
-          const why = `${c.key}: the registry has no ${repo}:${tag}-<base> (CI's images.yml builds it on ${c.base} on main); deploy once CI has pushed it`;
-          if (plan) {
-            images[c.key] = `${REG}/${repo}@sha256:${"0".repeat(64)}`;
-            planStops.push(why);
-            say(`  ${c.key} ${tag}-…: not in the registry`);
-            continue;
-          }
-          fail(why);
+          say(
+            `  ${c.key} ${tag}-…: not in the registry yet (CI's images.yml builds it on ${c.base} on main); left out, so its agents start on the standard image`,
+          );
+          continue;
         }
         images[c.key] = `${REG}/${repo}@${built.digest}`;
         say(`  ${c.key}: ${built.tag} @${built.digest.slice(0, 19)}…`);
@@ -1225,7 +1222,11 @@ for (const w of WORKERS) {
   for (const k of r.kv)
     if (kvIds[rn(k.name)] === undefined)
       problems.push(`${workerName(w.role)}: no namespace ${rn(k.name)}`);
-  for (const c of r.containers)
+  // A devcontainer image CI hasn't built yet is left out (above); any other missing image is a fault.
+  const containers = r.containers.filter(
+    (c) => c.base === undefined || images[c.key] !== undefined,
+  );
+  for (const c of containers)
     if (images[c.key] === undefined)
       problems.push(`${workerName(w.role)}: no image for ${rn(c.name)}`);
   const resources: WorkerResources = {
@@ -1243,7 +1244,7 @@ for (const w of WORKERS) {
           : {}),
       })),
     },
-    containers: r.containers.map((c) => ({
+    containers: containers.map((c) => ({
       ...c,
       name: rn(c.name),
       image: images[c.key],
