@@ -28,6 +28,12 @@ const { group: g, field, action, open, openHref, closeHref } = Astro.props;
 const to = (field.iteration?.iterations ?? []).filter((it) => it.id !== g.key);
 const items = g.cells.flatMap((c) => c.rows.map((r) => r.itemId)).slice(0, MAX_PASTE);
 const id = `pj-move-${g.key}`;
+/** What's moving, named by its group, so the line reads on its own: "Iteration 2's 5 items". */
+const what = (() => {
+  const n = items.length === g.count ? (g.count === 1 ? "item" : `${String(g.count)} items`) : `first ${String(items.length)} of ${String(g.count)} items`;
+  if (g.key === "none") return items.length === g.count && g.count === 1 ? `the item with no ${field.name}` : `the ${n} with no ${field.name}`;
+  return items.length === g.count ? `${g.name}'s ${n}` : `the ${n} in ${g.name}`;
+})();
 ---
 {to.length > 0 && items.length > 0 && (open ? (
   <form method="post" action={action} class="pj-move" aria-labelledby={`${id}-l`} data-awaits>
@@ -39,7 +45,7 @@ const id = `pj-move-${g.key}`;
         <input type="hidden" name="was" value={g.key === "none" ? "" : g.key} />
       </>
     ))}
-    <label id={`${id}-l`} for={id} class="pj-move-l">Move {items.length === g.count ? (g.count === 1 ? "its item" : `its ${String(g.count)} items`) : `its first ${String(items.length)} of ${String(g.count)} items`} to</label>
+    <label id={`${id}-l`} for={id} class="pj-move-l">Move {what} to</label>
     <select id={id} name="raw" data-focus-on-load>
       {to.map((it) => <option value={it.id}>{it.title} · {iterationWords(it.startDate, it.duration)}</option>)}
     </select>
@@ -51,7 +57,8 @@ const id = `pj-move-${g.key}`;
 ))}
 <style>
   .pj-move { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); margin-inline-start: var(--space-parts); font-weight: var(--fw-normal); font-size: var(--text-sm); }
-  .pj-move select { max-width: 100%; }
+  /* An option's words can be longer than a phone is wide: the picker stays inside the screen. */
+  .pj-move select { max-width: min(100%, calc(100vw - 6rem)); }
   .pj-move-open { margin-inline-start: var(--space-parts); font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); white-space: nowrap; }
   .pj-move-open :global(.octicon) { margin-inline-end: var(--space-1); vertical-align: text-bottom; }
   .pj-move-open:hover { color: var(--fg-accent); }
