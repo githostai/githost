@@ -435,9 +435,15 @@ async function putAccountGrant(
     person === undefined
       ? undefined
       : person.id === agent.owner_id ||
-          (await getTree(auth, { accountId: agent.id })).chain.includes(
-            person.id,
-          )
+          (
+            await getTree(
+              {
+                AccountDomain: call.env.AccountDomain,
+                token: (await adminAccess(call.env, caller, req, "tree")).token,
+              },
+              { accountId: agent.id },
+            )
+          ).chain.includes(person.id)
         ? person
         : undefined;
   const by =
