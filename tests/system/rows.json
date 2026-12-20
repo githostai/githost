@@ -35,7 +35,8 @@
     "AccountDomain POST /connector/token": "A code's exchange counts the standing connections (at most 100) by reading every connection the person ever made, a row each (connector-sql.ts countStanding), and ended connections are never removed.",
     "AccountDomain GET /connector/grants": "It reads every connection the person ever made, a row each, to find the at most 100 that stand (connector-sql.ts selectStanding), and ended connections are never removed.",
     "AccountDomain DELETE /connector/grants/:id": "It ends every token the connection ever issued, about 4 rows read and 1 written each (connector-sql.ts revokeGrant). A refresh adds a pair, so a connection used for a year has issued thousands, and rotated tokens are kept, unrevoked, to catch a reused refresh token.",
-    "AccountDomain POST /connector/revoke": "As DELETE /connector/grants/:id: it ends every token the connection ever issued, which grows with its refreshes."
+    "AccountDomain POST /connector/revoke": "As DELETE /connector/grants/:id: it ends every token the connection ever issued, which grows with its refreshes.",
+    "RepoDomain POST /forks/merge-upstream": "It reads the fork's own pack list about seven times over (listed twice, the merge planner's size checks, the strays and the hidden): about 7 rows a pack for a fast-forward and 11 for a merge, 1,503 read at 200 packs against 115 at 2 (apps/repo/test/forks-upstream-rows.test.ts). Nothing caps a repository's packs but repacking, which keeps them few. The packs it borrows are capped by MAX_LENT_PACKS, counted as its each."
   },
   "left": {
     "git push, one commit": {

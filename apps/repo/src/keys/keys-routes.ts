@@ -146,6 +146,9 @@ const KEYS_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Let the repository's mirror push with the key, through the engine's key door: Keys.MirrorBody (the write alone; who gives it is its actor). Keys.View.",
+    // Measured in repo's own suite (rows-from-units, 2026-12-20): one key's rows (selectMirror by its
+    // number), nothing that grows.
+    rows: { read: 50, written: 16 },
   },
   {
     aspect: "keys",
@@ -155,6 +158,9 @@ const KEYS_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Take it away from the mirror: its next use fails, and no push starts with it. 204; 404 when it wasn't given.",
+    // Measured in repo's own suite (rows-from-units, 2026-12-20): one key's rows (selectMirror by its
+    // number), nothing that grows.
+    rows: { read: 30, written: 16 },
   },
   {
     aspect: "keys",
@@ -164,6 +170,9 @@ const KEYS_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "For Repo's mirror: this repository's key :name as a stand-in takes it, and who gave it to the mirror: Keys.MirrorKeyAnswer, both null unless it's given to the mirror now. Never a key.",
+    // Measured in repo's own suite (rows-from-units, 2026-12-20): one key's rows (selectMirror by its
+    // number), nothing that grows.
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "keys",
@@ -405,6 +414,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Let the repository's mirror push with a key (secrets:write, a person who chose to): {}. Keys.View.",
+    // It asks can() and passes the write to the Keys object, whose rows are its own route's.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "keys",
@@ -414,6 +425,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Take a key away from the repository's mirror (secrets:write). 204; 404 when it wasn't given.",
+    // It asks can() and passes the write to the Keys object, whose rows are its own route's.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "keys",
@@ -501,6 +514,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Let the repository's mirror push with a key, by its name (secrets:write, a person who chose to): {}. Keys.View.",
+    // It asks can() and passes the write to the Keys object, whose rows are its own route's.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "keys",
@@ -510,6 +525,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Take a key away from the repository's mirror, by its name (secrets:write). 204; 404 when it wasn't given.",
+    // It asks can() and passes the write to the Keys object, whose rows are its own route's.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "keys",
