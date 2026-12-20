@@ -56,7 +56,7 @@ const FORKS_ROUTES: readonly Route[] = [
     aspect: "forks",
     method: "GET",
     path: "/forks/upstream",
-    accepts: [anonymous, principal, COLLAB],
+    accepts: [anonymous, principal, job, COLLAB],
     subrequests: 4,
     // can()'s roles and grants, the network row, the branch's ref, and the grant's live packs
     // (kept few by repacking): nothing written.

@@ -92,8 +92,10 @@ function matchRoute(
 
 function accepted(a: Accepts, opened: OpenedClaims | undefined): boolean {
   switch (a.kind) {
+    // A caller with no claims. Claims are taken by the entry that names them, or not at all: handlers read
+    // who's acting from them, so none reaches one whose route doesn't say it takes them.
     case "anonymous":
-      return true;
+      return opened === undefined;
     case "principal":
       return (
         opened !== undefined &&
@@ -131,7 +133,10 @@ function accepted(a: Accepts, opened: OpenedClaims | undefined): boolean {
 }
 
 /** 401 unless the claims are one the route accepts. */
-function requireAccepted(route: Route, opened: OpenedClaims | undefined): void {
+function requireAccepted(
+  route: Pick<Route, "accepts">,
+  opened: OpenedClaims | undefined,
+): void {
   if (route.accepts.some((a) => accepted(a, opened))) return;
   // A CI job's token is a good credential that this route isn't for: 403, so its client isn't sent
   // for another (a workflow's GITHUB_TOKEN, as GitHub words it).

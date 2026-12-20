@@ -5,6 +5,7 @@
 import {
   anonymous,
   FRONTS,
+  job,
   principal,
   service,
   type Route,
@@ -20,7 +21,7 @@ const PROTECTION_ROUTES: readonly Route[] = [
     aspect: "protection",
     method: "GET",
     path: "/rules",
-    accepts: [anonymous, principal, COLLAB],
+    accepts: [anonymous, principal, job, COLLAB],
     subrequests: 2,
     summary:
       "Every protected pattern with its rule (contents:read), for GitHub's rulesets and the rules on a branch: {rules: Protection.Val[], actors}. With ?actors=1, actors says whether the caller may change the rules (rules:admin), for a ruleset's bypass_actors; else false.",
