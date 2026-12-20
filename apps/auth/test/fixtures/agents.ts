@@ -456,6 +456,7 @@ const rebuild = {
     creator: "mona",
     grant: "pending",
     token: false,
+    stopped: null,
   },
   status: 201,
   answer: {

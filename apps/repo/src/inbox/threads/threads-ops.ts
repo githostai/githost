@@ -318,7 +318,7 @@ function readKeys(
   now: number,
 ): void {
   context.storage.transactionSync(() => {
-    SlotsOps.readSubjects(context, keys);
+    SlotsOps.readSubjects(context, keys, now);
     ThreadsSql.readKeys(context.sql, keys, now);
   });
 }

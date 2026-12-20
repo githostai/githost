@@ -1810,7 +1810,7 @@ function stoppedPrincipal(claims: Claims): ClaimsPrincipal | undefined {
     : undefined;
 }
 
-/** What a stopped agent hears for anything but reading and saving its work (getAuthClaims, repo's can()). */
+/** What a stopped agent hears for anything but saving its work (getAuthClaims, repo's can()). */
 function stoppedRefusal(login: string, stopped: ClaimsStopped): HttpError {
   return new HttpError({
     status: 403,
@@ -1819,7 +1819,7 @@ function stoppedRefusal(login: string, stopped: ClaimsStopped): HttpError {
       stopped.by +
       " stopped you at " +
       new Date(stopped.at).toISOString().replace(/\.\d+Z$/, "Z") +
-      ". You can read, and save your work to a new branch under ended/" +
+      ". You can save your work to a new branch under ended/" +
       login.toLowerCase() +
       "/ in a repository you can write to. Everything else waits until you're started again",
   });
