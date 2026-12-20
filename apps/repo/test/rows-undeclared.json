@@ -190,7 +190,6 @@
   "RepoDomain POST /deployments/:deploymentId(\\d+)/statuses",
   "RepoDomain POST /forks/head-gone",
   "RepoDomain POST /forks/lend",
-  "RepoDomain POST /forks/merge-upstream",
   "RepoDomain POST /forks/readers",
   "RepoDomain POST /forks/snapshot",
   "RepoDomain POST /forks/synchronized",
