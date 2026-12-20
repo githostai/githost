@@ -3356,6 +3356,36 @@ try {
       done,
     );
     await picture(page, "panel-saved.desk-light");
+    await page
+      .locator("#pj-pane-comment")
+      .fill("Night crew signed off: *ship it*.");
+    await page.getByRole("button", { name: "Comment" }).click();
+    await page.waitForLoadState("load");
+    await page.locator("#pj-pane").waitFor();
+    const thread = await page.locator(".pj-pane-comment").allInnerTexts();
+    check(
+      "a comment posted from the panel shows in it",
+      thread.some((t) => t.includes("Night crew signed off: ship it.")) &&
+        (await flash(page)).some((t) => t.includes("Commented.")),
+      thread,
+    );
+    await page.getByText("Edit title and description").click();
+    await page
+      .locator("#pj-pane-ebody")
+      .fill("Each crew sees **its own** shifts, nobody else's.");
+    await page
+      .locator(".pj-pane-edit")
+      .getByRole("button", { name: "Save" })
+      .click();
+    await page.waitForLoadState("load");
+    await page.locator("#pj-pane").waitFor();
+    const text = await page.locator("#pj-pane").innerText();
+    check(
+      "the description edited in the panel is saved",
+      text.includes("Each crew sees its own shifts, nobody else's."),
+      text.slice(0, 400),
+    );
+    await four("panel-thread", at);
   });
 
   await section("order", async () => {

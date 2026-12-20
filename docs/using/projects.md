@@ -52,8 +52,9 @@ given the column's or group's value it was made from.
 Click a draft to edit its title and text beside the view. When it's ready to be worked on,
 **Convert to issue** opens it as an issue in the repository you choose.
 
-Click an issue or pull request to read it beside the view: its description, its last ten comments, and
-the Project's own fields, which you can set there and save together. **Open it to reply** goes to its page.
+Click an issue or pull request to work on it beside the view: read its description and its last ten
+comments, add a comment, edit its title and description, and set the Project's own fields, saved together.
+Its repository decides who may comment and edit, as on its own page. **Open issue** goes to that page.
 
 An issue stays where it was. The Project shows its title, people, labels and state as they are now, and
 closing it sets its Status to Done. To set another status then, or none, choose **Workflows** in the

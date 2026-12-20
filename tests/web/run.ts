@@ -14560,6 +14560,51 @@ jobs:
         `the issue's panel: ${issuePane.status}`,
       );
       inBudget(issuePaneAt, issuePane);
+      // A comment, and an edit of its title, from the panel: as the issue's own page makes them.
+      const issueItemAt = `${base}/items/${String(issueItem)}`;
+      const said = await b.post(issueItemAt, {
+        op: "comment",
+        back: issuePaneAt,
+        body: "Then the **milestones**.",
+      });
+      expect(
+        said.status === 303 && (said.location ?? "").includes("Commented"),
+        `the panel's comment: ${said.status} ${said.location}`,
+      );
+      inBudget(issueItemAt, said);
+      const renamed = await b.post(issueItemAt, {
+        op: "edit",
+        back: issuePaneAt,
+        title: "Wire the importer, labels first",
+        title_was: "Wire the importer",
+        body: "",
+        body_was: "",
+      });
+      expect(
+        renamed.status === 303,
+        `the panel's edit: ${renamed.status} ${renamed.location}`,
+      );
+      inBudget(issueItemAt, renamed);
+      const stale = await b.post(issueItemAt, {
+        op: "edit",
+        back: issuePaneAt,
+        title: "Wire the importer again",
+        title_was: "Wire the importer",
+        body: "",
+        body_was: "",
+      });
+      expect(
+        stale.status === 409 &&
+          shows(stale.html, "Someone changed it since you opened it"),
+        `an edit from a stale panel: ${stale.status}`,
+      );
+      const commented = await b.get(issuePaneAt);
+      // The title reaches the Project's copy by a message from its repository, so only the
+      // comment, read from the repository itself, is asked for at once.
+      expect(
+        commented.html.includes("<strong>milestones</strong>"),
+        "the panel shows the comment posted from it",
+      );
       const itemAt = `${base}/items/${draft}`;
       const edit = await b.post(itemAt, {
         op: "draft",

@@ -134,6 +134,12 @@ repository beside the text, as the caller, names their authors in one call, and 
 one `bodies` call. A comment the caller can't read leaves the panel without comments, not without the rest. Its fields
 form is the one an issue's sidebar opens (`ItemFields`, lib/projects/item-fields.ts), posting `op=fields` to the item:
 only the fields whose value changed from the one drawn are written, so a field someone else set meanwhile stays theirs.
+A comment (`op=comment`) and an edit of the title and text (`op=edit`) post to the item too, and go to the issue's
+repository as the viewer, through the same writes its own page makes (lib/repo/collab-writes.ts). An edit sends only
+what was changed, with what the panel showed (lib/edit-conflict.ts), so the repository refuses (409) a text someone
+changed since. The panel's title is the Project's copy, which reaches it by a message from the repository and can lag
+a moment behind an edit; a title edited in that moment is refused, never written over. A refused comment or edit
+draws the panel again with what was typed in its form.
 
 ## Workflows
 
