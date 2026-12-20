@@ -540,7 +540,9 @@ async function sealLive(
   const { context } = access;
   const runner = requireLiveRunner(context, found);
   const entity = context.entity;
-  if (runner.lastUsedAt === null || now - runner.lastUsedAt > Runner.SEEN_MS)
+  const every =
+    runner.link?.open === true ? Credential.TOUCH_MS : Runner.SEEN_MS;
+  if (runner.lastUsedAt === null || now - runner.lastUsedAt > every)
     RunnerSql.touch(context.sql, runner, now);
   const seal = await CredentialOps.sealRunner(context, {
     runner: runner.id,

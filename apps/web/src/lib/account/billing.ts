@@ -1,6 +1,6 @@
 // Plans and billing on auth's plan client, with the viewer's seal: an account's plan and this
-// month's usage, its subscription, and the Stripe Checkout or portal to send the browser to (the
-// gateway's /user/plan, /orgs/:org/plan and billing routes). Whether the host has plans or
+// month's usage, its subscription, and the Stripe Checkout or portal to send the browser to.
+// Whether the host has plans or
 // billing at all is the sign-in info's (plans null: none; billing false: none), which the
 // request reads once. auth decides who may read what: an account's own person, an agent's
 // person owner (an agent reads its owner's plan), an organization's owners; others get a 404.
@@ -181,7 +181,7 @@ export async function billingRedirect(
       );
     });
   if (action === "billing-portal") return (await portal()).url;
-  // A 409 (already subscribed) or 422 (no price) comes back to the page as main said it.
+  // A 409 (already subscribed) or 422 (no price) comes back to the page in auth's words.
   return (
     await s.withSeal(async (on) => {
       s.budget.spend("auth billing checkout");

@@ -457,7 +457,7 @@ function Row({
         <p className="fe-line">
           {showWho && (
             <>
-              {/* An agent by its bare name where "for <owner>" follows or goes without saying (#392), its login in the title. */}
+              {/* An agent by its bare name where "for <owner>" follows or goes without saying (program#392), its login in the title. */}
               <a
                 className="fe-name"
                 href={accountPath(e.agent, e.kind)}

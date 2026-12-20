@@ -18,6 +18,8 @@ export interface ListedRow {
   readonly readme: string | null;
   readonly items: number;
   readonly fields: number;
+  readonly status?: string | null | undefined;
+  readonly target_date?: string | null | undefined;
   readonly created_at: number;
   readonly updated_at: number;
   readonly repos: readonly number[];
