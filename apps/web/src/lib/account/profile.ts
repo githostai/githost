@@ -307,17 +307,27 @@ export async function personRepoRows(
   };
 }
 
-/** The live ones of an account's tokens, as a Credentials card lists them. */
+/**
+ * The live ones of an account's tokens, as a Credentials card lists them: an agent's say who made
+ * each (`loginOf`), since whoever did may hold it still.
+ */
 const liveTokens = (
   list: Credential.TokenList,
   now: number,
+  loginOf?: (id: number) => string,
 ): ShownCredential[] =>
   list.tokens
     .filter(
       (t) =>
         t.revokedAt === null && (t.expiresAt === null || t.expiresAt > now),
     )
-    .map((t) => ({ id: t.tokenId, name: t.name, expiresAt: t.expiresAt }));
+    .map((t) => ({
+      id: t.tokenId,
+      name: t.name,
+      expiresAt: t.expiresAt,
+      madeBy:
+        t.madeBy === null || loginOf === undefined ? null : loginOf(t.madeBy),
+    }));
 
 /**
  * When an agent's last token ended, when that leaves it paused: its tokens that weren't revoked have
@@ -375,6 +385,8 @@ export interface ShownCredential {
   readonly id: string;
   readonly name: string;
   readonly expiresAt: number | null;
+  /** The login of who made it; null: nobody named, or a person's own, which they made. */
+  readonly madeBy: string | null;
 }
 
 /** One part of an agent's budget: whose, and what of it is left, in dollars. */
@@ -1101,6 +1113,9 @@ export async function agentProfile(
     ...pullEntries.flatMap((e) => e.pull?.waitingOn.accounts ?? []),
     ...(goal === null ? [] : [goal.setBy]),
     ...(call === null ? [] : [call.by]),
+    ...(tokens?.tokens ?? []).flatMap((t) =>
+      t.madeBy === null || t.revokedAt !== null ? [] : [t.madeBy],
+    ),
   ];
   const [{ who, personRevoked }, repo] = await Promise.all([
     peopleStanding(s, ids),
@@ -1404,7 +1419,7 @@ export async function agentProfile(
             ),
           },
     runners,
-    tokens: tokens === null ? null : liveTokens(tokens, Date.now()),
+    tokens: tokens === null ? null : liveTokens(tokens, Date.now(), loginOf),
     pausedSince:
       tokens === null || account.revokedAt !== null
         ? null

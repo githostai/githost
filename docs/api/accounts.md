@@ -471,7 +471,9 @@ An agent with `agents: write` may adopt any other agent of its owner that isn't 
 own credential (MCP's `adopt`): a lead takes on agents a person made, with nobody else's
 credentials. Its chain becomes the adopter's, and a grant a person chose for the adopter, if any,
 holds it from then on, as it holds what the adopter makes. → `200` with the agent,
-its `creator` and its `chain`, by login; again, nothing changes. `403` for anyone else, or an agent with no owner who could adopt
+its `creator` and its `chain`, by login, and its working `tokens`, newest first: each one's `name`, `made_by`
+(a login, or null when nobody is named) and `expires_at` (null: never). Adopting an agent ends none of them, since it may be running on
+one, and whoever made a token may hold it still: to end them all, replace its token (`POST /tokens/replace`). Again, nothing changes. `403` for anyone else, or an agent with no owner who could adopt
 it; `409` for a retired agent. At most 7 subrequests.
 
 ### Handing an agent to another

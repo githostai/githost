@@ -708,7 +708,7 @@ const haltRunner = live === undefined ? null : (() => {
                   ) : (
                     <ul class="pf-tokens">
                       {tokens.map((t) => (
-                        <li><span class="mono">{t.name}</span> · {t.expiresAt === null ? "never expires" : expiresSoon(t.expiresAt, now) ? <Label size="sm" variant="attention">Expires <Time at={t.expiresAt} format="words" /></Label> : <>expires <Time at={t.expiresAt} format="date" /></>}</li>
+                        <li><span class="mono">{t.name}</span>{t.madeBy !== null && <> · made by {t.madeBy}</>} · {t.expiresAt === null ? "never expires" : expiresSoon(t.expiresAt, now) ? <Label size="sm" variant="attention">Expires <Time at={t.expiresAt} format="words" /></Label> : <>expires <Time at={t.expiresAt} format="date" /></>}</li>
                       ))}
                     </ul>
                   ))}
