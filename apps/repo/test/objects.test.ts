@@ -19,6 +19,7 @@ import * as ObjectsSql from "../src/objects/objects-sql.ts";
 import * as ForksSql from "../src/forks/forks-sql.ts";
 import { visibleAmong, visibleQueries } from "../src/packs/readable-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
+import type * as PacksActor from "../src/packs/packs-actor.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
@@ -30,6 +31,8 @@ import {
   withCollab,
 } from "./fixtures/collab-world.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
+import { waitingIn } from "./fixtures/queue.ts";
+import { writePacksByHand } from "./fixtures/packs.ts";
 
 const MAIN = "a".repeat(40);
 const BLOB = "1".repeat(40);
@@ -231,12 +234,9 @@ const rows = (w: World) =>
     .toArray();
 
 const settled = (w: World): number[] =>
-  w.access.context.sql
-    .exec<{ payload: string }>(
-      "SELECT payload FROM actor_queue WHERE type = 'packs/settle' ORDER BY messageId",
-    )
-    .toArray()
-    .map((r) => (JSON.parse(r.payload) as { bytes: number }).bytes);
+  waitingIn(w.access.context.sql)
+    .filter((m): m is PacksActor.SettleMessage => m.type === "packs/settle")
+    .map((m) => m.bytes);
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -320,7 +320,8 @@ describe("POST /objects", () => {
         PacksSql.select(sql).find((p) => p.key === "r1001/hidden.pack")
           ?.stray ?? [];
       const clear = () =>
-        sql.exec(
+        writePacksByHand(
+          sql,
           "UPDATE packs SET stray = NULL WHERE key = 'r1001/hidden.pack'",
         );
       w.reached.add(STRANGER);
@@ -629,7 +630,7 @@ describe("POST /objects", () => {
       w.during = () => {
         w.during = () => {};
         PacksSql.addRewritten(sql, "r1001/0.pack");
-        sql.exec("UPDATE packs SET key = 'r1001/1.pack'");
+        writePacksByHand(sql, "UPDATE packs SET key = 'r1001/1.pack'");
       };
       const { oid } = await make(w, blob);
       return {
@@ -778,6 +779,41 @@ describe("POST /objects/ref", () => {
       await expect(point(full, "refs/heads/new", MAIN)).rejects.toMatchObject(
         refusal,
       );
+    });
+  });
+
+  it("records no receive, and leaves no pack to clear when it's refused, since it stores none", async () => {
+    const out = await withCollab(async (base) => {
+      const w = world(base);
+      const { sql } = w.access.context;
+      await make(w, commit(MAIN));
+      await make(w, blob);
+      // Each receive a row was written for, by a trigger, since a taken one is gone.
+      sql.exec("CREATE TABLE seen (id TEXT)");
+      sql.exec(
+        "CREATE TRIGGER seen_receive AFTER INSERT ON receives BEGIN INSERT INTO seen VALUES (NEW.id); END",
+      );
+      const before = settled(w).length;
+      await point(w, "refs/heads/x", COMMIT);
+      // Refused as it commits, once the engine has said what it is.
+      const why = await refused(point(w, "refs/heads/y", BLOB));
+      const count = (table: string): number =>
+        sql.exec<{ n: number }>(`SELECT count(*) AS n FROM ${table}`).one().n;
+      return {
+        why,
+        receives: count("seen"),
+        garbage: count("pack_garbage"),
+        // What each reserved is given back.
+        released: settled(w).slice(before),
+        ref: RefsSql.select(sql, "refs/heads/x")?.oid,
+      };
+    });
+    expect(out).toEqual({
+      why: "422 branch must point to a commit",
+      receives: 0,
+      garbage: 0,
+      released: [0, 0],
+      ref: COMMIT,
     });
   });
 

@@ -7,7 +7,9 @@
 // artifacts (actions:read), and deletes them (actions:write); the bytes go through the releases
 // aspect's delete queue, and the owner's storage is settled through its settle queue.
 import { HttpError } from "@githost/lib/http-error";
+import { MAX_SKIP } from "@githost/lib/page-skip";
 import * as Queue from "@githost/lib/queue";
+import { countItems } from "@githost/lib/row-meter-part";
 import { storageKey } from "../git/git-fetch.ts";
 import { JOB_GRANT_MS } from "../repo/mint.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -498,15 +500,22 @@ function shown(
 }
 
 /**
- * GET /ci/artifacts[?run=&name=&per_page=&page=]: ready and expired artifacts, newest first, the
- * repository's or one run's (404 for a run it doesn't have), and how many there are.
+ * GET /ci/artifacts[?run=&name=&per_page=&page=&cursor=]: ready and expired artifacts, newest
+ * first, the repository's or one run's (404 for a run it doesn't have), how many there are, and the
+ * cursor of the next page. The total is of the repository's newest MAX_SKIP, as far as a page's
+ * number reaches; a cursor goes on past them, and carries the first page's total.
  */
 function listArtifacts(
   access: Repo.ContextAccess,
   f: { readonly runId: number | undefined; readonly name: string | undefined },
   perPage: number,
   page: number,
-): { readonly total: number; readonly artifacts: Ci.ArtifactVal[] } {
+  after: Ci.ArtifactsAfter | undefined,
+): {
+  readonly total: number;
+  readonly artifacts: Ci.ArtifactVal[];
+  readonly next: Ci.ArtifactsAfter | null;
+} {
   const { context } = access;
   if (
     f.runId !== undefined &&
@@ -514,13 +523,16 @@ function listArtifacts(
       undefined
   )
     notFound("workflow run not found");
-  const { total, rows } = ArtifactsSql.selectListed(
+  const { total, rows, looked, next } = ArtifactsSql.selectListed(
     context.sql,
     f,
     perPage,
     (page - 1) * perPage,
+    MAX_SKIP,
+    after,
   );
-  return { total, artifacts: rows.map((r) => shown(context, r)) };
+  countItems(looked);
+  return { total, artifacts: rows.map((r) => ArtifactsSql.valOf(r, r)), next };
 }
 
 /** A listed artifact (ready or expired), else 404. */
@@ -575,22 +587,48 @@ function deleteArtifact(
 ): void {
   const { context } = access;
   context.storage.transactionSync(() => {
-    const row = listed(context, artifactId);
-    ArtifactsSql.setState(context.sql, artifactId, "deleted", now);
-    if (row.state !== "ready") return;
-    ReleasesActor.enqueueDelete(
-      context,
-      [artifactKey(row.repoId, artifactId)],
-      now,
-    );
+    dropListed(context, [listed(context, artifactId)], now);
+  });
+}
+
+/** These listed artifacts, deleted, in the caller's transaction. */
+function dropListed(
+  context: Repo.Context,
+  rows: readonly ArtifactsSql.ArtifactRow[],
+  now: number,
+): void {
+  const stored = rows.filter((a) => a.state === "ready");
+  for (const a of rows)
+    ArtifactsSql.setState(context.sql, a.artifactId, "deleted", now);
+  for (const a of stored)
     ReleasesActor.enqueueSettle(
       context,
-      "artifact-gone:" + String(artifactId),
-      -row.bytes,
+      "artifact-gone:" + String(a.artifactId),
+      -a.bytes,
       undefined,
       now,
     );
-  });
+  ReleasesActor.enqueueDelete(
+    context,
+    stored.map((a) => artifactKey(a.repoId, a.artifactId)),
+    now,
+  );
+}
+
+/**
+ * Up to `limit` of a deleted run's listed artifacts, deleted, in the caller's transaction. Whether a
+ * full batch went, so the caller asks again. One still uploading is ci/abandon-artifact's.
+ */
+function dropOfRun(
+  context: Repo.Context,
+  runId: number,
+  limit: number,
+  now: number,
+): boolean {
+  const rows = ArtifactsSql.selectOfRun(context.sql, runId, limit);
+  countItems(rows.length);
+  dropListed(context, rows, now);
+  return rows.length === limit;
 }
 
 /**
@@ -601,6 +639,7 @@ function deleteArtifact(
 function expireArtifacts(context: Repo.Context, now: number): boolean {
   return context.storage.transactionSync(() => {
     const due = ArtifactsSql.selectDue(context.sql, now, EXPIRE_BATCH);
+    countItems(due.length);
     for (const a of due) {
       ArtifactsSql.setState(
         context.sql,
@@ -639,6 +678,7 @@ function receiveExpiry(context: Repo.Context, now: number): Promise<void> {
 export type { AbandonArtifactMessage, ExpireArtifactsMessage };
 export {
   ABANDON_MS,
+  EXPIRE_BATCH,
   receiveAbandon,
   runnerArtifacts,
   runnerZip,
@@ -656,6 +696,7 @@ export {
   artifactZip,
   completeArtifact,
   deleteArtifact,
+  dropOfRun,
   expireArtifacts,
   getArtifact,
   listArtifacts,

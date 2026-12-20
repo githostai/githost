@@ -4,6 +4,7 @@
 // the way, a count of what confirming lets go of follows, named by kind.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import type {
@@ -24,6 +25,9 @@ import { moveRef } from "./fixtures/ref-moves.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 
+/** A reachable set no job here asked for: a scan that reports it leaves the set in force as it was. */
+const UNASKED_REACH = "r0/unasked.reach";
+
 function stub(repoId: number): DurableObjectStub<RepoDomain> {
   return env.RepoDomain.getByName(
     "r" + String(repoId),
@@ -35,7 +39,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -55,7 +59,7 @@ async function repository(
 ): Promise<void> {
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
     instance.ports = {
-      ...instance.portsOf(),
+      ...instance.portsOf(reads(env.directory)),
       engine: {
         ...noEngine,
         async putRoots(_granted, key, roots, bytes) {
@@ -253,7 +257,7 @@ describe("removing a commit for good: the look", () => {
         result: {
           ok: true,
           kind: "scan",
-          value: { packs: [], reachable: 1, missing: 0 },
+          value: { packs: [], reachable: 1, missing: 0, reach: UNASKED_REACH },
         },
       });
       await JobsOps.swap(c, { type: "packs/swap", jobId: scan.job_id });
@@ -591,7 +595,7 @@ describe("removing a commit for good: confirming", () => {
         commentsUnchecked: 0,
       });
       // The let-go rounds don't use up the clearing steps, and they don't use up the rounds: at
-      // the last step, what one answer can't name is counted, never passed over (rev-git).
+      // the last step, what one answer can't name is counted, never passed over.
       c.sql.exec(
         "UPDATE commit_removals SET clears = 199, rounds = 20 WHERE id = ?",
         id,

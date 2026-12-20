@@ -236,7 +236,7 @@ class FakeRepoDomainBase extends DurableObject<Env> {
     // How a repository keeps its sessions' transcripts: the days a test stored (`transcriptDays`), why its
     // config didn't parse (`configError`),
     // or down (`down`), once.
-    if (request.method === "GET" && url.pathname === "/record/transcripts") {
+    if (request.method === "GET" && url.pathname === "/starts/transcripts") {
       if ((await this.ctx.storage.get<boolean>("down")) === true) {
         await this.ctx.storage.delete("down");
         return Response.json(
@@ -254,7 +254,7 @@ class FakeRepoDomainBase extends DurableObject<Env> {
     // the acting claims it was asked with.
     // Whether a start may read a role's guide, without reading it: 404 to anyone it hides from
     // (`hidden`).
-    if (request.method === "GET" && url.pathname === "/record/guide/check") {
+    if (request.method === "GET" && url.pathname === "/starts/guide/check") {
       if ((await this.ctx.storage.get<boolean>("hidden")) === true)
         return Response.json(
           { type: "not-found", message: "Not found" },
@@ -264,7 +264,7 @@ class FakeRepoDomainBase extends DurableObject<Env> {
     }
     // A repository's devcontainer.json, as a start reads it: what a test stored (`devcontainer`), else
     // none. `devcontainerFor` keeps whom it was read for.
-    if (request.method === "GET" && url.pathname === "/record/devcontainer") {
+    if (request.method === "GET" && url.pathname === "/starts/devcontainer") {
       await this.ctx.storage.put("devcontainerFor", {
         owner: url.searchParams.get("owner"),
         agent: url.searchParams.get("agent"),
@@ -274,7 +274,7 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         (await this.ctx.storage.get<unknown>("devcontainer")) ?? null,
       );
     }
-    if (request.method === "GET" && url.pathname === "/record/guide") {
+    if (request.method === "GET" && url.pathname === "/starts/guide") {
       if ((await this.ctx.storage.get<boolean>("down")) === true) {
         await this.ctx.storage.delete("down");
         return Response.json(
@@ -348,6 +348,11 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         unreached:
           left > 0 &&
           (await this.ctx.storage.get<boolean>("unreached")) === true
+            ? 1
+            : 0,
+        // What the person above its creator took instead, when a test says so (`above`).
+        above:
+          left > 0 && (await this.ctx.storage.get<boolean>("above")) === true
             ? 1
             : 0,
         more: left > 1,

@@ -3,6 +3,7 @@
 // slot's settle is construction's queued message, run here by draining the Domain's queue.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -101,6 +102,9 @@ function fakeTenant(): FakeTenant {
           warnings: [],
         }),
       teamIds: async () => [],
+      startable: async (_home, b) => ({
+        states: b.agents.map(() => "could" as const),
+      }),
       expandTeams: async () => ({ members: [], next: null }),
       approvers: () => Promise.resolve([]),
       owns: async () => false,
@@ -165,7 +169,7 @@ async function drain(repoId: number, tenant: FakeTenant): Promise<void> {
     domain(repoId),
     async (instance: RepoDomain, state: DurableObjectState) => {
       // The context the construction made carries the Worker's ports: rebuilt with the fake's.
-      const ports = instance.portsOf();
+      const ports = instance.portsOf(reads(env.directory));
       instance.ports = { ...ports, tenant: tenant.port };
       instance.context = undefined;
       state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
@@ -224,9 +228,10 @@ describe("POST /repos", () => {
         },
       ),
     ).toMatchObject({ actor: OTHER, payload: { restore: true } });
-    // No creator to judge, and no maker given a role: it's the owner's.
+    // No creator to judge, and no maker given a role: it's the owner's. How many it may have doesn't
+    // refuse it (usage-ops reserve), since that can have been set below what it had.
     expect(tenant.reserves.map((r) => r.body)).toEqual([
-      { repoId, bytes: 0, use: "push", repo: true },
+      { repoId, bytes: 0, use: "push", repo: true, restored: true },
     ]);
     expect((await create(await claim(), body, tenant)).status).toBe(422);
   });
@@ -339,7 +344,7 @@ describe("POST /repos", () => {
     if (!isCreated(home.body)) throw new Error("not a create's answer");
     const { repoId } = home.body;
     const told = await runInDurableObject(domain(repoId), (d: RepoDomain) => {
-      const context = d.initContext();
+      const context = d.initContext(reads(env.directory));
       return context === undefined
         ? []
         : ReplicationOps.pending(context).map((r): unknown =>

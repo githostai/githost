@@ -8,11 +8,14 @@ import type { Migration } from "@githost/lib/migrate";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import migration0003 from "../../migrations/ledger/0003-tables.sql";
+import marks0001 from "../../migrations/ledger-marks/0001-marks.sql";
 import * as Ledger from "./ledger.ts";
 
 /** The ledger aspect's migrations, spread into the Domain's list. Append only. */
 const ledgerMigrations: readonly Migration[] = [
   { aspect: "ledger", version: 3, name: "tables", sql: migration0003 },
+  // How far each container's reports are counted: a column of SpendTold, an aspect of its own.
+  { aspect: "ledger-marks", version: 1, name: "marks", sql: marks0001 },
 ];
 
 const COLUMNS =
@@ -123,7 +126,11 @@ interface Counting {
   readonly runs: readonly Ledger.Run[];
   /** undefined: it has counted none. */
   readonly counted: readonly string[] | undefined;
+  readonly marks: Marks;
 }
+
+/** The last report counted of each container's, by its stream: {stream: seq}. */
+type Marks = Readonly<Record<string, number>>;
 
 /** What a change to the ledger writes with the sums, on their one row. */
 interface Change {
@@ -131,12 +138,17 @@ interface Change {
   readonly own?: number | undefined;
   readonly runs?: readonly Ledger.Run[] | undefined;
   readonly counted?: readonly string[] | undefined;
+  readonly marks?: Marks | undefined;
 }
 
 function selectCounting(sql: SqlStorage, accountId: number): Counting {
   const row = sql
-    .exec<{ runs: string | null; counted: string | null }>(
-      "SELECT runs, counted FROM SpendTold WHERE accountId = ?",
+    .exec<{
+      runs: string | null;
+      counted: string | null;
+      marks: string | null;
+    }>(
+      "SELECT runs, counted, marks FROM SpendTold WHERE accountId = ?",
       accountId,
     )
     .toArray()[0];
@@ -146,27 +158,39 @@ function selectCounting(sql: SqlStorage, accountId: number): Counting {
       row === undefined || row.counted === null
         ? undefined
         : (JSON.parse(row.counted) as readonly string[]),
+    marks: JSON.parse(row?.marks ?? "{}") as Marks,
   };
+}
+
+/** Write the marks alone, for what's counted or let go with no change to the ledger: one row. */
+function setMarks(sql: SqlStorage, accountId: number, marks: Marks): void {
+  sql.exec(
+    "INSERT INTO SpendTold (accountId, marks) VALUES (?, ?) " +
+      "ON CONFLICT (accountId) DO UPDATE SET marks = excluded.marks",
+    accountId,
+    JSON.stringify(marks),
+  );
 }
 
 /** Write what stands beside the entries, and `change`: one row. In the caller's transaction. */
 function save(
   context: Account.Context,
   books: Ledger.Books,
-  { own = 0, runs, counted }: Change = {},
+  { own = 0, runs, counted, marks }: Change = {},
 ): void {
   const now = Date.now();
   const { rev } = context.sql
     .exec<{ rev: number }>(
-      "INSERT INTO SpendTold (accountId, own, ownSince, runs, counted, books, rev) VALUES (?, ?, ?, ?, ?, ?, 1) " +
+      "INSERT INTO SpendTold (accountId, own, ownSince, runs, counted, marks, books, rev) VALUES (?, ?, ?, ?, ?, ?, ?, 1) " +
         "ON CONFLICT (accountId) DO UPDATE SET own = own + excluded.own, " +
         "ownSince = coalesce(ownSince, excluded.ownSince), runs = coalesce(excluded.runs, runs), " +
-        "counted = coalesce(excluded.counted, counted), books = excluded.books, rev = rev + 1 RETURNING rev",
+        "counted = coalesce(excluded.counted, counted), marks = coalesce(excluded.marks, marks), books = excluded.books, rev = rev + 1 RETURNING rev",
       context.entity.accountId,
       own,
       own > 0 ? now : null,
       runs === undefined ? null : JSON.stringify(runs),
       counted === undefined ? null : JSON.stringify(counted),
+      marks === undefined ? null : JSON.stringify(marks),
       JSON.stringify(Ledger.standingOf(books, now)),
     )
     .one();
@@ -327,7 +351,7 @@ function closeDays(context: Account.Context, until: number): void {
           "FROM Ledger WHERE " +
           OPEN +
           " GROUP BY accountId, date(at / 1000, 'unixepoch'), agentId, session, goal, rule, model " +
-          "ON CONFLICT (accountId, id) DO UPDATE SET lastAt = max(coalesce(lastAt, at), excluded.lastAt), " +
+          "ON CONFLICT (accountId, id) DO UPDATE SET at = min(at, excluded.at), lastAt = max(coalesce(lastAt, at), excluded.lastAt), " +
           "microUsd = microUsd + excluded.microUsd, uncached = uncached + excluded.uncached, " +
           "cached = cached + excluded.cached, output = output + excluded.output RETURNING id",
         accountId,
@@ -402,11 +426,12 @@ function selectAllFrom(sql: SqlStorage, accountId: number): number[] {
   );
 }
 
-export type { Change };
+export type { Change, Marks };
 export {
   merge,
   save,
   selectCounting,
+  setMarks,
   forgetTold,
   selectTold,
   setTold,

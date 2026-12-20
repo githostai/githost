@@ -1,6 +1,5 @@
-// Point-in-time recovery of one repository's or account's Durable Object (the gateway's
-// `POST /api/admin/pitr`; docs/selfhost/backup.md, "On a bad day"; program tests/parity/engine.ts
-// E-21..E-25):
+// Point-in-time recovery of one repository's or account's Durable Object
+// (docs/selfhost/backup.md, "On a bad day"):
 //
 //   POST /api/admin/pitr {object: "repo" | "account", name, at | bookmark}
 //     → 200 {object, name, bookmark, undo}
@@ -30,7 +29,6 @@ import {
   accountsByLoginsQuery,
   agentsByLoginsQuery,
   primary,
-  reads,
   repoByNameQuery,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -123,8 +121,7 @@ const NOT_ENDED =
 async function postPitr(call: AdminCall): Promise<Response> {
   const { caller, req } = await siteAdmin(call);
   const ask = await readAsk(call.request);
-  const { env } = call;
-  const directory = reads(env.directory);
+  const { env, directory } = call;
   const pair = ownerAndName(ask.name);
   const [repos, accounts, agents] = await primary(directory, [
     repoByNameQuery(

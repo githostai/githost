@@ -1,5 +1,6 @@
 // The agents aspect's queued work: a member who left an organization, whose tokens for its agents
-// end a page at a time (agents-left-ops.ts), under MemberLeft's cursor.
+// end a page at a time (agents-left-ops.ts), under MemberLeft's cursor, and an owner made a member, under
+// OwnerDemoted's.
 import * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -10,6 +11,12 @@ import * as AgentsSql from "./agents-sql.ts";
 /** One step of a member's leaving: a page of the organization's agents. */
 interface AgentsMemberLeftMessage {
   readonly type: "agents/member-left";
+  readonly memberId: number;
+}
+
+/** One step of an owner's being made a member: a page of the organization's agents. */
+interface AgentsOwnerDemotedMessage {
+  readonly type: "agents/owner-demoted";
   readonly memberId: number;
 }
 
@@ -25,6 +32,7 @@ interface AgentsRepathMessage {
 
 type AgentsMessage =
   | AgentsMemberLeftMessage
+  | AgentsOwnerDemotedMessage
   | AgentsRepathMessage
   | AgentsRetellOps.RetellMessage;
 
@@ -33,6 +41,10 @@ const agentsPolicies: Queue.Policies<AgentsMessage> = {
     kind: "must-not-be-lost",
     why: "Queued once, at the owner's wake after agents/0013 and 0014: nothing else has an agent at rest tell its home its run and spend, or that it retired long ago. One call per agent, RETELL_PAGE a message; AgentsRetell keeps the cursor, and the receiver queues its own successor. An agent that can't answer now gets a message of its own, which throws until it does; asking again is harmless.",
     cost: AgentsRetellOps.RETELL_PAGE,
+    // A page of RETELL_PAGE (8): measured at 14 read and 3 written where each refused, being gone
+    // (agents-making-agents.test.ts). One that can't answer now gets a message of its own, 2 rows with
+    // the queue's index, so a page where none answers writes about 19.
+    rows: { read: 40, written: 24 },
   },
   "agents/member-left": {
     kind: "must-not-be-lost",
@@ -40,10 +52,20 @@ const agentsPolicies: Queue.Policies<AgentsMessage> = {
     cost: AgentsLeftOps.MEMBER_LEFT_COST,
     rows: { read: 30, written: 5 },
   },
+  "agents/owner-demoted": {
+    kind: "must-not-be-lost",
+    why: "Queued with the demotion's row: nothing else ends the tokens a former owner made for agents they don't head. OwnerDemoted keeps the cursor; the receiver never throws, and queues its own successor while agents are left.",
+    cost: AgentsLeftOps.MEMBER_LEFT_COST,
+    rows: { read: 30, written: 5 },
+  },
   "agents/repath": {
     kind: "must-not-be-lost",
     why: "Queued with the move's mark: nothing else brings the paths below a moved agent under its new one, and the tree reads them in path order. A page per alarm, so a subtree of any size costs a fixed amount per invocation; the receiver queues its own successor while a page comes back full, and never throws (rows only).",
     cost: 0,
+    // A full page of REPATH_PAGE (50), measured at 301 read and 102 written (agents-making-agents.test.ts):
+    // each path found by the path index and rewritten with its entry there, about 6 read and 2 written
+    // apiece, then the next page queued. The same at any subtree's size.
+    rows: { read: 360, written: 120 },
   },
 };
 
@@ -53,7 +75,10 @@ async function receiveAgentsMessage(
 ): Promise<void> {
   switch (message.type) {
     case "agents/member-left":
-      await AgentsLeftOps.step(access.context, message.memberId);
+      await AgentsLeftOps.step(access.context, "left", message.memberId);
+      return;
+    case "agents/owner-demoted":
+      await AgentsLeftOps.step(access.context, "demoted", message.memberId);
       return;
     case "agents/retell":
       await AgentsRetellOps.retell(access.context, message);

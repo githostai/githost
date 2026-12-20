@@ -20,6 +20,7 @@
 // manifest or a garbage row; a build still running can't own one past the age, since the age is
 // well past a job's deadline and its swap follows its report at once.
 import type { ListPage } from "@githost/engine/contract";
+import { countItems } from "@githost/lib/row-meter-part";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -141,6 +142,8 @@ async function sweep(context: Repo.Context): Promise<void> {
     return;
   }
   const { objects, cursor: next } = page;
+  // Its rows' items: the keys listed, each looked up and maybe made garbage.
+  countItems(objects.length);
   context.storage.transactionSync(() => {
     const at = Date.now();
     const old = at - ORPHAN_AGE_MS;

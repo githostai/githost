@@ -2,24 +2,27 @@
 // objects staged into an empty repository, then committed in one transaction. Every route is the
 // repository's admins' (members:admin) on api's S(api, export), as the export's are.
 //
-// - start: the manifest checked (B-6), and the staging made; an earlier restore's staging it
+// - start: the manifest checked, and the staging made; an earlier restore's staging it
 //   replaces has its open uploads aborted. At most MAX_OPEN_UPLOADS subrequests.
-// - rows: a page staged with its ids rewritten (B-7); a `people` page resolves its logins here in
+// - rows: a page staged with its ids rewritten; a `people` page resolves its logins here in
 //   one directory batch.
 // - objects: an upload started (one R2 call) or completed (one), or a whole object recorded; RepoService
-//   carries the bytes (B-8..B-10). A restore holds at most MAX_OPEN_UPLOADS open.
+//   carries the bytes. A restore holds at most MAX_OPEN_UPLOADS open.
 // - commit: the bytes reserved at the payer (one Tenant call), then one transaction, then the
 //   uploads never completed aborted (at most MAX_OPEN_UPLOADS).
 // - drop, and export/restore-expire: the staging goes, its open uploads aborted (at most
 //   MAX_OPEN_UPLOADS).
+import { primaryReads } from "@githost/directory/d1";
 import { isBuiltinBot } from "@githost/directory/read";
 import * as Acts from "../acts/acts.ts";
 import { HttpError } from "@githost/lib/http-error";
+import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { R2UploadedPart } from "@cloudflare/workers-types";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as CiSql from "../ci/ci-sql.ts";
+import * as EventsSql from "../events/events-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
@@ -32,9 +35,10 @@ import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { MIGRATIONS } from "../repo/repo-domain.ts";
-import { ACCEPTANCE_ORG_ID, liveRow } from "../repo/repo-ops.ts";
+import { ACCEPTANCE_ORG_ID, enterWindow, liveRow } from "../repo/repo-ops.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
 import type * as ExportActor from "./export-actor.ts";
 import * as ExportOps from "./export-ops.ts";
@@ -50,7 +54,9 @@ import {
 import { GHOST_ID, remapRow, type Remap } from "./restore-remap.ts";
 import * as RestoreSegment from "./restore-segment.ts";
 import * as RestoreSql from "./restore-sql.ts";
+import { directoryPort } from "../repo/ports.ts";
 import { overLimit } from "../repo/over-limit.ts";
+import * as WikiIndexNote from "../wiki/wiki-index-note.ts";
 import * as PushHooksSchedule from "../pushhooks/pushhooks-schedule.ts";
 import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
 
@@ -88,7 +94,7 @@ function staging(context: Repo.Context, id: string): RestoreSql.Manifest {
       );
 }
 
-/** Begin a restore of `body` (an export's manifest) into this repository, which must be empty (B-6). */
+/** Begin a restore of `body` (an export's manifest) into this repository, which must be empty. */
 async function start(
   access: Repo.ContextAccess,
   body: unknown,
@@ -115,14 +121,14 @@ async function start(
   return { id };
 }
 
-/** Stage one page of `table`: {columns, rows}, its ids rewritten for this instance (B-7). */
+/** Stage one page of `table`: {columns, rows}, its ids rewritten for this instance. */
 async function rows(
   access: Repo.ContextAccess,
   id: string,
   table: string,
   columns: readonly string[],
   page: readonly (readonly unknown[])[],
-): Promise<{ staged: number }> {
+): Promise<{ staged: number; unfound?: number | undefined }> {
   restorer(access);
   const { context } = access;
   const m = staging(context, id);
@@ -144,17 +150,25 @@ async function rows(
     const ids =
       logins.length === 0
         ? new Map<string, number>()
-        : await context.ports.directory.ids(logins, "retired-too");
+        : // A restore resolves what its earlier requests made, which a replica may not have yet: the primary (#475).
+          await directoryPort(
+            context.env,
+            primaryReads(context.env.directory),
+          ).ids(logins, "retired-too");
     // Retired agents too: history names whoever acted. A login the target doesn't have is its ghost.
+    const people = pairs.map((p): [number, number | undefined] => [
+      p.source,
+      p.login === null ? GHOST_ID : ids.get(p.login.toLowerCase()),
+    ]);
     RestoreSql.insertPeople(
       context.sql,
-      pairs.map((p) => [
-        p.source,
-        (p.login === null ? undefined : ids.get(p.login.toLowerCase())) ??
-          GHOST_ID,
-      ]),
+      people.map(([source, target]) => [source, target ?? GHOST_ID]),
     );
-    return { staged: pairs.length };
+    // Said, so the restore can tell its operator who it read as the ghost here (#475).
+    return {
+      staged: pairs.length,
+      unfound: people.filter(([, target]) => target === undefined).length,
+    };
   }
   const remap = remapOf(context, m);
   const kept: (readonly unknown[])[] = [];
@@ -178,7 +192,7 @@ function remapOf(context: Repo.Context, m: RestoreSql.Manifest): Remap {
   };
 }
 
-/** The R2 key a restore's object path names in this repository, or a 400 (B-5's rule). */
+/** The R2 key a restore's object path names in this repository, or a 400. */
 function keyOf(access: Repo.ContextAccess, id: string, path: string): string {
   restorer(access);
   return (
@@ -247,7 +261,7 @@ interface RestoreSegmentMap {
   readonly targetRepo: number;
 }
 
-/** An object RepoService stored whole (B-8): its bytes counted toward the commit's reservation. */
+/** An object RepoService stored whole: its bytes counted toward the commit's reservation. */
 async function stored(
   access: Repo.ContextAccess,
   id: string,
@@ -263,7 +277,7 @@ async function stored(
  */
 const MAX_OPEN_UPLOADS = 8;
 
-/** A multipart upload begun for `path` (B-9), owned by this restore until it completes or ends. */
+/** A multipart upload begun for `path`, owned by this restore until it completes or ends. */
 async function upload(
   access: Repo.ContextAccess,
   id: string,
@@ -306,7 +320,7 @@ async function abortOpen(
       });
 }
 
-/** Where a part of this restore's upload `handle` goes; 404 for one it doesn't own (B-9). */
+/** Where a part of this restore's upload `handle` goes; 404 for one it doesn't own. */
 async function part(
   access: Repo.ContextAccess,
   id: string,
@@ -320,7 +334,7 @@ async function part(
   return { key: u.key, uploadId: u.r2Upload };
 }
 
-/** The upload `handle` completed from its parts (B-10), and its bytes counted. */
+/** The upload `handle` completed from its parts, and its bytes counted. */
 async function complete(
   access: Repo.ContextAccess,
   id: string,
@@ -355,7 +369,8 @@ async function complete(
 const CALL: RestoreSql.Budget = { rows: 2_000, bytes: 4 << 20 };
 
 /**
- * What an export leaves out as derived and no trigger keeps (export-tables.ts), built again by the
+ * What an export leaves out as derived and no trigger keeps (export-tables.ts), or none kept yet in
+ * the version that made the backup, built again by the
  * aspect each belongs to, a page at a time: each takes at most `limit` rows past `after` and answers
  * how many it took and the last; fewer than `limit` and it's done. Whether an open pull can merge
  * isn't exported either: its base is told it moved (merge/compute), a page of bases at a time.
@@ -375,6 +390,8 @@ const DERIVED: readonly ((
       PullsSql.keepVerdictsFrom(a.context.sql, Number(after ?? 0), limit),
     (a, after, limit) => WatchesSql.putGlobsFrom(a.context.sql, after, limit),
     (a, after, limit) =>
+      SubscriptionsSql.recountFrom(a.context.sql, after, limit),
+    (a, after, limit) =>
       MergeSql.keepOpenFrom(a.context.sql, Number(after ?? 0), limit),
     (a, after, limit, now) => {
       const bases = MergeSql.selectOpenBases(a.context.sql, after ?? "", limit);
@@ -392,7 +409,7 @@ const DERIVED: readonly ((
  * aspects are made at the export's migrations, and from then until it's done the repository is the
  * restore's (RepoDomain answers it alone, and holds its queue). Then the rows, the aspects brought
  * forward, and what's derived, each in steps of at most CALL. The last records `repo.edited`, so the
- * directory and the Tenant take the restored description and default branch, settles the
+ * directory and the Tenant take the restored description, default branch and dates, settles the
  * reservation, and aborts the uploads never completed (at most MAX_OPEN_UPLOADS).
  */
 async function commit(
@@ -404,7 +421,8 @@ async function commit(
   const { sql } = context;
   const m = open(context, id);
   const begun = RestoreSql.progress(sql, id) ?? noSuchRestore();
-  if (begun.phase === "done") return { done: true, rows: begun.rows };
+  if (begun.phase === "done" || begun.phase === "held")
+    return { done: true, rows: begun.rows };
   if (begun.phase === "undo")
     return invalid(
       409,
@@ -519,10 +537,23 @@ async function commit(
       PushHooksSchedule.plan(sql, PushHooksSql.selectRegistration(sql), now);
       // The other branches' overlap rows, a page per step.
       OverlapsOps.requestSweep(context, now);
-      if (p.reservation !== null)
-        PacksActor.enqueueSettleOf(sql, id, p.reservation, p.bytes);
       const after = RepoSql.select(sql) ?? noSuchRestore();
       context.entity = after;
+      if (after.wikiOf !== null) WikiIndexNote.noteTip(sql, now);
+      // The packs it brought may supersede none, but collection's mark wasn't exported: arm it.
+      CollectOps.rearm(sql, now);
+      // Nor was the last scan's reachable set (export-tables.ts pack_reach): until one is taken here,
+      // a read by id reads every pack it brought whole, what nothing reaches in them included. So a
+      // scan is due at once.
+      ReclaimOps.markReclaim(sql, now);
+      // Deleted in the backup: it tells nobody of itself, which its undelete does, and stays shut until
+      // markDeleted.
+      if (m.deleted !== null) {
+        RestoreSql.hold(sql, id, now + KEEP_MS);
+        return open;
+      }
+      if (p.reservation !== null)
+        PacksActor.enqueueSettleOf(sql, id, p.reservation, p.bytes);
       RecordEvent.event(
         context,
         {
@@ -548,12 +579,9 @@ async function commit(
         now,
         { act: Acts.NOBODY },
       );
-      // The packs it brought may supersede none, but collection's mark wasn't exported: arm it.
-      CollectOps.rearm(sql, now);
-      // Nor was the last scan's reachable set (export-tables.ts pack_reach): until one is taken here,
-      // a read by id reads every pack it brought whole, what nothing reaches in them included. So a
-      // scan is due at once.
-      ReclaimOps.markReclaim(sql, now);
+      // The log it brought was never its to send, and its owner's Tenant has nothing of its issues and
+      // pulls, so those are told from the queue; a wiki's pages by its index, which shares them.
+      ReplicationOps.retell(context);
       RestoreSql.finish(sql, id);
       return open;
     });
@@ -561,6 +589,75 @@ async function commit(
     await abortOpen(context, uploads);
     return { done: true, rows: p.rows };
   }
+}
+
+/**
+ * `POST /export-restore/:id/deleted`: a repository the backup has as deleted, deleted here too, with the
+ * time it had left, once everything that names it is back: its collaborators, teams and who is shut
+ * out, its wiki, and the agents' grants. Until then its commit holds it, so nobody undeletes it before
+ * who may read it is settled. Asked again, it changes nothing. No calls.
+ */
+async function markDeleted(
+  access: Repo.ContextAccess,
+  id: string,
+): Promise<void> {
+  restorer(access);
+  const { context } = access;
+  const { sql } = context;
+  // Marked once already, it's deleted and still restorable, as only a mark leaves it: asked again,
+  // its first answer lost, it changes nothing, even once its restore has ended. One whose restore
+  // stopped first is deleted with no time left (endHeld), and isn't marked.
+  const marked = (): boolean => {
+    const d = RepoSql.selectDeletion(sql);
+    return (
+      RepoSql.select(sql)?.state === "deleted" &&
+      d !== undefined &&
+      d.restorableUntil > Date.now()
+    );
+  };
+  const begun = RestoreSql.select(sql, id);
+  if ((begun === undefined || begun.phase === "done") && marked()) return;
+  const { deleted } = open(context, id);
+  const { phase } = RestoreSql.progress(sql, id) ?? noSuchRestore();
+  if (deleted === null)
+    return invalid(409, "the backup doesn't have this repository deleted");
+  if (phase === "done")
+    return invalid(409, "this restore ended before it was marked deleted");
+  if (phase !== "held")
+    return invalid(409, "commit the restore first: nothing holds it yet");
+  // Who deleted it as this restore's own people map has them, as every other row of it names its
+  // people: never a login looked up again here, where it may be someone else's.
+  const target =
+    deleted.by_id === null
+      ? undefined
+      : RestoreSql.selectPeople(sql).get(deleted.by_id);
+  const byId = target === undefined || target === GHOST_ID ? null : target;
+  const now = Date.now();
+  AuditActs.byCaller(
+    access,
+    { now, from: { act: null, why: "restored" } },
+    () => {
+      // Asked twice at once, or ended meanwhile.
+      const p = RestoreSql.progress(sql, id);
+      if (p?.phase === "done" && marked()) return;
+      if (p?.phase !== "held")
+        return invalid(409, "this restore ended before it was marked deleted");
+      if (p.reservation !== null)
+        PacksActor.enqueueSettleOf(sql, id, p.reservation, p.bytes);
+      RestoreSql.finish(sql, id);
+      ReplicationOps.recordDeleted(context, now);
+      enterWindow(
+        context,
+        {
+          byId,
+          lastSeq: EventsSql.lastSeq(sql),
+          restorableUntil: now + Math.min(deleted.left_ms, RESTORE_WINDOW_MS),
+        },
+        // Its last change is the backup's, its deletion, as the commit put it: not this restore's time.
+        RepoSql.select(sql)?.updatedAt ?? now,
+      );
+    },
+  );
 }
 
 /**
@@ -660,11 +757,41 @@ async function end(
     }
     const uploads = RestoreSql.selectOpenUploads(context.sql, MAX_OPEN_UPLOADS);
     if (p.phase === "staged") RestoreSql.drop(context.sql);
-    else RestoreSql.setPhase(context.sql, id, "undo");
+    else if (p.phase !== "held") RestoreSql.setPhase(context.sql, id, "undo");
     return uploads;
   });
+  endHeld(context, id, asked);
   await abortOpen(context, open);
   await undo(context);
+}
+
+/**
+ * A deleted repository's restore that stopped before marking it (markDeleted): deleted here with no
+ * time left, so its purge takes it. Emptied and left up, it would be a live repository that whoever
+ * the restore had already given access reaches, where the backup had a deleted one; and who may read
+ * it isn't known to be settled, so it can't be offered for undelete either.
+ */
+function endHeld(context: Repo.Context, id: string, asked: boolean): void {
+  const { sql } = context;
+  const now = Date.now();
+  AuditActs.byNobody(
+    context,
+    { now, from: { act: null, why: "restored" } },
+    () => {
+      // Read again in the act's own transaction: marked or ended meanwhile, it's not this one's.
+      const p = RestoreSql.progress(sql, id);
+      if (p?.phase !== "held" || (!asked && p.until > now)) return;
+      if (p.reservation !== null)
+        PacksActor.enqueueSettleOf(sql, id, p.reservation, p.bytes);
+      RestoreSql.finish(sql, id);
+      ReplicationOps.recordDeleted(context, now);
+      enterWindow(
+        context,
+        { byId: null, lastSeq: EventsSql.lastSeq(sql), restorableUntil: now },
+        now,
+      );
+    },
+  );
 }
 
 /**
@@ -702,6 +829,7 @@ export {
   expire,
   undo,
   key,
+  markDeleted,
   part,
   publish,
   rows,

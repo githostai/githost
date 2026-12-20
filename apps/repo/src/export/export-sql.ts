@@ -19,11 +19,12 @@ import {
 } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/export/0001-exports.sql";
 import { EMPTIED, EXPORTED, NOT_EXPORTED } from "./export-tables.ts";
-import { GHOST_ID } from "./restore-remap.ts";
+import { accountsIn, GHOST_ID, JSON_SHAPES } from "./restore-remap.ts";
 import {
   PAGE_BYTES,
   PAGE_ROWS,
   PEOPLE,
+  PEOPLE_PAGE,
   SEQUENCES,
   type IdKind,
   type Page,
@@ -75,7 +76,13 @@ interface Classes {
 }
 
 /** The repository's (export-tables.ts); a Project's are its own (projects/projects-export.ts). */
-const REPOSITORY: Classes = { exported: EXPORTED, notExported: NOT_EXPORTED };
+const REPOSITORY: Classes = {
+  exported: EXPORTED,
+  notExported: NOT_EXPORTED,
+  // Who deleted it, which its manifest says (export-ops.ts): restored through these people, as the
+  // rest of its rows are.
+  peopleIn: ["SELECT by_id AS id FROM repo_deletion"],
+};
 
 /** The tables the Domain has that the classification names neither way (export-tables.ts). */
 function unclassified(sql: SqlStorage, classes = REPOSITORY): string[] {
@@ -94,8 +101,8 @@ function columnsOf(sql: SqlStorage, t: string): string[] {
 /**
  * Drop the snapshot, if any: its triggers on the live tables, its saved rows, copies and pins. A
  * pinned pack that's garbage starts its collection grace now, at the unpin, not from when it became
- * garbage: a download of it the client began before its hold ran out has the grace to finish
- * (rev-wire), where a pack garbage for hours would otherwise be deleted mid-stream.
+ * garbage: a download of it the client began before its hold ran out has the grace to finish,
+ * where a pack garbage for hours would otherwise be deleted mid-stream.
  */
 function drop(sql: SqlStorage): void {
   if (hasTable(sql, "pack_garbage"))
@@ -464,11 +471,11 @@ function keepAfterMigrating(
   }
   if (sameMigrations(open.manifest, list)) return "unchanged";
   // A table rebuilt (SQLite's recipe for what ALTER can't do: copy into a new table, drop, rename)
-  // may have renumbered its rowids, so the moment's top and saved rows name other rows (rev-wire).
+  // may have renumbered its rowids, so the moment's top and saved rows name other rows.
   // Dropping it took its triggers with it, so a held table without them isn't whole, even one
   // rebuilt with its rowids kept: a lost snapshot, never a wrong one.
-  // By the table each is on, not its name alone: a table renamed away keeps its triggers' names
-  // (rev-wire), so `t_old` left behind would otherwise pass for `t`.
+  // By the table each is on, not its name alone: a table renamed away keeps its triggers' names,
+  // so `t_old` left behind would otherwise pass for `t`.
   const triggers = new Set(
     sql
       .exec<{ name: string; tbl_name: string }>(
@@ -518,14 +525,22 @@ function encode(v: SqlStorageValue | undefined): unknown {
 
 /**
  * The moment's rows of `t` after `after`: for a rowid table, the live rows up to the moment, each
- * replaced by its saved copy if it changed since; for a copy, its own rows. At most PAGE_ROWS rows
- * and PAGE_BYTES of JSON.
+ * replaced by its saved copy if it changed since; for a copy, its own rows. At most PAGE_ROWS rows,
+ * PAGE_BYTES of JSON, and PEOPLE_PAGE people its JSON names, so one directory read resolves them.
+ * A page ends before the row that would pass either, so nobody is dropped: the next page has them.
+ * Its first row is always taken, so a page moves on; one row naming more than the directory reads
+ * at once (MAX_NAMED, 2000) fails the read rather than leave anyone out.
  *
  * The first page (`after` 0) starts below every rowid: a migration can make a row at 0 (acts's "nobody
  * githost can name"), which the manifest counts. A page never ends at or before 0, which as `after`
  * would mean the first page again.
  */
-function selectPage(sql: SqlStorage, t: Table, top: Top, after: number): Page {
+function selectPage(
+  sql: SqlStorage,
+  t: Table,
+  top: Top,
+  after: number,
+): TablePage {
   const from = after === 0 ? Number.MIN_SAFE_INTEGER : after;
   const cols = t.columns.map(q).join(", ");
   const page =
@@ -544,7 +559,11 @@ function selectPage(sql: SqlStorage, t: Table, top: Top, after: number): Page {
           top,
         );
   const emptied = EMPTIED[t.name] ?? {};
+  const shapes = Object.entries(JSON_SHAPES[t.name] ?? {}).filter(
+    ([c]) => t.columns.includes(c) && !(c in emptied),
+  );
   const rows: unknown[][] = [];
+  const named = new Set<number>();
   let bytes = 0;
   let last = from;
   let more = false;
@@ -553,18 +572,52 @@ function selectPage(sql: SqlStorage, t: Table, top: Top, after: number): Page {
     seen++;
     const row = t.columns.map((c) => (c in emptied ? null : encode(r[c])));
     const n = JSON.stringify(row).length;
-    if (rows.length > 0 && last > 0 && bytes + n > PAGE_BYTES) {
+    const ids = shapes.flatMap(([c, shape]) => {
+      const v = r[c];
+      return typeof v === "string"
+        ? accountsIn(shape, v).filter((id) => id > GHOST_ID)
+        : [];
+    });
+    const fresh = new Set(ids.filter((id) => !named.has(id))).size;
+    if (
+      rows.length > 0 &&
+      last > 0 &&
+      (bytes + n > PAGE_BYTES || named.size + fresh > PEOPLE_PAGE)
+    ) {
       more = true;
       break;
     }
     rows.push(row);
+    for (const id of ids) named.add(id);
     bytes += n;
     const at = r._rowid_;
     if (typeof at === "number") last = at;
   }
   // A full batch may have more after it: the next page says.
   if (!more && seen === PAGE_ROWS) more = true;
-  return { columns: t.columns, rows, next: more ? last : null };
+  return {
+    columns: t.columns,
+    rows,
+    next: more ? last : null,
+    named: notPeople(sql, [...named]),
+  };
+}
+
+/** A page of a table as SQL has it: `named`, the ids of its `people`, not yet their logins. */
+interface TablePage extends Omit<Page, "people"> {
+  readonly named: readonly number[];
+}
+
+/** Of `ids`, those the snapshot's `people` doesn't already list, in order. */
+function notPeople(sql: SqlStorage, ids: readonly number[]): number[] {
+  if (ids.length === 0) return [];
+  return sql
+    .exec<{ id: number }>(
+      "SELECT j.value AS id FROM json_each(?) AS j WHERE NOT EXISTS (SELECT 1 FROM export_people p WHERE p.account_id = j.value) ORDER BY j.value",
+      JSON.stringify(ids),
+    )
+    .toArray()
+    .map((r) => r.id);
 }
 
 /** Up to `limit` of the account ids the snapshot's rows name, after `after`, in order. */
@@ -594,6 +647,7 @@ export {
   selectExport as select,
   selectPage,
   selectPeople,
+  type TablePage,
   snapshot,
   copied,
   unclassified,

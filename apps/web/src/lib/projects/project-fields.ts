@@ -58,6 +58,11 @@ export const KINDS: readonly {
     hint: "One of a list you write, such as a priority or a size.",
   },
   {
+    type: "MULTI_SELECT",
+    name: "Multi-select",
+    hint: "Any of a list you write, such as the areas something touches.",
+  },
+  {
     type: "ITERATION",
     name: "Iteration",
     hint: "Sprints or cycles, one after another.",
@@ -299,7 +304,10 @@ export async function newFieldWrite(
   if (name === "") return no("A field needs a name.");
   if (type === undefined) return no("Choose what kind of field it is.");
   try {
-    const options = type === "SINGLE_SELECT" ? optionLines(form) : [];
+    const options =
+      type === "SINGLE_SELECT" || type === "MULTI_SELECT"
+        ? optionLines(form)
+        : [];
     const iteration =
       type === "ITERATION"
         ? { startDate: startOf(form), duration: lengthOf(form), iterations: [] }

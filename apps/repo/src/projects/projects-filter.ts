@@ -3,12 +3,15 @@
 // doesn't parse is reported (FilterError) and left out; the rest still applies, as GitHub marks a bad
 // part and still shows results.
 //
-// Served: free text (each word in the title), `-` to negate, `a,b` for either, quoted values;
-// `is:open|closed|merged|draft|issue|pr`; `assignee:` and `author:` (`@me` the caller); `label:`,
-// `repo:`, `milestone:`, `type:`, `parent-issue:`; `updated:` and `created:` with `>`, `<`, `>=`, `<=`,
-// `a..b` and `@today` (`@today-7d`); `has:` and `no:` on any field; and a field by its name: a single
-// select's option, an iteration's title or `@current|@next|@previous`, a text's value, a number or a
-// date with the comparisons above.
+// Served: free text (each word where a word starts, in the title or a text field), `-` to negate, `a,b` for either, quoted values;
+// `is:open|closed|merged|draft|issue|pr`; `reason:completed|"not planned"|duplicate|reopened`;
+// `assignee:`, `author:` and `reviewers:` (`@me` the caller); `label:`, `repo:`, `milestone:`,
+// `type:`, `parent-issue:`; `updated:` and `created:` with `>`, `<`, `>=`, `<=`, `a..b` and `@today`
+// (`@today-7d`); `has:` and `no:` on any field; and a field by its name: a single select's option, an
+// iteration (its title or `@current|@next|@previous`, each with `+n` or `-n`, compared or as a range),
+// a text's value, a number or a date with the comparisons above, `sub-issues-progress:` as a percent
+// and `linked-pull-requests:` as `#n` or a count. A `*` in a name or text stands for any run of
+// characters (`label:*bug*`, `title:API*`); in a range it's an open end (`estimate:*..10`).
 import * as Projects from "./projects.ts";
 
 /** One part of a filter: free words, or a qualifier and its values. */
@@ -76,6 +79,48 @@ type Match = (item: Projects.ItemVal) => boolean;
 const DAY = 86_400_000;
 
 const lc = (s: string): string => s.toLowerCase();
+
+/**
+ * A free word as GitHub matches it: where a word starts in the text, case aside, so `log` finds
+ * "Fix the login page" and not "catalog". A `*` in it stands for any run of characters.
+ */
+function wordStart(w: string): (s: string) => boolean {
+  const re = new RegExp(
+    "(?:^|[^\\p{L}\\p{N}])" +
+      w
+        .split("*")
+        .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+        .join(".*"),
+    "iu",
+  );
+  return (s) => re.test(s);
+}
+
+/** A `*` pattern as a test of a whole string, case aside; undefined when `v` has no `*`. */
+function glob(v: string): ((s: string) => boolean) | undefined {
+  if (!v.includes("*")) return undefined;
+  const re = new RegExp(
+    "^" +
+      v
+        .split("*")
+        .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+        .join(".*") +
+      "$",
+    "is",
+  );
+  return (s) => re.test(s);
+}
+
+/**
+ * A name as a qualifier's value names it: its whole, case aside, or the `*` pattern it gives
+ * (`label:*bug*`). `contains` is the title's way: without a `*`, any part of it.
+ */
+function named(v: string, contains = false): (s: string) => boolean {
+  const pattern = glob(v);
+  if (pattern !== undefined) return pattern;
+  const want = lc(v);
+  return contains ? (s) => lc(s).includes(want) : (s) => lc(s) === want;
+}
 
 /** A field by the name a qualifier gives it: case aside, a hyphen for a space. */
 function fieldNamed(
@@ -162,36 +207,159 @@ function compare(
   }
 }
 
-/** The iteration `@current`, `@next` or `@previous` names today, or one by title. */
-function iterationIds(
-  f: Projects.FieldVal,
+/** The furthest an iteration keyword's offset reaches (`@current+50`). */
+const MAX_ITERATION_OFFSET = 50;
+
+const ITERATION_KEYWORD = /^@(current|next|previous)(?:([+-])(\d+))?$/;
+
+/** An iteration keyword: which one, and its offset (`@next+2` is next and 2). */
+function iterationKeyword(
+  v: string,
+): { readonly word: string; readonly offset: number } | undefined {
+  const m = ITERATION_KEYWORD.exec(lc(v));
+  if (m === null) return undefined;
+  const n = m[3] === undefined ? 0 : Number(m[3]);
+  return { word: m[1] ?? "", offset: m[2] === "-" ? -n : n };
+}
+
+/**
+ * How far before and after the active iteration the keywords in a filter value reach (`@current-5`
+ * reaches 5 back, `@next+2` 3 ahead), so the iterations they name can be read before it's compiled
+ * (projects-sql.ts fieldsTitled); and the titles it names, which may be older than what's kept.
+ */
+function iterationReach(v: string): {
+  readonly titles: readonly string[];
+  readonly back: number;
+  readonly ahead: number;
+} {
+  const parts = [v, ...boundsOf(v)].filter((p) => p !== "*" && p !== "");
+  let back = 0;
+  let ahead = 0;
+  const titles: string[] = [];
+  for (const p of parts) {
+    const k = iterationKeyword(p);
+    if (k === undefined) {
+      if (!p.startsWith("@") && !p.includes("*")) titles.push(p);
+      continue;
+    }
+    const at =
+      k.offset + (k.word === "next" ? 1 : k.word === "previous" ? -1 : 0);
+    back = Math.max(back, -at);
+    ahead = Math.max(ahead, at);
+  }
+  return {
+    titles,
+    back: Math.min(back, MAX_ITERATION_OFFSET + 1),
+    ahead: Math.min(ahead, MAX_ITERATION_OFFSET + 1),
+  };
+}
+
+/** The sides of a range (`a..b`) or the value after a comparison (`<a`); none for a plain value. */
+function boundsOf(v: string): string[] {
+  const range = /^(.+)\.\.(.+)$/.exec(v);
+  if (range !== null) return [range[1] ?? "", range[2] ?? ""];
+  const op = /^(?:>=|<=|>|<)(.+)$/.exec(v);
+  return op === null ? [] : [op[1] ?? ""];
+}
+
+/** A field's iterations in startDate order (ties by id), as fieldsTitled and the kept window order them. */
+function iterationsOf(f: Projects.FieldVal): Projects.FieldIteration[] {
+  return [...(f.iteration?.iterations ?? [])].sort((a, b) =>
+    a.startDate < b.startDate
+      ? -1
+      : a.startDate > b.startDate
+        ? 1
+        : a.id < b.id
+          ? -1
+          : a.id > b.id
+            ? 1
+            : 0,
+  );
+}
+
+/**
+ * The positions in `its` (startDate order) one iteration name gives: a keyword's, with its offset, or
+ * every iteration its title names (a `*` pattern too). Empty when it names none, as `@next` past the
+ * last does; a string when it can't be read.
+ */
+function iterationsNamed(
+  its: readonly Projects.FieldIteration[],
   v: string,
   now: number,
-): string[] | undefined {
-  const its = [...(f.iteration?.iterations ?? [])].sort((a, b) =>
-    a.startDate < b.startDate ? -1 : a.startDate > b.startDate ? 1 : 0,
-  );
+): number[] | string {
+  const k = iterationKeyword(v);
+  if (k === undefined) {
+    if (v.startsWith("@"))
+      return "an iteration is named by its title, or @current, @next or @previous";
+    const is = named(v);
+    return its.flatMap((it, i) => (is(it.title) ? [i] : []));
+  }
+  if (Math.abs(k.offset) > MAX_ITERATION_OFFSET)
+    return `@current, @next and @previous move ${String(MAX_ITERATION_OFFSET)} iterations at most`;
   const start = (it: Projects.FieldIteration) =>
     Date.parse(it.startDate + "T00:00:00Z");
   const current = its.findIndex(
     (it) => start(it) <= now && now < start(it) + it.duration * DAY,
   );
-  const at = (i: number): string[] => {
-    const it = its[i];
-    return it === undefined ? [] : [it.id];
-  };
-  if (v === "@current") return at(current);
-  if (v === "@next")
-    return current >= 0
-      ? at(current + 1)
-      : at(its.findIndex((it) => start(it) > now));
-  if (v === "@previous") {
-    if (current >= 0) return at(current - 1);
-    const past = its.filter((it) => start(it) + it.duration * DAY <= now);
-    return past.length === 0 ? [] : [past[past.length - 1]?.id ?? ""];
+  const base =
+    k.word === "current"
+      ? current
+      : current >= 0
+        ? current + (k.word === "next" ? 1 : -1)
+        : k.word === "next"
+          ? its.findIndex((it) => start(it) > now)
+          : its.findLastIndex((it) => start(it) + it.duration * DAY <= now);
+  if (base < 0) return [];
+  const at = base + k.offset;
+  return at >= 0 && at < its.length ? [at] : [];
+}
+
+/**
+ * Which of `its` (startDate order) a value of an iteration field takes, by position: one or more
+ * names (`Sprint 2`, `@current`), a range of them (`@current..@current+3`, `"Sprint 1..Sprint 4"`,
+ * `*` an open end), or a comparison (`<@current`). A name naming none takes none. A string when it
+ * can't be read. A whole value that's an iteration's title is that title, whatever it holds.
+ */
+function iterationTest(
+  its: readonly Projects.FieldIteration[],
+  v: string,
+  now: number,
+): ((at: number) => boolean) | string {
+  const whole = its.flatMap((it, i) => (lc(it.title) === lc(v) ? [i] : []));
+  if (whole.length > 0) return (at) => whole.includes(at);
+  const range = /^(.+)\.\.(.+)$/.exec(v);
+  if (range !== null) {
+    const a =
+      range[1] === "*" ? [0] : iterationsNamed(its, range[1] ?? "", now);
+    const b =
+      range[2] === "*"
+        ? [its.length - 1]
+        : iterationsNamed(its, range[2] ?? "", now);
+    if (typeof a === "string") return a;
+    if (typeof b === "string") return b;
+    if (a.length === 0 || b.length === 0) return () => false;
+    const from = Math.min(...a);
+    const to = Math.max(...b);
+    return (at) => at >= from && at <= to;
   }
-  if (v.startsWith("@")) return undefined;
-  return its.filter((it) => lc(it.title) === lc(v)).map((it) => it.id);
+  const op = /^(>=|<=|>|<)(.+)$/.exec(v);
+  const names = iterationsNamed(its, op?.[2] ?? v, now);
+  if (typeof names === "string") return names;
+  if (names.length === 0) return () => false;
+  const first = Math.min(...names);
+  const last = Math.max(...names);
+  switch (op?.[1]) {
+    case ">":
+      return (at) => at > last;
+    case ">=":
+      return (at) => at >= first;
+    case "<":
+      return (at) => at < first;
+    case "<=":
+      return (at) => at <= last;
+    default:
+      return (at) => names.includes(at);
+  }
 }
 
 const valueOf = (i: Projects.ItemVal, fieldId: number) =>
@@ -218,9 +386,9 @@ function hasValue(i: Projects.ItemVal, f: Projects.FieldVal): boolean {
     case "SUB_ISSUES_PROGRESS":
       return (facts?.subIssues.total ?? 0) > 0;
     case "LINKED_PULL_REQUESTS":
-      return (facts?.linkedPulls?.length ?? 0) > 0;
+      return (facts?.linkedPulls.length ?? 0) > 0;
     case "REVIEWERS":
-      return (facts?.reviewers?.length ?? 0) > 0;
+      return (facts?.reviewers.length ?? 0) > 0;
     default:
       return valueOf(i, f.fieldId) !== undefined;
   }
@@ -253,6 +421,14 @@ function fieldOfName(
     : fieldNamed(fields, name);
 }
 
+/** What `reason:` takes, spaces and hyphens as underscores, and the state reason each means. */
+const REASONS: Readonly<Record<string, string>> = {
+  completed: "completed",
+  not_planned: "not_planned",
+  duplicate: "duplicate",
+  reopened: "reopened",
+};
+
 /** One value of a qualifier as a match, or a message why it can't be one. */
 function valueMatch(
   name: string,
@@ -280,40 +456,56 @@ function valueMatch(
         default:
           return "is: takes open, closed, merged, draft, issue or pr";
       }
+    case "reason": {
+      const want = REASONS[lc(v).replace(/[\s-]/g, "_")];
+      if (want === undefined)
+        return 'reason: takes completed, "not planned", duplicate or reopened';
+      return (i) => factsOf(i)?.stateReason === want;
+    }
     case "assignee": {
-      const want = lc(me(v));
-      return (i) => assigneesOf(i).some((p) => lc(p.login) === want);
+      const is = named(me(v));
+      return (i) => assigneesOf(i).some((p) => is(p.login));
     }
     case "reviewers": {
-      const want = lc(me(v));
+      const is = named(me(v));
       return (i) =>
-        factsOf(i)?.reviewers?.some((r) => lc(r.person.login) === want) ===
-        true;
+        factsOf(i)?.reviewers.some((r) => is(r.person.login)) === true;
     }
     case "author": {
-      const want = lc(me(v));
-      return (i) =>
-        lc(
+      const is = named(me(v));
+      return (i) => {
+        const login =
           i.content.type === "DraftIssue"
             ? i.creator.login
-            : (factsOf(i)?.author?.login ?? ""),
-        ) === want;
+            : factsOf(i)?.author?.login;
+        return login !== undefined && is(login);
+      };
     }
-    case "label":
-      return (i) =>
-        factsOf(i)?.labels.some((l) => lc(l.name) === lc(v)) === true;
-    case "repo":
+    case "label": {
+      const is = named(v);
+      return (i) => factsOf(i)?.labels.some((l) => is(l.name)) === true;
+    }
+    case "repo": {
+      const is = named(v);
       return (i) => {
         const f = factsOf(i);
-        return (
-          f !== undefined &&
-          (lc(f.owner + "/" + f.repo) === lc(v) || lc(f.repo) === lc(v))
-        );
+        return f !== undefined && (is(f.owner + "/" + f.repo) || is(f.repo));
       };
-    case "milestone":
-      return (i) => lc(factsOf(i)?.milestone?.title ?? "\u0000") === lc(v);
-    case "type":
-      return (i) => lc(factsOf(i)?.type ?? "\u0000") === lc(v);
+    }
+    case "milestone": {
+      const is = named(v);
+      return (i) => {
+        const title = factsOf(i)?.milestone?.title;
+        return title !== undefined && is(title);
+      };
+    }
+    case "type": {
+      const is = named(v);
+      return (i) => {
+        const type = factsOf(i)?.type;
+        return type !== null && type !== undefined && is(type);
+      };
+    }
     case "parent-issue": {
       const m = /^(?:([^/\s#]+)\/([^/\s#]+))?#?(\d+)$/.exec(v);
       if (m === null)
@@ -346,46 +538,85 @@ function valueMatch(
   }
 }
 
+/** A number as a qualifier gives it; undefined if it isn't one. */
+const numberOf = (s: string): number | undefined =>
+  s.trim() === "" || Number.isNaN(Number(s)) ? undefined : Number(s);
+
 /** A field by its name: its option, iteration, text, number or date. */
 function fieldMatch(
   name: string,
   v: string,
   scope: FilterScope,
 ): Match | string {
-  const f = fieldNamed(scope.fields, name);
+  const f = fieldOfName(scope.fields, name);
   if (f === undefined) return `there's no field or qualifier named ${name}`;
   switch (f.dataType) {
-    case "SINGLE_SELECT": {
-      const ids = f.options
-        .filter((o) => lc(o.name) === lc(v))
-        .map((o) => o.id);
+    case "SINGLE_SELECT":
+    case "MULTI_SELECT": {
+      const is = named(v);
+      const ids = f.options.filter((o) => is(o.name)).map((o) => o.id);
       if (ids.length === 0) return `${f.name} has no option ${v}`;
       return (i) => {
         const val = valueOf(i, f.fieldId);
-        return val?.kind === "option" && ids.includes(val.optionId);
+        return val?.kind === "options"
+          ? val.optionIds.some((id) => ids.includes(id))
+          : val?.kind === "option" && ids.includes(val.optionId);
       };
     }
     case "ITERATION": {
-      const ids = iterationIds(f, v, scope.now);
-      if (ids === undefined)
-        return `${f.name} takes an iteration's title, @current, @next or @previous`;
+      const its = iterationsOf(f);
+      const test = iterationTest(its, v, scope.now);
+      if (typeof test === "string") return `${f.name}: ${test}`;
+      const at = new Map(its.map((it, n) => [it.id, n]));
       return (i) => {
         const val = valueOf(i, f.fieldId);
-        return val?.kind === "iteration" && ids.includes(val.iterationId);
+        if (val?.kind !== "iteration") return false;
+        const n = at.get(val.iterationId);
+        return n !== undefined && test(n);
       };
     }
-    case "TEXT":
+    case "TEXT": {
+      const is = named(v);
       return (i) => {
         const val = valueOf(i, f.fieldId);
-        return val?.kind === "text" && lc(val.text) === lc(v);
+        return val?.kind === "text" && is(val.text);
       };
+    }
+    case "SUB_ISSUES_PROGRESS": {
+      const test = compare(v.replaceAll("%", ""), numberOf, false);
+      if (test === undefined)
+        return `${f.name} takes a percent done, with >, <, >=, <= or a..b`;
+      return (i) => {
+        const sub = factsOf(i)?.subIssues;
+        return (
+          sub !== undefined &&
+          sub.total > 0 &&
+          test((sub.completed / sub.total) * 100)
+        );
+      };
+    }
+    case "LINKED_PULL_REQUESTS": {
+      const ref = /^(?:([^/\s#]+)\/([^/\s#]+))?#(\d+)$/.exec(v);
+      if (ref !== null) {
+        const n = Number(ref[3]);
+        return (i) => {
+          const facts = factsOf(i);
+          return (
+            facts !== undefined &&
+            (ref[1] === undefined ||
+              lc(facts.owner + "/" + facts.repo) ===
+                lc(ref[1] + "/" + (ref[2] ?? ""))) &&
+            facts.linkedPulls.some((p) => p.number === n)
+          );
+        };
+      }
+      const test = compare(v, numberOf, false);
+      if (test === undefined)
+        return `${f.name} takes a pull request (#n) or how many, with >, <, >=, <= or a..b`;
+      return (i) => test(factsOf(i)?.linkedPulls.length ?? 0);
+    }
     case "NUMBER": {
-      const test = compare(
-        v,
-        (s) =>
-          s.trim() === "" || Number.isNaN(Number(s)) ? undefined : Number(s),
-        false,
-      );
+      const test = compare(v, numberOf, false);
       if (test === undefined)
         return `${f.name} takes a number, with >, <, >=, <= or a..b`;
       return (i) => {
@@ -404,8 +635,10 @@ function fieldMatch(
         );
       };
     }
-    case "TITLE":
-      return (i) => lc(titleOf(i)).includes(lc(v));
+    case "TITLE": {
+      const is = named(v, true);
+      return (i) => is(titleOf(i));
+    }
     default:
       return `filtering by ${f.name} isn't served yet; use has:/no:`;
   }
@@ -420,8 +653,19 @@ function termMatch(
     match: t.negate ? (i) => !m(i) : m,
   });
   if (t.kind === "word") {
-    const w = t.word;
-    return neg((i) => lc(titleOf(i)).includes(w));
+    // As GitHub's: a word matches where a word starts, in the title or in any text field.
+    const at = wordStart(t.word);
+    const texts = scope.fields
+      .filter((f) => f.dataType === "TEXT")
+      .map((f) => f.fieldId);
+    return neg(
+      (i) =>
+        at(titleOf(i)) ||
+        texts.some((id) => {
+          const val = valueOf(i, id);
+          return val?.kind === "text" && at(val.text);
+        }),
+    );
   }
   if (t.name === "has" || t.name === "no") {
     const fs: Projects.FieldVal[] = [];
@@ -470,4 +714,4 @@ function compile(
 }
 
 export type { FilterScope, Match };
-export { compile, fieldNamed, iterationIds, parse, tokens };
+export { compile, fieldNamed, iterationReach, parse, tokens };

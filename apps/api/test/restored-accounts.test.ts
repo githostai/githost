@@ -1,5 +1,5 @@
-// The people and agents a restore puts back (src/admin/admin-restored-accounts.ts; program
-// tests/parity/backup.ts B-23 and B-25), by the name a backup exports each under.
+// The people and agents a restore puts back (src/admin/admin-restored-accounts.ts), by the name a
+// backup exports each under.
 import { describe, expect, it } from "vitest";
 import {
   MADE_ACCOUNT_ID,
@@ -28,6 +28,20 @@ function put(
 }
 
 describe("PUT /api/admin/accounts/:name", () => {
+  it("refuses to say when an account was made for anyone but an instance restore", async () => {
+    const w = fakeWorld();
+    for (const body of [
+      { name: "octocat", kind: "user", createdAt: 1_700_000_000_000 },
+      { name: "acme/bot", kind: "agent", owner: "acme", createdAt: 1 },
+    ]) {
+      const r = await put(w, {
+        auth: "Bearer " + w.accounts.admin.token,
+        body,
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(403);
+    }
+  });
+
   it("makes a person as a restore asks: no token, a site administrator's flag, their bio", async () => {
     const w = fakeWorld();
     const r = await put(w, {
@@ -140,6 +154,7 @@ describe("PUT /api/admin/accounts/:name", () => {
       grant: "pending",
       token: false,
       stopped: null,
+      createdAt: null,
     });
     expect(await claimAt(made, "auth")).toEqual({
       iss: "api",
@@ -370,5 +385,197 @@ describe("PUT /api/admin/accounts/:name", () => {
       body: {},
     });
     expect(r.status).toBe(405);
+  });
+});
+
+describe("POST /api/admin/accounts/:login/settings", () => {
+  const limits = {
+    caps: { agents: 2_000 },
+    jobs: 40,
+    sessions: null,
+    machineMicros: null,
+  };
+  const issueTypes = { last: 3, types: [] };
+  const running = () =>
+    fakeWorld({
+      engine: (s) =>
+        s.path.startsWith("/restore/running")
+          ? { status: 200, body: { running: true } }
+          : undefined,
+    });
+  const restore = () =>
+    instanceExportSeal({
+      purpose: "instance-restore/0f8e7a8e-9a51-4f7b-8a0b-6b1f8f3c2d10",
+      forId: 101,
+    });
+
+  it("puts back an account's caps at its Account, and the rest at its Tenant, for the restore", async () => {
+    const w = running();
+    const r = await call(w, "POST", PATH + "acceptance/settings", {
+      auth: "Bearer " + (await restore()),
+      body: { limits, issueTypes },
+    });
+    expect(r.status).toBe(204);
+    const sent = w.sent.filter((s) => s.to === "account" || s.to === "tenant");
+    expect(sent.map((s) => [s.to, s.method, s.path, s.body])).toEqual([
+      [
+        "account",
+        "PUT",
+        "/caps",
+        { caps: limits.caps, reason: "Restored from a backup" },
+      ],
+      [
+        "tenant",
+        "POST",
+        "/settings/backup",
+        {
+          issueTypes,
+          limits: { jobs: 40, sessions: null, machineMicros: null },
+        },
+      ],
+    ]);
+    const tenant = sent[1];
+    if (tenant === undefined) throw new Error("no call to the Tenant");
+    expect(await claimAt(tenant, "repo")).toEqual({
+      iss: "api",
+      purpose: "instance-restore",
+      acting: "for",
+    });
+  });
+
+  it("asks the Account nothing when no cap was set, and refuses an agent's", async () => {
+    const w = running();
+    const auth = "Bearer " + (await restore());
+    const body = { limits: { ...limits, caps: {} }, issueTypes: null };
+    expect(
+      (await call(w, "POST", PATH + "mona/settings", { auth, body })).status,
+    ).toBe(204);
+    expect(w.sent.some((s) => s.path === "/caps")).toBe(false);
+    expect(
+      (await call(w, "POST", PATH + "mona%2Fscout/settings", { auth, body }))
+        .status,
+    ).toBe(422);
+  });
+
+  it("is the restore's alone, as the statuses' is: an administrator's own token is refused", async () => {
+    const w = running();
+    const auth = "Bearer " + w.accounts.admin.token;
+    for (const [path, body] of [
+      ["mona/settings", { limits, issueTypes: null }],
+      ["mona/statuses", { statuses: [] }],
+      ["mona/audit", { top: 0, entries: [], names: [], named: {} }],
+    ] as const) {
+      const r = await call(w, "POST", PATH + path, { auth, body });
+      expect([path, r.status]).toEqual([path, 403]);
+    }
+    expect(w.sent.some((s) => s.to === "tenant")).toBe(false);
+  });
+});
+
+describe("the invitations and makers a restore puts back (#197)", () => {
+  const running = () =>
+    fakeWorld({
+      engine: (s) =>
+        s.path.startsWith("/restore/running")
+          ? { status: 200, body: { running: true } }
+          : undefined,
+    });
+  const asRestore = async () =>
+    "Bearer " +
+    (await instanceExportSeal({
+      purpose: "instance-restore/0f8e7a8e-9a51-4f7b-8a0b-6b1f8f3c2d10",
+      forId: 101,
+    }));
+  const one = (login: string, by: string) => ({
+    login,
+    role: "write",
+    refs: null,
+    paths: ["docs/"],
+    by,
+    createdAt: 1,
+    expiresAt: 2,
+  });
+  const REPO = "/api/admin/repos/acceptance%2Fpin/";
+
+  it("names each side by this instance's ids, and says whom it couldn't", async () => {
+    const w = running();
+    const r = await call(w, "POST", REPO + "invitations", {
+      auth: await asRestore(),
+      body: {
+        invitations: [
+          one("Mona/Scout", "mona"),
+          one("nobody", "mona"),
+          one("mona", "gone"),
+          // An organization is nobody to invite.
+          one("acceptance", "mona"),
+        ],
+      },
+    });
+    expect([r.status, r.body]).toEqual([
+      200,
+      {
+        restored: 1,
+        unresolved: [
+          { login: "nobody", missing: "nobody" },
+          { login: "mona", missing: "gone" },
+          { login: "acceptance", missing: "acceptance" },
+        ],
+      },
+    ]);
+    const sent = w.sent.filter((s) => s.to === "tenant");
+    expect(sent.map((s) => [s.method, s.path])).toEqual([
+      ["POST", "/reach/waiting"],
+    ]);
+    expect(sent[0]?.body).toMatchObject({
+      invitations: [{ invitedBy: 101, role: "write", paths: ["docs/"] }],
+    });
+    const [tenant] = sent;
+    if (tenant === undefined) throw new Error("no call to the Tenant");
+    expect(await claimAt(tenant, "repo")).toEqual({
+      iss: "api",
+      purpose: "instance-restore",
+      acting: "for",
+    });
+  });
+
+  it("takes as a maker only an agent of the repository's own owner", async () => {
+    const w = running();
+    const r = await call(w, "POST", REPO + "makers", {
+      auth: await asRestore(),
+      // mona's agent, and the repository is acceptance's.
+      body: { agents: ["mona/scout", "acceptance/nobody"] },
+    });
+    expect([r.status, r.body]).toEqual([
+      200,
+      { unresolved: ["mona/scout", "acceptance/nobody"] },
+    ]);
+  });
+
+  it("is the restore's alone, and takes nothing malformed", async () => {
+    const w = running();
+    const paths = [
+      "/api/admin/orgs/acceptance/invitations",
+      REPO + "invitations",
+      REPO + "makers",
+    ];
+    for (const path of paths)
+      expect(
+        (
+          await call(w, "POST", path, {
+            auth: "Bearer " + w.accounts.admin.token,
+            body: { invitations: [], agents: [] },
+          })
+        ).status,
+      ).toBe(403);
+    for (const path of paths)
+      for (const body of [
+        {},
+        { invitations: [{ login: "mona" }], agents: [1] },
+      ])
+        expect(
+          (await call(w, "POST", path, { auth: await asRestore(), body }))
+            .status,
+        ).toBe(422);
+    expect(w.sent.some((s) => s.to === "tenant")).toBe(false);
   });
 });

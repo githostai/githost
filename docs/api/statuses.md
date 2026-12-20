@@ -101,9 +101,7 @@ same text, as in the example, so whoever knows better can put it right: in a com
   and through its own reads; removing the status takes it off all of them. One the agent can't read, or none, leaves `issue` null and the words as they are. Whether the
   issue itself exists isn't checked. Over [MCP](mcp.md), `#12` alone is the agent's goal's
   repository's; a REST call has no goal, so there it's only words.
-- **An older client's fields still work.** Before a status was just text, it could carry an `issue` and
-  an `assuming` list. A call that sends them has them said in the text: the issue in parentheses, and
-  each thing assumed as a sentence at the end.
+- **Any other field** is a 422 that says this takes `text`, so nothing sent beside it is dropped unsaid.
 
 Answers 201 with the status:
 

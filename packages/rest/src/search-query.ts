@@ -15,6 +15,37 @@ export interface Range {
   readonly max: number | null;
 }
 
+/** sort:'s value: what orders the matches, which way, and the qualifier as typed. */
+export interface IssueSort {
+  readonly by: "created" | "updated" | "comments";
+  readonly direction: "asc" | "desc";
+  readonly typed: string;
+}
+
+/**
+ * The order repo's reviews read takes for a sort: undefined for its own (newest update first), null
+ * for one it can't read in. It walks created by one repository's numbers, and never comments.
+ */
+export function readOrder(
+  sort: Pick<IssueSort, "by" | "direction"> | undefined,
+  oneRepository: boolean,
+): "created-desc" | "created-asc" | "updated-asc" | undefined | null {
+  if (sort === undefined) return undefined;
+  if (sort.by === "updated")
+    return sort.direction === "asc" ? "updated-asc" : undefined;
+  if (sort.by === "comments" || !oneRepository) return null;
+  return sort.direction === "asc" ? "created-asc" : "created-desc";
+}
+
+/** The qualifiers a search in repo's own orders is made without, as typed: a sort it can't read in, too. */
+export const leftOut = (
+  q: Pick<IssueQuery, "ignored" | "sort">,
+  oneRepository: boolean,
+): readonly string[] =>
+  q.sort !== undefined && readOrder(q.sort, oneRepository) === null
+    ? [...q.ignored, q.sort.typed]
+    : q.ignored;
+
 /** An issue search as repo answers it: words in titles, bodies and comments, and the qualifiers it maps onto filters. */
 export interface IssueQuery {
   /** The words, without qualifiers; null for none. */
@@ -38,8 +69,14 @@ export interface IssueQuery {
    * carries one of every qualifier's. At most MAX_LABELS qualifiers of as many names.
    */
   readonly labels: readonly (readonly string[])[];
+  /** -label: each qualifier's names, none of which an entry carries; at most as label: takes. */
+  readonly notLabels: readonly (readonly string[])[];
   /** no:label: none carried. */
   readonly noLabel: boolean;
+  /** milestone: its milestone's title; null for any. */
+  readonly milestone: string | null;
+  /** no:milestone: in none. */
+  readonly noMilestone: boolean;
   /**
    * parent-issue: `owner/name#n`, a sub-issue of that issue: its repository (a sub-issue is in its
    * parent's, so the search reads that one alone) and its number; null for none.
@@ -61,6 +98,12 @@ export interface IssueQuery {
   readonly merged: boolean | undefined;
   /** is:draft or draft:true (true), draft:false (false); undefined for either. */
   readonly draft: boolean | undefined;
+  /** base: the branch a pull request merges into; null for any. */
+  readonly base: string | null;
+  /** review: a pull request's review state (required isn't known here); undefined for any. */
+  readonly review: "none" | "approved" | "changes_requested" | undefined;
+  /** status: a pull request's checks, rolled up; undefined for any. */
+  readonly status: "pending" | "success" | "failure" | undefined;
   /** archived:true or archived:false; undefined for either, as GitHub's search has it. */
   readonly archived: boolean | undefined;
   /** in:title: the words are matched in titles alone. */
@@ -71,6 +114,8 @@ export interface IssueQuery {
   readonly created: Range | undefined;
   readonly closed: Range | undefined;
   readonly mergedAt: Range | undefined;
+  /** sort:created, sort:updated or sort:comments, each with -asc or -desc (its default); undefined for none. */
+  readonly sort: IssueSort | undefined;
   /** Qualifiers repo doesn't answer yet, or whose value didn't read, as typed: searched without them. */
   readonly ignored: readonly string[];
 }
@@ -98,11 +143,13 @@ const tokensOf = (q: string): string[] =>
  * is:pr and is:draft, state:open and state:closed, type:issue and type:pr (gh's spellings), type:
  * with any other name (an issue type's), parent-issue:owner/name#n (its repository is repo:'s), has: and no: parent-issue, type and sub-issues, author:, assignee:, review-requested:, mentions:, commenter: and involves:
  * (a login or @me; author:@me is `filter`), no:assignee, label: (a name, quoted when it has
- * spaces, or names joined by commas for any of them) and no:label, repo:, user: and org: (an
- * owner's login), draft:, archived:,
+ * spaces, or names joined by commas for any of them), -label: and no:label, milestone: (a title) and no:milestone, repo:, user: and org: (an
+ * owner's login), draft:, base:, review: (none, approved or changes_requested), status: (pending,
+ * success or failure), archived:,
  * comments:, and updated:, created:, closed: and merged: (GitHub's ranges: >n, >=n, <n, <=n,
  * a..b with * for open, or n; a bare
- * date is its whole day, in UTC) narrow the read; any other qualifier, one whose value doesn't
+ * date is its whole day, in UTC) narrow the read, and sort: (created, updated or comments, with -asc
+ * or -desc) orders it; any other qualifier, one whose value doesn't
  * read, or a second value for one that takes one, is ignored (and said so). `base` is the page's own narrowing: Involving you starts from
  * involves:@me.
  */
@@ -119,7 +166,10 @@ export function issueQuery(
   let commenter: string | null = null;
   let involves: string | null = null;
   const labels: string[][] = [];
+  const notLabels: string[][] = [];
   let noLabel = false;
+  let milestone: string | null = null;
+  let noMilestone = false;
   let parent: IssueQuery["parent"] = null;
   let issueType: string | null = null;
   let hasParent: boolean | undefined;
@@ -129,6 +179,9 @@ export function issueQuery(
   let owner: string | null = null;
   let merged: boolean | undefined;
   let draft: boolean | undefined;
+  let into: string | null = null;
+  let review: IssueQuery["review"];
+  let status: IssueQuery["status"];
   let archived: boolean | undefined;
   let inTitle = false;
   let comments: Range | undefined;
@@ -136,6 +189,7 @@ export function issueQuery(
   let created: Range | undefined;
   let closed: Range | undefined;
   let mergedAt: Range | undefined;
+  let sort: IssueSort | undefined;
   const words: string[] = [];
   const ignored: string[] = [];
   const once = onceEach();
@@ -167,7 +221,23 @@ export function issueQuery(
     else if (k === "in" && v === "title") inTitle = true;
     else if (k === "draft" && (v === "true" || v === "false"))
       draft = v === "true";
-    else if (k === "archived" && (v === "true" || v === "false"))
+    // Only a pull request has a base, reviews or checks.
+    else if (k === "base" && raw !== "" && raw.length <= 255) {
+      into = raw;
+      kind = "pull";
+    } else if (
+      k === "review" &&
+      (v === "none" || v === "approved" || v === "changes_requested")
+    ) {
+      review = v;
+      kind = "pull";
+    } else if (
+      k === "status" &&
+      (v === "pending" || v === "success" || v === "failure")
+    ) {
+      status = v;
+      kind = "pull";
+    } else if (k === "archived" && (v === "true" || v === "false"))
       archived = v === "true";
     else if (k === "author" && v === "@me") filter = "authored";
     else if (k === "author" && LOGIN.test(raw)) author = raw;
@@ -183,6 +253,9 @@ export function issueQuery(
     else if (k === "involves" && (v === "@me" || LOGIN.test(raw)))
       involves = raw;
     else if (k === "no" && v === "label") noLabel = true;
+    else if (k === "no" && v === "milestone") noMilestone = true;
+    else if (k === "milestone" && raw.trim() !== "" && raw.length <= 256)
+      milestone = raw.trim();
     // Only an issue has a parent, a type or sub-issues.
     else if ((k === "has" || k === "no") && v === "parent-issue") {
       hasParent = k === "has";
@@ -199,6 +272,12 @@ export function issueQuery(
       labels.length < MAX_LABELS
     )
       labels.push(labelsOf(quoted) ?? []);
+    else if (
+      k === "-label" &&
+      labelsOf(quoted) !== undefined &&
+      notLabels.length < MAX_LABELS
+    )
+      notLabels.push(labelsOf(quoted) ?? []);
     else if (k === "repo" && /^[\w.-]+\/[\w.-]+$/.test(raw)) repo = raw;
     else if ((k === "user" || k === "org") && (v === "@me" || OWNER.test(raw)))
       owner = raw;
@@ -219,6 +298,7 @@ export function issueQuery(
       closed = rangeOf(raw, dayOf);
     else if (k === "merged" && rangeOf(raw, dayOf) !== undefined)
       mergedAt = rangeOf(raw, dayOf);
+    else if (k === "sort" && sortOf(t, v) !== undefined) sort = sortOf(t, v);
     else ignored.push(t);
   }
   // A sub-issue is in its parent's repository: parent-issue: names the one repo: reads.
@@ -236,7 +316,10 @@ export function issueQuery(
     commenter,
     involves,
     labels,
+    notLabels,
     noLabel,
+    milestone,
+    noMilestone,
     parent,
     issueType,
     hasParent,
@@ -246,6 +329,9 @@ export function issueQuery(
     owner,
     merged,
     draft,
+    base: into,
+    review,
+    status,
     archived,
     inTitle,
     comments,
@@ -253,6 +339,7 @@ export function issueQuery(
     created,
     closed,
     mergedAt,
+    sort,
     ignored,
   };
 }
@@ -284,7 +371,15 @@ function narrows(k: string, v: string): readonly (readonly [string, string])[] {
             ["issue-type", v],
           ]
         : [];
+    case "base":
+    case "review":
+    case "status":
+      return [
+        ["kind", "pull"],
+        [k, v],
+      ];
     case "label":
+    case "-label":
     case "no":
     case "has":
     case "repo":
@@ -315,6 +410,15 @@ function labelsOf(v: string): string[] | undefined {
   return names.length > MAX_LABELS || names.some((n) => n === "")
     ? undefined
     : names;
+}
+
+/** sort:'s value, as typed in `t`; undefined for an order githost doesn't have. */
+function sortOf(t: string, v: string): IssueSort | undefined {
+  const m = /^(created|updated|comments)(?:-(asc|desc))?$/.exec(v);
+  const by = m?.[1];
+  return by === "created" || by === "updated" || by === "comments"
+    ? { by, direction: m?.[2] === "asc" ? "asc" : "desc", typed: t }
+    : undefined;
 }
 
 /** parent-issue:'s value: `owner/name#n`. */
@@ -395,6 +499,8 @@ export interface RepoQuery {
   readonly in: "name" | "description" | undefined;
   /** org: or user:, the owner's login; null for any. */
   readonly owner: string | null;
+  /** topic:, a topic the repository has (lowercased); null for any. */
+  readonly topic: string | null;
   /** pushed:, in ms since the epoch. */
   readonly pushed: Range | undefined;
   /** sort:updated, the most recently pushed first; undefined for best match. */
@@ -405,13 +511,14 @@ export interface RepoQuery {
 
 /**
  * `q` as repo's merged search takes it: in:name and in:description (in:name,description is either),
- * org: and user: (an owner's login), and pushed: (GitHub's date ranges, as updated: reads them)
+ * org: and user: (an owner's login), topic: (one of its topics), and pushed: (GitHub's date ranges, as updated: reads them)
  * narrow it, and sort:updated orders it by the latest push; any other qualifier, one whose value
  * doesn't read, or a second value for one, is ignored (and said so).
  */
 export function repoQuery(q: string): RepoQuery {
   let where: RepoQuery["in"];
   let owner: string | null = null;
+  let topic: string | null = null;
   let pushed: Range | undefined;
   let sort: RepoQuery["sort"];
   const words: string[] = [];
@@ -438,13 +545,26 @@ export function repoQuery(q: string): RepoQuery {
             ? "name"
             : "description";
     else if ((k === "org" || k === "user") && OWNER.test(raw)) owner = raw;
+    else if (k === "topic" && TOPIC.test(raw.toLowerCase()))
+      topic = raw.toLowerCase();
     else if (k === "pushed" && rangeOf(raw, dayOf) !== undefined)
       pushed = rangeOf(raw, dayOf);
     else if (k === "sort" && /^updated(-desc)?$/i.test(raw)) sort = "updated";
     else ignored.push(t);
   }
-  return { words: words.join(" "), in: where, owner, pushed, sort, ignored };
+  return {
+    words: words.join(" "),
+    in: where,
+    owner,
+    topic,
+    pushed,
+    sort,
+    ignored,
+  };
 }
+
+/** A topic, as a repository holds it. */
+const TOPIC = /^[a-z0-9][a-z0-9-]{0,49}$/;
 
 /** An owner's login: a person's or an organization's. */
 const OWNER = /^[a-z\d](?:[a-z\d-]*[a-z\d])?$/i;

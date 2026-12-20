@@ -7,16 +7,20 @@
  *
  * @example <Comment id="issuecomment-4" user={c.user} at={c.created_at} body={c.body} html={c.body_html} reactions={c.reactions} target="comment:4" canReact />
  */
+import MarkdownBox from "../MarkdownBox.astro";
 import type { Mentioned, Reactions as R, User } from "../../lib/collab";
 import { kindOf, ms } from "../../lib/collab";
 import IdentityMark from "../IdentityMark.astro";
-import { agentPath, moment, sessionPath } from "../../lib/format";
+import { moment, sessionPath } from "../../lib/format";
 import Icon from "../Icon.astro";
 import { markWords, type ReachMark } from "../../lib/reach";
 import Label from "../Label.astro";
 import Time from "../Time.astro";
+import AgentName from "../AgentName.astro";
 import Who from "../Who.astro";
 import Confirm from "../Confirm.astro";
+import { imagesIn } from "../../lib/comment-images";
+import { repoParam } from "../../lib/format";
 import Menu from "../Menu.astro";
 import Body from "./Body.astro";
 import Reactions from "./Reactions.astro";
@@ -56,20 +60,29 @@ interface Props {
   editing?: { action: string; entry: string; cancel: string; value?: string | undefined } | undefined;
   /** Confirm the deletion: `action=delete-comment` and `entry`, posted to `action`; `consequence` in words. */
   deleting?: { action: string; entry: string; cancel: string; consequence: string } | undefined;
+  /** The images it shows from this repository that the viewer may delete (their own, or all of them
+      for triage: the repository's answer, lib/repo/deletable-images.ts), the page, and the image
+      `?delete-image=` names, if any. The ⋯ menu lists them, and deleting asks first, posting
+      `action=delete-image` and `image`. */
+  images?: { here: string; deleting: string | null; deletable: ReadonlySet<string> } | undefined;
   /** The agents its author asked to look now: the verb grows, "commented and asked builder-7 to look now". A plain send has no mark. */
   reach?: ReachMark[] | undefined;
   /** The agents it mentions that the viewer may see heard (lib/collab.ts heardBy): a line at its foot says which have heard it, and when. */
   heard?: Mentioned[] | undefined;
 }
-const { id, user, at, verb = "commented", body, html, reactions, target, canReact = false, isAuthor = false, empty, variant = "default", forWhom, via, note, edited = null, editedBy, actions, editing, deleting, reach = [], heard = [] } = Astro.props;
+const { id, user, at, verb = "commented", body, html, reactions, target, canReact = false, isAuthor = false, empty, variant = "default", forWhom, via, note, edited = null, editedBy, actions, editing, deleting, images, reach = [], heard = [] } = Astro.props;
+// The images it shows from this repository, for its menu (lib/comment-images.ts).
+const shown = images === undefined || Astro.params.repo === undefined ? [] : imagesIn(body, repoParam(Astro.params)).filter((i) => images.deletable.has(i.id));
+const deletingImage = images === undefined ? undefined : shown.find((i) => i.id === images.deleting);
+// An image named by its sentence, cut to a menu's width, or by its place among them when it has none.
+const imageName = (alt: string, i: number) => (alt === "" ? `image ${String(i + 1)} of ${String(shown.length)}` : alt.length > 60 ? `${alt.slice(0, 57)}…` : alt);
 // "and asked builder-7 and scout to look now": what its author did (lib/reach.ts markWords).
 const asked = markWords(reach.filter((m) => m.act === "now").map((m) => m.agent));
 const joinOf = (i: number, n: number) => (i === 0 ? "" : i === n - 1 ? " and " : ", ");
 const editedAt = edited !== null ? ms(edited) : NaN;
 // A review that is only its verdict (no body, nothing below it) is a row, not a card with an empty
 // body: it gets a row's padding and centers its line, whether or not it has a border.
-// Who has heard it, and who hasn't yet (program#393, journeys 2 and 8): an agent by its own name.
-const shortName = (login: string) => login.slice(login.indexOf("/") + 1);
+// Who has heard it, and who hasn't yet (program#393, journeys 2 and 8), each agent named as Who names it here.
 const heardYet = heard.filter((m) => m.at !== null);
 const notYet = heard.filter((m) => m.at === null);
 const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !target;
@@ -78,32 +91,39 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
   <span class="comment-avatar"><IdentityMark name={user.login} kind={kindOf(user)} size={32} /></span>
   <article class="comment" id={id} aria-labelledby={`${id}-h`}>
     <header class="comment-head">
-      <p class="comment-who" id={`${id}-h`}><Who name={user.login} kind={kindOf(user)} showKind forWhom={forWhom} via={via} /> <span class="comment-verb">{verb}{asked !== null && <>{asked.lead}{asked.names.map((a, i) => <>{joinOf(i, asked.names.length)}<a class="comment-reached" href={agentPath(a)}>{a}</a></>)}{asked.tail}</>}{at !== null && <>{asked === null ? " " : " · "}<a href={`#${id}`}><Time at={ms(at)} /></a></>}{Number.isFinite(editedAt) && <span class="comment-edited" title={`Edited ${moment(editedAt)}`}> · edited{editedBy !== undefined && <> by {editedBy}</>}</span>}</span></p>
+      <p class="comment-who" id={`${id}-h`}><Who name={user.login} kind={kindOf(user)} showKind forWhom={forWhom} via={via} /> <span class="comment-verb">{verb}{asked !== null && <>{asked.lead}{asked.names.map((a, i) => <>{joinOf(i, asked.names.length)}<AgentName class="comment-reached" login={a} /></>)}{asked.tail}</>}{at !== null && <>{asked === null ? " " : " · "}<a href={`#${id}`}><Time at={ms(at)} /></a></>}{Number.isFinite(editedAt) && <span class="comment-edited" title={`Edited ${moment(editedAt)}`}> · edited{editedBy !== undefined && <> by {editedBy}</>}</span>}</span></p>
       {/* A review's verb says its verdict ("requested changes at 62409087") and its card's edge
           carries the tone: a "changes requested" badge beside the verb said it again. */}
       {isAuthor && <Label size="sm">Author</Label>}
       {note !== undefined && <Label size="sm">{note}</Label>}
-      {actions !== undefined && editing === undefined && (
+      {(actions !== undefined || shown.length > 0) && editing === undefined && (
         <Menu label={`Actions on ${user.login}'s comment`} icon="kebab-horizontal" align="end" summaryClass="btn btn-sm btn-invisible" class="comment-menu">
           <ul class="menu-list">
-            <li><a href={actions.edit}>Edit</a></li>
-            {actions.remove !== undefined && <li><a class="menu-danger" href={actions.remove}>Delete</a></li>}
+            {actions !== undefined && <li><a href={actions.edit}>Edit</a></li>}
+            {actions?.remove !== undefined && <li><a class="menu-danger" href={actions.remove}>Delete</a></li>}
+            {images !== undefined && shown.map((img, i) => <li><a class="menu-danger" href={`${images.here}?delete-image=${encodeURIComponent(img.id)}#${id}-image`}>{shown.length === 1 ? "Delete image" : `Delete image: ${imageName(img.alt, i)}`}</a></li>)}
           </ul>
         </Menu>
       )}
     </header>
     {deleting !== undefined && (
-      <Confirm id={`${id}-delete`} title="Delete this comment?" action={deleting.action} value="delete-comment" confirm="Yes, delete the comment" cancel={deleting.cancel}>
+      <Confirm id={`${id}-delete`} title="Delete this comment?" action={deleting.action} value="delete-comment" confirm="Delete this comment" cancel={deleting.cancel}>
         {deleting.consequence}
         <input slot="fields" type="hidden" name="entry" value={deleting.entry} />
       </Confirm>
     )}
+    {images !== undefined && deletingImage !== undefined && (
+      <Confirm id={`${id}-image`} title={deletingImage.alt === "" ? "Delete this image?" : `Delete the image “${imageName(deletingImage.alt, 0)}”?`} action={images.here} value="delete-image" confirm="Delete image" cancel={`${images.here}#${id}`}>
+        It's gone for good, here and anywhere else it's shown. The comment keeps its words, and the image's place reads as missing.
+        <input slot="fields" type="hidden" name="image" value={deletingImage.id} />
+      </Confirm>
+    )}
     {editing !== undefined ? (
-      <form method="post" action={editing.action} class="comment-edit">
+      <form method="post" action={editing.action} class="comment-edit" data-awaits>
         <input type="hidden" name="entry" value={editing.entry} />
         <input type="hidden" name="markdown_was" value={body ?? ""} />
         <label for={`${id}-text`} class="sr-only">Comment text</label>
-        <textarea id={`${id}-text`} name="markdown" data-keep={`edit:${id}`} rows="6" required data-focus-on-load>{body ?? ""}</textarea>
+        <MarkdownBox><textarea id={`${id}-text`} name="markdown" data-keep={`edit:${id}`} rows="6" required data-focus-on-load>{body ?? ""}</textarea></MarkdownBox>
         <div class="comment-edit-acts">
           <a class="btn" href={editing.cancel} data-keep-cancel>Cancel</a>
           <button class="btn btn-primary" type="submit" name="action" value={editing.value ?? "edit-comment"}>Update comment</button>
@@ -117,10 +137,10 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
     {heard.length > 0 && editing === undefined && (
       <ul class="comment-heard" aria-label="Who has heard it">
         {heardYet.map((m) => (
-          <li class="heard-yes"><Icon name="check" /><a class="heard-who" href={agentPath(m.agent)}>{shortName(m.agent)}</a> heard it {m.session !== null ? <a href={sessionPath(m.agent, m.session)}><Time at={ms(m.at ?? "")} /></a> : <Time at={ms(m.at ?? "")} />}</li>
+          <li class="heard-yes"><Icon name="check" /><AgentName class="heard-who" login={m.agent} /> heard it {m.session !== null ? <a href={sessionPath(m.agent, m.session)}><Time at={ms(m.at ?? "")} /></a> : <Time at={ms(m.at ?? "")} />}</li>
         ))}
         {notYet.map((m) => (
-          <li class="heard-not"><span class="heard-dot" aria-hidden="true"></span><a class="heard-who" href={agentPath(m.agent)}>{shortName(m.agent)}</a> hasn't heard it yet</li>
+          <li class="heard-not"><span class="heard-dot" aria-hidden="true"></span><AgentName class="heard-who" login={m.agent} /> hasn't heard it yet</li>
         ))}
       </ul>
     )}
@@ -144,25 +164,27 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
   .comment-verb { color: var(--fg-muted); }
   .comment-verb a { color: inherit; text-decoration: none; }
   /* The agent it reached is a name in the verb: ink, a link on hover. */
-  .comment-verb a.comment-reached { color: var(--fg-default); font-weight: var(--fw-medium); }
-  .comment-verb a.comment-reached:hover { color: var(--fg-accent); text-decoration: underline; }
+  /* global: AgentName draws the link, outside this component's scope */
+  .comment-verb :global(a.comment-reached) { color: var(--fg-default); font-weight: var(--fw-medium); }
+  .comment-verb :global(a.comment-reached:hover) { color: var(--fg-accent); text-decoration: underline; }
   .comment-edited { color: var(--fg-muted); }
   /* Who has heard it: each agent's name in ink (a fact about this comment), the time muted; one not
      heard yet keeps a dot, the line the reader looks for. Wraps as a run of short facts. */
-  .comment-heard { list-style: none; margin: 0; padding: var(--space-2) 0 0; border-top: 1px solid var(--border-muted); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-meta); color: var(--fg-muted); }
-  .comment-heard li { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 24px; }
+  .comment-heard { list-style: none; margin: 0; padding: var(--space-inline) 0 0; border-top: 1px solid var(--border-muted); display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--gap-rows); font-size: var(--text-meta); color: var(--fg-muted); }
+  .comment-heard li { display: inline-flex; align-items: center; gap: var(--space-pair); min-height: 24px; }
   .comment-heard a { color: inherit; }
-  .comment-heard a.heard-who { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; }
+  /* global: AgentName draws the link, outside this component's scope */
+  .comment-heard :global(a.heard-who) { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; }
   .comment-heard a:hover { color: var(--fg-accent); text-decoration: underline; }
   .comment-heard :global(svg) { color: var(--fg-success); flex-shrink: 0; }
   .comment-heard .heard-not { color: var(--fg-default); }
   .heard-dot { width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--fg-attention); flex: none; }
-  .comment-head :global(.comment-menu) { margin-block: calc(-1 * var(--space-1)); /* spacing: the 28px toggle sits on the head's 24px line without growing it */ }
+  .comment-head :global(.comment-menu) { margin-block: calc(-1 * var(--space-pair)); /* spacing: the 28px toggle sits on the head's 24px line without growing it */ }
   .comment-head :global(.comment-menu .menu-danger) { color: var(--fg-danger); }
   .comment-head :global(.comment-menu .menu-danger:hover) { background: var(--bg-danger-subtle); }
-  .comment-edit { display: flex; flex-direction: column; gap: var(--space-2); }
+  .comment-edit { display: flex; flex-direction: column; gap: var(--space-inline); }
   .comment-edit textarea { width: 100%; }
-  .comment-edit-acts { display: flex; justify-content: flex-end; gap: var(--space-2); }
+  .comment-edit-acts { display: flex; justify-content: flex-end; gap: var(--space-inline); }
   .comment-verb a:hover { text-decoration: underline; color: var(--fg-default); }
   /* The head's links are 24px targets: a narrow head wraps the time under the name, and two 21px
      lines stacked put the targets too close (WCAG 2.5.8). */

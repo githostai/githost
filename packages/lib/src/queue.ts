@@ -5,7 +5,7 @@
 // enqueue synchronously, in the transaction of the change that causes the work; the alarm is the
 // only consumer, one message at a time, so queued work never interleaves with other queued work.
 //
-// Queued work coalesces (MECHANISMS.md rule 6): one row waits per message, its type and payload, not
+// Queued work coalesces (the wiki's What-githost-may-cost, rule 6): one row waits per message, its type and payload, not
 // one per trigger, so a trigger while one like it waits writes nothing (enqueue keeps the latest time
 // asked for, and the message runs again then if it ran before it). A trigger while one like it runs
 // runs it again after. The alarm is the queue's only consumer, so a claim is in memory: a message
@@ -114,8 +114,8 @@ interface QueueRetry {
 }
 
 /**
- * One policy for every type: 6 attempts from 2 s, doubling (about two minutes, as Cloudflare's own
- * alarm retries). Only unexpected failures throw, and a bug doesn't fix itself in an hour.
+ * One policy for every type: 6 attempts from 2 s, doubling (five waits, about a minute). Only
+ * unexpected failures throw, and a bug doesn't fix itself in an hour.
  */
 const QUEUE_RETRY: QueueRetry = { attempts: 6, baseMs: 2_000, capMs: 60_000 };
 

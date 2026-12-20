@@ -22,6 +22,7 @@ import { agentToStrangers } from "../../../lib/account/agent-to-strangers";
 import ProfileLayout from "../../../layouts/ProfileLayout.astro";
 import { agentPublicRead, personRead, personRepos } from "../../../lib/account/profile";
 import { agentPath, loginParam, ownerProjectsPath } from "../../../lib/format";
+import { alreadyFound } from "../../../lib/already-found";
 import { load } from "../../../lib/page";
 import { withParam } from "../../../lib/paging";
 
@@ -29,15 +30,17 @@ const login = loginParam(Astro.params.name);
 const s = Astro.locals.services;
 const asked = Astro.url.searchParams.get("after");
 const after = asked !== null && asked !== "" ? asked : null;
+// Who it is is found first: a read about them that fails is an error to try again, never "Not found".
+const later = <T,>(reads: () => Promise<T>) => alreadyFound(Astro.locals.me !== null, "Their work", reads);
 const read = await load(Astro, async () => {
   if (login.includes("/")) {
     const agent = await agentPublicRead(s, login);
     if (agent === null) return null;
     // A name from before githost: nobody worked here under it.
-    return { kind: "agent" as const, agent, work: agent.agent.placeholder ? null : await agentToStrangers(s, agent.agent, Date.now()) };
+    return { kind: "agent" as const, agent, work: agent.agent.placeholder ? null : await later(() => agentToStrangers(s, agent.agent, Date.now())) };
   }
   const person = await personRead(s, login);
-  return person === null ? null : { kind: "person" as const, person, repos: await personRepos(s, person, after) };
+  return person === null ? null : { kind: "person" as const, person, repos: await later(() => personRepos(s, person, after)) };
 });
 if (read instanceof Response) return read;
 if (read === null) return Astro.rewrite("/404");
@@ -51,7 +54,7 @@ const tabs = [
 {read.kind === "person" ? (
   <ProfileLayout login={read.person.login} name={read.person.name} kind="User" owner={null} bio={read.person.bio !== "" ? read.person.bio : null} tabs={tabs}>
     <Fragment slot="facts">
-      <dt>Since</dt><dd><Time at={read.person.createdAt} /></dd>
+      <dt>Since</dt><dd><Time at={read.person.createdAt} format="long" /></dd>
     </Fragment>
     <AccountRepos login={read.person.login} publicOnly page={read.repos.page} cursor={{ newest: after !== null ? withParam(Astro.url, "after", null) : undefined, older: read.repos.next !== null ? withParam(Astro.url, "after", read.repos.next) : undefined }} />
   </ProfileLayout>

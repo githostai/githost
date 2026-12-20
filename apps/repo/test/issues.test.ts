@@ -631,6 +631,114 @@ describe("issues: every change can be undone", () => {
     expect(out.gone).toBeUndefined();
   });
 
+  it("purges a label, milestone or comment only once what's attached to it is gone, a few at a time", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const count = (query: string): number =>
+        sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM " + query).one().n;
+      const numbers = Array.from(
+        { length: 5 },
+        (_, i) =>
+          IssuesOps.openIssue(
+            access,
+            owner,
+            {
+              create: { title: "T" + String(i), labels: ["bug"] },
+              mentions: [],
+            },
+            T0,
+          ).number,
+      );
+      const c = IssuesOps.commentOn(
+        access,
+        person,
+        { number: numbers[0] ?? 0, body: "oops", mentions: [] },
+        T0,
+      );
+      for (let i = 0; i < 5; i++)
+        sql.exec(
+          "INSERT INTO reactions (subject_kind, subject_id, account_id, content, at) VALUES ('issue-comment', ?, ?, '+1', ?)",
+          c.commentId,
+          100 + i,
+          T0,
+        );
+      sql.exec(
+        "INSERT INTO milestones (number, title, creator_id, created_at, updated_at, deleted_at) VALUES (1, 'M', ?, ?, ?, ?)",
+        OWNER,
+        T0,
+        T0,
+        T0,
+      );
+      sql.exec("UPDATE issues SET milestone = 1");
+      sql.exec("UPDATE labels SET deleted_at = ?", T0);
+      sql.exec("UPDATE issue_comments SET deleted_at = ?", T0);
+      /** What's attached and what it's attached to, after each step until a step says it's done. */
+      const steps = (
+        purge: typeof IssuesSql.purgeLabels,
+        attached: string,
+        things: string,
+      ): [number, number][] => {
+        const seen: [number, number][] = [];
+        for (let more = true; more && seen.length < 10;) {
+          more = purge(sql, T0 + 1, 100, 2);
+          seen.push([count(attached), count(things)]);
+        }
+        return seen;
+      };
+      return {
+        labels: steps(IssuesSql.purgeLabels, "issue_labels", "labels"),
+        milestones: steps(
+          IssuesSql.purgeMilestones,
+          "issues WHERE milestone IS NOT NULL",
+          "milestones",
+        ),
+        comments: steps(IssuesSql.purgeComments, "reactions", "issue_comments"),
+        issues: count("issues"),
+      };
+    });
+    const each = [
+      [3, 1],
+      [1, 1],
+      [0, 0],
+    ];
+    expect(out.labels).toEqual(each);
+    expect(out.milestones).toEqual(each);
+    expect(out.comments).toEqual(each);
+    expect(out.issues).toBe(5);
+  });
+
+  it("sweeps a label on many issues a step at a time, each due at once until it's gone", async () => {
+    const due = T0 + 5 + RESTORE_WINDOW_MS;
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "T", labels: ["bug"] }, mentions: [] },
+        T0,
+      );
+      sql.exec(
+        "WITH RECURSIVE n(i) AS (SELECT 1000 UNION ALL SELECT i + 1 FROM n WHERE i < 2199) " +
+          "INSERT INTO issue_labels (number, label_id) SELECT i, (SELECT label_id FROM labels) FROM n",
+      );
+      sql.exec("UPDATE labels SET deleted_at = ?", T0);
+      return [1, 2, 3].map(() => ({
+        next: IssuesOps.sweep(access, due).next,
+        left: sql
+          .exec<{ n: number }>("SELECT COUNT(*) AS n FROM issue_labels")
+          .one().n,
+        labels: sql
+          .exec<{ n: number }>("SELECT COUNT(*) AS n FROM labels")
+          .one().n,
+      }));
+    });
+    expect(out).toEqual([
+      { next: due, left: 701, labels: 1 },
+      { next: due, left: 201, labels: 1 },
+      { next: null, left: 0, labels: 0 },
+    ]);
+  });
+
   it("hides a deleted label on every issue and brings it back on all of them", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
@@ -1301,7 +1409,7 @@ describe("issues: link facts", () => {
 });
 
 describe("issues: a comment's reach", () => {
-  it("asks the first five mentioned to look now, whoever comments, with no choice to make", async () => {
+  it("asks the first five a writer mentions to look now, with no choice to make, and no one for a reader", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
       const n = IssuesOps.openIssue(
@@ -1370,14 +1478,14 @@ describe("issues: a comment's reach", () => {
     expect(out.writerStored).toBe(
       JSON.stringify(Object.fromEntries(five.map((id) => [String(id), "now"]))),
     );
-    // A reader's mention asks as a writer's does.
-    expect(out.reader).toEqual(out.writer);
-    expect(out.readerStored).toBe(out.writerStored);
+    // A reader's mention asks no one: everyone it tells is only sent it, and it waits for their next turn.
+    expect(out.reader).toBeUndefined();
+    expect(out.readerStored).toBe(null);
     expect(out.plain).toBe(false);
     expect(out.reread).toEqual(out.writer);
     expect(out.payloads).toEqual([
       Object.fromEntries(five.map((id) => [String(id), "now"])),
-      Object.fromEntries(five.map((id) => [String(id), "now"])),
+      { "*": "send" },
       undefined,
     ]);
     // The feed's excerpt: the trimmed body, cut at 280 code points and marked when cut.

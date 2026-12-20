@@ -6,9 +6,7 @@
  * (`data-new-here`, else the row).
  *
  * When the reader last looked is kept in this browser (localStorage, by agent), so it costs the page
- * no call, and a phone and a laptop each have their own. It stands in for the reader's own cursor in
- * the agent feed (MECHANISMS §1, "since you looked"), which keeps it server-side for every device;
- * once that's readable, the page reads it and this keeps only the marking.
+ * no call, and a phone and a laptop each have their own.
  *
  * @example <SinceLooked agent="harbor/team-pages" />
  */
@@ -46,7 +44,7 @@ const { agent } = Astro.props;
       for (const r of rows) {
         r.classList.add("is-new");
         const mark = document.createElement("span");
-        mark.className = "new-mark";
+        mark.className = "label label-accent label-sm new-mark";
         mark.textContent = "New";
         (r.querySelector<HTMLElement>("[data-new-here]") ?? r).append(" ", mark);
         const k = r.dataset["newKind"] ?? "";
@@ -83,5 +81,6 @@ const { agent } = Astro.props;
 </script>
 <style>
   .since-looked { margin: 0; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
-  :global(.new-mark) { display: inline-block; width: max-content; justify-self: start; padding: 0 var(--space-1); border-radius: var(--radius-full); font-size: var(--text-xs); font-weight: var(--fw-medium); line-height: 1.5; color: var(--fg-accent); border: 1px solid currentColor; vertical-align: 1px; }
+  /* Label's accent look (styles/components/label.css), made in the browser; only where it sits is its own. */
+  :global(.new-mark) { width: max-content; justify-self: start; }
 </style>

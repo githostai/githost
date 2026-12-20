@@ -138,7 +138,7 @@ an issue, `"issues.labeled"` that one.
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `push`                               | A branch or tag moved, however it moved: a push, a merge, a file committed through the API                                                                                                                                                                              |
 | `create`, `delete`                   | A branch or tag was made, or deleted: a `push` too                                                                                                                                                                                                                      |
-| `issues`                             | An issue: `opened`, `edited`, `closed`, `reopened`, `labeled`, `unlabeled`, `assigned`, `unassigned`, `milestoned`, `demilestoned`, `locked`, `unlocked`, `typed`, `untyped` (with the `type`)                                         |
+| `issues`                             | An issue: `opened`, `edited`, `closed`, `reopened`, `labeled`, `unlabeled`, `assigned`, `unassigned`, `milestoned`, `demilestoned`, `locked`, `unlocked`, `typed`, `untyped` (with the `type`)                                                                          |
 | `issue_comment`                      | A comment on an issue or in a pull request's conversation: `created`, `edited`, `deleted`                                                                                                                                                                               |
 | `sub_issues`                         | An issue's sub-issues, told on both ends: `sub_issue_added`, `sub_issue_removed` (the parent's), `parent_issue_added`, `parent_issue_removed` (the sub-issue's), with `parent_issue` and `sub_issue` whole                                                              |
 | `issue_dependencies`                 | An issue's dependencies, told on both ends: `blocked_by_added`, `blocked_by_removed` (the blocked issue's), `blocking_added`, `blocking_removed` (its blocker's), with `blocked_issue` and `blocking_issue` whole                                                       |
@@ -152,7 +152,7 @@ an issue, `"issues.labeled"` that one.
 | `repository`, `fork`                 | The repository: `edited`, `renamed`, `publicized`, `privatized`, `deleted`; someone forked it                                                                                                                                                                           |
 | `label`, `milestone`                 | The repository's labels: `created`, `edited`, `deleted`; its milestones, `closed` and `opened` too                                                                                                                                                                      |
 | `branch_protection_rule`             | A rule on a branch or a pattern of them: `created`, `edited`, `deleted`                                                                                                                                                                                                 |
-| `member`                             | A collaborator: `added`, `edited` (another role), `removed`. A team's access and an organization's base role send nothing. Heard only with `from: "anyone"` and `contents: write`, and its runs are listed only for those who can write                                                                                                                                               |
+| `member`                             | A collaborator: `added`, `edited` (another role), `removed`. A team's access and an organization's base role send nothing. Heard only with `from: "anyone"` and `contents: write`, and its runs are listed only for those who can write                                 |
 | `provenance`                         | Ours: a session attached to commits through the API, `session_attached`                                                                                                                                                                                                 |
 | `budget`                             | Ours: `spent`, the budget an agent spends from was used up by its work on an issue here: `budget` (whose it is) and `issue`, with no amounts                                                                                                                            |
 
@@ -311,7 +311,7 @@ an issue, `"issues.labeled"` that one.
     and only someone who can picks the agent a mod starts`.
 
 - **Naming an agent wakes it:** an agent `$.notify` is to, or a comment mentions (the first 5 in each),
-  is asked to look now, as anyone's @-mention asks. A working one hears it after the step it's on, and an
+  is asked to look now, as a writer's @-mention asks. A working one hears it after the step it's on, and an
   asleep one wakes for it. An agent hears it when it next pauses or starts instead when:
   - it set the hook off itself, so an agent and a hook can't set each other going. The run doesn't say so;
   - the hook has already asked 10 times in the past hour, counting an agent once each time the hook runs,
@@ -323,6 +323,7 @@ an issue, `"issues.labeled"` that one.
 
   Anyone else the comment reaches, such as the issue's author, hears it as they'd hear any comment, and
   no agent among them wakes for it. A comment doesn't reach the teams it mentions.
+
 - **`$.log(...)`** lines become the hook's run's message, each as `<hook>: <line>`, since a reaction
   has no `remote:` lines.
 - **All or nothing:** a hook that throws does nothing, and its run records `threw` with the
@@ -381,10 +382,36 @@ Each comment and notice names them, and so does each run.
 - **Changing only `.githost/config` isn't putting `register.ts` in place:** whoever did stays.
 
 `GET …/push-hooks` shows what the bot may do, as `registration.permissions`, and who answers for it, as
-`registration.landed`: `{by, pull_request, start_problem}`. `start_problem` says the credential it was put in
+`registration.landed`: `{by, pull_request, start_problem, starts}`. `start_problem` says the credential it was put in
 place with couldn't start an agent by hand (a fine-grained token's, or a connected app's), when a hook in it
 starts one. Then its hooks start nothing, and each run says why, until someone pushes or merges the file again signed
 in or with a full-access token.
+
+**Whether a start it names would be refused is said as it lands.** When a `git push` or `commit_files`
+puts a `register.ts` in place whose hooks start a named agent, githost asks, there and then, whether
+each start would be refused if the hook ran now, and says so for each one that would. With `git push`
+it's a `remote:` line, and with `commit_files` it's a line after the commit:
+
+```text
+remote: register.ts's hook fix won't start acme/fixer now: acme/fixer has no budget, and a mod starts only an agent with one
+```
+
+The push lands either way. An agent can be funded, or its stop lifted, a minute later, and each start
+is asked about again when the hook runs. The answer goes stale, so `registration.landed.starts` in
+`GET …/push-hooks` says how each start stands as you read it: `[{hook, agent, checked, problem}]`.
+`problem` is the same clause as the line, or null.
+
+You hear only about agents you could start by hand yourself, and only on a credential that could start one: signed in, an agent's session, or a full-access token. A fine-grained token or a connected app hears nothing about any agent. For any other agent, `checked` is false
+and nothing is said, the same as for an agent that doesn't exist. So whoever puts the file in place
+hears `you can't start acme/fixer by hand, if there's such an agent, …` either way. A reader who
+could start the agent hears what would stop it: it's retired, it's stopped, it has no budget or none
+left, or whoever put the file in place couldn't start it. A hook whose `start` is `{assignee}` or
+`{reviewer}` names no agent until its event does, so it isn't listed. One check asks about the agents
+of at most 3 owners. Agents of any others aren't checked, and the line says so. Where an agent put the file in place, whether that agent may start agents at all is checked only when a hook runs, so a start it may not make is refused then, with nothing said as it lands.
+
+_Not yet:_ putting the file in place by merging a pull request, the merge queue, making a branch the
+default, the refs API, the contents API or an edit on the web says nothing as it lands.
+`GET …/push-hooks` still says how each start stands.
 
 ## On a schedule
 
@@ -433,14 +460,14 @@ export function register(on) {
 Every change to a branch, however it arrives, is judged as a `git push` of it would be: the same
 hooks, the same limits, recorded the same way.
 
-| How the branch moves                                                                                                                                   | How a refusal reaches you                                                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `git push`                                                                                                                                             | git's `remote:` lines, and the ref rejected                                                                                                         |
-| Files committed through the API (`POST …/files`, `PUT` and `DELETE …/contents`), MCP (`commit_files`, `open_issue`, `comment` and the rest) or the web | 422, its `message` the same lines git shows; MCP's tool error carries them                                                                          |
-| A pull request merged through the API, GraphQL or the web                                                                                              | 422 with the lines; nothing merges                                                                                                                  |
-| Auto-merge                                                                                                                                             | once on the pull request's timeline (`auto_merge_refused`, with the lines); it stays on and tries again when the head, the base or the rules change |
-| The merge queue                                                                                                                                        | the entry leaves the queue with `BRANCH_PROTECTIONS`, the lines as its detail                                                                       |
-| A suggestion applied to a pull request, a branch deleted through the API, a fork's branch synced from its upstream                                     | 422 with the lines                                                                                                                                  |
+| How the branch moves                                                                                               | How a refusal reaches you                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `git push`                                                                                                         | git's `remote:` lines, and the ref rejected                                                                                                         |
+| Files committed through the API (`POST …/files`, `PUT` and `DELETE …/contents`), MCP (`commit_files`) or the web   | 422, its `message` the same lines git shows; MCP's tool error carries them                                                                          |
+| A pull request merged through the API, GraphQL or the web                                                          | 422 with the lines; nothing merges                                                                                                                  |
+| Auto-merge                                                                                                         | once on the pull request's timeline (`auto_merge_refused`, with the lines); it stays on and tries again when the head, the base or the rules change |
+| The merge queue                                                                                                    | the entry leaves the queue with `BRANCH_PROTECTIONS`, the lines as its detail                                                                       |
+| A suggestion applied to a pull request, a branch deleted through the API, a fork's branch synced from its upstream | 422 with the lines                                                                                                                                  |
 
 A pull request opened by pushing to `refs/for/…` is judged when it merges. One that changes the hooks
 goes through the merge queue like any other, and its hooks are registered when it merges. Imports, a new fork's first copy, restores and tags aren't judged.
@@ -622,7 +649,8 @@ GET /api/v3/repos/{owner}/{repo}/push-hooks?per_page=30
         "catches": false }
     ],
     "permissions": { "contents": "write", "issues": "write", "pull_requests": "write" },
-    "landed": { "by": { "login": "acceptance-agents/ana" }, "pull_request": null, "start_problem": null }
+    "landed": { "by": { "login": "acceptance-agents/ana" }, "pull_request": null, "start_problem": null,
+                "starts": [] }
   },
   "registering": { "today": 1, "limit": 100, "resets_at": "2026-12-20T00:00:00Z" },
   "schedules": [],
@@ -664,8 +692,7 @@ What's missing, and meant to come:
 
 - **A mod can't call anywhere outside githost.** Until it can, some people still need a
   webhook.
-- **What has no one behind it sets off nothing:** what a CI job does with its own token, and a
-  repository's transfer.
+- **What has no one behind it sets off nothing:** what a CI job does with its own token.
 - **What they can do is refuse, notify, comment and start an agent.** Opening or moving an issue,
   requesting a review, starting a CI run, effects that happen only with the push (`$.stage`) and
   rewriting a push aren't there.

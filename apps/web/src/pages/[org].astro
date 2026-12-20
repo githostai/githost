@@ -20,6 +20,7 @@ import { accountPath, agentPath, agentsPath, loginParam, orgAgentsPath, orgPeopl
 import { orgTabs } from "../lib/nav";
 import { orgMembers, orgRepos, readLogin } from "../lib/account/orgs";
 import { listOwned } from "../lib/account/agents";
+import { alreadyFound } from "../lib/already-found";
 import { flash, load } from "../lib/page";
 import { exactly, withParam, type Paged } from "../lib/paging";
 import { readRepo } from "../lib/repo/read";
@@ -33,20 +34,23 @@ const found = await load(Astro, async () => {
   const named = await readLogin(s, login, { base: true });
   if (named === undefined || named.org === null) return { named, repoPage: null, team: null };
   const org = named.org;
-  // The team, to those inside it: who's in it, people and agents (an outsider reads no membership).
-  const team =
-    org.viewerRole === null || cursor !== null
-      ? null
-      : await Promise.all([orgMembers(s, org, null), listOwned(s, org, null)]).then(([members, agents]) => ({ members, agents }));
-  // A cursor the Tenant refuses (edited, or stale) reads as the first page.
-  const repoPage =
-    cursor === null
-      ? await orgRepos(s, org, null)
-      : await orgRepos(s, org, cursor).catch((e: unknown) => {
-          if (e instanceof HttpError && e.status === 400) return orgRepos(s, org, null);
-          throw e;
-        });
-  return { named, repoPage, team };
+  // Found: a read that fails from here on is an error to try again, never "Not found".
+  return alreadyFound(Astro.locals.me !== null, "This organization's people and repositories", async () => {
+    // The team, to those inside it: who's in it, people and agents (an outsider reads no membership).
+    const team =
+      org.viewerRole === null || cursor !== null
+        ? null
+        : await Promise.all([orgMembers(s, org, null), listOwned(s, org, null)]).then(([members, agents]) => ({ members, agents }));
+    // A cursor the Tenant refuses (edited, or stale) reads as the first page.
+    const repoPage =
+      cursor === null
+        ? await orgRepos(s, org, null)
+        : await orgRepos(s, org, cursor).catch((e: unknown) => {
+            if (e instanceof HttpError && e.status === 400) return orgRepos(s, org, null);
+            throw e;
+          });
+    return { named, repoPage, team };
+  });
 });
 if (found instanceof Response) return found;
 const named = found.named;
@@ -149,7 +153,7 @@ const repoPage: Paged<AccountRepo> | null =
                 {agentCount > FACES && <span class="org-more">+{agentCount - Math.min(FACES, agents.length)}</span>}
               </span>
             )}
-            {agentCount > 0 && <a class="org-team-on" href={`${agentsPath()}?org=${encodeURIComponent(o.login)}`}>What they’re on</a>}
+            {agentCount > 0 && <a class="org-team-on" href={`${agentsPath()}?org=${encodeURIComponent(o.login)}`}>What they're on</a>}
           </li>
         </ul>
       </Box>
@@ -161,12 +165,12 @@ const repoPage: Paged<AccountRepo> | null =
 <style>
   .org-describe { margin: 0; font-size: var(--text-sm); }
   /* A row of the team: its count, which leads to the list, then the faces, then what they're on. */
-  .org-team-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+  .org-team-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--gap-rows); }
   .org-team-what { min-width: 7rem; }
   .org-team-what a { font-weight: var(--fw-medium); }
-  .org-faces { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); flex: 1 1 12rem; min-width: 0; }
-  .org-faces a { display: inline-flex; border-radius: var(--radius-sm); }
-  .org-more { font-size: var(--text-sm); padding-inline-start: var(--space-1); }
+  .org-faces { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair); flex: 1 1 12rem; min-width: 0; }
+  .org-faces a { display: inline-flex; border-radius: var(--radius-control); }
+  .org-more { font-size: var(--text-sm); padding-inline-start: var(--space-pair); }
   .org-team-none { flex: 1 1 12rem; font-size: var(--text-sm); color: var(--fg-muted); }
   .org-team-on { font-size: var(--text-sm); margin-inline-start: auto; }
 </style>

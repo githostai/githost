@@ -33,7 +33,7 @@ interface AgentsRetellMessage {
   readonly agentId?: number;
 }
 
-function enqueue(context: Account.Context, scheduled: number): void {
+function enqueue(context: Account.Kept, scheduled: number): void {
   QueueSql.enqueue(
     context.sql,
     { type: "agents/retell" },
@@ -42,7 +42,7 @@ function enqueue(context: Account.Context, scheduled: number): void {
 }
 
 /** At a wake: queue the asking where it's due and not queued yet. */
-function resume(context: Account.Context): void {
+function resume(context: Account.Kept): void {
   if (AgentsSql.selectRetell(context.sql)?.queued !== false) return;
   context.storage.transactionSync(() => {
     AgentsSql.setRetellQueued(context.sql);

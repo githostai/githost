@@ -4,6 +4,7 @@
 // read through the seams (mirror-seams.ts) as the mirror reads it.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub } from "@cloudflare/workers-types";
 import { describe, expect, it, vi } from "vitest";
 import type {
@@ -23,6 +24,8 @@ import { listPack } from "./fixtures/packs.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+import { rowsIn } from "./rows-of.ts";
+import * as PacksActor from "../src/packs/packs-actor.ts";
 
 const KEY: MirrorKey = {
   key: "r1.k1",
@@ -62,7 +65,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -76,7 +79,7 @@ async function repository(
   engine: { down: boolean } = { down: false },
 ): Promise<void> {
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
-    const ports = instance.portsOf();
+    const ports = instance.portsOf(reads(env.directory));
     instance.ports = {
       ...ports,
       engine: {
@@ -242,7 +245,9 @@ describe("mirror", () => {
         4096,
       ),
     );
-    const v = await inRepo(9601, (c) => MirrorOps.view(c.sql, "main"));
+    const v = await inRepo(9601, (c) =>
+      MirrorOps.view(c.sql, "main", Date.now()),
+    );
     expect(v?.pending).toBe(false);
     expect(v?.lastPush).toMatchObject({
       sha: oid(1),
@@ -292,7 +297,9 @@ describe("mirror", () => {
         ),
       ),
     ).rejects.toMatchObject({ status: 403, type: "not-giver" });
-    expect(await inRepo(9607, (c) => MirrorOps.view(c.sql, "main"))).toBe(null);
+    expect(
+      await inRepo(9607, (c) => MirrorOps.view(c.sql, "main", Date.now())),
+    ).toBe(null);
     await inRepo(9607, (c) =>
       MirrorOps.put(c, { remote: "github.com/b/x", key: "GITHUB_MIRROR" }, 11),
     );
@@ -345,7 +352,9 @@ describe("mirror", () => {
           MirrorOps.put(c, { remote, key: "GITHUB_MIRROR" }, 11),
         ),
       ).rejects.toBeInstanceOf(HttpError);
-    expect(await inRepo(9605, (c) => MirrorOps.view(c.sql, "main"))).toBe(null);
+    expect(
+      await inRepo(9605, (c) => MirrorOps.view(c.sql, "main", Date.now())),
+    ).toBe(null);
   });
 
   it("records a start that fails, and tries again later; a key taken away isn't tried again", async () => {
@@ -364,6 +373,12 @@ describe("mirror", () => {
     const failed = await inRepo(9606, (c) => MirrorSql.select(c.sql));
     expect(failed?.lastPush?.error).toMatch(/not started: engine unreachable/);
     expect(failed?.dueAt).toBeGreaterThanOrEqual(before + MirrorOps.RETRY_MS);
+    // Its page shows the failure and when it tries again, not a push on its way.
+    const shown = await inRepo(9606, (c) =>
+      MirrorOps.view(c.sql, "main", Date.now()),
+    );
+    expect(shown?.pending).toBe(false);
+    expect(shown?.retryAt).toBe(failed?.dueAt);
     // The pack job slot is free again.
     engine.down = false;
     seams.given.delete("GITHUB_MIRROR");
@@ -372,5 +387,47 @@ describe("mirror", () => {
     expect(taken?.lastPush?.error).toMatch(/isn't given to the mirror/);
     expect(taken?.dueAt).toBe(null);
     seams.given.add("GITHUB_MIRROR");
+  });
+
+  it("stays within its rows for each ref it pushes, at 2 tags and at 200", async () => {
+    const { rows } = PacksActor.policies["packs/mirror"];
+    if (rows?.each === undefined) throw new Error("no rows for each ref");
+    const { each } = rows;
+    for (const [repoId, n] of [
+      [9611, 2],
+      [9612, 200],
+    ] as const) {
+      const started: JobRequest[] = [];
+      await repository(repoId, "public", started);
+      await inRepo(repoId, (c) => {
+        c.storage.transactionSync(() => {
+          for (let i = 0; i < n; i++)
+            c.sql.exec(
+              "INSERT INTO refs (name, oid, peeled) VALUES (?, ?, NULL)",
+              `refs/tags/v2.${String(i)}`,
+              oid(10 + i),
+            );
+        });
+        return MirrorOps.put(
+          c,
+          {
+            remote: "https://github.com/c9r/githost.git",
+            key: "GITHUB_MIRROR",
+          },
+          11,
+        );
+      });
+      const used = await inRepo(repoId, async (c) => {
+        c.sql.exec("UPDATE mirror SET due_at = 0 WHERE due_at IS NOT NULL");
+        return rowsIn(c.sql, () => MirrorOps.start(c), true);
+      });
+      expect(started).toHaveLength(1);
+      // The default branch, v1, the nightly tag and the ones added: each read.
+      const refs = n + 3;
+      expect(used.read).toBeLessThanOrEqual(rows.read + each.read * refs);
+      expect(used.written).toBeLessThanOrEqual(
+        rows.written + each.written * refs,
+      );
+    }
   });
 });

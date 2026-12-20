@@ -52,8 +52,7 @@ function stopped(
 
 /** The limit is lifted: what waited on it is asked for again. */
 function lifted(context: Ctx.Context, now: number): void {
-  if (JobsSql.countQueued(context.sql, now) > 0)
-    BootActor.queueAsk(context, now);
+  if (JobsSql.anyQueued(context.sql, now)) BootActor.queueAsk(context, now);
 }
 
 export { LIMITED, lifted, stopped };

@@ -1,4 +1,4 @@
-// The runner aspect's ops (the wiki's How-a-persons-computer-runs-agents and Where-an-agent-runs;
+// The runner aspect's ops (docs/contributing/runners.md;
 // ported from the gateway's runners-sql.ts and Account's runner methods). At an owner's object, a
 // person's or an organization's: its runners and their credentials, a credential to a runner's seal,
 // and the runner an agent's session goes to.
@@ -27,6 +27,7 @@ import { isAgentId } from "@githost/directory/read";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client";
 import * as TenantClient from "@githost/repo/tenant";
+import * as InboxClient from "@githost/repo/inbox";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AccountSql from "../account/account-sql.ts";
@@ -34,6 +35,7 @@ import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as Credential from "../credential/credential.ts";
+import * as NoticeOps from "../notice/notice-ops.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as Claude from "../claude/claude.ts";
 import { signService } from "../sign.ts";
@@ -132,6 +134,14 @@ async function requireRunnerRole(
   access: Account.ContextAccess,
   role: RunnerRole,
 ): Promise<number> {
+  return (await requireRunnerPerson(access, role)).id;
+}
+
+/** The same, and whether they're an owner here: a person always is, of their own. */
+async function requireRunnerPerson(
+  access: Account.ContextAccess,
+  role: RunnerRole,
+): Promise<{ readonly id: number; readonly owner: boolean }> {
   const { context } = access;
   const { entity } = context;
   const principal = AccountOps.principalOf(access);
@@ -141,22 +151,27 @@ async function requireRunnerRole(
   // registers, sizes or removes one, never a connector acting for them (an MCP client).
   if (role === "owner" && principal.kind !== "user")
     throw forbidden("Runners are changed by a person, not a connector");
-  // Nor by a fine-grained token: the runner would hold more than it does (rev-authority A1b).
+  // Nor by a fine-grained token: the runner would hold more than it does.
   if (role === "owner") AccountOps.requireFullCredential(access);
   if (entity.type === "User") {
     if (!AccountOps.isSelf(access)) throw forbidden();
-    return principal.id;
+    return { id: principal.id, owner: true };
   }
-  if (!(await isMember(access, principal.id, role))) throw forbidden();
-  return principal.id;
+  const which = await standing(access, principal.id);
+  if (!isAmong(which, principal.id, role)) throw forbidden();
+  return { id: principal.id, owner: isAmong(which, principal.id, "owner") };
 }
 
-/** Whether this organization's Tenant has them as one of its owners, or its members (1 call). */
-async function isMember(
+type Standing = Awaited<ReturnType<typeof TenantClient.membersWhich>>;
+
+const isAmong = (which: Standing, id: number, role: RunnerRole): boolean =>
+  (role === "owner" ? which.owners : which.members).includes(id);
+
+/** Whether this organization's Tenant has them among its members, and its owners (1 call). */
+async function standing(
   { context, rid }: Account.ContextAccess,
   personId: number,
-  role: RunnerRole,
-): Promise<boolean> {
+): Promise<Standing> {
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
     purpose: "members",
@@ -164,12 +179,11 @@ async function isMember(
     acting: { for: personId },
     rid,
   });
-  const which = await TenantClient.membersWhich(
+  return await TenantClient.membersWhich(
     { TenantDomain: context.env.TenantDomain, token },
     { tenantId: context.entity.accountId },
     { ids: [personId] },
   );
-  return (role === "owner" ? which.owners : which.members).includes(personId);
 }
 
 /**
@@ -184,7 +198,8 @@ async function ownsNow(
   const { accountId, type } = context.entity;
   if (type === "Bot") return false;
   if (type === "User") return personId === accountId;
-  if (!(await isMember(access, personId, "owner"))) return false;
+  if (!isAmong(await standing(access, personId), personId, "owner"))
+    return false;
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
     purpose: "join",
@@ -256,19 +271,25 @@ async function listRunners(
   };
 }
 
-/** GET /runners/:id: one runner not removed. */
+/**
+ * GET /runners/:id: one runner not removed. Where its credential was found is for its owners, who can
+ * end it: to any other member it would say where a live one may be read.
+ */
 async function getRunner(
   access: Account.ContextAccess,
   id: string,
-): Promise<Runner.View> {
-  await requireRunnerRole(access, "member");
+): Promise<Runner.Detail> {
+  const { owner } = await requireRunnerPerson(access, "member");
   const { context } = access;
   const runner = RunnerSql.select(context.sql, {
     accountId: context.entity.accountId,
     id,
   });
   if (runner === undefined || runner.revokedAt !== null) throw noSuchRunner();
-  return Runner.viewOf(runner, Date.now());
+  return {
+    ...Runner.viewOf(runner, Date.now()),
+    keyFound: owner ? RunnerSql.selectKeyFound(context.sql, runner) : null,
+  };
 }
 
 /** POST /runner/link: a computer's socket opened or closed, as its RunnerQueue says. None removed since. */
@@ -277,11 +298,102 @@ function linkRunner(
   message: Inbound.RunnerLinkMessage,
 ): void {
   const { context } = access;
-  RunnerSql.link(
-    context.sql,
-    { accountId: context.entity.accountId, id: message.runner },
-    { online: message.online, at: message.at },
+  const ref = { accountId: context.entity.accountId, id: message.runner };
+  context.storage.transactionSync(() => {
+    const before = RunnerSql.select(context.sql, ref)?.link ?? null;
+    const moved = RunnerSql.link(context.sql, ref, {
+      online: message.online,
+      at: message.at,
+    });
+    // Back after it was told offline: the line its going made, if it stopped anyone, says so now.
+    if (moved && message.online && before !== null && !before.open)
+      QueueSql.enqueue<RunnerActor.BackMessage>(
+        context.sql,
+        {
+          type: "runner/back",
+          runnerId: message.runner,
+          leftAt: before.at,
+          at: message.at,
+          after: 0,
+        },
+        { priority: Queue.PRIORITY_BACKGROUND },
+      );
+  });
+}
+
+/** A runner's page, as its owner's people open it. */
+function runnerPage(entity: Account.Val, id: string): string {
+  return (
+    (entity.type === "Organization"
+      ? "/orgs/" + encodeURIComponent(entity.login)
+      : "") +
+    "/settings/runners/" +
+    encodeURIComponent(id)
   );
+}
+
+/**
+ * The runner/back message: the computer is connected again, so the line its going offline made (the
+ * agents' makers' one line for incident `runner-lost:<runner>:<left at>`, auth's session-ops.ts lostFold)
+ * says it's back, and leaves its people's lists: a delivery each to a page of them (NoticeOps.peoplePage),
+ * the next page queued. One whose going stopped nobody made no line, and the delivery changes nothing
+ * (threads-ops.ts settled). A removed computer isn't back.
+ */
+async function settleLost(
+  context: Account.Context,
+  message: RunnerActor.BackMessage,
+): Promise<void> {
+  const { entity, env, sql } = context;
+  const runner = RunnerSql.select(sql, {
+    accountId: entity.accountId,
+    id: message.runnerId,
+  });
+  if (runner === undefined || runner.revokedAt !== null) return;
+  const { recipients, next } = await NoticeOps.peoplePage(
+    context,
+    message.after,
+  );
+  const incident =
+    "runner-lost:" + message.runnerId + ":" + String(message.leftAt);
+  for (const recipient of recipients) {
+    const token = await signService({
+      keys: env.SERVICE_KEYS,
+      purpose: "deliver",
+      aud: ["repo"],
+      acting: { for: recipient },
+      rid: crypto.randomUUID(),
+    });
+    await InboxClient.deliver(
+      { InboxDomain: env.InboxDomain, token },
+      { accountId: recipient },
+      {
+        event: "runner-back:" + message.runnerId + ":" + String(message.at),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          id: incident,
+          title: runner.name + " is back online",
+          url: runnerPage(entity, runner.id),
+        },
+        reason: "account",
+        involved: null,
+        actor: null,
+        retiredMentionId: null,
+        watch: null,
+        state: null,
+        look: false,
+        settled: true,
+        admin: false,
+        at: message.at,
+      },
+    );
+  }
+  if (next !== null)
+    QueueSql.enqueue<RunnerActor.BackMessage>(
+      sql,
+      { ...message, after: next },
+      { priority: Queue.PRIORITY_BACKGROUND },
+    );
 }
 
 /** A container is its agent's: it isn't sized or removed as a computer is. */
@@ -342,7 +454,10 @@ function revokeRow(
 ): Runner.Val | undefined {
   return context.storage.transactionSync(() => {
     const runner = RunnerSql.revoke(context.sql, ref, now, by);
-    if (runner !== undefined) queueRemoved(context, { runnerId: runner.id });
+    if (runner !== undefined) {
+      RunnerSql.dropKeyFound(context.sql, ref);
+      queueRemoved(context, { runnerId: runner.id });
+    }
     return runner;
   });
 }
@@ -540,7 +655,9 @@ async function sealLive(
   const { context } = access;
   const runner = requireLiveRunner(context, found);
   const entity = context.entity;
-  if (runner.lastUsedAt === null || now - runner.lastUsedAt > Runner.SEEN_MS)
+  const every =
+    runner.link?.open === true ? Credential.TOUCH_MS : Runner.SEEN_MS;
+  if (runner.lastUsedAt === null || now - runner.lastUsedAt > every)
     RunnerSql.touch(context.sql, runner, now);
   const seal = await CredentialOps.sealRunner(context, {
     runner: runner.id,
@@ -775,14 +892,30 @@ async function pickRunner(
       };
     return Runner.pickedOf(named, now);
   }
-  // The computer chosen, or the one its conversation is on; else one beside the agent that starts it.
-  const kept = chosen ?? loadOf(body.resumes ?? null);
+  // The computer a person chose: a start waits for it, and says so at once.
+  const conversation = loadOf(body.resumes ?? null);
   const home = loadOf(beside ?? null);
+  const online = (load: Runner.Load): boolean =>
+    Runner.isOnline(load.runner, now);
+  const allowed = loads.filter(may);
+  // Another computer the starter may use that's on and has room, for one whose own is offline (githost#237).
+  const elsewhere = (): Runner.Pick | undefined => {
+    const other = Runner.choose(allowed, now);
+    return other.picked && other.online && other.live < other.capacity
+      ? { ...other, moved: "offline" }
+      : undefined;
+  };
   const pick = ((): Runner.Pick => {
-    if (kept !== undefined) return one(kept);
-    if (home !== undefined && home.live < home.runner.capacity)
+    if (chosen !== undefined) return one(chosen);
+    // The one its conversation is on, while it's there; gone, a new conversation on another goes on
+    // with its role and goal sooner than this one waits for a computer that may not come back.
+    if (conversation !== undefined)
+      return !may(conversation) || online(conversation)
+        ? one(conversation)
+        : (elsewhere() ?? one(conversation));
+    // Beside the agent that starts it, while that computer is on and has room.
+    if (home !== undefined && online(home) && home.live < home.runner.capacity)
       return Runner.pickedOf(home, now);
-    const allowed = loads.filter(may);
     const first = loads[0];
     return allowed.length === 0 && first !== undefined
       ? notAllowed(context, first.runner)
@@ -968,6 +1101,7 @@ async function changeAllowed(
 export {
   changeAllowed,
   closeQueue,
+  settleLost,
   listAllowed,
   containerAgentOf,
   credentialFor,

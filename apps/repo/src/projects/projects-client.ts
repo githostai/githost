@@ -218,6 +218,7 @@ async function listItems(
   });
   if (q.after !== undefined) params.set("after", q.after);
   if (q.texts) params.set("texts", "1");
+  if (q.whole) params.set("whole", "1");
   return (
     await callProject(access, projectId, "GET", "/items?" + params.toString())
   ).json<Projects.FramedItems>();
@@ -273,13 +274,52 @@ async function contains(
 }
 
 /** GET /archive: the archived items, the latest archived first, by words of their titles. */
-async function listArchive(
+function listArchive(
   access: Projects.ProjectAccess,
   projectId: number,
   q: {
     readonly query: string;
     readonly first: number;
     readonly after: string | undefined;
+    readonly whole: boolean;
+  },
+): Promise<Projects.FramedArchive> {
+  return q.whole
+    ? checking(q.after ?? null, (after) =>
+        archivePage(access, projectId, { ...q, after: after ?? undefined }),
+      )
+    : archivePage(access, projectId, q);
+}
+
+/** The most calls one `checking` read makes. */
+const CHECKING_CALLS = 3;
+
+/**
+ * A `whole` read that may answer it's still checking the items' owners (FramedItems.unasked): asked
+ * on from its cursor, CHECKING_CALLS at most, so a Project of ten owners or fewer answers at once.
+ */
+async function checking<T extends Projects.FramedItems>(
+  after: string | null,
+  read: (after: string | null) => Promise<T>,
+): Promise<T> {
+  let got = await read(after);
+  for (
+    let calls = 1;
+    calls < CHECKING_CALLS && got.unasked && got.page.after !== null;
+    calls++
+  )
+    got = await read(got.page.after);
+  return got;
+}
+
+async function archivePage(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  q: {
+    readonly query: string;
+    readonly first: number;
+    readonly after: string | undefined;
+    readonly whole: boolean;
   },
 ): Promise<Projects.FramedArchive> {
   const params = new URLSearchParams({
@@ -287,6 +327,7 @@ async function listArchive(
     first: String(q.first),
   });
   if (q.after !== undefined) params.set("after", q.after);
+  if (q.whole) params.set("whole", "1");
   return (
     await callProject(access, projectId, "GET", "/archive?" + params.toString())
   ).json<Projects.FramedArchive>();
@@ -301,6 +342,17 @@ async function setArchived(
   return (
     await callProject(access, projectId, "POST", "/archive", p)
   ).json<Projects.FramedArchived>();
+}
+
+/** POST /items/values: one field's value on many items in one write; the answer holds the ones it set. */
+async function setValues(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  p: Projects.ValuesSet,
+): Promise<Projects.FramedValuesSet> {
+  return (
+    await callProject(access, projectId, "POST", "/items/values", p)
+  ).json<Projects.FramedValuesSet>();
 }
 
 /** Check the next owners of the Project's items for the caller (POST /owners/check). */
@@ -413,12 +465,12 @@ function insightsParams(q: Projects.InsightsQuery): URLSearchParams {
   return p;
 }
 
-/** GET /insights: one chart drawn, and the saved charts. */
+/** GET /insights: one chart drawn (a saved one over time as a Burnup), and the saved charts. */
 async function insights(
   access: Projects.ProjectAccess,
   projectId: number,
   q: Projects.InsightsQuery,
-): Promise<Projects.Insights> {
+): Promise<Projects.Insights | Projects.Burnup> {
   return (
     await callProject(
       access,
@@ -426,16 +478,25 @@ async function insights(
       "GET",
       "/insights?" + insightsParams(q).toString(),
     )
-  ).json<Projects.Insights>();
+  ).json<Projects.Insights | Projects.Burnup>();
 }
 
-/** GET /insights/burnup: GitHub's burn-up over a range, through a filter. */
+/** GET /insights/burnup: GitHub's burn-up, or a saved chart over time, with unsaved changes. */
 async function burnup(
   access: Projects.ProjectAccess,
   projectId: number,
   q: Projects.BurnupQuery,
 ): Promise<Projects.Burnup> {
-  const p = new URLSearchParams({ range: q.range });
+  const p = new URLSearchParams();
+  if (q.chart !== null) p.set("chart", String(q.chart));
+  if (q.range !== null) p.set("range", q.range);
+  if (q.sumField !== null)
+    p.set(
+      "sumField",
+      q.sumField.field === null ? "" : String(q.sumField.field),
+    );
+  if (q.from !== null) p.set("from", String(q.from));
+  if (q.to !== null) p.set("to", String(q.to));
   if (q.filter !== null) p.set("filter", q.filter);
   return (
     await callProject(
@@ -460,16 +521,19 @@ async function createChart(
   ).number;
 }
 
-/** PATCH /charts/:n: part of a chart changed. */
+/** PATCH /charts/:n: a chart renamed, or what it draws changed. */
 async function patchChart(
   access: Projects.ProjectAccess,
   projectId: number,
   number: number,
-  p: Partial<Projects.ChartSave>,
+  p: Projects.ChartPatch,
 ): Promise<number> {
   return (
     await (
-      await callProject(access, projectId, "PATCH", "/charts/" + seg(number), p)
+      await callProject(access, projectId, "PATCH", "/charts/" + seg(number), {
+        ...(p.name === null ? {} : { name: p.name }),
+        ...p.drawn,
+      })
     ).json<{ number: number }>()
   ).number;
 }
@@ -738,6 +802,19 @@ async function updateCollaborators(
   ).json<Projects.FramedCollaborators>();
 }
 
+/** PUT /collaborators/teams: give the organization's teams a role here, or take it away ("none"). */
+async function updateTeamCollaborators(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  sets: readonly Projects.TeamCollaboratorSet[],
+): Promise<Projects.FramedCollaborators> {
+  return (
+    await callProject(access, projectId, "PUT", "/collaborators/teams", {
+      teams: sets,
+    })
+  ).json<Projects.FramedCollaborators>();
+}
+
 /** A page of status updates, newest first (GET /status-updates). */
 async function listStatusUpdates(
   access: Projects.ProjectAccess,
@@ -847,7 +924,20 @@ async function roadmapOf(
 }
 
 /** GitHub's view items (GET /views/:n/items): a page. */
-async function viewItems(
+function viewItems(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  number: number,
+  q: Projects.ViewItemsQuery,
+): Promise<Projects.FramedViewItems> {
+  return q.whole
+    ? checking(q.after, (after) =>
+        viewItemsPage(access, projectId, number, { ...q, after }),
+      )
+    : viewItemsPage(access, projectId, number, q);
+}
+
+async function viewItemsPage(
   access: Projects.ProjectAccess,
   projectId: number,
   number: number,
@@ -856,6 +946,7 @@ async function viewItems(
   const p = new URLSearchParams({ first: String(q.first) });
   if (q.after !== null) p.set("after", q.after);
   if (q.texts) p.set("texts", "1");
+  if (q.whole) p.set("whole", "1");
   return (
     await callProject(
       access,
@@ -878,6 +969,7 @@ export {
   accessOf as access,
   setBaseRole,
   updateCollaborators,
+  updateTeamCollaborators,
   roadmapOf as roadmap,
   viewItems,
   createView,
@@ -924,5 +1016,6 @@ export {
   patchItem,
   patchProject as patch,
   setArchived,
+  setValues,
   checkOwners,
 };

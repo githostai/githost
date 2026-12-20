@@ -6,7 +6,9 @@
 //   node scripts/selfhost-system.ts --host githost.ai --prefix gh [--env prod]
 //          [--config githost.config.jsonc] [--secrets-dir DIR] [--acceptance] [--namespace 3001]
 //          [--new-signing-keys | --keep-live [--keep-images [--new-images KEY,…]]]
+//          [--saved-keys-from DIR]
 //   node scripts/selfhost-system.ts --remove --host githost.ai --prefix gh [--confirm gh]
+//   node scripts/selfhost-system.ts --host <address> --prefix new --take-address-from old [--confirm old] [--undo]
 //
 // In order:
 //   1. the account: the one holding the host's zone, through cf's `githost` profile
@@ -34,10 +36,13 @@
 // --new-images names, which take this commit's from the registry.
 // --new-signing-keys replaces every key the Workers sign their calls with, for one that leaked
 // (docs/selfhost/deploy.md).
+// --saved-keys-from takes what opens people's saved keys from another instance's secrets folder, on the first
+// deploy of one its backup is going to be restored onto.
+// --take-address-from gives the instance another's address (scripts/selfhost/take-address.ts).
 // --remove lists the instance's Workers and resources, and with --confirm <prefix> deletes them
 // (scripts/selfhost/remove.ts).
 // Secret values are never printed. Node built-ins and the repository's own modules only.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -55,6 +60,7 @@ import {
   keyFor,
   makeKeys,
   withNewSigningKeys,
+  withSavedKeysOf,
   type KeySet,
 } from "../config/keys.ts";
 import {
@@ -78,16 +84,33 @@ import {
   jsonOf,
   realCf,
   said,
+  type Cf,
   type CfResult,
   type Deploy,
   type RunOptions,
 } from "./selfhost/cf.ts";
 import { loadConfig, validHost } from "./selfhost/config.ts";
-import { takenHosts, type DnsRecord } from "./selfhost/dns.ts";
+import { addressProblemsNow } from "./selfhost/dns.ts";
+import { quietWorkers, unpause } from "./selfhost/quiet.ts";
+import {
+  forgetMove,
+  hostnamesOf,
+  moveNotes,
+  moveProblems,
+  readMove,
+  takeAddress,
+  undoTakeAddress,
+  waitingToBePublic,
+  whoAnswers,
+  writeMove,
+  type MoveOf,
+  type MovePorts,
+} from "./selfhost/take-address.ts";
 import { deployInOrder } from "./selfhost/deploy-in-order.ts";
 import {
   askSignIn,
   checkSignedIn,
+  pickRepo,
   gitToken,
   type Checked,
 } from "./selfhost/sign-in.ts";
@@ -98,7 +121,14 @@ import {
   type Live,
 } from "./selfhost/keep-live.ts";
 import { removeInstance, type Removal } from "./selfhost/remove.ts";
-import { imageTag, registry, root } from "./selfhost/images.ts";
+import {
+  baseDigest,
+  imageTag,
+  newestBuilt,
+  onBase,
+  registry,
+  root,
+} from "./selfhost/images.ts";
 import { INSTANCE_ENV, type Instance } from "./selfhost/instance.ts";
 import { BROWSER_CHECK, browserCheckChange } from "./selfhost/scripted.ts";
 import { zoneOf, type Zone } from "./selfhost/zone.ts";
@@ -129,6 +159,9 @@ const { values: flags } = parseArgs({
     "keep-live": { type: "boolean", default: false },
     "keep-images": { type: "boolean", default: false },
     "new-images": { type: "string" },
+    "saved-keys-from": { type: "string" },
+    "take-address-from": { type: "string" },
+    undo: { type: "boolean", default: false },
   },
 });
 
@@ -170,6 +203,25 @@ const prefix = flags.prefix ?? "";
 if (!/^[a-z][a-z0-9-]{0,20}$/.test(prefix))
   fail("--prefix <name>: lowercase letters, digits and dashes.");
 
+/** The zone that holds the host, asked of cf before there's an account to ask in. */
+async function zoneFound(cf: Cf): Promise<Zone> {
+  const zone = await zoneOf(host, (name) =>
+    cf
+      .run(["zones", "list", "--name", name])
+      .then((r) =>
+        r.code === 0
+          ? jsonOf<Zone[]>(r, "cf zones list")
+          : fail(`cf zones list failed:\n${said(r)}`),
+      ),
+  );
+  return (
+    zone ??
+    fail(
+      `cf's profile (${authProfile()}) reaches no zone that holds ${host}, so it can't tell which account ${prefix} is in`,
+    )
+  );
+}
+
 // --remove: the instance down whole (scripts/selfhost/remove.ts). It needs no secrets or settings,
 // only the account, which it finds as a deploy does, through the host's zone.
 // Everything it removes is the account's, none the zone's.
@@ -180,24 +232,7 @@ if (flags.remove) {
       `--confirm names the prefix being removed: --confirm ${prefix}. It was ${flags.confirm}.`,
     );
   const cf = realCf();
-  const removeAccount = async (): Promise<string> => {
-    const zone = await zoneOf(host, (name) =>
-      cf
-        .run(["zones", "list", "--name", name])
-        .then((r) =>
-          r.code === 0
-            ? jsonOf<Zone[]>(r, "cf zones list")
-            : fail(`cf zones list failed:\n${said(r)}`),
-        ),
-    );
-    return (
-      zone?.account.id ??
-      fail(
-        `cf's profile (${authProfile()}) reaches no zone that holds ${host}, so it can't tell which account to remove ${prefix} from`,
-      )
-    );
-  };
-  cf.setAccount(await removeAccount());
+  cf.setAccount((await zoneFound(cf)).account.id);
   step(
     remove
       ? `Removing the instance with prefix ${prefix}`
@@ -258,7 +293,7 @@ if (flags.remove) {
   }
   if (removal.others.length > 0)
     say(
-      `  left in place, another instance's (its prefix starts with ${prefix}-):\n    ${removal.others.join("\n    ")}`,
+      `  left in place, no names a deploy with prefix ${prefix} makes:\n    ${removal.others.join("\n    ")}`,
     );
   if (removal.unread.length > 0)
     say(
@@ -296,6 +331,26 @@ const rn = (name: string): string =>
 const bucketName = (b: { name: string; account?: true | undefined }): string =>
   b.account === true ? b.name : rn(b.name);
 const workerName = (role: Role) => `${prefix}-${role}`;
+/** A new instance's keys, with what opens another's saved keys when --saved-keys-from names it. */
+function keysFor(instance: string, kept: KeySet | undefined): KeySet {
+  const keys = makeKeys(instance);
+  const dir = flags["saved-keys-from"];
+  if (dir === undefined) return keys;
+  const file = join(resolve(dir), envFileName("system", env));
+  const other = readEnvFile(file).KEYSET;
+  if (other === undefined) fail(`${file} has no instance's keys.`);
+  const theirs = JSON.parse(other) as KeySet;
+  // Both call their key k1, so taking the other's later would leave what's saved here already shut for good.
+  if (
+    kept !== undefined &&
+    kept.shared.KEYS_PRIVATE_KEYS !== theirs.shared.KEYS_PRIVATE_KEYS
+  )
+    fail(
+      "--saved-keys-from is for an instance's first deploy: this one has made its own key, and what's saved with it couldn't be opened with another.",
+    );
+  say(`  what opens saved keys: taken from ${dir}`);
+  return withSavedKeysOf(keys, theirs);
+}
 /** This checkout's commit, as each uploaded version's tag carries it. */
 function headCommit(): string {
   const at = (args: string[]) =>
@@ -314,7 +369,187 @@ if (inside(secretsDir, root))
 const keptFile = join(secretsDir, envFileName("system", env));
 const authFile = join(secretsDir, envFileName("auth", env));
 
+// --take-address-from: the instance gets another's address (scripts/selfhost/take-address.ts).
+if (flags.undo && flags["take-address-from"] === undefined)
+  fail("--undo goes with --take-address-from.");
+if (flags["take-address-from"] !== undefined) {
+  await moveHere(flags["take-address-from"]);
+  process.exit(0);
+}
+
+async function moveHere(from: string): Promise<void> {
+  if (!/^[a-z][a-z0-9-]{0,20}$/.test(from) || from === prefix)
+    fail(
+      "--take-address-from <prefix>: the instance that has the address now.",
+    );
+  if (flags.confirm !== undefined && flags.confirm !== from)
+    fail(
+      `--confirm names the instance that stops: --confirm ${from}. It was ${flags.confirm}.`,
+    );
+  const before = readMove(secretsDir);
+  if (
+    before !== undefined &&
+    (before.address !== host || before.from !== from || before.to !== prefix)
+  )
+    fail(
+      `${secretsDir} has a move of ${before.address} from ${before.from} to ${before.to}, stage ${before.stage}: give that one's --host, --prefix and --take-address-from.`,
+    );
+  const own =
+    before?.own ??
+    readEnvFile(keptFile).HOST ??
+    fail(
+      `${keptFile} names no address for ${prefix}: deploy it first, and restore onto it.`,
+    );
+  const cf = realCf();
+  const zone = await zoneFound(cf);
+  cf.setAccount(zone.account.id);
+  const m: MoveOf = {
+    address: host,
+    own,
+    from,
+    to: prefix,
+    zone: zone.name,
+    commit: headCommit(),
+    namespace: String(nsBase),
+  };
+  // The restored instance's own: nobody's token for the old address came back with a backup.
+  const token = gitToken(own);
+  const ports: MovePorts = {
+    run: (args, opts) => cf.run(args, opts),
+    say,
+    now: Date.now,
+    fetch,
+    sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+    load: () => readMove(secretsDir),
+    save: (move) => {
+      writeMove(secretsDir, move);
+    },
+    setOwn: (h) => {
+      writeEnvFile(keptFile, { HOST: h });
+    },
+    deploy: () =>
+      new Promise((done, refuse) => {
+        const child = spawn(
+          process.execPath,
+          [
+            import.meta.filename,
+            ...["--host", host, "--prefix", prefix, "--env", env],
+            ...["--config", flags.config, "--secrets-dir", secretsDir],
+            ...["--namespace", String(nsBase)],
+            ...(flags.acceptance ? ["--acceptance"] : []),
+          ],
+          { stdio: "inherit" },
+        );
+        child.on("error", refuse);
+        child.on("close", done);
+      }),
+    signIn: (h) =>
+      token === undefined
+        ? Promise.resolve(undefined)
+        : checkSignedIn(h, token, undefined),
+    api: async (path) => {
+      if (token === undefined) return undefined;
+      const r = await fetch(`https://${own}${path}`, {
+        headers: {
+          authorization: `Bearer ${token}`,
+          accept: "application/json",
+        },
+        signal: AbortSignal.timeout(20_000),
+      });
+      return r.ok ? await r.json() : undefined;
+    },
+  };
+  const command = `pnpm selfhost --host ${host} --prefix ${prefix} --take-address-from ${from}`;
+  const more = "with the same --config, --secrets-dir, --namespace and --env";
+  try {
+    if (flags.undo) {
+      if (before === undefined || before.stage === "undone")
+        fail(`${secretsDir} has no move of ${host} to undo.`);
+      if (flags.confirm === undefined) {
+        say(
+          `\n  Nothing has changed. This would quiet ${prefix}, give ${host} back to ${from}, and start ${from} as it was. What people did on ${prefix} at ${host} stays on ${prefix}.\n  To do it, ${more}:\n    ${command} --undo --confirm ${from}`,
+        );
+        return;
+      }
+      await undoTakeAddress(m, ports);
+      step("Undone");
+      // Stopped while only the old one was being quieted: the new one never stopped working.
+      if (before.stage === "quieting") {
+        forgetMove(secretsDir);
+        say(`  ${from} has ${host} again, and ${prefix} is as it was.`);
+        return;
+      }
+      say(
+        `  ${from} has ${host} again. ${prefix} is quiet, with all its data. To look at it again, deploy it at its own address:\n    pnpm selfhost --host ${own} --prefix ${prefix}`,
+      );
+      return;
+    }
+    if (before === undefined) {
+      step(`Giving ${host} to ${prefix}: what's there now`);
+      const problems = await moveProblems(m, ports);
+      if (problems.length > 0)
+        fail(`${host} can't move yet:\n  ${problems.join("\n  ")}`);
+      for (const line of (await whoAnswers(host, ports)).lines)
+        say(`  ${line}`);
+      step("What would change");
+      for (const note of moveNotes(m, await waitingToBePublic(ports.api)))
+        say(`  - ${note}`);
+    } else say(`\n  A move of ${host} stopped here, at stage ${before.stage}.`);
+    if (flags.confirm === undefined) {
+      say(
+        `\n  Nothing has changed. To ${before === undefined ? "do it" : "carry on"}, ${more}:\n    ${command} --confirm ${from}`,
+      );
+      return;
+    }
+    await takeAddress(m, ports);
+    step("Moved");
+    say(
+      `  ${prefix} has ${host}. ${from} is quiet and has no address, and its data is as it was. Keep it until you're sure. Then, to delete it:\n    pnpm selfhost --remove --host ${host} --prefix ${from}\n  To go back instead:\n    ${command} --undo`,
+    );
+  } catch (e) {
+    const at = readMove(secretsDir);
+    if (at === undefined)
+      fail(`${(e as Error).message}\n  Nothing has changed.`);
+    const now = await whoAnswers(host, ports).then(
+      (w) => w.lines,
+      (x: unknown) => [`couldn't ask who answers: ${(x as Error).message}`],
+    );
+    fail(
+      [
+        (e as Error).message,
+        "",
+        `It stopped at stage ${at.stage}. What's at ${host} now:`,
+        ...now.map((line) => `  ${line}`),
+        "",
+        at.stage === "undoing"
+          ? `To finish going back, ${more}:`
+          : `To carry on, ${more}:`,
+        `  ${command} --confirm ${from}${at.stage === "undoing" ? " --undo" : ""}`,
+        ...(at.stage === "undoing"
+          ? []
+          : ["Or to go back:", `  ${command} --confirm ${from} --undo`]),
+      ].join("\n"),
+    );
+  }
+}
+
+// A move written down in the secrets folder is the only thing that lets a deploy take another instance's
+// address, and until it's finished no other deploy of this one goes ahead.
+const move = readMove(secretsDir);
+const moving = move?.stage === "moving" && move.address === host;
+if (
+  move !== undefined &&
+  !moving &&
+  move.stage !== "moved" &&
+  move.stage !== "undone"
+)
+  fail(
+    `${prefix} is in the middle of a move to ${move.address}, at stage ${move.stage}: finish it or undo it first (--take-address-from ${move.from}).`,
+  );
+
 const keepLive = flags["keep-live"];
+if (flags["saved-keys-from"] !== undefined && keepLive)
+  fail("--saved-keys-from is for a first deploy, and --keep-live isn't one.");
 if (flags["keep-images"] && !keepLive)
   fail("--keep-images goes with --keep-live.");
 if (keepLive && flags["new-signing-keys"])
@@ -375,6 +610,36 @@ if (cfg.accountId !== undefined && cfg.accountId !== accountId)
   );
 cf.setAccount(accountId);
 say(`  the account holding ${zoneName}; instance ${host}, prefix ${prefix}`);
+
+// The address, before anything is made or changed, on every deploy (scripts/selfhost/dns.ts).
+{
+  const problems = await addressProblemsNow(run, zoneName, hostnamesOf(host), {
+    web: workerName("web"),
+    all: WORKERS.map((w) => workerName(w.role)),
+    ...(moving
+      ? { takingFrom: WORKERS.map((w) => `${move.from}-${w.role}`) }
+      : {}),
+  }).catch((e: unknown) => fail((e as Error).message));
+  if (problems.length > 0)
+    fail(
+      `prefix ${prefix} can't have ${host}:\n  ${problems.join("\n  ")}\nCheck --host and --prefix. If a DNS record is in the way and nothing needs it, delete it in the Cloudflare dashboard (${zoneName} › DNS › Records) and rerun.`,
+    );
+}
+
+// An instance whose address is being given away is quiet, and the move is written down only in the other's
+// secrets folder. Deploying it would start it working again beside the other. Only one put back by an undo is
+// deployed while quiet, whole: --keep-live would take its settings from the quiet version, which has none.
+{
+  const quiet = await quietWorkers(prefix, run).catch((e: unknown) =>
+    fail((e as Error).message),
+  );
+  if (quiet.length > 0 && (move?.stage !== "undone" || keepLive))
+    fail(
+      move?.stage === "undone"
+        ? `${prefix} has been quiet since its move was undone, so nothing live has its settings: deploy it without --keep-live.`
+        : `${quiet.join(", ")} ${quiet.length === 1 ? "is" : "are"} quiet, because ${prefix}'s address was given to another instance or is about to be. To start ${prefix} again, undo that move (--take-address-from ${prefix} --undo, with the other instance's --prefix and --secrets-dir).`,
+    );
+}
 
 // Scripted clients (scripts/selfhost/scripted.ts): the zone's Browser Integrity Check refuses some of
 // them before githost sees the request, so it's turned off, every deploy, so nothing undoes it.
@@ -447,15 +712,21 @@ const roleDir = (role: Role) =>
 
 step("D1 databases");
 const d1Ids: Record<string, string> = {};
-const d1s: { role: Role; name: string; migrations: string }[] = [];
+const d1s: {
+  role: Role;
+  name: string;
+  migrations: string;
+  replicated: boolean;
+}[] = [];
 for (const w of WORKERS)
   for (const d of prod[w.role].d1)
     d1s.push({
       role: w.role,
       name: rn(d.name),
       migrations: resolve(roleDir(w.role), d.migrationsDir),
+      replicated: d.replicated === true,
     });
-// The first deploy (no database yet) must not take over a name something else answers at.
+// A first deploy has no database yet.
 const anyD1 = d1s[0]?.name ?? fail("no Worker declares a database");
 const first = !(
   await mustJson<{ name: string }[]>(["d1", "list", "--name", anyD1])
@@ -464,25 +735,6 @@ if (first && keepLive)
   fail(
     `--keep-live: ${host} has no database ${anyD1}, so there's nothing live to keep.`,
   );
-if (first) {
-  const taken = await takenHosts(
-    [host, `www.${host}`, `api.${host}`, `mcp.${host}`],
-    (name) =>
-      mustJson<DnsRecord[]>([
-        "dns",
-        "records",
-        "list",
-        "--zone",
-        zoneName,
-        "--name-exact",
-        name,
-      ]),
-  );
-  if (taken.length > 0)
-    fail(
-      `these names already have DNS records, and a deploy would replace them:\n  ${taken.join("\n  ")}\nChoose another --host, or, if nothing needs them, delete them in the Cloudflare dashboard (${zoneName} › DNS › Records) and rerun.`,
-    );
-}
 for (const d of d1s) {
   const have = (
     await mustJson<{ uuid: string; name: string }[]>([
@@ -498,6 +750,26 @@ for (const d of d1s) {
   } else {
     const r = await create(`D1 ${d.name}`, ["d1", "create", "--name", d.name]);
     d1Ids[d.name] = jsonOf<{ uuid: string }>(r, "cf d1 create").uuid;
+  }
+}
+// Read replicas answer readers from near them. They cost nothing beyond the rows read, and turning them off takes
+// up to a day, so a setting of false is applied on every deploy too, not only the one that changes it.
+for (const d of d1s.filter((x) => x.replicated)) {
+  const want = cfg.readReplicas === false ? "disabled" : "auto";
+  const has = (
+    await mustJson<{ read_replication?: { mode?: string } }>([
+      "d1",
+      "get",
+      d1Ids[d.name]!,
+    ])
+  ).read_replication?.mode;
+  if (has === want)
+    say(`  ${d.name}: read replicas ${want === "auto" ? "on" : "off"}`);
+  else {
+    await must(["d1", "edit", d1Ids[d.name]!, "--read-replication-mode", want]);
+    say(
+      `  ${d.name}: read replicas turned ${want === "auto" ? "on" : "off (their replicas can take hours to go)"}`,
+    );
   }
 }
 
@@ -523,7 +795,7 @@ if (packsName !== undefined) {
   const day = 86400;
   const want: LifecycleRule[] = [
     // Archives the engine builds (apps/engine/src/packstore.ts), a cache it rebuilds, and an import's
-    // object whose delete failed. A fetch's pack is streamed and never stored here.
+    // object whose delete failed.
     expire("expire-fetch-tmp", "tmp/", 1 * day),
     // A clone's pack in parts (crates/engine flight.rs), deleted once its
     // followers are done, at most about 20 minutes on; a flight its engine's restart cut is never
@@ -552,7 +824,7 @@ if (packsName !== undefined) {
       ])
     ).rules ?? [];
   // Imports, restores, artifacts, caches and the engine upload in parts. Each upload's owner aborts
-  // it once it fails or is abandoned (docs/selfhost/deploy.md); this rule is the backstop for an
+  // it once it fails or is abandoned (docs/contributing/storage.md); this rule is the backstop for an
   // abort R2 refused. Put one back if it's gone.
   if (
     !rules.some(
@@ -696,30 +968,66 @@ if (newImages.size > 0 && !keepImages)
       const dockerfile = relative(root, resolve(roleDir(w.role), c.dockerfile));
       const tag = imageTag(dockerfile, root, c.target);
       const repo = `${accountId}/githost-${c.key}`;
-      let m = await reg.manifest(repo, tag);
+      // A stage on a moving base (a devcontainer image): this commit's layer on a base, tagged with both
+      // (images.ts onBase, as CI's images.yml names it), so its githost-runner is this deploy's.
+      // --keep-images builds nothing and doesn't ask MCR: it takes the newest of this layer's in the
+      // registry, a base CI recorded, and leaves out one there's none of (its agents start on the
+      // standard image, engine agent-start.ts), unless --new-images named it, which fails as any named
+      // image does. Otherwise it's the base as it is now, from the registry or built here.
+      if (c.base !== undefined && keepImages) {
+        const built = await newestBuilt(reg, repo, tag);
+        if (built === undefined && newImages.has(c.key))
+          fail(
+            `--new-images ${c.key}: the registry has no ${repo}:${tag}-<base> (CI's images.yml builds it daily, or by hand for this commit with only=${c.key}). Run it, then deploy again.`,
+          );
+        if (built === undefined) {
+          say(
+            `  ${c.key} ${tag}-…: not in the registry, and --keep-images builds nothing; left out, so its agents start on the standard image`,
+          );
+          continue;
+        }
+        images[c.key] = `${REG}/${repo}@${built.digest}`;
+        say(`  ${c.key}: ${built.tag} @${built.digest.slice(0, 19)}…`);
+        continue;
+      }
+      let base: string | undefined;
+      if (c.base !== undefined) {
+        try {
+          base = `mcr.microsoft.com/${c.base}@${await baseDigest(c.base)}`;
+        } catch (error) {
+          say(
+            `  ${c.key}: couldn't read ${c.base}'s image from mcr.microsoft.com (${error instanceof Error ? error.message : String(error)}); left out, so its agents start on the standard image`,
+          );
+          continue;
+        }
+      }
+      const named =
+        base === undefined ? tag : onBase(tag, base.split("@")[1] ?? "");
+      let m = await reg.manifest(repo, named);
       if (m === null && keepImages)
         fail(
           `--keep-images: ${workerName(w.role)} runs no ${c.key} image live, and the registry has no ${repo}:${tag} (CI's images.yml builds it on main). Deploy without --keep-images from a machine with Docker, or once CI has pushed it.`,
         );
       if (m === null) {
         say(
-          `  ${c.key} ${tag}: not in the registry; building it (linux/amd64; the first build takes a while)`,
+          `  ${c.key} ${named}: not in the registry; building it (linux/amd64; the first build takes a while)`,
         );
         const problem = buildAndPush({
           dockerfile,
           target: c.target,
-          name: `${REG}/${repo}:${tag}`,
+          base,
+          name: `${REG}/${repo}:${named}`,
           registry: REG,
           user: regCreds.username ?? "v1",
           password: regCreds.password,
         });
         if (problem !== null) fail(`${c.key}: ${problem}`);
-        m = await reg.manifest(repo, tag);
+        m = await reg.manifest(repo, named);
         if (m === null)
-          fail(`${c.key} ${tag} isn't in the registry after its push.`);
+          fail(`${c.key} ${named} isn't in the registry after its push.`);
       }
       images[c.key] = `${REG}/${repo}@${m.digest}`;
-      say(`  ${c.key} ${tag} @${m.digest.slice(0, 19)}…`);
+      say(`  ${c.key} ${named} @${m.digest.slice(0, 19)}…`);
     }
   // A new image restarts its Containers, the engine's emptying its cache: said, so it's no surprise.
   for (const w of WORKERS)
@@ -749,14 +1057,18 @@ else {
   mkdirSync(secretsDir, { recursive: true, mode: 0o700 });
   chmodSync(secretsDir, 0o700);
   const kept = readEnvFile(keptFile);
-  if (kept.HOST !== undefined && kept.HOST !== host)
+  if (
+    kept.HOST !== undefined &&
+    kept.HOST !== host &&
+    !(moving && kept.HOST === move.own)
+  )
     fail(`${keptFile} is ${kept.HOST}'s, not ${host}'s.`);
   // Made once and kept: a rerun reuses every key, since a new one breaks what the old one made (a
   // new VAPID pair unsubscribes every device, a new DATA_KEYS can't open stored secrets). A key the
   // kept set predates (one makeKeys added later) is made now and kept from here on.
-  const fresh = makeKeys(host);
   const keptKeys =
     kept.KEYSET !== undefined ? (JSON.parse(kept.KEYSET) as KeySet) : undefined;
+  const fresh = keysFor(host, keptKeys);
   keys =
     keptKeys === undefined
       ? fresh
@@ -964,7 +1276,11 @@ for (const w of WORKERS) {
   for (const k of r.kv)
     if (kvIds[rn(k.name)] === undefined)
       problems.push(`${workerName(w.role)}: no namespace ${rn(k.name)}`);
-  for (const c of r.containers)
+  // A devcontainer image CI hasn't built yet is left out (above); any other missing image is a fault.
+  const containers = r.containers.filter(
+    (c) => c.base === undefined || images[c.key] !== undefined,
+  );
+  for (const c of containers)
     if (images[c.key] === undefined)
       problems.push(`${workerName(w.role)}: no image for ${rn(c.name)}`);
   const resources: WorkerResources = {
@@ -982,7 +1298,7 @@ for (const w of WORKERS) {
           : {}),
       })),
     },
-    containers: r.containers.map((c) => ({
+    containers: containers.map((c) => ({
       ...c,
       name: rn(c.name),
       image: images[c.key],
@@ -1028,7 +1344,11 @@ for (const w of WORKERS) {
   );
 }
 
-const order = deployOrder();
+// While an address moves, web goes last: it has the main hostname, and until it's up the instance that's leaving
+// answers there, saying to come back later, rather than this one with half its Workers elsewhere.
+const order = moving
+  ? [...deployOrder().filter((role) => role !== "web"), "web" as const]
+  : deployOrder();
 say(`  order: ${order.map(workerName).join(" → ")}`);
 
 // ---- 5. Migrations and deploy ----
@@ -1039,8 +1359,8 @@ step("Build every Worker for the instance");
 // Each version carries the commit it's from (its tag, and COMMIT_VAR, which a secret's change keeps),
 // so what serves afterwards can be checked against it. Taken before the build, which bakes in the var.
 const commit = headCommit();
-// The wasm git and repo load is staged output that `cf build` bundles as it finds it: left from an
-// earlier checkout, its answers don't fit this one's TypeScript, and every push is refused.
+// The wasm git and repo load is staged output that `cf build` bundles as it finds it: left from
+// another commit, its answers don't fit this one's TypeScript, and every push is refused.
 const unlock = await lock();
 try {
   await buildWasm();
@@ -1084,19 +1404,32 @@ for (const d of d1s) {
 
 // The deploying agent's token, to ask for sign-in with (scripts/selfhost/sign-in.ts). It has to work before the
 // upload: one already refused (an account suspended, a token revoked) would read as the deploy breaking sign-in.
-const tokenFound = gitToken(host);
-const askWith = (token: string) =>
-  askSignIn({ probe: () => checkSignedIn(host, token), say });
+// In a move nothing can: the address answers 503 until the last Worker is up, and the move asks then.
+const tokenFound = moving ? undefined : gitToken(host);
+const askWith = (token: string, repo?: string) =>
+  askSignIn({ probe: () => checkSignedIn(host, token, repo), say });
 const refusedBefore =
   tokenFound === undefined ? undefined : await askWith(tokenFound);
 const token = refusedBefore === undefined ? tokenFound : undefined;
 say(
   token !== undefined
     ? "  sign-in works before the upload"
-    : refusedBefore === undefined
-      ? `  !! git has no credential for https://${host}: nothing checks sign-in`
-      : `  !! the deploying agent's token is refused before anything is uploaded (${refusedBefore.name}, ${refusedBefore.detail}): nothing checks sign-in. If nobody can sign in now, that isn't this deploy's doing.`,
+    : moving
+      ? `  sign-in is checked once ${host} has moved`
+      : refusedBefore === undefined
+        ? `  !! git has no credential for https://${host}: nothing checks sign-in`
+        : `  !! the deploying agent's token is refused before anything is uploaded (${refusedBefore.name}, ${refusedBefore.detail}): nothing checks sign-in. If nobody can sign in now, that isn't this deploy's doing.`,
 );
+// A repository that token reads now, to read again after each upload.
+const picked = token === undefined ? undefined : await pickRepo(host, token);
+const askRepo =
+  picked !== undefined && "repo" in picked ? picked.repo : undefined;
+if (picked !== undefined)
+  say(
+    "repo" in picked
+      ? `  after each upload it also reads ${picked.repo}`
+      : `  !! no repository to read with that token (${picked.why}): after each upload only sign-in and MCP's whoami are asked, so clone one yourself at the end`,
+  );
 
 step("Deploy");
 const deployStart = new Date().toISOString();
@@ -1159,7 +1492,7 @@ const deployed = await deployInOrder(afterFirst(order, firsts).map(deployOf), {
   ...(token !== undefined
     ? {
         uploaded: async (worker: string) => {
-          failing = await askWith(token);
+          failing = await askWith(token, askRepo);
           say(
             failing === undefined
               ? `  ${worker}: sign-in held after its upload`
@@ -1194,6 +1527,18 @@ if (notServing.length > 0)
     ].join("\n"),
   );
 say(`  ${order.length} Workers, each wholly on ${commit}`);
+
+// Quiet since a move was undone, this instance is at work again, so its queues are too.
+if (move?.stage === "undone") {
+  if (move.toQuieted !== undefined)
+    await unpause(move.toQuieted, { run, say, now: Date.now }).catch(
+      (e: unknown) =>
+        fail(
+          `${prefix} is up, but its queues are still paused: ${(e as Error).message}\nRun the same command again.`,
+        ),
+    );
+  forgetMove(secretsDir);
+}
 
 step("Done");
 say(`  created: ${created.length > 0 ? created.join(", ") : "nothing new"}`);

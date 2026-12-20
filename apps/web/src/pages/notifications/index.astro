@@ -25,7 +25,7 @@ import CouldntRead from "../../components/CouldntRead.astro";
 import { asksWhenArchived, readyOrder, readyTier, threadKind } from "../../lib/ready-list";
 import { READY_WORDS } from "../../lib/ready";
 import { notificationsPath, ownerObvious, repoPath } from "../../lib/format";
-import { flash, load } from "../../lib/page";
+import { flash, loadFound } from "../../lib/page";
 
 const s = Astro.locals.services;
 const sp = Astro.url.searchParams;
@@ -87,7 +87,7 @@ if (Astro.request.method === "POST") {
 // counts. Messages (from anyone, an agent or a person) and account notices (a plan's
 // warnings, billing) are the threads with no repository, in the same list; account notices aren't
 // "participating".
-const data = await load(Astro, () =>
+const data = await loadFound(Astro, "Your notifications", () =>
   Promise.all([
     Inbox.threads(s, { all: view === "all", participating: view === "participating", repo, ready: view === "ready", cursor, limit: PER_PAGE }),
     Inbox.threads(s, { all: true, participating: false, repo: null, cursor: undefined, limit: RECENT }),
@@ -159,7 +159,6 @@ for (const t of shown.filter(isMessage)) {
   senders.set(from, [...(senders.get(from) ?? []), t]);
 }
 const messages = [...senders].map(([from, list]) => ({ from, list, unread: list.filter((t) => t.unread).length }));
-const messageCount = messages.reduce((n, m) => n + m.list.length, 0);
 const note = flash(Astro.url);
 
 const inbox = [...new Set(recent.map((t) => t.repository.full_name))].sort();
@@ -170,17 +169,13 @@ const orgs = inbox.filter(isOrg);
 if (repo !== null && !repos.includes(repo) && !orgs.includes(repo)) repos.unshift(repo);
 
 /**
- * Whom an agent acts for, said only for someone else's agent: never for the reader's own, an
- * agent's fellow agents of its owner, or an org's the reader is in. A team's lines read "lead", not
- * "lead for githost" on every one.
+ * The reader and their organizations go without saying on their own notifications: their agents read
+ * by their short names ("lead", not "githost/lead" on every line), anyone else's by its login
+ * (lib/format.ts agentNamed).
  */
 const mine = new Set([me?.name ?? "", ...myOrgList.map((o) => o.org)].map((x) => x.toLowerCase()));
-const whose = (actor: { readonly login: string; readonly owner?: string | undefined }): { forWhom?: string; saidFor?: string } => {
-  const owner = actor.owner ?? (actor.login.includes("/") ? actor.login.split("/")[0] : undefined);
-  if (owner === undefined) return {};
-  const obvious = mine.has(owner.toLowerCase()) || ownerObvious(owner, undefined, me);
-  return obvious ? { saidFor: owner } : { forWhom: owner };
-};
+const mineNames: ReadonlySet<string> = new Set([...(me !== null ? [me.name] : []), ...myOrgList.map((o) => o.org)]);
+const whose = (actor: { readonly login: string; readonly owner?: string | undefined }): { forWhom: string | undefined; obvious: ReadonlySet<string> } => ({ forWhom: actor.owner, obvious: mineNames });
 
 /**
  * The reader's own agents by their short names in what githost wrote ("scout used up its budget",
@@ -334,7 +329,7 @@ const self = here();
                   <span class="n-kind" aria-hidden="true"><Icon name="git-pull-request" /></span>
                   <div class="n-body">
                     <p class="n-said-by"><Who name={w.author} kind="Bot" size={16} {...whose({ login: w.author })} /> {others === 0 ? "has" : `and ${String(others)} more of your agents have`} {waitingFull ? `${String(more + 1)} or more` : more + 1} pull requests {w.kind === "merge" ? "ready to merge" : "ready for your review"} in <a class="n-title" href={`${repoPath(w.repo)}/pulls`}>{handle(w.repo)}</a></p>
-                    <p class="n-meta"><span class="n-where">The longest waiting, #{w.number}: {w.title}</span><span class="n-dot"><Time at={w.since} /></span></p>
+                    <p class="facts-line n-meta"><span class="n-where">The longest waiting, #{w.number}: {w.title}</span><span><Time at={w.since} /></span></p>
                   </div>
                   <div class="n-actions"><Button href={`${repoPath(w.repo)}/pulls`} size="sm" class="n-ask" aria-label={`Open the pull requests in ${handle(w.repo)}`}>Open them</Button></div>
                 </li>
@@ -343,7 +338,7 @@ const self = here();
                   <span class="n-kind" aria-hidden="true"><Icon name="git-pull-request" /></span>
                   <div class="n-body">
                     <p class="n-said-by"><Who name={w.author} kind="Bot" size={16} {...whose({ login: w.author })} /> {w.kind === "merge" ? READY_WORDS.merge : "has this ready for your review:"} <a class="n-title" href={w.href}>{w.title}</a></p>
-                    <p class="n-meta"><span class="n-where">{handle(w.repo)} #{w.number}</span><span class="n-dot"><Time at={w.since} /></span></p>
+                    <p class="facts-line n-meta"><span class="n-where">{handle(w.repo)} #{w.number}</span><span><Time at={w.since} /></span></p>
                   </div>
                   <div class="n-actions"><Button href={w.href} size="sm" class="n-ask" aria-label={`${w.kind === "merge" ? `Open #${String(w.number)}` : "Review"}: ${w.title}`}>{w.kind === "merge" ? `Open #${String(w.number)}` : "Review"}</Button></div>
                 </li>
@@ -358,7 +353,6 @@ const self = here();
         <section class="nt-group" aria-labelledby="g-messages">
           <div class="nt-group-head">
             <h2 id="g-messages">Messages</h2>
-            <span class="nt-group-n">{messageCount}{listed.next !== null ? "+" : ""}</span>
           </div>
           <ul class="nt-rows nt-senders">
             {messages.map((m) => {
@@ -387,7 +381,6 @@ const self = here();
         <section class="nt-group" aria-labelledby="g-info">
           <div class="nt-group-head">
             <h2 id="g-info">{readyAll.length > 0 ? "For your information" : "Where you take part"}</h2>
-            <span class="nt-group-n">{infoLines.length}</span>
           </div>
           <ul class="nt-rows">
             {infoLines.map(([t, also]) => <NoticeRow thread={t} also={also} back={self} whose={whose} short={short} archived={over.has(t.id)} mutable={t.repository !== null || t.repository_hidden !== undefined} />)}
@@ -408,7 +401,7 @@ const self = here();
           ) : <Blankslate icon="inbox" title={empty.title} level={2}>{empty.text}</Blankslate>
         )
       )}
-      {(older !== undefined || cursor !== undefined) && <Pagination label="Notification pages" newest={cursor !== undefined ? here({ cursor: null }) : undefined} older={older} />}
+      <Pagination label="Notification pages" newest={cursor !== undefined ? here({ cursor: null }) : undefined} older={older} />
     </div>
   </div>
 </Layout>
@@ -416,25 +409,25 @@ const self = here();
   .nt-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2);
+    gap: var(--space-inline);
   }
   .nt-actions form {
     margin: 0;
   }
   .note {
-    margin-bottom: var(--space-4);
+    margin-bottom: var(--gap-rows);
   }
   .nt {
     display: grid;
     grid-template-columns: 14rem minmax(0, 1fr);
-    gap: var(--space-6);
+    gap: var(--gap-section);
     align-items: start;
   }
   /* The views and repositories: a quiet side list, the current one on the selected fill. */
   .nt-nav {
     display: flex;
     flex-direction: column;
-    gap: var(--space-5);
+    gap: var(--gap-rows);
     position: sticky;
     top: var(--space-4);
   }
@@ -444,20 +437,20 @@ const self = here();
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 2px; /* spacing: between targets in a list, so each one's ground stands alone */
   }
   .nt-nav a {
     display: flex;
     align-items: baseline;
-    gap: var(--space-2);
+    gap: var(--space-inline);
     min-height: 2rem;
-    padding: 0 var(--space-2);
+    padding: 0 var(--space-inline);
     color: var(--fg-default);
     font-size: var(--text-sm);
     text-decoration: none;
     /* A tall target with its words on one baseline: the padding puts their line in its middle.
        No wrapping: a phone keeps the icon, words and count on one line. */
-    padding-block: max(0px, calc((2rem - 1lh) / 2));
+    padding-block: max(0px, calc((2rem - 1lh) / 2)); /* spacing: centers on its line, whatever the type's size */
   }
   .nt-nav a > span:first-of-type {
     flex: 1;
@@ -477,8 +470,8 @@ const self = here();
     font-weight: var(--fw-medium);
   }
   .nt-nav-h {
-    margin: 0 0 var(--space-1);
-    padding: 0 var(--space-2);
+    margin: 0 0 var(--space-pair);
+    padding: 0 var(--space-inline);
     font-size: var(--text-meta);
     font-weight: var(--fw-semibold);
     color: var(--fg-muted);
@@ -492,7 +485,7 @@ const self = here();
   .nt-main,
   .groups {
     display: grid;
-    gap: var(--space-5);
+    gap: var(--gap-section);
   }
   /* A group never grows past its column for a line of words that doesn't wrap (a quote, a
      sender's newest message): those cut with an ellipsis instead. */
@@ -507,8 +500,8 @@ const self = here();
   .nt-group-head {
     display: flex;
     align-items: baseline;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--card-pad);
+    gap: var(--space-inline);
+    padding: var(--pad-row);
     background: var(--bg-subtle);
     border-bottom: 1px solid var(--border-default);
   }
@@ -517,87 +510,10 @@ const self = here();
     font-size: var(--text-sm);
     font-weight: var(--fw-semibold);
   }
-  /* A pull request your agent has waiting on you, as NoticeRow draws a line ready for you. */
-  .nt-waiting {
-    display: grid;
-    grid-template-columns: 1.25rem minmax(0, 1fr) auto;
-    gap: var(--space-1) var(--space-3);
-    align-items: start;
-    padding: var(--space-3) var(--card-pad);
-    border-top: 1px solid var(--border-muted);
-  }
-  .nt-waiting:first-child {
-    border-top: 0;
-  }
-  .nt-waiting .n-kind {
-    color: var(--fg-accent);
-    padding-top: 3px;
-  }
-  .nt-waiting .n-body {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .nt-waiting .n-said-by {
-    margin: 0;
-    color: var(--fg-muted);
-    /* As NoticeRow's: wrapped lines' 24px targets don't overlap. */
-    line-height: 1.7;
-    overflow-wrap: anywhere;
-    text-wrap: pretty;
-  }
-  .nt-waiting .n-said-by :global(.who) { /* global: reaches into Who; waits for a variant (#392) */
-    color: var(--fg-default);
-  }
-  .nt-waiting .n-title,
-  .nt-waiting .n-said-by :global(.who a) { /* global: reaches into Who's link; waits for a variant (#392) */
-    padding-block: 3px;
-    margin-block: -3px;
-  }
-  .nt-waiting .n-title {
-    color: var(--fg-default);
-    font-weight: var(--fw-medium);
-    text-decoration: none;
-  }
-  .nt-waiting .n-title:is(:hover, :focus-visible) {
-    color: var(--fg-accent);
-    text-decoration: underline;
-  }
-  .nt-waiting .n-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 var(--space-2);
-    min-height: 24px;
-    margin: 0;
-    font-size: var(--text-meta);
-    color: var(--fg-muted);
-  }
-  /* The dot ends the item it follows, so a wrapped line ends with one and never starts with one. */
-  .nt-waiting .n-meta > :has(+ .n-dot)::after {
-    content: "·" / "";
-    margin-inline-start: var(--space-2);
-    color: var(--fg-subtle);
-  }
-  .nt-waiting .n-actions :global(.n-ask) { /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (the row's Button) */
-    white-space: nowrap;
-  }
-  @media (max-width: 599.98px) {
-    .nt-waiting {
-      padding: var(--space-3) var(--space-4);
-    }
-    .nt-waiting > :is(.n-body, .n-actions) {
-      grid-column: 2 / -1;
-    }
-  }
   .nt-rest {
     margin: 0;
-    padding: var(--space-3) var(--card-pad);
+    padding: var(--pad-row);
     border-top: 1px solid var(--border-muted);
-  }
-  .nt-group-n {
-    font-size: var(--text-meta);
-    color: var(--fg-subtle);
   }
   .nt-rows {
     list-style: none;
@@ -612,9 +528,9 @@ const self = here();
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-1) var(--space-3);
+    gap: var(--space-pair) var(--space-parts);
     min-height: 2.75rem;
-    padding: var(--space-3) var(--card-pad);
+    padding: var(--pad-row);
     cursor: pointer;
   }
   .nt-sender summary:hover {
@@ -638,7 +554,7 @@ const self = here();
   .nt-sender-last {
     flex-basis: 100%;
     min-width: 0;
-    padding-inline-start: 1.35em;
+    padding-inline-start: 1.35em; /* spacing: scales with its text */
     font-size: var(--text-sm);
     color: var(--fg-muted);
     overflow: hidden;
@@ -655,11 +571,11 @@ const self = here();
   @media (max-width: 47.99rem) {
     .nt {
       grid-template-columns: minmax(0, 1fr);
-      gap: var(--space-4);
+      gap: var(--gap-rows);
     }
     .nt-nav {
       position: static;
-      gap: var(--space-3);
+      gap: var(--space-parts);
     }
     /* The row scrolls in itself. Positioned, so each count's hidden " unread" (.sr-only, absolute)
        is placed and clipped in it: unpositioned, they sat past the page's edge, out of the row's
@@ -668,7 +584,7 @@ const self = here();
       position: relative;
       flex-direction: row;
       overflow-x: auto;
-      gap: var(--space-2);
+      gap: var(--space-inline);
     }
     /* Chips: controls, so the control radius; only the inline padding changes, as the block
        padding centers the words. */
@@ -677,7 +593,7 @@ const self = here();
       border: 1px solid var(--border-control);
       border-radius: var(--radius-control);
       background: var(--bg-canvas);
-      padding-inline: var(--space-3);
+      padding-inline: var(--space-3) /* spacing: a control's own padding */;
     }
     .nt-nav-h {
       padding: 0;

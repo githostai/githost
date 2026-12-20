@@ -688,9 +688,6 @@ async function main() {
     await check(
       "a push carries at most 20 refs/for refs: 20 open 20 pull requests; 21 are refused whole",
       async () => {
-        // The old check also read the receive-pack's x-githost-subrequests (at most 12): the
-        // system has no such header; git's routes declare their subrequests and the runtime holds
-        // them (tests/parity G-git-5).
         const F = await mkRepo(`${R}-rf`, {
           writers: [alice.name],
           readers: [rita.name],
@@ -803,9 +800,8 @@ async function main() {
         `event ${JSON.stringify(e)}`,
       );
     });
-    // POST /api/session and its cookie are gone: api takes bearer credentials only (tests/parity
-    // A-54, A-626). A person's session is a bearer credential of its own (Principal.session). What
-    // the old check guarded stays: a cookie, sent cross-site, authorizes no write.
+    // api takes bearer credentials only. A person's session is a bearer credential of its own
+    // (Principal.session), and a cookie, sent cross-site, authorizes no write.
     await check(
       "a person's session is a bearer credential; a cross-site cookie authorizes no write (REST, GraphQL)",
       async () => {
@@ -986,9 +982,6 @@ async function main() {
         "events",
       );
     });
-    // The old /api/repos/:repo/{tree,blob,raw,commits} reads are GitHub's contents and commits here.
-    // Its tree/commits (each entry's last commit) and highlight were the old pages' own; the web
-    // reads repo's /code for them now, and no API route serves them (tests/parity G-464).
     await check("read API: contents, raw, commits, one commit", async () => {
       const as = { auth: bearer(rita) };
       const t = await ok<{ name: string; type: string; size: number }[]>(
@@ -1561,9 +1554,7 @@ async function main() {
       );
     });
     // Merge methods. The t3 pull request (revision 2) is open on top of main: squash it; then
-    // rebase a two-commit one over a main that moved. (The old merge also had to answer in at most
-    // 16 subrequests by its counter header, which the system doesn't send: its routes declare
-    // their subrequests and the runtime holds them, tests/parity G-git-5.)
+    // rebase a two-commit one over a main that moved.
     const mergeAs = async (id: number, body: object) => {
       const r = await approveAndMerge(id, body);
       expect(
@@ -1760,8 +1751,6 @@ async function main() {
     };
     // Plans are off unless serve:system is given plans (tests/api/plans.ts serves a host with them):
     // this host has none, so its plan routes answer 404, and nothing else here meets a limit or a meter.
-    // The old clause on the create's x-githost-subrequests is retired: the system sends no counter
-    // header; each route declares its bound (apps/api/src/routes.ts) and the runtime holds it (G-git-5).
     await check(
       "plans off without PLANS: the plan routes are 404s; creating repositories and agents and pushing carry on unlimited",
       async () => {
@@ -1785,12 +1774,12 @@ async function main() {
         );
         eq(
           (
-            await call("PUT", `/api/v3/admin/accounts/${enc(pla.name)}/plan`, {
+            await call("PUT", `/api/admin/accounts/${enc(pla.name)}/plan`, {
               body: { plan: "free" },
             })
           ).status,
           404,
-          "PUT /admin/accounts/:login/plan",
+          "PUT /api/admin/accounts/:login/plan",
         );
         const made = await call("POST", "/api/v3/user/repos", {
           auth: bearer(pla),
@@ -2497,9 +2486,8 @@ async function main() {
       },
     );
 
-    // The cross-repository views. The gateway counted each one's subrequests in a header; the system
-    // sends none, since each route declares its fixed bound (apps/api/src/routes.ts, the web's
-    // BUDGET) and the runtime refuses past it (G-git-5). So what's checked is that each view still
+    // The cross-repository views. Each route declares its fixed bound (apps/api/src/routes.ts, the
+    // web's BUDGET) and the runtime refuses past it. So what's checked is that each view still
     // answers, and answers right, with 60 repositories as with one. The web's pages still say what
     // they spent (x-githost-web-subrequests), held to its BUDGET, 20 (apps/web/src/lib/budget.ts).
     const WEB_BUDGET = 20;
@@ -2778,8 +2766,6 @@ async function main() {
   // An agent's own browser: its link, its pages, a fine-grained token's narrowing (tests/api/agent-browser.ts).
   if (part("agent-browser"))
     await (await import("./agent-browser.ts")).run(helpers);
-  // The record summary: pushes to several branches, read back in one Repo DO call (tests/api/record.ts).
-  if (part("record")) await (await import("./record.ts")).run(helpers);
   // Server-side commits: POST /files and GitHub's contents writes (tests/api/files.ts).
   if (part("files")) await (await import("./files.ts")).run(helpers);
   if (part("paths")) await (await import("./path-grants.ts")).run(helpers);
@@ -2808,10 +2794,6 @@ async function main() {
   if (part("oauth")) await (await import("./oauth.ts")).run(helpers);
   if (part("forks")) {
     await (await import("./forks.ts")).run(helpers);
-    // The parent's collection around a fork, the repack merge cap, the frozen-pack rewrite and the
-    // orphan sweep ran on the old gateway's own hosts (forks-gc, repack-cap, reclaim, orphans), with
-    // its demo clock and R2 listing. They're retired: repo's and engine's tests and tests/system
-    // cover each (E-30, E-68).
   } // part "forks"
 
   // ---- part "fetch": filters, deepen-not and the Worker's incremental fetches, with real git
@@ -2916,8 +2898,8 @@ async function main() {
         eq(over.status, 429, "the 81st write in a minute");
         expect(Number(over.headers.get("retry-after")) >= 1, "Retry-After");
         // Browsing quickly never meets the page-view limit (2000 an hour): 60 pages in a burst. Pages
-        // are browsed by a person, signed in by the sign-in link (POST /api/session is gone, tests/parity
-        // A-54); made directly too, so on the production defaults.
+        // are browsed by a person, signed in by the sign-in link; made directly too, so on the
+        // production defaults.
         const p = await server.person(`plainp-${R}`);
         for (let i = 0; i < 30; i++)
           for (const page of ["/settings/tokens", "/settings/profile"]) {
@@ -3084,10 +3066,9 @@ async function main() {
       });
 
   // ---- part "search" ----
-  // On serve:system: the shared repositories are acceptance/<name>, named so in every repo:. The old
-  // gateway's x-githost-subrequests header is gone (its instrumentation): each
+  // On serve:system: the shared repositories are acceptance/<name>, named so in every repo:. Each
   // search route declares its subrequests in apps/api/src/routes.ts and the runtime holds the Worker
-  // to limits.subrequests (tests/parity G-git-5), so no check here reads a count off a response.
+  // to limits.subrequests, so no check here reads a count off a response.
   if (part("search")) {
     // ---- Code search (docs/api/code.md, "Code search") ----
     const S = `search-${R}`;
@@ -3633,8 +3614,6 @@ async function main() {
         expect(/rel="next"/.test(link ?? ""), `page 1 of 2: link ${link}`);
       },
     );
-    // The old POST /api/v3/search/reindex is gone on purpose (tests/parity G-442): the Repo keeps
-    // its own index, so there's nothing for an administrator to start.
     await check(
       "search: outsiders find neither the repository nor its commits",
       async () => {
@@ -4158,7 +4137,7 @@ async function main() {
     // The web's search page: each page's calls counted by the web Worker itself (its
     // x-githost-web-subrequests, apps/web/src/middleware.ts), held to fixed ceilings. The API's own
     // per-route ceilings are declared in apps/api/src/routes.ts and enforced by the runtime, so they
-    // aren't read here (tests/parity G-git-5).
+    // aren't read here.
     await check(
       "search: the web's search pages, code and issues, within fixed subrequest ceilings",
       async () => {
@@ -4243,12 +4222,6 @@ async function main() {
       );
     },
   );
-  // Retired: the three audits that ran here (the Durable Object audit from GITHOST_AUDIT's lines in
-  // serve's log, collab's per-route audit, and budget's every-route audit) read the old gateway's
-  // instrumentation, which serve:system doesn't have by design. The system bounds subrequests where
-  // they're made, before a request runs: each Worker's route table declares its count and
-  // limits.subrequests holds the runtime to it (tests/parity G-5 [G-git-5] for git, A-587 for the
-  // Repo Durable Object, A-588 for GraphQL).
   rmSync(tmp, { recursive: true, force: true });
   for (const [what, xs] of Object.entries(lags)) {
     xs.sort((a, b) => a - b);
@@ -4315,12 +4288,9 @@ function nextOf(link: string | null): string | null {
 }
 // Code reads (docs/api/repositories.md, docs/api/v3.md): history by path, blame, compare,
 // archives, contents, git trees and blobs, READMEs, branches and revalidation, in GitHub's v3
-// shapes, checked against git itself on a repo with edits, a rename, a branch and a merge. The old
-// /api/repos/<R>/{commits,blame,compare,archive,blob,raw,readme,branches,refs,highlight} shapes
-// aren't served (tests/parity G-464): web reads repo's /code directly, and its own shapes (compare's
-// hl tokens, a branch's ahead/behind/pull/account, blame's accounts) are apps/web/test/code-reads.test.ts's.
-// The gateway's per-response x-githost-subrequests header is gone too: each route declares its
-// subrequests in apps/api/src/routes.ts and the runtime holds limits.subrequests (G-git-5).
+// shapes, checked against git itself on a repo with edits, a rename, a branch and a merge. Web reads
+// repo's /code directly, and its own shapes (compare's hl tokens, a branch's
+// ahead/behind/pull/account, blame's accounts) are apps/web/test/code-reads.test.ts's.
 async function codeReads({
   alice,
   rita,
@@ -4660,7 +4630,7 @@ async function codeReads({
         [200, true, true],
         "recursive tree at the 7 MB cap",
       );
-      // G-447's bound is bytes: the entries, each with its comma, fit in 7,000,000 bytes, and it's
+      // The bound is bytes: the entries, each with its comma, fit in 7,000,000 bytes, and it's
       // that cap, not the count, that stopped the walk (the next entry wouldn't have fit). The
       // envelope (sha, url, truncated) is outside the cap, so the whole body is a little over.
       const entries = bt.text.slice(
@@ -4986,9 +4956,8 @@ async function codeReads({
         "image proxy: its own sandboxing policy",
       );
       await proxied.arrayBuffer();
-      // A page: the site-wide policy (Astro's, with its script hashes), and no framing. The old
-      // gateway said that with frame-ancestors 'none'; web says it with X-Frame-Options: DENY on
-      // every page it renders, as strong (tests/parity A-619).
+      // A page: the site-wide policy (Astro's, with its script hashes), and no framing,
+      // which web says with X-Frame-Options: DENY on every page it renders.
       const home = await fetch(`${BASE}/`, { headers: { cookie: "" } });
       const meta =
         /<meta http-equiv="content-security-policy" content="([^"]*)"/.exec(

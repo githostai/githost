@@ -1,4 +1,4 @@
-// Reclaim's roots log (step 2b, githost's wiki, How-storage-clean-up-works):
+// Reclaim's roots log (step 2b, docs/contributing/git.md, Reclaiming what nothing reaches):
 // each table a root query reads logs its changes by trigger into pack_roots_changed, and reclaim folds
 // the log into pack_roots rather than reading every root. A table whose triggers went missing would
 // leave its roots out of what the engine walks from, and their objects would be collected. So:
@@ -10,6 +10,7 @@
 //   row, visible flag and all.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub, SqlStorage } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import * as PacksSql from "../src/packs/packs-sql.ts";
@@ -33,7 +34,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -44,7 +45,7 @@ const oid = (n: number): string => n.toString(16).padStart(40, "0");
 async function repository(repoId: number): Promise<void> {
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
     instance.ports = {
-      ...instance.portsOf(),
+      ...instance.portsOf(reads(env.directory)),
       engine: {
         ...noEngine,
         async putRoots(_granted, _key, roots) {

@@ -99,6 +99,9 @@ async function located(
 const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+const isNames = (v: unknown): v is readonly string[] =>
+  Array.isArray(v) && v.every((x) => typeof x === "string");
+
 const isResult = (x: unknown): x is ToolResult => isObject(x) && "content" in x;
 
 /** A Project's page, under its owner. */
@@ -149,6 +152,7 @@ const fieldBrief = (f: Projects.FieldVal) => ({
 type ValueOut =
   | string
   | number
+  | readonly string[]
   | readonly { readonly login: string; readonly review: string }[]
   | readonly { readonly number: number; readonly state: string }[]
   | { readonly completed: number; readonly total: number };
@@ -177,8 +181,12 @@ function valuesOf(
             ? v.date
             : v.kind === "option"
               ? (f.options.find((o) => o.id === v.optionId)?.name ?? v.optionId)
-              : (f.iteration?.iterations.find((i) => i.id === v.iterationId)
-                  ?.title ?? v.iterationId);
+              : v.kind === "options"
+                ? f.options
+                    .filter((o) => v.optionIds.includes(o.id))
+                    .map((o) => o.name)
+                : (f.iteration?.iterations.find((i) => i.id === v.iterationId)
+                    ?.title ?? v.iterationId);
   }
   const c = item.content;
   if (c.type !== "Issue" && c.type !== "PullRequest") return out;
@@ -197,14 +205,14 @@ function builtIn(
 ): ValueOut | undefined {
   switch (type) {
     case "REVIEWERS": {
-      const people = (facts.reviewers ?? []).map((r) => ({
+      const people = facts.reviewers.map((r) => ({
         login: r.person.login,
         review: r.word,
       }));
       return people.length === 0 ? undefined : people;
     }
     case "LINKED_PULL_REQUESTS": {
-      const pulls = (facts.linkedPulls ?? []).map((p) => ({
+      const pulls = facts.linkedPulls.map((p) => ({
         number: p.number,
         state: p.merged
           ? "merged"
@@ -225,6 +233,10 @@ function builtIn(
   }
 }
 
+/** What a read says while some of the items' owners are left to check: no rows isn't no items. */
+const STILL_CHECKING =
+  "still checking which items you can read, so none are listed yet. This isn't an empty answer: call again with `after` set to `next`.";
+
 /** An item as an agent reads it: what it is, its state and people, and its values. */
 function itemBrief(fields: readonly Projects.FieldVal[], i: Projects.ItemVal) {
   const c = i.content;
@@ -232,7 +244,12 @@ function itemBrief(fields: readonly Projects.FieldVal[], i: Projects.ItemVal) {
     c.type === "DraftIssue"
       ? { type: "draft", title: c.draft.title }
       : c.type === "Redacted"
-        ? { type: "redacted" }
+        ? c.unasked === true
+          ? {
+              type: "unchecked",
+              why: "whether you can read its repository couldn't be checked just now: read it again",
+            }
+          : { type: "redacted" }
         : {
             type: c.type === "PullRequest" ? "pull_request" : "issue",
             repo: c.facts.owner + "/" + c.facts.repo,
@@ -385,7 +402,7 @@ const projectView: Tool = {
   name: "project_view",
   title: "A Project's view",
   description:
-    "Read a Project: its fields (with each single select's options and each iteration), its views, and a page of one view's items in that view's order with its filter applied, each with its values by field name. Archived items are in no view: project_archived lists them. `view` is a view's number (the first view when absent); `after` pages (the `next` of the page before). An item's `item` is what project_set_item takes.",
+    "Read a Project: its fields (with each single select's options and each iteration), its views, and a page of one view's items in that view's order with its filter applied, each with its values by field name. Archived items are in no view: project_archived lists them. `view` is a view's number (the first view when absent); `after` pages (the `next` of the page before): a page may hold fewer than `limit`, so go on until `next` is null. With `still_checking` there are no items yet, not none: call again with `next`. An item's `item` is what project_set_item takes.",
   inputSchema: object(
     {
       owner: S.owner,
@@ -405,8 +422,9 @@ const projectView: Tool = {
   ),
   annotations: { title: "A Project's view", ...READ },
   purpose: PROJECTS_PURPOSE,
-  // The directory (1), the view's page of items with its views and fields (1).
-  bound: 2,
+  // The directory (1), the view's page of items with its views and fields (1, and up to 2 more while
+  // the items' owners are being checked).
+  bound: 4,
   write: false,
   async handler(a, ctx) {
     const viewAsked = int(a, "view", 1, Number.MAX_SAFE_INTEGER);
@@ -421,6 +439,7 @@ const projectView: Tool = {
         first: limit ?? 30,
         after: str(a, "after") ?? null,
         texts: false,
+        whole: true,
       }),
     );
     const view = got.view;
@@ -464,18 +483,21 @@ const projectView: Tool = {
           url: projectPage(ctx, p) + "/views/" + String(view.number),
         },
         items: got.page.rows.map((i) => itemBrief(got.fields, i)),
-        total: got.page.total,
+        total: got.unasked ? null : got.page.total,
         next: got.page.after,
+        ...(got.unasked ? { still_checking: STILL_CHECKING } : {}),
       },
       p.title +
         " › " +
         view.name +
         ": " +
-        String(got.page.rows.length) +
-        " of " +
-        String(got.page.total) +
-        " items" +
-        (got.page.after === null ? "." : "; more with after."),
+        (got.unasked
+          ? STILL_CHECKING
+          : String(got.page.rows.length) +
+            " of " +
+            String(got.page.total) +
+            " items" +
+            (got.page.after === null ? "." : "; more with after.")),
     );
   },
 };
@@ -486,7 +508,7 @@ const projectArchived: Tool = {
   name: "project_archived",
   title: "A Project's archived items",
   description:
-    "The items archived on a Project, the latest archived first, each with its values by field name; project_set_item with `archived: false` brings one back to its views. `query` matches words of their titles; `after` pages (the `next` of the page before). Without `query`, `total` counts every archived item, those in repositories you can't read too (shown as redacted); with it, only those you can read that match.",
+    "The items archived on a Project, the latest archived first, each with its values by field name; project_set_item with `archived: false` brings one back to its views. `query` matches words of their titles; `after` pages (the `next` of the page before) until `next` is null. With `still_checking` there are no items yet, not none: call again with `next`. Without `query`, `total` counts every archived item, those in repositories you can't read too (shown as redacted); with it, only those you can read that match.",
   inputSchema: object(
     {
       owner: S.owner,
@@ -502,8 +524,9 @@ const projectArchived: Tool = {
   ),
   annotations: { title: "A Project's archived items", ...READ },
   purpose: PROJECTS_PURPOSE,
-  // The directory (1), the page of archived items (1).
-  bound: 2,
+  // The directory (1), the page of archived items (1, and up to 2 more while a search's owners are
+  // being checked).
+  bound: 4,
   write: false,
   async handler(a, ctx) {
     const limit = int(a, "limit", 1, MAX_ITEMS);
@@ -515,6 +538,7 @@ const projectArchived: Tool = {
         query: str(a, "query") ?? "",
         first: limit ?? 30,
         after: str(a, "after"),
+        whole: true,
       }),
     );
     const p = got.project;
@@ -523,15 +547,18 @@ const projectArchived: Tool = {
       {
         project: { owner: p.ownerLogin, number: p.number, title: p.title },
         items: got.page.rows.map((i) => itemBrief(got.fields, i)),
-        total: got.page.total,
+        total: got.unasked ? null : got.page.total,
         next: got.page.after,
+        ...(got.unasked ? { still_checking: STILL_CHECKING } : {}),
         url: projectPage(ctx, p) + "/archive",
       },
       p.title +
         ": " +
-        String(got.page.total) +
-        " archived" +
-        (got.page.after === null ? "." : "; more with after."),
+        (got.unasked
+          ? STILL_CHECKING
+          : String(got.page.total) +
+            " archived" +
+            (got.page.after === null ? "." : "; more with after.")),
     );
   },
 };
@@ -679,7 +706,7 @@ const projectSetItem: Tool = {
   name: "project_set_item",
   title: "Set a Project item",
   description:
-    'Set an item\'s fields on a Project: `values` maps a field\'s name to its value (an option\'s or iteration\'s name, a date YYYY-MM-DD, text or a number), null to clear it, e.g. {"Status": "In Progress", "Points": 3}. `archived` archives or restores it; `after` moves it after another item (0: to the top). A draft\'s `title` and `body` change it.',
+    'Set an item\'s fields on a Project: `values` maps a field\'s name to its value (an option\'s or iteration\'s name, a list of option names for a multi-select, a date YYYY-MM-DD, text or a number), null to clear it, e.g. {"Status": "In Progress", "Points": 3}. `archived` archives or restores it; `after` moves it after another item (0: to the top). A draft\'s `title` and `body` change it.',
   inputSchema: object(
     {
       owner: S.owner,
@@ -688,7 +715,8 @@ const projectSetItem: Tool = {
       values: {
         type: "object",
         additionalProperties: {
-          type: ["string", "number", "null"],
+          type: ["string", "number", "array", "null"],
+          items: { type: "string" },
         },
         description: "Field name → value, null to clear.",
       },
@@ -729,9 +757,12 @@ const projectSetItem: Tool = {
       if (
         value !== null &&
         typeof value !== "string" &&
-        typeof value !== "number"
+        typeof value !== "number" &&
+        !isNames(value)
       )
-        return badArguments(field + " takes text, a number or null");
+        return badArguments(
+          field + " takes text, a number, a list of option names or null",
+        );
       named.push({ field, value });
     }
     const wrote = await ctx.call("repo", (token) =>
@@ -783,13 +814,24 @@ const FIELD_TYPES: ReadonlyMap<string, Projects.CustomFieldType> = new Map([
   ["number", "NUMBER"],
   ["date", "DATE"],
   ["single_select", "SINGLE_SELECT"],
+  ["multi_select", "MULTI_SELECT"],
+  ["iteration", "ITERATION"],
 ]);
+
+const DAY_MS = 86_400_000;
+const isDay = (v: string): boolean =>
+  /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + "T00:00:00Z"));
+/** A day as YYYY-MM-DD, so many days after another. */
+const daysAfter = (day: string, days: number): string =>
+  new Date(Date.parse(day + "T00:00:00Z") + days * DAY_MS)
+    .toISOString()
+    .slice(0, 10);
 
 const projectAddField: Tool = {
   name: "project_add_field",
   title: "Add a Project field",
   description:
-    'Give a Project a field of its own, which every item can then hold a value for: `type` text, number, date, or single_select with its `options` in order, e.g. {"name": "Target date", "type": "date"}. A roadmap draws its bars from date fields. project_set_item sets a value by the field\'s name.',
+    'Give a Project a field of its own, which every item can then hold a value for: `type` text, number, date, single_select (an item holds one) or multi_select (any of them) with its `options` in order, or iteration, whose first three iterations start on `start_date` (today if not given) and last `duration_days` (14 if not given), e.g. {"name": "Target date", "type": "date"}. A roadmap draws its bars from date fields. project_set_item sets a value by the field\'s name; project_change_field renames, changes or deletes it.',
   inputSchema: object(
     {
       owner: S.owner,
@@ -800,7 +842,18 @@ const projectAddField: Tool = {
         type: "array",
         items: { type: "string" },
         maxItems: 50,
-        description: "A single select's options, by name.",
+        description: "A select's options, by name.",
+      },
+      start_date: {
+        type: "string",
+        description: "An iteration field's first day, YYYY-MM-DD.",
+      },
+      duration_days: {
+        type: "integer",
+        minimum: 1,
+        maximum: 98,
+        description:
+          "How many days each of an iteration field's iterations lasts.",
       },
     },
     ["owner", "number", "name", "type"],
@@ -822,10 +875,24 @@ const projectAddField: Tool = {
       !options.every((o): o is string => typeof o === "string")
     )
       return badArguments("options is a list of names");
-    if ((dataType === "SINGLE_SELECT") !== options.length > 0)
+    const select = dataType === "SINGLE_SELECT" || dataType === "MULTI_SELECT";
+    if (select !== options.length > 0)
       return badArguments(
-        "a single_select takes its options, and no other type does",
+        "a single_select or multi_select takes its options, and no other type does",
       );
+    const iterating = dataType === "ITERATION";
+    const startDate = str(a, "start_date");
+    const duration = int(a, "duration_days", 1, 98);
+    if (
+      !iterating &&
+      (startDate !== undefined || a["duration_days"] !== undefined)
+    )
+      return badArguments(
+        "start_date and duration_days are an iteration field's, and no other type's",
+      );
+    if (startDate !== undefined && !isDay(startDate))
+      return badArguments("start_date is a day, YYYY-MM-DD");
+    if (typeof duration === "string") return badArguments(duration);
     const found = await located(ctx, a);
     if (isResult(found)) return found;
     const got = await ctx.call("repo", (token) =>
@@ -838,13 +905,170 @@ const projectAddField: Tool = {
           color: "GRAY",
           description: "",
         })),
-        iteration: null,
+        // The Project makes the first three iterations from the start and length.
+        iteration: iterating
+          ? {
+              startDate:
+                startDate ?? new Date(Date.now()).toISOString().slice(0, 10),
+              duration: duration ?? 14,
+              iterations: [],
+            }
+          : null,
       }),
     );
     return toolResult(
       false,
       { field: fieldBrief(got.field), url: projectPage(ctx, got.project) },
       "Added " + got.field.name + " to " + got.project.title + ".",
+    );
+  },
+};
+
+// ---- project_change_field ----
+
+/** The iterations an iteration field has, with `count` more after its last: GitHub's "Add iteration". */
+function moreIterations(
+  config: Projects.IterationConfig,
+  count: number,
+): Projects.IterationSave {
+  const had = config.iterations;
+  const numbered = had
+    .map((i) => /^Iteration (\d+)$/.exec(i.title)?.[1])
+    .filter((n): n is string => n !== undefined)
+    .map(Number);
+  const first =
+    numbered.length > 0 ? Math.max(...numbered) + 1 : had.length + 1;
+  // After the latest end, or from the field's own start when it has none in its window.
+  let next = had.reduce(
+    (end, i) => {
+      const e = daysAfter(i.startDate, i.duration);
+      return e > end ? e : end;
+    },
+    had.length > 0 ? "" : new Date(Date.now()).toISOString().slice(0, 10),
+  );
+  const added: Projects.IterationSave["iterations"][number][] = [];
+  for (let k = 0; k < count; k++) {
+    added.push({
+      id: null,
+      title: "Iteration " + String(first + k),
+      startDate: next,
+      duration: config.duration,
+    });
+    next = daysAfter(next, config.duration);
+  }
+  return {
+    startDate: had[0]?.startDate ?? added[0]?.startDate ?? next,
+    duration: config.duration,
+    iterations: [
+      ...had.map((i) => ({
+        id: i.id,
+        title: i.title,
+        startDate: i.startDate,
+        duration: i.duration,
+      })),
+      ...added,
+    ],
+  };
+}
+
+const projectChangeField: Tool = {
+  name: "project_change_field",
+  title: "Change a Project field",
+  description:
+    'Change one of a Project\'s own fields, named as the Project shows it: `new_name` renames it; `options` gives a single or multi-select its options in order, by name, so an option kept by name keeps its color, description and the items that hold it, a new name is added and one left out is removed with its values; `add_iterations` adds that many iterations to an iteration field after its last one. `delete` true deletes the field and every item\'s value in it. Built-in fields (Title, Assignees, Labels and the rest) can\'t be changed, and Status can\'t be renamed or deleted. e.g. {"field": "Area", "options": ["Web", "API", "Docs"]}.',
+  inputSchema: object(
+    {
+      owner: S.owner,
+      number: S.number,
+      field: S.field,
+      new_name: { type: "string", description: "The field's new name." },
+      options: {
+        type: "array",
+        items: { type: "string" },
+        minItems: 1,
+        maxItems: 50,
+        description: "A select's options, by name, in order: the whole list.",
+      },
+      add_iterations: {
+        type: "integer",
+        minimum: 1,
+        maximum: 20,
+        description: "How many iterations to add after the last.",
+      },
+      delete: { type: "boolean", description: "true deletes the field." },
+    },
+    ["owner", "number", "field"],
+  ),
+  annotations: { title: "Change a Project field", ...EDIT },
+  purpose: PROJECTS_PURPOSE,
+  // The directory (1), the Project's fields read for the names (1), its write (1).
+  bound: 3,
+  write: true,
+  async handler(a, ctx) {
+    const named = str(a, "field");
+    if (named === undefined) return badArguments("give the field's name");
+    const newName = str(a, "new_name");
+    const options = a["options"];
+    if (options !== undefined && (!isNames(options) || options.length === 0))
+      return badArguments("options is a list of names");
+    const add = int(a, "add_iterations", 1, 20);
+    if (typeof add === "string") return badArguments(add);
+    const del = a["delete"];
+    if (del !== undefined && typeof del !== "boolean")
+      return badArguments("delete is true or false");
+    const changes = [newName, options, add].filter((v) => v !== undefined);
+    if (del === true && changes.length > 0)
+      return badArguments("delete a field, or change it, not both");
+    if (del !== true && changes.length === 0)
+      return badArguments("give new_name, options, add_iterations or delete");
+    const found = await located(ctx, a);
+    if (isResult(found)) return found;
+    const framed = await ctx.call("repo", (token) =>
+      ProjectsClient.fields(access(ctx, token), found.id),
+    );
+    const field = fieldNamed(framed.fields, named);
+    if (typeof field === "string") return notFound(field);
+    if (del === true) {
+      const gone = await ctx.call("repo", (token) =>
+        ProjectsClient.deleteField(access(ctx, token), found.id, field.fieldId),
+      );
+      return toolResult(
+        false,
+        {
+          deleted: field.name,
+          fields: gone.fields.map(fieldBrief),
+          url: projectPage(ctx, gone.project),
+        },
+        "Deleted " + field.name + " from " + gone.project.title + ".",
+      );
+    }
+    if (add !== undefined && field.iteration === null)
+      return badArguments(field.name + " isn't an iteration field");
+    const kept = new Map(field.options.map((o) => [o.name.toLowerCase(), o]));
+    const got = await ctx.call("repo", (token) =>
+      ProjectsClient.patchField(access(ctx, token), found.id, field.fieldId, {
+        name: newName ?? null,
+        options:
+          options === undefined
+            ? null
+            : options.map((n) => {
+                const o = kept.get(n.trim().toLowerCase());
+                return o === undefined
+                  ? { id: null, name: n, color: "GRAY", description: "" }
+                  : { ...o, name: n };
+              }),
+        iteration:
+          add === undefined || field.iteration === null
+            ? null
+            : moreIterations(field.iteration, add),
+        // Options are written whole: one someone added since the read isn't dropped unseen.
+        expectUpdatedAt: field.updatedAt,
+      }),
+    );
+    return toolResult(
+      false,
+      { field: fieldBrief(got.field), url: projectPage(ctx, got.project) },
+      "Saved " + got.field.name + " on " + got.project.title + ".",
     );
   },
 };
@@ -1051,12 +1275,166 @@ const projectSaveView: Tool = {
   },
 };
 
+// ---- project_status_updates, project_save_status_update ----
+
+const STATUSES: readonly Projects.StatusUpdateStatus[] = [
+  "ON_TRACK",
+  "AT_RISK",
+  "OFF_TRACK",
+  "INACTIVE",
+  "COMPLETE",
+];
+/** The most status updates one page holds (the Project's MAX_STATUS_UPDATES_PAGE, by type only). */
+const MAX_UPDATES: typeof Projects.MAX_STATUS_UPDATES_PAGE = 50;
+
+const updateBrief = (u: Projects.StatusUpdateVal) => ({
+  update: u.id,
+  status: u.status,
+  start: u.startDate,
+  target: u.targetDate,
+  body: u.body,
+  by: u.creator.login,
+  at: new Date(u.createdAt).toISOString(),
+  ...(u.updatedAt > u.createdAt
+    ? { edited_at: new Date(u.updatedAt).toISOString() }
+    : {}),
+});
+
+const projectStatusUpdates: Tool = {
+  name: "project_status_updates",
+  title: "A Project's status updates",
+  description:
+    "Where a Project stands, as the people and agents working on it have said: its status updates, newest first, each with its `status` (ON_TRACK, AT_RISK, OFF_TRACK, INACTIVE or COMPLETE), `start` and `target` dates, what it says, and who wrote it when. The newest shows beside the Project's title. `after` pages (the `next` of the page before).",
+  inputSchema: object(
+    {
+      owner: S.owner,
+      number: S.number,
+      after: {
+        type: "string",
+        description: "The next page: the `next` of the one before.",
+      },
+      limit: { type: "integer", minimum: 1, maximum: MAX_UPDATES },
+    },
+    ["owner", "number"],
+  ),
+  annotations: { title: "A Project's status updates", ...READ },
+  purpose: PROJECTS_PURPOSE,
+  // The directory (1), the page of updates (1).
+  bound: 2,
+  write: false,
+  async handler(a, ctx) {
+    const limit = int(a, "limit", 1, MAX_UPDATES);
+    if (typeof limit === "string") return badArguments(limit);
+    const found = await located(ctx, a);
+    if (isResult(found)) return found;
+    const got = await ctx.call("repo", (token) =>
+      ProjectsClient.statusUpdates(access(ctx, token), found.id, {
+        first: limit ?? 10,
+        after: str(a, "after") ?? null,
+      }),
+    );
+    const p = got.project;
+    return toolResult(
+      false,
+      {
+        project: { owner: p.ownerLogin, number: p.number, title: p.title },
+        updates: got.updates.map(updateBrief),
+        total: got.total,
+        next: got.after,
+        url: projectPage(ctx, p) + "/updates",
+      },
+      p.title +
+        ": " +
+        String(got.total) +
+        (got.total === 1 ? " status update" : " status updates") +
+        (got.after === null ? "." : "; more with after."),
+    );
+  },
+};
+
+const projectSaveStatusUpdate: Tool = {
+  name: "project_save_status_update",
+  title: "Say where a Project stands",
+  description:
+    "Post a status update on a Project (no `update`), or change one you wrote (`update`, from project_status_updates): `status` ON_TRACK, AT_RISK, OFF_TRACK, INACTIVE or COMPLETE; the `start` and `target` dates it's working to (YYYY-MM-DD); and `body`, what you'd tell someone asking how it's going, in Markdown. Give at least one. The newest shows beside the Project's title, for everyone who can see the Project. In a change, what's left out stays and null clears it.",
+  inputSchema: object(
+    {
+      owner: S.owner,
+      number: S.number,
+      update: {
+        type: "integer",
+        minimum: 1,
+        description: "The update to change; absent: a new one.",
+      },
+      status: { type: ["string", "null"], enum: [...STATUSES, null] },
+      start: { type: ["string", "null"], description: "YYYY-MM-DD." },
+      target: { type: ["string", "null"], description: "YYYY-MM-DD." },
+      body: { type: "string" },
+    },
+    ["owner", "number"],
+  ),
+  annotations: { title: "Say where a Project stands", ...EDIT },
+  purpose: PROJECTS_PURPOSE,
+  // The directory (1), the Project's write (1).
+  bound: 2,
+  write: true,
+  async handler(a, ctx) {
+    const update = int(a, "update", 1, Number.MAX_SAFE_INTEGER);
+    if (typeof update === "string") return badArguments(update);
+    const raw = a["status"];
+    const status = raw === null ? null : STATUSES.find((s) => s === raw);
+    if (raw !== undefined && status === undefined)
+      return badArguments("status is " + STATUSES.join(", "));
+    /** A date given: the day, null to clear it, or undefined when left out. */
+    const day = (k: string): string | null | undefined =>
+      a[k] === null ? null : str(a, k);
+    const start = day("start");
+    const target = day("target");
+    const body = typeof a["body"] === "string" ? a["body"] : undefined;
+    if ([status, start, target, body].every((v) => v === undefined))
+      return badArguments("give a status, a date or a body");
+    const found = await located(ctx, a);
+    if (isResult(found)) return found;
+    const saved = await ctx.call("repo", (token) =>
+      update === undefined
+        ? ProjectsClient.createStatusUpdate(access(ctx, token), found.id, {
+            status: status ?? null,
+            startDate: start ?? null,
+            targetDate: target ?? null,
+            body: body ?? "",
+          })
+        : ProjectsClient.patchStatusUpdate(
+            access(ctx, token),
+            found.id,
+            update,
+            {
+              ...(status === undefined ? {} : { status }),
+              ...(start === undefined ? {} : { startDate: start }),
+              ...(target === undefined ? {} : { targetDate: target }),
+              ...(body === undefined ? {} : { body }),
+            },
+          ),
+    );
+    return toolResult(
+      false,
+      {
+        update: updateBrief(saved),
+        url: projectPage(ctx, found) + "/updates#update-" + String(saved.id),
+      },
+      (update === undefined ? "Posted on " : "Saved on ") + found.title + ".",
+    );
+  },
+};
+
 export {
   projectAddField,
+  projectChangeField,
   projectArchived,
   projectAddItem,
+  projectSaveStatusUpdate,
   projectSaveView,
   projectSetItem,
+  projectStatusUpdates,
   projectView,
   projects,
 };

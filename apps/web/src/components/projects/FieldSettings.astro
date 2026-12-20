@@ -46,7 +46,7 @@ const inItems = (n: number): string => (n === 0 ? "Not used yet" : many(n, "item
 /** Each part says how many items it's in only once some item has a value (while none has, the
  *  Danger zone says so once), and only while all were counted (FIELD_USE_COUNTED). */
 const counted = (read?.used ?? 0) > 0 && (read?.used ?? 0) < FIELD_USE_COUNTED;
-const lost = (n: number): string => (n === 0 ? "No item has it." : `${many(n, "item has", "items have")} it, and will have no ${field?.name ?? "value"}.`);
+const lost = (n: number): string => (n === 0 ? "No item has it." : `${many(n, "item has", "items have")} it, and will ${field?.dataType === "MULTI_SELECT" ? "keep any others they have" : `have no ${field?.name ?? "value"}`}.`);
 const options = field?.options ?? [];
 const nextColor = COLOR_NAMES[options.length % COLOR_NAMES.length]?.color ?? "GRAY";
 const iterations = scheduled(field?.iteration?.iterations ?? []);
@@ -71,12 +71,12 @@ const owner = project === undefined ? [] : [{ label: project.ownerLogin, href: p
                 <input id="pfs-name" name="name" type="text" required maxlength="100" value={typed("rename", "name", field.name)} autocomplete="off" />
               </div>
             </div>
-            <div class="set-foot"><Button type="submit" variant="primary" name="op" value="rename">Save</Button></div>
+            <div class="set-foot"><Button type="submit" name="op" value="rename">Save</Button></div>
           </form>
         </section>
         )}
 
-        {field.dataType === "SINGLE_SELECT" && (
+        {(field.dataType === "SINGLE_SELECT" || field.dataType === "MULTI_SELECT") && (
           <section class="set-sec" id="options" aria-labelledby="pfs-opts-h">
             <h2 id="pfs-opts-h">Options</h2>
             <div class="set-sheet">
@@ -115,7 +115,7 @@ const owner = project === undefined ? [] : [{ label: project.ownerLogin, href: p
                       </div>
                     )}
                     {part === o.id && options.length > 1 && (
-                      <Confirm id="pfs-part" title={`Delete ${o.name}?`} action={here} name="op" value="option-delete" confirm="Yes, delete this option" cancel={`${here}#option-${o.id}`}>
+                      <Confirm id="pfs-part" title={`Delete ${o.name}?`} action={here} name="op" value="option-delete" confirm={`Delete ${o.name}`} cancel={`${here}#option-${o.id}`}>
                         {lost(uses(o.id))}{status && " A workflow that sets it will set nothing until you choose another."}
                         <input slot="fields" type="hidden" name="option" value={o.id} />
                       </Confirm>
@@ -201,7 +201,7 @@ const owner = project === undefined ? [] : [{ label: project.ownerLogin, href: p
                         </form>
                       )}
                       {part === it.id && iterations.length > 1 && (
-                        <Confirm id="pfs-part" title={`Delete ${it.title}?`} action={here} name="op" value="iteration-delete" confirm="Yes, delete this iteration" cancel={`${here}#iteration-${it.id}`}>
+                        <Confirm id="pfs-part" title={`Delete ${it.title}?`} action={here} name="op" value="iteration-delete" confirm={`Delete ${it.title}`} cancel={`${here}#iteration-${it.id}`}>
                           {lost(uses(it.id))} The others keep their dates.
                           <input slot="fields" type="hidden" name="iteration" value={it.id} />
                         </Confirm>
@@ -228,7 +228,7 @@ const owner = project === undefined ? [] : [{ label: project.ownerLogin, href: p
             <h2 id="pfs-del-h">Danger zone</h2>
             <div class="set-sheet danger">
               {confirm === "delete" ? (
-                <Confirm id="pfs-del" title={`Delete ${field.name}?`} action={here} name="op" value="delete" confirm="Yes, delete this field" cancel={`${here}#delete`}>
+                <Confirm id="pfs-del" title={`Delete ${field.name}?`} action={here} name="op" value="delete" confirm={`Delete ${field.name}`} cancel={`${here}#delete`}>
                   {read.used === 0 ? "No item has a value in it." : `${used(read.used, "item loses its", "items lose their")} ${field.name}, and it can't be brought back.`} Views and charts that use it go on without it.
                 </Confirm>
               ) : (
@@ -253,22 +253,22 @@ const owner = project === undefined ? [] : [{ label: project.ownerLogin, href: p
 </Layout>
 <style>
   .pfs { max-width: 48rem; }
-  :global(.pfs-flash) { margin-bottom: var(--space-4); }
-  .pfs-row { flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+  :global(.pfs-flash) { margin-bottom: var(--gap-rows); }
+  .pfs-row { flex-wrap: wrap; gap: var(--space-inline) var(--space-parts); }
   .pfs-row .set-row-side { flex-wrap: wrap; }
-  .pfs-name { display: flex; align-items: center; gap: var(--space-2); overflow-wrap: anywhere; }
-  .pfs-move { display: flex; gap: var(--space-1); margin: 0; }
+  .pfs-name { display: flex; align-items: center; gap: var(--space-inline); overflow-wrap: anywhere; }
+  .pfs-move { display: flex; gap: var(--space-pair); margin: 0; }
   .pfs-up :global(svg) { transform: rotate(180deg); }
-  .pfs-edit { display: grid; gap: var(--space-3); margin: 0; padding: var(--space-4) var(--card-pad); }
+  .pfs-edit { display: grid; gap: var(--space-parts); margin: 0; padding: var(--pad-sheet); }
   .pfs-add { border-top: 1px solid var(--border-default); background: var(--bg-subtle); }
   .pfs-add-h { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-semibold); }
-  .pfs-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  .pfs-two { display: grid; grid-template-columns: minmax(0, 1fr) 6rem; gap: var(--space-3); max-width: 24rem; }
+  .pfs-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
+  .pfs-two { display: grid; grid-template-columns: minmax(0, 1fr) 6rem; gap: var(--space-parts); max-width: 24rem; }
   .pfs-short input { max-width: 6rem; }
   .pfs-break { background: var(--bg-subtle); }
   .pfs-break form { margin: 0; }
   .pfs-foot { justify-content: space-between; }
   .pfs-foot form { margin: 0; }
-  .pfs-length { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
+  .pfs-length { display: flex; align-items: center; gap: var(--space-inline); font-size: var(--text-sm); }
   .pfs-length input { width: 4.5rem; }
 </style>

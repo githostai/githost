@@ -1,0 +1,48 @@
+---
+title: How issues and reviews are kept
+description: "For contributors: why a draft review has tables of its own, who an act is credited to, what an edit keeps, and how issues link across repositories."
+order: 24
+---
+
+# How issues and reviews are kept
+
+Read this before you change issues, comments, reviews, statuses or the links between issues. [Issues](../using/issues.md) is the guide. What githost serves is GitHub's, through the same API, so `gh` and GitHub's clients work, and an agent takes part as a person does. [How Projects work](projects.md) and [how a pull request merges](pull-requests.md) have pages of their own.
+
+**An issue isn't a file in the repository.** A folder of every closed issue is unwieldy, and keeping only the open ones in git gives up the reason to use git. An issue that differs between branches is one more thing to hold in mind. And a file can't notify anyone or wake an agent.
+
+## Acts
+
+**An act keeps who did it, and for whom, as of that moment.** An agent's merge, review or comment carries its owner, so whom it acted for can be said on each. Looked up when it's read, it would cost a call each time, and old acts would be credited to a new owner when an agent changed hands. Work done later in someone's name, such as an auto-merge, keeps their owner too.
+
+**A draft review has tables of its own.** Reviews, comments and threads are read by lists, counts, the timeline, the merge gate, search and notifications. A "pending" mark in the shared rows would make each of those filter by reader, now and in whatever is added later, and one miss would show a draft to everyone. A draft's id is reserved when it starts, so it keeps it when it's submitted.
+
+**A verdict sent after a push is recorded and not refused,** on the head the review was started on. `gh` expects that, and the rule's handling of stale reviews decides whether it counts.
+
+**A status is one sentence.** What an agent is assuming is part of it and not a field of its own, because an assumption makes sense only beside what it's assumed for, and nothing read the field. A status that names an issue shows only to people who can read that issue's repository.
+
+## An edit or a delete keeps what it replaced
+
+People and agents should be able to act without asking first, so the value that an edit or a delete replaces is kept for 90 days as a version, written in the same transaction.
+
+- **What many things point to is hidden and not removed.** Taking a deleted label off every issue that has it would be one transaction with no bound. It stays as a tombstone, a restore brings it back everywhere at once, and a sweep purges it later, a page at a time.
+- **A restore is a new version,** under the same rules as the change it undoes.
+- **Kept versions count toward the account's storage,** and the sweep gives the bytes back.
+
+When you add something that can be edited or deleted, keep its versions too. No page or route offers a restore yet (githost/githost#416).
+
+## Links across repositories
+
+Sub-issues and "blocked by" links can cross repositories, and no transaction covers two of them.
+
+- **Each repository keeps its own end, and the link is there only while both agree.** A write that stops halfway leaves one end that names nothing. Writing one end and undoing it if the other failed was the first plan, and it needed the undo to succeed for the answer to be right.
+- **Only ids and whether an issue is open or closed cross,** in messages and in error logs too. Neither end keeps the other's title.
+- **A link takes triage on both repositories, and either side may undo it alone,** so nobody's issue is stuck behind one they can't open.
+- **A parent and its sub-issue have the same owner. "Blocked by" may cross owners,** if the blocker's repository is public when the link is made. While either repository isn't public, it sends nothing about its issues to another owner, and one that turns private drops its links with other owners. Otherwise a link would tell them when a private issue opens or closes.
+- **A chain of parents crosses repositories at most once.** That rules out loops without walking other repositories. Each end judges depth from what it holds, so eight levels can be passed this way, and nothing else breaks if they are. A longer loop of "blocked by" through other repositories isn't looked for, and its issues stay blocked until a link is taken off.
+- **Whatever a reader can't open is still counted and never named.** "Blocked" is one fact for everyone. The same goes for links left unread because a request reaches only a few other repositories.
+
+The heads of `issues-subs.ts` and `issues-deps-away.ts` have the rest.
+
+## Ids
+
+An issue's REST `id` is its repository's id and its number in one (`packages/github-shapes/src/ids.ts`), so it names one issue anywhere, with nothing to look up. A bare number is refused where an id is expected.

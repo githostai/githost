@@ -444,7 +444,8 @@ export function rangesOf(v: string | null): [number, number][] | null {
  * `GET /repos/:o/:r/blame/*path?ref=&ranges=1-10` (ours: GitHub has blame only in GraphQL): each
  * range of lines and the commit that last changed it, the commits with who pushed them. The engine
  * reads files of at most 1 MB (GitHub's), and the Repo joins provenance for the first 2,000
- * commits (`provenance_truncated` past them). 422 without a path or for a malformed range. 1 call.
+ * commits (`provenance_truncated` past them). 422 without a path, for a malformed range, or for a
+ * binary file (its error "Binary: …"). 1 call.
  */
 export async function getBlame(
   deps: Deps,

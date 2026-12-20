@@ -114,20 +114,20 @@ const anchor = `position-anchor: --${id}`;
 <style>
   .cm { flex: none; margin-inline-start: auto; }
   .cm form { margin: 0; }
-  .cm-b { min-width: 24px; min-height: 24px; padding-inline: var(--space-1); color: var(--fg-subtle); }
+  .cm-b { min-width: 24px; min-height: 24px; padding-inline: var(--space-pair); color: var(--fg-subtle); }
   .cm-b:hover, .cm-b:focus-visible { color: var(--fg-default); }
   .cm-menu { min-width: 13rem; }
   /* A form opened from the menu takes its place: the menu under it would peek out below. */
   .cm:has(.cm-form:popover-open) .cm-menu { visibility: hidden; }
-  .cm-sep { margin-block: var(--space-1); border-block-start: 1px solid var(--border-muted); }
+  .cm-sep { margin-block: var(--space-pair); border-block-start: 1px solid var(--border-muted); }
   .cm-danger { color: var(--fg-danger); }
-  .cm-now { margin-inline-start: auto; padding-inline-start: var(--space-3); font-variant-numeric: tabular-nums; }
-  .cm-form { width: min(20rem, calc(100vw - 2 * var(--space-4))); padding: var(--space-3); }
-  .cm-body { display: grid; gap: var(--space-2); }
+  .cm-now { margin-inline-start: auto; padding-inline-start: var(--space-parts); font-variant-numeric: tabular-nums; }
+  .cm-form { width: min(20rem, calc(100vw - 2 * var(--space-4))); padding: var(--space-parts); }
+  .cm-body { display: grid; gap: var(--space-inline); }
   .cm-label { margin: 0; padding: 0; font-size: var(--text-body); font-weight: var(--fw-semibold); }
   .cm-note { margin: 0; font-weight: var(--fw-normal); }
-  .cm-colors { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--space-3); margin: 0; padding: 0; border: 0; font-size: var(--text-body); }
-  .cm-colors label { display: flex; align-items: center; gap: var(--space-2); min-height: 28px; cursor: pointer; }
+  .cm-colors { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--space-parts); margin: 0; padding: 0; border: 0; font-size: var(--text-body); }
+  .cm-colors label { display: flex; align-items: center; gap: var(--space-inline); min-height: 28px; cursor: pointer; }
   .cm-colors input { margin: 0; }
   .cm-acts { display: flex; justify-content: flex-end; }
   @media (pointer: coarse) {

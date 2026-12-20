@@ -11,7 +11,7 @@
 //    row (pack_jobs.result). GET /packs/check/:id reads it.
 //
 // It writes nothing but its roots object, garbage a grace after the job's deadline (collect).
-import type { Job } from "@githost/engine/contract";
+import type { Job, PackJobReport } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -20,7 +20,6 @@ import { grantFor } from "../git/git-fetch.ts";
 import type * as Repo from "../repo/repo.ts";
 import { JOB_DEADLINE_MS, type SwapMessage } from "./jobs.ts";
 import type * as Packs from "./packs.ts";
-import * as JobsOps from "./jobs-ops.ts";
 import * as PacksSql from "./packs-sql.ts";
 import { objectsOf } from "./plan.ts";
 import * as ReclaimOps from "./reclaim-ops.ts";
@@ -47,7 +46,7 @@ function request(context: Repo.Context): Packs.CheckStarted {
         type: "conflict",
         message: "The repository is being deleted",
       });
-    if (PacksSql.select(sql).length === 0) return { id: null, empty: true };
+    if (!PacksSql.hasPacks(sql)) return { id: null, empty: true };
     const running = PacksSql.selectRunningKind(sql);
     if (running !== undefined || PacksSql.selectJobRunning(sql))
       throw new HttpError({
@@ -180,8 +179,12 @@ function state(sql: SqlStorage, id: string): Packs.CheckState | undefined {
   if (job.state === "running" || job.state === "reported")
     return { id, running: true };
   if (job.state === "refused") return { id, error: job.lastError ?? "refused" };
-  // Checked when its report was recorded (jobs-routes parseReport), so a throw here is a bug.
-  const result = JobsOps.parseResult(JSON.parse(job.result ?? "null"));
+  // Checked when its report was recorded (jobs-routes parseReport), and answered as it was then: a
+  // job's row is never deleted, and an older check counted less (no `set_apart`, no `names`).
+  const result = JSON.parse(job.result ?? "null") as
+    | PackJobReport["result"]
+    | null;
+  if (result === null) return { id, error: "no answer kept" };
   if (!result.ok) return { id, error: result.error };
   return result.kind === "check"
     ? { id, ...result.value }

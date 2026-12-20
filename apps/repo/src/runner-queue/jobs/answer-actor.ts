@@ -47,7 +47,9 @@ function queueAnswer(
         ok: result.ok,
         bytes: result.ok ? (result.reclaimed?.bytes ?? 0) : null,
         saved: result.ok ? (result.saved ?? true) : null,
-        why: (result.ok ? result.why : result.error) ?? null,
+        why:
+          (result.ok ? (result.why ?? result.save_failed) : result.error) ??
+          null,
         at: now,
       },
     },
@@ -84,6 +86,9 @@ const answerPolicies: Queue.Policies<AnswerMessage> = {
     kind: "must-not-be-lost",
     why: "A remove moves no session: unsent, whoever asked never hears whether the folder went.",
     cost: 1,
+    // A send that lands writes nothing; one that fails queues its successor (2 R, 2 W, measured
+    // 2026-12-20: the row and its index), and a fifth more.
+    rows: { read: 3, written: 3 },
   },
 };
 

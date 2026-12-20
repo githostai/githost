@@ -4,6 +4,7 @@
 // /packs/check/:id answers. Both routes take api's `check` seal only.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import type { JobRequest, PackJobReport } from "@githost/engine/contract";
@@ -28,7 +29,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -48,7 +49,7 @@ async function repository(
 ): Promise<string[]> {
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
     instance.ports = {
-      ...instance.portsOf(),
+      ...instance.portsOf(reads(env.directory)),
       engine: {
         ...noEngine,
         async putRoots(_granted, key, roots, bytes) {
@@ -190,7 +191,7 @@ describe("the connectivity check (POST /packs/check, GET /packs/check/:id)", () 
     if (req?.job.kind !== "check") throw new Error("no check started");
     expect(req.job_id).toBe(id);
     expect(req.scope.keys).toEqual(keys);
-    // E-18: the counts that pick an engine class able to hold the repository.
+    // The counts that pick an engine class able to hold the repository.
     expect([req.objects, req.bytes]).toEqual([20, 2000]);
     expect(stored.get(req.job.roots.key)).toEqual([oid(1)]);
     // The roots a clone may reach, and the packs it isn't given: what the check tells set apart by.
@@ -208,6 +209,7 @@ describe("the connectivity check (POST /packs/check, GET /packs/check/:id)", () 
       missing: [{ id: oid(9), root: oid(1), is_root: false }],
       set_apart_total: 1,
       set_apart: [{ id: oid(8), root: oid(1), is_root: false }],
+      names: { dot_git: 0, linked_gitmodules: 0, too_long: 0, other: 0 },
     };
     expect(
       (await report(9301, id, { ok: true, kind: "check", value })).status,
@@ -221,6 +223,19 @@ describe("the connectivity check (POST /packs/check, GET /packs/check/:id)", () 
     const done = await check(9301, "GET", id);
     expect(done.status).toBe(200);
     expect(await done.json()).toEqual({ id, ...value });
+
+    // A check from before its answer counted these is still answered, as it was recorded.
+    const { set_apart_total: _, set_apart: __, names: ___, ...older } = value;
+    await inRepo(9301, (c) => {
+      c.sql.exec(
+        "UPDATE pack_jobs SET result = ? WHERE job_id = ?",
+        JSON.stringify({ ok: true, kind: "check", value: older }),
+        id,
+      );
+    });
+    const before = await check(9301, "GET", id);
+    expect(before.status).toBe(200);
+    expect(await before.json()).toEqual({ id, ...older });
 
     expect((await check(9301, "GET", "nope")).status).toBe(404);
     // The slot is free again.

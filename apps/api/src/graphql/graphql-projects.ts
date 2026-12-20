@@ -116,6 +116,7 @@ class ProjectData {
   private readonly itemPages = new Once<Projects.FramedItems>();
   private readonly viewLists = new Once<Projects.FramedViews>();
   private readonly workflowLists = new Once<Projects.FramedWorkflows>();
+  private readonly statusPages = new Once<Projects.FramedStatusUpdates>();
   private readonly lists = new Once<ListPage>();
   private readonly loaded = new Map<number, Projects.ProjectView>();
   private readonly memberships = new Once<{
@@ -210,7 +211,20 @@ class ProjectData {
     );
   }
 
-  /** A page of its items (1). */
+  /** A page of its status updates, newest first (1). */
+  statusUpdates(
+    id: number,
+    q: Projects.StatusUpdatesQuery,
+  ): Promise<Projects.FramedStatusUpdates> {
+    return this.statusPages.get(String(id) + JSON.stringify(q), () =>
+      ProjectsClient.statusUpdates(this.access, id, q),
+    );
+  }
+
+  /**
+   * A page of its items (1), whole: it ends before the first item whose repository's owner one read
+   * couldn't ask, and its cursor goes on from there.
+   */
   items(
     id: number,
     q: {
@@ -220,7 +234,11 @@ class ProjectData {
     },
   ): Promise<Projects.FramedItems> {
     return this.itemPages.get(String(id) + JSON.stringify(q), () =>
-      ProjectsClient.items(this.access, id, { ...q, texts: true }),
+      ProjectsClient.items(this.access, id, {
+        ...q,
+        texts: true,
+        whole: true,
+      }),
     );
   }
 
@@ -730,6 +748,7 @@ class DraftNode {
 
 const FIELD_TYPE = {
   SINGLE_SELECT: "ProjectV2SingleSelectField",
+  MULTI_SELECT: "ProjectV2MultiSelectField",
   ITERATION: "ProjectV2IterationField",
 } as const;
 
@@ -738,8 +757,21 @@ const fieldNodeType = (
 ):
   | "ProjectV2Field"
   | "ProjectV2SingleSelectField"
+  | "ProjectV2MultiSelectField"
   | "ProjectV2IterationField" =>
-  t === "SINGLE_SELECT" || t === "ITERATION" ? FIELD_TYPE[t] : "ProjectV2Field";
+  t === "SINGLE_SELECT" || t === "MULTI_SELECT" || t === "ITERATION"
+    ? FIELD_TYPE[t]
+    : "ProjectV2Field";
+
+/** An option as GitHub gives it, a single select's and a multi-select's alike. */
+const optionOf = (o: Projects.FieldOption) => ({
+  id: o.id,
+  name: o.name,
+  nameHTML: o.name,
+  color: o.color,
+  description: o.description,
+  descriptionHTML: o.description,
+});
 
 const DAY = 86_400_000;
 
@@ -759,6 +791,7 @@ class FieldNode {
   readonly __typename:
     | "ProjectV2Field"
     | "ProjectV2SingleSelectField"
+    | "ProjectV2MultiSelectField"
     | "ProjectV2IterationField";
   private readonly of: ProjectNode;
   private readonly f: Projects.FieldVal;
@@ -793,14 +826,18 @@ class FieldNode {
     const names = given(a.names);
     return this.f.options
       .filter((o) => names === undefined || names.includes(o.name))
-      .map((o) => ({
-        id: o.id,
-        name: o.name,
-        nameHTML: o.name,
-        color: o.color,
-        description: o.description,
-        descriptionHTML: o.description,
-      }));
+      .map(optionOf);
+  }
+  /** A multi-select's, those named without regard to case, as GitHub says of these. */
+  multiSelectOptions(a: {
+    readonly names: readonly string[] | null | undefined;
+  }) {
+    const names = given(a.names)?.map((n) => n.toLowerCase());
+    return this.f.options
+      .filter(
+        (o) => names === undefined || names.includes(o.name.toLowerCase()),
+      )
+      .map(optionOf);
   }
   configuration() {
     const c = this.f.iteration;
@@ -1012,6 +1049,60 @@ class WorkflowNode {
   }
   project(): ProjectNode {
     return this.of;
+  }
+}
+
+/** A status update: where its Project stands, in its writer's words. */
+class StatusUpdateNode {
+  readonly __typename = "ProjectV2StatusUpdate";
+  private readonly ctx: ProjectsContext;
+  private readonly projectId: number;
+  private readonly u: Projects.StatusUpdateVal;
+  constructor(
+    ctx: ProjectsContext,
+    projectId: number,
+    u: Projects.StatusUpdateVal,
+  ) {
+    this.ctx = ctx;
+    this.projectId = projectId;
+    this.u = u;
+  }
+  id(): string {
+    return projectNodeId("ProjectV2StatusUpdate", this.projectId, this.u.id);
+  }
+  /** Its number: a Project's status updates are counted from 1 in each. */
+  databaseId(): number {
+    return this.u.id;
+  }
+  fullDatabaseId(): string {
+    return String(this.u.id);
+  }
+  status(): Projects.StatusUpdateStatus | null {
+    return this.u.status;
+  }
+  startDate(): string | null {
+    return this.u.startDate;
+  }
+  targetDate(): string | null {
+    return this.u.targetDate;
+  }
+  body(): string {
+    return this.u.body;
+  }
+  creator(): PersonNode {
+    return new PersonNode(this.ctx, this.u.creator);
+  }
+  createdAt(): string | null {
+    return iso(this.u.createdAt);
+  }
+  updatedAt(): string | null {
+    return iso(this.u.updatedAt);
+  }
+  async project(): Promise<ProjectNode> {
+    return ProjectNode.ofView(
+      this.ctx,
+      await this.ctx.projects.view(this.projectId),
+    );
   }
 }
 
@@ -1267,6 +1358,46 @@ class ProjectNode {
     );
     return all.find((w) => w.number() === a.number) ?? null;
   }
+  /** A page of its status updates, newest first: one read, at most MAX_STATUS_UPDATES_PAGE a page. */
+  async statusUpdates(
+    a: PageArgs & {
+      readonly orderBy: { readonly direction: string } | null | undefined;
+    },
+  ) {
+    if (
+      given(a.before) !== undefined ||
+      (given(a.last) !== undefined && given(a.first) === undefined) ||
+      given(a.orderBy)?.direction === "ASC"
+    )
+      throw unprocessable(
+        "A Project's status updates page from the newest here: use first and after.",
+      );
+    const first = Math.max(
+      0,
+      Math.min(Projects.MAX_STATUS_UPDATES_PAGE, given(a.first) ?? 30),
+    );
+    const after = given(a.after);
+    // A count alone still reads one: the Project's page holds at least one.
+    const got = await this.ctx.projects.statusUpdates(this.projectId, {
+      first: Math.max(1, first),
+      after: after === undefined || after === "" ? null : after,
+    });
+    const edges = got.updates.slice(0, first).map((u) => ({
+      node: new StatusUpdateNode(this.ctx, this.projectId, u),
+      cursor: String(u.id),
+    }));
+    return {
+      nodes: edges.map((e) => e.node),
+      edges,
+      totalCount: got.total,
+      pageInfo: {
+        hasNextPage: got.after !== null || got.updates.length > first,
+        hasPreviousPage: after !== undefined && after !== "",
+        startCursor: edges[0]?.cursor ?? null,
+        endCursor: edges.at(-1)?.cursor ?? null,
+      },
+    };
+  }
   /** A page of items, in order: one read; `first: 0` (a count alone) from its counts. */
   async items(
     a: PageArgs & {
@@ -1378,8 +1509,18 @@ class ItemNode {
   fullDatabaseId(): string {
     return String(this.item.itemId);
   }
+  /** The item's content, or a failure when its repository's owner didn't answer: not REDACTED, which says no. */
+  private checked(): Projects.ItemContent {
+    const c = this.item.content;
+    if (c.type === "Redacted" && c.unasked === true)
+      throw new GqlFail(
+        "INTERNAL",
+        "Whether you can read this item's repository couldn't be checked just now: try again",
+      );
+    return c;
+  }
   type(): string {
-    const t = this.item.content.type;
+    const t = this.checked().type;
     return t === "DraftIssue"
       ? "DRAFT_ISSUE"
       : t === "Issue"
@@ -1405,7 +1546,7 @@ class ItemNode {
   }
   /** null for a redacted item: its repository isn't the caller's to read (GitHub's REDACTED). */
   content(): ContentNode | DraftNode | null {
-    const c = this.item.content;
+    const c = this.checked();
     if (c.type === "DraftIssue")
       return new DraftNode(
         this.ctx,
@@ -1553,6 +1694,17 @@ class ItemNode {
           description: o.description,
           descriptionHTML: o.description,
         };
+      }
+      case "options": {
+        const held = f.options.filter((o) => v.optionIds.includes(o.id));
+        return held.length === 0
+          ? null
+          : {
+              __typename: "ProjectV2ItemFieldMultiSelectValue",
+              ...common,
+              value: held.map((o) => o.name).join(", "),
+              options: held.map(optionOf),
+            };
       }
       case "iteration": {
         const it = f.iteration?.iterations.find((x) => x.id === v.iterationId);
@@ -1824,6 +1976,7 @@ function idOf(
 const FIELD_TYPES: readonly ProjectNodeType[] = [
   "ProjectV2Field",
   "ProjectV2SingleSelectField",
+  "ProjectV2MultiSelectField",
   "ProjectV2IterationField",
 ];
 
@@ -1891,7 +2044,13 @@ async function projectNode(
   ctx: ProjectsContext,
   id: string,
 ): Promise<
-  ProjectNode | ItemNode | DraftNode | FieldNode | ViewNode | WorkflowNode
+  | ProjectNode
+  | ItemNode
+  | DraftNode
+  | FieldNode
+  | ViewNode
+  | WorkflowNode
+  | StatusUpdateNode
 > {
   const n = idOf(id, [
     "ProjectV2",
@@ -1899,6 +2058,7 @@ async function projectNode(
     "DraftIssue",
     "ProjectV2View",
     "ProjectV2Workflow",
+    "ProjectV2StatusUpdate",
     ...FIELD_TYPES,
   ]);
   const access = ctx.projects.access;
@@ -1921,6 +2081,20 @@ async function projectNode(
         "Could not resolve to a node with the global id of '" + id + "'.",
       );
     return w;
+  }
+  if (n.type === "ProjectV2StatusUpdate") {
+    // The newest of those before the next id: this one, unless it's gone.
+    const { updates } = await ctx.projects.statusUpdates(n.projectId, {
+      first: 1,
+      after: String(key + 1),
+    });
+    const u = updates.find((x) => x.id === key);
+    if (u === undefined)
+      throw new GqlFail(
+        "NOT_FOUND",
+        "Could not resolve to a node with the global id of '" + id + "'.",
+      );
+    return new StatusUpdateNode(ctx, n.projectId, u);
   }
   if (n.type === "ProjectV2Item" || n.type === "DraftIssue") {
     const got = await failing(ProjectsClient.item(access, n.projectId, key));
@@ -1947,6 +2121,14 @@ const isProjectId = (id: string): boolean =>
 const mutationId = (i: {
   readonly clientMutationId: string | null | undefined;
 }) => i.clientMutationId ?? null;
+
+/** What a status update says, as its mutations take it. */
+interface StatusUpdateInput {
+  readonly status: Projects.StatusUpdateStatus | null | undefined;
+  readonly startDate: string | null | undefined;
+  readonly targetDate: string | null | undefined;
+  readonly body: string | null | undefined;
+}
 
 interface OptionInput {
   readonly name: string;
@@ -2353,6 +2535,7 @@ const projectMutations = {
       readonly name: string;
       readonly dataType: string;
       readonly singleSelectOptions: readonly OptionInput[] | null | undefined;
+      readonly multiSelectOptions: readonly OptionInput[] | null | undefined;
       readonly iterationConfiguration: IterationInput | null | undefined;
     }>,
     ctx: ProjectsContext,
@@ -2368,7 +2551,13 @@ const projectMutations = {
       ProjectsClient.createField(ctx.projects.access, projectId, {
         name: i.name,
         dataType,
-        options: optionsOf(given(i.singleSelectOptions) ?? []),
+        options: optionsOf(
+          given(
+            dataType === "MULTI_SELECT"
+              ? i.multiSelectOptions
+              : i.singleSelectOptions,
+          ) ?? [],
+        ),
         iteration: c === undefined ? null : iterationSaveOf(c),
       }),
     );
@@ -2385,12 +2574,16 @@ const projectMutations = {
       readonly fieldId: string;
       readonly name: string | null | undefined;
       readonly singleSelectOptions: readonly OptionInput[] | null | undefined;
+      readonly multiSelectOptions: readonly OptionInput[] | null | undefined;
       readonly iterationConfiguration: IterationInput | null | undefined;
     }>,
     ctx: ProjectsContext,
   ) {
     const n = idOf(i.fieldId, FIELD_TYPES);
-    const os = given(i.singleSelectOptions);
+    const os =
+      n.type === "ProjectV2MultiSelectField"
+        ? given(i.multiSelectOptions)
+        : given(i.singleSelectOptions);
     const c = given(i.iterationConfiguration);
     const got = await failing(
       ProjectsClient.patchField(ctx.projects.access, n.projectId, n.key ?? 0, {
@@ -2548,6 +2741,72 @@ const projectMutations = {
     return {
       clientMutationId: mutationId(i),
       projectV2View: ViewNode.ofFramed(ctx, got),
+    };
+  },
+
+  async createProjectV2StatusUpdate(
+    { input: i }: Mutation<{ readonly projectId: string } & StatusUpdateInput>,
+    ctx: ProjectsContext,
+  ) {
+    const { projectId } = idOf(i.projectId, ["ProjectV2"]);
+    const made = await failing(
+      ProjectsClient.createStatusUpdate(ctx.projects.access, projectId, {
+        status: given(i.status) ?? null,
+        startDate: given(i.startDate) ?? null,
+        targetDate: given(i.targetDate) ?? null,
+        body: given(i.body) ?? "",
+      }),
+    );
+    return {
+      clientMutationId: mutationId(i),
+      statusUpdate: new StatusUpdateNode(ctx, projectId, made),
+    };
+  },
+
+  /** What's left out stays; null clears it. */
+  async updateProjectV2StatusUpdate(
+    {
+      input: i,
+    }: Mutation<{ readonly statusUpdateId: string } & StatusUpdateInput>,
+    ctx: ProjectsContext,
+  ) {
+    const n = idOf(i.statusUpdateId, ["ProjectV2StatusUpdate"]);
+    const saved = await failing(
+      ProjectsClient.patchStatusUpdate(
+        ctx.projects.access,
+        n.projectId,
+        n.key ?? 0,
+        {
+          ...(i.status === undefined ? {} : { status: i.status }),
+          ...(i.startDate === undefined ? {} : { startDate: i.startDate }),
+          ...(i.targetDate === undefined ? {} : { targetDate: i.targetDate }),
+          ...(i.body === undefined ? {} : { body: i.body ?? "" }),
+        },
+      ),
+    );
+    return {
+      clientMutationId: mutationId(i),
+      statusUpdate: new StatusUpdateNode(ctx, n.projectId, saved),
+    };
+  },
+
+  async deleteProjectV2StatusUpdate(
+    { input: i }: Mutation<{ readonly statusUpdateId: string }>,
+    ctx: ProjectsContext,
+  ) {
+    const n = idOf(i.statusUpdateId, ["ProjectV2StatusUpdate"]);
+    await failing(
+      ProjectsClient.deleteStatusUpdate(
+        ctx.projects.access,
+        n.projectId,
+        n.key ?? 0,
+      ),
+    );
+    return {
+      clientMutationId: mutationId(i),
+      deletedStatusUpdateId: i.statusUpdateId,
+      projectV2: async () =>
+        ProjectNode.ofView(ctx, await ctx.projects.view(n.projectId)),
     };
   },
 
@@ -2750,6 +3009,7 @@ const projectMutations = {
         readonly number: number | null | undefined;
         readonly date: string | null | undefined;
         readonly singleSelectOptionId: string | null | undefined;
+        readonly multiSelectOptionIds: readonly string[] | null | undefined;
         readonly iterationId: string | null | undefined;
       };
     }>,
@@ -2761,12 +3021,14 @@ const projectMutations = {
     const number = given(v.number);
     const date = given(v.date);
     const optionId = given(v.singleSelectOptionId);
+    const optionIds = given(v.multiSelectOptionIds);
     const iterationId = given(v.iterationId);
     const set: Projects.ValueSet["value"][] = [
       ...(text === undefined ? [] : [{ text }]),
       ...(number === undefined ? [] : [{ number }]),
       ...(date === undefined ? [] : [{ date }]),
       ...(optionId === undefined ? [] : [{ optionId }]),
+      ...(optionIds === undefined ? [] : [{ optionIds }]),
       ...(iterationId === undefined ? [] : [{ iterationId }]),
     ];
     const [value] = set;

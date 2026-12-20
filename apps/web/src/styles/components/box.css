@@ -19,8 +19,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-3) var(--sheet-inset);
+  gap: var(--space-inline) var(--space-parts);
+  padding: var(--pad-row);
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--border-default);
   border-radius: calc(var(--radius-container) - 1px)
@@ -32,7 +32,7 @@
 }
 .box-body,
 .panel-pad {
-  padding: var(--space-4) var(--sheet-inset);
+  padding: var(--pad-sheet);
 }
 .box-rows {
   list-style: none;
@@ -45,13 +45,13 @@
 .box-row {
   display: flex;
   align-items: baseline;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--sheet-inset);
+  gap: var(--space-parts);
+  padding: var(--pad-row);
   border-top: 1px solid var(--border-muted);
 }
 /* A two-line row's leading icon (a title, then a meta line) belongs to the title line: the icon and
    the title share the line's baseline, and the icon drops by half its height less half the cap
-   height, so its middle is the title's cap-height middle (docs/contributing/ui.md "Checking your page", boxes).
+   height, so its middle is the title's cap-height middle (docs/contributing/ui.md "Baselines").
    `1cap` reads the icon's own font, which it inherits from the row. One-line rows center instead. */
 .box-row:has(> .octicon:first-child + .box-row-main > .box-row-meta) {
   align-items: baseline;
@@ -62,7 +62,7 @@
   top: calc((16px - 1cap) / 2);
 }
 /* A one-line row's lead (an icon, a mark, a disc) centers on the row; its texts, main and side, share
-   the row's baseline (the owner's rule, tests/ui/rule.ts). */
+   the row's baseline (tests/ui/rule.ts). */
 .box-row:not(:has(> .box-row-main > .box-row-meta))
   > :is(.octicon, .mark, .disc):first-child {
   align-self: center;
@@ -82,16 +82,16 @@
    meta line (grown downward only, away from the title line's links and labels; a negative margin
    keeps the line's height). */
 .pull-title > a:not(.label) {
-  padding-block: 0.25rem;
+  padding-block: 0.25rem; /* spacing: a target or a chip around one line, without a taller line */
 }
 .box-row-meta .who > a {
-  padding-bottom: 6px;
-  margin-bottom: -6px;
+  padding-bottom: 6px; /* spacing: a target or a chip around one line, without a taller line */
+  margin-bottom: -6px; /* spacing: gives back the room its target's padding takes */
 }
 /* Label links in a title line: 20px pills with 2px above and below, so wrapped onto a second line
    they keep 24px between them. */
 :is(.item-head-title, .pull-title) .label {
-  margin-block: 2px;
+  margin-block: 2px; /* spacing: sets it on the line beside it by eye */
 }
 .box-row-meta {
   color: var(--fg-muted);
@@ -103,6 +103,6 @@
   font-size: var(--text-xs);
 }
 .box-footer {
-  padding: var(--space-3) var(--space-4);
+  padding: var(--pad-row);
   border-top: 1px solid var(--border-default);
 }

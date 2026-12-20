@@ -3,15 +3,36 @@
  * The dialog-less confirmation: a destructive action is a link to the same page with
  * `?confirm=<action>`, which renders this box in place, focused, with the consequence in words,
  * a form that does it and a Cancel link back. No modal, no JavaScript, and the URL says what is
- * being confirmed.
+ * being confirmed. Every page that asks before it acts asks with this: the title names the act and
+ * the thing, the body says what ends and what carries on, and the button repeats the act.
  *
  * @example
- * <Confirm title="Revoke builder-7's access?" action={here} name="action" value="revoke" confirm="Yes, revoke access" cancel={here}>
- *   Its token stops working at once, for git and the API. Its history stays.
+ * <Confirm title="Delete geo/orbit?" action={here} value="delete" confirm="Delete geo/orbit" cancel={here}>
+ *   It's gone for everyone at once: its branches, issues and runs. Clones elsewhere keep their copies.
+ * </Confirm>
+ * <Confirm neutral title="Stop builder-7?" action={here} value="suspend" confirm="Stop builder-7" cancel={here}>
+ *   Until it's started again, it does nothing on githost.
  * </Confirm>
  *
  * Slot `fields` goes inside the form, above the buttons: GitHub's "type the name to confirm"
  * input for what can't be undone (the page checks the typed value; `required` is only a hint).
+ *
+ * Slot `facts`, for a confirmation that changes several kinds of thing: `<li>`s under the body, one
+ * kind each, led by a `<strong>` that says what happens to it ("Deleted:"), so the person can scan
+ * for what they'd lose. Leave out a line with nothing in it.
+ *
+ * Slot `first`, for an act that keeps the work and makes the confirmed one safer (stopping a computer's
+ * sessions, their work pushed, before removing it): its own `<form>` with one `btn-primary` button,
+ * shown first in the buttons' row as the one to press. The confirming button stays the act that can't be
+ * undone, drawn in the red outline beside it (one loud button), and what the first act does should bring
+ * the person back here, where it still is. Once there's nothing for it to do, leave the slot empty: the
+ * confirming button is filled red again.
+ *
+ * @example
+ * <Confirm title="Remove cedar?" action={here} value="remove" confirm="Remove cedar" cancel={here}>
+ *   <form slot="first" method="post" action={here}><button class="btn btn-primary" name="action" value="stop-sessions">Stop 2 sessions first</button></form>
+ *   Removing it ends them now.
+ * </Confirm>
  */
 import Icon from "./Icon.astro";
 interface Props {
@@ -21,10 +42,10 @@ interface Props {
   /** The submit button's name and value (`action=revoke`). */
   name?: string;
   value?: string;
-  /** The confirming button's words: say what happens ("Yes, revoke access"). */
+  /** The confirming button's words: the title's act again, and what it's done to ("Delete geo/orbit"), never a bare "Yes". */
   confirm: string;
   cancel: string;
-  /** Not destructive: neutral colors and a primary button. */
+  /** What the person can undo themselves in one step (Stop, Revoke one agent, Restore): a neutral head and the default button. */
   neutral?: boolean;
   id?: string;
   /** Focus it on load (default): the page exists to ask this. */
@@ -34,20 +55,37 @@ interface Props {
 }
 const { title, action, name = "action", value, confirm, cancel, neutral = false, id, focus = true, level = 3 } = Astro.props;
 const H = `h${level}` as "h2" | "h3" | "h4";
+const first = Astro.slots.has("first");
+/** With a first act, the buttons' row is outside the form (forms don't nest): the red button names it. */
+const formId = `${id ?? "confirm"}-form`;
 ---
-<div class:list={["confirm", { "confirm-neutral": neutral }]} id={id} role="group" aria-labelledby={`${id ?? "confirm"}-t`} tabindex="-1" {...(focus ? { "data-focus-on-load": "" } : {})}>
+<div class:list={["confirm", { "confirm-neutral": neutral }]} data-awaits id={id} role="group" aria-labelledby={`${id ?? "confirm"}-t`} tabindex="-1" {...(focus ? { "data-focus-on-load": "" } : {})}>
   <div class="confirm-head">
     <Icon name={neutral ? "info" : "alert"} />
     <H id={`${id ?? "confirm"}-t`} class="confirm-title">{title}</H>
   </div>
   <div class="confirm-body">
     <p class="confirm-text"><slot /></p>
-    <form method="post" action={action} class="confirm-form">
-      {Astro.slots.has("fields") && <slot name="fields" />}
-      <div class="confirm-acts">
-        <button class:list={["btn", neutral ? "btn-primary" : "btn-danger"]} type="submit" name={name} value={value}>{confirm}</button>
-        <a class="btn" href={cancel}>Cancel</a>
-      </div>
-    </form>
+    {Astro.slots.has("facts") && <ul class="confirm-facts"><slot name="facts" /></ul>}
+    {first ? (
+      <>
+        <form method="post" action={action} class="confirm-form confirm-form-apart" id={formId}>
+          {Astro.slots.has("fields") && <slot name="fields" />}
+        </form>
+        <div class="confirm-acts">
+          <slot name="first" />
+          <button class:list={["btn", !neutral && "btn-outline-danger"]} type="submit" form={formId} name={name} value={value}>{confirm}</button>
+          <a class="btn" href={cancel}>Cancel</a>
+        </div>
+      </>
+    ) : (
+      <form method="post" action={action} class="confirm-form">
+        {Astro.slots.has("fields") && <slot name="fields" />}
+        <div class="confirm-acts">
+          <button class:list={["btn", !neutral && "btn-danger"]} type="submit" name={name} value={value}>{confirm}</button>
+          <a class="btn" href={cancel}>Cancel</a>
+        </div>
+      </form>
+    )}
   </div>
 </div>

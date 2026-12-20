@@ -2,6 +2,7 @@
 // its row's values; removal stopping it at once; the cap; an organization's owners and members; a
 // pick weighing load, and refusing a caller acting for another agent; and each route's calls counted
 // against its row in routes.ts.
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
 import {
@@ -116,7 +117,10 @@ function inAccount<R>(
     async (instance) => {
       if (!(instance instanceof AccountDomain))
         throw new Error("not an Account");
-      const context = instance.initContext();
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
       if (context === undefined) throw new Error("not constructed");
       return await run(context);
     },
@@ -460,6 +464,31 @@ describe("a runner's credential", () => {
     expect(Runner.SEEN_MS).toBe(60_000);
   });
 
+  it("is touched once an hour at most while its socket is open, and once a minute when it's not", async () => {
+    await world();
+    const { id, token } = await register("person", "person");
+    const ref = { accountId: ACCOUNTS.person, id };
+    const lastUsed = async (): Promise<number | null | undefined> =>
+      (await inAccount("person", (c) => RunnerSql.select(c.sql, ref)))
+        ?.lastUsedAt;
+    /** Its last use `ago` and its socket open or closed, then a call: whether the call was written. */
+    const touches = async (ago: number, open: boolean): Promise<boolean> => {
+      const was = Date.now() - ago;
+      await inAccount("person", (c) => {
+        const runner = RunnerSql.select(c.sql, ref);
+        if (runner === undefined) throw new Error("no runner");
+        RunnerSql.touch(c.sql, runner, was);
+        RunnerSql.link(c.sql, ref, { online: open, at: Date.now() });
+      });
+      const seal = await call("person", token, "POST", "/runner/verify", null);
+      expect(seal.status).toBe(200);
+      return (await lastUsed()) !== was;
+    };
+    expect(await touches(Runner.SEEN_MS + 1000, true)).toBe(false);
+    expect(await touches(Credential.TOUCH_MS + 1000, true)).toBe(true);
+    expect(await touches(Runner.SEEN_MS + 1000, false)).toBe(true);
+  });
+
   it("is kept only as its hash", async () => {
     await world();
     const { id, token } = await register("person", "person");
@@ -722,6 +751,25 @@ describe("an account's runners", () => {
     const list = await call("org", stranger, "GET", "/runners", null);
     expect(list.status).toBe(200);
     expect(idsOf(list.body)).toEqual([id]);
+    // Where its key was found is for those who can end it: an owner, not any member.
+    await runInDurableObject(stubOf("org"), (_instance, state) =>
+      RunnerSql.setKeyFound(
+        state.storage.sql,
+        { accountId: ACCOUNTS.org, id },
+        { at: 1, where: "in a push to acme/atlas", kept: true },
+      ),
+    );
+    const one = async (as: string): Promise<unknown> =>
+      field(
+        (await call("org", as, "GET", "/runners/" + id, null)).body,
+        "keyFound",
+      );
+    expect(await one(stranger)).toBeNull();
+    expect(await one(await seal("person"))).toEqual({
+      at: 1,
+      where: "in a push to acme/atlas",
+      kept: true,
+    });
     expect((await call("org", stranger, "POST", "/joins", null)).status).toBe(
       403,
     );
@@ -811,6 +859,45 @@ describe("pick", () => {
     });
   }
 
+  it("goes to another computer when its conversation's is offline, and waits for it when none is on (githost#237)", async () => {
+    await world();
+    const studio = await register("person", "person", "studio");
+    const desk = await register("person", "person", "desk");
+    const resume = async () =>
+      call(
+        "person",
+        await serviceSeal("auth", "session", { for: ACCOUNTS.agent }),
+        "POST",
+        "/runners/pick",
+        {
+          agentId: ACCOUNTS.agent,
+          by: ACCOUNTS.person,
+          runner: null,
+          resumes: studio.id,
+        },
+      );
+    // Its conversation's computer on: it goes on there, whatever else is on.
+    await standing(studio.id, 1000, 0);
+    await standing(desk.id, 1000, 0);
+    expect((await resume()).body).toMatchObject({ id: studio.id });
+    expect((await resume()).body).not.toHaveProperty("moved");
+    // Off: another that's on and has room, saying why.
+    await standing(studio.id, 24 * 60 * 60_000, 0);
+    expect((await resume()).body).toMatchObject({
+      picked: true,
+      id: desk.id,
+      online: true,
+      moved: "offline",
+    });
+    // None other on: it waits for the one its conversation is on.
+    await standing(desk.id, 24 * 60 * 60_000, 0);
+    expect((await resume()).body).toMatchObject({
+      id: studio.id,
+      online: false,
+    });
+    expect((await resume()).body).not.toHaveProperty("moved");
+  });
+
   it("takes the online runner with the most room, counting its placed sessions", async () => {
     await world();
     const a = await register("person", "person", "a");
@@ -869,6 +956,68 @@ describe("pick", () => {
     expect((await pick(null)).body).toMatchObject({ id: connected.id });
     expect(await tell(false, 30)).toBe(204);
     expect((await pick(null)).body).toMatchObject({ id: called.id });
+  });
+
+  it("settles the line a computer's going made once it's back, and not for an older word or one removed (githost#229)", async () => {
+    await world();
+    const laptop = await register("person", "person", "laptop");
+    const tell = async (online: boolean, at: number): Promise<void> => {
+      const res = await call(
+        "person",
+        await serviceSeal("auth", "runner-queue/moved", {
+          for: ACCOUNTS.person,
+        }),
+        "POST",
+        "/runner/link",
+        {
+          kind: "runner/link",
+          ownerId: ACCOUNTS.person,
+          runner: laptop.id,
+          online,
+          at,
+        },
+      );
+      expect(res.status).toBe(204);
+      await runDurableObjectAlarm(stubOf("person"));
+    };
+    const settled = async () =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+        .filter((s) => s.path === "/deliver")
+        .map((s) => s.body);
+    // Its first connection says nothing: its person is watching it join.
+    await tell(true, 10);
+    expect(await settled()).toEqual([]);
+    await tell(false, 20);
+    expect(await settled()).toEqual([]);
+    // An older word, late, is no coming back.
+    await tell(true, 15);
+    expect(await settled()).toEqual([]);
+    await tell(true, 30);
+    expect(await settled()).toMatchObject([
+      {
+        event: "runner-back:" + laptop.id + ":30",
+        settled: true,
+        reason: "account",
+        subject: {
+          type: "AccountNotice",
+          id: "runner-lost:" + laptop.id + ":20",
+          title: "laptop is back online",
+          url: "/settings/runners/" + laptop.id,
+        },
+      },
+    ]);
+    // Gone and back again, removed in between: a removed computer isn't back.
+    await tell(false, 40);
+    await inAccount("person", (context) => {
+      RunnerSql.revoke(
+        context.sql,
+        { accountId: ACCOUNTS.person, id: laptop.id },
+        Date.now(),
+        "owner",
+      );
+    });
+    await tell(true, 50);
+    expect(await settled()).toHaveLength(1);
   });
 
   it("answers a named runner as it stands, and none for one removed, listing those it may start on", async () => {

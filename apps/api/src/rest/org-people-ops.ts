@@ -15,7 +15,6 @@ import {
   accountsByLoginsQuery,
   agentsByLoginsQuery,
   primary,
-  reads,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type { Principal } from "@githost/lib/claims";
@@ -69,7 +68,7 @@ async function orgAnd(
   if (org === "" || org.length > MAX_NAME)
     return fail(404, "no such organization");
   const asked = logins.filter((l) => l !== "" && l.length <= MAX_NAME);
-  const [rows, agents] = await primary(reads(call.env.directory), [
+  const [rows, agents] = await primary(call.directory, [
     accountsByLoginsQuery([org, ...asked.filter((l) => !l.includes("/"))]),
     agentsByLoginsQuery(asked),
   ] as const);
@@ -188,21 +187,25 @@ function wordOf(url: URL, name: string): string | null {
     : fail(400, name + " is a short word, as role or repository-made");
 }
 
-/** `?before=`: the `_document_id` the page before ended with; null when absent. */
-function beforeOf(url: URL): number | null {
-  const raw = url.searchParams.get("before");
+/**
+ * `?after=`: the `_document_id` the page before ended with; null when absent. GitHub's name for it,
+ * which go-github reads out of a next link.
+ */
+function afterOf(url: URL): number | null {
+  const raw = url.searchParams.get("after");
   if (raw === null || raw === "") return null;
   const n = Number(raw);
-  return Number.isSafeInteger(n) && n > 0
+  // Below zero for an entry a restore put back (repo's audit-backup-ops.ts).
+  return Number.isSafeInteger(n)
     ? n
-    : fail(400, "before is a _document_id from the page before");
+    : fail(400, "after is a _document_id from the page before");
 }
 
 /**
  * @route GET /api/v3/orgs/:org/audit-log
  * GitHub's route: the org's audit log, newest first, for its owners and site administrators (403
- * for anyone else, 401 signed out). `?per_page=≤100&before=<_document_id>&what=&why=`, Link-paged with
- * `before`. Each entry in GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
+ * for anyone else, 401 signed out). `?per_page=≤100&after=<_document_id>&what=&why=`, Link-paged with
+ * `after`. Each entry in GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
  * `actor`, `org`, `repo`, `user`) and githost's whole entry as `entry`: `action` is its `what`,
  * `why` what it followed from (`repository-made`).
  */
@@ -232,7 +235,7 @@ async function getAuditLog(call: RestCall, org: string): Promise<Response> {
     tenant,
     { tenantId: o.org.id },
     {
-      before: beforeOf(call.url),
+      before: afterOf(call.url),
       limit,
       what: wordOf(call.url, "what"),
       why: wordOf(call.url, "why"),
@@ -273,7 +276,8 @@ async function getAuditLog(call: RestCall, org: string): Promise<Response> {
         // GitHub's key: the team as `org/slug`.
         team: teamSlug === undefined ? null : o.org.login + "/" + teamSlug,
         created_at: entry.at,
-        // Where it was written: null for the org's own, else the object that sent it (`r7`, `a12`).
+        // Where it was written: null for the org's own, else the object that sent it (`r7`, `a12`), or
+        // `restored` for one a restore of the instance put back from its backup.
         origin,
         entry,
       };
@@ -282,7 +286,7 @@ async function getAuditLog(call: RestCall, org: string): Promise<Response> {
   const headers = new Headers({ "Content-Type": "application/json" });
   if (page.next !== null) {
     const next = new URL(call.url);
-    next.searchParams.set("before", String(page.next));
+    next.searchParams.set("after", String(page.next));
     next.searchParams.set("per_page", String(limit));
     headers.set("Link", `<${next.toString()}>; rel="next"`);
   }

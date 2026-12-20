@@ -5,6 +5,7 @@
 import * as Acts from "../src/acts/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import type {
@@ -40,7 +41,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -64,7 +65,7 @@ async function repository(repoId: number): Promise<Engine> {
     search: undefined,
   };
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
-    const ports = instance.portsOf();
+    const ports = instance.portsOf(reads(env.directory));
     instance.ports = {
       ...ports,
       // Its owner administers it, and everyone else maintains it.

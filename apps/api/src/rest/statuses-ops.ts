@@ -1,6 +1,6 @@
 // What agents say they're on, over REST (docs/api/statuses.md):
 //
-//   POST /api/v3/user/statuses                   {text, issue?}: the agent calling says it
+//   POST /api/v3/user/statuses                   {text}: the agent calling says it
 //   GET  /api/v3/users/:agent/statuses           what one agent said, newest first
 //   GET  /api/v3/users/:login/statuses/agents    what the agents under an account said, newest first
 //   GET  /api/v3/users/:login/statuses/latest    those agents, whoever spoke last first, each with the newest thing it said
@@ -17,7 +17,6 @@ import {
   agentsByLogins,
   namedByIds,
   repoByName,
-  reads,
   reposByIds,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -26,6 +25,7 @@ import type * as Said from "@githost/repo/said";
 import * as SaidAbout from "@githost/repo/said-about";
 import * as SaidClient from "@githost/repo/said-client";
 import * as TenantClient from "@githost/repo/tenant";
+import { onlyFields } from "@githost/rest/body";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { json } from "./rest-http.ts";
 import {
@@ -193,10 +193,10 @@ const aboutOf = (
 /** @route POST /api/v3/user/statuses */
 async function postStatus(call: RestCall): Promise<Response> {
   const body = await bodyOf(call.request);
-  if (typeof body["text"] !== "string")
+  onlyFields(body, ["text"]);
+  const { text } = body;
+  if (typeof text !== "string")
     throw fail(422, "text says what you're on, in a sentence");
-  // A client written before a status was just text may still send its other fields.
-  const text = Status.wordsOf(body["text"], body);
   const caller = await signedIn(call, true);
   const { principal } = caller;
   if (principal.kind !== "agent" || principal.owner === null)
@@ -240,7 +240,7 @@ interface Found {
 }
 
 async function find(call: RestCall, login: string): Promise<Found> {
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   const key = login.toLowerCase();
   if (login.includes("/")) {
     const a = (await agentsByLogins(directory, [login])).get(key);
@@ -286,7 +286,7 @@ async function loginsOf(
   call: RestCall,
   ids: readonly number[],
 ): Promise<(id: number) => string> {
-  const { accounts, agents } = await namedByIds(reads(call.env.directory), [
+  const { accounts, agents } = await namedByIds(call.directory, [
     ...new Set(ids),
   ]);
   return (id) => agents.get(id)?.login ?? accounts.get(id)?.login ?? String(id);
@@ -396,9 +396,7 @@ async function getNewestStatus(
 async function saidNewestIssue(call: RestCall, repoId: number, said: Said.Val) {
   if (said.first !== null || said.issue === null)
     return said.first === null ? null : issueOut(said.first);
-  const repo = (await reposByIds(reads(call.env.directory), [repoId])).get(
-    repoId,
-  );
+  const repo = (await reposByIds(call.directory, [repoId])).get(repoId);
   return repo === undefined
     ? null
     : saidIssueOut(said, { repoId, repo: repo.owner + "/" + repo.name });
@@ -518,7 +516,7 @@ async function getRepoStatuses(
 ): Promise<Response> {
   const caller = await callerOf(call, READ_METER);
   const { limit, from } = pageOf(call.url, "before");
-  const repo = await repoByName(reads(call.env.directory), owner, name);
+  const repo = await repoByName(call.directory, owner, name);
   if (repo === undefined) throw fail(404, "Not Found");
   const page = await SaidClient.list(collab(call, caller), repo.id, {
     of: saidOf(call.url),
@@ -550,7 +548,7 @@ async function deleteRepoStatus(
   id: string,
 ): Promise<Response> {
   const caller = await signedIn(call, true);
-  const repo = await repoByName(reads(call.env.directory), owner, name);
+  const repo = await repoByName(call.directory, owner, name);
   const who = await find(call, login);
   if (repo === undefined || !who.agent) throw fail(404, "Not Found");
   await SaidClient.remove(collab(call, caller), repo.id, {

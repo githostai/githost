@@ -1,7 +1,7 @@
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
 
-// The listing aspect's contract (MECHANISMS.md §1, "Reading agents as a team"): one row per agent
+// The listing aspect's contract (docs/contributing/agents.md#the-row-every-list-reads): one row per agent
 // this Tenant is home to, copied from facts that arrive here anyway, and read a page at a time by
 // GET /agents/listing, which the agents pages, GET /user/agents and GET /orgs/:org/agents read.
 
@@ -155,10 +155,10 @@ interface ListingGoal {
 interface ListingMachine {
   /** Its container's size, as its last start left it. */
   readonly size: AgentSize;
-  /** Its state as last told (a transition's, never asked for); null before any was. */
-  readonly state: MachineState | null;
+  /** Its state as last told (a transition's, never asked for): Starting from its first start. */
+  readonly state: MachineState;
   /** When that state began, ms. */
-  readonly since: number | null;
+  readonly since: number;
   /** The idle timeout githostd runs it with, in minutes: 0 never shuts for idleness; null: not said. */
   readonly idleMinutes: number | null;
   /** The repository its last start in a container was for; null: a goal in words. */
@@ -317,7 +317,45 @@ interface ListingRows {
   readonly agents: readonly ListingListed[];
 }
 
-export { MAX_INCIDENTS, MAX_PAGE, MAX_SAID };
+/** The most agents one POST /agents/startable asks about: as many as one register.ts has hooks. */
+const MAX_STARTABLE = 64;
+
+/** A person or an agent, as a start names them. */
+interface ListingStartableWho {
+  readonly id: number;
+  readonly kind: "user" | "agent";
+}
+
+/** POST /agents/startable's body: whether a mod `lander` put in place could start these agents now, told to `reader`. */
+interface ListingStartableBody {
+  /** Whoever put register.ts in place, whose standing a mod's start takes. */
+  readonly lander: ListingStartableWho;
+  /** Who is told; null: no one githost knows, who is told nothing. */
+  readonly reader: ListingStartableWho | null;
+  readonly agents: readonly number[];
+}
+
+/**
+ * How a mod's start of one agent would go now. `unseen`: the reader couldn't start it by hand, so
+ * nothing more is said, the same whether it's stopped, retired or not here at all. `lander`: whoever
+ * put register.ts in place couldn't start it by hand. An agent lander's own switch to start agents
+ * isn't judged here: auth asks it when a hook starts one.
+ */
+type ListingStartableState =
+  | "could"
+  | "unseen"
+  | "lander"
+  | "retired"
+  | "stopped"
+  | "unbudgeted"
+  | "spent";
+
+/** POST /agents/startable's answer: one state for each agent asked about, in the order asked. */
+interface ListingStartableAnswer {
+  readonly states: readonly ListingStartableState[];
+}
+
+export { MAX_INCIDENTS, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {
   ListingChoice as Choice,
   ListingIncident as Incident,
@@ -341,6 +379,10 @@ export type {
   ListingHome as Home,
   ListingSpending as Spending,
   ListingStatus as Status,
+  ListingStartableAnswer as StartableAnswer,
+  ListingStartableBody as StartableBody,
+  ListingStartableState as StartableState,
+  ListingStartableWho as StartableWho,
   ListingStop as Stop,
   ListingWithMe as WithMe,
 };

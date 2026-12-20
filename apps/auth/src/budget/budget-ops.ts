@@ -1,4 +1,4 @@
-// The budget aspect's ops (the wiki's How-budgets-and-spend-work): who may read and fund an agent's
+// The budget aspect's ops (docs/contributing/agents.md): who may read and fund an agent's
 // budget, what its page says, and what its Inbox hears of it. What a budget is and how it adds up is
 // ledger.ts's; asking it before a call and writing what the call cost, budget-spend-ops.ts; moving money,
 // budget-money-ops.ts; saying it's running low or spent, budget-low-ops.ts.
@@ -148,7 +148,7 @@ async function requireBudgetReader(
 
 /**
  * GET /budget/reader: whether the caller may read this agent's budget, by requireBudgetReader itself,
- * so a page showing agents' spend shows exactly what GET /budget would (program #389, rev-auth).
+ * so a page showing agents' spend shows exactly what GET /budget would (program #389).
  */
 async function readerOf(access: Account.ContextAccess): Promise<Budget.Reader> {
   try {
@@ -164,7 +164,7 @@ async function readerOf(access: Account.ContextAccess): Promise<Budget.Reader> {
 /**
  * GET /budget/readers?ids=: which of this owner's agents the caller may read the budget of, as
  * requireBudgetReader would answer at each agent's own Account, asked once at the owner for up to
- * Budget.MAX_READERS of them (program #389; rev-auth's cases on githost#51). OwnedAgent decides whose
+ * Budget.MAX_READERS of them (program #389, githost#51). OwnedAgent decides whose
  * agents they are: an id this owner doesn't hold, or a half-made one, answers false. For each agent:
  * - (a) the agent itself; (b) its person owner;
  * - (c) the caller in its chain, read from this owner's record (AgentsSql.selectChains), entitled as
@@ -326,7 +326,8 @@ async function getBudget(
   const now = Date.now();
   const state = await askShownState(context, access.rid);
   const books = LedgerSql.booksOf(context);
-  const pace = Ledger.paceOf(books, now);
+  const slots = Ledger.daySlotsOf(books, now);
+  const pace = Ledger.paceOfSlots(slots.map(([, microUsd]) => microUsd));
   const lines =
     page.limit === 0
       ? []
@@ -340,6 +341,7 @@ async function getBudget(
   return {
     state,
     pace,
+    slots,
     lowAt: Budget.lowOf(state, pace).soon ? now : null,
     ledger,
     next: end < lines.length ? (ledger.at(-1)?.at ?? null) : null,
@@ -533,7 +535,7 @@ async function requireFunder(access: Account.ContextAccess): Promise<number> {
   if (principal === undefined) throw forbidden();
   if (AccountOps.isSelf(access))
     throw forbidden("An agent's budget is funded from above it");
-  // Funding spends its funder's money: never on a fine-grained token (rev-authority A1b).
+  // Funding spends its funder's money: never on a fine-grained token.
   AccountOps.requireFullCredential(access);
   if (principal.kind === "agent")
     throw forbidden(

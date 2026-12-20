@@ -6,6 +6,7 @@ import migration0007 from "../../../migrations/slots/0007-tables.sql";
 import migration0008 from "../../../migrations/slots/0008-no-lease.sql";
 import migration0009 from "../../../migrations/slots/0009-unheard.sql";
 import migration0010 from "../../../migrations/slots/0010-asks.sql";
+import migration0011 from "../../../migrations/slots/0011-fewer-indexes.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -18,6 +19,7 @@ const slotsMigrations: readonly Migration[] = [
   { aspect: "slots", version: 8, name: "no-lease", sql: migration0008 },
   { aspect: "slots", version: 9, name: "unheard", sql: migration0009 },
   { aspect: "slots", version: 10, name: "asks", sql: migration0010 },
+  { aspect: "slots", version: 11, name: "fewer-indexes", sql: migration0011 },
 ];
 
 /**
@@ -243,6 +245,29 @@ function updateSeen(
     .toArray();
 }
 
+/** Facets held with nothing to tell of them: what's pending stays as it is. */
+function quietSlot(
+  sql: SqlStorage,
+  key: string,
+  seen: Held,
+  now: Held,
+  ask: Inbox.AskKind | null | undefined,
+  t: number,
+): void {
+  const set = askSet(ask, t);
+  sql
+    .exec(
+      "UPDATE slots SET seen_facets = ?, now_facets = ?" +
+        set.sql +
+        " WHERE key = ? RETURNING key",
+      JSON.stringify(seen),
+      JSON.stringify(now),
+      ...set.args,
+      key,
+    )
+    .toArray();
+}
+
 /** A look: `seen` and `now` as the look leaves them; closed (nothing pending) unless `open`. */
 function lookSlot(
   sql: SqlStorage,
@@ -329,18 +354,67 @@ type UnheardRow = Pick<
   | "by"
   | "retiredMentionId"
   | "reach"
-> & { readonly repoId: number | null };
+> & {
+  readonly repoId: number | null;
+  readonly at: number;
+  /** The key's bytes in hex: they compare as SQLite compares the key. */
+  readonly keyBytes: string;
+};
 
-/** The slots holding something not yet heard, settled or not, oldest first, at most `limit`. */
-function unheardSlots(sql: SqlStorage, limit: number): UnheardRow[] {
-  return sql
+/** Where a walk of the unheard slots stands: the last one it passed. */
+interface UnheardAfter {
+  readonly at: number;
+  readonly key: string;
+}
+
+/**
+ * The slots past `after` holding something not yet heard, oldest first, at most `limit`. Each either
+ * rang and isn't acknowledged or is still settling, so two indexes the slots have anyway find them:
+ * slots_unacked is in this order, and what's settling, a few minutes' worth and the lines held, is put
+ * among them here.
+ */
+function unheardSlots(
+  sql: SqlStorage,
+  after: UnheardAfter | undefined,
+  limit: number,
+): UnheardRow[] {
+  const select =
+    "SELECT key, repo_id AS repoId, repo, subject, seen_facets AS seen, now_facets AS now, actor, by, " +
+    "retired_mention_id AS retiredMentionId, reach, at, hex(key) AS keyBytes FROM slots INDEXED BY ";
+  const past = " AND seen_facets != now_facets AND (at, key) > (?, ?)";
+  const from = [after?.at ?? -1, after?.key ?? ""] as const;
+  const unacked = sql
     .exec<UnheardRow>(
-      "SELECT key, repo_id AS repoId, repo, subject, seen_facets AS seen, now_facets AS now, actor, by, " +
-        "retired_mention_id AS retiredMentionId, reach FROM slots " +
-        "INDEXED BY slots_unheard WHERE seen_facets != now_facets ORDER BY at, key LIMIT ?",
+      select +
+        "slots_unacked WHERE fired IS NOT NULL AND (delivered IS NULL OR delivered != fired)" +
+        past +
+        " ORDER BY at, key LIMIT ?",
+      ...from,
       limit,
     )
     .toArray();
+  const settling = sql
+    .exec<UnheardRow>(
+      select +
+        "slots_due WHERE due IS NOT NULL AND (fired IS NULL OR delivered = fired)" +
+        past,
+      ...from,
+    )
+    .toArray();
+  return [...unacked, ...settling].toSorted(byAge).slice(0, limit);
+}
+
+/** Where a line stands in slots_unacked's order: its newest event, then its key's bytes. */
+type AgeOrder = {
+  readonly at: number;
+  readonly keyBytes: string;
+};
+
+/** Oldest first, and by key as SQLite orders it, so `after` never passes over a line. */
+function byAge(a: AgeOrder, b: AgeOrder): number {
+  if (a.at !== b.at) return a.at - b.at;
+  if (a.keyBytes === b.keyBytes) return 0;
+  return a.keyBytes < b.keyBytes ? -1 : 1;
 }
 
 /** The earliest pending deadline, or null. */
@@ -357,14 +431,15 @@ function dropSlot(sql: SqlStorage, key: string): void {
   sql.exec("DELETE FROM slots WHERE key = ? RETURNING key", key).toArray();
 }
 
-/** Every slot in one repository (muting it), but a watch's answer: that was asked for by name. */
-function dropRepoSlots(sql: SqlStorage, repoId: number): void {
-  sql
-    .exec(
+/** Every slot in one repository (muting it), but a watch's answer: that was asked for by name. Their keys. */
+function dropRepoSlots(sql: SqlStorage, repoId: number): string[] {
+  return sql
+    .exec<{ key: string }>(
       "DELETE FROM slots WHERE repo_id = ? AND reason <> 'watch_done' RETURNING key",
       repoId,
     )
-    .toArray();
+    .toArray()
+    .map((r) => r.key);
 }
 
 /** The readability check failed: the slot waits until `due`, its attempt counted. */
@@ -446,19 +521,26 @@ function settleFold(
     .toArray();
 }
 
-/** Fired and rang: the ring and token the channel offers (`<rings>:<token>`). */
+/**
+ * Fired and rang: the ring and token the channel offers (`<rings>:<token>`). `listed`: it's for the
+ * notifications alone, so the channel has nothing to deliver, and no take walks past it.
+ */
 function settleRing(
   sql: SqlStorage,
   key: string,
   t: number,
   token: string,
   change: string,
+  listed: boolean,
 ): string {
   return sql
     .exec<{ fired: string }>(
       "UPDATE slots SET " +
         SETTLED +
-        ", rings = rings + 1, fired = (rings + 1) || ':' || ?, change = ? WHERE key = ? RETURNING fired",
+        ", rings = rings + 1, fired = (rings + 1) || ':' || ?2, change = ?3" +
+        // SETTLED's own is ?1.
+        (listed ? ", delivered = (rings + 1) || ':' || ?2" : "") +
+        " WHERE key = ?4 RETURNING fired",
       t,
       token,
       change,
@@ -496,10 +578,22 @@ type ReadyRow = {
 };
 
 /**
+ * READY's lines that wait for a turn, found from asks_outside: the slots they're the asks of, never
+ * the rest of what's unacknowledged. Each was asked for by others, and an acknowledgment forgets it.
+ */
+const READY_WAITING =
+  " FROM asks a INDEXED BY asks_outside CROSS JOIN slots s ON s.key = a.key CROSS JOIN threads th ON th.key = s.key" +
+  " WHERE a.outside > 0 AND s.fired IS NOT NULL AND (s.delivered IS NULL OR s.delivered != s.fired)" +
+  " AND +th.unread = 1 AND +th.done = 0" +
+  " AND (s.wait_until IS NULL OR s.wait_until <= ?)" +
+  " AND (s.key || char(9) || s.fired) NOT IN (SELECT value FROM json_each(?))";
+
+/**
  * The ready slots within the scope that wait for a turn (`waits`), or those that don't: oldest first
- * (by the slot's newest event), at most `limit`. Read through slots_unacked, in its order: nothing
- * sorts, and each call walks what's unacknowledged, so the caller reads the waiting ones only when
- * they'd go.
+ * (by the slot's newest event), at most `limit`. Those that don't are read through slots_unacked, in
+ * its order, so nothing sorts. Those that do are read from their asks and sorted, so the read is as
+ * long as the lines that wait, never the Inbox's other lines. The caller reads the waiting ones only
+ * when they'd go.
  */
 function readySlots(
   sql: SqlStorage,
@@ -511,46 +605,71 @@ function readySlots(
 ): ReadyRow[] {
   if (limit <= 0) return [];
   const scoped = scopeTerm(scope, "th");
+  const columns =
+    "SELECT s.key, s.fired, s.now_facets AS now, " +
+    SAID +
+    " AS said, th.thread_id AS threadId, th.updated_at AS updatedAt, s.admin, th.reason, s.reach, " +
+    WAITS_TURN +
+    " AS waits";
+  if (!waits)
+    return sql
+      .exec<ReadyRow>(
+        columns +
+          READY +
+          " AND NOT " +
+          WAITS_TURN +
+          " AND " +
+          scoped.sql +
+          " ORDER BY s.at, s.key LIMIT ?",
+        t,
+        JSON.stringify(handed),
+        ...scoped.args,
+        limit,
+      )
+      .toArray();
+  // asks_outside has no order of its own: these few are sorted here, as slots_unacked would have them.
   return sql
-    .exec<ReadyRow>(
-      "SELECT s.key, s.fired, s.now_facets AS now, " +
-        SAID +
-        " AS said, th.thread_id AS threadId, th.updated_at AS updatedAt, s.admin, th.reason, s.reach, " +
-        WAITS_TURN +
-        " AS waits" +
-        READY +
-        " AND " +
-        (waits ? "" : "NOT ") +
-        WAITS_TURN +
-        " AND " +
-        scoped.sql +
-        " ORDER BY s.at, s.key LIMIT ?",
-      t,
-      JSON.stringify(handed),
-      ...scoped.args,
-      limit,
-    )
-    .toArray();
-}
-
-function countReady(
-  sql: SqlStorage,
-  t: number,
-  handed: readonly string[],
-  scope: Inbox.Scope | null,
-): { readonly all: number; readonly waits: number } {
-  const scoped = scopeTerm(scope, "th");
-  return sql
-    .exec<{ all: number; waits: number }>(
-      "SELECT COUNT(*) AS 'all', COUNT(CASE WHEN " +
-        WAITS_TURN +
-        " THEN 1 END) AS waits" +
-        READY +
+    .exec<ReadyRow & AgeOrder>(
+      columns +
+        ", s.at, hex(s.key) AS keyBytes" +
+        READY_WAITING +
         " AND " +
         scoped.sql,
       t,
       JSON.stringify(handed),
       ...scoped.args,
+    )
+    .toArray()
+    .toSorted(byAge)
+    .slice(0, limit)
+    .map(({ at: _at, keyBytes: _keyBytes, ...row }) => row);
+}
+
+/**
+ * How many are ready within the scope, and how many of them wait for a turn, counted to `most` at
+ * most: a count of all of them would read the whole backlog on every take.
+ */
+function countReady(
+  sql: SqlStorage,
+  t: number,
+  handed: readonly string[],
+  scope: Inbox.Scope | null,
+  most: number,
+): { readonly all: number; readonly waits: number } {
+  const scoped = scopeTerm(scope, "th");
+  return sql
+    .exec<{ all: number; waits: number }>(
+      "SELECT COUNT(*) AS 'all', COALESCE(SUM(w), 0) AS waits FROM (SELECT " +
+        WAITS_TURN +
+        " AS w" +
+        READY +
+        " AND " +
+        scoped.sql +
+        " LIMIT ?)",
+      t,
+      JSON.stringify(handed),
+      ...scoped.args,
+      most,
     )
     .one();
 }
@@ -791,30 +910,33 @@ function waitingSlots(
     .toArray();
 }
 
-/**
- * Retention's page: delete at most `limit` idle slots (nothing due) last updated before `before`,
- * oldest first. Returns how many went. A slot with something due is kept whatever its age.
- */
-function pruneSlots(sql: SqlStorage, before: number, limit: number): number {
+/** Retention's page: at most `limit` slots past `after`, by key. `due` says whether something waits. */
+function pageSlots(
+  sql: SqlStorage,
+  after: string,
+  limit: number,
+): {
+  readonly key: string;
+  readonly due: number | null;
+  readonly updatedAt: number;
+}[] {
   return sql
-    .exec<{ readonly key: string }>(
-      "DELETE FROM slots WHERE key IN (SELECT key FROM slots " +
-        "WHERE due IS NULL AND updated_at < ? ORDER BY updated_at LIMIT ?) RETURNING key",
-      before,
+    .exec<{ key: string; due: number | null; updatedAt: number }>(
+      "SELECT key, due, updated_at AS updatedAt FROM slots WHERE key > ? ORDER BY key LIMIT ?",
+      after,
       limit,
     )
-    .toArray().length;
+    .toArray();
 }
 
-/** When the oldest idle slot was last updated; null with none. */
-function oldestIdle(sql: SqlStorage): number | null {
-  return (
-    sql
-      .exec<{ readonly updatedAt: number }>(
-        "SELECT updated_at AS updatedAt FROM slots WHERE due IS NULL ORDER BY updated_at LIMIT 1",
-      )
-      .toArray()[0]?.updatedAt ?? null
-  );
+/** The slots go: past retention, with nothing due. */
+function dropSlots(sql: SqlStorage, keys: readonly string[]): void {
+  sql
+    .exec(
+      "DELETE FROM slots WHERE key IN (SELECT value FROM json_each(?)) RETURNING key",
+      JSON.stringify(keys),
+    )
+    .toArray();
 }
 
 export type {
@@ -825,13 +947,14 @@ export type {
   AskRow,
   SlotRow,
   SlotWrite,
+  UnheardAfter,
   UnheardRow,
   WaitingRow,
 };
 export {
   askOutside,
-  oldestIdle,
-  pruneSlots as prune,
+  dropSlots as dropAll,
+  pageSlots as page,
   countHeld,
   countReady,
   dropRepoSlots as dropRepo,
@@ -850,6 +973,7 @@ export {
   readySlots as ready,
   readyGroup,
   readyRepo,
+  quietSlot as quiet,
   rewriteSlot as rewrite,
   selectLine,
   retrySlot as retry,

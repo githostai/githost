@@ -4,6 +4,7 @@ import * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
 import * as Credential from "./credential.ts";
 import type * as Account from "../account/account.ts";
+import type * as Agents from "../agents/agents.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
@@ -155,6 +156,7 @@ async function deleteCredentials(
   access: Account.ContextAccess,
 ): Promise<Response> {
   AccountOps.requireNotSession(access);
+  AccountOps.requireFullCredential(access);
   if (!AccountOps.isSelf(access) && !(await AccountOps.isSiteAdmin(access)))
     throw new HttpError({
       status: 403,
@@ -208,7 +210,7 @@ async function postTokens(
   const now = Date.now();
   if (issued !== undefined) {
     // A new agent's first token, for its creator.
-    const { madeWith, ...first } = CredentialOps.parseIssueBody(
+    const { madeWith, origin, ...first } = CredentialOps.parseIssueBody(
       await AccountOps.readJson(request),
       now,
     );
@@ -221,6 +223,7 @@ async function postTokens(
         {
           madeBy,
           madeWith,
+          origin,
           // As its body says: whoever asked has worked it out from the token they're on.
           end: null,
           actor: AuditActs.actorOf(access),
@@ -352,56 +355,59 @@ async function postLeaked(
       message: "Leaked credentials are ended at the account they belong to",
     });
   const body = LeakedOps.parseLeakedBody(await AccountOps.readJson(request));
-  const { revoked, unknown, grantChanged } = LeakedOps.revokeLeaked(
+  const { revoked, unknown, computers, grantChanged } = LeakedOps.revokeLeaked(
     context,
     body,
     Date.now(),
   );
   if (grantChanged)
     await AgentsOps.deliverGrantChange(access, "The leaked token is revoked");
-  return AccountOps.json({ revoked, unknown });
+  return AccountOps.json({ revoked, unknown, computers });
 }
 
 /**
- * POST /tokens/made-by `{memberId}`: the tokens that person made here end (they left the
- * organization that owns this agent; its walk calls, under `S(auth, member-left)`). When they were at
- * the top of its chain, the organization stops it too, and its session with it (SessionOps.stopCreatorLeft).
- * Its grant version goes up and reaches its home Tenant (1) when either changed anything.
+ * POST /tokens/made-by `{memberId, at}`: that person left the organization that owns this agent, or,
+ * at /tokens/owner-demoted, owns it no longer; its walk calls, under `S(auth, member-left)`. The tokens
+ * they made here by `at` end. At the top of its chain, a former owner still runs it as any member does,
+ * so nothing changes here; when they left, the organization stops it too, and its session with it
+ * (SessionOps.stopCreatorLeft). A demotion's end a page at a time: {more: true} while there may be
+ * others. Its grant version goes up and reaches its home Tenant (1) when either
+ * changed anything.
  */
 async function postTokensMadeBy(
   access: Account.ContextAccess,
   request: Request,
+  lost: Agents.StandingLost,
 ): Promise<Response> {
-  const body = await AccountOps.readJson(request);
-  const memberId: unknown = AccountOps.isRecord(body)
-    ? body["memberId"]
-    : undefined;
-  if (
-    typeof memberId !== "number" ||
-    !Number.isSafeInteger(memberId) ||
-    memberId <= 0
-  )
-    throw new HttpError({
-      status: 422,
-      type: "invalid",
-      message: "memberId: an account id",
-    });
+  const body = AgentsOps.parseStandingLost(await AccountOps.readJson(request));
+  const { memberId } = body;
+  const heads = SessionOps.chainOf(access.context).at(-1) === memberId;
+  if (lost === "demoted" && heads) return new Response(null, { status: 204 });
   const now = Date.now();
-  const revoked = CredentialOps.revokeMadeBy(access.context, memberId, now);
-  // Nobody's act, as the tokens' end: it follows from their leaving, which the organization's log has.
-  const stopped = AuditActs.act(
+  const { bumped, more } = CredentialOps.revokeMadeBy(
     access.context,
-    { actor: Audit.NOBODY, now, from: { act: null, why: "maker-left" } },
-    () => SessionOps.stopCreatorLeft(access.context, memberId, now),
+    lost,
+    body,
+    now,
   );
-  if (revoked || stopped)
+  // Nobody's act, as the tokens' end: it follows from their leaving, which the organization's log has.
+  const stopped =
+    lost === "left" &&
+    AuditActs.act(
+      access.context,
+      { actor: Audit.NOBODY, now, from: { act: null, why: "maker-left" } },
+      () => SessionOps.stopCreatorLeft(access.context, memberId, now),
+    );
+  if (bumped || stopped)
     await AgentsOps.deliverGrantChange(
       access,
       stopped
         ? "The person it worked for left the organization"
         : "Tokens its maker made are revoked",
     );
-  return new Response(null, { status: 204 });
+  return more
+    ? AccountOps.json({ more } satisfies Credential.MadeByMore)
+    : new Response(null, { status: 204 });
 }
 
 /**

@@ -5,6 +5,6 @@
   align-self: baseline;
   position: relative;
   top: calc((var(--icon-size, 16px) - 1cap) / 2);
-  margin-block-start: calc(1cap - var(--icon-size, 16px));
+  margin-block-start: calc(1cap - var(--icon-size, 16px)); /* spacing: centers on its line, whatever the type's size */
   flex-shrink: 0;
 }

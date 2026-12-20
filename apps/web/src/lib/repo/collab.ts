@@ -1,8 +1,7 @@
 // The collaboration pages' reads on repo's collab clients (issues, pulls), as the pages render them:
 // repo's values carry people as account ids, so a page names everyone it shows in one directory
 // batch (people()), then maps repo's values onto the page types it already draws (lib/collab.ts
-// Pull, Label, Milestone). What repo doesn't answer yet is a
-// gap (lib/gaps.ts), rendered absent.
+// Pull, Label, Milestone). What repo doesn't answer is rendered absent.
 //
 // Every call here is one subrequest, spent on the page's budget as it's made, and carries the
 // viewer's seal through services.withSeal.
@@ -57,6 +56,7 @@ import {
   type Viewer,
   type WaitingOn,
 } from "../collab";
+import { alreadyFound } from "../already-found";
 import type { CheckRun, CommitStatus, DiffFile } from "../api";
 import { pullPath, repoPath, runPath, sessionPath } from "../format";
 import { webUrl } from "../web-url.ts";
@@ -242,7 +242,7 @@ function waitingOf(w: Pulls.Stored["waitingOn"], who: People): WaitingOn {
   return { kind: w.kind, logins: w.accounts.map((id) => who(id).login) };
 }
 
-/** The gateway's review state, from repo's reviews and the pull's state. */
+/** A pull's review state as the pages say it, from repo's reviews and the pull's state. */
 function reviewStateOf(p: Pulls.Stored): Pull["review_state"] {
   if (p.merged !== null) return "merged";
   if (p.issue.state === "closed") return "closed";
@@ -330,7 +330,7 @@ export function requiredChecksOf(
   return checks.map((c) => ({
     context: c.context,
     app_id: c.runner ? RUNNER_APP_ID : null,
-    // Nothing reported yet reads as pending at the gate, as on main.
+    // Nothing reported yet reads as pending at the gate.
     state: c.state,
     satisfied_by: null,
     reported_by: c.state === "reported" ? sourceOf(c.context) : null,
@@ -939,7 +939,7 @@ export const dependencyRepoIds = (d: Issues.Dependencies): number[] => [
 /**
  * An issue's dependencies as its page shows them: those in this repository, which whoever reads the
  * issue reads too, and those in others the viewer reads (`readable`, readableNames). Of the rest, only
- * an open blocker is said to be there (access-set: "Blocked" is one fact for every reader).
+ * an open blocker is said to be there ("Blocked" is one fact for every reader).
  */
 export function dependenciesOf(
   i: Issues.Val,
@@ -1038,7 +1038,7 @@ export function issueOf(
 /**
  * One entry of a base's merge queue (MergeQueueClient.readQueue) as the queue page and a pull's merge
  * box draw it: its place and state, who queued it, its pull's title and author, and its group. The
- * group's required checks are CI's (commit-checks).
+ * group's required checks are CI's.
  */
 export function queueEntryOf(
   e: MergeQueue.EntryVal,
@@ -1131,17 +1131,21 @@ export async function readPull(
   s: Services,
   repoId: number,
   number: number,
+  signedIn: boolean,
 ): Promise<{ stored: Pulls.Val; pull: Pull; who: People }> {
   const stored = await onRepo(s, "repo pull", (a) =>
     PullsClient.get(a, repoId, number),
   );
-  const [who, owners] = await Promise.all([
-    people(s, [
-      ...pullIds(stored),
-      ...(stored.queueEntry === null ? [] : queueIds([stored.queueEntry])),
+  // The pull request is there: a read that fails from here on is an error, never "Not found".
+  const [who, owners] = await alreadyFound(signedIn, "This pull request", () =>
+    Promise.all([
+      people(s, [
+        ...pullIds(stored),
+        ...(stored.queueEntry === null ? [] : queueIds([stored.queueEntry])),
+      ]),
+      headOwners(s, stored),
     ]),
-    headOwners(s, stored),
-  ]);
+  );
   return {
     stored,
     pull: withHeadOwner(
@@ -1204,7 +1208,7 @@ export function pullViewerOf(v: Pulls.Viewer, p: Pulls.Stored): Viewer {
     };
   // Applying a suggestion commits onto the head branch (repo's POST /pulls/:n/suggestions, which
   // asks the viewer may push it): offered on an open pull whose head is here, to its author and
-  // to writers, as the gateway did.
+  // to writers.
   const open = p.issue.state === "open" && p.merged === null;
   const headHere = p.head.repoId === p.repoId;
   const writer =
@@ -1218,6 +1222,13 @@ export function pullViewerOf(v: Pulls.Viewer, p: Pulls.Stored): Viewer {
         : !headHere
           ? "This pull request's branch is in another repository: apply the change there."
           : "Only the author and people with write access can apply suggestions.",
+    };
+  // Resolving a thread is the Repo's to allow its author and writers (pulls-ops resolveThread).
+  out.can_resolve = writer || author;
+  if (!out.can_resolve)
+    reasons.can_resolve = {
+      reason:
+        "Only the author and people with write access can resolve conversations.",
     };
   out.reasons = reasons;
   return out;
@@ -1347,12 +1358,14 @@ export function reviewIds(
       r.author.accountId,
       ...(r.reach ?? []).map((m) => m.accountId),
     ]),
-    ...threads.flatMap((t) =>
-      t.comments.flatMap((c) => [
+    ...threads.flatMap((t) => [
+      ...t.comments.flatMap((c) => [
         c.author.accountId,
         ...(c.reach ?? []).map((m) => m.accountId),
       ]),
-    ),
+      // Who resolved it, named on its fold.
+      ...(t.resolved === null ? [] : [t.resolved.by.accountId]),
+    ]),
     ...(pending === null ? [] : [pending.review.author.accountId]),
   ];
 }
@@ -1362,7 +1375,7 @@ export function pullFileOf(f: DiffFile): PullFile {
   return {
     filename: f.path,
     status: f.status === "deleted" ? "removed" : f.status,
-    // Unread under the diff budget (a side past 4 MiB): 0, as main's v3 answered it.
+    // Unread under the diff budget (a side past 4 MiB): 0.
     additions: f.additions ?? 0,
     deletions: f.deletions ?? 0,
     changes: (f.additions ?? 0) + (f.deletions ?? 0),
@@ -1394,8 +1407,7 @@ export interface QueueStanding {
 }
 
 /**
- * The merge box's facts on a pull, and the viewer's merge, enqueue and dequeue, by the gateway's
- * rules (pulls/viewer.ts): "Merge when ready" for whoever may merge an open, ready, conflict-free
+ * The merge box's facts on a pull, and the viewer's merge, enqueue and dequeue: "Merge when ready" for whoever may merge an open, ready, conflict-free
  * pull that isn't queued or waiting yet, on a base that merges through a queue; out again for
  * whoever turned auto-merge on, the author, or anyone who may merge.
  */
@@ -1426,7 +1438,7 @@ export function withMergeBox(
   const viewer = pull.viewer ?? {};
   const reasons = viewer.reasons ?? {};
   const mine = g.blockers.find((b) => b.scope === "you") ?? g.blockers[0];
-  // Write comes first, as main's: a reader is told that, not what blocks the merge for writers.
+  // Write comes first: a reader is told that, not what blocks the merge for writers.
   if (
     !box.canMerge &&
     !q.mayMerge &&
@@ -1475,7 +1487,7 @@ export function withMergeBox(
                     }
                   : null;
   if (enqueue !== null) reasons.can_enqueue = enqueue;
-  // Who queued it: the queue entry's enqueuer, else who turned on auto-merge (main's viewer.ts).
+  // Who queued it: the queue entry's enqueuer, else who turned on auto-merge.
   const by =
     pull.merge_queue_entry?.enqueuer.login ??
     (box.autoMerge === null

@@ -3,18 +3,28 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0004 from "../../../migrations/runner-queue/outbox/0004-tables.sql";
 import { ranOnOf, type RanOn } from "@githost/lib/agent-model";
+import migration0005 from "../../../migrations/runner-queue/outbox/0005-link.sql";
 import cut0001 from "../../../migrations/runner-queue/outbox-cut/0001-cut.sql";
+import stop0001 from "../../../migrations/runner-queue/outbox-stop/0001-by.sql";
 import type { Migration } from "@githost/lib/migrate";
+import type { RemoteControlLink } from "@githost/lib/remote-control";
+import { linkOfRow } from "../sessions/sessions-sql.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
 import { readKept } from "../stored.ts";
 
 const outboxMigrations: readonly Migration[] = [
   { aspect: "outbox", version: 4, name: "tables", sql: migration0004 },
+  { aspect: "outbox", version: 5, name: "link", sql: migration0005 },
 ];
 
 /** The outbox's `cut`, in an aspect of its own. */
 const cutMigrations: readonly Migration[] = [
   { aspect: "outbox-cut", version: 1, name: "cut", sql: cut0001 },
+];
+
+/** The outbox's `by_id`, in an aspect of its own. */
+const stopMigrations: readonly Migration[] = [
+  { aspect: "outbox-stop", version: 1, name: "by", sql: stop0001 },
 ];
 
 /** A move as the outbox holds it, before the runner's id is added on the way out. */
@@ -31,12 +41,16 @@ interface OutboxMove {
   readonly until: number | null;
   /** Its Remote Control link as of the move; null without one. */
   readonly remoteControlUrl: string | null;
+  /** Whether that link is live as of the move; null until its runner says. */
+  readonly remoteControlLink: RemoteControlLink | null;
   /** What its newest answer really ran on as of the move; null until a turn said. */
   readonly ran: RanOn | null;
   /** The cause it shares with other moves (`runner:<id>:<report>`); null for its own. */
   readonly incident: string | null;
   /** Asleep because its machine stopped under its turn, and how; absent or null for any other move. */
   readonly cut?: string | null | undefined;
+  /** Who asked for a stopping move of the runner itself (stopSessions); absent or null for any other. */
+  readonly by?: number | null | undefined;
 }
 
 type OutboxRow = {
@@ -51,20 +65,22 @@ type OutboxRow = {
   readonly until: number | null;
   /** Its Remote Control link as of the move; null without one. */
   readonly remoteControlUrl: string | null;
+  readonly remoteControlLink: string | null;
   readonly ran: string | null;
   readonly incident: string | null;
   readonly cut: string | null;
+  readonly by: number | null;
 };
 
 const COLUMNS =
   "seq, session, agent_id AS agentId, state, why, native_id AS nativeId, workdir, kept, until, " +
-  "remote_control_url AS remoteControlUrl, ran, incident, cut";
+  "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran, incident, cut, by_id AS by";
 
 function insertMove(sql: SqlStorage, move: Omit<OutboxMove, "seq">): number {
   return sql
     .exec<{ readonly seq: number }>(
-      "INSERT INTO outbox (session, agent_id, state, why, native_id, workdir, kept, until, remote_control_url, ran, incident, cut) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
+      "INSERT INTO outbox (session, agent_id, state, why, native_id, workdir, kept, until, remote_control_url, remote_control_link, ran, incident, cut, by_id) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
       move.session,
       move.agentId,
       move.state,
@@ -76,9 +92,13 @@ function insertMove(sql: SqlStorage, move: Omit<OutboxMove, "seq">): number {
         : null,
       move.until,
       move.remoteControlUrl,
+      move.remoteControlLink === null
+        ? null
+        : JSON.stringify(move.remoteControlLink),
       move.ran === null ? null : JSON.stringify(move.ran),
       move.incident,
       move.cut ?? null,
+      move.by ?? null,
     )
     .one().seq;
 }
@@ -94,6 +114,7 @@ function selectUnsent(sql: SqlStorage, limit: number): OutboxMove[] {
     .map((r) => ({
       ...r,
       kept: r.kept === null ? null : readKept(r.kept),
+      remoteControlLink: linkOfRow(r.remoteControlLink),
       ran: r.ran === null ? null : (ranOnOf(JSON.parse(r.ran)) ?? null),
     }));
 }
@@ -179,6 +200,7 @@ function recordSuccess(sql: SqlStorage): void {
 export type { OutboxMove as Move };
 export {
   cutMigrations,
+  stopMigrations,
   outboxMigrations as migrations,
   clearSend,
   deleteThrough,

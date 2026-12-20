@@ -104,9 +104,11 @@ async function receiveSend(context: Ctx.Context): Promise<void> {
     workdir: m.workdir,
     until: m.until,
     remoteControlUrl: m.remoteControlUrl,
+    remoteControlLink: m.remoteControlLink,
     ran: m.ran,
     ...(m.incident === null ? {} : { incident: m.incident }),
     ...(m.cut === null || m.cut === undefined ? {} : { cut: m.cut }),
+    ...(m.by === null || m.by === undefined ? {} : { by: m.by }),
     kept:
       m.kept?.map((k) => ({
         repo: k.repo,

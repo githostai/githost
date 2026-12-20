@@ -63,7 +63,12 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 9,
     summary:
       "A fetch's plan and its pack grant (FetchHead → FetchPlan): stored packs to stream, the engine's call, or a refusal. Read is required. 1 call (can()'s reach), and a loan from each fork pull's head repository whose head it wants (≤ 8, git-fetch.ts MAX_LENT); except a fork pull's own run's: the engine asked whether this repository holds the wants no ref is at (1), the head's loan (1), and when that's refused, whether this repository holds the run's commit (1).",
-    rows: { read: 20, written: 0 },
+    // What a stored pack answers reads 9 and writes nothing. The rest is a clone nothing stored can
+    // serve: it asks for the cover the clones after it stream, its row, its heads' (a row for every
+    // 20,000, cover-sql.ts HEADS_PER_PART) and the two messages that build it, once for each cover
+    // however many clones wait. The most past the floor: 68 read, 8 written in the api suite, 46 and
+    // 8 in the git suite; a quarter again for what varies.
+    rows: { read: 100, written: 12 },
   },
   {
     aspect: "git",
@@ -96,6 +101,8 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A push's pack outgrew what RepoService holds (ReceiveStage → {uploadId}): its R2 multipart upload made, and recorded on the receive, which owns it until the commit (its expiry aborts it). 410 once the receive has ended.",
+    // Its receive's key read and its upload recorded: 4 read, 1 written (storage-rows.test.ts).
+    rows: { read: 10, written: 5 },
   },
   {
     aspect: "git",
@@ -103,9 +110,9 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     path: "/git/receive/commit",
     whileStopped: true,
     accepts: [service(["git"], "push")],
-    subrequests: 3,
+    subrequests: 7,
     summary:
-      "A push's commit (ReceiveCommit → {report}): when the engine found githost credentials, the owner's login (the directory, 1) and their hashes on githost-credential-leaked (one sendBatch, 1); the rest of the bytes reserved when the pack is bigger than its start reserved (the Tenant, ≤1); then the engine's answer checked, the refs applied with their CAS, the pack recorded and the settle enqueued, in one transaction. A refusal for githost tokens writes instead a placeholder for each (≤ 32, each with its 2 index entries: 96) and prunes expired ones (≤ 32, 96).",
+      "A push's commit (ReceiveCommit → {report}): when the engine found githost credentials, the owner's login (the directory, 1) and their hashes on githost-credential-leaked (one sendBatch, 1); the rest of the bytes reserved when the pack is bigger than its start reserved (the Tenant, ≤1); then the engine's answer checked, the refs applied with their CAS, the pack recorded and the settle enqueued, in one transaction. A push that put a register.ts in place whose hooks start named agents then asks whether each would start now (the directory 1, each owner's home ≤ 3), for a line on each that wouldn't. A refusal for githost tokens writes instead a placeholder for each (≤ 32, each with its 2 index entries: 96) and prunes expired ones (≤ 32, 96).",
     // A push to a branch with an open pull request reads the most: the pull, its revision, its issue
     // event and who follows it, on top of a plain push's 100 or so; measured at 178, and 252 beside
     // 144 branches and 48 pull requests, where the packs table it reads whole is longer.

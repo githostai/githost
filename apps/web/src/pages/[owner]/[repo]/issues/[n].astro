@@ -2,14 +2,15 @@
 // One issue: its description and conversation (comments and events in time order), reactions,
 // and the sidebar (assignees, labels, milestone). Every control shows only to someone who may use
 // it; where one is withheld, a line says why. A pull request's number redirects to its page.
+import { deletableIn } from "../../../../lib/repo/deletable-images";
+import { deletedSaid } from "../../../../lib/comment-images";
+import { deleteFrom } from "../../../../lib/repo/images";
 import { viewerCan } from "../../../../lib/can";
 import { formLeftOut } from "../../../../lib/mentions";
 import { issueEntries } from "../../../../lib/entries";
 import MoreRow from "../../../../components/MoreRow.astro";
 import { windowRows, windowEntries, windowRuns, chunkAttrs, isCommented, isReviewed, TIMELINE_AFTER, TIMELINE_CHUNK, timelineCursor } from "../../../../lib/timeline";
-import Box from "../../../../components/Box.astro";
 import Button from "../../../../components/Button.astro";
-import Flash from "../../../../components/Flash.astro";
 import Time from "../../../../components/Time.astro";
 import Who from "../../../../components/Who.astro";
 import Comment from "../../../../components/collab/Comment.astro";
@@ -17,17 +18,19 @@ import Blocked from "../../../../components/collab/Blocked.astro";
 import Composer from "../../../../components/collab/Composer.astro";
 import EventRow from "../../../../components/collab/EventRow.astro";
 import IssueState from "../../../../components/collab/IssueState.astro";
+import ItemHead from "../../../../components/collab/ItemHead.astro";
 import NextBand from "../../../../components/collab/NextBand.astro";
-import IdentityMark from "../../../../components/IdentityMark.astro";
 import { menuQuery, menusOf, withParam } from "../../../../lib/paging";
 import Sidebar from "../../../../components/collab/Sidebar.astro";
 import IssueSpent from "../../../../components/spend/IssueSpent.astro";
+import SideProjects from "../../../../components/collab/SideProjects.astro";
+import { savedProjects } from "../../../../lib/projects/repo-projects";
 import Locked from "../../../../components/collab/Locked.astro";
 import SideLinked from "../../../../components/collab/SideLinked.astro";
 import SideSubscribe from "../../../../components/collab/SideSubscribe.astro";
 import SideParticipants from "../../../../components/collab/SideParticipants.astro";
 import Layout from "../../../../layouts/Layout.astro";
-import { abilities, kindOf, ms, names, ownersOf, type IssueEvent, heardBy } from "../../../../lib/collab";
+import { abilities, heardBy, type IssueEvent, kindOf, ms, names, ownersOf, type PageNaming, sentenceName } from "../../../../lib/collab";
 import { after, failure, issueAction, refusedRelationship, type RefusedRelationship } from "../../../../lib/collab-forms";
 import { assignable } from "../../../../lib/repo/assignable";
 import type { User } from "../../../../lib/collab";
@@ -37,13 +40,15 @@ import { repoPage } from "../../../../lib/repo/page";
 import * as IssuesClient from "@githost/repo/issues-client";
 import OnIt from "../../../../components/collab/OnIt.astro";
 import { onIt } from "../../../../lib/repo/on-it";
-import { issuePath, newIssuePath, plural, pullPath, repoParam } from "../../../../lib/format";
+import { agentNamed, issuePath, newIssuePath, pageWhere, plural, pullPath, repoParam } from "../../../../lib/format";
 import { editConflict } from "../../../../lib/edit-conflict";
 import { uncheckedItems, withConvert } from "../../../../lib/checklist";
 import { storedTexts } from "../../../../lib/repo/stored-texts";
+import { alreadyFound } from "../../../../lib/already-found";
 import { flash, load } from "../../../../lib/page";
 import { linkedPulls } from "../../../../lib/linked";
-import TitleText from "../../../../components/TitleText.astro";
+import { ICONS } from "../../../../components/icons";
+const naming: PageNaming = { where: pageWhere(Astro.params, Astro.url.pathname), me: Astro.locals.me };
 
 const name = repoParam(Astro.params);
 const n = Astro.params.n!;
@@ -62,6 +67,18 @@ const place = { repoId: found.repoId, full: repo.name };
 let refusedDep: RefusedRelationship | null = null;
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
+  // An image a comment shows, deleted for good from the comment's ⋯ menu (components/collab/Comment):
+  // the repository decides who may, and says why not.
+  if (form.get("action") === "delete-image") {
+    const said = await deletedSaid(await deleteFrom(s, name, String(form.get("image") ?? "")));
+    return Astro.redirect(after(here, said), 303);
+  }
+  if (form.get("action") === "project-save") {
+    // Save in the sidebar's Projects: the Projects checked get it and those unchecked lose it, each
+    // Project's own write, which says why when it refuses (lib/projects/repo-projects.ts).
+    const saved = await savedProjects(s, form, { repoId: found.repoId, full: repo.full_name ?? repo.name, number: num });
+    return Astro.redirect(after(here, saved) + "#side-projects", 303);
+  }
   try {
     const r = await issueAction(repoIssueWrites(s, place, num), form, "issue");
     if (!r) return Astro.redirect(after(here, { failed: "Unknown action." }), 303);
@@ -100,26 +117,31 @@ const data = await load(Astro, async () => {
     onIt(s, found.repoId, num),
   ]);
   if (page.issue.isPull) return pullPath(name, num);
-  const narrowed = (q: string) => (q === "" ? null : onRepo(s, "repo triage lists", (a) => IssuesClient.readLists(a, found.repoId, num, q, 100)));
-  // One read answers both menus for one query: a second only when they're narrowed differently.
-  const [byLabel, byOther] = await Promise.all([narrowed(menuQ.labels), menuQ.milestones === menuQ.labels ? null : narrowed(menuQ.milestones)]);
-  const byMilestone = menuQ.milestones === menuQ.labels ? byLabel : byOther;
-  const comments = [...page.timeline.head, ...(page.timeline.middle?.items ?? []), ...page.timeline.tail].flatMap((t) => (t.kind === "comment" ? [t.comment] : []));
-  const [who, html, readable] = await Promise.all([
-    named(s, [...issueIds(page.issue), ...timelineIds(page.timeline), ...said.map((x) => x.agentId)]),
-    bodies(s, place, [page.issue.body, ...comments.map((c) => c.body)]),
-    readableNames(s, [...new Set([...dependencyRepoIds(page.dependencies), ...sourceRepoIds(page.timeline, found.repoId)])]),
-  ]);
-  return {
-    page,
-    labels: byLabel?.labels ?? page.labels,
-    milestones: byMilestone?.milestones ?? page.milestones,
-    who,
-    readable,
-    html: new Map(comments.map((c, i): [number, string | undefined] => [c.commentId, html[i + 1]])),
-    issueHtml: html[0],
-    said,
-  };
+  // Found: a read that fails from here on is an error to try again, never "Not found".
+  return alreadyFound(me !== null, "This issue's conversation", async () => {
+    const narrowed = (q: string) => (q === "" ? null : onRepo(s, "repo triage lists", (a) => IssuesClient.readLists(a, found.repoId, num, q, 100)));
+    // One read answers both menus for one query: a second only when they're narrowed differently.
+    const [byLabel, byOther] = await Promise.all([narrowed(menuQ.labels), menuQ.milestones === menuQ.labels ? null : narrowed(menuQ.milestones)]);
+    const byMilestone = menuQ.milestones === menuQ.labels ? byLabel : byOther;
+    const comments = [...page.timeline.head, ...(page.timeline.middle?.items ?? []), ...page.timeline.tail].flatMap((t) => (t.kind === "comment" ? [t.comment] : []));
+    const [who, html, readable, deletable] = await Promise.all([
+      named(s, [...issueIds(page.issue), ...timelineIds(page.timeline), ...said.map((x) => x.agentId)]),
+      bodies(s, place, [page.issue.body, ...comments.map((c) => c.body)]),
+      readableNames(s, [...new Set([...dependencyRepoIds(page.dependencies), ...sourceRepoIds(page.timeline, found.repoId)])]),
+      deletableIn(s, found.repoId, name, [page.issue.body, ...comments.map((c) => c.body)], me !== null),
+    ]);
+    return {
+      page,
+      labels: byLabel?.labels ?? page.labels,
+      milestones: byMilestone?.milestones ?? page.milestones,
+      who,
+      readable,
+      html: new Map(comments.map((c, i): [number, string | undefined] => [c.commentId, html[i + 1]])),
+      issueHtml: html[0],
+      said,
+      deletable,
+    };
+  });
 });
 if (data instanceof Response) return data;
 // A pull request keeps its number for good.
@@ -151,16 +173,18 @@ const timeline = windowRuns(windowRows(win, (f) => withParam(Astro.url, TIMELINE
 );
 const editing = Astro.url.searchParams.get("edit") === "1" && can.can_edit.ok;
 // Each unticked checklist line in the description offers to become an issue of its own, to whoever may
-// edit it (promote's rule). A sub-issue takes triage: its author without it gets an issue the line names.
+// edit it (promote's rule): its words on hover with a mouse, a quiet icon at the line's end elsewhere
+// (styles/components/convert.css), so four tasks don't carry four rows of it. A sub-issue takes triage: its author without it gets an issue the line names.
 const convert = can.can_label.ok ? "Convert to sub-issue" : "Convert to issue";
 const bodyHtml =
   can.can_edit.ok && issue.body_html !== undefined
-    ? withConvert(issue.body_html, uncheckedItems(issue.body ?? ""), (_item, v) => `<form method="post" class="convert"><input type="hidden" name="action" value="promote"><input type="hidden" name="item" value="${v}"><button type="submit" class="btn btn-sm btn-invisible convert-b" aria-label="${convert}: ${v}">${convert}</button></form>`)
+    ? withConvert(issue.body_html, uncheckedItems(issue.body ?? ""), (_item, v) => `<form method="post" class="convert"><input type="hidden" name="action" value="promote"><input type="hidden" name="item" value="${v}"><button type="submit" class="btn btn-sm btn-invisible convert-b" aria-label="${convert}: ${v}" title="${convert}"><svg class="octicon convert-i" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">${ICONS["issue-opened"]}</svg><span class="convert-t">${convert}</span></button></form>`)
     : issue.body_html;
 // A comment's Edit and Delete: its author, or someone with write access (the API's rule: triage).
 const mayChange = (login: string) => me !== null && (me.name === login || can.can_label.ok);
 const editComment = Astro.url.searchParams.get("edit-comment");
 const deleteComment = Astro.url.searchParams.get("delete-comment");
+const deleteImage = Astro.url.searchParams.get("delete-image");
 // The pull requests that named this issue, newest first (lib/linked.ts).
 const pulls = linkedPulls(name, events);
 // Whom each agent here acts for, from its account (agent_owner on what it wrote).
@@ -176,68 +200,47 @@ const alsoMoving = moving.length === 2 ? moving[1] : undefined;
 const meName = me?.name;
 const assigned = issue.assignees.map((a) => a.login);
 const isMine = !!meName && assigned.includes(meName);
-// Said in a sentence, an agent reads by its own name and whom it acts for: "builder-1 for ada".
-const said = (u: (typeof issue.assignees)[number]): string => {
-  const owner = u.agent_owner?.login;
-  return owner !== undefined && u.login.startsWith(`${owner}/`) ? `${u.login.slice(owner.length + 1)} for ${owner}` : u.login;
-};
 const open = issue.state === "open";
 ---
 <Layout title={`${issue.title} · Issue #${issue.number} · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
-    <header class="issue-header stack">
-      {editing ? (
-        <Box title={`Edit issue #${issue.number}`} level={1}>
-          <form method="post" class="stack" action={here}>
-            <input type="hidden" name="action" value="edit" />
-            <input type="hidden" name="title_was" value={issue.title} />
-            <input type="hidden" name="body_was" value={issue.body ?? ""} />
-            <div class="field"><label for="edit-title">Title</label><input id="edit-title" name="title" data-keep="edit-title" type="text" required value={issue.title} maxlength="1024" /></div>
-            <div class="field"><label for="edit-body">Description</label><textarea id="edit-body" name="body" data-keep="edit-body" rows="8">{issue.body ?? ""}</textarea></div>
-            <div class="btn-group"><Button type="submit" variant="primary">Save</Button><Button href={here} data-keep-cancel="">Cancel</Button></div>
-          </form>
-        </Box>
-      ) : (
-        <div class="item-head-row">
-          <h1 class="item-head-title title-with-number"><TitleText text={issue.title} /> <span class="muted num">#{issue.number}</span></h1>
-          <p class="item-head-meta">
-            <IssueState state={issue.state} reason={issue.state_reason} />
-            <span><Who name={issue.user.login} kind={kindOf(issue.user)} showKind forWhom={owners.get(issue.user.login)} /> opened this{issue.created_at !== null && <> <Time at={ms(issue.created_at)} /></>}{issue.comments > 0 && ` · ${plural(issue.comments, "comment")}`}</span>
-          </p>
-          {/* On a phone or a tablet the sidebar comes after the whole conversation: whose it is in one
-              line here, with the rest (labels, what it cost, who's here) a tap away. */}
-          <p class="issue-facts small"><span>{issue.assignees.length > 0 ? <>Assigned to {names(issue.assignees.map(said))}</> : "No one assigned"}</span>{open && issue.blocked && <><span aria-hidden="true">·</span><a href="#side-parent"><Blocked /></a></>}<span aria-hidden="true">·</span><a href="#side-assignees">Details</a></p>
-          {open && (isMine ? (
-            <NextBand tone="author" icon="person" mine>
-              <strong>Assigned to you.</strong>{moving[0] ? <> Linked pull request: <a href={pullPath(name, moving[0].src.number)}>#{moving[0].src.number}</a>{moving[0].by !== null && ` by ${moving[0].by.login}`}.</> : assigned.length > 1 ? <> With {names(issue.assignees.filter((u) => u.login !== meName).map(said))}.</> : null}
-              <a slot="action" class="btn btn-sm" href="#new-comment">Comment</a>
-            </NextBand>
-          ) : moving[0] ? (
-            <NextBand tone="progress" icon="git-pull-request">
-              <span>Linked pull request: <a href={pullPath(name, moving[0].src.number)}>{moving[0].src.title} <span class="muted">#{moving[0].src.number}</span></a>{moving[0].by !== null && ` by ${moving[0].by.login}`}.{alsoMoving !== undefined ? <> Also mentioned in #{alsoMoving.src.number}{alsoMoving.by !== null && ` by ${alsoMoving.by.login}`}.</> : moving.length > 2 ? <> {moving.length - 1} more pull requests mention it.</> : null}</span>
-            </NextBand>
-          ) : null)}
-          <div class="btn-group item-head-acts">
-            {can.can_edit.ok && <Button size="sm" href={`${here}?edit=1`}>Edit</Button>}
-            {me !== null && viewerCan(repo, "issues:write") && <Button size="sm" href={newIssuePath(name)}>New issue</Button>}
-          </div>
-        </div>
-      )}
-      <OnIt said={data.said} who={data.who} repo={name} />
-      {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    </header>
+    <ItemHead class="issue-header" noun="issue" number={issue.number} title={issue.title} editing={editing ? { body: issue.body ?? "", here } : undefined} note={note}>
+      <Fragment slot="meta">
+        <IssueState state={issue.state} reason={issue.state_reason} />
+        <span><Who name={issue.user.login} kind={kindOf(issue.user)} showKind forWhom={owners.get(issue.user.login)} /> opened this{issue.created_at !== null && <> <Time at={ms(issue.created_at)} /></>}{issue.comments > 0 && ` · ${plural(issue.comments, "comment")}`}</span>
+      </Fragment>
+      {/* On a phone or a tablet the sidebar comes after the whole conversation: whose it is in one
+          line here, with the rest (labels, what it cost, who's here) a tap away. */}
+      <p slot="facts" class="facts-line issue-facts small"><span>{issue.assignees.length > 0 ? <>Assigned to {names(issue.assignees.map((u) => sentenceName(u, naming)))}</> : "No one assigned"}</span>{open && issue.blocked && <a href="#side-parent"><Blocked /></a>}<a href="#side-assignees">Details</a></p>
+      <Fragment slot="next">
+        {open && (isMine ? (
+          <NextBand tone="author" icon="person" mine>
+            <strong>Assigned to you.</strong>{moving[0] ? <> Linked pull request: <a href={pullPath(name, moving[0].src.number)}>#{moving[0].src.number}</a>{moving[0].by !== null && ` by ${agentNamed(moving[0].by.login, undefined, naming.where, naming.me).shown}`}.</> : assigned.length > 1 ? <> With {names(issue.assignees.filter((u) => u.login !== meName).map((u) => sentenceName(u, naming)))}.</> : null}
+            <a slot="action" class="btn btn-sm" href="#new-comment">Comment</a>
+          </NextBand>
+        ) : moving[0] ? (
+          <NextBand tone="progress" icon="git-pull-request">
+            <span>Linked pull request: <a href={pullPath(name, moving[0].src.number)}>{moving[0].src.title} <span class="muted">#{moving[0].src.number}</span></a>{moving[0].by !== null && ` by ${agentNamed(moving[0].by.login, undefined, naming.where, naming.me).shown}`}.{alsoMoving !== undefined ? <> Also mentioned in #{alsoMoving.src.number}{alsoMoving.by !== null && ` by ${agentNamed(alsoMoving.by.login, undefined, naming.where, naming.me).shown}`}.</> : moving.length > 2 ? <> {moving.length - 1} more pull requests mention it.</> : null}</span>
+          </NextBand>
+        ) : null)}
+      </Fragment>
+      {can.can_edit.ok && <Button slot="acts" size="sm" href={`${here}?edit=1`}>Edit</Button>}
+      {me !== null && viewerCan(repo, "issues:write") && <Button slot="acts" size="sm" href={newIssuePath(name)}>New issue</Button>}
+      <OnIt slot="news" said={data.said} who={data.who} repo={name} />
+    </ItemHead>
 
     <div class="cols">
       <div class="conv-col">
         <section aria-labelledby="conv-h" class="conv" id="comments">
           <h2 id="conv-h" class="sr-only">Conversation</h2>
-          <Comment id="issue-body" user={issue.user} forWhom={owners.get(issue.user.login)} via={issue.via ?? undefined} at={issue.created_at} verb="opened this" body={issue.body} html={bodyHtml} reactions={issue.reactions} target={`issue:${issue.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1` } : undefined} />
+          <Comment id="issue-body" user={issue.user} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(issue.user.login)} via={issue.via ?? undefined} at={issue.created_at} verb="opened this" body={issue.body} html={bodyHtml} reactions={issue.reactions} target={`issue:${issue.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1` } : undefined} />
           <ol class="conv-list" data-more-list="timeline">
             {timeline.map((x) => "more" in x ? (
               <MoreRow list="timeline" n={x.more.n} noun={["item", "items"]} href={x.more.href} kind={x.more.kind} tone="rail" />
             ) : ((it, chunk) => it.k === "comment" ? (
               <li class="tl-c" {...chunkAttrs(chunk)}><Comment id={`issuecomment-${it.c.id}`} reach={it.c.reach} heard={heardBy(it.c, Astro.locals.me?.name ?? null)} user={it.c.user} forWhom={owners.get(it.c.user.login)} via={it.c.via ?? undefined} at={it.c.created_at} edited={it.c.created_at !== null && ms(it.c.updated_at) > ms(it.c.created_at) ? it.c.updated_at : null} body={it.c.body} html={it.c.body_html}
-                actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete` } : undefined}
+                images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined}
+                  actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete` } : undefined}
                 editing={mayChange(it.c.user.login) && editComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}` } : undefined}
                 deleting={mayChange(it.c.user.login) && deleteComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}`, consequence: "It's gone for everyone, with its reactions." } : undefined} reactions={it.c.reactions} target={`comment:${it.c.id}`} canReact={can.can_comment.ok} isAuthor={isAuthor(it.c.user.login)} /></li>
             ) : it.k === "event" ? <EventRow repo={name} e={it.e} milestones={msNames} chunk={chunk} /> : null)(x.it, x.chunk))}
@@ -245,20 +248,12 @@ const open = issue.state === "open";
         </section>
         <Locked locked={issue.locked} />
         {/* Locked to the viewer: the line above says why, and there's nothing to compose. */}
-        {!(issue.locked && !can.can_comment.ok) && (me ? (
-          <div class="gutter-item" id="new-comment">
-            <span class="gutter-mark"><IdentityMark name={me.name} kind={me.kind} size={32} /></span>
-            <Composer noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number }} />
-          </div>
-        ) : (
-          // Signed out, "Sign in to comment" keeps the gutter too, so the rail ends at the last
-          // comment rather than running through it.
-          <div class="gutter-item"><span class="gutter-mark" aria-hidden="true"></span><Composer noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number }} /></div>
-        ))}
+        {!(issue.locked && !can.can_comment.ok) && <Composer noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number }} />}
       </div>
       <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
         {/* GitHub's order: the facts first (Assignees … Milestone, the Sidebar's own), then
             Development, what it cost, Notifications, and who's here last. */}
+        {s.viewerId !== null && <SideProjects slot="end" server:defer repo={name} repoId={found.repoId} ownerId={found.view.repo.ownerId} number={issue.number} canAdd={can.can_label.ok} action={here} />}
         <SideLinked slot="end" repo={name} pulls={pulls} />
         {s.viewerId !== null && <IssueSpent slot="end" server:defer repoId={found.repoId} issue={{ number: issue.number }} />}
         <SideSubscribe slot="end" subscription={data.page.viewer.subscription} noun="issue" action={here} />
@@ -269,26 +264,7 @@ const open = issue.state === "open";
 </Layout>
 
 <style>
-  .issue-facts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 0; color: var(--fg-muted); }
+  .issue-facts { row-gap: var(--space-pair); margin: 0; color: var(--fg-muted); }
   .issue-facts > span:first-child { color: var(--fg-default); }
   @media (min-width: 64rem) { .issue-facts { display: none; } }
-  /* Convert to sub-issue. Where there's a fine pointer it follows its checklist line, shown on hover or
-     focus; on touch it's always there, on a row of its own under the line, its words where the
-     line's wrapped text starts. */
-  .conv :global(.convert-b) { font-size: var(--text-sm); color: var(--fg-muted); } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
-  .conv :global(form.convert) { display: block; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
-  .conv :global(form.convert .convert-b) { padding-inline: 0; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
-  /* With a fine pointer in a window of 40rem and more, it follows its line's text, out of the flow,
-     so showing it moves nothing: the form is a zero-width box right after the text, and the button
-     hangs from it over padding the line keeps for it. In a narrower window that room would cost the
-     text too much, so it's a row of its own there, always shown, as on touch. */
-  @media (hover: hover) and (pointer: fine) and (width >= 40rem) {
-    .conv :global(li:has(> form.convert)) { padding-inline-end: 11rem; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
-    .conv :global(li > form.convert) { display: inline-block; position: relative; inline-size: 0; block-size: 1lh; vertical-align: top; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
-    /* The gap is margin, not padding, so the focus ring keeps clear of the last word; the button is
-       one line tall with its ring inside it, so the ring keeps clear of the line above too. */
-    .conv :global(li > form.convert .convert-b) { position: absolute; inset-inline-start: 0; margin-inline-start: var(--space-2); top: 50%; translate: 0 -50%; white-space: nowrap; padding-inline: var(--space-1); min-height: 1lh; --focus-offset: -2px; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
-    .conv :global(li:not(:hover):not(:focus-within) > form.convert) { opacity: 0; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
-    .conv :global(li:not(:hover):not(:focus-within) > form.convert .convert-b) { pointer-events: none; } /* global: reaches into the timeline's convert form; waits for a variant (#392) */
-  }
 </style>

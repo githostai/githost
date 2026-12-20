@@ -672,10 +672,16 @@ async function listArtifacts(
   runId: string | undefined,
 ): Promise<Response> {
   const deps = await depsOf(call, READ_METER);
-  const url = new URL(call.request.url);
-  return json(
-    await Ci.listArtifacts(deps, owner, name, runId, url.searchParams),
+  const named = call.url.searchParams.get("name");
+  const page = await Ci.listArtifacts(
+    deps,
+    owner,
+    name,
+    runId,
+    named === null || named === "" ? undefined : named,
+    pageQueryOf(call.url),
   );
+  return linkedResponse(deps.origin, call.url, page.body, page.next);
 }
 
 /** @route GET /api/v3/repos/:owner/:repo/actions/artifacts/:artifact_id */
@@ -809,6 +815,18 @@ async function getRun(
 ): Promise<Response> {
   const deps = await depsOf(call, READ_METER);
   return json(await Actions.getRun(deps, owner, name, runId));
+}
+
+/** @route DELETE /api/v3/repos/:owner/:repo/actions/runs/:run_id */
+async function deleteRun(
+  call: RestCall,
+  owner: string,
+  name: string,
+  runId: string,
+): Promise<Response> {
+  const { deps } = await writing(call);
+  await Actions.deleteRun(deps, owner, name, runId);
+  return new Response(null, { status: 204 });
 }
 
 /**
@@ -1040,6 +1058,7 @@ export {
   listBranches,
   listRulesets,
   deleteArtifact,
+  deleteRun,
   getArtifact,
   getArtifactZip,
   listArtifacts,

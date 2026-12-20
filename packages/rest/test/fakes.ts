@@ -495,6 +495,7 @@ const entry = (
   visibility,
   createdAt: Date.UTC(2026, 0, (repoId % 28) + 1),
   description: null,
+  topics: [],
   defaultBranch: "main",
   parentId: null,
   updatedAt: Date.UTC(2026, 0, (repoId % 28) + 1),
@@ -780,11 +781,11 @@ function tenantHandler(
         paths: null,
         limitedBy: { accountId: MONA, role: "write" },
       },
-      // Two helper made, with no role of their own: its role. The second retired at its home.
+      // Two helper made, each with a role of its own. The second has retired.
       ...[AGENT + 1, AGENT + 2].map((accountId): Reach.Person => ({
         accountId,
         role: "write",
-        sources: [{ kind: "maker", maker: AGENT, role: "write" }],
+        sources: [{ kind: "direct", role: "write" }],
         refs: null,
         paths: null,
         limitedBy: null,
@@ -924,15 +925,21 @@ function readsHandler(
   }
   if (method === "GET" && url.pathname === "/reads/search") {
     READS_ASKED.push(url);
-    // Three matches: two of hubber's and octo-org's private docs; counted.
+    // Three matches: two of hubber's and octo-org's private docs; counted. Paged as repo's reads
+    // page: `r<n>` (ranked) or `s<n>` (by cursor) resumes after the first n.
+    const repos = [
+      entry(WEB, "web", HUBBER, "hubber", "public"),
+      entry(DOCS, "docs", ORG, "octo-org", "private", "admin"),
+      entry(BLANK, "blank", HUBBER, "hubber", "public"),
+    ];
+    const from = Number(url.searchParams.get("cursor")?.slice(1) ?? "0");
+    const to = from + Number(url.searchParams.get("limit") ?? "30");
     return {
-      repos: [
-        entry(WEB, "web", HUBBER, "hubber", "public"),
-        entry(DOCS, "docs", ORG, "octo-org", "private", "admin"),
-        entry(BLANK, "blank", HUBBER, "hubber", "public"),
-      ].slice(0, Number(url.searchParams.get("limit") ?? "30")),
-      cursor: null,
-      total: { count: 3, capped: false },
+      repos: repos.slice(from, to),
+      cursor: to < repos.length ? "s" + String(to) : null,
+      ...(url.searchParams.get("count") === "1"
+        ? { total: { count: repos.length, capped: false } }
+        : {}),
     };
   }
   if (method === "GET" && url.pathname === "/reads/reviews") {
@@ -978,7 +985,6 @@ const repoViews = new Map<number, Repo.View>([
       openPulls: 2,
       openIssues: 3,
       inside: true,
-      record: false,
       usage: null,
     },
   ],
@@ -991,7 +997,6 @@ const repoViews = new Map<number, Repo.View>([
       protectedRefs: [],
       openPulls: 0,
       inside: true,
-      record: false,
       usage: null,
     },
   ],
@@ -1005,7 +1010,6 @@ const repoViews = new Map<number, Repo.View>([
       protectedRefs: [],
       openPulls: 0,
       inside: true,
-      record: false,
       usage: null,
     },
   ],
@@ -1494,7 +1498,7 @@ function ci(
     const per = Number(asked["per_page"] ?? 100);
     return {
       items: all.slice((page - 1) * per, page * per),
-      total: all.length,
+      more: page * per < all.length,
     };
   }
   if (path.startsWith("/protection/")) {
@@ -1546,6 +1550,12 @@ function collabHandler(calls: CollabCall[]): Handler {
       return { ...repoFixture, ...asked };
     if (url.pathname === "/" && method === "DELETE") return null;
     if (url.pathname === "/restore" && method === "POST") return repoFixture;
+    if (url.pathname === "/transfer" && method === "POST")
+      return {
+        ...repoFixture,
+        ownerId: asked["to"],
+        tenantId: asked["toTenant"],
+      };
     if (url.pathname === "/purge" && method === "POST") return null;
     // A commit through the API (auto_init's first one): what the Repo answers.
     if (url.pathname === "/commits" && method === "POST")

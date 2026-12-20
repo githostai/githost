@@ -133,16 +133,14 @@ export function applyAspectMigrations(
 /**
  * Whether this object's storage has table `name`: a read of the schema, which writes nothing. A
  * Domain asks before migrating, so a request that reaches an object nobody constructed (an id
- * that names nothing) leaves no storage behind (backend-domain: construction is explicit).
+ * that names nothing) leaves no storage behind (backend-domain: construction is explicit). By the
+ * table's first column, one row or none: `sqlite_master` has no index to find a name by, so asking
+ * it reads every table, index and trigger the object has.
  */
 export function hasTable(sql: SqlStorage, name: string): boolean {
   return (
-    sql
-      .exec(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-        name,
-      )
-      .toArray().length > 0
+    sql.exec("SELECT 1 FROM pragma_table_info(?) LIMIT 1", name).toArray()
+      .length > 0
   );
 }
 
@@ -208,6 +206,13 @@ function recordedAny(sql: SqlStorage, aspects: readonly string[]): boolean {
 export interface SchemaOptions {
   readonly name?: string;
   readonly apply?: Apply;
+  /**
+   * Whether something is building this object a step at a time, at another list than this one (a
+   * restore's commit, at its export's migrations). Then it isn't built, and nothing brings it forward
+   * until `build()`. Asked only when the version row isn't this build's, so a built object never pays
+   * for it.
+   */
+  readonly held?: () => boolean;
 }
 
 /** What brings storage up to a list (applyAspectMigrations, or a Domain's wrapper of it). */
@@ -217,7 +222,7 @@ export type Apply = (
 ) => unknown;
 
 /**
- * A Durable Object's schema, checked once per wake (MECHANISMS.md rule 2, backend-domain's
+ * A Durable Object's schema, checked once per wake (the wiki's What-githost-may-cost, rule 2, backend-domain's
  * "migrations on every wake"). The first `built()` of a wake reads one row, `_schema`'s version,
  * and compares it with this build's (`schemaVersion` of the list); only when they differ does it
  * read `_migrations` and apply what's new. The answer is held in memory, so every later request
@@ -235,7 +240,7 @@ export type Apply = (
  * repository's keys, a level's codespace secrets, or both), each checked and built on its own.
  *
  * Measured in workerd: `PRAGMA user_version` would do it in no rows, but Durable Object SQLite
- * refuses it (SQLITE_AUTH); a `sqlite_master` lookup (the old hasTable) reads every table and
+ * refuses it (SQLITE_AUTH); a `sqlite_master` lookup reads every table and
  * index the object has, about 200 rows on a Repo. One row it is.
  */
 export class Schema {
@@ -245,6 +250,7 @@ export class Schema {
   readonly #apply: Apply;
   /** True once this wake has seen the schema current; never caches false (construction flips it). */
   #current = false;
+  readonly #held: (() => boolean) | undefined;
 
   /**
    * `name` keys the version row (one per schema an object holds; "domain" for a Domain's own).
@@ -254,12 +260,17 @@ export class Schema {
   constructor(
     storage: DurableObjectStorage,
     list: readonly Migration[],
-    { name = "domain", apply = applyAspectMigrations }: SchemaOptions = {},
+    {
+      name = "domain",
+      apply = applyAspectMigrations,
+      held,
+    }: SchemaOptions = {},
   ) {
     this.#storage = storage;
     this.#list = list;
     this.#name = name;
     this.#apply = apply;
+    this.#held = held;
   }
 
   /**
@@ -280,6 +291,7 @@ export class Schema {
       !recordedAny(sql, [...new Set(this.#list.map((m) => m.aspect))])
     )
       return false;
+    if (this.#held?.() === true) return false;
     this.build();
     return true;
   }

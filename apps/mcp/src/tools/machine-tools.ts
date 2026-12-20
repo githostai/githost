@@ -61,10 +61,14 @@ const beginSession: Tool = {
         { nativeId, machine: { id, name } },
       ),
     );
+    // Whose run it is, on which githost: the plugin keeps every agent's conversations on a machine in
+    // one store, and sends only its own (plugins/githost/hooks/register.ts parseBegun).
     return toolResult(false, {
       session: begun.session,
       transcripts: begun.transcripts,
       again: begun.again,
+      agent_id: ctx.principal.id,
+      origin: ctx.links,
     });
   },
 };

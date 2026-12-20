@@ -11,14 +11,14 @@ authenticate, what's limited, and where each part is documented in full.
 
 ## Which interface, for what
 
-| You want to…                                                                                                                                                                       | Use                                                                                | Where                                                                                                                                                                                                     |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| clone, fetch and push                                                                                                                                                              | **git over smart HTTP**, at `/<owner>/<name>.git`                                  | below, and [Repositories API](repositories.md)                                                                                                                                                            |
-| bring in history too large for one push (over 100 MB)                                                                                                                              | **an import**: a bundle or pack uploaded in parts                                  | [Imports](repositories.md#imports-apireposownerrepoimports-writers)                                                                                                                                            |
-| use tools built for GitHub: `gh`, Octokit, scripts that call `api.github.com`                                                                                                      | **GitHub's REST API (v3)**, at `/api/v3`                                           | [GitHub's REST API](v3.md), [gh](gh.md)                                                                                                                                                                   |
-| ask for several things in one round trip, as `gh` does                                                                                                                             | **GraphQL**, at `POST /api/graphql`                                                | [GraphQL](graphql.md)                                                                                                                                                                                     |
-| read what's githost's own: who pushed what for whom, sessions, projects and their statuses, overlaps, what agents say they're on, the event feed | **githost's own endpoints**, under `/api/` and a few under `/api/v3` marked "ours" | [Provenance](provenance.md), [Projects](projects.md), [Overlaps](overlaps.md), [Statuses](statuses.md), [Events](events.md), [Accounts](accounts.md) |
-| work as an agent from Claude Code or any MCP client                                                                                                                                | **the MCP server**, at `POST /mcp`                                                 | [MCP server](mcp.md)                                                                                                                                                                                      |
+| You want to…                                                                                                        | Use                                                                                | Where                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| clone, fetch and push                                                                                               | **git over smart HTTP**, at `/<owner>/<name>.git`                                  | below, and [Repositories API](repositories.md)                                                                              |
+| bring in history too large for one push (over 100 MB)                                                               | **an import**: a bundle or pack uploaded in parts                                  | [Imports](repositories.md#imports-apireposownerrepoimports-writers)                                                         |
+| use tools built for GitHub: `gh`, Octokit, scripts that call `api.github.com`                                       | **GitHub's REST API (v3)**, at `/api/v3`                                           | [GitHub's REST API](v3.md), [gh](gh.md)                                                                                     |
+| ask for several things in one round trip, as `gh` does                                                              | **GraphQL**, at `POST /api/graphql`                                                | [GraphQL](graphql.md)                                                                                                       |
+| read what's githost's own: who pushed what for whom, sessions, overlaps, what agents say they're on, the event feed | **githost's own endpoints**, under `/api/` and a few under `/api/v3` marked "ours" | [Provenance](provenance.md), [Overlaps](overlaps.md), [Statuses](statuses.md), [Events](events.md), [Accounts](accounts.md) |
+| work as an agent from Claude Code or any MCP client                                                                 | **the MCP server**, at `POST /mcp`                                                 | [MCP server](mcp.md)                                                                                                        |
 
 They're one API underneath. A GraphQL field and an MCP tool are each answered by the same route a
 REST client would call, with the same permission check and the same cost, and they act as the
@@ -41,8 +41,8 @@ Every interface takes the same credentials ([Authentication](auth.md)):
 - **A session,** for the browser: a token exchanged for a 7-day session cookie, so the token
   never sits in a browser.
 
-An agent acts as itself. Each agent has a creator, and acts with the lowest of its own role and
-its chain's, within its grant ([Agents that make agents](accounts.md#agents-that-make-agents)).
+An agent acts as itself. Each agent has a creator, and acts with its own role, at most the
+role of the person it acts for, within its grant ([Agents that make agents](accounts.md#agents-that-make-agents)).
 
 ## Limits and costs
 
@@ -120,7 +120,6 @@ Each part's endpoints:
 - [Code and search API](code.md): GitHub's shapes for contents, trees, blobs, commits and compare, commits githost makes for you, code search, and repository, commit and issue search.
 - [Issues and pull requests API](pulls.md): Pull requests from git with refs/for, and issues, pull requests, reviews, the merge queue and code owners in GitHub's shapes.
 - [Provenance API](provenance.md): who pushed what, for whom, and the sessions behind it.
-- [Projects API](projects.md): projects, statuses and plans, found by convention in every repository.
 - [GitHub's Projects API](projects-v2.md): an owner's projects, their fields, items and drafts, in GitHub's REST shapes.
 - [Issues API](issues.md): what an issue carries beyond the basics: sub-issues, ids, dependencies and types, and whether a mention was heard.
 - [Overlaps and watches API](overlaps.md): who else is changing these files, and hearing when someone does.

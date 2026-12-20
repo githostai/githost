@@ -9,6 +9,12 @@
 // The answers are compact, for a model: logins for ids, ISO times, the page's URL. They become
 // rest's shared shapes when rest's issues area lands.
 import { failureOf } from "../failure.ts";
+import {
+  IMAGES_SCHEMA,
+  MAX_IMAGES,
+  imagesOf,
+  withImages,
+} from "./image-kit.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { namedByIds, repoAndLogins, type Named } from "@githost/directory/read";
 import * as InboxClient from "@githost/repo/inbox";
@@ -943,7 +949,7 @@ const updateIssue: Tool = {
   name: "update_issue",
   title: "Update an issue",
   description:
-    "Changes an issue as you: its title or body (its author, or triage and up), its state (close as completed or not_planned, or reopen), its labels or its assignees (each replaced whole) or its issue type (`type`, by name; triage). Where it stands in a Project is the Project's (project_set_item). `parent` makes an issue a sub-issue of another, moving it from any parent it had, and null takes it from its parent (GitHub's sub-issues; triage). `add_blocked_by` and `remove_blocked_by` change which issues here block it (GitHub's issue dependencies; triage): it's blocked while one of them is open. `add_blocked_by_elsewhere` or `remove_blocked_by_elsewhere` does the same for one issue in another repository, of this owner or another owner's public one, with triage there too, in a call of its own. Pass only what changes.",
+    "Changes an issue as you: its title or body (its author, or triage and up), its state (close as completed or not_planned, or reopen), its labels or its assignees (each replaced whole) or its issue type (`type`, by name; triage). When you close one yourself, first say in a comment what's different now, in a sentence anybody could follow. People read it on your page, beside the title. Where it stands in a Project is the Project's (project_set_item). `parent` makes an issue a sub-issue of another, moving it from any parent it had, and null takes it from its parent (GitHub's sub-issues; triage). `add_blocked_by` and `remove_blocked_by` change which issues here block it (GitHub's issue dependencies; triage): it's blocked while one of them is open. `add_blocked_by_elsewhere` or `remove_blocked_by_elsewhere` does the same for one issue in another repository, of this owner or another owner's public one, with triage there too, in a call of its own. Pass only what changes.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -1271,7 +1277,7 @@ const comment: Tool = {
   name: "comment",
   title: "Comment on an issue",
   description:
-    "Adds a comment as you to an issue or a pull request's conversation. With `in_reply_to`, it answers a comment on a line of a pull request, in its thread; `resolve: true` also settles the thread, for the pull request's author or someone who can write there. @mentions notify who they name.",
+    "Adds a comment as you to an issue or a pull request's conversation. With `in_reply_to`, it answers a comment on a line of a pull request, in its thread; `resolve: true` also settles the thread, for the pull request's author or someone who can write there. @mentions notify who they name. `images` shows screenshots in it, from your disk with githost's Claude Code plugin (`path`) or as bytes.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -1288,14 +1294,15 @@ const comment: Tool = {
         description:
           "With in_reply_to: settle the thread too. Without text, only settle it.",
       },
+      images: IMAGES_SCHEMA,
     },
     // Text too, unless it only settles a thread.
     ["repo", "number"],
   ),
   annotations: { title: "Comment on an issue", ...WRITE_ONCE },
   purpose: COLLAB_PURPOSE,
-  // The directory batch, the comment, the thread settled.
-  bound: 3,
+  // The directory batch, the comment, the thread settled, and one upload an image.
+  bound: 3 + MAX_IMAGES,
   write: true,
   tells: true,
   async handler(a, ctx) {
@@ -1303,7 +1310,9 @@ const comment: Tool = {
     if (typeof r === "string") return badArguments(r);
     const number = positive(a, "number");
     if (typeof number === "string") return badArguments(number);
-    const body = str(a, "markdown");
+    const images = imagesOf(a);
+    if (typeof images === "string") return badArguments(images);
+    const said = str(a, "markdown");
     const inReplyTo =
       a["in_reply_to"] == null ? undefined : positive(a, "in_reply_to");
     if (typeof inReplyTo === "string") return badArguments(inReplyTo);
@@ -1311,17 +1320,22 @@ const comment: Tool = {
       return badArguments(
         "resolve goes with in_reply_to: the thread it settles",
       );
-    if (body === undefined && a["resolve"] !== true)
+    if (said === undefined && a["resolve"] !== true && images.length === 0)
       return badArguments("markdown is required");
     const full = r.owner + "/" + r.name;
     const names = await resolve(
       ctx,
       r.owner,
       r.name,
-      mentionLogins(body, full),
+      mentionLogins(said, full),
     );
     if (isResult(names)) return names;
     const repoId = names.repo.id;
+    // The images go up first, so the text that shows them is written once, whole.
+    const body =
+      images.length === 0
+        ? said
+        : await withImages(ctx, repoId, full, said ?? "", images);
     if (inReplyTo !== undefined)
       return await answerLine(ctx, repoId, number, {
         inReplyTo,

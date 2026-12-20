@@ -1,6 +1,6 @@
-// A repository page's own reads, on the target clients: the repository as the header and the code
-// pages read it (lib/api.ts RepoDetail, which the gateway's GET /api/repos/:repo answered), and
-// its branches and tags for the ref pickers (lib/api.ts Ref[], the gateway's GET .../refs).
+// A repository page's own reads, on repo's clients: the repository as the header and the code
+// pages read it (lib/api.ts RepoDetail), and
+// its branches and tags for the ref pickers (lib/api.ts Ref[]).
 //
 // Bounds, in subrequests: readRepo 2 (the directory's name lookup, the Repo object's view, which
 // itself asks the payer's Tenant at most twice);
@@ -41,7 +41,7 @@ const RANK: readonly Repo.Permission[] = [
 const atLeast = (p: Repo.Permission | null, q: Repo.Permission): boolean =>
   p !== null && RANK.indexOf(p) >= RANK.indexOf(q);
 
-/** The gateway's three-role view of a permission (lib/can.ts reads both). */
+/** A permission as one of three roles (lib/collab.ts words its refusals by it). */
 function roleOf(p: Repo.Permission | null): Role {
   return atLeast(p, "maintain")
     ? "admin"
@@ -183,6 +183,7 @@ export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
     owner: d.owner,
     id: d.id,
     description: view.repo.description,
+    topics: view.repo.topics,
     // The header knows public and private; an internal repository isn't public, so it reads private.
     visibility: view.repo.visibility === "public" ? "public" : "private",
     url:
@@ -193,9 +194,10 @@ export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
       encodeURIComponent(d.name) +
       ".git",
     archived: view.repo.settings.archived,
+    archivedAt: view.repo.archivedAt,
     role: roleOf(p),
     permissions: permissionsOf(p),
-    // The pages read the default branch as the gateway named it: the full ref.
+    // The pages read the default branch as its full ref.
     defaultBranch: view.empty
       ? null
       : view.repo.defaultBranch.startsWith("refs/")
@@ -207,6 +209,7 @@ export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
     has_wiki: view.repo.settings.hasWiki,
     open_issues: view.openIssues,
     forks_count: view.forksCount ?? 0,
+    subscribed: view.subscribed === true,
     // Everyone who can read it may open its Agents page once an administrator says so; until then,
     // those with a role in it.
     agents_page: view.repo.settings.publicStatuses || view.inside,

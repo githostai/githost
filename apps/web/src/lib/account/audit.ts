@@ -3,12 +3,13 @@
 // owner, so a page never shows it to a member.
 //
 // The Tenant names everyone and every team an entry names: as they were called then, or as now where
-// the log kept no name. Where neither is there (a team since deleted, a directory that didn't answer),
-// the sentence says the number.
+// the log kept no name, and a Project by its title as now. Where neither is there (a team or a Project
+// since deleted, a directory that didn't answer), the sentence says the number.
 //
 // Bounds, in subrequests: auditOf 1 (the Tenant).
 
 import { modelLabel } from "@githost/lib/agent-model";
+import { RESTORED_ORIGIN } from "@githost/lib/audit";
 import type * as Audit from "@githost/lib/audit";
 import * as Tenant from "@githost/repo/tenant";
 import { moment } from "../format.ts";
@@ -42,6 +43,8 @@ export interface AuditRow {
   readonly sentence: string;
   /** What moved, field by field, in words: the entry keeps its whole state, the page shows the part that moved. */
   readonly changes: readonly AuditChange[];
+  /** Put back from a backup by a restore of the instance, rather than written here. */
+  readonly restored: boolean;
 }
 
 /** One field that moved: its name and both sides in words ("—" where it wasn't there). */
@@ -96,6 +99,7 @@ const WHY: Readonly<Record<string, string>> = {
   "with-repository": "with the repository it belongs to",
   "maker-shut-out": "as its maker was shut out",
   "maker-left": "as its maker left the organization",
+  "maker-demoted": "as its maker is no longer an owner of the organization",
   "adopted-above": "as an agent above it was adopted",
   retired: "as the agent was retired",
   "agent-retired": "as the agent was retired",
@@ -136,6 +140,14 @@ const FIELD: Readonly<Record<string, string>> = {
   givenAt: "Given",
   savedBy: "Saved by",
   savedAt: "Saved",
+};
+/** A goal's states in words (auth's goal.ts); one not listed reads as its own word. */
+const GOAL_STATE: Readonly<Record<string, string>> = {
+  working: "working on it",
+  says_done: "says it's done",
+  idle: "resting",
+  done: "done",
+  cleared: "cleared",
 };
 /** A grant's own words for a field, where another kind's differ: a choice's effort is what it runs at. */
 const GRANT_FIELD: Readonly<Record<string, string>> = {
@@ -221,6 +233,8 @@ function valueWords(
   if (typeof v === "number" && k.endsWith("By")) return named(v);
   if (typeof v === "number" && k === "allotted")
     return `$${(v / 1e6).toFixed(2)}`;
+  if (what === "goal" && k === "state" && typeof v === "string")
+    return GOAL_STATE[v] ?? v;
   if (typeof v === "string")
     return k === "role" || k === "base" ? (roleWord(v) ?? v) : v;
   if (Array.isArray(v) && v.every((x) => typeof x === "string"))
@@ -324,10 +338,10 @@ function sentenceOf(
       if (made)
         return `${by} gave ${who} ${role(after) ?? "a role"} on ${r.on}`;
       if (gone)
-        return `${by} took ${who}’s ${role(before) ?? "role"} on ${r.on} away`;
+        return `${by} took ${who}'s ${role(before) ?? "role"} on ${r.on} away`;
       return role(before) !== role(after)
-        ? `${by} changed ${who}’s role on ${r.on} from ${role(before) ?? "none"} to ${role(after) ?? "none"}`
-        : `${by} changed what ${who}’s ${role(after) ?? "role"} on ${r.on} reaches`;
+        ? `${by} changed ${who}'s role on ${r.on} from ${role(before) ?? "none"} to ${role(after) ?? "none"}`
+        : `${by} changed what ${who}'s ${role(after) ?? "role"} on ${r.on} reaches`;
     case "member":
       if (made && accepted)
         return `${who} joined ${r.on} as ${lower(after, "member")} by accepting an invitation`;
@@ -339,8 +353,8 @@ function sentenceOf(
       if (made)
         return `${by} invited ${who} to ${r.on} as ${lower(after, "member")}`;
       if (gone && accepted) return `${who} accepted an invitation to ${r.on}`;
-      if (gone) return `${who}’s invitation to ${r.on} ended`;
-      return `${by} changed ${who}’s invitation to ${r.on}`;
+      if (gone) return `${who}'s invitation to ${r.on} ended`;
+      return `${by} changed ${who}'s invitation to ${r.on}`;
     case "base-role":
       return made
         ? `${by} set what everyone in ${r.on} gets to ${role(after) ?? "none"}`
@@ -358,17 +372,21 @@ function sentenceOf(
     }
     case "bypass":
       return `${by} went past a branch rule on ${r.on}`;
+    case "run": {
+      const n = before?.["number"];
+      return `${by} deleted workflow run${typeof n === "number" ? ` #${String(n)}` : ""} from ${r.on}`;
+    }
     case "token":
       return `${by} ${made ? "made" : gone ? "revoked" : "changed"} a token for ${who}`;
     case "grant":
       return made
         ? `${by} set what ${r.on} may do`
         : gone
-          ? `${by} took ${r.on}’s grant away`
+          ? `${by} took ${r.on}'s grant away`
           : `${by} changed what ${r.on} may do`;
     case "stop":
       return gone
-        ? `${by} lifted ${r.on}’s suspension`
+        ? `${by} lifted ${r.on}'s suspension`
         : `${by} suspended ${r.on}`;
     case "creator": {
       const to = after?.["creator"];
@@ -380,7 +398,7 @@ function sentenceOf(
     case "goal":
       return made
         ? `${by} gave ${r.on} a goal`
-        : `${by} changed ${r.on}’s goal`;
+        : `${by} changed ${r.on}'s goal`;
     case "agent": {
       const end = ENDINGS.find(
         (e) => !made && !gone && before[e.field] !== after[e.field],
@@ -400,7 +418,7 @@ function sentenceOf(
         ? `${by} added ${who} to ${r.on}`
         : gone
           ? `${by} removed ${who} from ${r.on}`
-          : `${by} changed ${who}’s place in ${r.on}`;
+          : `${by} changed ${who}'s place in ${r.on}`;
     default: {
       const thing = `${r.whatWords}${r.who !== null ? ` for ${r.who}` : ""} on ${r.on}`;
       return made
@@ -410,6 +428,14 @@ function sentenceOf(
           : `${by} changed ${thing}`;
     }
   }
+}
+
+/** A Project by its title, quoted since a title has spaces; by its number only when it's gone. */
+function projectNamed(l: Audit.Listed, id: number | string): string {
+  const title = l.projects.find((n) => n.id === Number(id))?.name;
+  return title === undefined
+    ? `project ${String(id)}`
+    : `the Project “${title}”`;
 }
 
 /**
@@ -430,6 +456,7 @@ export function rowOf(
   const row = {
     seq: l.seq,
     at: e.at,
+    restored: l.origin === RESTORED_ORIGIN,
     by: e.by === null ? null : named(e.by.id),
     admin: e.admin,
     what: e.what,
@@ -447,7 +474,9 @@ export function rowOf(
             ? named(e.on.id)
             : e.on.kind === "team"
               ? team(e.on.id)
-              : `${e.on.kind} ${String(e.on.id)}`,
+              : e.on.kind === "project"
+                ? projectNamed(l, e.on.id)
+                : `${e.on.kind} ${String(e.on.id)}`,
     who:
       e.who === null
         ? null

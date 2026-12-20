@@ -79,7 +79,7 @@ import * as SlotsSql from "./slots-sql.ts";
 import type { Held } from "./slots-sql.ts";
 
 /**
- * Tenant calls settle's offer makes at most. The Inbox's alarm may spend ALARM_BUDGETS.InboxDomain (10)
+ * Tenant calls settle's offer makes at most. The Inbox's alarm may spend ALARM_BUDGETS.InboxDomain (10, and a found() retry a message)
  * in all, and settle needs its own readability check and the directory's call besides, so a settle
  * asks fewer than a request may (MAX_ROLE_CALLS), with room to spare. What a round doesn't reach
  * waits for the next, as a page's cut does.
@@ -110,7 +110,9 @@ const settlePolicy: Queue.TypePolicy = {
     "no later cause for days. Scheduled: it runs at the earliest slot's deadline. A failed readability " +
     "check is recorded on the slots' own rows, with a backoff, and never thrown.",
   cost: 1 + 1 + SETTLE_ROLE_CALLS,
-  rows: { read: 130, written: 47 },
+  // A turn of SETTLE_TURN lines, each a thread written (3, with its indexes) and its slot fired
+  // (1): measured with the api suite at a full turn, 233 read and 202 written.
+  rows: { read: 260, written: 230 },
 };
 
 /**
@@ -273,7 +275,8 @@ const tokenOf = (now: Held): string =>
 
 /**
  * How a slot's pending change asks to be heard once `next` folds in: `now` wins, then no choice, so
- * it's `send` only when every change since the subject was last heard was only sent.
+ * it's `send` only when every change since the subject was last heard was only sent, and `list` only
+ * when each was only heard of by watching.
  */
 function foldReach(
   pending: Inbox.ReachChoice | null | undefined,
@@ -281,7 +284,8 @@ function foldReach(
 ): Inbox.ReachChoice | null {
   if (pending === undefined) return next;
   if (pending === "now" || next === "now") return "now";
-  return pending === "send" && next === "send" ? "send" : null;
+  if (pending === null || next === null) return null;
+  return pending === "list" ? next : pending;
 }
 
 /** Two matches of one watch as one: the first's start, the latest's end, the paths together. */
@@ -366,6 +370,9 @@ function addressedBy(
   if (!isAgentId(self) || d.actor === null) return before;
   if (!isReason(reason) || !addressed(reason) || reason === "assign")
     return before;
+  // Only sent (its writer can't write there, or a mod's word for everyone else): it waits for a turn,
+  // and starts none, its owner's included.
+  if (d.reach === "send") return before;
   const by = d.actor.accountId;
   const chain = ChainSql.select(context.sql);
   if (
@@ -407,6 +414,45 @@ function noteAsk(
   AsksSql.writePending(sql, key, [...pending, ask]);
 }
 
+/** The facets that say something is asked of the principal until it's answered or withdrawn: "1" or "0". */
+const STANDING: ReadonlySet<string> = new Set(["review", "assigned"]);
+
+/** In `now`, the tag of a review nobody asked for by name: the author's answer to theirs asks it (answered). */
+const BY_ANSWER = "answer";
+
+/**
+ * Whether `value` asks again for what the principal put away with Done (at `done`). Withdrawn and asked
+ * again before it settled, it would compare the same and say nothing, while what's ready shows it
+ * (asks.ts): put away, it's a new ask, and rings as one. Without a Done it stays silent. Asked by name
+ * of what only the author's answer asked so far, it rings too: that one never did.
+ */
+const askedAnew = (
+  k: string,
+  value: string,
+  v: number,
+  seen: Held[string] | undefined,
+  now: Held[string] | undefined,
+  done: number,
+): boolean =>
+  STANDING.has(k) &&
+  value === "1" &&
+  seen?.[0] === "1" &&
+  v > done &&
+  (seen[1] <= done || now?.[2] === BY_ANSWER);
+
+/**
+ * The author's answer asks for the review again: whoever was asked for one gave it, and the pull
+ * request has waited on its reviewers since (NotifyRecord.recordTurn, which tells them only where
+ * theirs wasn't an approval). From there it's a review asked for like any other (asks.ts), so Done and
+ * whose move it is work as they do for one. Held as seen: the answer had its own notification.
+ */
+function answered(seen: Held, now: Held): void {
+  const { review, turn } = now;
+  if (review?.[0] !== "0" || turn?.[0] !== "1" || turn[1] <= review[1]) return;
+  now.review = ["1", turn[1], BY_ANSWER];
+  seen.review = ["1", turn[1], "r"];
+}
+
 /**
  * Fold a delivery into its slot (the principal's own repository notification, or a subject with no
  * repository). Returns the slot's deadline when one is pending, undefined when nothing is. Call
@@ -438,6 +484,8 @@ function deliverSlot(
     }
     const n0 = now[k];
     if (n0 === undefined || n0[1] < st.v) {
+      if (askedAnew(k, value, st.v, seen[k], n0, row?.askDone ?? 0))
+        seen[k] = ["0", st.v - 1, "r"];
       now[k] = [value, st.v, reason];
       moved = true;
     }
@@ -538,13 +586,16 @@ function lookSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   const now = SlotsSql.heldOf(row.now);
   for (const [k, n] of Object.entries(now))
     if (n[1] <= st.v) seen[k] = [n[0], n[1], "r"];
-  for (const [k, value] of Object.entries(st.now)) {
+  for (const [k, to] of Object.entries(st.now)) {
     const s0 = seen[k];
-    if (s0 === undefined || s0[1] < st.v) seen[k] = [value, st.v, "r"];
     const n0 = now[k];
+    // A review nobody asked them for answers no request, so its author's answer asks nothing of them.
+    const value = k === "review" && n0 === undefined ? "" : to;
+    if (s0 === undefined || s0[1] < st.v) seen[k] = [value, st.v, "r"];
     if (n0 === undefined || n0[1] < st.v)
       now[k] = [value, st.v, n0?.[2] ?? row.reason];
   }
+  answered(seen, now);
   const open = differing(seen, now).length > 0;
   SlotsSql.look(sql, key, seen, now, t, open, rowAsk(row, seen, now));
   if (open) return;
@@ -637,6 +688,36 @@ function rewriteSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   ThreadsSql.withdraw(sql, key);
   SlotsSql.settleNothing(sql, key, t);
   AsksSql.forget(sql, key);
+}
+
+/**
+ * Facets that are so and are no news (`quiet`): held as seen, so nothing settles or rings for them, and
+ * what's ready follows (1 row read and 1 written, and slots_ask's entry where the ask comes or goes).
+ * Nothing on a subject this Inbox has no slot for, and an older one arriving late changes nothing.
+ */
+function quietSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
+  const sql = context.sql;
+  const key = keyOf(d);
+  const row = SlotsSql.select(sql, key);
+  if (row === undefined) return;
+  const st = stateOf(d);
+  const seen = SlotsSql.heldOf(row.seen);
+  const now = SlotsSql.heldOf(row.now);
+  let moved = false;
+  for (const [k, value] of Object.entries(st.now)) {
+    const n0 = now[k];
+    if (
+      n0 !== undefined &&
+      (n0[1] > st.v || (n0[1] === st.v && n0[0] === value))
+    )
+      continue;
+    seen[k] = [value, st.v, "r"];
+    now[k] = [value, st.v, row.reason];
+    moved = true;
+  }
+  if (!moved) return;
+  answered(seen, now);
+  SlotsSql.quiet(sql, key, seen, now, rowAsk(row, seen, now), t);
 }
 
 /** The pushes waiting for an unread line say what it says now. */
@@ -865,7 +946,10 @@ function fireSlot(
     t,
     hashOf(tokenOf(now)),
     JSON.stringify(settled),
+    row.reach === "list",
   );
+  // Only watched: it's in their notifications, and neither a session nor a phone is told.
+  if (row.reach === "list") return undefined;
   return {
     threadId,
     key,
@@ -1482,13 +1566,19 @@ const startsTurn = (r: SlotsSql.ReadyRow): boolean =>
  */
 const FRESH_MS = 60_000;
 
-/** How many are ready within the scope and in no session's hands. */
+/**
+ * How far a count of what's ready goes: one delivery's lines and the next one's. Past that a reader
+ * learns only that the next delivery is full, and counting further would read the whole backlog.
+ */
+const COUNTED = 2 * DELIVERY_LINES;
+
+/** How many are ready within the scope and in no session's hands, counted to COUNTED at most. */
 const countReady = (
   context: Ctx.Context,
   t: number,
   scope: Inbox.Scope | null,
 ): ReturnType<typeof SlotsSql.countReady> =>
-  SlotsSql.countReady(context.sql, t, Handed.names(context, t), scope);
+  SlotsSql.countReady(context.sql, t, Handed.names(context, t), scope, COUNTED);
 
 /** A waiting line the Tenants were asked about: what it held then, and the answers. */
 interface Cleared {
@@ -1640,7 +1730,7 @@ function hand(
     if (rows.length === 0) return null;
     const chain = ChainSql.select(sql);
     const count = countReady(context, t, scope);
-    const more = count.all - (all ? 0 : count.waits) - rows.length;
+    const more = Math.max(0, count.all - (all ? 0 : count.waits) - rows.length);
     const leaseUntil = t + LEASE_MS;
     const threads: Inbox.Thread[] = [];
     // The id names only what's said: an acknowledgment of it hears nothing else.
@@ -2017,7 +2107,7 @@ function messageState(
       (above.chain.includes(askerId) || above.owner === askerId));
   if (!may) return undefined;
   // When a person reads is theirs: anyone may message a person, and a read time told to anyone
-  // would say when they're online (rev-authority). Told to them, and to their own agents.
+  // would say when they're online. Told to them, and to their own agents.
   if (!isAgentId(own) && askerId !== own && !ownAgent)
     return { messageId, sentAt: slot.firstAt ?? slot.at };
   const thread = ThreadsSql.selectRead(context.sql, key);
@@ -2033,8 +2123,10 @@ export {
   SETTLE_CEILING_MS,
   SETTLE_MS,
   ack,
+  addressedBy,
   deliverSlot as deliver,
   differing,
+  quietSlot as quiet,
   lookSlot as look,
   mayWait,
   messageState,

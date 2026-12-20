@@ -12,6 +12,7 @@ import { runInDurableObject } from "cloudflare:test";
 import * as ForksSql from "../../src/forks/forks-sql.ts";
 import { unusedForks } from "./forks-port.ts";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -21,7 +22,7 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as WebhooksSql from "../../src/webhooks/webhooks-sql.ts";
 import * as EventsSql from "../../src/events/events-sql.ts";
-import * as RecordSql from "../../src/record/record-sql.ts";
+import * as StartsSql from "../../src/starts/starts-sql.ts";
 import type * as Issues from "../../src/issues/issues.ts";
 import * as SaidSql from "../../src/said/said-sql.ts";
 import * as IssuesSql from "../../src/issues/issues-sql.ts";
@@ -43,6 +44,7 @@ import * as ReplicationSql from "../../src/replication/replication-sql.ts";
 import * as RepoSql from "../../src/repo/repo-sql.ts";
 import * as DefaultChecksSql from "../../src/default-checks/default-checks-sql.ts";
 import * as OverlapsSql from "../../src/overlaps/overlaps-sql.ts";
+import * as ReleasesSql from "../../src/releases/releases-sql.ts";
 import * as SubscriptionsSql from "../../src/subscriptions/subscriptions-sql.ts";
 import * as WatchesSql from "../../src/watches/watches-sql.ts";
 import type { Role } from "../../src/repo/actions.ts";
@@ -129,6 +131,9 @@ const ports: Repo.Ports = {
         warnings: [],
       }),
     teamIds: () => Promise.resolve([]),
+    startable: async (_home, b) => ({
+      states: b.agents.map(() => "could" as const),
+    }),
     expandTeams: () => Promise.resolve({ members: [], next: null }),
     approvers: () => Promise.resolve([]),
     owns: async () => false,
@@ -145,7 +150,6 @@ const ports: Repo.Ports = {
   directory: {
     claimWiki: () => Promise.reject(new Error("unused")),
     settle: () => Promise.reject(new Error("unused")),
-    liveRepos: async (ids: readonly number[]) => new Set(ids),
     wikiOf: async () => null,
     markDeleted: () => Promise.reject(new Error("unused")),
     restore: () => Promise.reject(new Error("unused")),
@@ -195,10 +199,11 @@ async function withCollab<T>(
         ...MergeQueueSql.migrations,
         ...ProtectionSql.migrations,
         ...PacksSql.migrations,
-        ...RecordSql.migrations,
+        ...StartsSql.migrations,
         ...SaidSql.migrations,
         ...WatchesSql.migrations,
         ...SubscriptionsSql.migrations,
+        ...ReleasesSql.migrations,
         ...OverlapsSql.migrations,
         ...DefaultChecksSql.migrations,
         ...ForksSql.migrations,
@@ -217,6 +222,7 @@ async function withCollab<T>(
         sql: state.storage.sql,
         entity: repo,
         activeStream: undefined,
+        directory: reads(env.directory),
         ports,
       };
       return fn({ context, claims: undefined, iss: undefined });

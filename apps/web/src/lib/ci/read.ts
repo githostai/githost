@@ -1,7 +1,7 @@
-// The Actions pages' reads on repo's CI client (plat-actors' ci-runs), as the pages render them:
+// The Actions pages' reads on repo's CI client, as the pages render them:
 // repo's runs and jobs carry people as account ids, so a page names everyone it shows in one
 // directory batch, then maps repo's values onto the GitHub-shaped CiRun and CiJob it already
-// draws. What repo doesn't answer yet is a gap (lib/gaps.ts), rendered absent.
+// draws. What repo doesn't answer is rendered absent.
 //
 // Bounds, in subrequests: runsPage 3 (the workflows, a page of runs, the people they name), 4 with
 // an actor (its login looked up first);
@@ -32,6 +32,7 @@ import type {
   CommitCheckState,
   CommitStatus,
 } from "../api";
+import { alreadyFound } from "../already-found";
 import { ApiError } from "../api-error";
 import type { CiConclusion } from "../ci";
 import { checkPath, jobPath, settledSteps } from "../format";
@@ -217,7 +218,7 @@ export const WORKFLOWS_LISTED = 100;
 
 /**
  * The Actions tab: a page of the repository's workflows (from `wfCursor`) and a page of its runs,
- * filtered, newest first. A workflow named by file is found on the workflows page read.
+ * filtered, newest first. A workflow asked for by id or file that isn't on that page is read by itself.
  */
 export async function runsPage(
   s: Services,
@@ -268,18 +269,20 @@ export async function runsPage(
       : workflows.find(
           (w) => w.id === byId || w.path.endsWith(`/${ask.workflow}`),
         );
-  // A workflow named by id past this page of workflows: read it (1 more), so its runs keep its
-  // name. One that doesn't exist reads as none.
+  // A workflow named by id or file past this page of workflows: read it (1 more), for its runs and
+  // its name. One that doesn't exist reads as none.
+  const named =
+    byId ?? (/^[^/]+\.ya?ml$/.test(ask.workflow) ? ask.workflow : undefined);
   const workflow =
-    listed !== undefined || byId === undefined
+    listed !== undefined || named === undefined
       ? listed
       : await onRepo(s, "repo ci workflow", (a) =>
-          CiClient.getWorkflow(a, repoId, byId),
+          CiClient.getWorkflow(a, repoId, named),
         ).then(workflowOf, (e: unknown) => {
           if (e instanceof HttpError && e.status === 404) return undefined;
           throw e;
         });
-  // A workflow file that isn't on this page of workflows has no runs it can find.
+  // A file that's no workflow here has no runs.
   const page =
     unnamed ??
     (workflow === undefined
@@ -319,6 +322,7 @@ export async function runPage(
   runId: number,
   attempt: number | undefined,
   cursor: string | undefined,
+  signedIn: boolean,
 ): Promise<{
   run: CiRun;
   jobs: CiJob[];
@@ -339,23 +343,28 @@ export async function runPage(
     attempt !== undefined && attempt >= 1 && attempt < run.attempt
       ? attempt
       : undefined;
-  const [jobs, artifacts, who] = await Promise.all([
-    onRepo(s, "repo ci jobs", (a) =>
-      CiClient.listJobs(a, repoId, runId, {
-        attempt: asked,
-        cursor,
-        limit: JOBS_LISTED,
-      }),
-    ),
-    onRepo(s, "repo ci artifacts", (a) =>
-      CiClient.listArtifacts(a, repoId, {
-        runId,
-        perPage: ARTIFACTS_LISTED,
-        page: 1,
-      }),
-    ),
-    people(s, runIds(run)),
-  ]);
+  const [jobs, artifacts, who] = await alreadyFound(
+    signedIn,
+    "This run's jobs",
+    () =>
+      Promise.all([
+        onRepo(s, "repo ci jobs", (a) =>
+          CiClient.listJobs(a, repoId, runId, {
+            attempt: asked,
+            cursor,
+            limit: JOBS_LISTED,
+          }),
+        ),
+        onRepo(s, "repo ci artifacts", (a) =>
+          CiClient.listArtifacts(a, repoId, {
+            runId,
+            perPage: ARTIFACTS_LISTED,
+            page: 1,
+          }),
+        ),
+        people(s, runIds(run)),
+      ]),
+  );
   return {
     run: runOf(run, who),
     jobs: jobs.items.map(jobOf),
@@ -425,17 +434,21 @@ export async function jobPage(
   s: Services,
   repoId: number,
   jobId: number,
+  signedIn: boolean,
 ): Promise<{ job: CiJob; run: CiRun | null }> {
   const job = await onRepo(s, "repo ci job", (a) =>
     CiClient.getJob(a, repoId, jobId),
   );
   const runId = job.runId;
   if (runId === null) return { job: jobOf(job), run: null };
-  const run = await onRepo(s, "repo ci run", (a) =>
-    CiClient.getRun(a, repoId, runId),
-  );
-  const who = await people(s, runIds(run));
-  return { job: jobOf(job), run: runOf(run, who) };
+  // The job is there: its run failing to read is an error to try again, never "Not found".
+  return alreadyFound(signedIn, "This job's run", async () => {
+    const run = await onRepo(s, "repo ci run", (a) =>
+      CiClient.getRun(a, repoId, runId),
+    );
+    const who = await people(s, runIds(run));
+    return { job: jobOf(job), run: runOf(run, who) };
+  });
 }
 
 /** repo's check run as a commit's checks draw it; a workflow job's carries its run. */
@@ -488,6 +501,7 @@ export async function checkPage(
   repo: { readonly repoId: number; readonly full: string },
   checkId: number,
   after: string | null,
+  signedIn: boolean,
 ): Promise<CheckPage | { readonly job: true }> {
   const c = await onRepo(s, "repo ci check", (a) =>
     CiClient.getCheck(a, repo.repoId, checkId),
@@ -495,20 +509,25 @@ export async function checkPage(
   // A workflow job's page is the Actions job page.
   if (c.kind === "job") return { job: true };
   const stored = c.output.annotations > 0 && c.annotationsExpiredAt === null;
-  const [found, who, [summaryHtml, textHtml]] = await Promise.all([
-    stored
-      ? onRepo(s, "repo ci check annotations", (a) =>
-          CiClient.listCheckAnnotations(a, repo.repoId, checkId, {
-            cursor: after ?? undefined,
-            limit: CHECK_ANNOTATIONS_PAGE,
-          }),
-        )
-      : null,
-    people(s, [c.creator.accountId]),
-    (c.output.summary ?? "") !== "" || (c.output.text ?? "") !== ""
-      ? bodies(s, repo, [c.output.summary, c.output.text])
-      : [undefined, undefined],
-  ]);
+  const [found, who, [summaryHtml, textHtml]] = await alreadyFound(
+    signedIn,
+    "This check's annotations",
+    () =>
+      Promise.all([
+        stored
+          ? onRepo(s, "repo ci check annotations", (a) =>
+              CiClient.listCheckAnnotations(a, repo.repoId, checkId, {
+                cursor: after ?? undefined,
+                limit: CHECK_ANNOTATIONS_PAGE,
+              }),
+            )
+          : null,
+        people(s, [c.creator.accountId]),
+        (c.output.summary ?? "") !== "" || (c.output.text ?? "") !== ""
+          ? bodies(s, repo, [c.output.summary, c.output.text])
+          : [undefined, undefined],
+      ]),
+  );
   const check = checkRunOf(c, who);
   return {
     job: false,

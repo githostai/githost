@@ -1,7 +1,12 @@
 // lib/search/issue-query.ts: a search's qualifiers as repo's reviews read and merged search take them.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { issueQuery, repoQuery } from "../src/lib/search/issue-query.ts";
+import {
+  issueQuery,
+  leftOut,
+  readOrder,
+  repoQuery,
+} from "../src/lib/search/issue-query.ts";
 
 const involved = { filter: "involved", kind: null, state: "all" } as const;
 
@@ -19,7 +24,10 @@ void test("words go to the titles; nothing typed searches nothing", () => {
     commenter: null,
     involves: null,
     labels: [],
+    notLabels: [],
     noLabel: false,
+    milestone: null,
+    noMilestone: false,
     parent: null,
     issueType: null,
     hasParent: undefined,
@@ -29,12 +37,16 @@ void test("words go to the titles; nothing typed searches nothing", () => {
     owner: null,
     merged: undefined,
     draft: undefined,
+    base: null,
+    review: undefined,
+    status: undefined,
     archived: undefined,
     comments: undefined,
     updated: undefined,
     created: undefined,
     closed: undefined,
     mergedAt: undefined,
+    sort: undefined,
     ignored: [],
     inTitle: false,
   });
@@ -151,9 +163,19 @@ void test("review-requested:, mentions:, commenter:, involves: and no:assignee n
       .filter,
     "all",
   );
-  assert.deepEqual(issueQuery("mentions:-x no:milestone", involved).ignored, [
+  assert.deepEqual(issueQuery("mentions:-x no:project", involved).ignored, [
     "mentions:-x",
-    "no:milestone",
+    "no:project",
+  ]);
+});
+
+void test("milestone: is a title, quoted with spaces, and no:milestone is none", () => {
+  const q = issueQuery('milestone:"Next up" fix', involved);
+  assert.deepEqual([q.milestone, q.words, q.ignored], ["Next up", "fix", []]);
+  assert.equal(issueQuery("no:milestone", involved).noMilestone, true);
+  // An issue has one milestone: another title can't be applied too.
+  assert.deepEqual(issueQuery("milestone:a milestone:b", involved).ignored, [
+    "milestone:b",
   ]);
 });
 
@@ -165,6 +187,9 @@ void test("label: is a name, quoted with spaces, or any of several; each one mor
   assert.deepEqual(q.labels, [["bug"], ["good first issue", "Docs"]]);
   assert.equal(q.noLabel, true);
   assert.equal(q.words, "fix");
+  const not = issueQuery('-label:bug -label:"on hold",Docs', involved);
+  assert.deepEqual(not.notLabels, [["bug"], ["on hold", "Docs"]]);
+  assert.deepEqual([not.labels, not.ignored], [[], []]);
   // A blank name doesn't read, and past ten the rest are searched without.
   assert.deepEqual(issueQuery("label:a,,b", involved).ignored, ["label:a,,b"]);
   const many = issueQuery(
@@ -208,8 +233,8 @@ void test("has: and no: parent-issue, type and sub-issues narrow to issues", () 
 });
 
 void test("other qualifiers are searched without, as typed", () => {
-  const q = issueQuery("milestone:v1 quoted", involved);
-  assert.deepEqual(q.ignored, ["milestone:v1"]);
+  const q = issueQuery("head:v1 quoted", involved);
+  assert.deepEqual(q.ignored, ["head:v1"]);
   assert.equal(q.words, "quoted");
   assert.equal(q.filter, "involved");
 });
@@ -226,6 +251,46 @@ void test("gh's state: and type: are is:'s, and a second value for what takes on
     ["grace", "issue", undefined, ["author:linus", "is:merged"]],
   );
   assert.deepEqual(repoQuery("csv org:a user:b").ignored, ["user:b"]);
+});
+
+void test("base:, review: and status: narrow to pull requests", () => {
+  const q = issueQuery(
+    "base:Release/1 review:changes_requested status:failure",
+    involved,
+  );
+  assert.deepEqual(
+    [q.kind, q.base, q.review, q.status, q.ignored],
+    ["pull", "Release/1", "changes_requested", "failure", []],
+  );
+  // Whether a review is required isn't known here, and an issue has no base.
+  assert.deepEqual(issueQuery("review:required", involved).ignored, [
+    "review:required",
+  ]);
+  assert.deepEqual(issueQuery("is:issue base:main", involved).ignored, [
+    "base:main",
+  ]);
+});
+
+void test("sort: orders by created, updated or comments, newest or most first unless -asc", () => {
+  const s = (v: string) => issueQuery("sort:" + v, involved);
+  assert.deepEqual(s("created-asc").sort, {
+    by: "created",
+    direction: "asc",
+    typed: "sort:created-asc",
+  });
+  assert.equal(s("Updated").sort?.direction, "desc");
+  assert.equal(s("created").words, null);
+  assert.deepEqual(s("reactions").ignored, ["sort:reactions"]);
+  assert.deepEqual(issueQuery("sort:created sort:updated", involved).ignored, [
+    "sort:updated",
+  ]);
+  // Newest update first is the read's own; created is one repository's, and comments no read's.
+  assert.equal(readOrder(s("updated-desc").sort, false), undefined);
+  assert.equal(readOrder(s("updated-asc").sort, false), "updated-asc");
+  assert.equal(readOrder(s("created-asc").sort, true), "created-asc");
+  assert.deepEqual(leftOut(s("created"), true), []);
+  assert.deepEqual(leftOut(s("created"), false), ["sort:created"]);
+  assert.deepEqual(leftOut(s("comments"), true), ["sort:comments"]);
 });
 
 void test("created:, closed: and merged: are date ranges, as updated: is", () => {
@@ -247,11 +312,12 @@ void test("created:, closed: and merged: are date ranges, as updated: is", () =>
   ]);
 });
 
-void test("a repository search takes in:, org:, user:, pushed: and sort:updated, and says what it ignored", () => {
+void test("a repository search takes in:, org:, user:, topic:, pushed: and sort:updated, and says what it ignored", () => {
   assert.deepEqual(repoQuery("csv  toolkit"), {
     words: "csv toolkit",
     in: undefined,
     owner: null,
+    topic: null,
     pushed: undefined,
     sort: undefined,
     ignored: [],
@@ -270,6 +336,12 @@ void test("a repository search takes in:, org:, user:, pushed: and sort:updated,
   assert.equal(repoQuery("in:description").in, "description");
   assert.equal(repoQuery("in:name,description").in, undefined);
   assert.equal(repoQuery("user:mona").owner, "mona");
+  assert.equal(repoQuery("topic:Tide-Tables").topic, "tide-tables");
+  assert.equal(repoQuery("topic:harbor").words, "");
+  assert.deepEqual(repoQuery("topic:-bad topic:a_b").ignored, [
+    "topic:-bad",
+    "topic:a_b",
+  ]);
   assert.equal(repoQuery("csv sort:updated").sort, "updated");
   assert.equal(repoQuery("csv sort:updated-desc").words, "csv");
   assert.deepEqual(

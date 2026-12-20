@@ -1,6 +1,7 @@
 // The form posts that issue and pull request pages share: comment, react, close / reopen, edit
 // the title and text, labels, assignees, milestone. Each page posts back to itself, then
 // redirects (303) with `done=` or `failed=` so a reload never repeats an action.
+import { refusedByRule } from "./rule-words";
 import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "./api";
 import { titleAndBody, untouched, wasOf } from "./edit-conflict";
@@ -137,6 +138,8 @@ export interface PullWrites {
   deleteLine(comment: string): Promise<void>;
   editReview(review: string, body: string, was?: string): Promise<void>;
   applySuggestion(comment: string): Promise<{ sha: string }>;
+  /** Resolve or unresolve the thread `comment` is in. */
+  resolve(comment: string, resolved: boolean): Promise<void>;
   merge(m: {
     method: (typeof METHODS)[number];
     title?: string | undefined;
@@ -663,6 +666,18 @@ export async function pullAction(
       const c = await w.reply(id, body);
       return { done: "Reply posted.", anchor: `discussion_r${c.id}` };
     }
+    case "resolve":
+    case "unresolve": {
+      const id = formText(form, "comment");
+      await w.resolve(id, action === "resolve");
+      return {
+        done:
+          action === "resolve"
+            ? "Conversation resolved."
+            : "Conversation unresolved.",
+        anchor: `thread-${id}`,
+      };
+    }
     case "apply": {
       const id = formText(form, "comment");
       const r = await w.applySuggestion(id);
@@ -699,11 +714,14 @@ export function mergeFailure(e: unknown): string {
 
 /** A user-facing sentence for a refused action. */
 export function failure(e: unknown): string {
-  // ApiError is the gateway client's; HttpError is repo's clients' (lib's), read alike.
+  // ApiError is web's own refusal; HttpError is the services' clients' (lib's), read alike.
   if (!(e instanceof ApiError) && !(e instanceof HttpError)) throw e;
   if (e.status >= 500) throw e;
-  if (e.status === 403)
+  if (e.status === 403) {
+    const byRule = refusedByRule(e.message);
+    if (byRule !== undefined) return byRule;
     return `You aren't allowed to do that here (${e.message}).`;
+  }
   if (e.status === 404) return "It isn't there any more, or you can't see it.";
   return e.message.endsWith(".") ? e.message : `${e.message}.`;
 }

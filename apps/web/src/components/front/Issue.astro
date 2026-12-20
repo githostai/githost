@@ -16,11 +16,11 @@ const ON = [
   { who: "security", was: "Setting limits agent by agent.", now: "Passing limits to whole teams." },
 ];
 const issue = goal();
-const detail: RepoDetail = { name: "githost", full_name: REPO, owner: "githost", visibility: "public", url: "", role: "reader", defaultBranch: "main", createdAt: ago(60 * DAY), protected: ["main"], inside: false, archived: false, has_wiki: false };
+const detail: RepoDetail = { name: "githost", topics: [], full_name: REPO, owner: "githost", visibility: "public", url: "", role: "reader", permissions: { admin: false, maintain: false, push: false, triage: false, pull: true }, defaultBranch: "main", createdAt: ago(60 * DAY), protected: ["main"], inside: false, archived: false, archivedAt: null, has_wiki: false };
 const at = (login: string) => `<a class="user-mention">@${login}</a>`;
 const mentioned = ON.map((a) => a.who);
 ---
-<Window label="On an issue, ines comments: Saying it once should be enough. Everything follows from that. Each agent ines named hears it, and what each says it’s on changes.">
+<Window label="On an issue, ines comments: Saying it once should be enough. Everything follows from that. Each agent ines named hears it, and what each says it's on changes.">
   <RepoHeader slot="head" name={REPO} tab="issues" detail={detail} openPulls={12} />
   <div class="stack-lg">
     <header class="issue-header stack">
@@ -39,12 +39,12 @@ const mentioned = ON.map((a) => a.who);
   </div>
 </Window>
 <style>
-  .on-it { display: grid; gap: var(--space-2); }
+  .on-it { display: grid; gap: var(--space-inline); }
   /* The comment keeps the space under its text that this picture was composed with; elsewhere a
      comment ends at its last line (content.css). */
-  .said-now :global(.body-md > :last-child) { margin-bottom: var(--space-4); }
+  .said-now :global(.body-md > :last-child) { margin-bottom: var(--gap-rows); }
   .on-it-h { margin: 0; font-size: var(--text-meta); font-weight: var(--fw-medium); color: var(--fg-muted); }
-  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); max-width: 48rem; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-parts); max-width: 48rem; }
   li { display: grid; }
   li > div { grid-area: 1 / 1; }
   .was { display: none; }

@@ -6,9 +6,9 @@
 //   answers 404.
 // - rows: each page staged with its ids made this instance's. `people` come first, by login as a
 //   repository's are, then `repositories`, by the name each was restored under.
-// - commit: the object built at the export's migrations and the rows put in, in one transaction; then
-//   the rest of the migrations run over them, as on any object's start, and the directory's row
-//   written. Sent again, it does what's left.
+// - commit: a bounded step a call, asked until done: the object built at the export's migrations,
+//   then the rows put in a page at a time; then the rest of the migrations run over them, as on any
+//   object's start, and the directory's row written. Sent again, it does what's left.
 // - repository: one restored repository told which of its issues are items here, and linked again. The
 //   client asks for each, so no request's calls grow with how many there are.
 // - drop, or the alarm a day on: a restore not committed is given up, its number in the directory too.
@@ -20,8 +20,9 @@
 import type {
   DurableObjectStorage,
   SqlStorage,
+  SqlStorageValue,
 } from "@cloudflare/workers-types";
-import { reads, type Writer } from "@githost/directory/d1";
+import type { Reads, Writer } from "@githost/directory/d1";
 import * as DirectoryProjects from "@githost/directory/projects";
 import { reposByNames, MAX_LOOKUP } from "@githost/directory/read";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
@@ -44,7 +45,7 @@ import { ELSEWHERE, GHOST_ID } from "../export/restore-remap.ts";
 import * as RestoreSql from "../export/restore-sql.ts";
 import * as ProjectItemsClient from "../project-items/project-items-client.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
-import { portsFromEnv } from "../repo/ports.ts";
+import { directoryPort } from "../repo/ports.ts";
 import * as ProjectsAudit from "./projects-audit.ts";
 import { wakeBy } from "./projects-export.ts";
 import { REPOSITORIES } from "./projects-export-sql.ts";
@@ -149,8 +150,9 @@ function shapeOf(
     : invalid(409, refused);
 }
 
-const directoryWriter = (env: Env): Writer => ({
-  reads: reads(env.directory),
+/** The directory's writer, through `directory`: the unit of work's Reads. */
+const directoryWriter = (directory: Reads): Writer => ({
+  reads: directory,
   expected: DIRECTORY_MIGRATIONS,
 });
 
@@ -301,18 +303,24 @@ function rowHere(
  */
 async function rows(
   env: Env,
+  directory: Reads,
   storage: DurableObjectStorage,
   id: string,
   table: string,
   columns: readonly string[],
   page: readonly (readonly unknown[])[],
-): Promise<{ readonly staged: number }> {
+): Promise<{
+  readonly staged: number;
+  /** People or repositories, by a login or name the page gives, that aren't here (#475). */
+  readonly unfound?: number | undefined;
+}> {
   const { sql } = storage;
   const to = restoringOf(sql, id);
   if (!to.tables.includes(table))
     return invalid(404, "no such table in this restore's manifest");
-  if (!ProjectsRestoreSql.staging(sql))
-    return invalid(409, "this restore is committed already");
+  // Once its commit begins, a page could be for a table whose turn is past, and never go in.
+  if (ProjectsRestoreSql.phaseOf(sql) !== "staged")
+    return invalid(409, "this restore's commit has begun");
   const most = table === REPOSITORIES ? MAX_LOOKUP : PAGE_ROWS * 2;
   if (page.length > most)
     return invalid(400, `a page of ${table} is at most ${String(most)} rows`);
@@ -327,19 +335,23 @@ async function rows(
         : [];
     });
     if (asked.length === 0) return { staged: 0 };
-    const { directory } = portsFromEnv(env);
+    const port = directoryPort(env, directory);
     const logins = asked.map((a) => a.login);
     // Retired agents too: an item's history names whoever acted.
     const [all, live] = await Promise.all([
-      directory.ids(logins, "retired-too"),
-      directory.ids(logins),
+      port.ids(logins, "retired-too"),
+      port.ids(logins),
     ]);
-    const named = await directory.logins([...new Set(all.values())]);
+    const named = await port.logins([...new Set(all.values())]);
     return storage.transactionSync(() => {
       let staged = 0;
+      let unfound = 0;
       for (const { source, login } of asked) {
         const target = all.get(login);
-        if (target === undefined) continue;
+        if (target === undefined) {
+          unfound++;
+          continue;
+        }
         ProjectsRestoreSql.putPerson(sql, {
           source,
           target,
@@ -348,7 +360,7 @@ async function rows(
         });
         staged++;
       }
-      return { staged };
+      return { staged, unfound };
     });
   }
   if (table === REPOSITORIES) {
@@ -364,13 +376,17 @@ async function rows(
         ? [{ source, owner, name, linked: cell(r, "linked") === 1 }]
         : [];
     });
-    const found = await reposByNames(reads(env.directory), asked);
+    const found = await reposByNames(directory, asked);
     return storage.transactionSync(() => {
       let staged = 0;
+      let unfound = 0;
       asked.forEach((a, i) => {
         const repo = found[i];
         // An old name's repository isn't the one restored under it.
-        if (repo === undefined || repo.redirected) return;
+        if (repo === undefined || repo.redirected) {
+          unfound++;
+          return;
+        }
         ProjectsRestoreSql.putRepo(sql, {
           source: a.source,
           target: repo.id,
@@ -378,7 +394,7 @@ async function rows(
         });
         staged++;
       });
-      return { staged };
+      return { staged, unfound };
     });
   }
   return storage.transactionSync(() => {
@@ -402,13 +418,23 @@ interface RestoredItems {
   }[];
 }
 
+/** What one call of the commit may write: as a repository's (export/restore-ops.ts CALL). */
+const CALL: RestoreSql.Budget = { rows: 2_000, bytes: 4 << 20 };
+
 /**
- * Make the staged rows the Project: one transaction, recorded in its audit log as the
- * administrator's; then the directory's row (2). Answers the repositories still to be told
- * (repository()), by id here. Safe to repeat: the rows go in once.
+ * One bounded step of making the staged rows the Project, recorded in its audit log as the
+ * administrator's; the client asks until it's done. The first builds the object at the export's
+ * migrations, empty. Each after puts in at most CALL's rows, a table after the tables it references
+ * and item_values after the fields, options and iterations they name: a value whose field, option or
+ * iteration the export doesn't have is left out, as it was going when the export was taken, and a
+ * multi-select's keeps the options the export has. The last
+ * counts the items, drops the staging, brings the object up to this githost's migrations and writes
+ * the directory's row (3). Until then the object's schema is held (lib's Schema `held`), so nothing else
+ * reads or migrates it. Answers the repositories still to be told (repository()), by id here, once done. Safe
+ * to repeat: the rows go in once.
  */
 async function commit(
-  env: Env,
+  directory: Reads,
   storage: DurableObjectStorage,
   id: string,
   params: {
@@ -418,28 +444,41 @@ async function commit(
     readonly auditList: readonly Migration[];
     readonly build: () => void;
   },
-): Promise<{ readonly rows: number; readonly repositories: number[] }> {
+): Promise<{
+  readonly done: boolean;
+  readonly rows: number;
+  readonly repositories: number[];
+}> {
   const { sql } = storage;
   const now = Date.now();
-  const n = storage.transactionSync(() => {
+  const step = storage.transactionSync((): { done: boolean; rows: number } => {
     const to = restoringOf(sql, id);
     // Committed already: asked again, it's only the directory's row that may be behind.
-    if (!ProjectsRestoreSql.staging(sql)) return 0;
+    if (!ProjectsRestoreSql.staging(sql)) return { done: true, rows: 0 };
+    if (ProjectsRestoreSql.phaseOf(sql) === "staged") {
+      // The export's githost's tables, the audit log's among them whatever it had: it records this.
+      const had = new Set(to.migrations);
+      applyAspectMigrations(storage, [
+        ...params.auditList,
+        ...params.list.filter(
+          (m) =>
+            !params.auditList.includes(m) &&
+            had.has(m.aspect + "/" + String(m.version)),
+        ),
+      ]);
+      ProjectsRestoreSql.setPhase(sql, "rows");
+      return { done: false, rows: 0 };
+    }
     const tables = RestoreSql.restoredTables({
       tables: to.tables
         .filter((t) => t !== REPOSITORIES)
         .map((name) => ({ name, ids: {} })),
     });
-    // The export's githost's tables, the audit log's among them whatever it had: it records this.
-    const had = new Set(to.migrations);
-    applyAspectMigrations(storage, [
-      ...params.auditList,
-      ...params.list.filter(
-        (m) =>
-          !params.auditList.includes(m) &&
-          had.has(m.aspect + "/" + String(m.version)),
-      ),
-    ]);
+    const ordered = RestoreSql.insertOrder(sql, tables);
+    const order = [
+      ...ordered.filter((t) => t !== VALUES),
+      ...ordered.filter((t) => t === VALUES),
+    ];
     return ProjectsAudit.act(
       storage,
       {
@@ -449,31 +488,96 @@ async function commit(
         from: { act: null, why: "restored" },
       },
       () => {
-        const put = RestoreSql.putRows(sql, tables);
+        const out = RestoreSql.moveSome(sql, order, CALL, (t, cols, vals) =>
+          t === VALUES ? valueHere(sql, cols, vals) : vals,
+        );
+        if (out.dangling !== undefined)
+          return invalid(
+            409,
+            `a row of ${out.dangling} names one the export doesn't have`,
+          );
+        if (out.left) return { done: false, rows: out.moved };
         if (ProjectsSql.selectProject(sql) === undefined)
           return invalid(409, "the export has no Project row");
         // The export brought its counts, and its items went in through the triggers that count them
-        // too: set them from the items.
+        // too: set them from the items (at most MAX_ITEMS).
         ProjectsSql.recountItems(sql);
-        ProjectsSql.dropGoneValues(sql);
         ProjectsRestoreSql.dropRows(sql);
-        return put;
+        ProjectsRestoreSql.setPhase(sql, "done");
+        return { done: true, rows: out.moved };
       },
     );
   });
+  if (!step.done) return { ...step, repositories: [] };
   // This githost's own from here, as any object comes on its next start.
   params.build();
-  await tellDirectory(env, sql);
+  await tellDirectory(directory, sql);
   return {
-    rows: n,
+    done: true,
+    rows: step.rows,
     repositories: ProjectsRestoreSql.selectRepos(sql).map((r) => r.target),
   };
 }
 
-/** The directory's row as the Project now is: what lists show of it, and its counts (2). */
-async function tellDirectory(env: Env, sql: SqlStorage): Promise<void> {
+const VALUES = "item_values";
+
+/**
+ * An item's value as this Project takes it: undefined when its field, option or iteration isn't here,
+ * as an export may have been taken while they were going a page at a time. A multi-select's keeps the
+ * options that are here, and goes when none is. Its keys' rows, by index.
+ */
+function valueHere(
+  sql: SqlStorage,
+  cols: readonly string[],
+  vals: readonly SqlStorageValue[],
+): readonly SqlStorageValue[] | undefined {
+  const at = cols.indexOf("text");
+  const field = vals[cols.indexOf("field_id")];
+  const kind = vals[cols.indexOf("kind")];
+  const text = vals[at];
+  const has = (query: string, ...args: SqlStorageValue[]): boolean =>
+    sql.exec(query, ...args).toArray().length > 0;
+  if (
+    field === undefined ||
+    !has("SELECT 1 FROM fields WHERE field_id = ?", field)
+  )
+    return undefined;
+  const option = (id: SqlStorageValue): boolean =>
+    has(
+      "SELECT 1 FROM field_options WHERE field_id = ? AND option_id = ?",
+      field,
+      id,
+    );
+  if (kind === "option") return option(text ?? null) ? vals : undefined;
+  if (kind === "options") {
+    if (typeof text !== "string") return undefined;
+    const held = (JSON.parse(text) as string[]).filter(option);
+    return held.length === 0
+      ? undefined
+      : vals.map((v, i) => (i === at ? JSON.stringify(held) : v));
+  }
+  if (kind === "iteration")
+    return has(
+      "SELECT 1 FROM field_iterations WHERE field_id = ? AND iteration_id = ?",
+      field,
+      text ?? null,
+    )
+      ? vals
+      : undefined;
+  return vals;
+}
+
+/**
+ * Whether a restore's commit is underway here: begun and not done. Then the object holds the export's
+ * tables, partly filled, and isn't a Project yet (projects-domain.ts's Schema `held`).
+ */
+const committing = (sql: SqlStorage): boolean =>
+  ProjectsRestoreSql.phaseOf(sql) === "rows";
+
+/** The directory's row as the Project now is: what lists show of it, its counts and its status (3). */
+async function tellDirectory(directory: Reads, sql: SqlStorage): Promise<void> {
   const p = ProjectsSql.selectProject(sql) ?? noSuchRestore();
-  const w = directoryWriter(env);
+  const w = directoryWriter(directory);
   await DirectoryProjects.setProject(
     w,
     p.id,
@@ -491,6 +595,12 @@ async function tellDirectory(env: Env, sql: SqlStorage): Promise<void> {
     items: ProjectsSql.countOpenItems(sql),
     fields: ProjectsSql.countFields(sql),
   });
+  await DirectoryProjects.setStatus(
+    w,
+    p.id,
+    ProjectsSql.newestStatus(sql),
+    p.updatedAt,
+  );
 }
 
 /**
@@ -499,6 +609,7 @@ async function tellDirectory(env: Env, sql: SqlStorage): Promise<void> {
  */
 async function repository(
   env: Env,
+  directory: Reads,
   storage: DurableObjectStorage,
   id: string,
   repoId: number,
@@ -535,7 +646,7 @@ async function repository(
   );
   if (linked)
     await DirectoryProjects.setLink(
-      directoryWriter(env),
+      directoryWriter(directory),
       project.id,
       repoId,
       true,
@@ -547,7 +658,7 @@ async function repository(
  * and the whole object.
  */
 async function drop(
-  env: Env,
+  directory: Reads,
   storage: DurableObjectStorage,
   id: string,
   built: boolean,
@@ -561,7 +672,7 @@ async function drop(
     return;
   }
   await DirectoryProjects.releaseProject(
-    directoryWriter(env),
+    directoryWriter(directory),
     found.restoring.id,
   );
   await storage.deleteAlarm();
@@ -570,7 +681,7 @@ async function drop(
 
 /** The alarm's: a restore a day old ends as drop() ends it; a younger one is looked at again then. */
 async function expire(
-  env: Env,
+  directory: Reads,
   storage: DurableObjectStorage,
   built: boolean,
 ): Promise<void> {
@@ -578,7 +689,7 @@ async function expire(
   const open = ProjectsRestoreSql.selectRestore(sql);
   if (open === undefined) return;
   if (open.until > Date.now()) return wakeBy(storage, open.until);
-  await drop(env, storage, open.id, built);
+  await drop(directory, storage, open.id, built);
 }
 
 /** RepoService's POST body for this object (projects-service.ts). */
@@ -615,6 +726,7 @@ function parseRows(v: unknown): {
 export type { RestoreStart, RestoredItems, RestoredOwner };
 export {
   commit,
+  committing,
   drop,
   expire,
   parseRows,

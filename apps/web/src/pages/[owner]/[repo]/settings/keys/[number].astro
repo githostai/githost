@@ -163,45 +163,45 @@ const FEW = 5;
 const hosts = new Intl.ListFormat("en", { type: "conjunction" }).format(where.hosts);
 const didOf = q.get("did");
 const gaveTo = users.find((u) => String(u.agentId) === q.get("agent"));
-const shown = (u: KeyUser) => u.login ?? "an agent that’s gone";
+const shown = (u: KeyUser) => u.login ?? "an agent that's gone";
 const did: { title: string; text: string } | undefined =
   posted !== undefined ? undefined
   : didOf === "saved" ? { title: "Saved.", text: key.workflows === null ? "Nothing may use it until you let it." : `Workflows in ${repo} may use it. No agent may until you let one.` }
   : didOf === "gave" && gaveTo !== undefined ? { title: "Done.", text: `${shown(gaveTo)} may use it, by the name ${key.name}.${where.calls === null ? "" : " It never gets the key."}` }
   : didOf === "took" ? { title: "Taken away.", text: "The next use of it there fails." }
   : didOf === "gave-workflows" && key.workflows !== null ? { title: "Done.", text: `Workflows in ${repo} may use it, by the name ${key.name}, from their next job.` }
-  : didOf === "took-workflows" ? { title: "Taken away.", text: "A workflow’s next use of it fails, in a job that’s running too." }
-  : didOf === "gave-mirror" && key.mirror !== null ? { title: "Done.", text: `${repo}’s mirror may push with it. Set where it pushes in Mirror settings.` }
-  : didOf === "took-mirror" ? { title: "Taken back.", text: "The mirror’s next push won’t start, and one on its way fails." }
+  : didOf === "took-workflows" ? { title: "Taken away.", text: "A workflow's next use of it fails, in a job that's running too." }
+  : didOf === "gave-mirror" && key.mirror !== null ? { title: "Done.", text: `${repo}'s mirror may push with it. Set where it pushes in Mirror settings.` }
+  : didOf === "took-mirror" ? { title: "Taken back.", text: "The mirror's next push won't start, and one on its way fails." }
   : didOf === "moved" ? { title: "Saved.", text: "This is where it may go now." }
   : didOf === "replaced" ? { title: "Replaced.", text: "The new key is used from now on. Everyone who could use it still can." }
   : didOf === "about" ? { title: "Saved.", text: "Its description is changed." }
   : undefined;
 const taking = q.get("confirm") === "take" ? users.find((u) => String(u.agentId) === q.get("agent")) : undefined;
 const removing = q.get("confirm") === "remove";
-// The last use that ended, said where it was (keys-door: not "yet" after a take-away).
-const tookBy = (t: KeyTaken) => (t.byViewer ? "You" : (t.by ?? "Someone who’s gone"));
+// The last use that ended, said where it was (not "yet" after a take-away).
+const tookBy = (t: KeyTaken) => (t.byViewer ? "You" : (t.by ?? "Someone who's gone"));
 const agentTaken = key.taken !== null && key.taken.who === "agent" && key.taken.agent !== null && !users.some((u) => u.agentId === key.taken?.agent?.id)
-  ? { name: key.taken.agent.login ?? "an agent that’s gone", by: tookBy(key.taken), at: key.taken.at, transferred: key.taken.transferred }
+  ? { name: key.taken.agent.login ?? "an agent that's gone", by: tookBy(key.taken), at: key.taken.at, transferred: key.taken.transferred }
   : undefined;
 const miConfirm = q.get("confirm") === "mirror" && key.mirror === null && posted === undefined ? "give" : q.get("confirm") === "take-mirror" && key.mirror !== null ? "take" : undefined;
 // The mirror publishes, so only a public repository has one; a key an agent saved never goes to it (keys-store/27).
 const miShown = key.mirror !== null || (found.detail.visibility === "public" && key.savedByKind === "person") || key.taken?.who === "mirror";
 const miSettings = repoSettingsPath(repo, "mirror");
 const wfConfirm = q.get("confirm") === "workflows" && key.workflows === null && posted === undefined ? "give" : q.get("confirm") === "take-workflows" && key.workflows !== null ? "take" : undefined;
-/** Exactly as broad as Repo's rule (keys-store): runs it trusts with secrets, any branch, not a fork's pull request but for pull_request_target's. */
-// Who can push here, for the confirmation: exact, or left out (design-head, keys-lead).
+/** Exactly as broad as Repo's rule: runs it trusts with secrets, any branch, not a fork's pull request but for pull_request_target's. */
+// Who can push here, for the confirmation: exact, or left out.
 const pushers = wfConfirm === "give" ? await keyPushers(services, found) : null;
 const counted = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
 const pushersText = (p: { people: number; agents: number }) =>
   p.agents === 0 ? counted(p.people, "person", "people") : `${counted(p.people, "person", "people")} and ${counted(p.agents, "agent", "agents")}`;
 const wfReach = `Any workflow that runs in ${repo}, from any branch pushed here.`;
-const wfFork = "A fork’s pull request can’t use it. The default branch’s pull_request_target workflows can, and they run for anyone’s pull request.";
+const wfFork = "A fork's pull request can't use it. The default branch's pull_request_target workflows can, and they run for anyone's pull request.";
 const may = open === "give" ? await keyAgents(services, found) : { logins: [], more: false };
 const has = new Set(users.map((u) => u.login));
 const choices = may.logins.filter((l) => !has.has(l));
-const who = (a: KeyAct) => (a.byViewer ? "You" : (a.by ?? "Someone who’s gone"));
-const from = (u: KeyUser) => `Given by ${u.fromViewer ? "you" : (u.from ?? "someone who’s gone")}`;
+const who = (a: KeyAct) => (a.byViewer ? "You" : (a.by ?? "Someone who's gone"));
+const from = (u: KeyUser) => `Given by ${u.fromViewer ? "you" : (u.from ?? "someone who's gone")}`;
 const now = Date.now();
 // Who used it: loaded on press (`?uses=1`), never with a form open, so the page stays at its ceiling (+2:
 // the record and its agents' names). A key nothing has used has no record to load.
@@ -211,15 +211,15 @@ const usesPath = (after: string | null) => `${here}?${new URLSearchParams({ uses
 const DAY = 24 * 3_600_000;
 const refusedRows = uses === null ? [] : uses.uses.filter((u) => u.lastAt > now - DAY && u.refused > 0);
 const refusedToday = refusedRows.reduce((n, u) => n + u.refused, 0);
-// The summary gives the rows' own reason when they share one (keys-door: a take-away isn't "something the key isn't for").
+// The summary gives the rows' own reason when they share one (a take-away isn't "something the key isn't for").
 const refusedWhy = new Set(refusedRows.map((u) => u.why)).size === 1 ? (refusedRows[0]?.why ?? null) : null;
-const usedBy = (u: KeyUse) => (u.by.kind === "job" ? `a workflow job (${String(u.by.id)}) whose run is gone` : (u.by.login ?? "an agent that’s gone"));
+const usedBy = (u: KeyUse) => (u.by.kind === "job" ? `a workflow job (${String(u.by.id)}) whose run is gone` : (u.by.login ?? "an agent that's gone"));
 const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n)} times`);
 ---
 <KeysFrame title={key.name} found={found}>
   <p class="key-meta key-up"><a href={list}>Keys</a></p>
   <PageHeader title={key.name} mono>
-    <Fragment slot="description">{key.about === "" ? <span class="muted">Nobody has said what it’s for.</span> : key.about}{open !== "about" && <> <a href={`${here}?edit=about#about`}>Change<span class="sr-only"> what it’s for</span></a></>}</Fragment>
+    <Fragment slot="description">{key.about === "" ? <span class="muted">Nobody has said what it's for.</span> : key.about}{open !== "about" && <> <a href={`${here}?edit=about#about`}>Change<span class="sr-only"> what it's for</span></a></>}</Fragment>
   </PageHeader>
   <div class="stack-lg">
     {did !== undefined && <Flash variant="success" title={did.title} focus>{did.text}</Flash>}
@@ -230,7 +230,7 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
         <input type="hidden" name="was" value={key.name} /><input type="hidden" name="version" value={String(key.version)} />
         <div class="set-body">
           <div class="field">
-            <label for="key-about">What it’s for</label>
+            <label for="key-about">What it's for</label>
             <input id="key-about" name="about" type="text" maxlength="200" autocomplete="off" value={about} data-focus-on-load />
           </div>
           <KeyWhy id="key-form-why" why={problems.form} />
@@ -246,7 +246,7 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
           <input type="hidden" name="was" value={key.name} /><input type="hidden" name="version" value={String(key.version)} />
           <div class="set-body">
             <KeyFields typed={typed} problems={problems} held={where} focus={focus} />
-            <KeyPaste label="The key, again" required={false} why={problems.key} focus={focus === "key"} hint="Changing the addresses or how it’s sent always needs it, and so does allowing more requests, unless you saved it. If you’re only taking requests away, leave this empty." />
+            <KeyPaste label="The key, again" required={false} why={problems.key} focus={focus === "key"} hint="Changing the addresses or how it's sent always needs it, and so does allowing more requests, unless you saved it. If you're only taking requests away, leave this empty." />
             <KeyWhy id="key-form-why" why={problems.form} />
           </div>
           <div class="set-foot"><Button href={here}>Cancel</Button><Button type="submit" variant="primary" name="action" value="where">Save</Button></div>
@@ -271,7 +271,7 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
 
     <section class="set-sec" aria-labelledby="who-h" id="who">
       <h2 id="who-h">Who may use it</h2>
-      <p class="set-sub">They can do anything with it that’s allowed above.</p>
+      <p class="set-sub">They can do anything with it that's allowed above.</p>
       <div class="set-sheet">
         <ul class="set-rows" aria-labelledby="who-h">
           <li>
@@ -283,7 +283,7 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
                   <p class="set-row-d">{wfReach}</p>
                   <p class="set-row-d">{wfFork}</p>
                   {key.workflows === null && key.taken !== null && key.taken.who === "workflows" && <p class="set-row-d">{key.taken.transferred ? <>Their use ended when the repository changed hands, <Time at={key.taken.at} />.</> : <>{tookBy(key.taken)} took it away <Time at={key.taken.at} />.</>}</p>}
-                  {key.workflows !== null && <p class="set-row-d key-fact">Given by {key.workflows.fromViewer ? "you" : (key.workflows.from ?? "someone who’s gone")}{key.workflows.until !== null && <> · {key.workflows.until <= now ? "Ended" : "Until"} <time datetime={iso(key.workflows.until).slice(0, 10)}>{longDay(key.workflows.until)}</time></>} · {key.workflows.lastUsedAt === null ? "Not used yet" : <>Used <Time at={key.workflows.lastUsedAt} /></>}</p>}
+                  {key.workflows !== null && <p class="set-row-d key-fact">Given by {key.workflows.fromViewer ? "you" : (key.workflows.from ?? "someone who's gone")}{key.workflows.until !== null && <> · {key.workflows.until <= now ? "Ended" : "Until"} <time datetime={iso(key.workflows.until).slice(0, 10)}>{longDay(key.workflows.until)}</time></>} · {key.workflows.lastUsedAt === null ? "Not used yet" : <>Used <Time at={key.workflows.lastUsedAt} /></>}</p>}
                   <KeyWhy id="key-wf-why" why={wfRefused} />
                 </div>
               </div>
@@ -292,14 +292,14 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
                 : <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take-workflows#wf`} aria-label="Take away from workflows in this repository">Take away…</Button></div>)}
             </div>
             {wfConfirm === "give" && (
-              <Confirm id="wf" title={`Let workflows in ${repo} use ${key.name}?`} action={here} value="workflows" confirm="Let them use it" cancel={`${here}#who`} neutral>
+              <Confirm id="wf" title={`Let workflows in ${repo} use ${key.name}?`} action={here} value="workflows" confirm={`Let workflows use ${key.name}`} cancel={`${here}#who`} neutral>
                 Anyone who can push to {repo} can write a workflow that uses it{pushers === null ? "." : <>: <a href={repoSettingsPath(repo, "access")}>{pushersText(pushers)}</a> today.</>}{" "}{where.calls === null ? `Any request there is allowed, so a workflow may be able to get the key itself. ${wfFork}` : `Its jobs use it without ever holding it. ${wfFork}`}
                 <Fragment slot="fields"><input type="hidden" name="was" value={key.name} /></Fragment>
               </Confirm>
             )}
             {wfConfirm === "take" && (
-              <Confirm id="wf" title={`Take it away from workflows in ${repo}?`} action={here} value="take-workflows" confirm="Take it away" cancel={`${here}#who`}>
-                A workflow’s next use of {key.name} fails, in a job that’s running too. You can let them use it again later.
+              <Confirm id="wf" title={`Take ${key.name} from workflows in ${repo}?`} action={here} value="take-workflows" confirm={`Take ${key.name} away`} cancel={`${here}#who`}>
+                A workflow's next use of {key.name} fails, in a job that's running too. You can let them use it again later.
                 <Fragment slot="fields"><input type="hidden" name="was" value={key.name} /></Fragment>
               </Confirm>
             )}
@@ -313,7 +313,7 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
                     <p class="set-row-h">The mirror</p>
                     <p class="set-row-d">githost pushes {found.detail.defaultBranch ?? "the default branch"} and tags starting with v to another host after every push here, as set in <a href={miSettings}>Mirror settings</a>. Whoever gives it this key chooses where.</p>
                     {key.mirror === null && key.taken !== null && key.taken.who === "mirror" && <p class="set-row-d">{key.taken.transferred ? <>Its use ended when the repository changed hands, <Time at={key.taken.at} />.</> : <>{tookBy(key.taken)} took it back <Time at={key.taken.at} />.</>}</p>}
-                    {key.mirror !== null && <p class="set-row-d key-fact">Given by {key.mirror.fromViewer ? "you" : (key.mirror.from ?? "someone who’s gone")} · {key.mirror.lastUsedAt === null ? "Not used yet" : <>Pushed with it <Time at={key.mirror.lastUsedAt} /></>}</p>}
+                    {key.mirror !== null && <p class="set-row-d key-fact">Given by {key.mirror.fromViewer ? "you" : (key.mirror.from ?? "someone who's gone")} · {key.mirror.lastUsedAt === null ? "Not used yet" : <>Pushed with it <Time at={key.mirror.lastUsedAt} /></>}</p>}
                     <KeyWhy id="key-mi-why" why={miRefused} />
                   </div>
                 </div>
@@ -322,21 +322,21 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
                   : <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take-mirror#mi`} ><span>Take it back…<span class="sr-only"> {key.name}, from the mirror</span></span></Button></div>)}
               </div>
               {miConfirm === "give" && (
-                <Confirm id="mi" title={`Let ${repo}’s mirror push with ${key.name}?`} action={here} value="mirror" confirm="Let it push with it" cancel={`${here}#who`} neutral>
+                <Confirm id="mi" title={`Let ${repo}'s mirror push with ${key.name}?`} action={here} value="mirror" confirm={`Let the mirror use ${key.name}`} cancel={`${here}#who`} neutral>
                   githost pushes {repo} to {hosts} with it, after every push here. You choose where, in Mirror settings, and only you can change that.
                   <Fragment slot="fields"><input type="hidden" name="was" value={key.name} /></Fragment>
                 </Confirm>
               )}
               {miConfirm === "take" && (
-                <Confirm id="mi" title={`Take ${key.name} back from the mirror?`} action={here} value="take-mirror" confirm="Take it back" cancel={`${here}#who`}>
-                  The mirror’s next push won’t start, and one on its way fails. What’s there already stays. To mirror again, give it a key and set it up again in Mirror settings.
+                <Confirm id="mi" title={`Take ${key.name} back from the mirror?`} action={here} value="take-mirror" confirm={`Take ${key.name} back`} cancel={`${here}#who`}>
+                  The mirror's next push won't start, and one on its way fails. What's there already stays. To mirror again, give it a key and set it up again in Mirror settings.
                   <Fragment slot="fields"><input type="hidden" name="was" value={key.name} /></Fragment>
                 </Confirm>
               )}
             </li>
           )}
           {users.length === 0 && <li><p class="set-empty">{agentTaken === undefined ? (key.lastUsedAt === null ? "No agent may use it yet." : "No agent may use it now.") : agentTaken.transferred
-            ? <>No agent may use it now. {agentTaken.name}’s use ended when the repository changed hands, <Time at={agentTaken.at} />.</>
+            ? <>No agent may use it now. {agentTaken.name}'s use ended when the repository changed hands, <Time at={agentTaken.at} />.</>
             : <>No agent may use it now. {agentTaken.by} took it away from {agentTaken.name} <Time at={agentTaken.at} />.</>}</p></li>}
             {users.map((u) => (
               <li>
@@ -344,14 +344,14 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
                   <div class="set-who">
                     <IdentityMark name={u.login ?? "?"} kind={u.login === undefined ? "unknown" : "Bot"} size={32} />
                     <div class="set-row-main">
-                      <p class="set-row-h">{u.login === undefined ? "An agent that’s gone" : <a class="set-name" href={accountPath(u.login, "Bot")}>{u.login}</a>}</p>
+                      <p class="set-row-h">{u.login === undefined ? "An agent that's gone" : <a class="set-name" href={accountPath(u.login, "Bot")}>{u.login}</a>}</p>
                       <p class="set-row-d">{from(u)}{u.until !== null && <> · {u.until <= now ? "Ended" : "Until"} <time datetime={iso(u.until).slice(0, 10)}>{longDay(u.until)}</time></>}{u.mayPassOn && " · May pass it on"} · {u.lastUsedAt === null ? "Not used yet" : <>Used <Time at={u.lastUsedAt} /></>}</p>
                     </div>
                   </div>
                   {taking !== u && <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take&agent=${String(u.agentId)}#take`} aria-label={`Take away from ${shown(u)}`}>Take away…</Button></div>}
                 </div>
                 {taking === u && (
-                  <Confirm id="take" title={`Take it away from ${shown(u)}?`} action={here} value="take" confirm="Take it away" cancel={`${here}#who`}>
+                  <Confirm id="take" title={`Take ${key.name} from ${shown(u)}?`} action={here} value="take" confirm={`Take ${key.name} away`} cancel={`${here}#who`}>
                     Its next use of {key.name} fails. You can let it use the key again later.
                     <Fragment slot="fields"><input type="hidden" name="agent" value={String(u.agentId)} /><input type="hidden" name="was" value={key.name} /></Fragment>
                   </Confirm>
@@ -440,7 +440,7 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
             {!removing && <p class="key-meta">Remove it, and the next use fails.</p>}
           </div>
           {removing && (
-            <Confirm id="remove" title={`Remove ${key.name}?`} action={here} value="remove" confirm="Remove it" cancel={`${here}#key`}>
+            <Confirm id="remove" title={`Remove ${key.name}?`} action={here} value="remove" confirm={`Remove ${key.name}`} cancel={`${here}#key`}>
               {users.length === 0 ? "No agent may use it." : `${users.length === 1 ? `${shown(users[0]!)} uses it now. Its` : `${String(users.length)} agents use it now. Their`} next use will fail.`} githost forgets the key. It still works at {hosts} until you end it there.
               <input slot="fields" type="hidden" name="was" value={key.name} />
             </Confirm>
@@ -452,16 +452,16 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
 </KeysFrame>
 <style>
   /* The workflows' row: the Actions mark in a tile the size of an agent's, so it doesn't read as one. */
-  .key-wf-mark { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius-sm); background: var(--bg-subtle); color: var(--fg-muted); }
-  .key-uses > .key-use { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4); }
+  .key-wf-mark { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius-control); background: var(--bg-subtle); color: var(--fg-muted); }
+  .key-uses > .key-use { display: grid; gap: var(--space-pair); padding: var(--pad-row); }
   .key-use p { margin: 0; }
   .key-use-h { font-weight: 600; }
-  /* Who gave a use and when it was last used: facts, in ink (design-head), not the row's gray description. */
+  /* Who gave a use and when it was last used: facts, in ink, not the row's gray description. */
   .key-fact { color: var(--fg-default); }
   .key-use-d { color: var(--fg-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
-  .key-use-no { display: flex; gap: var(--space-2); align-items: baseline; font-size: var(--text-sm); }
+  .key-use-no { display: flex; gap: var(--space-inline); align-items: baseline; font-size: var(--text-sm); }
   .key-never { color: var(--fg-default); }
-  .key-up { margin-bottom: var(--space-2); }
+  .key-up { margin-bottom: var(--space-inline); }
   .key-foot { justify-content: flex-start; }
   .key-give { border-top: 1px solid var(--border-default); }
   .key-give select, .key-give input { max-width: 24rem; }

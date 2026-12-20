@@ -92,6 +92,10 @@ function issue(
         labels: [],
         milestone: null,
         parent: null,
+        parentTitle: null,
+        draft: false,
+        linkedPulls: [],
+        reviewers: [],
         subIssues: { total: 0, completed: 0 },
         createdAt: NOW - 30 * DAY,
         updatedAt: NOW,
@@ -104,6 +108,7 @@ function issue(
     archivedAt: null,
     createdAt: 0,
     updatedAt: 0,
+    movedAt: null,
     values,
   };
 }
@@ -199,6 +204,223 @@ describe("a view's filter", () => {
       "is:weird",
       "updated:soon",
     ]);
+  });
+});
+
+describe("the filter's finer parts", () => {
+  // Six two-week sprints, the third active on NOW (2026-12-16).
+  const sprints: Projects.FieldIteration[] = [1, 2, 3, 4, 5, 6].map((n) => ({
+    id: "t" + String(n),
+    title: "Sprint " + String(n),
+    startDate: new Date(Date.parse("2026-11-18T00:00:00Z") + (n - 1) * 14 * DAY)
+      .toISOString()
+      .slice(0, 10),
+    duration: 14,
+  }));
+  const more: Projects.FieldVal[] = [
+    {
+      fieldId: 1,
+      name: "Title",
+      dataType: "TITLE",
+      position: 1,
+      options: [],
+      iteration: null,
+      createdAt: 0,
+      updatedAt: 0,
+    },
+    {
+      fieldId: 30,
+      name: "Cycle",
+      dataType: "ITERATION",
+      position: 20,
+      options: [],
+      iteration: {
+        startDay: 3,
+        duration: 14,
+        iterations: [...sprints].reverse(),
+      },
+      createdAt: 0,
+      updatedAt: 0,
+    },
+    {
+      fieldId: 31,
+      name: "Note",
+      dataType: "TEXT",
+      position: 21,
+      options: [],
+      iteration: null,
+      createdAt: 0,
+      updatedAt: 0,
+    },
+    {
+      fieldId: 32,
+      name: "Sub-issues progress",
+      dataType: "SUB_ISSUES_PROGRESS",
+      position: 22,
+      options: [],
+      iteration: null,
+      createdAt: 0,
+      updatedAt: 0,
+    },
+    {
+      fieldId: 33,
+      name: "Linked pull requests",
+      dataType: "LINKED_PULL_REQUESTS",
+      position: 23,
+      options: [],
+      iteration: null,
+      createdAt: 0,
+      updatedAt: 0,
+    },
+  ];
+  const pull = (number: number): Projects.LinkedPull => ({
+    number,
+    title: "Pull " + String(number),
+    state: "open",
+    merged: false,
+    draft: false,
+  });
+  const inSprint = (n: number): Projects.ItemValue => ({
+    fieldId: 30,
+    kind: "iteration",
+    iterationId: "t" + String(n),
+  });
+  const some: Projects.ItemVal[] = [
+    issue(
+      1,
+      {
+        title: "API: rate limits",
+        state: "closed",
+        stateReason: "completed",
+        labels: [label("bug-report")],
+        subIssues: { total: 4, completed: 1 },
+        linkedPulls: [pull(12)],
+      },
+      [inSprint(1), { fieldId: 31, kind: "text", text: "needs support" }],
+    ),
+    issue(
+      2,
+      {
+        title: "Docs for the API",
+        state: "closed",
+        stateReason: "not_planned",
+        labels: [label("support")],
+        subIssues: { total: 2, completed: 2 },
+        linkedPulls: [pull(12), pull(14)],
+      },
+      [inSprint(3), { fieldId: 31, kind: "text", text: "Support" }],
+    ),
+    issue(3, { title: "Board API", stateReason: "reopened" }, [inSprint(4)]),
+    issue(4, { title: "Old", state: "closed", stateReason: "duplicate" }, [
+      inSprint(6),
+    ]),
+    issue(5, { title: "A pull", isPull: true }, [inSprint(2)]),
+  ];
+  const ids = (filter: string): number[] => {
+    const { match, errors } = ProjectsFilter.compile(filter, {
+      fields: more,
+      callerLogin: "octo",
+      now: NOW,
+    });
+    expect(errors).toEqual([]);
+    return some.filter(match).map((i) => i.itemId);
+  };
+  const errorOf = (filter: string): string | undefined =>
+    ProjectsFilter.compile(filter, {
+      fields: more,
+      callerLogin: "octo",
+      now: NOW,
+    }).errors[0]?.message;
+
+  it("matches a free word where a word starts, in the title or a text field", () => {
+    // "support" is item 1's Note ("needs support") and item 2's ("Support"), in no title.
+    expect(ids("support")).toEqual([1, 2]);
+    expect(ids("-support")).toEqual([3, 4, 5]);
+    // At a word's start only: "api" is in 1, 2 and 3's titles, "pi" in none.
+    expect(ids("api")).toEqual([1, 2, 3]);
+    expect(ids("pi")).toEqual([]);
+    // "rate" starts a word after "API: "; "ates" doesn't.
+    expect(ids("rate")).toEqual([1]);
+    expect(ids("ates")).toEqual([]);
+    expect(ids("sup*rt")).toEqual([1, 2]);
+    expect(ids('"needs sup"')).toEqual([1]);
+    expect(ids("api support")).toEqual([1, 2]);
+  });
+
+  it("takes a closed issue's reason as GitHub spells it (#500)", () => {
+    expect(ids("reason:completed")).toEqual([1]);
+    expect(ids('reason:"not planned"')).toEqual([2]);
+    expect(ids("reason:not-planned,duplicate")).toEqual([2, 4]);
+    expect(ids("reason:reopened")).toEqual([3]);
+    expect(ids("-reason:completed")).toEqual([2, 3, 4, 5]);
+    expect(errorOf("reason:later")).toMatch(/reason: takes/);
+  });
+
+  it("offsets, ranges and compares iterations in their order (#501)", () => {
+    expect(ids("cycle:@current")).toEqual([2]);
+    expect(ids("cycle:@current+1")).toEqual([3]);
+    expect(ids("cycle:@current-2")).toEqual([1]);
+    expect(ids("cycle:@next+2")).toEqual([4]);
+    expect(ids("cycle:@previous-1")).toEqual([1]);
+    expect(ids("cycle:@current..@current+3")).toEqual([2, 3, 4]);
+    expect(ids('cycle:"Sprint 2..Sprint 4"')).toEqual([2, 3, 5]);
+    expect(ids("cycle:<@current")).toEqual([1, 5]);
+    expect(ids("cycle:<=@current")).toEqual([1, 2, 5]);
+    expect(ids("cycle:>@current")).toEqual([3, 4]);
+    expect(ids('cycle:>="Sprint 4"')).toEqual([3, 4]);
+    expect(ids("cycle:*..@previous")).toEqual([1, 5]);
+    // Past the last there's none: nothing matches, and nothing's wrong.
+    expect(ids("cycle:@current+9")).toEqual([]);
+    expect(ids("cycle:@current+9..*")).toEqual([]);
+    expect(errorOf("cycle:@current+51")).toMatch(/50 iterations at most/);
+    expect(errorOf("cycle:@later")).toMatch(/named by its title/);
+  });
+
+  it("says how far its keywords reach, for what's read before it's compiled", () => {
+    expect(ProjectsFilter.iterationReach("@current-5")).toEqual({
+      titles: [],
+      back: 5,
+      ahead: 0,
+    });
+    expect(ProjectsFilter.iterationReach("@previous-2..@next+3")).toEqual({
+      titles: [],
+      back: 3,
+      ahead: 4,
+    });
+    // The whole is read too, as a title can hold "..".
+    expect(ProjectsFilter.iterationReach("Sprint 1..Sprint 4")).toEqual({
+      titles: ["Sprint 1..Sprint 4", "Sprint 1", "Sprint 4"],
+      back: 0,
+      ahead: 0,
+    });
+  });
+
+  it("reads * as any run of characters in names and text (#502)", () => {
+    expect(ids("label:*bug*")).toEqual([1]);
+    expect(ids("label:*support")).toEqual([2]);
+    expect(ids("label:bug")).toEqual([]);
+    expect(ids("title:API*")).toEqual([1]);
+    expect(ids("title:api")).toEqual([1, 2, 3]);
+    expect(ids("note:*support")).toEqual([1, 2]);
+    expect(ids("note:support")).toEqual([2]);
+    expect(ids("repo:acme/w*")).toEqual([1, 2, 3, 4, 5]);
+    expect(ids("author:m*")).toEqual([1, 2, 3, 4, 5]);
+    expect(ids("cycle:Sprint*")).toEqual([1, 2, 3, 4, 5]);
+    // A pattern's other characters are themselves: a dot is a dot.
+    expect(ids("label:bug.report*")).toEqual([]);
+  });
+
+  it("compares sub-issue progress and linked pull requests (#503)", () => {
+    expect(ids("sub-issues-progress:100")).toEqual([2]);
+    expect(ids("sub-issues-progress:<50%")).toEqual([1]);
+    expect(ids("sub-issues-progress:20..100")).toEqual([1, 2]);
+    expect(ids("sub-issues-progress:*..30")).toEqual([1]);
+    expect(ids("linked-pull-requests:#14")).toEqual([2]);
+    expect(ids("linked-pull-requests:acme/web#12")).toEqual([1, 2]);
+    expect(ids("linked-pull-requests:other/web#12")).toEqual([]);
+    expect(ids("linked-pull-requests:>1")).toEqual([2]);
+    expect(ids("linked-pull-requests:0")).toEqual([3, 4, 5]);
+    expect(errorOf("linked-pull-requests:many")).toMatch(/pull request/);
   });
 });
 

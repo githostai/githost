@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 pub fn tmp(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
@@ -64,10 +64,15 @@ pub struct State {
     pub calls: Vec<(String, String, serde_json::Value)>,
     /// Transcript bytes by session.
     pub transcripts: BTreeMap<String, Vec<u8>>,
+    /// How many of the next pieces of a transcript arrive changed: refused, and none of them kept.
+    pub change_pieces: usize,
     pub finals: Vec<String>,
     pub minted: usize,
     /// Jobs handed out, by id.
     pub handed: BTreeMap<String, serde_json::Value>,
+    /// Takes waiting for a job now. One a githostd made before it was killed waits on here, and
+    /// would hand the next job queued to a connection nobody reads (`takes_ended`).
+    pub taking: usize,
     /// Sessions as githost has them: session → {session, agent, state, native_id}.
     pub sessions: BTreeMap<String, serde_json::Value>,
     /// Repositories (`<name>.git`) whose git requests wait until released: a slow clone.
@@ -78,6 +83,12 @@ pub struct State {
     pub read_only: BTreeSet<String>,
     /// Repositories (`<name>.git`) whose pushes are answered 413, as a push too big for githost is.
     pub too_large: BTreeSet<String>,
+    /// Repositories that can't take a push just now, and how many more asks each tells to wait, by
+    /// the ask (`<name>.git/info/refs`, a 503 with Retry-After; `<name>.git/git-receive-pack`, a
+    /// 200 whose report refuses it).
+    pub waits: BTreeMap<String, usize>,
+    /// The seconds those refusals say to wait; 1 unless set.
+    pub wait_secs: Option<u64>,
     /// Jobs whose answers are lost: the reply is cut off before its status, and the call is
     /// recorded as `LOST`.
     pub lose_acks: BTreeSet<String>,
@@ -87,16 +98,14 @@ pub struct State {
     /// Sockets accepted, and how many of those to close, oldest first.
     pub accepted: usize,
     pub close: usize,
-    /// Where it says it serves MCP, when something does; else [`MCP_URL`].
+    /// Where it says it serves MCP, when something does; else its own port by another name
+    /// ([`Fake::mcp_url`]).
     pub mcp_url: Option<String>,
     /// What an agent's containers saved (`/disk`), each object with its version.
     pub disk: BTreeMap<String, (Vec<u8>, u64)>,
     /// While this folder is there, a pack's read waits: a clone half way back (`hold_disk`).
     pub disk_hold: Option<PathBuf>,
 }
-
-/// Where the fake says it serves MCP: another host than its API, as a deployed githost's is.
-pub const MCP_URL: &str = "http://mcp.githost.test/mcp";
 
 pub struct Fake {
     pub url: String,
@@ -133,6 +142,12 @@ impl Fake {
         });
         let repos = tmp("repos");
         let state: Arc<(Mutex<State>, Condvar)> = Arc::default();
+        // Another host than its API, as a deployed githost's is, and one that answers: githostd asks
+        // it before it starts Claude Code (runner.rs `mcp_answers`).
+        state.0.lock().unwrap().mcp_url = Some(format!(
+            "http://localhost:{}/mcp",
+            server.server_addr().to_ip().unwrap().port()
+        ));
         let runner_token = "runner-token-0123456789".to_string();
         let (s2, st2, r2, rt2) = (
             server.clone(),
@@ -154,6 +169,17 @@ impl Fake {
             server,
             thread: Some(thread),
         }
+    }
+
+    /// Where it says it serves MCP.
+    pub fn mcp_url(&self) -> String {
+        self.state
+            .0
+            .lock()
+            .unwrap()
+            .mcp_url
+            .clone()
+            .unwrap_or_default()
     }
 
     /// A bare repository `<name>.git` with one commit on main; returns its clone URL.
@@ -185,7 +211,7 @@ impl Fake {
         self.state
             .0
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .tokens
             .insert(login.into(), token.into());
     }
@@ -195,9 +221,27 @@ impl Fake {
         self.state
             .0
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .too_large
             .insert(format!("{name}.git"));
+    }
+
+    /// Refuse the next `asks` for `name`'s refs to push, saying to wait.
+    pub fn refs_wait(&self, name: &str, asks: usize) {
+        let mut g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
+        g.waits.insert(format!("{name}.git/info/refs"), asks);
+    }
+
+    /// Advertise as usual, then refuse the next `asks` pushes to `name` in their reports.
+    pub fn pushes_wait(&self, name: &str, asks: usize) {
+        let mut g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
+        g.waits.insert(format!("{name}.git/git-receive-pack"), asks);
+    }
+
+    /// Pushes to `name` still to refuse.
+    pub fn waits_left(&self, name: &str) -> usize {
+        let g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
+        g.waits[&format!("{name}.git/git-receive-pack")]
     }
 
     /// Hold every git request to `<name>.git` until `release`.
@@ -205,7 +249,7 @@ impl Fake {
         self.state
             .0
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .holds
             .insert(format!("{name}.git"));
     }
@@ -214,7 +258,7 @@ impl Fake {
     pub fn release(&self, name: &str) {
         let (m, cv) = &*self.state;
         m.lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(PoisonError::into_inner)
             .holds
             .remove(&format!("{name}.git"));
         cv.notify_all();
@@ -222,13 +266,17 @@ impl Fake {
 
     /// Git requests waiting on a hold now.
     pub fn held(&self) -> usize {
-        self.state.0.lock().unwrap().held
+        self.state
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .held
     }
 
     /// Hold every read of a saved pack made while `folder` is there, until `None`.
     pub fn hold_disk(&self, folder: Option<PathBuf>) {
         let (m, cv) = &*self.state;
-        m.lock().unwrap_or_else(|e| e.into_inner()).disk_hold = folder;
+        m.lock().unwrap_or_else(PoisonError::into_inner).disk_hold = folder;
         cv.notify_all();
     }
 
@@ -236,11 +284,14 @@ impl Fake {
     pub fn wait_held(&self, secs: u64) {
         let (m, cv) = &*self.state;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
-        let mut g = m.lock().unwrap();
+        let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
         while g.held == 0 {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
             assert!(!left.is_zero(), "no git request reached the hold");
-            g = cv.wait_timeout(g, left).unwrap().0;
+            g = cv
+                .wait_timeout(g, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
         }
     }
 
@@ -250,7 +301,10 @@ impl Fake {
             job["agent"]["budget"] = serde_json::json!(false);
         }
         let (m, cv) = &*self.state;
-        m.lock().unwrap().jobs.push_back(job);
+        m.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .jobs
+            .push_back(job);
         cv.notify_all();
     }
 
@@ -258,12 +312,27 @@ impl Fake {
         self.state
             .0
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .calls
             .iter()
             .filter(|c| c.1.starts_with(path_prefix))
             .cloned()
             .collect()
+    }
+
+    /// Wait until no take is waiting for a job. githost leases what a take hands and offers it again
+    /// when nobody answers; this stand-in hands a job once. So after a githostd is killed, the take
+    /// it left open has to end before a job is queued for the next one, or that job goes to the dead
+    /// one's connection and is never answered (#494).
+    pub fn takes_ended(&self, secs: u64) {
+        let (m, cv) = &*self.state;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        let mut g = m.lock().unwrap();
+        while g.taking > 0 {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            assert!(!left.is_zero(), "a take was still waiting after {secs}s");
+            g = cv.wait_timeout(g, left).unwrap().0;
+        }
     }
 
     /// Wait until a call matching `pred` has been recorded.
@@ -274,7 +343,7 @@ impl Fake {
     ) -> (String, String, serde_json::Value) {
         let (m, cv) = &*self.state;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
-        let mut g = m.lock().unwrap();
+        let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
         loop {
             if let Some(c) = g.calls.iter().find(|c| pred(c)) {
                 return c.clone();
@@ -285,7 +354,10 @@ impl Fake {
                 "timed out waiting for a call; calls so far: {:#?}",
                 g.calls
             );
-            g = cv.wait_timeout(g, left).unwrap().0;
+            g = cv
+                .wait_timeout(g, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
         }
     }
 }
@@ -387,7 +459,10 @@ fn handle(
             .iter()
             .find(|h| h.field.equiv("User-Agent"))
             .map_or_else(|| "(none)".to_string(), |h| h.value.to_string());
-        st.0.lock().unwrap().user_agents.insert(said);
+        st.0.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .user_agents
+            .insert(said);
     }
     let mut body = Vec::new();
     // An upgrade's body is the whole connection, which ends only when the socket does.
@@ -399,9 +474,9 @@ fn handle(
         if bearer(&rq).as_deref() != Some(runner_token) {
             return json(rq, 401, serde_json::json!({"error": "runner token"}));
         }
-        let g = st.0.lock().unwrap();
+        let g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
         let sessions: Vec<serde_json::Value> = g.sessions.values().cloned().collect();
-        let mcp_url = g.mcp_url.clone().unwrap_or_else(|| MCP_URL.into());
+        let mcp_url = g.mcp_url.clone().unwrap_or_default();
         drop(g);
         return json(
             rq,
@@ -418,9 +493,14 @@ fn handle(
         } else {
             serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null)
         };
+        let digest = rq
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv("content-digest"))
+            .map(|h| h.value.to_string());
         let (m, cv) = &**st;
         if rest == "channel" {
-            let mut g = m.lock().unwrap();
+            let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
             let Some(jobs) = g.sockets.pop_front() else {
                 drop(g);
                 return json(rq, 404, serde_json::json!({"error": "no channel"}));
@@ -431,34 +511,42 @@ fn handle(
             cv.notify_all();
             drop(g);
             return socket(rq, jobs, || {
-                let mut g = m.lock().unwrap();
+                let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
                 while g.close < n {
-                    g = cv.wait(g).unwrap();
+                    g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
                 }
             });
         }
         if rest == "jobs/take" {
             let wait = v["wait"].as_u64().unwrap_or(0).min(5);
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(wait);
-            let mut g = m.lock().unwrap();
+            let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
             g.calls.push((method.clone(), path.clone(), v.clone()));
+            g.taking += 1;
             cv.notify_all();
             loop {
                 if let Some(j) = g.jobs.pop_front() {
                     g.handed
                         .insert(j["id"].as_str().unwrap_or("").to_string(), j.clone());
+                    g.taking -= 1;
+                    cv.notify_all();
                     drop(g);
                     return json(rq, 200, serde_json::json!({"job": j}));
                 }
                 let left = deadline.saturating_duration_since(std::time::Instant::now());
                 if left.is_zero() {
+                    g.taking -= 1;
+                    cv.notify_all();
                     drop(g);
                     return json(rq, 200, serde_json::json!({"job": null}));
                 }
-                g = cv.wait_timeout(g, left).unwrap().0;
+                g = cv
+                    .wait_timeout(g, left)
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0;
             }
         }
-        let mut g = m.lock().unwrap();
+        let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
         let acked = rest
             .strip_prefix("jobs/")
             .and_then(|r| r.strip_suffix("/ack"));
@@ -535,6 +623,20 @@ fn handle(
                     .find_map(|kv| kv.strip_prefix("offset="))
                     .and_then(|x| x.parse().ok())
                     .unwrap_or(0);
+                // Every piece states its own sha256.
+                assert_eq!(
+                    digest.as_deref(),
+                    Some(githostd::machine_door::content_digest(&body).as_str())
+                );
+                if g.change_pieces > 0 {
+                    g.change_pieces -= 1;
+                    drop(g);
+                    return json(
+                        rq,
+                        422,
+                        serde_json::json!({"type": "runner", "message": "the body arrived changed: 3 bytes hash to aa, sent as bb"}),
+                    );
+                }
                 let t = g.transcripts.entry(sid.to_string()).or_default();
                 if off != t.len() {
                     let have = t.len();
@@ -572,7 +674,7 @@ fn handle(
             h.map(|h| h.value.to_string())
         };
         let (m, cv) = &**st;
-        let mut g = m.lock().unwrap();
+        let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
         let version = g.disk.get(name).map(|(_, v)| *v);
         match method.as_str() {
             "GET" if name.is_empty() => {
@@ -583,7 +685,7 @@ fn handle(
             "GET" => {
                 while name.starts_with("pack-") && g.disk_hold.as_ref().is_some_and(|p| p.exists())
                 {
-                    g = cv.wait(g).unwrap();
+                    g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
                 }
                 let Some((b, v)) = g.disk.get(name).cloned() else {
                     drop(g);
@@ -632,7 +734,10 @@ fn handle(
         }
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
         let (m, cv) = &**st;
-        m.lock().unwrap().calls.push((method, path.clone(), v));
+        m.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .calls
+            .push((method, path.clone(), v));
         cv.notify_all();
         return json(rq, 200, serde_json::json!({"recorded": 1}));
     }
@@ -644,7 +749,14 @@ fn handle(
         let _ = rq.respond(tiny_http::Response::empty(401).with_header(h));
         return;
     };
-    if st.0.lock().unwrap().tokens.get(&login) != Some(&pass) {
+    if st
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .tokens
+        .get(&login)
+        != Some(&pass)
+    {
         return respond(rq, 401, "text/plain", b"bad credentials".to_vec());
     }
     let (repo, op) = match path.find(".git/") {
@@ -657,12 +769,12 @@ fn handle(
     }
     {
         let (m, cv) = &**st;
-        let mut g = m.lock().unwrap();
+        let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
         if g.holds.contains(repo) {
             g.held += 1;
             cv.notify_all();
             while g.holds.contains(repo) {
-                g = cv.wait(g).unwrap();
+                g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
             }
             g.held -= 1;
         }
@@ -672,10 +784,63 @@ fn handle(
     } else {
         op.to_string()
     };
-    if op == "git-receive-pack" && st.0.lock().unwrap().too_large.contains(repo) {
+    let wait = service == "git-receive-pack"
+        && match st
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .waits
+            .get_mut(&format!("{repo}/{op}"))
+        {
+            Some(left) if *left > 0 => {
+                *left -= 1;
+                true
+            }
+            _ => false,
+        };
+    if wait {
+        let why = "a deploy is changing over";
+        let wait =
+            st.0.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .wait_secs
+                .unwrap_or(1);
+        if op == "info/refs" {
+            let again = tiny_http::Header::from_bytes("Retry-After", wait.to_string()).unwrap();
+            let _ = rq.respond(
+                tiny_http::Response::from_string(format!("{why}\n"))
+                    .with_status_code(503)
+                    .with_header(again),
+            );
+            return;
+        }
+        let told = format!("unpack githost: {why}; push again in {wait} s\n");
+        let report = format!("{:04x}{told}0000", told.len() + 4);
+        return respond(
+            rq,
+            200,
+            "application/x-git-receive-pack-result",
+            report.into_bytes(),
+        );
+    }
+    if op == "git-receive-pack"
+        && st
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .too_large
+            .contains(repo)
+    {
         return respond(rq, 413, "text/plain", b"Payload Too Large\n".to_vec());
     }
-    if service == "git-receive-pack" && st.0.lock().unwrap().read_only.contains(&login) {
+    if service == "git-receive-pack"
+        && st
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .read_only
+            .contains(&login)
+    {
         return respond(
             rq,
             403,

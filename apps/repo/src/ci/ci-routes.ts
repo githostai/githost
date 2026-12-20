@@ -11,6 +11,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
+import { MAX_SKIP } from "@githost/lib/page-skip";
 
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
@@ -25,6 +26,29 @@ const jobWrite = [principal, job, COLLAB];
  * most 100 shown, each with its plan, its summary and whether its run is held.
  */
 const JOBS_PAGE_ROWS = { read: 256 + 100 * 5 + 10, written: 0 };
+
+/**
+ * Each run of the page asked for (at most 100), with its workflow, and each passed over to reach a
+ * numbered page; with two filters or more, the 1,000 runs walked.
+ */
+const RUNS_PAGE_ROWS = {
+  read: 10,
+  written: 0,
+  each: { read: 4, written: 0, most: MAX_SKIP + 100 },
+};
+
+/**
+ * The most check runs one commit has: what the largest push makes, 100 workflow files of 256 jobs,
+ * and the 1,000 that can be made by hand (ci-ops.ts).
+ */
+const COMMIT_CHECKS = 100 * 256 + 1000;
+
+/** Every job of the attempt is looked at (at most 256), and the mark is taken. */
+const LOGS_CLAIM_ROWS = {
+  read: 10,
+  written: 2,
+  each: { read: 1, written: 0, most: 256 },
+};
 
 /** What a run attempt's logs download says it does, latest attempt or a given one. */
 const RUN_LOGS_SUMMARY =
@@ -175,7 +199,7 @@ const CI_SERVICE_ROUTES: readonly Route[] = [
     accepts: [report],
     subrequests: 2,
     summary:
-      "A ready cache entry's bytes, streamed from R2 with its Content-Length: the Repo's check that the job may read it (1), then R2's get (1).",
+      "A ready cache entry's bytes, streamed from R2 with its Content-Length, or the part a `Range: bytes=<first>-<last>` asks for (206; 416 past its end): the Repo's check that the job may read it (1), then R2's get (1).",
   },
   {
     aspect: "ci",
@@ -202,7 +226,7 @@ const CI_SERVICE_ROUTES: readonly Route[] = [
     accepts: [report],
     subrequests: 3,
     summary:
-      "Complete an entry's upload with its [{partNumber, etag}]: R2's complete (1), then the Repo marks it ready (settling its size) or failed (1), deleting the object it refused (1).",
+      "Complete an entry's upload with its [{partNumber, etag, size, sha256}], the last two kept for restores to check by when every part has them: R2's complete (1), then the Repo marks it ready (settling its size) or failed (1), deleting the object it refused (1).",
   },
   {
     aspect: "ci",
@@ -224,6 +248,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The payer's Tenant says a place is free: this repository's jobs that wait for one ask again (ci/pump). 204.",
+    // The pump's mark, armed.
+    rows: { read: 10, written: 2 },
   },
   {
     aspect: "ci",
@@ -340,8 +366,15 @@ const CI_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 1,
     summary:
-      "Ready and expired artifacts, newest first (actions:read): ?run=<id> one run's (404 for none), ?name=, ?per_page= (30, at most 100), ?page=. {total, artifacts: Ci.ArtifactVal[]}.",
-    rows: { read: 10, written: 0 },
+      "Ready and expired artifacts, newest first (actions:read): ?run=<id> one run's (404 for none), ?name=, ?per_page= (30, at most 100), ?page= within the newest 10,000, or ?cursor=&total= (a page's `next`: the artifact to go on below, and the first page's total, given back as it is), which walks at most 1,000 and may come back short. The total is of the repository's newest 10,000. {total, artifacts: Ci.ArtifactVal[], next: Ci.ArtifactsAfter | null}.",
+    // At most 100 shown, 4 rows each: its id, itself, its run, and its place in the order. And each
+    // artifact looked at for the total, 1 row (one run's, 2: found by index, then sorted): the newest
+    // MAX_SKIP, however many were kept; or by cursor, the at most 1,000 walked below it.
+    rows: {
+      read: 10 + 100 * 4,
+      written: 0,
+      each: { read: 2, written: 0, most: MAX_SKIP },
+    },
   },
   {
     aspect: "ci",
@@ -426,7 +459,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A check run's stored annotations in the order they were made (checks:read): Ci.CheckAnnotations, a page by `cursor` and `limit` (at most 100) with the check run's commit, `total` stored and `dropped` (counted past the 1000 stored). 404 for no such check run.",
-    rows: { read: 10, written: 0 },
+    // A page of at most 100.
+    rows: { read: 10, written: 0, each: { read: 1, written: 0, most: 100 } },
   },
   {
     aspect: "ci",
@@ -436,7 +470,14 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A commit's annotations (checks:read), those of its newest check run per name, only one file's with `path`: Ci.CommitAnnotations, at most 500, by path and line, each with its check run's name, kind, run and conclusion; `total` what those check runs store (every path) and `dropped` what they counted past their cap.",
-    rows: { read: 10, written: 0 },
+    // Each annotation (at most 500, or with `path` every one the commit has, at most 1,000 a check
+    // run), and each of the commit's newest check runs, for the totals. They are one commit's, never
+    // its history's.
+    rows: {
+      read: 10,
+      written: 0,
+      each: { read: 4, written: 0, most: COMMIT_CHECKS * 1001 },
+    },
   },
   {
     aspect: "ci",
@@ -455,7 +496,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The newest check run per name at a commit (checks:read): by name, or with `order=state` failing first, then pending, then passing, each by name. Paged by `cursor` and `limit` (at most 100). `name`: only that name's newest run (GitHub's check_name), total 0 or 1.",
-    rows: { read: 10, written: 0 },
+    // Each of the commit's newest check runs: those shown with their runs, all of them counted.
+    rows: { read: 10, written: 0, each: { read: 6, written: 0, most: 5000 } },
   },
   {
     aspect: "ci",
@@ -464,7 +506,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: jobWrite,
     subrequests: 1,
     summary:
-      "Post a commit status (checks:write; tokens have no separate statuses permission yet): {state, context?, description?, targetUrl?}. 201 with Ci.StatusVal; at most 1000 per commit and context.",
+      "Post a commit status (checks:write; tokens have no separate statuses permission yet): {state, context?, description?, targetUrl?}. 201 with Ci.StatusVal; at most 1000 per commit, every context together.",
   },
   {
     aspect: "ci",
@@ -474,7 +516,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Every status posted at a commit, newest first, paged by `cursor` (checks:read); GET /ci/commits/:oid/status answers the newest per context.",
-    rows: { read: 10, written: 0 },
+    // A status is its place in the index and its row.
+    rows: { read: 10, written: 0, each: { read: 2, written: 0, most: 100 } },
   },
   {
     aspect: "ci",
@@ -503,7 +546,13 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A commit's checks rolled up (checks:read, Ci.Rollup): counts by status and conclusion over its newest check run per name, and by state over its newest status per context, with a page of `limit` (at most 100) from `cursor`: check runs by name, then statuses by context. `next` is c:<name> or s:<context>; 400 for a cursor that isn't one.",
-    rows: { read: 10, written: 0 },
+    // Each of the commit's newest check runs and statuses: all counted by how they stand, those shown
+    // with their runs.
+    rows: {
+      read: 10,
+      written: 0,
+      each: { read: 6, written: 0, most: COMMIT_CHECKS + 1000 },
+    },
   },
   {
     aspect: "ci",
@@ -527,11 +576,22 @@ const CI_ROUTES: readonly Route[] = [
   {
     aspect: "ci",
     method: "GET",
+    path: "/ci/workflows/files/:file",
+    accepts: read,
+    subrequests: 1,
+    summary:
+      "One workflow by its file's name under .github/workflows (actions:read), read by its path's index: 404 when no run or read has registered one.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "ci",
+    method: "GET",
     path: "/ci/workflows/:id(\\d+)/runs",
     accepts: read,
     subrequests: 1,
     summary:
       "One workflow's runs, newest first (actions:read): GET /ci/runs with `workflow` fixed.",
+    rows: RUNS_PAGE_ROWS,
   },
   {
     aspect: "ci",
@@ -542,7 +602,7 @@ const CI_ROUTES: readonly Route[] = [
     summary:
       "Workflow runs, newest first (actions:read), filtered by `workflow`, `branch`, `event`, `head`, `actor` (an account id) and `status` (a status or a conclusion), with `total` kept by triggers (null with two filters or more). " +
       "Paged by `cursor`: a page walks at most 1000 runs, so with two filters or more it may come back short with a `next`.",
-    rows: { read: 10, written: 0 },
+    rows: RUNS_PAGE_ROWS,
   },
   {
     aspect: "ci",
@@ -667,7 +727,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Where the latest attempt's logs ZIP stands, for RepoService's download (actions:read through allows()): Ci.RunLogs, built {key, bytes}, building {retryAfter}, or build: this caller took the mark, with the jobs whose logs are stored, a `log` grant naming exactly their keys and the ZIP's, and the token that settles it. 404 until every job of the attempt finished, or with no logs; 410 once they expired. A building mark past BUILD_TIMEOUT_MS is taken over.",
-    rows: { read: 10, written: 0 },
+    rows: LOGS_CLAIM_ROWS,
   },
   {
     aspect: "ci",
@@ -677,7 +737,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 1,
     summary: "As /ci/runs/:id/logs/claim, for one attempt.",
-    rows: { read: 10, written: 0 },
+    rows: LOGS_CLAIM_ROWS,
   },
   {
     aspect: "ci",
@@ -706,7 +766,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: [report],
     subrequests: 0,
     summary:
-      "actions/cache's lookup for a running job: {keys (1..10), version (64 hex)}; the key exactly, then each as a prefix, newest first, in the job's own ref, its pull's base branch, then the default branch. Ci.CacheLookup {hit}.",
+      "actions/cache's lookup for a running job: {keys (1..10), version (64 hex)}; the key exactly, then each as a prefix, newest first, in the job's own ref, its pull's base branch, then the default branch. Ci.CacheLookup {hit}, with what each part of it hashes to.",
   },
   {
     aspect: "ci",
@@ -751,7 +811,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: [report],
     subrequests: 0,
     summary:
-      "{uploadId, size}: the size R2 holds once completed. Ready, its bytes settled with the Tenant, at the size reserved; else failed, its hold released, and {remove: true} for RepoService to delete it. Ci.CacheDone.",
+      "{uploadId, size, parts?: [{size, sha256}]}: the size R2 holds once completed, and what its parts hash to, which must add up to it. Ready, its bytes settled with the Tenant, at the size reserved; else failed, its hold released, and {remove: true} for RepoService to delete it. Ci.CacheDone.",
   },
   {
     aspect: "ci",
@@ -925,6 +985,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Set the CI log retention (members:admin): {days}, 1 to MAX_RETENTION_DAYS, else 422. Applies to logs and logs ZIPs already stored; a shortened one arms ci/prune at once, which deletes the expired ones a batch a step (one EngineService /logs/delete each, in the queue, not here). Ci.LogRetention.",
+    // The setting, and ci/prune armed for the oldest kept log or ZIP, found by index: 9 read and 4
+    // written measured, however many are kept.
+    rows: { read: 12, written: 6 },
   },
   {
     aspect: "ci",
@@ -979,6 +1042,22 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Cancel a run (actions:write): its runner stops at its next job report ({cancel: true}), and a re-run still waiting to start is dropped. 202 Ci.RunVal with cancelRequested; 409 for a finished run.",
+  },
+  {
+    aspect: "ci",
+    method: "DELETE",
+    path: "/ci/runs/:id(\\d+)",
+    accepts: jobWrite,
+    subrequests: 1,
+    summary:
+      "Delete a finished run (actions:write): gone from the API at once and in the audit log, its artifacts, logs and summaries deleted in the queue (ci/drop-run). Its check runs stay at their commit. 204; 403 for a run still going or about to run again; 404 for none.",
+    // Measured at 24 read and 24 written before the caller's check and the alarm, half of them the
+    // run's totals and the audit entry. Its items are the attempts whose logs ZIP was downloaded.
+    rows: {
+      read: 40,
+      written: 28,
+      each: { read: 3, written: 1, most: 100 },
+    },
   },
 ];
 

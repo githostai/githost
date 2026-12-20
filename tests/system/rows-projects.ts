@@ -2,10 +2,14 @@
 // actions of the rows world (rows-world.ts). The Project is made with three fields, a board view and
 // a draft before the actions run, so each action prices the use, not the setup. ACTIONS=projects
 // node tests/system/rows-actions.ts prices these alone and prints what each answered.
+import { outcomeOf } from "../../apps/web/src/lib/projects/moves.ts";
 import { field } from "./rows.ts";
 import type { Action, Agent } from "./rows-world.ts";
 
 interface Access {
+  /** The serve, and the person's sign-in to its web pages: a table's paste is a form there alone. */
+  readonly base: string;
+  readonly session: string;
   /** The person whose Project it is, and one of their repositories' names. */
   readonly me: Agent;
   readonly repo: string;
@@ -48,6 +52,8 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
 
 /** Make the Project; its actions, and how it grows. */
 export async function projectActions({
+  base,
+  session,
   me,
   repo,
   rest,
@@ -114,6 +120,8 @@ export async function projectActions({
   let estimate = 0;
   let flip = false;
   let dateFields = 0;
+  /** The date field project_change_field last renamed to Due, while it is so; 0 when none is. */
+  let renamed = 0;
   // One item stays archived throughout, so project_archived lists it.
   const shelved = Number(
     field(
@@ -147,7 +155,9 @@ export async function projectActions({
       ),
     );
 
-  // What each action may cost whole (rows-world.ts Action's `rows`): MECHANISMS.md §4's figure (a
+  const paste = await pasteAction({ base, session, me, repo, rest, gql });
+
+  // What each action may cost whole (rows-world.ts Action's `rows`): docs/contributing/issues.md figure (a
   // list's page, setting an item, a field or a draft added, a view saved) where the action costs
   // less; where it costs more today, what it cost and a fifth, with §4's figure as its `design`,
   // which every run lists. An action §4 doesn't price (a batch add) is held the same way. What it
@@ -235,8 +245,9 @@ export async function projectActions({
     {
       name: "projects: MCP project_set_item, archived, then brought back",
       // The item's place leaves each board's columns and comes back: a row and its count for each
-      // select field, each way (Project migration 0017).
-      rows: { read: 2 * SET_ITEM.read, written: 23 },
+      // select field, each way (Project migration 0017). And its logged changes leave the burn-up's
+      // counts and come back: a row a level of removed_tree each way, 11 levels (migration 0026, #483).
+      rows: { read: 2 * SET_ITEM.read, written: 23 + 2 * 11 },
       design: { read: 2 * SET_ITEM.read, written: 16 },
       act: async () => {
         await tool(me, "project_set_item", { ...at, item, archived: true });
@@ -281,6 +292,25 @@ export async function projectActions({
       },
     },
     {
+      name: "projects: MCP project_change_field, the date just added renamed",
+      // The fields read for the name, and the write, which reads the field and frames the answer.
+      rows: { read: 2 * ADD_FIELD.read, written: ADD_FIELD.written },
+      // The act can run more than once a round, so each run renames it back and forth.
+      act: () => {
+        const names = [
+          `Date ${String(dateFields)}`,
+          `Due ${String(dateFields)}`,
+        ];
+        const [from, to] = renamed === dateFields ? names.reverse() : names;
+        renamed = renamed === dateFields ? 0 : dateFields;
+        return tool(me, "project_change_field", {
+          ...at,
+          field: from,
+          new_name: to,
+        });
+      },
+    },
+    {
       name: "projects: MCP project_save_view (group, sort, sums, moved first)",
       // 38 read alone, and 42 in a run where the Account checks the caller's token again (verify/front, 4 R).
       rows: { read: MCP_WHOLE + 5, written: SAVE_VIEW.written },
@@ -296,8 +326,9 @@ export async function projectActions({
     },
     {
       name: "projects: MCP project_add_item, a draft",
-      // 42 read measured with its history and open values kept (projects 0017 and 0018).
-      rows: { read: 50, written: ADD_DRAFT.written },
+      // 42 read measured with its history and open values kept (projects 0017 and 0018); and the
+      // burn-up log's last row and the one it writes (migration 0026, #483), 54 measured with them.
+      rows: { read: 56, written: ADD_DRAFT.written },
       design: { read: MCP_WHOLE, written: ADD_DRAFT.written },
       act: () => tool(me, "project_add_item", { ...at, title: "Another" }),
     },
@@ -329,6 +360,50 @@ export async function projectActions({
       },
     },
     {
+      // Deleted at the end, so the next run posts the Project's first again.
+      name: "projects: a status update posted and changed by MCP, read there and by GraphQL, then deleted",
+      // 106 read and 7 written measured, plus a fifth: each of its five calls asks who's calling.
+      rows: { read: 128, written: 9 },
+      act: async () => {
+        const posted = await tool(me, "project_save_status_update", {
+          ...at,
+          status: "AT_RISK",
+          target: "2027-01-15",
+          body: "The ferry slip is **late**.",
+        });
+        const update = field(posted, "update", "update");
+        await tool(me, "project_save_status_update", {
+          ...at,
+          update,
+          status: "ON_TRACK",
+        });
+        const listed = await tool(me, "project_status_updates", at);
+        const read = await gql(
+          `{node(id:"${projectId}"){... on ProjectV2{statusUpdates(first:5){totalCount nodes{id status targetDate body}}}}}`,
+          "node",
+          "statusUpdates",
+        );
+        const [first] = list(field(read, "nodes"));
+        const said = [
+          field(listed, "total"),
+          field(read, "totalCount"),
+          field(first, "status"),
+          field(first, "targetDate"),
+          field(first, "body"),
+        ].join("|");
+        if (said !== "1|1|ON_TRACK|2027-01-15|The ferry slip is **late**.")
+          throw new Error("status update: " + said);
+        const id = String(field(first, "id"));
+        const gone = await gql(
+          `mutation{deleteProjectV2StatusUpdate(input:{statusUpdateId:"${id}"}){deletedStatusUpdateId}}`,
+          "deleteProjectV2StatusUpdate",
+          "deletedStatusUpdateId",
+        );
+        if (gone !== id) throw new Error("not deleted: " + String(gone));
+        return read;
+      },
+    },
+    {
       name: "projects: REST GET views",
       rows: LIST,
       act: () => rest("GET", views, me.token),
@@ -348,6 +423,149 @@ export async function projectActions({
           `{repository(owner:"${me.name}",name:"${repo}"){projectsV2(first:10){totalCount nodes{number title}}}}`,
         ),
     },
+    paste,
   ];
   return { actions, grow };
+}
+
+/** How many cells the paste sets: the most one takes (the Repo's MAX_PASTE). */
+const PASTED = 50;
+
+/**
+ * A Status pasted over as many issues as one paste takes, each closed by it, then its Undo, which
+ * reopens them: both through the table's own form, so the issues are as they were for the next run.
+ * A Project of its own, so its issues don't grow what the other actions read.
+ */
+async function pasteAction({
+  base,
+  session,
+  me,
+  repo,
+  rest,
+  gql,
+}: Omit<Access, "tool"> & {
+  readonly gql: (query: string, ...path: string[]) => Promise<unknown>;
+}): Promise<Action> {
+  const owner = String(await gql("{viewer{id}}", "viewer", "id"));
+  const number = Number(
+    await gql(
+      `mutation{createProjectV2(input:{ownerId:"${owner}",title:"Pasted"}){projectV2{number}}}`,
+      "createProjectV2",
+      "projectV2",
+      "number",
+    ),
+  );
+  const at = `/api/v3/users/${me.name}/projectsV2/${String(number)}`;
+  const status = list(await rest("GET", at + "/fields", me.token)).find(
+    (f) => field(f, "name") === "Status",
+  );
+  const option = (name: string): string =>
+    String(
+      field(
+        list(field(status, "options")).find(
+          (o) => field(o, "name", "raw") === name,
+        ),
+        "id",
+      ),
+    );
+  const [todo, done] = [option("Todo"), option("Done")];
+  const items: string[] = [];
+  for (let i = 0; i < PASTED; i++) {
+    const issue = await rest(
+      "POST",
+      `/api/v3/repos/${me.name}/${repo}/issues`,
+      me.token,
+      { title: `To paste ${String(i + 1)}` },
+    );
+    const added = await rest("POST", at + "/items", me.token, {
+      type: "Issue",
+      id: field(issue, "id"),
+    });
+    const id = String(field(added, "id"));
+    await rest("PATCH", `${at}/items/${id}`, me.token, {
+      fields: [{ id: field(status, "id"), value: todo }],
+    });
+    items.push(id);
+  }
+  /** Post the table's form; what the page then says, with the Undo it offers. */
+  const post = async (
+    pairs: readonly (readonly [string, string])[],
+  ): Promise<NonNullable<ReturnType<typeof outcomeOf>>> => {
+    const answer = await fetch(
+      `${base}/users/${me.name}/projects/${String(number)}/views/1`,
+      {
+        method: "POST",
+        redirect: "manual",
+        headers: { cookie: `githost_session=${session}`, origin: base },
+        body: new URLSearchParams(
+          pairs.map(([k, v]): [string, string] => [k, v]),
+        ),
+      },
+    );
+    const to = answer.headers.get("location");
+    const said =
+      to === null ? undefined : outcomeOf(new URL(to, base).searchParams);
+    if (said === undefined)
+      throw new Error(
+        `paste: ${String(answer.status)} ${(await answer.text()).slice(0, 300)}`,
+      );
+    return said;
+  };
+  // "Auto-close issue", the last of GitHub's five workflows, is off until someone turns it on.
+  const on = await fetch(
+    `${base}/users/${me.name}/projects/${String(number)}/workflows`,
+    {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie: `githost_session=${session}`, origin: base },
+      body: new URLSearchParams({ workflow: "5", enabled: "on", option: done }),
+    },
+  );
+  if (!(on.headers.get("location") ?? "").includes("done="))
+    throw new Error(
+      `auto-close: ${String(on.status)} ${String(on.headers.get("location"))}`,
+    );
+  return {
+    name: `projects: a table's paste of Done over ${String(PASTED)} issues, closing them, then its Undo`,
+    // 14,494 read and 3,577 written, plus a fifth: what the issues' Repo writes as each closes and
+    // reopens is most of it. The watchers' Inboxes hear about 200 events, and each forgets two seen
+    // over a week ago as it remembers its own (threads-sql.ts seenAdd): 400 more read.
+    rows: { read: 17_800, written: 4_300 },
+    act: async () => {
+      const set = await post([
+        ["op", "paste"],
+        ["field", String(field(status, "id"))],
+        ...items.flatMap((id): [string, string][] => [
+          ["cell", id],
+          ["raw", done],
+          ["was", todo],
+        ]),
+      ]);
+      if (!set.said.includes(`closed ${String(PASTED)} issues`))
+        throw new Error("paste: " + set.said);
+      const undo = set.pasted;
+      if (undo === undefined) throw new Error("paste, no Undo: " + set.said);
+      const back = await post([
+        ["op", "paste"],
+        ["undo", "1"],
+        ["field", String(undo.fieldId)],
+        ...undo.sets.flatMap((x): [string, string][] => [
+          ["cell", String(x.item)],
+          ["raw", x.raw ?? ""],
+          ["was", x.was ?? ""],
+          ["reopen", x.reopen === null ? "" : String(x.reopen)],
+        ]),
+      ]);
+      if (!back.said.includes(`reopened ${String(PASTED)} issues`))
+        throw new Error("paste's Undo: " + back.said);
+      return [set.said, back.said];
+    },
+  };
+}
+
+/** An answer that's a list, or a throw saying what came instead. */
+function list(v: unknown): readonly unknown[] {
+  if (!Array.isArray(v))
+    throw new Error("not a list: " + JSON.stringify(v).slice(0, 300));
+  return v;
 }

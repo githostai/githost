@@ -12,6 +12,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { listPack } from "./fixtures/packs.ts";
 import { unusedForks } from "./fixtures/forks-port.ts";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type * as Inbox from "../src/inbox/inbox.ts";
 import type {
   DurableObjectState,
@@ -25,11 +26,9 @@ import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as WebhooksSql from "../src/webhooks/webhooks-sql.ts";
 import * as SecretScanningSql from "../src/secret-scanning/secret-scanning-sql.ts";
 import { PLACEHOLDER_MS } from "../src/secret-scanning/secret-scanning.ts";
+import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type {
-  CodeAction,
-  CodeActions,
-  CodeGranted,
   ImportRequest,
   ImportResult,
   PathsOutside,
@@ -62,6 +61,7 @@ import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as ReceivesOps from "../src/packs/receives-ops.ts";
 import * as Protection from "../src/protection/protection.ts";
 import * as Rules from "./fixtures/rules.ts";
+import { rowsOf } from "./rows-of.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type * as Repo from "../src/repo/repo.ts";
@@ -171,6 +171,7 @@ async function repository(
               state: async (parentId): Promise<Wiki.Sync> => ({
                 parentId,
                 version: 1,
+                updatedAt: 0,
                 name,
                 ownerId: OWNER_ID,
                 tenantId: OWNER_ID,
@@ -270,29 +271,15 @@ async function repository(
             warnings: [],
           }),
         teamIds: async () => [],
+        startable: async (_home, b) => ({
+          states: b.agents.map(() => "could" as const),
+        }),
         expandTeams: async () => ({ members: [], next: null }),
         approvers: () => Promise.resolve([]),
         owns: async () => false,
         issueTypes: async () => [],
       },
-      // A push arms the record pass (record/compute), which runs in the same drain: it's told
-      // there's nothing to read, so the drain goes on to the push's own messages.
-      engine: {
-        ...noEngine,
-        code<T>(
-          granted: CodeGranted,
-          action: CodeAction,
-          params: Engine.Params,
-        ): Promise<Engine.Answer<T>> {
-          if (action !== "record")
-            return noEngine.code(granted, action, params);
-          const none: CodeActions["record"]["answer"] = {
-            built_from: null,
-            ref: null,
-          };
-          return Promise.resolve({ ok: true, value: none as T });
-        },
-      },
+      engine: noEngine,
       inbox: {
         deliver: async (_a, b) => ({
           acked: b.events.at(-1)?.seq ?? 0,
@@ -303,7 +290,6 @@ async function repository(
         claimWiki: () => Promise.reject(new Error("unused")),
         settle: () => Promise.reject(new Error("unused")),
         restore: async () => {},
-        liveRepos: async (ids: readonly number[]) => new Set(ids),
         wikiOf: async () => null,
         markDeleted: async () => {},
         release: async () => {},
@@ -381,7 +367,7 @@ async function sql<T>(
 /** What the repository's destinations have yet to be sent (ReplicationOps.pending), in seq order. */
 async function pending(repoId: number): Promise<ReplicationOps.Pending[]> {
   return runInDurableObject(domain(repoId), (d: RepoDomain) => {
-    const context = d.initContext();
+    const context = d.initContext(reads(env.directory));
     return context === undefined ? [] : ReplicationOps.pending(context);
   });
 }
@@ -770,12 +756,14 @@ describe("RepoService POST /git/receive", () => {
         accountId: 9401,
         hashes: [H1],
         where: `in a push to acme/${r.name}`,
+        kept: false,
       },
       {
         kind: "credential-leaked",
         accountId: 9402,
         hashes: [H2],
         where: `in a push to acme/${r.name}`,
+        kept: false,
       },
     ]);
     expect(
@@ -837,6 +825,7 @@ describe("RepoService POST /git/receive", () => {
         accountId: 9401,
         hashes: [H],
         where: `in a push to acme/${r.name}`,
+        kept: true,
       },
     ]);
   });
@@ -984,7 +973,7 @@ describe("RepoService POST /git/receive", () => {
     for (const plan of plans) expect(plan).toContain("push_bypasses_expiry");
   });
 
-  it("names a private repository only to the holder who pushed: anyone else hears it was a repository on githost (rev-auth)", async () => {
+  it("names a private repository only to the holder who pushed: anyone else hears it was a repository on githost", async () => {
     const r = await repository("private");
     const sent: unknown[] = [];
     const spy = vi
@@ -1018,12 +1007,70 @@ describe("RepoService POST /git/receive", () => {
         accountId: 9401,
         hashes: [H1],
         where: "in a push to a repository on githost",
+        kept: false,
       },
       {
         kind: "credential-leaked",
         accountId: OWNER_ID,
         hashes: [H2],
         where: `in a push to acme/${r.name}`,
+        kept: false,
+      },
+    ]);
+  });
+
+  it("tells a holder which of their own agents pushed the token", async () => {
+    const r = await repository("private");
+    const sent: unknown[] = [];
+    const spy = vi
+      .spyOn(env.CredentialLeakedQueue, "sendBatch")
+      .mockImplementation(async (messages) => {
+        sent.push(...[...messages].map((m) => m.body));
+        return QUEUED;
+      });
+    onTestFinished(() => spy.mockRestore());
+    const H1 = "5".repeat(64);
+    const H2 = "6".repeat(64);
+    const { engine } = fakeEngine((h) =>
+      stored(h, {
+        error: "this write holds githost credentials (2 found)",
+        stored: false,
+        tokens: [
+          { account: OWNER_ID, hash: H1, object: B, commit: A, path: "a.txt" },
+          { account: 9401, hash: H2, object: B, commit: A, path: "a.txt" },
+        ],
+      }),
+    );
+    await push(
+      await pushClaim({
+        kind: "agent",
+        id: 2 ** 40 + 5,
+        login: "mona/scout",
+        owner: OWNER_ID,
+        chain: [OWNER_ID],
+        token: null,
+        credential: { kind: "session" },
+        session: "sess-1",
+        grantVersion: 2,
+      }),
+      r.name,
+      [{ ref: "refs/heads/main", old: ZERO_OID, new: A }],
+      engine,
+    );
+    expect(sent).toEqual([
+      {
+        kind: "credential-leaked",
+        accountId: OWNER_ID,
+        hashes: [H1],
+        where: "in a push by scout to a repository on githost",
+        kept: false,
+      },
+      {
+        kind: "credential-leaked",
+        accountId: 9401,
+        hashes: [H2],
+        where: "in a push to a repository on githost",
+        kept: false,
       },
     ]);
   });
@@ -1073,16 +1120,29 @@ describe("RepoService POST /git/receive", () => {
       startedAt: exp - 60_000,
     });
     const now = Date.now();
+    // Opened before ids began with their expiry (migration packs/24): a UUID of any first digit.
+    const old = [
+      "00000000-0000-4000-8000-000000000000",
+      "ffffffff-ffff-4fff-bfff-ffffffffffff",
+    ];
+    const lapsed = Array.from(
+      { length: ReceivesOps.RECEIVES_SWEPT },
+      (_, i) => {
+        const exp = now - 1_000 + i;
+        return { id: PacksSql.receiveId(exp), exp };
+      },
+    );
+    const live = PacksSql.receiveId(now + 60_000);
+    const oldLive = "eeeeeeee-eeee-4eee-aeee-eeeeeeeeeeee";
     const queued = await sql(r.repoId, (s) => {
       s.exec("DELETE FROM actor_queue");
-      PacksSql.insertReceive(s, receive("live", now + 60_000));
+      PacksSql.insertReceive(s, receive(live, now + 60_000));
+      PacksSql.insertReceive(s, receive(oldLive, now + 50_000));
       ReceivesOps.sweepReceives(s, now);
       const none = waitingIn(s);
-      for (let i = 0; i < ReceivesOps.RECEIVES_SWEPT + 2; i++)
-        PacksSql.insertReceive(
-          s,
-          receive(`lapsed-${String(i)}`, now - 1_000 + i),
-        );
+      for (const { id, exp } of lapsed.toReversed())
+        PacksSql.insertReceive(s, receive(id, exp));
+      for (const id of old) PacksSql.insertReceive(s, receive(id, now - 1));
       ReceivesOps.sweepReceives(s, now);
       // Swept again before any ran: each joins the one queued already.
       ReceivesOps.sweepReceives(s, now);
@@ -1090,10 +1150,9 @@ describe("RepoService POST /git/receive", () => {
     });
     expect(queued.none).toEqual([]);
     expect(queued.page).toEqual(
-      Array.from({ length: ReceivesOps.RECEIVES_SWEPT }, (_, i) => ({
-        type: "packs/receive-expire",
-        id: `lapsed-${String(i)}`,
-      })),
+      [...old, ...lapsed.map((x) => x.id)]
+        .slice(0, ReceivesOps.RECEIVES_SWEPT)
+        .map((id) => ({ type: "packs/receive-expire", id })),
     );
     await drain(r.repoId);
     expect(
@@ -1103,7 +1162,43 @@ describe("RepoService POST /git/receive", () => {
           .toArray()
           .map((x) => x.id),
       ),
-    ).toEqual(["lapsed-10", "lapsed-11", "live"]);
+    ).toEqual([...lapsed.slice(-2).map((x) => x.id), oldLive, live]);
+  });
+
+  it("keeps the pushes open as packs/24 runs, by the ids their clients hold, and writes one row for a new one", async () => {
+    const stub = env.RepoDomain.getByName("receives-one-row");
+    await runInDurableObject(stub, (_: RepoDomain, state) => {
+      const s = state.storage.sql;
+      applyAspectMigrations(state.storage, [
+        ...QueueSql.migrations,
+        ...PacksSql.rootsLogMigrations,
+        ...PacksSql.migrations.filter((m) => m.version < 24),
+      ]);
+      const open = {
+        id: crypto.randomUUID(),
+        packKey: "1/staged.pack",
+        reservation: "r7",
+        exp: Date.now() + 60_000,
+        sealHash: "hash",
+        startedAt: 5,
+        reserved: 9,
+        listed: ["1/a.pack", "1/b.pack"],
+        uploadId: "upload",
+        stagedBy: 3,
+      };
+      PacksSql.insertReceive(s, open);
+      const was = s.exec("SELECT * FROM receives").toArray();
+      applyAspectMigrations(state.storage, PacksSql.migrations);
+      expect(s.exec("SELECT * FROM receives").toArray()).toEqual(was);
+      const { stagedBy, ...taken } = open;
+      expect(stagedBy).toBe(3);
+      expect(PacksSql.takeReceive(s, open.id)).toEqual(taken);
+      const written = s.exec(
+        "INSERT INTO receives (id, pack_key, reservation, exp) VALUES (?, 'k', '', 1)",
+        PacksSql.receiveId(1),
+      ).rowsWritten;
+      expect(written).toBe(1);
+    });
   });
 
   it("calls the engine again after a cut, a large pack from R2 and a small one from what it holds", async () => {
@@ -1809,6 +1904,42 @@ describe("RepoService POST /git/receive", () => {
     });
     expect(r.tenant.reserved).toEqual([]);
     expect(calls).toEqual([]);
+  });
+
+  it("reads the branch rules once for a push, however many refs it updates", async () => {
+    // The same push of 40 tags into a repository with 30 rules and one with none: what the rules cost
+    // is the difference, and it doesn't grow with the refs.
+    const tags = Array.from({ length: 40 }, (_, i) => ({
+      ref: "refs/tags/v" + String(i),
+      old: ZERO_OID,
+      new: A,
+    }));
+    const readOf = async (rules: number): Promise<number> => {
+      const r = await repository("private");
+      await sql(r.repoId, (s) => {
+        for (let i = 0; i < rules; i++)
+          Rules.put(
+            s,
+            "release/" + String(i) + "/*",
+            { ...Protection.MIGRATED, reviews: null },
+            null,
+            1,
+          );
+      });
+      const { engine } = fakeEngine((h) => stored(h));
+      const claim = await pushClaim(OWNER);
+      return (
+        await rowsOf(domain(r.repoId), async () => {
+          expect(await push(claim, r.name, tags, engine)).toMatchObject({
+            report: { unpack: "ok" },
+          });
+        })
+      ).read;
+    };
+    const none = await readOf(0);
+    const thirty = await readOf(30);
+    // The start's read and the commit's: a few times 30, never 30 for each of the 40 tags.
+    expect(thirty - none).toBeLessThan(4 * 30);
   });
 
   it("creates a branch: the engine is granted the push, the ref and the pack are recorded, and the usage settles", async () => {
@@ -3061,7 +3192,7 @@ describe("RepoService POST /git/receive", () => {
   });
 
   it("refuses as stale a push checked against a pack a rewrite replaced while the engine held it", async () => {
-    // rev-engine's E3: the rewrite dropped what was unreachable at its roots, and the engine may
+    // The rewrite dropped what was unreachable at its roots, and the engine may
     // have found the push's tip only in the old pack. Its copy lists it `merged`, which a repack's
     // would make good; a rewrite's mustn't (the gateway's reclaim_gone).
     const r = await repository("private");
@@ -3118,7 +3249,7 @@ describe("RepoService POST /git/receive", () => {
   });
 
   it("counts a push's pack as duplicated only for a pack listed after it opened, not one its check didn't use", async () => {
-    // rev-engine's E5: `used` (the packs the check relied on) as insertPack's `known` counted every
+    // `used` (the packs the check relied on) as insertPack's `known` would count every
     // push to a repository of two packs or more as duplicated: its cut dropped, clones to the
     // engine, a repack after nearly every push. main passes the packs listed (state.packs).
     const r = await repository("private");
@@ -3847,8 +3978,10 @@ describe("RepoService POST /git/receive", () => {
         ...engine.domain,
         receivePack: async (access, head, pack) => {
           await sql(r.repoId, (s) => {
-            s.exec("UPDATE receives SET exp = ?", Date.now() - 1);
-            ReceivesOps.sweepReceives(s, Date.now());
+            const { exp } = s
+              .exec<{ exp: number }>("SELECT exp FROM receives")
+              .one();
+            ReceivesOps.sweepReceives(s, exp + 1);
           });
           await drain(r.repoId);
           return engine.domain.receivePack(access, head, pack);
@@ -3891,6 +4024,7 @@ describe("push hooks on a push", () => {
     content: false,
     partial: false,
     catches: false,
+    work: false,
   };
 
   /** The hooks leaf: answers per route, and every call it took. */
@@ -4321,6 +4455,8 @@ describe("a push's hooks", () => {
     content: false,
     partial: false,
     catches: false,
+    work: false,
+    from: null,
   };
 
   it("runs a ref's `push` hooks off the write: notices to readers only, a comment it can't make recorded, each hook once", async () => {
@@ -4383,7 +4519,7 @@ describe("a push's hooks", () => {
     );
     const delivered: { dest: string; delivery: Inbox.Delivery }[] = [];
     await runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
-      const ports = instance.portsOf();
+      const ports = instance.portsOf(reads(env.directory));
       instance.ports = {
         ...ports,
         hooks: leaf,

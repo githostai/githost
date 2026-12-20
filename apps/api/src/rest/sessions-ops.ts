@@ -27,6 +27,7 @@
 // names), start 2 (the start, the names), PATCH 3 (the live session, the set, the names), renew 3,
 // cancel 2, suspend 2, remove 2, wake 2, transcript 1, usage 1.
 import { updateProfile } from "@githost/auth/account-client";
+import type { RemoteControlLink } from "@githost/lib/remote-control";
 import * as Budget from "@githost/auth/budget";
 import * as Session from "@githost/auth/session";
 import * as Ending from "@githost/auth/ending";
@@ -36,7 +37,6 @@ import * as CredentialClient from "@githost/auth/credential-client";
 import {
   agentsByLogins,
   namedByIds,
-  reads,
   type Named,
 } from "@githost/directory/read";
 import type { Principal } from "@githost/lib/claims";
@@ -95,6 +95,10 @@ const notFound = (): HttpError => fail(404, "Not Found");
 const iso = (ms: number | null): string | null =>
   ms === null ? null : new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
+/** A Remote Control link's state: live or not, since when, and the cause when it isn't. */
+const linkOut = (link: RemoteControlLink | null): unknown =>
+  link === null ? null : { ...link, since: iso(link.since) };
+
 /** The caller's seal, and the agent the path names. */
 interface Resolved {
   readonly seal: string;
@@ -123,7 +127,7 @@ async function resolve(
   const found = [
     ...(
       await agentsByLogins(
-        reads(call.env.directory),
+        call.directory,
         [login],
         write ? "live" : "retired-too",
       )
@@ -162,7 +166,7 @@ async function namesOf(
   sessions: readonly Session.View[],
 ): Promise<(id: number | null) => string | null> {
   const ids = [...new Set(sessions.flatMap(idsOf))];
-  const named: Named = await namedByIds(reads(call.env.directory), ids);
+  const named: Named = await namedByIds(call.directory, ids);
   return (id) =>
     id === null
       ? null
@@ -217,6 +221,7 @@ function endingOut(
     endedWhy: s.endedWhy,
     wakeRefused: s.wakeRefused,
     waitsUntil: s.waitsUntil ?? null,
+    queued: s.queued,
     exhausted: false,
     by: renewer ?? login(s.endedBy),
     place: s.place,
@@ -320,6 +325,8 @@ function sessionOut(
     // Whether it runs under Remote Control; its link only for the person whose login it runs on.
     remote_control: s.remoteControl,
     remote_control_url: s.remoteControlUrl,
+    // Whether that link is live, since when, and why not: null while it isn't running, or unsaid.
+    remote_control_link: linkOut(s.remoteControlLink),
     // What it runs on, in its harness's own words, and where each came from.
     model: s.model,
     effort: s.effort,
@@ -623,7 +630,7 @@ async function start(call: RestCall, login: string): Promise<Response> {
     runner,
     goal: goal ?? null,
     message,
-    role: role ?? null,
+    role,
     repos,
     fresh: false,
     resume: !fresh,
@@ -681,7 +688,7 @@ async function renew(
     runner,
     goal: goal ?? null,
     message,
-    role: role ?? null,
+    role,
     repos,
     fresh: true,
     resume: false,
@@ -1095,7 +1102,7 @@ async function getBudget(call: RestCall, login: string): Promise<Response> {
     before,
     limit,
   });
-  const named: Named = await namedByIds(reads(call.env.directory), [
+  const named: Named = await namedByIds(call.directory, [
     ...new Set(
       [
         ...view.ledger.flatMap((e) => [e.by, e.other]),

@@ -1,5 +1,5 @@
 // An administrator's sign-in settings, at main's paths (the gateway's signin/api.ts), as
-// scripts/backup.ts exports and restores them (B-14..B-16):
+// scripts/backup.ts exports and restores them:
 // - `GET /api/admin/signin` → {name, join, domains, verifiedEmail, invites, providers}: invites name
 //   who invited and who used each by login, so a backup moves between instances;
 // - `PUT /api/admin/signin {join, domains, verifiedEmail}` → the policy;
@@ -17,7 +17,6 @@ import {
   setSignInPolicy,
 } from "@githost/auth/service-client";
 import type { InviteBody, SignInPolicyChange } from "@githost/auth/service";
-import { reads } from "@githost/directory/read";
 import {
   accountsByLoginsQuery,
   batch,
@@ -65,7 +64,7 @@ async function getSignIn(call: AdminCall): Promise<Response> {
       ),
     ),
   ];
-  const named = await namedByIds(reads(call.env.directory), ids);
+  const named = await namedByIds(call.directory, ids);
   const login = (id: number | null): string | null =>
     id === null ? null : (named.accounts.get(id)?.login ?? null);
   return json({
@@ -97,7 +96,7 @@ async function putSignIn(call: AdminCall): Promise<Response> {
     if (typeof d !== "string") return invalid("domains must be a list");
     named.push(d);
   }
-  // Omitted keeps the current setting, as main's did (B-14).
+  // Omitted keeps the current setting.
   if (verifiedEmail !== undefined && typeof verifiedEmail !== "boolean")
     return invalid("verifiedEmail must be true or false");
   const policy: SignInPolicyChange =
@@ -146,11 +145,7 @@ async function postInvite(call: AdminCall): Promise<Response> {
     const found =
       asked.length === 0
         ? []
-        : (
-            await batch(reads(call.env.directory), [
-              accountsByLoginsQuery(asked),
-            ])
-          )[0];
+        : (await batch(call.directory, [accountsByLoginsQuery(asked)]))[0];
     const idOf = (l: string): number =>
       found.find((r) => r.asked === l.toLowerCase())?.id ?? GHOST_ID;
     body = {

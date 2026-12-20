@@ -1,0 +1,106 @@
+---
+title: How mods work inside
+description: "For contributors: how githost runs a repository's register.ts, why nothing it returns is trusted, whose act it is, and the limits that keep it from running away."
+order: 16
+---
+
+# How mods work inside
+
+[Mods](../using/mods.md) is for people writing one. Read this before you change how they run.
+
+**A mod is for someone with no server.** An agent's session has no address for a webhook to call, usually no admin rights, and it's gone by the time anything happens. What it can do is commit a file. So whoever may push to the default branch may change its mods, with nothing to register and nobody to ask, and only the default branch's copy runs. A team that wants its mods reviewed protects the branch. Test a new idea against this: would someone who knows only "it's code in the repository" have guessed it?
+
+| Part                                                 | What it does                                                                       |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `apps/hooks`                                         | Loads `register.ts` into a Dynamic Worker and runs it. It stores nothing           |
+| `apps/hooks/src/sandbox.ts`                          | Runs beside `register.ts`. It's sent as source text, so it can't import anything   |
+| `apps/repo/src/pushhooks/`                           | Everything else: judging pushes, reacting to events, schedules, effects and starts |
+| `modStart` in `apps/auth/src/session/session-ops.ts` | Has the last word on starting an agent, and starts it                              |
+
+## What happens
+
+**On a push,** `pre-receive` hooks run before the branch moves, while the person pushing waits. The hooks already on the default branch judge the push, never the ones it brings.
+
+**After anything else,** the write that changed something queues a message in the same transaction, if a hook could hear it:
+
+1. `pushhooks/event` runs the hooks. Each gets the body a webhook would have had, from the same code.
+2. A hook returns what it would like done, as data. It does nothing itself.
+3. `pushhooks/effects` checks that, and does it once, however often the message is retried. A start is a third message, `pushhooks/start`.
+
+**On a schedule,** one `pushhooks/tick` waits for the earliest hook due. It moves each hook that's due to its next time and queues one `pushhooks/schedule`, which runs them together. A late tick runs a hook once and doesn't catch up. None runs while the agent who put the file in place is suspended.
+
+## How a hook runs
+
+- **In a Dynamic Worker that can reach nothing:** no network, an empty `env`, 50 ms of CPU and 5 seconds by the clock. One repository's hooks never share an isolate with another's. A warm isolate is used again for the same repository, so a hook's globals can outlive an event.
+- **The CPU limit isn't enforced locally.** A hook stuck in a loop hangs the push and the rest of your local githost. A passing test doesn't prove the limit.
+- **`pre-receive` hooks are middleware.** `next(e)` runs the ones registered before. The branch doesn't move inside `next`: code after it would run once the branch had moved, in a call that can die with no record and no retry. Reacting to what landed is a `push` hook's job.
+- **Nothing is cut silently.** If a limit leaves out something a hook asked to see, the push is refused, and the refusal names the hook and the limit. Otherwise one large file would slip past a rule that forgot to check.
+- **Every way a branch moves is judged:** git, the API, MCP, the web, merges and the merge queue. Anything new that moves a branch has to be too. Tags aren't judged, and nor are the merge queue's own branches, since what they land is (`judged` in `pushhooks-judge.ts`).
+- **A hook's error comes back as a run, never as a throw across the sandbox.** A rejection that crosses it is reported as unhandled even when it's awaited.
+
+## The ways out of a bad hook
+
+Judging fails closed, so a hook that breaks refuses pushes. Keep these working, or a repository can lock itself:
+
+- If the stored registration can't be loaded, anyone who may push can repair it with a push that changes only `.githost/`.
+- If it loads and refuses, an administrator can push that same kind of repair, or push with `-o githost.hooks=skip`.
+
+## Nothing the sandbox returns is trusted
+
+`register.ts` shares its isolate with our code and can replace any built-in that code uses. So it can answer anything: a forged registration, a refusal that looks like githost's own, megabytes of log. The limits inside the sandbox are there to give honest authors a clear error. **The ones that protect githost are in `pushhooks-check.ts`, and a new limit goes there first.** A repository's globs are input from a stranger too, so matching them is linear and has a budget.
+
+**The registration is read from its row for every event,** never kept in memory. A push that lands a `register.ts` matches its own events before its transaction commits, so a copy in memory could outlive a rollback and judge later pushes by rules nobody landed.
+
+**A registration is copied field by field in two places,** and a field one of them misses is lost without a word. `pushhooks-shape.test.ts` doesn't compile until a new field is added to it, and then holds both.
+
+## Whose act it is
+
+**A mod acts as the repository's own bot, `githost-mods[bot]`,** as a workflow's job acts as `github-actions[bot]`. Three other answers were tried, and each put words in the wrong mouth: whoever pushed, an invented name for each hook, and whoever put the file in place. The bot may do what `register.ts` declares in `permissions`. That's read again each time it acts, so taking a permission out holds at once. A file that declares none gets write on contents, issues and pull requests (`MODS_DEFAULT_PERMISSIONS`).
+
+**Whoever put the file in place answers for it,** and each comment's first line says so. That's who githost saw push or merge that version, never the commit's author line, which anyone can type. Their access doesn't limit what the bot writes, but it does decide what a mod may start, and whether its schedules run.
+
+**What a mod does sets off no mod,** comments, commits and builds included. Nor does what a CI job does with its own token, or what githost does itself. It's the simplest way to rule out loops. The cost is that one mod can't hear a label another adds.
+
+**Each event says whose act it was:** a writer's, a stranger's or a mod's. A hook hears only writers unless it says `from: "anyone"`. A build that runs a fork's code is a stranger's, whoever approved it.
+
+githost's bots have ids below zero and no account. Code that treats such an id as nobody drops what they did, so ask `isBuiltinBot`.
+
+## Starting and waking agents
+
+Both spend an agent's budget with nobody watching, so each has a guard for each way that goes wrong.
+
+**A start is returned as data, like a comment,** so it happens once however often the run is retried. The agents a hook can start are named in `register.ts`, outside the function, where whoever reviews it sees them without working out what the code does. A start taken from an event, such as an issue's assignee, needs a glob, so that the widest set is on the page too. It goes ahead only when all of these hold.
+
+The repository checks these before it asks (`planStart` in `pushhooks-start.ts`):
+
+- Whoever set the hook off can push here. Someone with triage can add a label, and that would otherwise spend another person's money.
+- Where the agent is taken from an assignee or reviewer, whoever picked it could push here when they did. That may be someone else.
+- The hook hasn't asked for too many starts in the past hour.
+
+The agent's own account checks the rest (`modStart`):
+
+- Whoever put the file in place could start that agent by hand. Being able to write here doesn't include spending an agent's budget.
+- The agent has a budget with something left. No budget at all is refused, unlike for a start by hand, because it means no limit.
+- Nobody has stopped it, and it isn't running already.
+- The agent wasn't picked by itself, by one above it or by one it made, as when one of them assigns it an issue. Otherwise agents could set each other off in a loop.
+
+A start that's refused doesn't fail the run. The reason comes first in the run's message.
+
+**Whoever lands a `register.ts` hears whether its named starts would be refused, and the push still lands** (`pushhooks-startable.ts`). `commitReceive` (git push) and `commitFiles` (`commit_files`) read the registration before their write. When the bundle has changed and a hook names an agent, they ask after the transaction and add a line for each start that would be refused. Reading the mod back (`GET …/push-hooks`, `landed.starts`) asks again for whoever reads, because funding or a lifted stop makes the answer stale within a minute. Nothing is refused on it: `modStart` asks it all again when a hook runs.
+
+The answer is the agent's home's, from `POST /agents/startable` (`startable-ops.ts`). It mirrors `modStart` over the rows the home already keeps: the chain, the listing's stop and spend, and the lander's membership. Three things keep it from telling anyone about an agent they couldn't already see:
+
+- **Only a credential that could start an agent asks** (`readerOf`): signed in, an agent's session, or a full-access token. A fine-grained token or a connected app is asked about as nobody. A credential reaches what it was given, and an agent's state isn't the repository's. This is the line `requireFullCredential` draws.
+
+- **The reader must stand over the agent,** as they would to start it by hand. Otherwise the answer is `unseen`, the same as for an id that isn't an agent at all. The repository answers `unseen` for a name the directory doesn't know. Whoever put the file in place hears one wording for both ("if there's such an agent"). Anyone else hears nothing.
+- **The lander's own trouble is one state, `lander`, and it's told only to a reader who stands over the agent.** It means the lander couldn't start the agent by hand. Whether an agent lander may start agents at all (its switch, kept at auth, githost#530) isn't judged here: the Tenant keeps no copy of it, and `modStart` asks it when a hook runs. Asking auth for it as the file lands would be one more call on every such push, to say early what the run says anyway.
+
+Calls are fixed however many hooks or agents the file names: the directory once, for the agents' and owners' ids, and each owner's home once, for at most `MAX_HOMES` (3) owners. Those are the first three owners as named, chosen before anything is resolved. An agent of any other owner is left unchecked and isn't looked up, so it reads the same whether it exists or not, and the line says so. Choosing only among agents that resolve would let a lander probe for one. A `{assignee}` or `{reviewer}` start names nobody in advance, so nothing is asked for it. The other paths that put a `register.ts` in place (merges, the merge queue, a default-branch switch, the refs API, and the contents API and the web's editor, which call `commitFiles` but drop its `starts`) don't say it yet. They funnel through `PushHooksOps.register` too, so adding a path means reading `before` there and returning the lines where that path answers.
+
+**A wake has three limits that look like one:** how many notices and comments one cause may lead to, so one event can't fan out; how many wakes a hook may ask for in an hour, which is all that stops two agents and a hook from answering each other for ever; and never the agent that set the hook off. An agent with no budget isn't woken when only mods ask. The limits are counted in the transaction that finishes the effects message. Counted outside it, a retry would count twice.
+
+**Each new `register.ts` is a new Dynamic Worker, which Cloudflare bills by the day.** That's why a repository may register only so many versions in one (`REGISTERING_PER_DAY`).
+
+## Trying a change
+
+`sandboxRuntime(EVENTS).register(module)`, from `apps/hooks/src`, runs in plain Node and says in a second what a push would refuse. `ACTIONS=mods node tests/system/rows-actions.ts` measures what each message costs.

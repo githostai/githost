@@ -5,12 +5,16 @@
 import * as Acts from "../src/acts/acts.ts";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub, SqlStorage } from "@cloudflare/workers-types";
 import type { Granted } from "@githost/engine/contract";
 import { importIssuerKeys, openClaims } from "@githost/lib/claims";
 import { describe, expect, it } from "vitest";
 import type * as Ci from "../src/ci/ci.ts";
+import * as CiActor from "../src/ci/ci-actor.ts";
 import * as CiRetentionOps from "../src/ci/ci-retention-ops.ts";
+import { CI_ROUTES } from "../src/ci/ci-routes.ts";
+import { rowsOf } from "./rows-of.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -43,7 +47,7 @@ async function repository(world: World): Promise<number> {
   const repoId = 7600 + next++;
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
     instance.ports = {
-      ...instance.portsOf(),
+      ...instance.portsOf(reads(env.directory)),
       engine: {
         ...noEngine,
         deleteLogs(granted, keys) {
@@ -80,7 +84,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -461,5 +465,65 @@ describe("ci/prune", () => {
     await inRepo(repoId, (c) => {
       expect(armed(c.sql)).toEqual({ due: undefined, queued: 0 });
     });
+  });
+});
+
+describe("ci/prune's rows", () => {
+  it("are so much for each key it deletes", async () => {
+    const ceiling = CiActor.policies["ci/prune"].rows;
+    if (ceiling?.each === undefined) throw new Error("no ceiling for each");
+    for (const n of [50, 200]) {
+      const repoId = await repository({ deletes: [], down: false });
+      const old = Date.now() - 100 * DAY;
+      await seed(repoId, (sql) => {
+        const r = runWithLogs(sql, repoId, n, old);
+        for (let i = 0; i < n; i++)
+          sql.exec(
+            "INSERT INTO ci_logs_zips (run_id, attempt, state, token, started_at, bytes, built_at) VALUES (?, ?, 'built', 't', ?, 99, ?)",
+            r.runId,
+            i + 1,
+            old,
+            old,
+          );
+      });
+      const r = await rowsOf(stub(repoId), () =>
+        inRepo(repoId, (c) => CiRetentionOps.prune(c, Date.now())),
+      );
+      expect(r.read).toBeLessThanOrEqual(
+        ceiling.read + ceiling.each.read * 2 * n,
+      );
+      expect(r.written).toBeLessThanOrEqual(
+        ceiling.written + ceiling.each.written * 2 * n,
+      );
+    }
+  });
+});
+
+describe("setting the retention's rows", () => {
+  it("are the same however many logs and ZIPs are kept", async () => {
+    const out: { read: number; written: number }[] = [];
+    for (const n of [50, 200]) {
+      const repoId = await repository({ deletes: [], down: false });
+      const old = Date.now() - 10 * DAY;
+      await seed(repoId, (sql) => {
+        const r = runWithLogs(sql, repoId, n, old);
+        for (let i = 0; i < n; i++)
+          sql.exec(
+            "INSERT INTO ci_logs_zips (run_id, attempt, state, token, started_at, bytes, built_at) VALUES (?, ?, 'built', 't', ?, 99, ?)",
+            r.runId,
+            i + 1,
+            old,
+            old,
+          );
+      });
+      const r = await rowsOf(stub(repoId), () => putDays(repoId, 3));
+      out.push(r);
+    }
+    expect(out[1]).toEqual(out[0]);
+    const ceiling = CI_ROUTES.find(
+      (r) => r.method === "PUT" && r.path === "/ci/retention",
+    )?.rows;
+    expect(out[0]?.read).toBeLessThanOrEqual(ceiling?.read ?? 0);
+    expect(out[0]?.written).toBeLessThanOrEqual(ceiling?.written ?? 0);
   });
 });

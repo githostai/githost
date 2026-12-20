@@ -43,7 +43,7 @@ const me = Astro.locals.me;
 // call a request, shared.
 const { plans, machines } = repo ? { plans: false, machines: false } : await switches(Astro.locals.services);
 const links: SettingsLink[] = repo ? repoSettingsNav(repo.name, repo.detail) : org ? orgSettingsNav(org.login, { plans, machines }) : userSettingsNav({ admin: me?.admin, human: me?.kind === "user", plans, machines });
-const label = repo ? "Repository settings" : org ? `${org.login}’s settings` : "Your settings";
+const label = repo ? "Repository settings" : org ? `${org.login}'s settings` : "Your settings";
 const short = repo || org ? "Settings" : "Your settings";
 // An org's settings are for its owners: the page has checked, so its tabs are an owner's.
 const tabs = org ? orgTabs(org.login, "owner").map((t) => ({ label: t.label, href: t.href, icon: t.icon, current: t.key === "settings" })) : null;
@@ -57,18 +57,20 @@ for (const l of links) {
 }
 groups.sort((a, b) => Number(a.title !== null) - Number(b.title !== null));
 const here = links.find((l) => l.key === current);
+// The phone's picker says whose page it is: an Instance page is the instance's, not "Your settings".
+const pickWhat = here?.group ?? short;
 ---
 <Layout title={docTitle} repo={repo ? { name: repo.name, tab: "settings", detail: repo.detail, ...(repo.openPulls !== undefined ? { openPulls: repo.openPulls } : {}) } : undefined} section={repo ? undefined : null}>
   {org && tabs && (
     <div class="settings-org">
       <a class="settings-org-id" href={orgPath(org.login)}><IdentityMark name={org.login} kind="Organization" size={32} /><span>{org.name ?? org.login}</span></a>
-      <UnderlineNav label={`${org.login}’s pages`} items={tabs} />
+      <UnderlineNav label={`${org.login}'s pages`} items={tabs} />
     </div>
   )}
   <div class="settings">
     {here && (
       <details class="settings-pick">
-        <summary><Icon name={here.icon} /><span class="settings-pick-what">{short}:</span> {here.label}<Icon name="triangle-down" /></summary>
+        <summary><Icon name={here.icon} /><span class="settings-pick-what">{pickWhat}:</span> {here.label}<Icon name="triangle-down" /></summary>
         {/* Shown in place of the side navigation below 768px; its own name keeps the two landmarks apart. */}
         <nav aria-label={`${label}, menu`}>
           {groups.map((g) => (
@@ -101,13 +103,13 @@ const here = links.find((l) => l.key === current);
 <style>
   /* An org's settings: whose they are, then the org's tabs, as on its other pages. */
   .settings-org {
-    margin-bottom: var(--space-5);
+    margin-bottom: var(--gap-rows);
   }
   .settings-org-id {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-2);
-    margin-bottom: var(--space-3);
+    gap: var(--space-inline);
+    margin-bottom: var(--space-parts);
     color: var(--fg-default);
     font-size: var(--text-lg);
     font-weight: var(--fw-semibold);
@@ -120,13 +122,13 @@ const here = links.find((l) => l.key === current);
     display: grid;
     /* The sheets take the rest of the column (ui.md, "Widths"); a field keeps a reading width. */
     grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
-    gap: var(--space-7);
+    gap: var(--space-7); /* spacing: sets a page's parts apart, farther than its sections */
     align-items: start;
   }
   .settings-nav {
     position: sticky;
     top: var(--space-4);
-    padding-top: var(--space-1);
+    padding-top: var(--space-pair);
   }
   .settings-nav-title,
   .settings-nav-group {
@@ -134,11 +136,11 @@ const here = links.find((l) => l.key === current);
     font-size: var(--text-meta);
     font-weight: var(--fw-semibold);
     color: var(--fg-muted);
-    padding: 0 var(--space-2) var(--space-2);
+    padding: 0 var(--space-inline) var(--space-inline);
   }
   .settings-nav-group {
-    margin-top: var(--space-5);
-    padding-top: var(--space-4);
+    margin-top: var(--gap-rows);
+    padding-top: var(--gap-rows);
     border-top: 1px solid var(--border-muted);
   }
   .settings-nav ul {
@@ -147,15 +149,15 @@ const here = links.find((l) => l.key === current);
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 2px; /* spacing: between targets in a list, so each one's ground stands alone */
   }
   .settings-nav a {
     position: relative;
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-inline);
     min-height: var(--control-md);
-    padding: 0 var(--space-2);
+    padding: 0 var(--space-inline);
     border-radius: var(--radius-control);
     color: var(--fg-default);
     font-size: var(--text-sm);
@@ -188,7 +190,7 @@ const here = links.find((l) => l.key === current);
   @media (max-width: 47.99rem) {
     .settings {
       grid-template-columns: minmax(0, 1fr);
-      gap: var(--space-4);
+      gap: var(--gap-rows);
     }
     .settings > .settings-nav {
       display: none;
@@ -202,9 +204,9 @@ const here = links.find((l) => l.key === current);
     .settings-pick > summary {
       display: flex;
       align-items: center;
-      gap: var(--space-2);
+      gap: var(--space-inline);
       min-height: 2.75rem;
-      padding: 0 var(--space-3);
+      padding: 0 var(--space-3) /* spacing: a control's own padding */;
       font-size: var(--text-sm);
       font-weight: var(--fw-medium);
       cursor: pointer;
@@ -232,11 +234,11 @@ const here = links.find((l) => l.key === current);
     /* The entries' icons and words start where the summary's do: 4px here and 8px in each link
        make the summary's 12px. */
     .settings-pick > nav {
-      padding: var(--space-1);
+      padding: var(--space-pair);
     }
     .settings-pick .settings-nav-group {
-      margin-top: var(--space-2);
-      padding-top: var(--space-3);
+      margin-top: var(--space-inline);
+      padding-top: var(--space-parts);
     }
     .settings-pick ul {
       list-style: none;
@@ -244,14 +246,14 @@ const here = links.find((l) => l.key === current);
       padding: 0;
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 2px; /* spacing: between targets in a list, so each one's ground stands alone */
     }
     .settings-pick a {
       display: flex;
       align-items: center;
-      gap: var(--space-2);
+      gap: var(--space-inline);
       min-height: 2.75rem;
-      padding: 0 var(--space-2);
+      padding: 0 var(--space-inline);
       border-radius: var(--radius-control);
       color: var(--fg-default);
       font-size: var(--text-sm);

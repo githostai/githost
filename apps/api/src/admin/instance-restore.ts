@@ -70,6 +70,8 @@ const RESTORE = "/api/repos/" + PART + "/" + PART + "/restore";
  */
 const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
   // Accounts: people and agents (placeholders for retired ones too), organizations, members, teams.
+  // First, every id from now on above the backup's (admin-restored-accounts.ts).
+  ["POST", /^\/api\/admin\/ids-above$/],
   ["PUT", new RegExp("^/api/admin/accounts/" + NAME + "$")],
   // Revoking, never making: an account revoked in the backup, made by this run (restoreAccounts).
   ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/revoke$")],
@@ -82,10 +84,17 @@ const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
       "^/api/admin/orgs/" + NAME + "/teams/" + NAME + "/members/" + NAME + "$",
     ),
   ],
-  ["PUT", new RegExp("^/api/v3/admin/accounts/" + NAME + "/plan$")],
-  ["PATCH", new RegExp("^/api/v3/admin/users/" + NAME + "/rate_limit$")],
+  ["PUT", new RegExp("^/api/admin/accounts/" + NAME + "/plan$")],
+  ["PATCH", new RegExp("^/api/admin/users/" + NAME + "/rate_limit$")],
   ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/identities$")],
   ["PUT", new RegExp("^/api/admin/accounts/" + NAME + "/grant$")],
+  // An agent's "all of" its owner's repositories, once they're back (restoreAgentsAll).
+  [
+    "PUT",
+    new RegExp("^/api/admin/accounts/" + NAME + "/agents/" + NAME + "/all$"),
+  ],
+  // Its limits and, an organization's, issue types (admin-settings.ts), as it's made.
+  ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/settings$")],
   // The instance's name, its join policy and invitations.
   ["PUT", /^\/api\/admin\/instance$/],
   ["PUT", /^\/api\/admin\/signin$/],
@@ -113,6 +122,8 @@ const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
     new RegExp("^" + RESTORE + "/" + ID + "/keys/(keys|users|used|secrets)$"),
   ],
   ["POST", new RegExp("^" + RESTORE + "/" + ID + "/commit$")],
+  // One the backup has as deleted, deleted again once all that names it is back.
+  ["POST", new RegExp("^" + RESTORE + "/" + ID + "/deleted$")],
   // Its grants and teams.
   ["PUT", new RegExp("^/api/admin/repos/" + REPO + "/grants/" + NAME + "$")],
   [
@@ -121,6 +132,11 @@ const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
       "^/api/admin/orgs/" + NAME + "/teams/" + NAME + "/repos/" + NAME + "$",
     ),
   ],
+  // Which repositories its statuses name, once every one is back (admin-restored-names.ts).
+  ["POST", new RegExp("^/api/admin/repos/" + REPO + "/statuses/names$")],
+  // Which agents made it, and its invitations and an organization's (admin-waiting.ts).
+  ["POST", new RegExp("^/api/admin/repos/" + REPO + "/(invitations|makers)$")],
+  ["POST", new RegExp("^/api/admin/orgs/" + NAME + "/invitations$")],
   // Projects, after the repositories their items are issues of (scripts/backup-projects.ts).
   ["POST", /^\/api\/admin\/projects\/restore$/],
   [
@@ -148,6 +164,8 @@ const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
   ["DELETE", new RegExp("^/api/admin/projects/" + ID + "/restore/" + ID + "$")],
   // What was said, after the Projects (scripts/backup-statuses.ts).
   ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/statuses$")],
+  // Who changed what, once everything it names is back (scripts/backup-audit.ts).
+  ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/audit$")],
   // The end, told to whoever started it: checked against their login below.
   ["POST", new RegExp("^/api/v3/users/(" + NAME + ")/messages$")],
 ];

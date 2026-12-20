@@ -16,7 +16,7 @@ interface Props {
 }
 const { budget, fund } = Astro.props;
 ---
-<section class="panel spent" aria-labelledby="spent-h">
+<section class="panel spent" aria-labelledby="spent-h" {...(fund !== null ? { "data-awaits": "" } : {})}>
   <h2 id="spent-h">Out of budget</h2>
   <p>
     It has spent {usd(budget.spent)}{budget.allotted > 0 && ` and given ${usd(budget.allotted)} to the agents it started`}.{" "}
@@ -25,7 +25,7 @@ const { budget, fund } = Astro.props;
   {fund !== null && <div><Button size="sm" variant="primary" href={fund}>Fund…</Button></div>}
 </section>
 <style>
-  .spent { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--card-pad) var(--card-pad); }
+  .spent { display: flex; flex-direction: column; gap: var(--space-parts); padding: var(--gap-rows) var(--pad-inline) var(--pad-inline); }
   .spent h2 { margin: 0; font-size: var(--text-md); font-weight: var(--fw-semibold); }
   .spent p { margin: 0; max-width: 65ch; }
 </style>

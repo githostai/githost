@@ -19,6 +19,8 @@ import { DurableObject } from "cloudflare:workers";
 import type {
   AlarmInvocationInfo,
   DurableObjectState,
+  DurableObjectStorage,
+  SqlStorage,
 } from "@cloudflare/workers-types";
 import { postPitr, postPitrRestart } from "@githost/lib/pitr";
 import { whileStopped } from "../while-stopped.ts";
@@ -34,6 +36,8 @@ import { routePushHooks } from "../pushhooks/pushhooks-http.ts";
 import { routeSpend } from "../spend/spend-http.ts";
 import * as SpendSql from "../spend/spend-sql.ts";
 import { routeReleases } from "../releases/releases-http.ts";
+import { routeImages } from "../images/images-http.ts";
+import * as ImagesSql from "../images/images-sql.ts";
 import { routeDeployments } from "../deployments/deployments-http.ts";
 import * as DeploymentsSql from "../deployments/deployments-sql.ts";
 import * as ReleasesSql from "../releases/releases-sql.ts";
@@ -45,26 +49,26 @@ import { routeForks } from "../forks/forks-http.ts";
 import { routeWiki } from "../wiki/wiki-http.ts";
 import * as WikiOps from "../wiki/wiki-ops.ts";
 import * as WikiIndexSql from "../wiki/wiki-index-sql.ts";
+import * as ObjectPurgeSql from "../object-purge/object-purge-sql.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import { routeExport } from "../export/export-http.ts";
 import { routeRestore } from "../export/restore-http.ts";
 import * as RestoreOps from "../export/restore-ops.ts";
+import { isBackup } from "../export/export.ts";
 import * as RestoreSql from "../export/restore-sql.ts";
 import * as ExportSql from "../export/export-sql.ts";
 import * as ExportOps from "../export/export-ops.ts";
 import { routeImports } from "../imports/imports-http.ts";
 import * as ImportsSql from "../imports/imports-sql.ts";
 import { routeOverlaps } from "../overlaps/overlaps-http.ts";
-import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as DefaultChecksSql from "../default-checks/default-checks-sql.ts";
-import * as ForksOps from "../forks/forks-ops.ts";
 import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
 import { routeSaid } from "../said/said-http.ts";
 import * as SaidSql from "../said/said-sql.ts";
 import { routeProvenance } from "../provenance/provenance-http.ts";
-import { routeRecord } from "../record/record-http.ts";
-import * as RecordSql from "../record/record-sql.ts";
+import { routeStarts } from "../starts/starts-http.ts";
+import * as StartsSql from "../starts/starts-sql.ts";
 import { routeCode } from "../code/code-routes.ts";
 import { routePacks } from "../packs/jobs-routes.ts";
 import { ownsCommitsPath, routeCommits } from "../commits/commits-http.ts";
@@ -109,6 +113,7 @@ import * as RepoActor from "./repo-actor.ts";
 import * as Parse from "../issues/issues-parse.ts";
 import * as AgentWorkOps from "../agent-work/agent-work-ops.ts";
 import * as Messages from "./repo-messages.ts";
+import { FOUND_RETRIES, reads, type Reads } from "@githost/directory/d1";
 import { REPO_ROUTES } from "./repo-routes.ts";
 import { can, forgetRoles } from "./can.ts";
 import * as MembersOps from "./members-ops.ts";
@@ -135,6 +140,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...AuditSql.migrations,
   ...RepoSql.migrations,
   ...WikiIndexSql.migrations,
+  ...ObjectPurgeSql.migrations,
   ...ActsSql.migrations,
   ...EventsSql.migrations,
   ...PacksSql.rootsLogMigrations,
@@ -146,12 +152,13 @@ const MIGRATIONS: readonly Migration[] = [
   ...MergeSql.migrations,
   ...MergeQueueSql.migrations,
   ...SaidSql.migrations,
-  ...RecordSql.migrations,
+  ...StartsSql.migrations,
   ...CiSql.migrations,
   ...StoredSql.migrations,
   ...ReplicationSql.migrations,
   ...PacksSql.migrations,
   ...ReleasesSql.migrations,
+  ...ImagesSql.migrations,
   ...DeploymentsSql.migrations,
   ...WatchesSql.migrations,
   ...SubscriptionsSql.migrations,
@@ -178,7 +185,7 @@ type AspectRouter = (
 
 /**
  * Aspects by their first path segment. collab's aspects (issues,
- * comments, labels, milestones, pulls, reviews, threads, merge-queue, record, projects,
+ * comments, labels, milestones, pulls, reviews, threads, merge-queue, projects,
  * watches, overlaps) and the shell's (ci, push-hooks, webhooks, deliveries, provenance, tree,
  * search, exports, releases, assets, forks, network, git, packs) add their entries as they land.
  */
@@ -200,7 +207,7 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   "merge-queue": routeMergeQueue,
   statuses: routeSaid,
   agents: routeSaid,
-  record: routeRecord,
+  starts: routeStarts,
   provenance: routeProvenance,
   "push-hooks": routePushHooks,
   spend: routeSpend,
@@ -221,6 +228,7 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   rules: routeProtection,
   "secret-scanning": routeSecretScanning,
   releases: routeReleases,
+  images: routeImages,
   deployments: routeDeployments,
   environments: routeDeployments,
   watches: routeWatches,
@@ -271,9 +279,39 @@ async function readJson(request: Request): Promise<unknown> {
   }
 }
 
+/**
+ * The object's storage as its context hands it out. A transactionSync whose callback throws rolls back
+ * what it wrote, and a read of the pack list inside it may have cached that (PacksSql.selectPacks): the
+ * list is forgotten, so no grant is made from packs that were never committed. `sql` is the context's
+ * own, the key the cache is held under.
+ */
+function packsAware(
+  storage: DurableObjectStorage,
+  sql: SqlStorage,
+): DurableObjectStorage {
+  const transactionSync = <T>(fn: () => T): T => {
+    try {
+      return storage.transactionSync(fn);
+    } catch (error) {
+      PacksSql.forgetPacks(sql);
+      throw error;
+    }
+  };
+  return new Proxy(storage, {
+    get(target, prop) {
+      if (prop === "transactionSync") return transactionSync;
+      const value: unknown = Reflect.get(target, prop, target);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+}
+
 class RepoDomain extends DurableObject<Env> {
-  context: Repo.Context | undefined;
-  /** The ports the context carries: built once from env, or given by a test. */
+  /** What outlives a unit of work: storage and the row. Each unit's context is a view of it. */
+  context: Repo.Kept | undefined;
+  /** A test's fakes, for every unit; undefined: each unit's own from env (portsOf). */
   ports: Repo.Ports | undefined;
   /**
    * The schema, checked once per wake (lib/migrate.ts Schema): a deploy's migrations run with no
@@ -299,10 +337,12 @@ class RepoDomain extends DurableObject<Env> {
       path: url.pathname,
       request,
     };
+    // The request is a unit of work: one directory Reads for all of it (packages/directory d1.ts).
+    const directory = reads(this.env.directory);
     try {
       let response: Response;
       try {
-        response = await this.route(routing);
+        response = await this.route(routing, directory);
       } catch (error) {
         if (!(error instanceof HttpError) || error.status === 500)
           console.error(`${routing.path}: ${errorText(error)}`, error);
@@ -322,7 +362,7 @@ class RepoDomain extends DurableObject<Env> {
    * each step of undoing one; or at `retry`, after one failed. Meanwhile the queue waits: its work
    * would see the repository half made.
    */
-  async arm(context: Repo.Context, retry?: number): Promise<void> {
+  async arm(context: Repo.Kept, retry?: number): Promise<void> {
     const held = RestoreSql.committing(context.sql);
     if (held === undefined)
       return QueueOps.scheduleNextAlarm(context, Date.now());
@@ -336,11 +376,13 @@ class RepoDomain extends DurableObject<Env> {
   }
 
   override async alarm(alarmInfo?: AlarmInvocationInfo): Promise<void> {
-    const context = this.initContext();
-    if (context === undefined) return;
+    const kept = this.kept();
+    if (kept === undefined) return;
     // A restore's commit has the repository: no drain, but its end, and undoing one a step at a time.
-    const held = RestoreSql.committing(context.sql);
+    const held = RestoreSql.committing(kept.sql);
     if (held !== undefined) {
+      // This alarm's step of the restore is its unit of work, with its own Reads.
+      const context = this.unitOf(kept, reads(this.env.directory));
       let failed = false;
       try {
         if (held.phase === "undo") await RestoreOps.undo(context);
@@ -355,18 +397,28 @@ class RepoDomain extends DurableObject<Env> {
       } finally {
         // Armed whatever happened, so the repository never sits answering 503 with no alarm; after a
         // failure, a minute on, so a lasting fault is tried at a steady pace.
-        await this.arm(context, failed ? Date.now() + 60_000 : undefined);
+        await this.arm(kept, failed ? Date.now() + 60_000 : undefined);
       }
       return;
     }
+    const context = kept;
     try {
-      await QueueOps.drain<Repo.Context, Messages.Message>(context, {
+      await QueueOps.drain<Repo.Kept, Messages.Message>(context, {
         retrying: alarmInfo?.isRetry,
         entity: "repo:r" + String(context.entity.repoId),
-        ...QueueOps.drainBudget<Repo.Context, Messages.Message>(
+        ...QueueOps.drainBudget<Repo.Kept, Messages.Message>(
           ALARM_BUDGETS.RepoDomain,
           Messages.policies,
-          Messages.receive,
+          // Each message is a unit of work: its own Reads, made as it starts.
+          (access, message) =>
+            Messages.receive(
+              {
+                context: this.unitOf(access.context, reads(this.env.directory)),
+              },
+              message,
+            ),
+          // Each message is also charged its Reads' one found() retry (d1.ts).
+          FOUND_RETRIES,
         ),
         policies: Messages.policies,
         retryAfter: (attempts, retry) =>
@@ -386,8 +438,54 @@ class RepoDomain extends DurableObject<Env> {
     }
   }
 
-  /** The Domain's context if constructed (whatever its state), else undefined. */
-  initContext(): Repo.Context | undefined {
+  /**
+   * A unit's view of what the Domain holds now, as it is in memory (no row read afresh), else
+   * undefined: for a test that set something on the kept state and runs what follows on it.
+   */
+  view(directory: Reads): Repo.Context | undefined {
+    return this.context === undefined
+      ? undefined
+      : this.unitOf(this.context, directory);
+  }
+
+  /**
+   * The Domain's context for one unit of work if constructed (whatever its state), else undefined:
+   * the kept state, with ports reading the directory through `directory`, the unit's one Reads.
+   */
+  initContext(directory: Reads): Repo.Context | undefined {
+    const kept = this.kept();
+    return kept === undefined ? undefined : this.unitOf(kept, directory);
+  }
+
+  /**
+   * A unit of work's context over `kept`: the row and the active stream read and set through to it,
+   * so every unit sees the same, and the unit's own ports.
+   */
+  unitOf(kept: Repo.Kept, directory: Reads): Repo.Context {
+    return {
+      env: kept.env,
+      state: kept.state,
+      storage: kept.storage,
+      sql: kept.sql,
+      get entity() {
+        return kept.entity;
+      },
+      set entity(entity) {
+        kept.entity = entity;
+      },
+      get activeStream() {
+        return kept.activeStream;
+      },
+      set activeStream(stream) {
+        kept.activeStream = stream;
+      },
+      directory,
+      ports: this.portsOf(directory),
+    };
+  }
+
+  /** What the Domain keeps if constructed (whatever its state), else undefined. */
+  kept(): Repo.Kept | undefined {
     // Never constructed (or wiped): nothing to read, and nothing written; the schema is checked
     // once per wake (lib/migrate.ts Schema).
     if (!this.schema.built()) return undefined;
@@ -397,27 +495,30 @@ class RepoDomain extends DurableObject<Env> {
       this.context.entity = entity;
       return this.context;
     }
+    const sql = this.ctx.storage.sql;
     this.context = {
       env: this.env,
       state: this.ctx,
-      storage: this.ctx.storage,
-      sql: this.ctx.storage.sql,
+      storage: packsAware(this.ctx.storage, sql),
+      sql,
       entity,
       activeStream: undefined,
-      ports: this.portsOf(),
     };
-    // And the one recount of its fork count, where it has forks (forks migration 9).
-    ForksOps.recountBackfill(this.context, Date.now());
     return this.context;
   }
 
-  /** The ports: the Worker's own, unless a test set fakes before the first call. */
-  portsOf(): Repo.Ports {
-    this.ports ??= portsFromEnv(this.env, Reflect.get(this.ctx, "exports"));
-    return this.ports;
+  /**
+   * A unit of work's ports, reading the directory through its Reads: a test's fakes if it set them,
+   * else the Worker's own.
+   */
+  portsOf(directory: Reads): Repo.Ports {
+    return (
+      this.ports ??
+      portsFromEnv(this.env, directory, Reflect.get(this.ctx, "exports"))
+    );
   }
 
-  async route(routing: Routing<Env>): Promise<Response> {
+  async route(routing: Routing<Env>, directory: Reads): Promise<Response> {
     const keys = await importIssuerKeys(
       this.env.PRINCIPAL_PUBLIC_KEYS,
       this.env.SERVICE_PUBLIC_KEYS,
@@ -433,9 +534,10 @@ class RepoDomain extends DurableObject<Env> {
       ...(startedAt === undefined ? {} : { now: startedAt }),
     });
     const [segment, rest] = nextPathSegment(routing.path);
-    if (segment === undefined) return this.routeRoot(routing, opened);
+    if (segment === undefined)
+      return this.routeRoot(routing, opened, directory);
     if ((segment === "restore" || segment === "purge") && isPathEnd(rest))
-      return this.routeDeleted(routing, opened, segment);
+      return this.routeDeleted(routing, opened, segment, directory);
     // Point-in-time recovery (S(api, admin)): before the object reads its own state, which may be
     // what went wrong.
     if (segment === "pitr") {
@@ -448,7 +550,7 @@ class RepoDomain extends DurableObject<Env> {
         ? await postPitr(this.ctx, routing.request)
         : postPitrRestart(this.ctx);
     }
-    const context = this.initContext();
+    const context = this.initContext(directory);
     if (context === undefined) {
       // A wiki purged already says so: code from before this route answers 404 for a wiki that's there.
       if (routing.path === "/wiki/purge")
@@ -457,9 +559,16 @@ class RepoDomain extends DurableObject<Env> {
     }
     // A restore's commit has the repository until it's done or undone: nobody sees it half made, and
     // its client asks again until then (the restore's own routes alone go on).
+    const held = RestoreSql.committing(context.sql);
     if (
       segment !== "export-restore" &&
-      RestoreSql.committing(context.sql) !== undefined
+      held !== undefined &&
+      !(
+        held.phase === "held" &&
+        opened?.claims.kind === "service" &&
+        opened.claims.acting.kind !== "on" &&
+        AROUND_RESTORE.test(routing.request.method + " " + routing.path)
+      )
     )
       throw new HttpError({
         status: 503,
@@ -474,9 +583,20 @@ class RepoDomain extends DurableObject<Env> {
         { context, claims: opened?.claims, iss: opened?.iss },
         { ...routing, path: rest },
       );
-    // A wiki is what its repository is now (1). Forgetting held roles needs none of it.
-    if (segment !== "roles") await WikiOps.follow(context);
-    if (context.entity.state !== "live") return notFound();
+    // A wiki is what its repository is now (1). Forgetting held roles needs none of it, nor does a restore
+    // into it: its repository may be held, answering nobody, until everything of it is back.
+    if (segment !== "roles" && segment !== "export-restore")
+      await WikiOps.follow(context);
+    // One that can still be undeleted is in the operator's backup, and there's no other way to read it.
+    if (
+      context.entity.state !== "live" &&
+      !(
+        context.entity.state === "deleted" &&
+        ((segment === "export" && isBackup(opened)) ||
+          MARKING.test(routing.path))
+      )
+    )
+      return notFound();
     const access: Repo.ContextAccess = {
       context,
       claims: opened?.claims,
@@ -530,19 +650,6 @@ class RepoDomain extends DurableObject<Env> {
             });
           MembersOps.changed(context, change, Date.now());
         } else forgetRoles(context);
-        return new Response(null, { status: 204 });
-      case "facts":
-        requireAccepted(
-          matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
-            .route,
-          opened,
-        );
-        context.storage.transactionSync(() => {
-          const now = Date.now();
-          if (context.entity.settings.archived)
-            ReplicationOps.recordFacts(context, now);
-          DefaultChecksOps.begin(context, now);
-        });
         return new Response(null, { status: 204 });
       case "agent-work": {
         const { route, params } = matchRoute(
@@ -604,7 +711,7 @@ class RepoDomain extends DurableObject<Env> {
       return undefined;
     const id = routing.request.headers.get(RECEIVE_HEADER);
     if (id === null) return undefined;
-    const context = this.initContext();
+    const context = this.kept();
     if (context === undefined) return undefined;
     const seal = PacksSql.receiveSeal(context.sql, id, Date.now());
     if (seal === undefined) return undefined;
@@ -617,6 +724,7 @@ class RepoDomain extends DurableObject<Env> {
   async routeRoot(
     routing: Routing<Env>,
     opened: OpenedClaims | undefined,
+    directory: Reads,
   ): Promise<Response> {
     const now = Date.now();
     if (routing.request.method === "POST") {
@@ -625,8 +733,9 @@ class RepoDomain extends DurableObject<Env> {
       const body = await readJson(routing.request);
       const { def, reservationId, fork, act, makers, cause, restorer } =
         Messages.parseConstruct(body);
+      const sql = this.ctx.storage.sql;
       const made = RepoOps.constructRepo(
-        { storage: this.ctx.storage, sql: this.ctx.storage.sql },
+        { storage: packsAware(this.ctx.storage, sql), sql },
         def,
         reservationId,
         now,
@@ -635,14 +744,14 @@ class RepoDomain extends DurableObject<Env> {
         cause,
         restorer,
       );
-      const context = this.initContext();
+      const context = this.initContext(directory);
       // The owner's Tenant learns the repository now (1), not on the alarm: until it does, it
       // answers no role here, so an org's member couldn't read what they just created (and a
       // repository the create answers 201 for must read at once). A failure stays queued.
       if (context !== undefined) await ReplicationOps.fanoutNow(context);
       return json(made, 201);
     }
-    const context = this.initContext();
+    const context = this.initContext(directory);
     if (context === undefined) return notFound();
     await WikiOps.follow(context);
     if (context.entity.state !== "live") return notFound();
@@ -675,8 +784,9 @@ class RepoDomain extends DurableObject<Env> {
     routing: Routing<Env>,
     opened: OpenedClaims | undefined,
     segment: "restore" | "purge",
+    directory: Reads,
   ): Promise<Response> {
-    const context = this.initContext();
+    const context = this.initContext(directory);
     // A wiki is deleted, brought back and purged with its repository, never by itself.
     if (context === undefined || context.entity.wikiOf !== null)
       return notFound();
@@ -709,23 +819,20 @@ class RepoDomain extends DurableObject<Env> {
     return new Response(null, { status: 202 });
   }
 
-  /** `/transfer`: from a front (an admin's transfer) or from auth (retire's hand-back). */
+  /** `/transfer`: what a move would leave behind (GET), and a person's move, on their seal, or auth's retire hand-back (POST). */
   async routeTransfer(
     access: Repo.ContextAccess,
     routing: Routing<Env>,
     opened: OpenedClaims | undefined,
   ): Promise<Response> {
     if (!isPathEnd(routing.path)) return notFound();
+    if (routing.request.method === "GET")
+      return json(await RepoOps.leftBehind(access));
     if (routing.request.method !== "POST") return methodNotAllowed();
     const t = Messages.parseTransfer(await readJson(routing.request));
+    // A person's move is judged by transferRepo at both ends, on their seal.
     if (t.reason === "retire") requireService(opened, FROM_AUTH_RETIRE);
-    else
-      requireService(opened, {
-        iss: ["api", "mcp", "web"],
-        purpose: "transfer",
-      });
-    const bytes = 0;
-    return json(await RepoOps.transferRepo(access, t, bytes, Date.now()));
+    return json(await RepoOps.transferRepo(access, t, Date.now()));
   }
 
   /**
@@ -777,6 +884,14 @@ const BETWEEN_WIKI: ReadonlySet<string> = new Set([
   "/wiki/purge",
   "/wiki/shared",
 ]);
+/**
+ * What a restore still asks of a repository it holds (restore-sql.ts "held"), each on a claim of githost's
+ * own, which its route checks: its wiki made, what its statuses name, and a Project's items in it.
+ */
+const AROUND_RESTORE =
+  /^(POST \/wiki|POST \/statuses\/names|PUT \/project-items\/restored\/\d+)$/;
+/** A restore's last call to a deleted one, asked again: `POST /export-restore/:id/deleted`. */
+const MARKING = /^\/export-restore\/[^/]+\/deleted$/;
 const RECEIVE_START = "/git/receive/start";
 const RECEIVE_COMMIT = "/git/receive/commit";
 const IMPORT_FINISH =

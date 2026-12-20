@@ -33,15 +33,15 @@ const what = type === "PullRequest" ? "pull request" : "issue";
     <p class="di-t">{title}</p>
     <p class="small muted di-n">
       {draft
-        ? "A draft is only in this project, so its title, text and field values are lost. This can’t be undone. To keep it out of the way instead, archive it."
-        : `${from === undefined ? "The issue or pull request stays in its repository" : `The ${what} stays in ${from}`}, as it is. Only its place and field values here are lost, and this can’t be undone.`}
+        ? "A draft is only in this project, so its title, text and field values are lost. This can't be undone. To keep it out of the way instead, archive it."
+        : `${from === undefined ? "The issue or pull request stays in its repository" : `The ${what} stays in ${from}`}, as it is. Only its place and field values here are lost, and this can't be undone.`}
     </p>
     <div class="di-acts"><button type="submit" class="btn btn-sm btn-danger"><Icon name="trash" />{draft ? "Delete draft" : "Delete from project"}</button></div>
   </form>
 </div>
 <style>
-  .di { width: min(20rem, calc(100vw - 2 * var(--space-4))); padding: var(--space-3); white-space: normal; text-align: start; }
-  .di-body { display: grid; gap: var(--space-2); margin: 0; }
+  .di { width: min(20rem, calc(100vw - 2 * var(--space-4))); padding: var(--space-parts); white-space: normal; text-align: start; }
+  .di-body { display: grid; gap: var(--space-inline); margin: 0; }
   .di-body p { margin: 0; }
   .di-h { font-weight: var(--fw-semibold); }
   .di-t { overflow-wrap: anywhere; }

@@ -192,7 +192,7 @@ function projectsOf(
 
 /**
  * The pull requests here that named issue `number` (its cross-references, as its page lists them),
- * the latest to name it first: a seek on issue_events_xref.
+ * the latest to name it first: a seek on issue_events_xref, and those few sorted in memory.
  */
 function linkedPulls(
   sql: SqlStorage,
@@ -266,6 +266,15 @@ function setAutoAdd(sql: SqlStorage, projectId: number, on: boolean): void {
   }
 }
 
+/**
+ * No Project adds from here by itself: the repository changed hands, and those were the last
+ * owner's choices. One row a Project.
+ */
+function endAutoAdds(sql: SqlStorage): void {
+  sql.exec("DELETE FROM auto_add_waiting");
+  sql.exec("DELETE FROM auto_add_projects");
+}
+
 /** How many other Projects add from here by themselves. */
 function countAutoAddsBut(sql: SqlStorage, projectId: number): number {
   return sql
@@ -287,6 +296,29 @@ function markOffered(sql: SqlStorage, number: number): number[] {
         "WHERE NOT EXISTS (SELECT 1 FROM project_items m WHERE m.number = ? AND m.project_id = a.project_id) " +
         "ON CONFLICT DO NOTHING RETURNING project_id",
       number,
+      number,
+    )
+    .toArray()
+    .map((r) => r.project_id);
+}
+
+/**
+ * A new sub-issue `number` of `parent` is offered to each Project holding the parent that hasn't it
+ * and isn't already waiting on it (each judges "Auto-add sub-issues to project" itself): one row
+ * read on project_items per Project holding the parent, as markChanged reads.
+ */
+function markSubOffered(
+  sql: SqlStorage,
+  number: number,
+  parent: number,
+): number[] {
+  return sql
+    .exec<{ project_id: number }>(
+      "INSERT INTO auto_add_waiting (number, project_id) SELECT ?, p.project_id FROM project_items p " +
+        "WHERE p.number = ? AND NOT EXISTS (SELECT 1 FROM project_items m WHERE m.number = ? AND m.project_id = p.project_id) " +
+        "ON CONFLICT DO NOTHING RETURNING project_id",
+      number,
+      parent,
       number,
     )
     .toArray()
@@ -321,6 +353,7 @@ function takeOffer(
 
 export type { ItemStatus, Listed, ListedPage, Membership };
 export {
+  markSubOffered,
   projectsOf,
   issuesNamedBy,
   linkedPulls,
@@ -332,6 +365,7 @@ export {
   rejoin,
   restore,
   setAutoAdd,
+  endAutoAdds,
   countAutoAddsBut,
   markOffered,
   take,

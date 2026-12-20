@@ -17,9 +17,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   StatusError,
+  log,
   pages,
   tablePages,
   verifyExport,
@@ -263,16 +264,34 @@ export async function restoreProject(
             })
           : lines;
       const most = t.name === "repositories" ? 100 : undefined;
-      for (const rows of tablePages(mine, undefined, most))
-        await c.json("POST", `${api}/tables/${encodeURIComponent(t.name)}`, {
-          body: { columns, rows },
-        });
+      let unfound = 0;
+      for (const rows of tablePages(mine, undefined, most)) {
+        const r = await c.json<{ unfound?: number }>(
+          "POST",
+          `${api}/tables/${encodeURIComponent(t.name)}`,
+          { body: { columns, rows } },
+        );
+        unfound += r.unfound ?? 0;
+      }
+      // What it names that should be here and isn't: someone, or a repository this restore put back.
+      if (unfound > 0)
+        log(
+          `Project ${basename(dirname(dir))}/${basename(dir)}: ${String(unfound)} of the ${t.name} it names aren't here`,
+        );
     }
-    const { repositories } = await c.json<{ repositories: number[] }>(
-      "POST",
-      `${api}/commit`,
-      { again: true },
-    );
+    // Each answer is a bounded step of the commit: asked until it's done.
+    let repositories: number[] = [];
+    for (;;) {
+      const step = await c.json<{ done: boolean; repositories: number[] }>(
+        "POST",
+        `${api}/commit`,
+        { again: true },
+      );
+      if (step.done) {
+        repositories = step.repositories;
+        break;
+      }
+    }
     for (const r of repositories)
       await c
         .req("POST", `${api}/repositories/${String(r)}`, {

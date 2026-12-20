@@ -1,10 +1,11 @@
 // An owner's agent with agents: write administering the owner's other agents (DeputyOps), an
 // organization's or, since #105, a person's: it stops, starts, wakes, steers and retires any not above
-// it, saying why it stops one, whatever its own grant holds. rev-authority's case: A (agents: write,
+// it, saying why it stops one, whatever its own grant holds. A (agents: write,
 // repository 501) and B (repositories 501 and 502, from a person) outside each other's chains. A
 // starts, steers and retires B; B, without agents: write, does nothing to A; A stops B, recorded with
 // who and why. A grant it narrows freely, and widens past its own, but never past what a person chose
 // for the agent, or for A itself (403 `chosen`).
+import { reads } from "@githost/directory/d1";
 import { env, runInDurableObject } from "cloudflare:test";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -136,7 +137,10 @@ const ofOrg = async (name: string, grant: Agents.Grant): Promise<Agent> =>
 function markAt(id: number) {
   return runInDurableObject(stub(id), (instance) => {
     if (!(instance instanceof AccountDomain)) throw new Error("not an Account");
-    const context = instance.initContext();
+    const context = instance.initContext(
+      reads(env.directory),
+      reads(env.signin),
+    );
     if (context === undefined) throw new Error("not constructed");
     return StopOps.markOf(context);
   });
@@ -146,7 +150,6 @@ const START = {
   runner: "r-none",
   goal: null,
   message: null,
-  role: null,
   fresh: true,
   resume: false,
 };
@@ -336,8 +339,8 @@ describe("an organization's agent with agents: write", () => {
     await runInDurableObject(stub(c.id), (_instance, state) => {
       state.storage.sql.exec(
         "INSERT INTO Session (accountId, id, runner, runnerOwnerId, harness, state, since, " +
-          "startedAt, startedBy, goalSetAt, goalSetBy, goalVersion, lastMoveSeq, message) " +
-          "VALUES (?, 's-told', 'r', 1, 'h', 'ended', 7, 5, ?, 5, ?, 0, 3, 'the words it began with')",
+          "startedAt, startedBy, goalSetAt, goalSetBy, goalVersion, lastMoveSeq, message, endedAt) " +
+          "VALUES (?, 's-told', 'r', 1, 'h', 'ended', 7, 5, ?, 5, ?, 0, 3, 'the words it began with', 7)",
         c.id,
         // Started by the other owner, who may not read what the maker told it since.
         ACCOUNTS.stranger,
@@ -707,7 +710,7 @@ describe("an organization's agent with agents: write", () => {
 });
 
 describe("which of an organization's agents a viewer may read the budget of, asked in bulk at the organization", () => {
-  // rev-auth's cases on githost#51: the bulk answer must be requireBudgetReader's at each agent.
+  // githost#51: the bulk answer must be requireBudgetReader's at each agent.
   it("answers as GET /budget/reader does at each agent, for (a)–(e), one who left and a lapsed deputy", async () => {
     // The stranger makes s while an owner (only owners make an organization's agents), then is a
     // member only.

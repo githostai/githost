@@ -228,6 +228,18 @@ impl Client {
         serde_json::from_str(&s).map_err(|e| format!("/api/runner: {e}"))
     }
 
+    /// Whether anything answers HTTP at `url` within `within`: any status, a 401 included. No
+    /// credential is sent, and the answer isn't read.
+    pub fn answers(&self, url: &str, within: Duration) -> bool {
+        self.http
+            .get(url)
+            .config()
+            .timeout_global(Some(within))
+            .build()
+            .call()
+            .is_ok()
+    }
+
     /// Take this computer off githost (`DELETE /api/runner`), on its own credential. `Ok(true)`: it's
     /// off now. `Ok(false)`: githost doesn't take this credential (401), so it was already off, or
     /// never this githost's. Anything else, or no answer, is an error, and the computer may still be on.
@@ -376,7 +388,9 @@ impl Client {
         Ok(serde_json::from_value(v).unwrap_or_default())
     }
 
-    /// Append transcript bytes at `offset`. On a 409 githost says how much it has, returned as `Err(Ok(have))`.
+    /// Append transcript bytes at `offset`, stating their sha256: githost keeps none of them when they
+    /// arrive changed (githost/githost#423), and its answer says so. On a 409 githost says how much it
+    /// has, returned as `Err(Ok(have))`.
     pub fn transcript(
         &self,
         session: &str,
@@ -394,6 +408,7 @@ impl Client {
             .put(&url)
             .header("Authorization", format!("Bearer {}", self.token))
             .header("Content-Type", "application/x-ndjson")
+            .header("Content-Digest", crate::machine_door::content_digest(bytes))
             .send(bytes)
             .map_err(|e| Err(format!("transcript: {e}")))?;
         let status = r.status().as_u16();
@@ -483,6 +498,9 @@ pub struct Offer {
     pub join: String,
     /// Whose code it is: the account whose agents would run here.
     pub account: String,
+    /// `Organization` or `User`, as GitHub says it.
+    #[serde(default)]
+    pub account_type: String,
     /// The same three on the page, so the person can tell this computer from another.
     pub words: Vec<String>,
     /// Seconds until the code runs out: not a time, since this computer's clock may be wrong.
@@ -511,5 +529,43 @@ mod tests {
             .unwrap_err();
         assert!(!e.contains("TLS required"), "{e}");
         hung_up.join().unwrap().unwrap();
+    }
+
+    /// Any HTTP answer is an answer, a refusal included; a port where nothing listens isn't.
+    #[test]
+    fn a_refusal_answers_and_a_closed_port_does_not() {
+        use std::io::{Read, Write};
+        use std::time::Duration;
+        let api = Client::new("http://127.0.0.1:1", "t");
+        // A GET of /mcp, without a credential, is refused or not allowed: either is an answer.
+        for status in ["401 Unauthorized", "405 Method Not Allowed"] {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = l.local_addr().unwrap().port();
+            let served = std::thread::spawn(move || {
+                let (mut c, _) = l.accept().unwrap();
+                let mut buf = [0u8; 1024];
+                let _ = c.read(&mut buf);
+                c.write_all(
+                    format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                        .as_bytes(),
+                )
+                .unwrap();
+            });
+            assert!(
+                api.answers(
+                    &format!("http://127.0.0.1:{port}/mcp"),
+                    Duration::from_secs(5)
+                ),
+                "{status}"
+            );
+            served.join().unwrap();
+        }
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let gone = closed.local_addr().unwrap().port();
+        drop(closed);
+        assert!(!api.answers(
+            &format!("http://127.0.0.1:{gone}/mcp"),
+            Duration::from_secs(5)
+        ));
     }
 }

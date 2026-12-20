@@ -5,7 +5,8 @@
 //                                             the gate (gate.ts suite "ui", pnpm test:ui): every page
 //                                             scripts/ui-pages.ts lists answers its status, fits its width,
 //                                             keeps its lines on their baseline and its heads on their
-//                                             sheet's inset, at 1440 and 390, by day
+//                                             sheet's inset, and draws no words over other words, at
+//                                             1440 and 390, by day
 //   node tests/ui/run.ts --serve --baselines DIR [--update]
 //                                             shoot into DIR, or compare with it: scripts/ui-same.ts's
 //                                             proof that a refactor changes no pixel (nothing is committed)
@@ -13,8 +14,11 @@
 //   node tests/ui/run.ts --serve --rule baseline|overflow|all|margins [--paths /a,/b]
 //                                             the DOM checks alone (pnpm ui:rule): no captures, no self-test;
 //                                             --debug lists every component measured, passing or not;
-//                                             margins lists outer margins that add to a parent's gap
-//   [--only ui,home] [--plant shift|baseline|overflow] [--base URL --seed FILE] [--keep]
+//                                             margins lists outer margins that add to a parent's gap.
+//                                             At 390 the browser is a touch screen, and a control only a
+//                                             hover shows fails (touchRule); so does a page with more
+//                                             than one loud button (loudRule)
+//   [--only ui,home] [--plant shift|baseline|overflow|overlap] [--base URL --seed FILE] [--keep]
 //   [--engines chromium|chromium,webkit]      the DOM checks in WebKit too: by default whenever
 //                                             $PROGRAM_WEBKIT is set (the platform's WebKit endpoint)
 //   --every-page                              every page scripts/ui-pages.ts lists (not only the nine key
@@ -39,7 +43,7 @@
 // Fails (exit 1) on any page wider than its viewport, component off its line or head off its inset,
 // with page, theme, width and selector; with --baselines, on any differing page, its diff, actual
 // and baseline images written to $UI_DIFF_DIR (else a temp dir) and their paths printed.
-// --plant injects a known violation into every page, to see a failing run (docs/contributing/ui.md).
+// --plant injects a known violation into every page, to see a failing run (docs/contributing/checking-pages.md).
 import type { ChildProcess } from "node:child_process";
 import {
   existsSync,
@@ -61,6 +65,8 @@ import {
   baselineRule,
   insetRule,
   marginsRule,
+  touchRule,
+  loudRule,
   overflowRule,
   squareRule,
   centerRule,
@@ -69,6 +75,7 @@ import {
   h1Rule,
   rowRule,
   widthRule,
+  overlapRule,
   tagHidden,
 } from "./rule.ts";
 import type { Overflow } from "./rule.ts";
@@ -82,6 +89,7 @@ import {
   pack,
 } from "./shoot.ts";
 import { SELFTEST_CAPTURES, selfTest } from "./selftest.ts";
+import { overlapProof } from "./overlap-proof.ts";
 import { scan as inlineBaseline } from "./inline-baseline.ts";
 import { findCommits, shots as allPages } from "../../scripts/ui-pages.ts";
 import type { Seed } from "../../scripts/ui-pages.ts";
@@ -193,7 +201,10 @@ const wantWebkit =
     : given(process.env.PROGRAM_WEBKIT));
 
 /** The pages, from the seed's ids. `mask`: selectors hidden in the shot (what the seed can't freeze). */
-const PAGES = (s: { pulls: Record<string, string | number> }): UiPage[] => [
+const PAGES = (s: {
+  pulls: Record<string, string | number>;
+  issues?: Record<string, string | number> | undefined;
+}): UiPage[] => [
   { id: "ui", path: "/-/ui" },
   { id: "home", path: "/" },
   // The public front page: what a signed-out visitor sees at / (this instance has no PLANS).
@@ -206,7 +217,7 @@ const PAGES = (s: { pulls: Record<string, string | number> }): UiPage[] => [
   // A required gate githost ran itself (app_id 15368) beside a reported check: ready to merge.
   { id: "pull-satisfied", path: `/geo/atlas/pull/${s.pulls.satisfied}` },
   { id: "code", path: "/geo/atlas" },
-  // A repository that keeps STATUS.md and PLAN.md as files (its README leads), and a long notebook read as a document.
+  // A repository's Overview (its README leads), and a long notebook read as a document.
   { id: "record", path: "/geo/orbit" },
   {
     id: "notebook",
@@ -217,6 +228,24 @@ const PAGES = (s: { pulls: Record<string, string | number> }): UiPage[] => [
   // A list with a labeled row (target sizes: a label in a title line).
   { id: "pulls", path: "/geo/atlas/pulls" },
   { id: "actions", path: "/geo/atlas/actions" },
+  // A repository's other tabs and pages, each at both widths.
+  { id: "issues", path: "/geo/atlas/issues" },
+  { id: "issue", path: `/geo/atlas/issues/${s.issues?.diacritics ?? 1}` },
+  { id: "commits", path: "/geo/atlas/commits" },
+  { id: "branches", path: "/geo/atlas/branches" },
+  { id: "tags", path: "/geo/atlas/tags" },
+  { id: "releases", path: "/geo/atlas/releases" },
+  {
+    id: "compare",
+    path: `/geo/atlas/compare?base=main&head=${encodeURIComponent("agents/migration/billing-regions")}`,
+  },
+  { id: "files", path: "/geo/atlas/tree?ref=main" },
+  { id: "file", path: "/geo/atlas/blob?ref=main&path=src%2Findex.ts" },
+  { id: "blame", path: "/geo/atlas/blame?ref=main&path=src%2Findex.ts" },
+  { id: "repo-settings", path: "/geo/atlas/settings" },
+  { id: "wiki", path: "/geo/atlas/wiki" },
+  { id: "repo-agents", path: "/geo/atlas/agents" },
+  { id: "repo-projects", path: "/geo/orbit/projects" },
   { id: "notifications", path: "/notifications" },
   { id: "settings", path: "/settings/profile" },
 ];
@@ -227,6 +256,8 @@ const PLANTS: Record<string, string> = {
   baseline: ".who, .ref { position: relative; top: 3px; }",
   // Every page's first heading, 1px down.
   shift: "main h1, main h2 { position: relative; top: 1px; }",
+  // Every link and name pulled back over the words before it.
+  overlap: "main a, main .who { margin-inline-start: -3em; }",
 };
 if (given(PLANT) && !(PLANT in PLANTS)) {
   console.error(`--plant: one of ${Object.keys(PLANTS).join(", ")}`);
@@ -375,6 +406,22 @@ try {
         : "self-test passed: a name 3px low, an ellipsis ref off its baseline, a mark's letter 3px below its name's baseline, a count 3px low, an icon 3px low, a label centered on a chip in a row, a pill hanging under its heading, a page wider than its viewport, a 1px shift and a faint fill each fail; a planted late raster is retaken, a page that never settles fails capture; clean controls pass",
     );
 
+  // The text-over-text check proves itself in each engine, before the pages: it catches each kind of
+  // fault it's for and lets fair layouts be (tests/ui/overlap-proof.ts).
+  if (given(RULE) && RULE !== "overflow" && RULE !== "margins") {
+    for (const { engine, browser: eb } of ENGINES) {
+      const page = await eb.newPage();
+      const wrong = await overlapProof(page);
+      await page.close();
+      for (const w of wrong) console.log(`FAIL self-test (${engine}): ${w}`);
+      failures += wrong.length;
+    }
+    if (failures === 0)
+      say(
+        "text-over-text check: catches each planted fault, flags no fair page",
+      );
+  }
+
   // 2. A seeded host.
   if (BASE === "" || seedFile === "") {
     work = mkdtempSync(join(resolve(tmpdir()), "githost-ui-"));
@@ -488,6 +535,8 @@ try {
   const visual: string[] = [],
     overflows: string[] = [],
     baselines: string[] = [],
+    unseen: string[] = [],
+    loud: string[] = [],
     // Content-Security-Policy violations (apps/web/astro.config.ts, the gateway's PAGE_POLICY): a
     // page whose own scripts, islands or images the policy refuses is broken, whatever it looks like.
     refused: string[] = [];
@@ -527,11 +576,18 @@ try {
         WIDTHS.map(async (width) => {
           // How a failure names its view: "light 390", and "light 390 webkit" in WebKit.
           const view = `${theme} ${width}${engine === "chromium" ? "" : ` ${engine}`}`;
+          // A phone is a touch screen, so the gate's phone is one: what only a hover shows is never
+          // seen there (touchRule). WebKit's Playwright has no isMobile; hasTouch takes its hover away.
+          const touch =
+            width < 600
+              ? { hasTouch: true, isMobile: engine === "chromium" }
+              : {};
           const ctx = await eb.newContext({
             viewport: { width, height: width < 600 ? 844 : 900 },
             deviceScaleFactor: 1,
             colorScheme: theme,
             reducedMotion: "reduce",
+            ...touch,
           });
           ctx.setDefaultTimeout(120_000); // a loaded machine (the gate runs beside its other suites)
           await ctx.addCookies([
@@ -543,6 +599,7 @@ try {
             deviceScaleFactor: 1,
             colorScheme: theme,
             reducedMotion: "reduce",
+            ...touch,
           });
           anon.setDefaultTimeout(120_000);
           // Someone new choosing a username: signed out, with auth's join cookie (its presence is all
@@ -552,6 +609,7 @@ try {
             deviceScaleFactor: 1,
             colorScheme: theme,
             reducedMotion: "reduce",
+            ...touch,
           });
           joiner.setDefaultTimeout(120_000);
           await joiner.addCookies([
@@ -596,6 +654,20 @@ try {
                   if (RULE !== "baseline") {
                     const o = await page.evaluate(overflowRule);
                     if (o !== null) overflows.push(overflowed(p, view, o));
+                  }
+                  // Before details open: a closed one's controls aren't on the page yet.
+                  if (RULE !== "overflow" && width < 600)
+                    for (const v of await page.evaluate(touchRule))
+                      unseen.push(
+                        `${p.id} (${p.path}) ${view}: ${v.selector} "${v.text}"`,
+                      );
+                  // /-/ui is the specimen page: it shows every button side by side on purpose.
+                  if (RULE !== "overflow" && p.id !== "ui") {
+                    const l = await page.evaluate(loudRule);
+                    if (l.length > 0)
+                      loud.push(
+                        `${p.id} (${p.path}) ${view}: ${l.map((t) => `"${t}"`).join(", ")}`,
+                      );
                   }
                   await openDetails(page);
                   await page.evaluate(tagHidden);
@@ -650,6 +722,11 @@ try {
                     for (const v of await page.evaluate(widthRule, {}))
                       baselines.push(
                         `${p.id} (${p.path}) ${view}: a box ${v.offset}px short of its column, with nothing past it: ${v.selector} (${v.text})`,
+                      );
+                  if (RULE !== "overflow")
+                    for (const v of await page.evaluate(overlapRule, {}))
+                      baselines.push(
+                        `${p.id} (${p.path}) ${view}: text over text, ${v.offset}px across: ${v.selector} ${v.text}`,
                       );
                   return;
                 }
@@ -761,6 +838,10 @@ try {
                   baselines.push(
                     `${p.id} (${p.path}) ${view}: a box ${v.offset}px short of its column, with nothing past it: ${v.selector} (${v.text})`,
                   );
+                for (const v of await page.evaluate(overlapRule, {}))
+                  baselines.push(
+                    `${p.id} (${p.path}) ${view}: text over text, ${v.offset}px across: ${v.selector} ${v.text}`,
+                  );
               } catch (e) {
                 // One page that won't settle (a diagram still busy under load) is that page's failure,
                 // named with its view; the other pages are still measured.
@@ -848,20 +929,34 @@ try {
     );
   if (overflows.length > 0) {
     console.log(
-      `\nFAIL pages: ${overflows.length} page views are wider than their viewport or didn't load (docs/contributing/ui.md "Checking your page"):`,
+      `\nFAIL pages: ${overflows.length} page views are wider than their viewport or didn't load (docs/contributing/checking-pages.md "The UI gate"):`,
     );
     for (const r of overflows) console.log(`  ${r}`);
   } else if (RULE !== "baseline")
     say(`overflow: every page fits its width, on ${views} page views`);
   if (baselines.length > 0) {
     console.log(
-      `\nFAIL baseline rule: ${baselines.length} inline components sit off their line (text more than 0.5px off its baseline, a box more than 2px off its text's middle; docs/contributing/ui.md "Checking your page"):`,
+      `\nFAIL baseline rule: ${baselines.length} parts sit off their line, or words over other words (text more than 0.5px off its baseline, a box more than 2px off its text's middle; docs/contributing/checking-pages.md "The UI gate"):`,
     );
     for (const b of baselines) console.log(`  ${b}`);
   } else if (RULE !== "overflow")
     say(
       `baseline rule: every name, ref and label in running text on its line's baseline, on ${shots} page views`,
     );
+  if (unseen.length > 0) {
+    console.log(
+      `\nFAIL touch: ${unseen.length} controls a phone never shows, drawn only on hover (show them under (hover: none); docs/contributing/ui.md):`,
+    );
+    for (const u of unseen) console.log(`  ${u}`);
+  } else if (RULE !== "overflow")
+    say(`touch: every control at 390 shows without a hover`);
+  if (loud.length > 0) {
+    console.log(
+      `\nFAIL loud: ${loud.length} page views with more than one loud button (one per page; a section's Save is ordinary; docs/contributing/ui.md):`,
+    );
+    for (const l of loud) console.log(`  ${l}`);
+  } else if (RULE !== "overflow")
+    say(`loud: one loud act at most on every page view`);
   if (refused.length > 0) {
     console.log(
       `\nFAIL csp: ${refused.length} things the Content-Security-Policy refused (apps/web/astro.config.ts):`,
@@ -872,6 +967,8 @@ try {
     (UPDATE ? 0 : visual.length) +
     overflows.length +
     baselines.length +
+    unseen.length +
+    loud.length +
     refused.length;
 } catch (e) {
   failures++;

@@ -5,6 +5,7 @@
 import * as Acts from "../src/acts/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -944,7 +945,7 @@ describe("a fork pull's head on its base", () => {
         const sql = state.storage.sql;
         ForksSql.setNetwork(sql, repoId);
         instance.ports = {
-          ...instance.portsOf(),
+          ...instance.portsOf(reads(env.directory)),
           forks: {
             ...unusedForks,
             lend: (head) => {
@@ -954,7 +955,7 @@ describe("a fork pull's head on its base", () => {
           },
         };
         instance.context = undefined;
-        instance.initContext();
+        instance.initContext(reads(env.directory));
         state.storage.transactionSync(() => {
           for (let i = 1; i <= count; i++) {
             const n = IssuesSql.allocateNumber(sql, "pull", 1);

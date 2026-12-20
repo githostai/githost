@@ -2,8 +2,7 @@
 // found, what it says, and what of it githost honors. auth reads it at an agent's start from its goal's
 // repository (repo's devcontainer route), and this turns the text into what crosses to githostd on the
 // start job (`JobDevcontainer`) and the size the container starts at. githostd applies the rest inside
-// the container: env, features and lifecycle commands (githost's wiki, How-an-agents-machine-is-a-codespace;
-// runner's devcontainer.md).
+// the container: env, features and lifecycle commands (docs/contributing/runners.md).
 //
 // Read once, at a start, as Codespaces reads it at creation: a change applies at the next start, as a
 // change applies on GitHub at the next rebuild.
@@ -55,9 +54,9 @@ const WAIT_FOR = [
 type WaitFor = (typeof WAIT_FOR)[number];
 
 /**
- * The common devcontainer bases (`mcr.microsoft.com/devcontainers/<base>`, any tag) githost means to
- * honor an `image` for, each the AgentImage built on it: none is built yet (runner's devcontainer.md,
- * "common bases"), so each starts on githost's image, with a note, until it's named here.
+ * The common devcontainer bases (`mcr.microsoft.com/devcontainers/<base>`, any tag) githost honors an
+ * `image` for, each the AgentImage built on it (agent-image.ts). A deploy whose registry doesn't have
+ * one yet starts its agents on the standard image (apps/engine agent-start.ts imageOf).
  */
 const DEVCONTAINER_BASES = [
   "base",
@@ -67,14 +66,13 @@ const DEVCONTAINER_BASES = [
   "go",
 ] as const;
 type DevcontainerBase = (typeof DEVCONTAINER_BASES)[number];
-const BASE_IMAGES: Readonly<Record<DevcontainerBase, AgentImage | undefined>> =
-  {
-    base: undefined,
-    "typescript-node": undefined,
-    python: undefined,
-    rust: undefined,
-    go: undefined,
-  };
+const BASE_IMAGES: Readonly<Record<DevcontainerBase, AgentImage>> = {
+  base: "devcontainers/base",
+  "typescript-node": "devcontainers/typescript-node",
+  python: "devcontainers/python",
+  rust: "devcontainers/rust",
+  go: "devcontainers/go",
+};
 
 /** What crosses to githostd on a start job: the config, checked and in one form, strings as written. */
 interface JobDevcontainer {
@@ -380,16 +378,7 @@ function imageOf(
     );
     return {};
   }
-  const built = BASE_IMAGES[base];
-  if (built === undefined) {
-    notes.push(
-      "image " +
-        JSON.stringify(image) +
-        " isn't built on githost yet: the codespace runs on githost's image until it is",
-    );
-    return {};
-  }
-  return { base, image: built };
+  return { base, image: BASE_IMAGES[base] };
 }
 
 /** Keys githost doesn't honor, each with why, said when the file has them. */

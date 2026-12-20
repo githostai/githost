@@ -6,6 +6,8 @@
   "exports": {
     "./bytes": "./src/bytes.ts",
     "./chain-since": "./src/chain-since.ts",
+    "./body-changed": "./src/body-changed.ts",
+    "./checked-body": "./src/checked-body.ts",
     "./content-digest": "./src/content-digest.ts",
     "./since-last-release": "./src/since-last-release.ts",
     "./leaked": "./src/leaked.ts",
@@ -37,6 +39,7 @@
     "./audit": "./src/audit.ts",
     "./causes": "./src/causes.ts",
     "./audit-sql": "./src/audit-sql.ts",
+    "./audit-moved": "./src/audit-moved.ts",
     "./claims": "./src/claims.ts",
     "./creator-path": "./src/creator-path.ts",
     "./grant": "./src/grant.ts",
@@ -44,6 +47,7 @@
     "./key-names": "./src/key-names.ts",
     "./agent-image": "./src/agent-image.ts",
     "./agent-model": "./src/agent-model.ts",
+    "./remote-control": "./src/remote-control.ts",
     "./agent-size": "./src/agent-size.ts",
     "./codespace-machines": "./src/codespace-machines.ts",
     "./devcontainer": "./src/devcontainer.ts",
@@ -61,6 +65,7 @@
     "./code-version": "./src/code-version.ts",
     "./presign": "./src/presign.ts",
     "./pitr": "./src/pitr.ts",
+    "./quiet": "./src/quiet.ts",
     "./runtime": {
       "types": "./src/runtime.d.ts"
     },

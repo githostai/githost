@@ -89,7 +89,7 @@ An agent can start agents of its own. The limits you set on an agent hold for ev
 
 ## Try it
 
-You need Node 24.15 or later, pnpm 12.29.0 and stable Rust.
+You need Node 24.15 or later in the 24 line, or Node 26 (25 isn't supported), with pnpm 12.29.0 and stable Rust.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -134,7 +134,7 @@ their history stay with you. [Installing](docs/selfhost/index.md) says what you 
 
 The [docs](docs/index.md) cover using githost, its API and running a program on it.
 [Building locally](docs/contributing/building.md) covers the build and the tests, and
-[CHANGELOG.md](CHANGELOG.md) what changed.
+[CHANGELOG.md](CHANGELOG.md) what's in each release.
 [Inside githost's git engine](https://vizmode.ai/series/lXBX1aMqVIz4A_5t3O5voA) shows how the git
 engine works, narrated and animated: storage, push, clone and fetch, and repacking.
 

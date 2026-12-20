@@ -225,6 +225,24 @@ void describe("ending: a session that isn't running", () => {
     });
   });
 
+  void it("waits for a place, starting or asleep, and for nothing once it runs", () => {
+    for (const state of ["starting", "asleep"] as const)
+      assert.deepEqual(endingOf(asleep({ state, queued: true })), {
+        cause: "no-place",
+        why: "waiting for another of its owner's agents to finish: as many are running as may at once",
+        until: null,
+        detail: null,
+        next: "wait",
+      });
+    assert.equal(endingOf(asleep({ state: "running", queued: true })), null);
+    assert.equal(endingOf(asleep({ state: "starting" })), null);
+    // A spent budget is what it waits for first: a place wouldn't let it go on.
+    assert.equal(
+      endingOf(asleep({ exhausted: true, queued: true }))?.cause,
+      "budget",
+    );
+  });
+
   void it("a spent budget asks for funds", () => {
     const e = endingOf(asleep({ exhausted: true }));
     assert.ok(e !== null);
@@ -241,6 +259,30 @@ void describe("ending: a session that isn't running", () => {
         }),
       )?.cause,
       "machine-lost",
+    );
+    // Claude Code crashing in the middle of its turn, the third time in a row (cut-ops.ts CRASHED).
+    const crashed = endingOf(
+      asleep({
+        wakeRefused:
+          "failed: stopped 3 times in a row while it worked, the last time because Claude Code crashed in the middle of its turn",
+        place: "codespace",
+      }),
+    );
+    assert.ok(crashed !== null);
+    assert.equal(crashed.cause, "harness-failed");
+    assert.equal(
+      crashed.why,
+      "Claude Code kept crashing in the middle of its turn",
+    );
+    assert.equal(crashed.next, "restart");
+    assert.equal(
+      endingOf(
+        asleep({
+          wakeRefused:
+            "failed: stopped 3 times in a row while it worked, the last time because its machine stopped in the middle of its turn",
+        }),
+      )?.cause,
+      "machine-stopped",
     );
     assert.equal(
       endingOf(
@@ -398,6 +440,70 @@ void describe("ending: a failure in a notice, in plain words", () => {
         by: null,
       }).act,
       "fund",
+    );
+  });
+  void it("says it never answered, not that Claude refused it, whether or not its runner names the cause", () => {
+    const sentence =
+      "It hasn't answered since it was last started, though it was tried again.";
+    for (const cause of [null, "unanswered"]) {
+      const e = endingOf(
+        asleep({
+          wakeRefused: "its last turn failed: " + sentence,
+          cause,
+        }),
+      );
+      assert.equal(e?.cause, "unanswered");
+      assert.equal(e.why, "didn't answer after its last start");
+      assert.equal(
+        e.detail,
+        cause === null ? sentence : "its last turn failed: " + sentence,
+      );
+      assert.equal(e.next, "restart");
+    }
+    assert.deepEqual(
+      toldOf({
+        moment: "failed",
+        why: "turn",
+        until: null,
+        detail: sentence,
+        by: null,
+      }),
+      {
+        words:
+          "hasn't answered since it was last started, though githost tried again. Wake it, or send it a message",
+        act: "start",
+      },
+    );
+  });
+  void it("says its commands all failed in Claude Code's sandbox, on the session and in the notice", () => {
+    const sentence =
+      "Every command it ran failed: its sandbox can't run on this computer.";
+    for (const cause of [null, "sandbox-failed"]) {
+      const e = endingOf(
+        asleep({
+          wakeRefused: "its last turn failed: " + sentence,
+          cause,
+        }),
+      );
+      assert.equal(e?.cause, "sandbox-failed");
+      assert.equal(
+        e.why,
+        "every command failed, since Claude Code's sandbox can't run on its computer",
+      );
+      assert.equal(e.next, "restart");
+    }
+    const told = toldOf({
+      moment: "failed",
+      why: "turn",
+      until: null,
+      detail: sentence,
+      by: null,
+    });
+    assert.equal(told.act, "start");
+    // The guide first: githost's own computers cost the person money.
+    assert.match(
+      told.words ?? "",
+      /^stopped: every command failed, .* The guide says .*; or start it on githost's own$/,
     );
   });
   void it("names the model there isn't, on the session and in the notice", () => {

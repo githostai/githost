@@ -39,7 +39,7 @@ CREATE TABLE OwnedAgent (
   -- name already retired. A placeholder of the same name is made once and answered again; a real
   -- agent's name (live or retired) is never one.
   placeholder INTEGER NOT NULL DEFAULT 0 CHECK (placeholder IN (0, 1)),
-  -- The owner's listing row (MECHANISMS.md §1, "Reading agents as a team"): the one row per
+  -- The owner's listing row (docs/contributing/agents.md#the-row-every-list-reads): the one row per
   -- agent the agents pages, GET /user/agents and GET /orgs/:org/agents read. Each field is the
   -- agent's own object's copy, pushed on change (session/listed), never read from the agent's
   -- object at list time.
@@ -115,7 +115,7 @@ CREATE TABLE AgentTree (
 ) STRICT;
 
 -- At an organization's Account: a member who left, while the tokens they made for its agents are
--- revoked a page at a time (rev-authority A2b). `after` is the last agent reached (by id); the row
+-- revoked a page at a time. `after` is the last agent reached (by id); the row
 -- goes when every agent is. `at` is the newest leaving heard: an older message changes nothing.
 CREATE TABLE MemberLeft (
   memberId INTEGER PRIMARY KEY NOT NULL,

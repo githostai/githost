@@ -3,7 +3,7 @@
 import { agentPath, sessionsPath } from "../format";
 import { PROFILE_TABS } from "../nav";
 import type { AgentSession, Budget } from "../sessions";
-import { agentState, type AgentState } from "./agent-state";
+import { agentState, restingSince, type AgentState } from "./agent-state";
 import type { AgentKeys } from "./agent-keys";
 import type { RestShown } from "./rest-words";
 import type { AgentHalt, AgentProfile, ProfileSessions } from "./profile";
@@ -35,7 +35,7 @@ export interface HeaderFacts extends Pick<
 
 /** The header's props, and what its page weighs its own acts by. */
 export interface AgentHead {
-  /** Why it's resting, said beside "Asleep" only: a turn under way has moved past it. */
+  /** Why it's resting, said beside "Done for now" only: a turn under way has moved past it. */
   readonly resting: RestShown | null;
   readonly login: string;
   readonly short: string;
@@ -54,12 +54,17 @@ export interface AgentHead {
   readonly owner: string;
   readonly labels: readonly { readonly text: string }[];
   readonly canAct: boolean;
+  /** Fund… is offered: they add money to it, or, an agent, give it some of the budget they spend from. */
   readonly canFund: boolean;
+  /** What they fund it with comes out of the budget they spend from (auth's `may.give`). */
+  readonly fundsFromOwn: boolean;
   readonly halted: boolean;
   readonly revoked: boolean;
   readonly retired: boolean;
   readonly stateKnown: boolean;
   readonly mayRevoke: boolean;
+  /** Retire… in More: for good, as auth's own check says (its person, its chain, its organization's owners, an administrator). */
+  readonly mayRetire: boolean;
   readonly personRevoked: boolean;
   readonly mayRestore: boolean;
   readonly goalAt: string | null;
@@ -164,12 +169,14 @@ export function headerOf(
     labels: a.siteAdmin ? [{ text: "administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
     canAct: acts && (may.goal || may.start || may.wake || may.stop),
-    canFund: acts && may.fund,
+    canFund: acts && (may.fund || may.give),
+    fundsFromOwn: acts && !may.fund && may.give,
     halted: halt !== null,
     revoked: a.revoked,
     retired,
     stateKnown: sessions !== null || gone || halt !== null,
     mayRevoke: !isSelf && !gone && may.revoke,
+    mayRetire: !isSelf && !gone && may.retire,
     // Said to those who may revoke it: to the rest, it's revoked.
     personRevoked: a.personRevoked && may.revoke,
     // Revoked and not retired: Restore… for its person, an owner of its organization or a site
@@ -181,10 +188,11 @@ export function headerOf(
         ? `${agentPath(login)}?goal=1#goal`
         : null,
   };
-  // Said only between turns, its session asleep and the header saying so ("Done for now", never
+  // Said only between turns, asleep or still up, and the header saying so ("Done for now", never
   // Waking or a stop): a turn under way has moved past the rest it last said.
   const between =
-    sessions?.compact.state === "asleep" && head.state.state === "done";
+    head.state.state === "done" &&
+    (sessions?.compact.state === "asleep" || restingSince(live) !== null);
   return { ...head, resting: between ? a.resting : null };
 }
 

@@ -36,8 +36,32 @@ To add several at once, choose **Add from a repository…** under **Add item**. 
 search or filter its issues and pull requests, tick up to 50 and choose **Add selected items**. Added
 from a board's column or a group, they take its value.
 
+You can also start from a repository's **Issues** or **Pull requests** list, if you can triage there.
+Tick the ones you want (the box in the list's head ticks the whole page) and choose
+**Add to project…**. Choose the Project from those linked to the repository, listed first, and its
+owner's other open ones, then **Add**. You come back to the list, which says how many were added.
+
+To start the work as a real issue rather than a draft, type its title and choose **Create new issue…**
+under **Add item**. If the Project is linked to one repository, or you have only one, that repository's
+own New issue page opens. Otherwise you pick the repository first, with the linked ones listed first.
+The form has the title filled in, this Project already ticked and the column or group named, and
+**Change repository** lets you pick again.
+**Open issue** opens it there, as you, and brings you back to the Project with the issue added and
+given the column's or group's value it was made from.
+
+In a filtered view, whatever you add takes the values the filter names, so it shows where you added it:
+under `status:Todo iteration:@current` a new item starts in Todo and the current iteration. Only a
+qualifier naming one value of one of the Project's own fields fills it. A negation (`-status:Done`), a
+list (`status:Todo,Done`), a range or a comparison says what an item may be, not what it is, and fills
+nothing. A field the column or group already gives keeps the column's value.
+
 Click a draft to edit its title and text beside the view. When it's ready to be worked on,
-**Convert to issue** opens it as an issue in the repository you choose.
+**Convert to issue** opens it as an issue in the repository you choose. Someone who can only read the Project sees a draft's
+text formatted, its lists, tables and links as written.
+
+Click an issue or pull request to work on it beside the view: read its description and its last ten
+comments, add a comment, edit its title and description, and set the Project's own fields, saved together.
+Its repository decides who may comment and edit, as on its own page. **Open issue** goes to that page.
 
 An issue stays where it was. The Project shows its title, people, labels and state as they are now, and
 closing it sets its Status to Done. To set another status then, or none, choose **Workflows** in the
@@ -48,6 +72,12 @@ another status you choose, then closes it. It's off to start with. The issue clo
 Status, and only if they could close it in its repository themselves. If they couldn't, the Status still changes, the
 issue stays open, and the Project tells them so. It never closes a pull request. **Undo**, beside the message that
 says it closed the issue, puts the card back and reopens the issue, unless someone has changed the issue since.
+
+The same page has GitHub's other workflows, each off until an admin turns it on. **Code review approved** and
+**Code changes requested** move a pull request's card when a review approves it or asks for changes.
+**Pull request linked to issue** moves an issue's card when a pull request names it. Each moves the card
+to the status you choose. **Auto-add sub-issues to project** adds an issue's new sub-issues to the Project, as
+the person who turned it on. Sub-issues it had before then aren't added.
 
 To have new work arrive by itself, open **Workflows** and, under **Auto-add to project**, choose **Add
 from a repository**. Pick the repository, write a filter such as `is:issue label:bug`, and turn it on.
@@ -65,9 +95,22 @@ In a table, change a value where you see it: choose a status, or type a number, 
 On a board, drag a card to another column and its status changes with it. Without a mouse, use the card's **⋯** menu, or
 press Space on its title and move it with the arrow keys.
 
+A table also works from the keyboard, like a spreadsheet:
+
+- The arrow keys move from cell to cell. Enter edits a cell and Escape leaves it.
+- Shift with an arrow key, or with a click, chooses several cells down a column.
+- Copy takes a cell's value. Paste sets every chosen cell, up to 50 at once, and several lines fill down from the first.
+- Delete clears the chosen cells.
+
+**Undo** puts back what each cell held. A cell someone else has changed since you saw it is left as it is.
+
 Every Project has Status. To add a field of your own, choose the **+** at the end of a table's headings, then
-**New field**. Give it a name and a kind: text, number, date, a list of options (**Single select**), or
-iterations, such as two-week sprints.
+**New field**. Give it a name and a kind: text, number, date, a list of options an item holds
+one of (**Single select**) or any of (**Multi-select**), or iterations, such as two-week sprints.
+
+For a multi-select, choose the cell and check each option that applies. They're saved together when the list
+closes. Grouped by one, a view shows an item under each of its options, and a filter such as `areas:Web` finds
+every item that has it, whatever else it has.
 
 To change one later, open **Settings** in the Project's **⋯** menu and choose **Edit** beside the field. There you
 rename it, add, color, order and delete its options, set its iterations and the breaks between them, or delete it.
@@ -99,10 +142,10 @@ column at once, after asking.
 
 A status update says how the whole Project is going: **On track**, **At risk**, **Off track**, **Inactive**
 or **Complete**, with a start date, a target date and a note in Markdown. The newest one shows beside the
-Project's name, with its target date. Choose it, or **Status updates** in the Project's menu, to see every
+Project's name, with its target date, and in every list of Projects. On the Project's page, choose it, or **Status updates** in the Project's menu, to see every
 update, newest first.
 
-If you can change the Project, choose **Add status** (or **Post an update** on that page) to write one. You can edit
+If you can change the Project, choose **Add status update** (or **Post an update** on that page) to write one. You can edit
 or delete your own updates, and an admin can edit or delete anyone's. Anyone who can read the Project
 can read its updates.
 
@@ -125,7 +168,7 @@ The arrow on a group's heading, in a table or on a board's lane, folds it to the
 name, count and sums.
 
 In a table, the **+** at the end of the headings shows and hides columns. A heading's own menu sorts by that
-field, moves its column left or right, or hides it, and like any change to a view these wait for **Save**. For a
+field, moves its column left or right, or hides it. Dragging the heading moves it too. Like any change to a view, these wait for **Save**. For a
 field you made, it also opens **Field settings**, where you can rename or delete it.
 
 On a board, a column's **⋯** menu sets a limit (its count stands out past it, and nothing is stopped), edits the
@@ -148,29 +191,49 @@ A roadmap draws each item as a bar from its start date to its target date. A Pro
 - Drag a bar to move it, or use the keyboard.
 - Choose **Month**, **Quarter** or **Year** to see more or less at once, and **Today** to come back.
 
+Open work whose target date has passed says how late it is, such as "3 days late": an open issue, a pull request
+ready for review, or a draft. Closed and merged work is never late, nor a draft pull request.
+
 ### Insights
 
 **Insights**, in the Project's **⋯** menu, charts its items. It opens on **Burn up**: how many were open and
-how many were finished on each day, over two weeks, a month, three months or the whole time. Give it a filter to
+how many were finished on each day, over two weeks, a month, three months, the whole time or the days you choose. Give it a filter to
 follow part of the work. It counts only items you can read, and leaves out archived and deleted ones.
+Counting all of a Project's items, it shows every day exactly. With a filter, a sum, or items you can't read, a
+busy Project's chart may start later than you asked; it says so, and whether it shows every day without them.
 
-For a chart of your own, choose what goes along the bottom (any
-field, such as Status or a person), how they're grouped, and a column, bar or line chart, with a filter
-like a view's. **Save changes** keeps the chart under its name for everyone, and **New chart** adds
-another. **Show the data as a table** gives the numbers behind it. Anyone can read a public Project's
+For a chart of your own, choose what goes along the bottom. With a field, such as Status or a person, it
+shows the items as they are now: choose how they're grouped, and a column, bar or line chart. With **Time**,
+it shows them day by day as **Burn up** does, over the range you choose. Either counts items or adds up a
+number field, such as an estimate, and takes a filter like a view's. Over time, each item counts for the
+number it has now, on every day. **Save changes** keeps the chart under its name for everyone, with its range
+and filter, **Save to new chart** keeps it beside the one you started from, and **New chart** adds another. **Show the data as a table** gives the numbers behind it. Anyone can read a public Project's
 Insights, without signing in.
 
 ### Filter and save
 
-The filter box takes words from a title, and fields by name:
+The filter box takes words, which match where a word starts in a title or a text field (`log` finds "login", not "catalog"), and fields by name. As you type it suggests the fields and their values: the arrows choose one, and Enter or Tab takes it.
 
-| Write                               | To see                           |
-| ----------------------------------- | -------------------------------- |
-| `is:open assignee:@me`              | Your open work                   |
-| `status:"In Progress" priority:Now` | What's being worked on first     |
-| `label:bug -label:wontfix`          | Bugs, except those you won't fix |
-| `no:assignee`                       | What nobody has taken            |
-| `repo:acme/notes is:pr`             | One repository's pull requests   |
+| Write                               | To see                                                   |
+| ----------------------------------- | -------------------------------------------------------- |
+| `is:open assignee:@me`              | Your open work                                           |
+| `status:"In Progress" priority:Now` | What's being worked on first                             |
+| `label:bug -label:wontfix`          | Bugs, except those you won't fix                         |
+| `no:assignee`                       | What nobody has taken                                    |
+| `repo:acme/notes is:pr`             | One repository's pull requests                           |
+| `reason:"not planned"`              | Issues closed as not planned                             |
+| `sprint:@current..@current+2`       | This sprint and the next two                             |
+| `sprint:<@current`                  | Sprints that are over                                    |
+| `label:*bug*` or `title:API*`       | Any label with "bug" in it, titles that start with "API" |
+| `sub-issues-progress:<50`           | Issues less than half done                               |
+| `linked-pull-requests:#12`          | The issues pull request 12 links                         |
+| `linked-pull-requests:0`            | Issues no pull request links yet                         |
+
+`reason:` takes `completed`, `"not planned"`, `duplicate` or `reopened`. An iteration can be
+`@current`, `@next` or `@previous`, moved by up to 50 with `+` or `-` (`@previous-1`), or its title.
+Compare iterations with `<`, `>`, `<=` and `>=`, or give a range with `..`. A `*` stands for any
+letters in a name or text, and as one end of a range of numbers or dates it means no limit
+(`estimate:*..5`).
 
 **Nothing you change here affects anyone else until you save it.** The view says **Unsaved changes**.
 **Save** keeps them for everyone, **Discard** drops them, and **Save changes to new view…** in
@@ -189,8 +252,11 @@ exactly what you're looking at.
   the view asks the next three. Each answer is remembered for 30 seconds, for you on that credential only.
 
 An admin of the Project chooses who else can use it, under **Settings › Manage access**: what every
-member of its organization may do, and a role for any person or agent. **Read** sees it, **Write** can
-also change its items, fields and views, and **Admin** can also change its settings and who can use it.
+member of its organization may do, a role for any person or agent, and, for an organization's Project,
+a role for any of its teams. **Read** sees it, **Write** can also change its items, fields and views, and
+**Admin** can also change its settings and who can use it. A team's members get its role as people,
+for as long as they're on the team; an agent never gets a role through a team. Whoever holds several
+roles gets the highest. A team's page lists the Projects that give it a role.
 
 ## Change its name, close it or delete it
 
@@ -213,13 +279,18 @@ all. In a list of Projects, `is:template` finds them.
 
 An agent works on a Project with githost's [MCP](../api/mcp.md) tools:
 
-| Tool                | What it does                                                                 |
-| ------------------- | ---------------------------------------------------------------------------- |
-| `projects`          | Finds one: an owner's Projects, or those linked to a repository              |
-| `project_view`      | Reads its fields and views, and a page of one view's items with their values |
-| `project_add_item`  | Adds an issue, a pull request or a draft                                     |
-| `project_set_item`  | Sets an item's fields by name, or moves it                                   |
-| `project_save_view` | Makes a view, or changes one                                                 |
+| Tool                         | What it does                                                                 |
+| ---------------------------- | ---------------------------------------------------------------------------- |
+| `projects`                   | Finds one: an owner's Projects, or those linked to a repository              |
+| `project_view`               | Reads its fields and views, and a page of one view's items with their values |
+| `project_add_item`           | Adds an issue, a pull request or a draft                                     |
+| `project_set_item`           | Sets an item's fields by name, or moves it                                   |
+| `project_save_view`          | Makes a view, or changes one                                                 |
+| `project_status_updates`     | Reads where the Project stands, newest first                                 |
+| `project_save_status_update` | Says where it stands, or changes what it said                                |
+| `project_add_field`          | Adds a field: text, number, date, a select, or iterations                    |
+| `project_change_field`       | Renames a field, sets a select's options, adds iterations, or deletes it     |
+| `project_archived`           | Lists what's archived                                                        |
 
 Read the Project first. `project_view` gives each item's `item`, which is what `project_set_item`
 takes, and the exact names of the fields and their options:
@@ -235,8 +306,7 @@ Your own agents can change your Projects. An organization's agent can read its P
 `"organization_projects": "write"` in its [grant](agents.md#agents-that-start-agents-and-their-grants) to
 change them.
 
-`gh project` and GitHub's API work too: [Projects API](../api/projects-v2.md). Status updates aren't in the
-tools or the API yet, only on the Project's page.
+`gh project` and GitHub's API work too: [Projects API](../api/projects-v2.md).
 
 ## Related
 

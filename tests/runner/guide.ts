@@ -1,0 +1,976 @@
+// The guide, followed by somebody who already uses Claude Code (docs/using/agents.md, "Set up a computer to
+// run agents"): install, join an organization at a terminal, start an agent, stop, leave, uninstall. Then
+// every difference in their home folder has to have a reason, and their own Claude Code has to be as it was.
+//
+//   GITHOST_PREBUILT=<dir> node tests/runner/guide.ts <folder for what was printed>
+//
+// Each command is taken from the guide's own words, in its order, so a step the guide forgot is missing here
+// too. githost is served on this machine. Homebrew has to know githostai/tap already: until a release is
+// published, that's a tap on this machine (.github/workflows/release.yml).
+//
+// Two things are made up, since neither is ours to use: the sign-in to Claude, and the model, which
+// answers from here. It changes this account's home folder, so it runs only on GitHub's machines.
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import {
+  appendFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, type ServerResponse } from "node:http";
+import { homedir } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { createInterface } from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
+import { servePort } from "../port.ts";
+import {
+  claimFirstAdminSession,
+  claimIdp,
+  signInByLink,
+} from "../signin/claim.ts";
+import { makeCode } from "./join.ts";
+
+if (process.env.GITHUB_ACTIONS !== "true")
+  throw new Error(
+    "guide.ts changes the account it runs in: GitHub's machines only",
+  );
+const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const me = homedir();
+const mac = process.platform === "darwin";
+const kept = process.argv[2] ?? join(root, "guide-walk");
+mkdirSync(kept, { recursive: true });
+const runners = join(me, ".githost-runner");
+if (existsSync(runners)) throw new Error(`${runners} is already there`);
+
+let failed = 0;
+function check(what: string, ok: boolean, saw = ""): void {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok ? "" : `\n     ${saw}`}`);
+  if (!ok) failed += 1;
+}
+async function until(
+  what: string,
+  secs: number,
+  f: () => unknown,
+): Promise<boolean> {
+  const end = Date.now() + secs * 1000;
+  while (Date.now() < end) {
+    if ((await f()) === true) return true;
+    await sleep(500);
+  }
+  check(what, false, `not within ${String(secs)} s`);
+  return false;
+}
+
+// ---- the guide's own words
+
+const guide = readFileSync(join(root, "docs/using/agents.md"), "utf8");
+let reached = guide.indexOf("## Set up a computer to run agents");
+/** The next place the guide says `words`, after the last one: the commands are run in its order. */
+function says(words: string): string {
+  const at = guide.indexOf(words, reached);
+  if (at < 0)
+    throw new Error(
+      `the guide doesn't say this, or not in this order: ${words}`,
+    );
+  reached = at + words.length;
+  return words;
+}
+/** The next block of commands that begins with `start`, whole. */
+function block(start: string): string {
+  const at = guide.indexOf("```sh\n" + start, reached);
+  if (at < 0) throw new Error(`the guide has no block that begins: ${start}`);
+  const end = guide.indexOf("\n```", at);
+  reached = end;
+  return guide.slice(at + 6, end);
+}
+
+// ---- the model, made up: each session it's asked by does what its first words name
+
+const BEATS = "walk-their-own-session";
+const WORKS = "walk-the-agent";
+const beat = join(me, "project", "beat");
+const asked: Record<string, number> = {};
+const model = createServer((req, res) => {
+  let body = "";
+  req.on("data", (d: Buffer) => (body += d.toString()));
+  req.on("end", () => {
+    if (req.url?.includes("count_tokens") === true)
+      return json(res, { input_tokens: 1 });
+    if (req.url?.includes("/messages") !== true) return json(res, {});
+    const q = JSON.parse(body) as {
+      tools?: unknown[];
+      messages: unknown[];
+      stream?: boolean;
+    };
+    const said = JSON.stringify(q.messages);
+    const who = said.includes(BEATS)
+      ? BEATS
+      : said.includes(WORKS)
+        ? WORKS
+        : "other";
+    const n = (asked[who] = (asked[who] ?? 0) + 1);
+    const steps = said.split('"tool_result"').length - 1;
+    appendFileSync(
+      join(kept, "model.txt"),
+      `${new Date().toISOString()} ${who} request ${String(n)}: ${String(q.tools?.length ?? 0)} tools, ${String(steps)} answers; last: ${said.slice(-600)}\n`,
+    );
+    let run = "";
+    if ((q.tools?.length ?? 0) > 0) {
+      // Their own session goes on through the whole walk, and shows it's there every few seconds.
+      if (who === BEATS)
+        run = `date >> '${beat}'; perl -e 'select(undef, undef, undef, 4)'`;
+      if (who === WORKS && steps === 0)
+        run = "pwd; echo made by the agent > made; ls";
+      // Long enough for anything Claude Code does by itself in a session's first minutes.
+      if (who === WORKS && steps === 1)
+        run = "perl -e 'select(undef, undef, undef, 90)'; echo waited";
+    }
+    reply(res, q.stream === true, run === "" ? undefined : run, n);
+  });
+});
+function json(res: ServerResponse, v: unknown): void {
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify(v));
+}
+function reply(
+  res: ServerResponse,
+  streamed: boolean,
+  run: string | undefined,
+  n: number,
+): void {
+  const input = { command: run, description: "x" };
+  const content =
+    run === undefined
+      ? { type: "text", text: "Done." }
+      : { type: "tool_use", id: `toolu_${String(n)}`, name: "Bash", input };
+  const stop = run === undefined ? "end_turn" : "tool_use";
+  const message = {
+    id: `msg_${String(n)}`,
+    type: "message",
+    role: "assistant",
+    model: "claude-opus-5-5",
+    content: [content],
+    stop_reason: stop,
+    stop_sequence: null,
+    usage: { input_tokens: 1, output_tokens: 1 },
+  };
+  if (!streamed) return json(res, message);
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  const events = [
+    {
+      type: "message_start",
+      message: { ...message, content: [], stop_reason: null },
+    },
+    {
+      type: "content_block_start",
+      index: 0,
+      content_block:
+        run === undefined
+          ? { type: "text", text: "" }
+          : { ...content, input: {} },
+    },
+    {
+      type: "content_block_delta",
+      index: 0,
+      delta:
+        run === undefined
+          ? { type: "text_delta", text: "Done." }
+          : { type: "input_json_delta", partial_json: JSON.stringify(input) },
+    },
+    { type: "content_block_stop", index: 0 },
+    {
+      type: "message_delta",
+      delta: { stop_reason: stop, stop_sequence: null },
+      usage: { output_tokens: 1 },
+    },
+    { type: "message_stop" },
+  ];
+  for (const e of events)
+    res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
+  res.end();
+}
+await new Promise<void>((done) => model.listen(0, "127.0.0.1", () => done()));
+const at = model.address();
+if (at === null || typeof at === "string") throw new Error("no port");
+
+// ---- the person: their shell, and how what they run is kept
+
+/** Their shell's environment: no sign of Claude Code around it, and the made-up sign-in. */
+const shell: NodeJS.ProcessEnv = {
+  ...process.env,
+  PATH: `${join(me, ".local/bin")}:${process.env["PATH"] ?? ""}`,
+  ANTHROPIC_BASE_URL: `http://127.0.0.1:${String(at.port)}`,
+  CLAUDE_CODE_OAUTH_TOKEN: "made-up-for-this-walk", // secrets-ok
+};
+delete shell["CLAUDECODE"];
+
+/** Run `command` as they'd type it, and keep what it said under `name`. */
+async function types(
+  name: string,
+  command: string,
+  cwd = me,
+): Promise<{ code: number | null; said: string }> {
+  const c = spawn("bash", ["-c", command], {
+    cwd,
+    env: shell,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let said = "";
+  for (const out of [c.stdout, c.stderr])
+    out.on("data", (d: Buffer) => (said += d.toString()));
+  const late = setTimeout(() => c.kill("SIGKILL"), 900_000);
+  // Not "close": Claude Code's background service may keep the pipes of what started it.
+  const code = await new Promise<number | null>((done) => c.on("exit", done));
+  await sleep(300);
+  clearTimeout(late);
+  keep(name, command, said, code);
+  return { code, said };
+}
+function keep(
+  name: string,
+  command: string,
+  said: string,
+  code: number | null,
+): void {
+  const text = `$ ${command}\n${said.trimEnd()}\n[ended ${String(code)}]\n\n`;
+  appendFileSync(join(kept, "walk.txt"), text);
+  console.log(`--- ${name}\n${text}`);
+}
+/** The same at a terminal: `script` makes one. */
+function terminal(command: string): ChildProcess {
+  return mac
+    ? // A Mac's script refuses a socket for its input, which is what this gets; a shell's pipe it takes.
+      spawn("sh", ["-c", 'cat | script -q /dev/null bash -c "$0"', command], {
+        cwd: me,
+        env: shell,
+      })
+    : spawn("script", ["-qec", command, "/dev/null"], { cwd: me, env: shell });
+}
+
+// ---- pictures of the home folder
+
+/** What this walk itself needs there, and what GitHub's machine keeps: no part of the picture. */
+const OURS = [
+  root,
+  kept,
+  process.env["RUNNER_TEMP"] ?? "",
+  join(me, "work"),
+  join(me, "runners"),
+  join(me, "actions-runner"),
+]
+  .concat(
+    [
+      ".npm",
+      "Library/Caches/pnpm",
+      "Library/pnpm",
+      ".local/share/pnpm",
+      ".local/state/pnpm",
+      ".cache/pnpm",
+      ".cache/node",
+      ".cache/astro",
+      ".config/.wrangler",
+      ".wrangler",
+      "Library/Preferences/.wrangler",
+      "setup-pnpm",
+    ].map((p) => join(me, p)),
+  )
+  .filter((p) => p !== "");
+type Picture = Map<string, string>;
+function picture(): Picture {
+  const found: Picture = new Map();
+  const walk = (dir: string): void => {
+    let names: string[] = [];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const p = join(dir, name);
+      if (OURS.includes(p)) continue;
+      let s;
+      try {
+        s = lstatSync(p);
+      } catch {
+        continue;
+      }
+      const rel = relative(me, p);
+      if (s.isSymbolicLink()) found.set(rel, `a link to ${readlinkSync(p)}`);
+      else if (s.isDirectory()) {
+        found.set(rel, "a folder");
+        walk(p);
+      } else
+        found.set(
+          rel,
+          `${String(s.size)} bytes, ${String(s.mtimeMs)}${small(p, s.size)}`,
+        );
+    }
+  };
+  walk(me);
+  return found;
+}
+function small(p: string, size: number): string {
+  if (size > 1_000_000) return "";
+  try {
+    return ` ${createHash("sha256").update(readFileSync(p)).digest("hex").slice(0, 12)}`;
+  } catch {
+    return "";
+  }
+}
+
+/** Why a difference is there. Anything none of these names is a fault. */
+const REASONS: readonly { why: string; of: RegExp }[] = [
+  {
+    why: "`leave` says it leaves this: the agents' folders and the log, until they're deleted",
+    of: /^\.githost-runner(\/(agents|records\.jsonl|service\.log)(\/|$)|$)/,
+  },
+  {
+    why: "Claude Code does this on any day: its background service, its lists of sessions, its caches",
+    of: /^\.claude\/(daemon|daemon\.log|daemon\.lock|daemon\.status\.json|jobs|cache|backups|history\.jsonl|sessions|session-env|shell-snapshots|statsig|telemetry|todos|file-history|debug|tasks|ide|dev-mods|plugins|paste-cache|stats-cache\.json|\.last-[a-z-]+(\.json)?)(\/|$)/,
+  },
+  {
+    why: "Claude Code's own record of a conversation",
+    of: /^\.claude\/projects(\/|$)/,
+  },
+  {
+    why: "Claude Code's state: looked at entry by entry below",
+    of: /^\.claude\.json$/,
+  },
+  {
+    why: "Claude Code's caches and locks",
+    of: /^(\.cache\/claude(-cli-nodejs)?|\.local\/state\/claude|Library\/Caches\/claude-cli-nodejs)(\/|$)/,
+  },
+  {
+    why: "Claude Code does this whenever it opens on a Mac",
+    of: /^Applications(\/Claude Code URL Handler\.app(\/|$)|$)/,
+  },
+  { why: "their own session, at work", of: /^project\/beat$/ },
+  {
+    why: "Homebrew trusts the tap the guide installs from, as it does any tap",
+    of: /^(\.homebrew\/trust\.json|\.config\/homebrew(\/trust\.json(\.lock)?)?)$/,
+  },
+  {
+    why: "Claude Code's sandbox, in a session of the agent's: empty places it keeps closed, as in any sandboxed session",
+    of: /^\.claude\/(\.cc-writes|bridge-spawn|child-logs|seed-admin|ssh)$/,
+  },
+  {
+    why: "the Mac's own services, on any day",
+    of: /^(Library\/(Application Support\/(AddressBook|networkserviceproxy)|AppleMediaServices|Preferences\/diagnostics_agent\.plist|CoreFollowUp|Developer\/CoreSimulator|DoNotDisturb|HomeKit|Logs\/(CoreSimulator|CrashReporter|hca\.log|com\.apple\.[^/]+))|Pictures\/Photos Library\.photoslibrary\/(private\/com\.apple\.photoanalysisd|resources\/caches|database\/Photos\.sqlite-(shm|wal))|Movies\/TV\/TV Library\.tvlibrary)(\/|$)/,
+  },
+  {
+    why: "Homebrew's downloads and logs",
+    of: /^(\.cache|Library\/Caches|Library\/Logs)\/Homebrew(\/|$)/,
+  },
+  {
+    why: "the Mac's own, for whoever is signed in",
+    of: /^Library\/(Application Support\/(CrashReporter|com\.apple|Knowledge|CallHistory|FileProvider)|Saved Application State|Preferences\/(com\.apple|ByHost)|Metadata|HTTPStorages|Biome|DuetExpertCenter|IntelligencePlatform|Trial|Suggestions|Daemon Containers|Containers|Group Containers|Caches\/(com\.apple|GeoServices|CloudKit|FamilyCircle)|Logs\/DiagnosticReports|Assistant|Keychains|Weather|Accounts|Calendars|Messages|Safari|Cookies|Photos|Mobile Documents|Shortcuts|studentd|StatusKit|Sharing|Autosave Information|LanguageModeling|News|Spelling|UnifiedAssetFramework|ContainerManager|Application Scripts|IdentityServices|PersonalizationPortrait)/,
+  },
+  {
+    // Each run on a Mac finds another of its services touching its own files, so they're named by
+    // where they live rather than one by one. What would be ours is still caught: a launch agent
+    // left behind, or anything that names githost or Claude Code.
+    why: "macOS's own, in the folders it keeps for whoever is signed in",
+    of: /^(?!Library\/LaunchAgents(\/|$))(?!.*(githost|claude|anthropic))(Library|Pictures|Movies|Music)\//i,
+  },
+  {
+    why: "folders that were there, with something new in them",
+    of: /^(Library|Library\/Caches|Library\/Logs|\.cache|\.local|\.local\/state|\.config)$/,
+  },
+];
+
+/** Compare with `was`, give every difference its reason, and fail on one without. */
+function compare(when: string, was: Picture, now: Picture): void {
+  const by = new Map<string, string[]>();
+  const differ = [...new Set([...was.keys(), ...now.keys()])].sort();
+  for (const p of differ) {
+    const [a, b] = [was.get(p), now.get(p)];
+    if (a === b) continue;
+    const how =
+      a === undefined ? "added" : b === undefined ? "gone" : "changed";
+    const why = REASONS.find((r) => r.of.test(p))?.why ?? "NO REASON: A FAULT";
+    by.set(why, [
+      ...(by.get(why) ?? []),
+      `${how}: ${p}${how === "changed" ? ` (${a ?? ""}, now ${b ?? ""})` : ` (${b ?? a ?? ""})`}`,
+    ]);
+  }
+  let text = `# ${when}\n`;
+  for (const [why, what] of by)
+    text += `\n## ${why} (${String(what.length)})\n${what.join("\n")}\n`;
+  appendFileSync(join(kept, "differences.md"), text + "\n");
+  for (const [why, what] of by)
+    console.log(
+      `     ${why}: ${String(what.length)}, such as ${what.slice(0, 3).join("; ")}`,
+    );
+  const faults = by.get("NO REASON: A FAULT") ?? [];
+  check(
+    `${when}: every difference in the home folder has a reason`,
+    faults.length === 0,
+    faults.slice(0, 60).join("\n     "),
+  );
+}
+
+/** `~/.claude.json`, without what Claude Code counts and times by itself. */
+interface State {
+  projects?: Record<string, Record<string, unknown>>;
+  [k: string]: unknown;
+}
+const brief = (v: unknown): string =>
+  v === undefined ? "(none)" : JSON.stringify(v).slice(0, 200);
+const state = (): State =>
+  JSON.parse(readFileSync(join(me, ".claude.json"), "utf8")) as State;
+function compareState(when: string, was: State, now: State): void {
+  const same = (a: unknown, b: unknown): boolean =>
+    JSON.stringify(a) === JSON.stringify(b);
+  const lines: string[] = [];
+  for (const k of new Set([...Object.keys(was), ...Object.keys(now)]))
+    if (k !== "projects" && !same(was[k], now[k]))
+      lines.push(`${k}: ${brief(was[k])} -> ${brief(now[k])}`);
+  const [a, b] = [was.projects ?? {}, now.projects ?? {}];
+  for (const p of new Set([...Object.keys(a), ...Object.keys(b)]))
+    if (!same(a[p], b[p]))
+      lines.push(`projects ${p}: ${brief(a[p])} -> ${brief(b[p])}`);
+  appendFileSync(
+    join(kept, "differences.md"),
+    `# ${when}: ~/.claude.json, entry by entry\n\n${lines.join("\n")}\n\n`,
+  );
+  console.log(lines.map((l) => `     .claude.json ${l}`).join("\n"));
+  const trusts = (s: State): string[] =>
+    Object.entries(s.projects ?? {})
+      .filter(([, v]) => v["hasTrustDialogAccepted"] === true)
+      .map(([p]) => p)
+      .sort();
+  check(
+    `${when}: Claude Code trusts the folders it did, and no more`,
+    same(trusts(was), trusts(now)),
+    `${trusts(was).join(", ")}; now ${trusts(now).join(", ")}`,
+  );
+  const mine = join(me, "project");
+  check(
+    `${when}: their project's entry still says what they chose`,
+    b[mine]?.["hasTrustDialogAccepted"] === true,
+    JSON.stringify(b[mine]),
+  );
+}
+
+// ---- a githost on this machine
+
+const PORT = await servePort();
+const BASE = `http://127.0.0.1:${PORT}`;
+const CLAIM = randomBytes(24).toString("hex");
+const idp = await claimIdp(BASE, ["ada", "ines"]);
+const serving = spawn("pnpm", ["serve:system"], {
+  cwd: root,
+  env: {
+    ...process.env,
+    PORT: String(PORT),
+    ACCEPTANCE_TOKEN: randomBytes(16).toString("hex"),
+    ADMIN_CLAIM: CLAIM,
+    ...idp.env,
+  },
+  stdio: ["ignore", "pipe", "inherit"],
+  detached: true,
+});
+await new Promise<void>((done, no) => {
+  createInterface({ input: serving.stdout }).on(
+    "line",
+    (l) => l.includes("ready") && done(),
+  );
+  serving.on("exit", (c) => no(new Error(`serve ended ${String(c)}`)));
+});
+async function ask<T>(
+  method: string,
+  path: string,
+  token: string,
+  body?: unknown,
+): Promise<T> {
+  const r = await fetch(`${BASE}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await r.text();
+  if (!r.ok)
+    throw new Error(
+      `${method} ${path}: ${String(r.status)} ${text.slice(0, 400)}`,
+    );
+  return (text === "" ? {} : JSON.parse(text)) as T;
+}
+
+try {
+  const admin = await claimFirstAdminSession(BASE, CLAIM, "ada");
+  await ask("POST", "/api/v3/admin/users", admin.token, { login: "ines" });
+  const link = await ask<{ url: string }>(
+    "POST",
+    "/api/admin/signin/links",
+    admin.session,
+    { login: "ines" },
+  );
+  const ines = await signInByLink(BASE, link.url, "ines", "ines");
+  await ask("POST", "/api/v3/admin/organizations", ines.token, {
+    login: "quarry",
+  });
+  const made = await ask<{ login: string }>(
+    "POST",
+    "/api/v3/orgs/quarry/agents",
+    ines.token,
+    {
+      name: "scribe",
+      grant: {
+        permissions: { issues: "write", contents: "read" },
+        repositories: "all",
+        budget_usd: 5,
+      },
+    },
+  );
+  await walk(ines, made.login);
+} catch (e) {
+  check(
+    "the walk goes to its end",
+    false,
+    e instanceof Error ? (e.stack ?? e.message) : String(e),
+  );
+} finally {
+  await explain();
+  if (serving.pid !== undefined) process.kill(-serving.pid, "SIGTERM");
+  model.close();
+  await idp.close();
+}
+console.log(failed === 0 ? "all ok" : `${String(failed)} failed`);
+process.exit(failed === 0 ? 0 : 1);
+
+/**
+ * From here on, as each new entry appears at the top of the home folder or of ~/.claude: when, and
+ * which of Claude Code's, githost-runner's and the sandbox's processes were running then, so every
+ * difference can be traced to who made it. For a JSON file, the shape of its keys, never their values.
+ */
+function watchWhoMakes(): () => void {
+  const where = [me, join(me, ".claude")];
+  const seen = new Set(where.flatMap((d) => names(d).map((n) => join(d, n))));
+  const log = join(kept, "appeared.txt");
+  // Each key, and for a string how long it is: whether a token is there, never what it is.
+  const shape = (v: unknown, at: string): string[] =>
+    v !== null && typeof v === "object" && !Array.isArray(v)
+      ? Object.entries(v).flatMap(([k, w]) => [
+          typeof w === "string"
+            ? `${at}${k} (${String(w.length)} characters)`
+            : `${at}${k}`,
+          ...shape(w, `${at}${k}.`),
+        ])
+      : [];
+  const timer = setInterval(() => {
+    const fresh = where
+      .flatMap((d) => names(d).map((n) => join(d, n)))
+      .filter((p) => !seen.has(p));
+    if (fresh.length === 0) return;
+    const ps = spawnSync("ps", ["-eo", "pid,ppid,etime,args"], {
+      encoding: "utf8",
+    })
+      .stdout.split("\n")
+      .filter(
+        (l) => /claude|githost|bwrap|seccomp/.test(l) && !/\bps -eo\b/.test(l),
+      )
+      .map((l) => l.slice(0, 220));
+    for (const p of fresh) {
+      seen.add(p);
+      let keys = "";
+      if (p.endsWith(".json"))
+        try {
+          keys = ` keys: ${shape(JSON.parse(readFileSync(p, "utf8")), "").join(", ")}`;
+        } catch {
+          keys = " (not JSON yet)";
+        }
+      appendFileSync(
+        log,
+        `${new Date().toISOString()} ${relative(me, p)}${keys}\n`,
+      );
+    }
+    appendFileSync(log, `${ps.join("\n")}\n\n`);
+  }, 100);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
+/** On a Mac, the services the login Keychain has entries for, by name only: what Claude Code keeps
+ * there instead of in files, which the picture of the home folder can't see. */
+function keychain(): string[] {
+  if (!mac) return [];
+  const out = spawnSync("security", ["dump-keychain"], {
+    encoding: "utf8",
+  }).stdout;
+  return [
+    ...new Set(
+      out.split("\n").flatMap((l) => /"svce"<blob>="(.*)"/.exec(l)?.[1] ?? []),
+    ),
+  ].sort();
+}
+
+function names(dir: string): string[] {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+
+async function walk(
+  ines: { token: string; session: string },
+  agent: string,
+): Promise<void> {
+  // ---- before: somebody who uses Claude Code here. Its own installer, its updater on.
+  await types(
+    "their Claude Code",
+    "curl -fsSL https://claude.ai/install.sh | bash -s latest",
+  );
+  const project = join(me, "project");
+  mkdirSync(join(project, "plugin/.claude-plugin"), { recursive: true });
+  mkdirSync(join(project, "plugin/ours/.claude-plugin"), { recursive: true });
+  mkdirSync(join(project, "plugin/ours/commands"), { recursive: true });
+  const into = (p: string, v: unknown): void =>
+    writeFileSync(
+      join(project, p),
+      typeof v === "string" ? v : JSON.stringify(v),
+    );
+  into("plugin/.claude-plugin/marketplace.json", {
+    name: "theirs",
+    owner: { name: "ines" },
+    plugins: [{ name: "ours", source: "./ours", description: "A command" }],
+  });
+  into("plugin/ours/.claude-plugin/plugin.json", {
+    name: "ours",
+    version: "1.0.0",
+    description: "A command",
+  });
+  into("plugin/ours/commands/hello.md", "Say hello.\n");
+  const settings = join(me, ".claude/settings.json");
+  mkdirSync(dirname(settings), { recursive: true });
+  const hooked = join(project, "hooked");
+  writeFileSync(
+    settings,
+    JSON.stringify({
+      permissions: { allow: ["Bash"] },
+      hooks: {
+        SessionStart: [
+          {
+            hooks: [
+              {
+                type: "command",
+                command: `{ pwd; env; echo; } >> '${hooked}'`,
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  const file = join(me, ".claude.json");
+  const was: State = existsSync(file) ? state() : {};
+  was["hasCompletedOnboarding"] = true;
+  was.projects = {
+    ...was.projects,
+    [project]: { hasTrustDialogAccepted: true },
+  };
+  writeFileSync(file, JSON.stringify(was));
+  for (const c of [
+    `claude plugin marketplace add '${join(project, "plugin")}'`,
+    "claude plugin install ours@theirs",
+  ]) {
+    const r = await types("a plugin of theirs", c);
+    check(`${c.split(" '")[0] ?? c}`, r.code === 0, r.said);
+  }
+  const own = await types(
+    "a background session of theirs",
+    `claude --bg --permission-mode acceptEdits "Keep going. ${BEATS}"`,
+    project,
+  );
+  check("their own background session starts", own.code === 0, own.said);
+  await until("their own session is at work", 120, () => existsSync(beat));
+  // What Claude Code does by itself in a session's first minute is done before the first picture.
+  await sleep(60_000);
+  const { said: which } = await types(
+    "which claude",
+    'which claude; readlink "$(which claude)"; claude --version',
+  );
+  const plugins = await types("their plugins", "claude plugin list");
+  const chosen = readFileSync(settings, "utf8");
+  const hooksBefore = readFileSync(hooked, "utf8")
+    .split("\n")
+    .filter((l) => l.startsWith("/"));
+  // The sign-in is made up, in their shell alone. One saved by `claude` reaches what launchd and systemd
+  // start, so this one is put where those look, and config.json passes it on (below).
+  const [MADE, TO] = [
+    shell["CLAUDE_CODE_OAUTH_TOKEN"] ?? "",
+    shell["ANTHROPIC_BASE_URL"] ?? "",
+  ];
+  for (const [k, v] of [
+    ["CLAUDE_CODE_OAUTH_TOKEN", MADE],
+    ["ANTHROPIC_BASE_URL", TO],
+  ] as const)
+    spawnSync(
+      mac ? "launchctl" : "systemctl",
+      mac ? ["setenv", k, v] : ["--user", "set-environment", `${k}=${v}`],
+      { stdio: "inherit" },
+    );
+  const [before, stateBefore, keysBefore] = [picture(), state(), keychain()];
+  const unwatch = watchWhoMakes();
+
+  // ---- the guide, in its order
+  let r = await types("install", block("brew install"));
+  check("it installs", r.code === 0, r.said);
+
+  says("**Make a code.**");
+  const page = await makeCode(BASE, { session: ines.session, org: "quarry" });
+  says("githost-runner join ");
+  const joined = await joins(page);
+  check(
+    "join: the computer is on githost",
+    joined.includes("This computer is on "),
+    joined,
+  );
+  check(
+    "join: it says what it changes first",
+    joined.indexOf(".claude.json") > 0 &&
+      joined.indexOf(".claude.json") < joined.indexOf("[y/N]"),
+    joined,
+  );
+  // The one thing done that the guide doesn't say, because the sign-in is made up.
+  const config = join(runners, "config.json");
+  const cfg = JSON.parse(readFileSync(config, "utf8")) as Record<
+    string,
+    unknown
+  >;
+  writeFileSync(
+    config,
+    JSON.stringify({
+      ...cfg,
+      pass_env: ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL"],
+    }),
+  );
+
+  r = await types("start", says("githost-runner start"));
+  check("start", r.code === 0, r.said);
+  const sessions = async (): Promise<{ id: string; state: string }[]> =>
+    (
+      await ask<{ sessions: { id: string; state: string }[] }>(
+        "GET",
+        `/api/v3/users/${agent}/sessions`,
+        ines.token,
+      )
+    ).sessions;
+  // Which of Claude Code's own folders are there before an agent's session, and after it: so each new one
+  // is the person's session's or the agent's.
+  const theirs = "ls -A ~/.claude; date";
+  await types("Claude Code's folders, before the agent's session", theirs);
+  await ask("POST", `/api/v3/users/${agent}/sessions`, ines.token, {
+    message: `Make a file. ${WORKS}`,
+  });
+  const folder = join(runners, "agents", agent);
+  await until("the agent works in its folder", 240, () =>
+    existsSync(join(folder, "made")),
+  );
+  await types("Claude Code's folders, once the agent has worked", theirs);
+  const stopAt = guide.indexOf("githost-runner stop", reached);
+  check("the guide says how to stop it", stopAt > 0);
+  says("githost-runner stop");
+  const status = says("githost-runner status");
+  r = await types("status", status);
+  check(
+    "status lists the agent's session",
+    r.code === 0 && r.said.includes(agent),
+    r.said,
+  );
+  await until(
+    "the agent did all it was told",
+    240,
+    () => (asked[WORKS] ?? 0) >= 3,
+  );
+  r = await types("stop", "githost-runner stop");
+  check("stop", r.code === 0, r.said);
+  await types("Claude Code's folders, once stopped", theirs);
+  r = await types("status, stopped", status);
+  r = await types("start again", "githost-runner start");
+  check("start again", r.code === 0, r.said);
+  await until("githost still has its session", 60, async () =>
+    (await sessions()).some((s) => s.state !== "ended"),
+  );
+
+  await types("Claude Code's folders, before `leave`", theirs);
+  r = await types("leave", says("githost-runner leave"));
+  await types("Claude Code's folders, after `leave`", theirs);
+  // What the agent's session said of githost's server, as `leave` ended it: whether it was refused,
+  // and what it did then.
+  await types(
+    "the agent's session's log of githost's server",
+    `for f in $(ls -t ${mac ? "~/Library/Caches" : "~/.cache"}/claude-cli-nodejs/*/mcp-logs-githost/* 2>/dev/null | head -2); do echo "== $f"; tail -c 4000 "$f"; echo; done`,
+  );
+  check("leave", r.code === 0, r.said);
+  const listed = await ask<{ runners: unknown[] }>(
+    "GET",
+    "/api/v3/orgs/quarry/runners",
+    ines.token,
+  );
+  check(
+    "and githost no longer has the computer",
+    listed.runners.length === 0 ||
+      JSON.stringify(listed.runners).includes("left"),
+    JSON.stringify(listed),
+  );
+  const asBefore = async (when: string): Promise<void> => {
+    const v = await types(
+      `which claude, ${when}`,
+      'which claude; readlink "$(which claude)"; claude --version',
+    );
+    check(
+      `${when}: \`claude\` is the one they had`,
+      v.said === which,
+      `${which}; now ${v.said}`,
+    );
+    const size = (): number => readFileSync(beat, "utf8").length;
+    const n = size();
+    await until(
+      `${when}: their own session is still at work`,
+      30,
+      () => size() > n,
+    );
+    check(
+      `${when}: their settings are as they were`,
+      readFileSync(settings, "utf8") === chosen,
+    );
+    if (mac) {
+      const added = keychain().filter((k) => !keysBefore.includes(k));
+      check(
+        `${when}: the Keychain has no entry it didn't have`,
+        added.length === 0,
+        added.join(", "),
+      );
+    }
+    const p = await types(`their plugins, ${when}`, "claude plugin list");
+    check(
+      `${when}: their plugins are the same`,
+      p.said === plugins.said,
+      p.said,
+    );
+    // Their hook never ran for an agent.
+    const ran = readFileSync(hooked, "utf8")
+      .split("\n")
+      .filter((l) => l.startsWith(runners));
+    check(
+      `${when}: their hook ran in no agent's session`,
+      ran.length === 0,
+      ran.join("\n"),
+    );
+    compare(when, before, picture());
+    compareState(when, stateBefore, state());
+  };
+  await asBefore("after `leave`");
+  appendFileSync(
+    join(kept, "walk.txt"),
+    `(hooks of theirs that ran before: ${String(hooksBefore.length)})\n\n`,
+  );
+
+  says("so you can delete them");
+  rmSync(runners, { recursive: true, force: true });
+  r = await types("uninstall", "brew uninstall githost-runner");
+  check("it uninstalls", r.code === 0, r.said);
+  await asBefore("after uninstalling, with the agents' folders deleted");
+  unwatch();
+  check("nothing of githost-runner's is left", !existsSync(runners));
+
+  // A new session of theirs: nothing of an agent's in it, and it answers.
+  r = await types("claude answers them", 'claude -p "Say hello."', project);
+  check(
+    "`claude` answers them",
+    r.code === 0 && r.said.includes("Done."),
+    r.said,
+  );
+  const last =
+    readFileSync(hooked, "utf8").trimEnd().split("\n\n").at(-1) ?? "";
+  const odd = last
+    .split("\n")
+    .filter(
+      (l) =>
+        l.includes(".githost-runner") ||
+        /^(GITHOST_SESSION|GITHOST_AGENT|DISABLE_)/.test(l),
+    );
+  check(
+    "and nothing of an agent's is in their session",
+    odd.length === 0,
+    odd.join("\n"),
+  );
+  const opens = terminal("claude");
+  let shown = "";
+  opens.stdout?.on("data", (d: Buffer) => (shown += d.toString()));
+  await until("`claude` opens at a terminal", 60, () =>
+    /Claude Code|shortcuts|❯/.test(shown),
+  );
+  opens.kill();
+  keep(
+    "claude opens",
+    "claude",
+    stripVTControlCharacters(shown).slice(0, 1500),
+    0,
+  );
+}
+
+/** The command the page shows, at a terminal: yes to the account, yes on the page, no to the background. */
+async function joins(
+  page: Awaited<ReturnType<typeof makeCode>>,
+): Promise<string> {
+  const c = terminal(page.command);
+  let said = "";
+  let answered = 0;
+  let added = false;
+  const read = (d: Buffer): void => {
+    said += d.toString().replaceAll("\r", "");
+    const asks = said.split("[y/N]").length - 1;
+    if (asks > answered) {
+      answered = asks;
+      if (asks === 1) setTimeout(() => c.stdin?.write("y\n"), 300);
+      else setTimeout(() => c.stdin?.end("\n"), 300);
+    }
+    const words = /three words:\n\n\s+(\S+ \S+ \S+)\n/.exec(said)?.[1];
+    if (words !== undefined && !added) {
+      added = true;
+      void page
+        .add(words)
+        .then((ok) => check("the page adds it, on the same three words", ok));
+    }
+  };
+  c.stdout?.on("data", read);
+  c.stderr?.on("data", read);
+  const late = setTimeout(() => c.kill(), 120_000);
+  const code = await new Promise<number | null>((done) => c.on("close", done));
+  clearTimeout(late);
+  keep("join", page.command, said, code);
+  return said;
+}
+
+/** What explains a failure: Claude Code's sessions and logs, githost-runner's, the agent's conversation. */
+async function explain(): Promise<void> {
+  const list = await types(
+    "Claude Code's sessions",
+    "claude agents 2>&1 | head -40",
+  );
+  for (const id of new Set(list.said.match(/\b[0-9a-f]{8}\b/g) ?? []))
+    await types(`its log of ${id}`, `claude logs ${id} 2>&1 | tail -40`);
+  await types(
+    "githost-runner's log",
+    mac
+      ? `tail -80 '${join(runners, "service.log")}' 2>&1`
+      : "journalctl --user -u githost-runner --no-pager -n 80 2>&1",
+  );
+  await types(
+    "the conversations Claude Code kept",
+    `for f in $(ls -t ~/.claude/projects/*/*.jsonl 2>/dev/null | head -4); do echo "== $f"; tail -c 3000 "$f"; echo; done`,
+  );
+}

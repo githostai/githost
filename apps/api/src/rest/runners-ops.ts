@@ -19,7 +19,6 @@ import {
   accountByLogin,
   agentsByLogins,
   namedByIds,
-  reads,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
@@ -70,7 +69,7 @@ async function resolve(
       type: "User",
       seal: caller.seal,
     };
-  const org = await accountByLogin(reads(call.env.directory), owner.login);
+  const org = await accountByLogin(call.directory, owner.login);
   if (org === undefined || org.type !== "Organization") throw notFound();
   return {
     accountId: org.id,
@@ -118,7 +117,7 @@ async function loginsOf(
   call: RestCall,
   ids: readonly number[],
 ): Promise<(id: number) => string | null> {
-  const named = await namedByIds(reads(call.env.directory), ids);
+  const named = await namedByIds(call.directory, ids);
   return (id) =>
     named.agents.get(id)?.login ?? named.accounts.get(id)?.login ?? null;
 }
@@ -296,10 +295,8 @@ async function allowedOut(
 /** A person's login, or an agent's `owner/name`, to its id; 404 for none. */
 async function idOfLogin(call: RestCall, login: string): Promise<number> {
   const found = login.includes("/")
-    ? (await agentsByLogins(reads(call.env.directory), [login])).get(
-        login.toLowerCase(),
-      )
-    : await accountByLogin(reads(call.env.directory), login);
+    ? (await agentsByLogins(call.directory, [login])).get(login.toLowerCase())
+    : await accountByLogin(call.directory, login);
   if (found === undefined) throw notFound();
   return found.id;
 }

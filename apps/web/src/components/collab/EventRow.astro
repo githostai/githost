@@ -29,14 +29,12 @@ interface Props {
   pull?: boolean;
   /** In a Load more slice (MoreRow): "first" carries the slice's anchor. */
   chunk?: false | "first" | "rest";
-  /** Whom each agent acts for, by login: in a sentence an agent reads by its own name (Who's saidFor). */
-  owners?: ReadonlyMap<string, string> | undefined;
   /** head_ref_pushed: earlier pushes in a row folded into this one (lib/entries.ts foldPushes). */
   pushes?: Pushes | undefined;
   /** review_requested: the actor withdrew their own request with it (lib/entries.ts foldPassed). */
   passed?: boolean | undefined;
 }
-const { repo, e, milestones, pull = false, chunk = false, owners, pushes, passed } = Astro.props;
+const { repo, e, milestones, pull = false, chunk = false, pushes, passed } = Astro.props;
 // Every kind of event githost records: its icon, or null for a kind not drawn as a row, with why.
 const KINDS: Record<string, IconName | null> = {
   labeled: "tag", unlabeled: "tag", assigned: "person", unassigned: "person", closed: "issue-closed", reopened: "issue-reopened",
@@ -97,14 +95,8 @@ const relRef = rel ? `${rel.repo !== undefined ? rel.repo : ""}#${rel.number}` :
 const from = e.handed_from;
 // A move between a board's columns, by their titles.
 const col = (c: string | null | undefined) => (c ? c.charAt(0).toUpperCase() + c.slice(1) : "no column");
-// In a sentence an agent reads by its own name ("assigned builder-1"): for whom the page says it
-// acts, else the owner its login names. The link and its title keep the full name.
-const said = (u: { login: string }): string | undefined => {
-  const slash = u.login.indexOf("/");
-  return owners?.get(u.login) ?? (slash > 0 ? u.login.slice(0, slash) : undefined);
-};
 // A cross-reference whose actor isn't known reads without a subject ("Mentioned in issue …"), not
-// "Someone mentioned this" (design-head, 2026-12-15).
+// "Someone mentioned this".
 const crossed = e.actor === null && ev === "cross-referenced" && src !== undefined && src !== null;
 // A merge githost put down because the agent that had arranged it was stopped: nobody did it here,
 // so the line says what happened and why.
@@ -120,11 +112,11 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
   <li class="ev" id={chunk === "first" ? "timeline-chunk" : `event-${e.id}`} data-more-chunk={chunk ? "" : undefined} tabindex={chunk === "first" ? -1 : undefined}>
     <span class="ev-icon" aria-hidden="true"><Icon name={icon!} /></span>
     <p class="ev-text ink-links">
-      {e.actor ? <Who name={e.actor.login} kind={kindOf(e.actor)} size={16} saidFor={said(e.actor)} via={e.via ?? undefined} /> : !bare && <span>{byHost ? "githost" : "Someone"}</span>}{ev === "auto_merge_refused" || bare ? "" : " "}
+      {e.actor ? <Who name={e.actor.login} kind={kindOf(e.actor)} size={16} via={e.via ?? undefined} /> : !bare && <span>{byHost ? "githost" : "Someone"}</span>}{ev === "auto_merge_refused" || bare ? "" : " "}
       {ev === "labeled" && <>added the <IssueLabel label={e.label!} /> label</>}
       {ev === "unlabeled" && <>removed the <IssueLabel label={e.label!} /> label</>}
-      {ev === "assigned" && e.assignee && (self(e.assignee) ? (from !== undefined ? <>took this on</> : <>self-assigned this</>) : <>assigned <Who name={e.assignee.login} kind={kindOf(e.assignee)} size={16} saidFor={said(e.assignee)} /></>)}
-      {ev === "unassigned" && e.assignee && <>unassigned <Who name={e.assignee.login} kind={kindOf(e.assignee)} size={16} saidFor={said(e.assignee)} /></>}
+      {ev === "assigned" && e.assignee && (self(e.assignee) ? (from !== undefined ? <>took this on</> : <>self-assigned this</>) : <>assigned <Who name={e.assignee.login} kind={kindOf(e.assignee)} size={16} /></>)}
+      {ev === "unassigned" && e.assignee && <>unassigned <Who name={e.assignee.login} kind={kindOf(e.assignee)} size={16} /></>}
       {ev === "closed" && <>closed this{e.state_reason === "not_planned" ? " as not planned" : e.state_reason === "completed" ? " as completed" : ""}{e.pull_request ? <> in <a href={pullPath(repo, e.pull_request.number)}>#{e.pull_request.number}</a>{e.commit_id && <>, merged as <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}</> : e.commit_id && <> in <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}</>}
       {ev === "cross-referenced" && src && <>{crossed ? "Mentioned" : "mentioned this"} in {src.pull_request ? "pull request" : "issue"} <a href={srcHref}><span class="ev-ref-title">{src.title}</span> <span class="muted">{srcRef}</span></a></>}
       {ev === "referenced" && <>referenced this{e.commit_id && <> in commit <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}</>}
@@ -144,8 +136,8 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
       {ev === "renamed" && <>changed the title from <del>{e.rename?.from}</del>{e.rename?.to && <> to <ins>{e.rename.to}</ins></>}</>}
       {ev === "milestoned" && <>added this to the <strong>{msTitle}</strong> milestone</>}
       {ev === "demilestoned" && <>removed this from the <strong>{msTitle}</strong> milestone</>}
-      {ev === "review_requested" && e.requested_reviewer && (passed ? <>passed their review to <Who name={e.requested_reviewer.login} kind={kindOf(e.requested_reviewer)} size={16} saidFor={said(e.requested_reviewer)} /></> : self(e.requested_reviewer) ? (from !== undefined ? <>took over the review</> : <>self-requested a review</>) : <>requested a review from <Who name={e.requested_reviewer.login} kind={kindOf(e.requested_reviewer)} size={16} saidFor={said(e.requested_reviewer)} /></>)}
-      {ev === "review_request_removed" && e.requested_reviewer && (self(e.requested_reviewer) ? <>removed their request for review</> : <>removed the review request for <Who name={e.requested_reviewer.login} kind={kindOf(e.requested_reviewer)} size={16} saidFor={said(e.requested_reviewer)} /></>)}
+      {ev === "review_requested" && e.requested_reviewer && (passed ? <>passed their review to <Who name={e.requested_reviewer.login} kind={kindOf(e.requested_reviewer)} size={16} /></> : self(e.requested_reviewer) ? (from !== undefined ? <>took over the review</> : <>self-requested a review</>) : <>requested a review from <Who name={e.requested_reviewer.login} kind={kindOf(e.requested_reviewer)} size={16} /></>)}
+      {ev === "review_request_removed" && e.requested_reviewer && (self(e.requested_reviewer) ? <>removed their request for review</> : <>removed the review request for <Who name={e.requested_reviewer.login} kind={kindOf(e.requested_reviewer)} size={16} /></>)}
       {ev === "merged" && <>merged this{e.commit_id && <> as <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}{e.bypass && <Bypassed bypass={e.bypass} />}</>}
       {ev === "head_ref_pushed" && (pushes === undefined
         ? <>pushed{e.commit_id && <> <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}</>
@@ -161,9 +153,9 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
       {ev === "convert_to_draft" && <>marked this as a draft</>}
       {ev === "added_to_merge_queue" && <>added this to the merge queue</>}
       {!listed && <>changed this ({ev.replaceAll("_", " ")})</>}
-      {put !== undefined && <>{ev === "auto_merge_disabled" ? "Auto-merge was turned off" : "Taken out of the merge queue"}: {put.by !== null && <><strong>{put.by}</strong> stopped </>}<Who name={put.agent.login} kind={kindOf(put.agent)} size={16} saidFor={said(put.agent)} />, which had {ev === "auto_merge_disabled" ? "turned it on" : "added it"}{put.by === null && ", was revoked or retired"}</>}
-      {ev === "auto_merge_disabled" && put === undefined && <>turned off auto-merge{from !== undefined && <> set by <Who name={from.login} kind={kindOf(from)} size={16} saidFor={said(from)} />, who was retired</>}</>}
-      {from !== undefined && (ev === "assigned" || ev === "review_requested" ? <>, handed back from <Who name={from.login} kind={kindOf(from)} size={16} saidFor={said(from)} /></> : ev === "unassigned" || ev === "review_request_removed" ? <>, who was retired</> : "")}
+      {put !== undefined && <>{ev === "auto_merge_disabled" ? "Auto-merge was turned off" : "Taken out of the merge queue"}: {put.by !== null && <><strong>{put.by}</strong> stopped </>}<Who name={put.agent.login} kind={kindOf(put.agent)} size={16} />, which had {ev === "auto_merge_disabled" ? "turned it on" : "added it"}{put.by === null && ", was revoked or retired"}</>}
+      {ev === "auto_merge_disabled" && put === undefined && <>turned off auto-merge{from !== undefined && <> set by <Who name={from.login} kind={kindOf(from)} size={16} />, who was retired</>}</>}
+      {from !== undefined && (ev === "assigned" || ev === "review_requested" ? <>, handed back from <Who name={from.login} kind={kindOf(from)} size={16} /></> : ev === "unassigned" || ev === "review_request_removed" ? <>, who was retired</> : "")}
       {ev === "auto_merge_refused" && <>'s auto-merge was refused by a push hook{e.reason && <span class="ev-why">{e.reason}</span>}</>}
       {ev === "removed_from_merge_queue" && put === undefined && <>{byHost ? "took this out of" : "removed this from"} the merge queue{e.reason && removedWhy[e.reason] ? <>: {removedWhy[e.reason]}</> : ""}{e.reason === "BRANCH_PROTECTIONS" && e.detail && <span class="ev-why">{e.detail}</span>}</>}
       {" "}<span class="muted"><Time at={ms(e.created_at)} /></span>{ev === "head_ref_deleted" && <>. Its commits are kept here.</>}

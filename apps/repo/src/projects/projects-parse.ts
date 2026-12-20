@@ -272,6 +272,7 @@ function parseItemsQuery(url: URL): Projects.ItemsQuery {
     first,
     after: url.searchParams.get("after") ?? undefined,
     texts: url.searchParams.get("texts") === "1",
+    whole: url.searchParams.get("whole") === "1",
   };
 }
 
@@ -309,12 +310,12 @@ const MAX_WORDS = 20;
 
 /** GET /archive: `?query` words of a title, `?first`, `?after`. */
 function parseArchiveQuery(url: URL): Projects.ArchiveQuery {
-  const { first, after } = parseItemsQuery(url);
+  const { first, after, whole } = parseItemsQuery(url);
   const words = (url.searchParams.get("query") ?? "")
     .slice(0, Projects.MAX_TITLE)
     .split(/\s+/)
     .filter((w) => w !== "");
-  return { words: words.slice(0, MAX_WORDS), first, after };
+  return { words: words.slice(0, MAX_WORDS), first, after, whole };
 }
 
 /** POST /archive. */
@@ -334,6 +335,32 @@ function parseArchiveSet(b: Json): Projects.ArchiveSet {
     items: items.map((v: unknown) => id(v, "each item")),
     archived,
   };
+}
+
+function parseValuesSet(b: Json): Projects.ValuesSet {
+  const sets = b["sets"];
+  if (
+    !Array.isArray(sets) ||
+    sets.length === 0 ||
+    sets.length > Projects.MAX_PASTE
+  )
+    return contract(
+      "sets must be a list of 1 to " + String(Projects.MAX_PASTE),
+    );
+  const parsed = sets.map((v: unknown) => {
+    if (!isObject(v)) return contract("each set must be an object");
+    // `was` has to be said, null for none: a write that leaves it out would overwrite anything.
+    if (v["was"] === undefined) return contract("each set says what it was");
+    return {
+      itemId: id(v["itemId"], "itemId"),
+      value: value(v["value"]),
+      was: value(v["was"]),
+      reopen: reopenOf(v["reopen"]) ?? null,
+    };
+  });
+  if (new Set(parsed.map((x) => x.itemId)).size !== parsed.length)
+    return contract("each item at most once");
+  return { fieldId: id(b["fieldId"], "fieldId"), sets: parsed };
 }
 
 function parseItemsAdd(b: Json): Projects.ItemsAdd {
@@ -498,6 +525,10 @@ function value(v: unknown): Projects.ValueSet["value"] {
       return { date: str(x, "date") };
     case "optionId":
       return { optionId: str(x, "optionId") };
+    case "optionIds":
+      return {
+        optionIds: list(x, "optionIds").map((o) => str(o, "an option's id")),
+      };
     case "iterationId":
       return { iterationId: str(x, "iterationId") };
     case "number":
@@ -510,7 +541,7 @@ function value(v: unknown): Projects.ValueSet["value"] {
         : contract("raw must be a string or a number");
     default:
       return contract(
-        "a value is text, number, date, optionId, iterationId or raw",
+        "a value is text, number, date, optionId, optionIds, iterationId or raw",
       );
   }
 }
@@ -591,6 +622,9 @@ function assigneesOf(v: unknown): Projects.AssigneesChange | undefined {
   return { add: people("add"), remove: people("remove") };
 }
 
+const isNames = (v: unknown): v is readonly string[] =>
+  Array.isArray(v) && v.every((x) => typeof x === "string");
+
 function namedOf(v: unknown): Projects.NamedSet[] {
   if (v === undefined || v === null) return [];
   if (!Array.isArray(v) || v.length > 50)
@@ -601,9 +635,12 @@ function namedOf(v: unknown): Projects.NamedSet[] {
     if (
       value !== null &&
       typeof value !== "string" &&
-      (typeof value !== "number" || !Number.isFinite(value))
+      (typeof value !== "number" || !Number.isFinite(value)) &&
+      !isNames(value)
     )
-      return contract("a named value's value is text, a number or null");
+      return contract(
+        "a named value's value is text, a number, a list of names or null",
+      );
     return { field: str(n["field"], "named.field"), value };
   });
 }
@@ -775,6 +812,32 @@ function parseCollaborators(b: Json): readonly Projects.CollaboratorSet[] {
       person: { id: id(c["id"], "id"), login: str(c["login"], "login"), type },
       role,
     };
+  });
+}
+
+/**
+ * PUT /collaborators/teams: `{teams: [{teamId, role: "read" | "write" | "admin" | "none"}]}`, at
+ * most MAX_TEAM_COLLABORATORS, the front having named each from the organization's teams.
+ */
+function parseTeamCollaborators(
+  b: Json,
+): readonly Projects.TeamCollaboratorSet[] {
+  const list = b["teams"];
+  if (!Array.isArray(list) || list.length > Projects.MAX_TEAM_COLLABORATORS)
+    return contract(
+      `teams must be a list of at most ${String(Projects.MAX_TEAM_COLLABORATORS)}`,
+    );
+  return list.map((t: unknown): Projects.TeamCollaboratorSet => {
+    if (!isObject(t)) return contract("a team must be an object");
+    const role = t["role"];
+    if (
+      role !== "read" &&
+      role !== "write" &&
+      role !== "admin" &&
+      role !== "none"
+    )
+      return contract("a team's role is read, write, admin or none");
+    return { teamId: id(t["teamId"], "teamId"), role };
   });
 }
 
@@ -956,6 +1019,7 @@ function parseViewItemsQuery(url: URL): Projects.ViewItemsQuery {
     first,
     after: url.searchParams.get("after"),
     texts: url.searchParams.get("texts") === "1",
+    whole: url.searchParams.get("whole") === "1",
   };
 }
 
@@ -975,32 +1039,70 @@ function filterOf(v: unknown): string | null {
   return f === "" ? null : f;
 }
 
-/** POST /charts: every part; groupField, sumField and filter may be null. */
-function parseChartSave(b: Json): Projects.ChartSave {
+/** A custom range's two moments, in order. */
+function spanOf(
+  range: Projects.BurnupRange | null,
+  from: number | null,
+  to: number | null,
+): { readonly from: number | null; readonly to: number | null } {
+  if (range !== "custom" && (from !== null || to !== null))
+    contract("from and to go with range=custom");
+  if (from !== null && to !== null && from > to) contract("from is after to");
+  return { from, to };
+}
+
+const rangeOf = (v: unknown): Projects.BurnupRange =>
+  Projects.BURNUP_RANGES.find((r) => r === v) ??
+  contract("range must be " + Projects.BURNUP_RANGES.join(", "));
+
+/** What a chart draws, every part: by `kind`, a field across X or Time. The rest but these may be null. */
+function chartDrawnOf(b: Json): Projects.ChartDrawn {
+  const sumField = idOrNull(b["sumField"], "sumField");
+  const filter = filterOf(b["filter"]);
+  if (b["kind"] === "field")
+    return {
+      kind: "field",
+      layout: chartLayoutOf(b["layout"]),
+      xField: id(b["xField"], "xField"),
+      groupField: idOrNull(b["groupField"], "groupField"),
+      sumField,
+      filter,
+    };
+  if (b["kind"] !== "time") return contract("kind must be field or time");
+  const asked = rangeOf(b["range"]);
+  const moment = (k: "from" | "to"): number | null => {
+    const v = b[k];
+    if (v === null || v === undefined) return null;
+    return typeof v === "number" && Number.isSafeInteger(v) && v >= 0
+      ? v
+      : contract(k + " is a moment in milliseconds");
+  };
+  const span = spanOf(asked, moment("from"), moment("to"));
+  // A custom range with neither day is everything: kept one way, as Max.
+  const range =
+    asked === "custom" && span.from === null && span.to === null
+      ? "max"
+      : asked;
   return {
-    name: str(b["name"], "name"),
-    layout: chartLayoutOf(b["layout"]),
-    xField: id(b["xField"], "xField"),
-    groupField: idOrNull(b["groupField"], "groupField"),
-    sumField: idOrNull(b["sumField"], "sumField"),
-    filter: filterOf(b["filter"]),
+    kind: "time",
+    range,
+    ...span,
+    sumField,
+    filter,
   };
 }
 
-/** PATCH /charts/:n: what's present changes; groupField, sumField and filter present and null clear it. */
-function parseChartPatch(b: Json): Partial<Projects.ChartSave> {
-  const out: {
-    -readonly [K in keyof Projects.ChartSave]?: Projects.ChartSave[K];
-  } = {};
-  if (b["name"] !== undefined) out.name = str(b["name"], "name");
-  if (b["layout"] !== undefined) out.layout = chartLayoutOf(b["layout"]);
-  if (b["xField"] !== undefined) out.xField = id(b["xField"], "xField");
-  if (b["groupField"] !== undefined)
-    out.groupField = idOrNull(b["groupField"], "groupField");
-  if (b["sumField"] !== undefined)
-    out.sumField = idOrNull(b["sumField"], "sumField");
-  if (b["filter"] !== undefined) out.filter = filterOf(b["filter"]);
-  return out;
+/** POST /charts. */
+function parseChartSave(b: Json): Projects.ChartSave {
+  return { name: str(b["name"], "name"), ...chartDrawnOf(b) };
+}
+
+/** PATCH /charts/:n: `name`, and with `kind` all of what it draws. */
+function parseChartPatch(b: Json): Projects.ChartPatch {
+  return {
+    name: b["name"] === undefined ? null : str(b["name"], "name"),
+    drawn: b["kind"] === undefined ? null : chartDrawnOf(b),
+  };
 }
 
 /**
@@ -1031,16 +1133,33 @@ function parseInsightsQuery(url: URL): Projects.InsightsQuery {
   };
 }
 
-/** GET /insights/burnup: `range` (2w by default) and `filter`. */
+/**
+ * GET /insights/burnup: `chart` (a saved chart's number; absent, the Project's Burn up), and unsaved
+ * changes: `range` (with a custom one's `from` and `to`), `sumField` and `filter` (empty: none).
+ */
 function parseBurnupQuery(url: URL): Projects.BurnupQuery {
   const p = url.searchParams;
-  const range = p.get("range") ?? "2w";
+  const named = p.get("range");
+  const range = named === null ? null : rangeOf(named);
+  const chart = p.get("chart");
+  const sum = p.get("sumField");
   const filter = p.get("filter");
+  const moment = (k: "from" | "to"): number | null => {
+    const v = p.get(k);
+    if (v === null) return null;
+    return /^\d{1,15}$/.test(v)
+      ? Number(v)
+      : contract(k + " is a moment in milliseconds");
+  };
   return {
-    range:
-      Projects.BURNUP_RANGES.find((r) => r === range) ??
-      contract("range must be " + Projects.BURNUP_RANGES.join(", ")),
-    filter: filter === null ? null : filterOf(filter),
+    chart: chart === null || chart === "0" ? null : id(Number(chart), "chart"),
+    range,
+    ...spanOf(range, moment("from"), moment("to")),
+    sumField:
+      sum === null
+        ? null
+        : { field: sum === "" ? null : id(Number(sum), "sumField") },
+    filter: filter === null ? null : (filterOf(filter) ?? ""),
   };
 }
 
@@ -1130,6 +1249,7 @@ export {
   parseBurnupQuery,
   parseGridQuery,
   parseCollaborators,
+  parseTeamCollaborators,
   parseBaseRole,
   parseRoadmapQuery,
   parseViewPageQuery,
@@ -1153,6 +1273,7 @@ export {
   parseOptionPatch,
   parseArchiveQuery,
   parseArchiveSet,
+  parseValuesSet,
   parseFactsTold,
   parseItemAdd,
   parseItemsAdd,

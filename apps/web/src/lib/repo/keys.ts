@@ -368,7 +368,7 @@ export async function keyPushers(
     );
   });
   // Past one page, or a page trimmed to what this viewer may see, the count would be short: none
-  // rather than too few, since it's what someone consents on (rev-authority).
+  // rather than too few, since it's what someone consents on.
   if (a.next !== null || a.trimmed) return null;
   const shut = new Set(a.shutOut.map((x) => x.accountId));
   // An agent acts with at most its maker's role here: limitedBy is that cap, or null for none.

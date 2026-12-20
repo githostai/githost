@@ -6,6 +6,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
+import { MAX_KEPT } from "../runner-queue-parse.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
 import * as ForgetActor from "../boot/forget-actor.ts";
@@ -480,6 +481,28 @@ const failed = (result: RunnerQueue.JobResult): string =>
   "failed: " + (result.error ?? "the runner couldn't start it");
 
 /**
+ * What the runner kept of an ended session's work, with a failed save of its folder added when some
+ * of the work is only in that folder: then it goes with the container. A failed save of a folder
+ * whose work was all pushed loses nothing, and isn't said.
+ */
+function leftOf(
+  result: RunnerQueue.JobResult,
+): readonly RunnerQueue.KeptWork[] | undefined {
+  const { kept, save_failed } = result;
+  if (
+    kept === undefined ||
+    save_failed === undefined ||
+    !kept.some((k) => k.result === "failed" || k.result === "skipped")
+  )
+    return kept;
+  // First: a move too big for a message loses its last entries (outbox-actor.ts).
+  return [
+    { repo: Inbound.WHOLE_FOLDER, result: "failed", notes: [save_failed] },
+    ...kept.slice(0, MAX_KEPT - 1),
+  ];
+}
+
+/**
  * What a job's answer does to its sessions. `up`: the machine it was for is known to be there; false
  * when githost gave up on one that never came.
  */
@@ -584,7 +607,7 @@ function finish(
             ? "stopped"
             : "stopped, not confirmed: " +
               (result.error ?? "the runner couldn't stop it"),
-          kept: result.kept,
+          kept: leftOf(result),
         }),
       );
       break;
@@ -598,7 +621,7 @@ function finish(
     case "retire":
       moved.push(
         move(context, j.session, "ended", now, {
-          kept: result.kept,
+          kept: leftOf(result),
           why: result.ok
             ? "retired"
             : "retired; its folder was kept: " +
@@ -609,7 +632,7 @@ function finish(
       ForgetActor.queueForget(context, result.ok, now);
       break;
   }
-  JobsSql.pruneDone(sql);
+  JobsSql.pruneDone(sql, j.seq);
   SessionsSql.pruneEnded(sql, now);
   return moved.filter((m): m is RunnerQueue.QueueSession => m !== undefined);
 }
@@ -682,6 +705,41 @@ function failUntaken(
   finish(context, job, { ok: false, error: why }, now, false);
 }
 
+/**
+ * `POST /sessions/stop`: the runner's owner stops every session it runs, as removing its computer asks
+ * first (githost#245). Each is a stop as an agent's own would be (its work pushed, then ended), queued
+ * as `by` asked it, and told to its agent's Account as stopping now, with who asked: that Account
+ * didn't. One already stopping is left to its stop. Bounded by the sessions a runner keeps
+ * (MAX_LIVE_SESSIONS). The stops' jobs, for their bounds (unanswered-actor.ts).
+ */
+function stopAll(
+  context: Ctx.Context,
+  by: { readonly id: number; readonly login: string },
+  now: number,
+): RunnerQueue.StopSessionsAnswer & { readonly jobs: readonly string[] } {
+  const r = context.entity;
+  if (r.revokedAt !== null)
+    return refuse("revoked", "Its computer was removed");
+  const jobs: string[] = [];
+  for (const s of SessionsSql.selectLive(context.sql)) {
+    if (s.state === "stopping") continue;
+    const agent = JobsSql.selectAgent(context.sql, s.id);
+    if (agent === undefined) continue;
+    const queued = enqueue(
+      context,
+      {
+        spec: { kind: "stop", agent, session: s.id, by: by.login },
+        agentId: s.agentId,
+        ownerId: r.ownerId,
+      },
+      now,
+    );
+    SessionsOps.tellStopping(context, s.id, by.id, now);
+    jobs.push(queued.jobId);
+  }
+  return { stopped: jobs.length, jobs };
+}
+
 export {
   STOP_BOUND_MS,
   ack,
@@ -693,5 +751,6 @@ export {
   requeueHeld,
   push,
   settleOverdue,
+  stopAll,
   take,
 };

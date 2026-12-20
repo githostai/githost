@@ -8,13 +8,13 @@
  * @example <CommitWho repo={name} commit={c} />
  */
 import type { Commit } from "../lib/api";
-import { agentShown, moment, ownerObvious, profilePath } from "../lib/format";
+import { agentNamed, moment, profilePath } from "../lib/format";
 import Session from "./Session.astro";
 import Time from "./Time.astro";
 import Who from "./Who.astro";
 interface Props {
   commit: Commit;
-  /** Show when it was committed: the commit's own date, never the push's (design-head, 2026-12-15). */
+  /** Show when it was committed: the commit's own date, never the push's. */
   when?: boolean;
   /** Show the session link (the commits list and the Code tab do; it's the "why"). */
   session?: boolean;
@@ -26,45 +26,38 @@ const p = c.provenance;
 const pusher = p?.pushed_by?.login ?? c.pushedBy?.agent ?? null;
 const kind = p?.pushed_by ? (p.pushed_by.kind === "agent" ? "agent" : "user") : undefined;
 const owner = p?.on_behalf_of?.login && p.on_behalf_of.login !== "acceptance" ? p.on_behalf_of.login : undefined;
-// "pushed by planner for ines" says whom only where it isn't obvious (lib/format.ts ownerObvious):
-// in ines's own repository it's "pushed by planner".
-const byFor = owner !== undefined && !ownerObvious(owner, Astro.params.owner, Astro.locals.me) ? owner : undefined;
 const sessionUrl = p?.sessions.at(-1)?.url ?? null;
 // The pusher is said only when it isn't the author (an agent pushing a person's commit, a mirror, a merge).
 const author = c.author.name;
 const by = pusher && pusher !== author ? pusher : null;
+// The pusher named as Who names it on this page, "for ines" only when that's news (lib/format.ts agentNamed).
+const byNamed = by !== null ? agentNamed(by, owner, Astro.params.owner, Astro.locals.me) : null;
 // When the change became part of this history is its committer date, which follows history's
 // order (an author date doesn't, after a rebase); when it was pushed is provenance, said on the
-// commit's page and in the pusher's title here (design-head, 2026-12-15).
+// commit's page and in the pusher's title here.
 const at = c.committer.at;
 const pushedAt = c.pushedBy?.at ?? null;
 const pushedTitle = pushedAt !== null ? `Pushed ${moment(pushedAt)}: recorded by the host` : "Pushed: recorded by the host";
 // Profiles need an account: signed out, names are text.
 const linked = Astro.locals.me !== null;
 ---
-<span class:list={["cw", cls]}>
+<span class:list={["facts-line", "cw", cls]}>
   <span class="cw-who" title={by || !pusher ? `${c.author.email}: the author the commit names` : pushedTitle}>
     <Who name={author} kind={pusher === author ? kind : undefined} link={pusher === author} forWhom={pusher === author ? owner : undefined} size={size} />
   </span>
-  {/* The date beside the author it belongs to, before who pushed it: after the push it read as the
-     push's (design-head, 2026-12-15). */}
+  {/* The date beside the author it belongs to, before who pushed it: after the push it would read as
+     the push's. */}
   {when && <span class="cw-when"><Time at={at} verb="Committed" /></span>}
   {by && (
     <span class="cw-by" title={pushedTitle}>
-      pushed by {linked ? <a href={profilePath(by)} title={by}>{agentShown(by, owner)}</a> : agentShown(by, owner)}{byFor !== undefined && <> for {linked ? <a href={profilePath(byFor)}>{byFor}</a> : byFor}</>}
+      pushed by {linked ? <a href={profilePath(by)} title={by}>{byNamed?.shown}</a> : byNamed?.shown}{byNamed?.forWhom !== undefined && <> for {linked ? <a href={profilePath(byNamed.forWhom)}>{byNamed.forWhom}</a> : byNamed.forWhom}</>}
     </span>
   )}
   {!pusher && <span class="cw-none" title="This commit arrived in the same push as a newer one; the repository's Activity names who pushed it.">within a push</span>}
   {session && sessionUrl && <Session url={sessionUrl} commit={c.oid} />}
 </span>
 <style>
-  /* Each separator belongs to the item after it and sits in the gap before it; an item that starts a
-     line has its separator left of the box, where it's clipped (clip-path, not overflow: an inline
-     box with overflow loses its text's baseline in Safari). So no line starts or ends with one. Its
-     words share one baseline, the mark's letter too. */
-  .cw { --cw-gap: calc(var(--space-2) * 2 + 0.35em); display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--cw-gap); min-width: 0; font-size: var(--text-meta); color: var(--fg-muted); clip-path: inset(-3px); }
-  .cw > * { position: relative; }
-  .cw > *::before { content: "·"; position: absolute; right: 100%; width: var(--cw-gap); text-align: center; color: var(--fg-subtle); }
+  .cw { display: inline-flex; min-width: 0; font-size: var(--text-meta); color: var(--fg-muted); }
   /* The author is the shared Who: its mark, name and whom an agent acts for. */
   .cw-who { display: inline-flex; min-width: 0; line-height: 1.5rem; /* a 24px line, as tall as the session link, so every row in a list is one height */ }
   /* The author is ink whether or not the host saw it push: a name, not meta. */

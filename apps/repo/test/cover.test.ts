@@ -6,7 +6,12 @@
 // ref moves away.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import type { DurableObjectStub } from "@cloudflare/workers-types";
+import { reads } from "@githost/directory/d1";
+import type {
+  DurableObjectStub,
+  SqlStorage,
+  SqlStorageValue,
+} from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import {
   type CodeActions,
@@ -20,19 +25,22 @@ import type { Principal } from "@githost/lib/claims";
 import type { EnginePort } from "../src/packs/engine-port.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import { frame } from "../src/packs/packs-client.ts";
+import * as GitSql from "../src/git/git-sql.ts";
 import * as CoverOps from "../src/packs/cover-ops.ts";
 import * as CoverSql from "../src/packs/cover-sql.ts";
 import * as JobsOps from "../src/packs/jobs-ops.ts";
+import * as PacksActor from "../src/packs/packs-actor.ts";
 import * as ReclaimOps from "../src/packs/reclaim-ops.ts";
 import type { FetchHead } from "../src/packs/packs.ts";
 import { HttpError } from "@githost/lib/http-error";
 import type { CoverFollow } from "../src/git/git.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
+import * as RefsSql from "../src/refs/refs-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { handleRepoService } from "../src/service.ts";
 import { addRepo } from "./directory.ts";
-import { listPack, type Listed } from "./fixtures/packs.ts";
+import { listPack, type Listed, writePacksByHand } from "./fixtures/packs.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -65,7 +73,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -95,7 +103,7 @@ function pack(
 async function messy(repoId: number, started: JobRequest[]): Promise<void> {
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
     instance.ports = {
-      ...instance.portsOf(),
+      ...instance.portsOf(reads(env.directory)),
       engine: {
         ...noEngine,
         code<T>(
@@ -768,7 +776,11 @@ describe("a clone's cover", () => {
     await messy(953, []);
     const { base, rest } = await baseAndRest(953);
     await inRepo(953, (c) => {
-      c.sql.exec("DELETE FROM packs WHERE key = ?", pack(953, 1, null).key);
+      writePacksByHand(
+        c.sql,
+        "DELETE FROM packs WHERE key = ?",
+        pack(953, 1, null).key,
+      );
       const live = PacksSql.select(c.sql);
       // The rest goes; a clone that wants only the base's tip is served the base alone.
       expect(CoverOps.covered(c.sql, live, [MAIN], 4)).toMatchObject({
@@ -817,7 +829,11 @@ describe("a clone's cover", () => {
     bytes: number,
   ): Promise<CoverSql.Cover> {
     await inRepo(repoId, (c) => {
-      c.sql.exec("DELETE FROM packs WHERE key = ?", pack(repoId, n, null).key);
+      writePacksByHand(
+        c.sql,
+        "DELETE FROM packs WHERE key = ?",
+        pack(repoId, n, null).key,
+      );
       // The rest goes; main's clone may still stream from the base alone.
       expect(
         CoverOps.covered(c.sql, PacksSql.select(c.sql), [MAIN], Date.now())
@@ -1117,7 +1133,8 @@ describe("a clone's cover", () => {
       for (let k = 3; k <= 12; k++)
         listPack(c.sql, pack(983, k, { bottom: [MAIN], heads: [NEXT] }), k);
       // One hidden pack (a kept tip's): a clone never streams it, and no merge takes it in.
-      c.sql.exec(
+      writePacksByHand(
+        c.sql,
         "UPDATE packs SET hidden = 1 WHERE key = ?",
         pack(983, 5, null).key,
       );
@@ -1222,7 +1239,7 @@ describe("a clone's cover", () => {
   it("never sends a clone larger than any engine's disk to the engine: it waits for the cover or is told why not", async () => {
     await messy(979, []);
     await inRepo(979, (c) => {
-      c.sql.exec("UPDATE packs SET bytes = ?", 11e9);
+      writePacksByHand(c.sql, "UPDATE packs SET bytes = ?", 11e9);
     });
     // Clean packs: the cover is re-headed, needing no engine disk, so it comes.
     const soon = await (
@@ -1236,7 +1253,7 @@ describe("a clone's cover", () => {
     expect(await next()).toMatchObject({ wait: { stream: NEGOTIATED } });
     // A stray pack: the cover would be counted, filling every pack, which no engine holds.
     await inRepo(979, (c) => {
-      c.sql.exec("UPDATE packs SET stray = 'unknown'");
+      writePacksByHand(c.sql, "UPDATE packs SET stray = 'unknown'");
     });
     const never = await (
       await fetchPlan(979, cloneHead(979), false)
@@ -1387,7 +1404,7 @@ describe("a clone's cover", () => {
       ).toBe(rest.id);
     });
     expect(asked).toEqual([]);
-    // Its kept tip taken out for good (rev-auth): what only it reached may be given to no one now,
+    // Its kept tip taken out for good: what only it reached may be given to no one now,
     // and the covers may hold it. Every one is dropped at once, and the next clone isn't streamed
     // from them.
     await inRepo(968, (c) => {
@@ -1473,6 +1490,219 @@ describe("a clone's cover", () => {
     });
     if (again === undefined) throw new Error("no rest asked for again");
     expect((await built(962, again.jobId, 5, 150)).state).toBe("ready");
+  });
+});
+
+describe("what a fetch reads and writes as a repository's refs grow (githost#220)", () => {
+  it("keeps a cover's heads in a row for every HEADS_PER_PART, whole and in order", async () => {
+    await messy(941, []);
+    await inRepo(941, (c) => {
+      const heads = Array.from(
+        { length: CoverSql.HEADS_PER_PART + 1 },
+        (_, i) => i.toString(16).padStart(40, "0"),
+      );
+      const id = CoverSql.insertCover(
+        c.sql,
+        {
+          jobId: "many",
+          kind: "rest",
+          ref: null,
+          tip: null,
+          baseId: null,
+          key: "r941/cover-1-many.pack",
+          flightSize: null,
+          reheaded: false,
+          packs: [],
+          logSeq: 1,
+          startedAt: 1,
+          deadline: 2,
+        },
+        [...heads.toReversed(), ...heads.slice(0, 3)],
+      );
+      expect(CoverSql.selectCoverHeads(c.sql, id)).toEqual(heads);
+      const rows = (): number =>
+        c.sql
+          .exec<{ n: number }>("SELECT count(*) AS n FROM pack_cover_heads")
+          .one().n;
+      expect(rows()).toBe(2);
+      CoverSql.endCover(c.sql, id, "dropped", "over");
+      expect(rows()).toBe(0);
+    });
+  });
+
+  it("finds the annotated tags without reading the branches", async () => {
+    await messy(942, []);
+    await inRepo(942, (c) => {
+      for (let i = 0; i < 500; i++)
+        c.sql.exec(
+          "INSERT INTO refs (name, oid) VALUES (?, ?)",
+          `refs/heads/b${String(i)}`,
+          MAIN,
+        );
+      for (const [name, oid] of [
+        ["refs/tags/v2", NEXT],
+        ["refs/tags/v1", BASE],
+      ])
+        c.sql.exec(
+          "INSERT INTO refs (name, oid, peeled) VALUES (?, ?, ?)",
+          name,
+          oid,
+          MAIN,
+        );
+      const cursors: { readonly rowsRead: number }[] = [];
+      const sql = new Proxy(c.sql, {
+        get: (target, name) =>
+          name === "exec"
+            ? (query: string) => {
+                const cursor = target.exec(query);
+                cursors.push(cursor);
+                return cursor;
+              }
+            : (Reflect.get(target, name, target) as unknown),
+      });
+      // In whatever order the index gives: the engine sorts them for a flight's key.
+      expect(
+        GitSql.selectTags(sql).toSorted((a, b) => a.oid.localeCompare(b.oid)),
+      ).toEqual([
+        { oid: BASE, peeled: MAIN },
+        { oid: NEXT, peeled: MAIN },
+      ]);
+      expect(cursors.reduce((n, x) => n + x.rowsRead, 0)).toBeLessThan(10);
+    });
+  });
+});
+
+describe("what a fetch reads of the ref log as pushes go on (githost#220)", () => {
+  /** What movedAwaySince reads from ref_log row `seq` on: the rows it read, and its answer. */
+  function readFrom(
+    sql: SqlStorage,
+    seq: number,
+  ): { readonly read: number; readonly moved: boolean } {
+    const cursors: { readonly rowsRead: number }[] = [];
+    const counting = new Proxy(sql, {
+      get: (target, name) =>
+        name === "exec"
+          ? (query: string, ...args: (string | number | null)[]) => {
+              const cursor = target.exec(query, ...args);
+              cursors.push(cursor);
+              return cursor;
+            }
+          : (Reflect.get(target, name, target) as unknown),
+    });
+    const moved = RefsSql.movedAwaySince(
+      counting,
+      seq,
+      ["refs/heads/", "refs/tags/"],
+      false,
+    );
+    return {
+      read: cursors.reduce((n, x) => n + x.rowsRead, 0),
+      moved: moved !== undefined,
+    };
+  }
+
+  it("moves a ready rest's mark up as refs move on, so a fetch reads a few rows of the log however long it grows", async () => {
+    await messy(945, []);
+    const { rest } = await baseAndRest(945);
+    await inRepo(945, (c) => {
+      // 200 pushes of a branch moving on, none moving a clone ref away from what the rest holds.
+      for (let i = 0; i < 200; i++) {
+        c.sql.exec(
+          "INSERT INTO ref_log (ref, old, new, at, replaced, act) VALUES ('refs/heads/work', ?, ?, 3, 0, 0)",
+          String(i).padStart(40, "a"),
+          String(i + 1).padStart(40, "a"),
+        );
+        CoverOps.refsMoved(c, Date.now());
+      }
+      const after = CoverSql.selectCoverByJob(c.sql, rest.jobId);
+      expect(after).toMatchObject({ state: "ready", checkingSeq: null });
+      const newest = RefsSql.selectNewestSeq(c.sql);
+      const mark = Math.max(after?.logSeq ?? 0, after?.clearedSeq ?? 0);
+      expect(newest - mark).toBeLessThanOrEqual(32);
+      // From the mark, the rows since it; from where the rest was built, every push since.
+      const now = readFrom(c.sql, mark);
+      const built = readFrom(c.sql, after?.logSeq ?? 0);
+      expect(now).toEqual({ read: newest - mark, moved: false });
+      expect(built.read).toBeGreaterThanOrEqual(200);
+      // A queue ref moved away after it is still found, from the mark.
+      queued(c);
+      expect(readFrom(c.sql, mark).moved).toBe(true);
+    });
+  });
+});
+
+describe("what a rest's reach check reads and writes as a repository's refs grow (githost#220)", () => {
+  /** A suspended rest's reach check, with `branches` more branches than the fixture has: its rows. */
+  async function measured(
+    repoId: number,
+    branches: number,
+  ): Promise<{ read: number; written: number }> {
+    await messy(repoId, []);
+    const { rest } = await baseAndRest(repoId);
+    await inRepo(repoId, (c) => {
+      for (let i = 0; i < branches; i++)
+        c.sql.exec(
+          "INSERT INTO refs (name, oid) VALUES (?, ?)",
+          `refs/heads/b${String(i)}`,
+          MAIN,
+        );
+      queued(c);
+      CoverOps.refsMoved(c, Date.now());
+      expect(
+        CoverSql.selectCoverByJob(c.sql, rest.jobId)?.checkingSeq,
+      ).not.toBeNull();
+    });
+    reaching(repoId, true, []);
+    return inRepo(repoId, async (c) => {
+      const cursors: {
+        readonly rowsRead: number;
+        readonly rowsWritten: number;
+      }[] = [];
+      const bound = (target: object, name: string | symbol): unknown => {
+        const value: unknown = Reflect.get(target, name, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      };
+      const sql = new Proxy(c.sql, {
+        get: (target, name) =>
+          name === "exec"
+            ? (query: string, ...args: SqlStorageValue[]) => {
+                const cursor = target.exec(query, ...args);
+                cursors.push(cursor);
+                return cursor;
+              }
+            : bound(target, name),
+      });
+      const storage = new Proxy(c.storage, {
+        get: (target, name) => (name === "sql" ? sql : bound(target, name)),
+      });
+      await CoverOps.reach(
+        { ...c, sql, storage },
+        { type: "packs/cover-reach", jobId: rest.jobId },
+      );
+      expect(CoverSql.selectCoverByJob(c.sql, rest.jobId)).toMatchObject({
+        state: "ready",
+        checkingSeq: null,
+      });
+      return {
+        read: cursors.reduce((n, x) => n + x.rowsRead, 0),
+        written: cursors.reduce((n, x) => n + x.rowsWritten, 0),
+      };
+    });
+  }
+
+  it("reads two rows more for each clone ref, and writes the same however many there are", async () => {
+    const few = await measured(943, 10);
+    const many = await measured(944, 1000);
+    // Whether a tip moved away from is still reached is judged against every clone ref, as a
+    // clone's advertisement and a cover's start read them: two rows each (its name index's entry and
+    // its row), and nothing else grows. Nothing caps it but the repository's refs (rows.json's
+    // `grows`): a cap would need the engine to read the refs itself.
+    expect(many.read - few.read, JSON.stringify({ few, many })).toBe(2 * 990);
+    expect(many.written).toBe(few.written);
+    const declared = PacksActor.policies["packs/cover-reach"].rows;
+    expect(declared).toBeDefined();
+    expect(few.read).toBeLessThanOrEqual(declared?.read ?? 0);
+    expect(few.written).toBeLessThanOrEqual(declared?.written ?? 0);
   });
 });
 
@@ -1909,9 +2139,14 @@ describe("a whole cover re-headed from the stored packs", () => {
   ): void => {
     const key = pack(repoId, n, null).key;
     if (how.hidden === true)
-      c.sql.exec("UPDATE packs SET hidden = 1 WHERE key = ?", key);
+      writePacksByHand(c.sql, "UPDATE packs SET hidden = 1 WHERE key = ?", key);
     if (how.stray !== undefined)
-      c.sql.exec("UPDATE packs SET stray = ? WHERE key = ?", how.stray, key);
+      writePacksByHand(
+        c.sql,
+        "UPDATE packs SET stray = ? WHERE key = ?",
+        how.stray,
+        key,
+      );
   };
 
   it("is counted, not re-headed, while a visible pack is stray or a hidden one is marked", async () => {
@@ -2062,7 +2297,11 @@ describe("a whole cover re-headed from the stored packs", () => {
       const hid = pack(940, 9, null).key;
       c.storage.transactionSync(() => {
         listPack(c.sql, pack(940, 9, null), 9);
-        c.sql.exec("UPDATE packs SET hidden = 1 WHERE key = ?", hid);
+        writePacksByHand(
+          c.sql,
+          "UPDATE packs SET hidden = 1 WHERE key = ?",
+          hid,
+        );
         CoverOps.replaced(
           c.sql,
           [pack(940, 1, null).key],

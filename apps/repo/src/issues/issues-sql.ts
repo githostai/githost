@@ -11,6 +11,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import migration0024 from "../../migrations/issues/0024-tables.sql";
 import migration0025 from "../../migrations/issues/0025-no-paths.sql";
 import migration0026 from "../../migrations/issues/0026-no-imports.sql";
+import migration0027 from "../../migrations/issues/0027-by-time.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
 import type * as Repo from "../repo/repo.ts";
@@ -22,6 +23,7 @@ const issuesMigrations: readonly Migration[] = [
   { aspect: "issues", version: 24, name: "tables", sql: migration0024 },
   { aspect: "issues", version: 25, name: "no-paths", sql: migration0025 },
   { aspect: "issues", version: 26, name: "no-imports", sql: migration0026 },
+  { aspect: "issues", version: 27, name: "by-time", sql: migration0027 },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -406,7 +408,7 @@ function sentenceFrom(
     naming("SELECT body FROM issues WHERE number = ?", source) ??
     naming(
       "SELECT body FROM (SELECT body FROM issue_comments WHERE number = ? AND deleted_at IS NULL " +
-        "ORDER BY comment_id LIMIT ?) WHERE body || ' ' GLOB '*#' || ? || '[^0-9]*'",
+        "ORDER BY created_at, comment_id LIMIT ?) WHERE body || ' ' GLOB '*#' || ? || '[^0-9]*'",
       source,
       NAMING_COMMENTS,
       String(target),
@@ -1267,15 +1269,16 @@ function deleteDependency(
   countLink(sql, blocked, blocking, -1);
 }
 
-/** The numbers of the issues `number` blocks: at most MAX_DEPENDENCIES. */
+/** The numbers of the issues `number` blocks, lowest first: at most MAX_DEPENDENCIES. */
 function selectBlockedNumbers(sql: SqlStorage, number: number): number[] {
   return sql
     .exec<{ readonly blocked: number }>(
-      "SELECT blocked FROM issue_dependencies WHERE blocking = ? ORDER BY blocked",
+      "SELECT blocked FROM issue_dependencies WHERE blocking = ?",
       number,
     )
     .toArray()
-    .map((r) => r.blocked);
+    .map((r) => r.blocked)
+    .sort((a, b) => a - b);
 }
 
 /** What blocks `number` and what it blocks, the latest linked first: at most MAX_DEPENDENCIES each. */
@@ -1380,7 +1383,7 @@ function selectSubKeys(sql: SqlStorage, parent: number): Issues.SubIssueKey[] {
 /**
  * One list of sub-issues, here and elsewhere, in their order: by position, those here first, then by
  * repository and number. In memory, not SQL's ORDER BY: no one index orders a UNION ALL of two tables,
- * and a parent has at most Issues.MAX_SUB_ISSUES (MECHANISMS.md rule 4).
+ * and a parent has at most Issues.MAX_SUB_ISSUES (the wiki's What-githost-may-cost, rule 4).
  */
 function bySubPosition(
   a: {
@@ -1810,9 +1813,9 @@ function matchIssues(sql: SqlStorage, query: Issues.Query): IssueMatch {
   // Unfiltered, the tabs are the kept counts; filtered, they count what the filters match.
   const counts =
     where.length === 0
-      ? selectStateCounts(sql, true)
+      ? selectStateCounts(sql, "all")
       : where.length === 1 && query.pulls !== true
-        ? selectStateCounts(sql, false)
+        ? selectStateCounts(sql, "issues")
         : countStates(sql, "issues i", where, values);
   const state = query.state ?? "open";
   if (state !== "all") {
@@ -1830,17 +1833,9 @@ function matchIssues(sql: SqlStorage, query: Issues.Query): IssueMatch {
   const cursor =
     query.cursor === undefined ? undefined : decodeCursor(query.cursor);
   if (cursor !== undefined) {
-    where.push(
-      "(" +
-        key +
-        (desc ? " < ?" : " > ?") +
-        " OR (" +
-        key +
-        " = ? AND i.number" +
-        (desc ? " < ?" : " > ?") +
-        "))",
-    );
-    values.push(cursor.key, cursor.key, cursor.number);
+    // One comparison of both, which seeks an index: the same thing spelled with OR reads every row before it.
+    where.push("(" + key + ", i.number)" + (desc ? " < " : " > ") + "(?, ?)");
+    values.push(cursor.key, cursor.number);
   }
   const order = desc ? " DESC" : " ASC";
   return {
@@ -1934,14 +1929,18 @@ function countStates(
 }
 
 /**
- * The repository's open and closed counts as kept (issues 0023's triggers): issues alone, or
- * with `pulls`, issues and pull requests. Two rows at most, whatever the repository holds.
+ * The repository's open and closed counts as kept (issue_state_counts' triggers): its issues', its
+ * pull requests', or both together. Two rows at most, whatever the repository holds.
  */
-function selectStateCounts(sql: SqlStorage, pulls: boolean): Issues.Counts {
+function selectStateCounts(
+  sql: SqlStorage,
+  of: "issues" | "pulls" | "all",
+): Issues.Counts {
   const row = sql
     .exec<{ open: number | null; closed: number | null }>(
-      "SELECT SUM(open) AS open, SUM(closed) AS closed FROM issue_state_counts WHERE is_pull <= ?",
-      pulls ? 1 : 0,
+      "SELECT SUM(open) AS open, SUM(closed) AS closed FROM issue_state_counts WHERE is_pull BETWEEN ? AND ?",
+      of === "pulls" ? 1 : 0,
+      of === "issues" ? 0 : 1,
     )
     .toArray()[0];
   return { open: row?.open ?? 0, closed: row?.closed ?? 0 };
@@ -2212,13 +2211,14 @@ function deleteIssueLabel(
 }
 
 /**
- * Purge labels tombstoned before `before`, at most `page` of them with their issue_labels rows:
- * one bounded step of the aspect's alarm. Whether more are due.
+ * Purge labels tombstoned before `before`, at most `page` of them, once their issue_labels rows are
+ * gone, at most `most` of those: one bounded step of the aspect's alarm. Whether more are due.
  */
 function purgeLabels(
   sql: SqlStorage,
   before: Repo.Millis,
   page: number,
+  most: number,
 ): boolean {
   const ids = sql
     .exec<{ labelId: number }>(
@@ -2231,12 +2231,15 @@ function purgeLabels(
   const now = ids.slice(0, page);
   if (now.length > 0) {
     const list = JSON.stringify(now);
-    sql
+    const off = sql
       .exec(
-        "DELETE FROM issue_labels WHERE label_id IN (SELECT value FROM json_each(?)) RETURNING number",
+        "DELETE FROM issue_labels WHERE (number, label_id) IN (SELECT number, label_id FROM issue_labels " +
+          "WHERE label_id IN (SELECT value FROM json_each(?)) LIMIT ?) RETURNING number",
         list,
+        most,
       )
       .toArray();
+    if (off.length === most) return true;
     sql
       .exec(
         "DELETE FROM labels WHERE label_id IN (SELECT value FROM json_each(?)) RETURNING label_id",
@@ -2386,11 +2389,15 @@ function markMilestoneDeleted(
     .toArray();
 }
 
-/** Purge milestones tombstoned before `before`, at most `page`; issues' numbers are cleared. */
+/**
+ * Purge milestones tombstoned before `before`, at most `page`, once no issue names them: at most `most`
+ * issues are cleared a step. Whether more are due.
+ */
 function purgeMilestones(
   sql: SqlStorage,
   before: Repo.Millis,
   page: number,
+  most: number,
 ): boolean {
   const numbers = sql
     .exec<{ number: number }>(
@@ -2403,12 +2410,15 @@ function purgeMilestones(
   const now = numbers.slice(0, page);
   if (now.length > 0) {
     const list = JSON.stringify(now);
-    sql
+    const cleared = sql
       .exec(
-        "UPDATE issues SET milestone = NULL WHERE milestone IN (SELECT value FROM json_each(?)) RETURNING number",
+        "UPDATE issues SET milestone = NULL WHERE number IN (SELECT number FROM issues " +
+          "WHERE milestone IN (SELECT value FROM json_each(?)) LIMIT ?) RETURNING number",
         list,
+        most,
       )
       .toArray();
+    if (cleared.length === most) return true;
     sql
       .exec(
         "DELETE FROM milestones WHERE number IN (SELECT value FROM json_each(?)) RETURNING number",
@@ -2660,9 +2670,13 @@ function selectComments(
     .exec<CommentRow>(
       "SELECT " +
         COMMENT_COLUMNS +
-        " FROM issue_comments WHERE number = ?1 AND deleted_at IS NULL AND (?2 = 0 OR (created_at, comment_id) > (" +
-        "COALESCE((SELECT created_at FROM issue_comments WHERE comment_id = ?2), " +
-        "(SELECT MAX(created_at) FROM issue_comments WHERE number = ?1 AND comment_id <= ?2), 0), ?2)) " +
+        " FROM issue_comments WHERE number = ?1 AND deleted_at IS NULL " +
+        // Added only for a later page: "?2 = 0 OR …" would keep the comparison from seeking the index.
+        (after === 0
+          ? ""
+          : "AND (created_at, comment_id) > (" +
+            "COALESCE((SELECT created_at FROM issue_comments WHERE comment_id = ?2), " +
+            "(SELECT MAX(created_at) FROM issue_comments WHERE number = ?1 AND deleted_at IS NULL AND comment_id <= ?2), 0), ?2) ") +
         "ORDER BY created_at, comment_id LIMIT ?3 OFFSET ?4",
       number,
       after,
@@ -2804,11 +2818,38 @@ function markCommentDeleted(
     .toArray();
 }
 
-/** Purge comments tombstoned before `before`, at most `page`, with their reactions. */
+/**
+ * Delete the reactions on `ids`, at most `most`: a step of purging what they're on. Whether that many
+ * went, so some may be left and what they're on has to stay for now.
+ */
+function purgeReactions(
+  sql: SqlStorage,
+  kind: "issue-comment" | "review-comment",
+  ids: readonly number[],
+  most: number,
+): boolean {
+  const gone = sql
+    .exec(
+      "DELETE FROM reactions WHERE (subject_kind, subject_id, account_id, content) IN (" +
+        "SELECT subject_kind, subject_id, account_id, content FROM reactions " +
+        "WHERE subject_kind = ? AND subject_id IN (SELECT value FROM json_each(?)) LIMIT ?) RETURNING subject_id",
+      kind,
+      JSON.stringify(ids),
+      most,
+    )
+    .toArray();
+  return gone.length === most;
+}
+
+/**
+ * Purge comments tombstoned before `before`, at most `page`, once their reactions are gone, at most
+ * `most` of those a step. Whether more are due.
+ */
 function purgeComments(
   sql: SqlStorage,
   before: Repo.Millis,
   page: number,
+  most: number,
 ): boolean {
   const ids = sql
     .exec<{ commentId: number }>(
@@ -2820,13 +2861,8 @@ function purgeComments(
     .map((r) => r.commentId);
   const now = ids.slice(0, page);
   if (now.length > 0) {
+    if (purgeReactions(sql, "issue-comment", now, most)) return true;
     const list = JSON.stringify(now);
-    sql
-      .exec(
-        "DELETE FROM reactions WHERE subject_kind = 'issue-comment' AND subject_id IN (SELECT value FROM json_each(?)) RETURNING subject_id",
-        list,
-      )
-      .toArray();
     sql
       .exec(
         "DELETE FROM issue_comments WHERE comment_id IN (SELECT value FROM json_each(?)) RETURNING comment_id",
@@ -2881,6 +2917,95 @@ function selectCommenters(
     )
     .toArray()
     .map((r) => r.accountId);
+}
+
+/** At most `limit` issues and pulls past `after`, by number. */
+function selectNumbersAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT number FROM issues WHERE number > ? ORDER BY number LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.number);
+}
+
+/** At most `limit` labels past `after`, by id, the deleted ones too: an issue may still carry one. */
+function selectLabelIdsAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ labelId: number }>(
+      "SELECT label_id AS labelId FROM labels WHERE label_id > ? ORDER BY label_id LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.labelId);
+}
+
+/** Milestones past number `after`, deleted ones too: at most `limit` numbers. */
+function selectMilestoneNumbersAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT number FROM milestones WHERE number > ? ORDER BY number LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.number);
+}
+
+/** One person an issue has had, and where a page of them goes on: its number, then `id`. */
+interface PersonRow {
+  readonly [column: string]: number;
+  readonly number: number;
+  /** The comment's id, or the account mentioned. */
+  readonly id: number;
+  readonly accountId: number;
+}
+
+/** At most `limit` comments past `after` (an issue's number, then a comment's id) and who wrote each. */
+function selectCommentersAfter(
+  sql: SqlStorage,
+  after: readonly [number, number],
+  limit: number,
+): PersonRow[] {
+  return sql
+    .exec<PersonRow>(
+      "SELECT number, comment_id AS id, CASE WHEN deleted_at IS NULL THEN author_id ELSE 0 END AS accountId " +
+        "FROM issue_comments WHERE (number, comment_id) > (?, ?) ORDER BY number, comment_id LIMIT ?",
+      ...after,
+      limit,
+    )
+    .toArray();
+}
+
+/** At most `limit` mentions past `after` (an issue's number, then an account). */
+function selectMentionedAfter(
+  sql: SqlStorage,
+  after: readonly [number, number],
+  limit: number,
+): PersonRow[] {
+  return sql
+    .exec<PersonRow>(
+      "SELECT number, account_id AS id, account_id AS accountId FROM issue_mentions " +
+        "WHERE (number, account_id) > (?, ?) ORDER BY number, account_id LIMIT ?",
+      ...after,
+      limit,
+    )
+    .toArray();
 }
 
 // ---- subscriptions ----
@@ -3040,6 +3165,25 @@ function selectEverSubscribed(
     )
     .toArray()
     .map((r) => r.accountId);
+}
+
+/** Of `accounts`, those the issue ever subscribed, and whether each still is: one who unsubscribed isn't. */
+function selectSubscriptionsOf(
+  sql: SqlStorage,
+  number: number,
+  accounts: readonly number[],
+): Map<number, boolean> {
+  return new Map(
+    sql
+      .exec<{ accountId: number; subscribed: number }>(
+        "SELECT account_id AS accountId, subscribed FROM issue_subscriptions WHERE number = ? " +
+          "AND account_id IN (SELECT value FROM json_each(?))",
+        number,
+        JSON.stringify(accounts),
+      )
+      .toArray()
+      .map((r) => [r.accountId, r.subscribed === 1]),
+  );
 }
 
 /** Of `accounts`, those the issue has ever subscribed. */
@@ -3326,7 +3470,7 @@ function selectCrossReferenceText(
   return row === undefined ? undefined : (row.commentId ?? null);
 }
 
-/** One page of an issue's timeline events, oldest first, after event `after`. */
+/** One page of an issue's timeline events, oldest first by when each happened, after event `after`. */
 function selectEvents(
   sql: SqlStorage,
   repoId: number,
@@ -3339,7 +3483,12 @@ function selectEvents(
     .exec<EventRow>(
       "SELECT " +
         EVENT_COLUMNS +
-        " FROM issue_events WHERE number = ? AND event_id > ? ORDER BY event_id LIMIT ? OFFSET ?",
+        " FROM issue_events WHERE number = ?1 " +
+        // Added only for a later page, as in selectComments.
+        (after === 0
+          ? ""
+          : "AND (at, event_id) > (COALESCE((SELECT at FROM issue_events WHERE event_id = ?2), 0), ?2) ") +
+        "ORDER BY at, event_id LIMIT ?3 OFFSET ?4",
       number,
       after,
       limit + 1,
@@ -3846,6 +3995,92 @@ function failClosing(
     .one();
 }
 
+/** A closed issue or a merged pull request, as issues-finished.ts judges it. */
+interface FinishedRow {
+  readonly number: number;
+  readonly isPull: number;
+  readonly title: string;
+  readonly authorId: number;
+  readonly createdAt: number;
+  readonly mergedAt: number | null;
+  readonly closedAt: number | null;
+  readonly closedById: number | null;
+  readonly stateReason: string | null;
+}
+
+/** The closed among the `among` issues and pull requests changed last. */
+function selectLastClosed(sql: SqlStorage, among: number): FinishedRow[] {
+  return sql
+    .exec<FinishedRow & Record<string, number | string | null>>(
+      "SELECT number, isPull, title, authorId, createdAt, mergedAt, closedAt, closedById, stateReason FROM (" +
+        "SELECT number, is_pull AS isPull, title, author_id AS authorId, created_at AS createdAt, merged_at AS mergedAt, " +
+        "closed_at AS closedAt, closed_by_id AS closedById, state_reason AS stateReason, state " +
+        "FROM issues ORDER BY updated_at DESC LIMIT ?) WHERE state = 'closed'",
+      among,
+    )
+    .toArray();
+}
+
+/** What closed issue `number` at `at`: a commit, a pull request, or neither. */
+function selectClosedWith(
+  sql: SqlStorage,
+  number: number,
+  at: number,
+): { readonly commitOid: string | null; readonly pull: number | null } {
+  return (
+    sql
+      .exec<{ commitOid: string | null; pull: number | null }>(
+        "SELECT json_extract(data, '$.commitOid') AS commitOid, json_extract(data, '$.pull') AS pull " +
+          "FROM issue_events WHERE number = ? AND at = ? AND event = 'closed' ORDER BY event_id DESC LIMIT 1",
+        number,
+        at,
+      )
+      .toArray()[0] ?? { commitOid: null, pull: null }
+  );
+}
+
+/** The first `length` characters of what `author` wrote on `number` nearest to `at`, no more than `within` from it. */
+function selectWordsAt(
+  sql: SqlStorage,
+  q: {
+    readonly number: number;
+    readonly author: number;
+    readonly at: number;
+    readonly within: number;
+    readonly length: number;
+  },
+): string | undefined {
+  // The nearest on each side, each the first its index gives, so nothing is sorted.
+  const near = (side: string, from: number, to: number) =>
+    sql
+      .exec<{ words: string; createdAt: number }>(
+        "SELECT substr(body, 1, ?) AS words, created_at AS createdAt FROM issue_comments " +
+          "WHERE number = ? AND deleted_at IS NULL AND created_at BETWEEN ? AND ? AND author_id = ? " +
+          side,
+        q.length,
+        q.number,
+        from,
+        to,
+        q.author,
+      )
+      .toArray()[0];
+  const before = near(
+    "ORDER BY created_at DESC, comment_id DESC LIMIT 1",
+    q.at - q.within,
+    q.at,
+  );
+  const after = near(
+    "ORDER BY created_at, comment_id LIMIT 1",
+    q.at + 1,
+    q.at + q.within,
+  );
+  if (before === undefined || after === undefined)
+    return (before ?? after)?.words;
+  return q.at - before.createdAt <= after.createdAt - q.at
+    ? before.words
+    : after.words;
+}
+
 /** Whether `commit` has already closed issue `number` (a page read again closes nothing twice). */
 function closedByCommit(
   sql: SqlStorage,
@@ -4014,12 +4249,13 @@ function withMentionedPage<
   };
 }
 
-export type { LabelOrder, MentionHeard };
+export type { FinishedRow, LabelOrder, MentionHeard };
 export {
   KEPT_FOR_GOOD,
   insertMentioned,
   selectEverSubscribed,
   selectSubscribedOf,
+  selectSubscriptionsOf,
   insertMentionsHeard,
   withMentioned,
   withMentionedPage,
@@ -4036,6 +4272,9 @@ export {
   failClosing,
   deleteClosing,
   closedByCommit,
+  selectLastClosed,
+  selectClosedWith,
+  selectWordsAt,
   referencedByCommit,
   issuesMigrations as migrations,
   armSweep,
@@ -4131,9 +4370,15 @@ export {
   updateCommentBody,
   markCommentDeleted,
   purgeComments,
+  purgeReactions,
   selectLastCommentAt,
   selectAuthorHistory,
   selectCommenters,
+  selectLabelIdsAfter,
+  selectMilestoneNumbersAfter,
+  selectNumbersAfter,
+  selectCommentersAfter,
+  selectMentionedAfter,
   selectParticipants,
   selectReactionCounts,
   selectReactions,

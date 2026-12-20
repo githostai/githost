@@ -9,6 +9,7 @@
 // call that fails is made again later, and a run whose steps can't be made for hours ends failed.
 import { capPerms } from "@githost/lib/claims";
 import type * as Plan from "@githost/engine/plan";
+import { countItems } from "@githost/lib/row-meter-part";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 import * as CiCancelOps from "./ci-cancel-ops.ts";
@@ -25,6 +26,12 @@ import * as CiSql from "./ci-sql.ts";
 const MAX_TRIES = 75;
 /** A step's one call: the planner. */
 const STEP_COST = 1;
+/** The jobs a step reads for one item of its rows (countItems): an item is a job ended or made. */
+const JOBS_AN_ITEM = 4;
+/** The variables it reads for one. */
+const VARS_AN_ITEM = 100;
+/** The most items a step has: each job it starts may replace a whole run of its concurrency group. */
+const STEP_ITEMS = CiJobsOps.MAX_JOBS * CiJobsOps.MAX_JOBS;
 const NOT_PLANNED = "githost couldn't work out what runs next";
 
 /** A job's check run, with its plan. */
@@ -93,22 +100,28 @@ async function step(
     if (plan === undefined) return undefined;
     const run = CiRunsSql.selectRun(sql, repoId, runId);
     if (run === undefined || run.status === "completed") {
+      // Its job plans are cleared, each of them read: at most a run's jobs.
+      countItems(Math.ceil(CiJobsOps.MAX_JOBS / JOBS_AN_ITEM));
       CiPlansSql.dropRun(sql, runId);
       return undefined;
     }
     if (plan.held || run.attempt !== plan.attempt) return undefined;
     const jobs = jobsOf(sql, repoId, runId, run.attempt);
+    // Read whether or not the planner is asked.
+    countItems(Math.ceil(jobs.length / JOBS_AN_ITEM));
     return worthAsking(jobs) ? { plan, run, jobs } : undefined;
   });
   if (asked === undefined) return;
   const { plan, run, jobs } = asked;
+  const vars = CiSecretsOps.varsOf(context, plan.orgVars);
+  countItems(Math.ceil(Object.keys(vars).length / VARS_AN_ITEM));
   try {
     const answer = await ports.planner.step({
       path: plan.path,
       source: plan.source,
       github: plan.github,
       inputs: plan.inputs,
-      vars: CiSecretsOps.varsOf(context),
+      vars,
       cancelled: run.cancelRequested,
       jobs: jobs.map((j) => ({
         id: j.plan.fileId,
@@ -130,7 +143,10 @@ async function step(
       const tries = CiPlansSql.countTry(sql, runId);
       if (tries <= MAX_TRIES)
         CiPlansSql.armStep(sql, runId, now + retryDelay(tries));
-      else CiJobsOps.failRun(access, runId, { title: NOT_PLANNED, why }, now);
+      else {
+        countItems(jobs.length);
+        CiJobsOps.failRun(access, runId, { title: NOT_PLANNED, why }, now);
+      }
     });
   }
 }
@@ -156,14 +172,15 @@ function applyAnswer(
     )
       return;
     CiPlansSql.clearTries(sql, runId);
-    if (answer.ok === undefined)
+    if (answer.ok === undefined) {
+      countItems(CiPlansSql.selectJobs(sql, runId).length);
       CiJobsOps.failRun(
         access,
         runId,
         { title: NOT_PLANNED, why: answer.error },
         now,
       );
-    else apply(access, at, answer.ok, now);
+    } else apply(access, at, answer.ok, now);
   });
 }
 
@@ -181,8 +198,12 @@ function apply(
   const { sql, entity } = access.context;
   const { repoId } = entity;
   const { runId, attempt } = plan;
+  countItems(
+    s.end.length + s.cancel.length + Math.ceil(s.ready.length / JOBS_AN_ITEM),
+  );
   for (const e of s.expand) {
     const jobs = jobsOf(sql, repoId, runId, attempt);
+    countItems(Math.ceil(jobs.length / JOBS_AN_ITEM) + e.jobs.length);
     const late = jobs.find((j) => j.check.key === e.key);
     if (late !== undefined && stateOf(late) === "waiting")
       expand(access, plan, jobs, late, e.jobs, now);
@@ -205,13 +226,16 @@ function apply(
   };
   const runNow = (): Ci.RunVal | undefined =>
     CiRunsSql.selectRun(sql, repoId, runId);
+  // Its run, and any other whose jobs end here, is settled once, after the last of them: settling
+  // reads every job the run has.
+  const ended = new Set<number>();
   for (const e of s.end) {
     const job = jobAt(e.key);
     const run = runNow();
     if (job === undefined || run === undefined || stateOf(job) !== "waiting")
       continue;
     if (e.conclusion === "failure")
-      CiJobsOps.failJob(
+      CiJobsOps.putFailed(
         access,
         job.check,
         run,
@@ -219,13 +243,14 @@ function apply(
         now,
       );
     else
-      CiJobsOps.writeJob(
+      CiJobsOps.putJob(
         access,
         job.check,
         run,
         { status: "completed", conclusion: e.conclusion, completedAt: now },
         now,
       );
+    ended.add(runId);
   }
   for (const r of s.ready) {
     const job = jobAt(r.key);
@@ -241,13 +266,14 @@ function apply(
     const g = r.concurrency;
     const wrong = g === undefined ? null : CiConcurrencyOps.wrongGroup(g);
     if (wrong !== null) {
-      CiJobsOps.failJob(
+      CiJobsOps.putFailed(
         access,
         job.check,
         run,
         { title: "Not started", why: "jobs." + job.plan.fileId + "." + wrong },
         now,
       );
+      ended.add(runId);
       continue;
     }
     const place =
@@ -258,6 +284,7 @@ function apply(
             { kind: "job", id: checkId },
             runId,
             g,
+            ended,
             now,
           );
     if (place === "cancelled") continue;
@@ -271,8 +298,15 @@ function apply(
   }
   for (const key of s.cancel) {
     const job = jobAt(key);
-    if (job !== undefined) CiCancelOps.cancelJob(access, runId, job.check, now);
+    const run = runNow();
+    if (
+      job !== undefined &&
+      run !== undefined &&
+      CiCancelOps.stopJob(access, run, job.check, now)
+    )
+      ended.add(runId);
   }
+  CiCancelOps.settleRuns(access, ended, now);
 }
 
 /**
@@ -359,4 +393,4 @@ function expand(
       );
 }
 
-export { MAX_TRIES, STEP_COST, step };
+export { MAX_TRIES, STEP_COST, STEP_ITEMS, step };

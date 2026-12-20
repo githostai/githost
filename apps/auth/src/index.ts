@@ -1,4 +1,4 @@
-// The auth Worker (system-design.md): the Account Domain, and its service scope. Requests under
+// The auth Worker: the Account Domain, and its service scope. Requests under
 // /service/ are the service scope's (service.ts); the rest are the apex routes (public.ts, routes.ts
 // PUBLIC_ROUTES: sign-in, OAuth, billing). Its cron runs the sweep of abandoned joins; its queue
 // handler takes what repo tells Account (lib's Inbound), each queue to its consumer.
@@ -15,7 +15,6 @@ import type { ExportedHandler } from "@cloudflare/workers-types";
 import type { Env } from "./cloudflare.ts";
 import { fetchPublic } from "./public.ts";
 import { fetchService } from "./service.ts";
-import { compareRoles } from "./role-compare/role-compare.ts";
 import { sweepJoins } from "./signin/signin-sweep.ts";
 import { reads, write } from "@githost/directory/d1";
 import * as JoinD1 from "./join/join-d1.ts";
@@ -67,13 +66,15 @@ export default {
   // pages of the role rules' comparison, last, so nothing waits on it.
   async scheduled(_controller, env): Promise<void> {
     const now = Date.now();
-    const freed = await sweepJoins(env, now);
+    // The run is a unit of work: one Reads per database for all of it (packages/directory d1.ts).
+    const signin = reads(env.signin);
+    const directory = reads(env.directory);
+    const freed = await sweepJoins(signin, directory, now);
     if (freed.length > 0)
       console.log("sweep: freed " + String(freed.length) + " abandoned joins");
-    await write(SignInD1.writer(reads(env.signin)), [
+    await write(SignInD1.writer(signin), [
       DeviceD1.sweepQuery(now),
       JoinD1.sweepQuery(now),
     ]);
-    await compareRoles(env, now);
   },
 } satisfies ExportedHandler<Env>;

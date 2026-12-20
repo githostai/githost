@@ -79,6 +79,12 @@ interface CanParams {
    * the ref's rule as a merger, as pulls:merge answers it, without refusing a locked branch.
    */
   readonly merger?: boolean | undefined;
+  /**
+   * The repository's branch rules, read once by a caller that checks many refs (a push's start, up to
+   * MAX_REF_UPDATES of them): else each check reads them, at most MAX_RULES rows. Its commit reads them
+   * again, so a rule changed meanwhile still holds.
+   */
+  readonly rules?: readonly ProtectionSummary[] | undefined;
 }
 
 type CanSubjectKind =
@@ -397,7 +403,7 @@ async function factsOf(
   // action checks no ref, so the owner's Tenant can't change the yes (a role here is the higher of
   // its answer and the floor, and its refs, paths and teams only narrow ref writes): it isn't
   // asked. Without this every signed-in read of a public repository, from every tenant, went
-  // through the owner's one Tenant object (githost's wiki, Why-every-request-has-a-subrequest-ceiling).
+  // through the owner's one Tenant object (docs/contributing/requests.md, Counting calls).
   // An agent's grant still bounds it: read from its own home, where the load follows the caller.
   const owned = subject.ownerId !== null && subject.ownerId === repo.ownerId;
   if (
@@ -432,7 +438,7 @@ async function factsOf(
     floor !== null,
   );
   // An owner's agent holds no role from ownership, as on main: the Tenant's answer, what it was
-  // granted (rev-authority's A-339), or the visibility's floor.
+  // granted, or the visibility's floor.
   const role: Role | null = rank(reach.role) > rank(floor) ? reach.role : floor;
   return {
     ...base,
@@ -608,8 +614,8 @@ const heldBy = new WeakMap<object, Map<string, HeldReach>>();
  * only what a repository it couldn't reach would wait. An agent's grant narrowed at a home that
  * isn't this Tenant is the one change it isn't told of: still on its old seal, the agent reads as
  * before until the held answer expires, since both name the old version. Without holding each request
- * by a member or collaborator asked the Tenant again (githost's wiki,
- * Why-every-request-has-a-subrequest-ceiling).
+ * by a member or collaborator asked the Tenant again (docs/contributing/requests.md,
+ * Counting calls).
  *
  * "No role" is held only where the repository's own visibility lets the caller read (`open`), so
  * a public one's many signed-in readers don't each ask; made private, it's asked again. A refusal
@@ -816,7 +822,7 @@ function lacking(rule: ActionRule, f: CanFacts): CanLacks | null {
 }
 
 /**
- * An agent's ended work (the wiki's Running-agents-on-your-own-computer): when its session stops,
+ * An agent's ended work (docs/contributing/runners.md): when its session stops,
  * the runner keeps what wasn't pushed at `refs/heads/ended/<login>/<time>`. An agent may only create
  * its own there, never update, force or delete one, and only where it may write at all; there its
  * grant's and chain's ref limits don't apply (a fine-grained token's own refs, branch protection and
@@ -1091,7 +1097,7 @@ function queueOwns(rules: readonly Protection.Summary[], ref: string): boolean {
  * that it creates no branches.
  */
 function skippedAt(
-  access: Repo.ContextAccess,
+  rules: readonly ProtectionSummary[],
   ref: string,
   params: CanParams,
 ): string[] {
@@ -1101,7 +1107,6 @@ function skippedAt(
     (params.create !== true || params.delete === true)
   )
     return ["ended_work"];
-  const rules = ProtectionSql.list(access.context.sql).map(protectionSummary);
   const p = mostSpecific(ref, rules);
   if (p === null || params.delete === true) return [];
   if (params.create === true) return p.blockCreations ? ["creation"] : [];
@@ -1117,6 +1122,7 @@ function skippedAt(
  */
 function checkRef(
   access: Repo.ContextAccess,
+  rules: readonly ProtectionSummary[],
   f: CanFacts,
   role: Role,
   rule: ActionRule,
@@ -1191,7 +1197,6 @@ function checkRef(
       undefined,
       "ref_reserved",
     );
-  const rules = ProtectionSql.list(access.context.sql).map(protectionSummary);
   if (rule.ref === "merge") return mergeBypass(f, role, rules, ref);
   if (queueOwns(rules, ref))
     refuse(
@@ -1231,7 +1236,7 @@ function checkRef(
     p.bypassTeams.some((t) => teams.includes(t)) ||
     (role === "admin" && !p.enforceAdmins);
   // Force pushes past the rule are an admin's alone where admins aren't enforced, as on GitHub: a
-  // pull request bypass doesn't cover them (rev-git's G-git-41).
+  // pull request bypass doesn't cover them.
   if (
     params.force === true &&
     !p.forcePushes &&
@@ -1311,16 +1316,13 @@ function bypassesRule(f: CanFacts, role: Role, p: ProtectionSummary): boolean {
  * locked branch is the gate's to say), or null.
  */
 function mergerBypass(
-  access: Repo.ContextAccess,
+  rules: readonly ProtectionSummary[],
   f: CanFacts,
   role: Role,
   ref: string,
 ): string | null {
   if (rank(role) < rank("write")) return null;
-  const p = mostSpecific(
-    ref,
-    ProtectionSql.list(access.context.sql).map(protectionSummary),
-  );
+  const p = mostSpecific(ref, rules);
   return p === null || p.lock || !bypassesRule(f, role, p) ? null : p.pattern;
 }
 
@@ -1343,8 +1345,8 @@ async function can(
  * can(), for a route that needs only the yes: it refuses exactly as can() does, but where the
  * repository's floor (public, or internal and signed in) already gives what the action needs and
  * it checks no ref, the owner's Tenant isn't asked, so every tenant's reads of a public repository
- * don't pass through one Tenant object (githost's wiki,
- * Why-every-request-has-a-subrequest-ceiling). An agent's grant is still read, at
+ * don't pass through one Tenant object (docs/contributing/requests.md,
+ * Counting calls). An agent's grant is still read, at
  * its own home. 0 subrequests for a person there, 1 for an agent.
  * Answers whom the read is for, no one where it's a visitor's: what a route filters by, never
  * subjectOf(access), which a credential that doesn't reach this repository would widen.
@@ -1453,7 +1455,7 @@ function sameCaller(
 /**
  * can() for a caller of another repository, with the claims it presented there (callerOf): its
  * token, its seal's grant version and its chain hold here as they would on its own request, which
- * canNow's account alone doesn't (rev-git's G-fork-18: a token scoped to a fork, or an agent whose
+ * canNow's account alone doesn't (a token scoped to a fork, or an agent whose
  * chain lost the parent, still read the parent). The claims' signatures were checked where they
  * were presented; repo's own seal carries them here.
  */
@@ -1583,7 +1585,7 @@ async function canAs(
   const capped = f.reach?.cappedBy ?? null;
   // An agent its chain leaves nothing here is told who, not that there's no such repository, only
   // where its grant names this one: it was told of it. Any wider grant (all, or none) would let it
-  // probe for private names its chain can't see (rev-authority), so that stays a 404.
+  // probe for private names its chain can't see, so that stays a 404.
   if (role === null) {
     if (
       capped !== null &&
@@ -1636,21 +1638,27 @@ async function canAs(
   }
   // Without a ref this is the coarse check (may the caller do it to some ref?); callers check each
   // ref they touch again.
+  // Read once however many of the checks below need them, and only by those that check a ref.
+  let read: readonly ProtectionSummary[] | undefined;
+  const rules = (): readonly ProtectionSummary[] =>
+    (read ??=
+      params.rules ??
+      ProtectionSql.list(access.context.sql).map(protectionSummary));
   const on = (ref: string, how: CanParams = {}): string | null =>
     rule.ref === undefined
       ? null
-      : checkRef(access, f, role, rule, normalizePattern(ref), how);
+      : checkRef(access, rules(), f, role, rule, normalizePattern(ref), how);
   const bypass =
     params.ref === undefined
       ? null
       : (on(params.ref, params) ??
         (params.merger === true
-          ? mergerBypass(access, f, role, normalizePattern(params.ref))
+          ? mergerBypass(rules(), f, role, normalizePattern(params.ref))
           : null));
   const skipped =
     bypass === null || params.ref === undefined || rule.ref !== "write"
       ? []
-      : skippedAt(access, normalizePattern(params.ref), params);
+      : skippedAt(rules(), normalizePattern(params.ref), params);
   const push = ACTIONS["contents:write"];
   const holds = (asked: ActionRule): boolean =>
     [

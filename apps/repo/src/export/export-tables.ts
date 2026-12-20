@@ -55,8 +55,8 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     author_owner_id: "account",
     closed_by_id: "account",
     closed_by_owner_id: "account",
-    // ? type_id is the owner org's issue type id, which IdKind doesn't cover: types are the org's,
-    //   matched by name on the target (issue_types_held names them at the moment of the export).
+    // type_id is the owner org's issue type's number, kept as it is: the org's types come back under
+    // the numbers they had (tenant/settings/settings-backup-ops.ts).
   },
   labels: {},
   issue_labels: {},
@@ -175,6 +175,17 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     uploader_owner_id: "account",
   },
 
+  // Images in what people wrote (the bytes travel as R2 objects at images/<repo id>/<image id>).
+  // Rows still `uploading`, or gone, have no object: restore drops them.
+  images: {
+    repo_id: "repo",
+    uploader_id: "account",
+    uploader_owner_id: "account",
+  },
+  // The outside images' bytes held (githost#488). Restore drops the images still uploading, so the
+  // count it carries may stand above theirs by what was in flight: it errs toward refusing.
+  images_allowance: {},
+
   // Deployments: what was deployed where, how each went, and the environments.
   environments: { repo_id: "repo" },
   deployments: {
@@ -206,13 +217,6 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   // Subscriptions: who watches the repository.
   repo_subscriptions: { account_id: "account" },
 
-  // Record: the state the record keeps that a rebuild from git doesn't recover.
-  record_history: {},
-  record_comment_ids: {},
-  record_renames: {},
-  record_assigned: { assigned_by: "account" },
-  record_workers: { account_id: "account" },
-
   // Packs: the pack index. The objects travel as R2 objects.
   // ? Exported (as main did) rather than rebuilt by listing the restored objects: its counts and cuts
   //   (bottom, heads, duplicates) aren't in R2. Its keys are rewritten to the target's prefix.
@@ -243,7 +247,7 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "which of this instance's Projects add issues from here by themselves: the Projects aren't exported",
   auto_add_waiting: "offers to those Projects in flight (project-items/offer)",
   // Spend: what each agent spent on each issue here, told by auth (program #389). Read only through
-  // the budget-read filter (rev-auth): a copy would hand it to whoever reads the export.
+  // the budget-read filter: a copy would hand it to whoever reads the export.
   costs:
     "what each agent spent here, on each issue and for each rule that started it (githost#114): shown only to whoever may read that agent's budget, so never copied out",
   cost_days:
@@ -271,6 +275,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
 
   // Repository state that is the source's alone: its delete, restore and transfer sagas.
   repo_deletion: "a deletion in progress",
+  object_purge:
+    "a deletion in progress: how far its purge has deleted its objects",
   repo_restore: "a restore of a deleted repository in progress",
   repo_transfer: "a transfer in progress",
   stored:
@@ -307,6 +313,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // Forks: the fork ledger. A restore is a repository of its own.
   fork_network: "a fork network's id: a restore is a repository of its own",
   forks: "a fork network's members: a restore is a repository of its own",
+  repo_subscription_count:
+    "derived: counted again from repo_subscriptions once the rows are restored",
   fork_count:
     "how many of those are public and not deleted: derived with forks, and a restore, a repository of its own, starts at none",
   fork_outgoing:
@@ -385,6 +393,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // Pulls: marks and derived.
   pulls_sweep:
     "the retention sweep's mark: restore arms it for the versions and tombstones it restores",
+  pull_review_counts:
+    "derived: kept by triggers on reviews and review_comments as the rows are restored",
   review_verdicts: "derived: rebuilt from reviews with pulls/0006's query",
 
   // Merge: computed facts, marks, and the queue (work in flight).
@@ -446,6 +456,10 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
 
   // Watches: the watches are exported; their index, pushes in flight and marks are not.
   watch_globs: "derived: rebuilt from watches.paths, as a watch's write does",
+  watch_glob_count:
+    "derived: its triggers count watch_globs again as a restore rebuilds them",
+  watch_once_count:
+    "derived: its triggers count the watches on a thing again as a restore puts them back",
   watch_pending: "watch notices in flight: a restore must not send them again",
   watches_marks:
     "the watches aspect's marks: restore arms the sweep for the versions it restores",
@@ -464,17 +478,6 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // the key isn't there. The target's admins set it up again.
   mirror:
     "a mirror pushes outside with a key saved here and given by its setter: a restore must not start it",
-
-  // Record: a derived index of the Markdown record, rebuilt from git, and its feed.
-  record_meta:
-    "the record pass's bookkeeping: the first pass after the restore is a rebuild",
-  record_summary: "derived: computed again from git after the restore",
-  record_projects: "derived: computed again from git after the restore",
-  record_files: "derived: rebuilt from git by the next record pass",
-  record_files_next:
-    "derived: a rebuild in progress, started over after the restore",
-  record_noted:
-    "read-your-writes notes in flight: the rebuild reads the commits themselves",
 };
 
 /** Columns holding JSON that names ids (account/repo/network) inside it: restore must rewrite them. */
@@ -538,14 +541,6 @@ const JSON_IDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   // ? bypassTeams holds team ids (with their slugs, which could re-resolve them on the target).
   protection: {
     rule: "{bypass: array of account ids, bypassTeams: [{id (team id), slug}], …}, or null",
-  },
-  record_history: {
-    author:
-      "{accountId (account, or null), name, ownerId (account, or null), claimed: {accountId (account, or null), name}}, the last two where there are any",
-  },
-  record_comment_ids: {
-    reach:
-      'object keyed by account id: {"<account id>": "now" | "send"}, or null',
   },
   // ? Not JSON: storage keys that name a repository, rewritten to the target's prefix as main did.
   packs: {

@@ -1,4 +1,4 @@
-// What a Project view's writes say (the wiki's How-a-Projects-page-works), apart
+// What a Project view's writes say (docs/contributing/projects.md), apart
 // from making them: a heading's key as the value a write sets, a key's name, a posted form read,
 // and the outcome a write's redirect carries back to the page (with Undo's before state in it, not
 // in server memory).
@@ -40,6 +40,10 @@ export interface Assign {
   readonly remove: readonly number[];
 }
 
+/** A multi-select's options as one string, as a form carries them: their ids, a comma between. */
+export const optionsKey = (ids: readonly string[]): string =>
+  ids.length === 0 ? "none" : ids.join(",");
+
 /** A heading's key as the value a write sets; undefined for one no Project write sets. */
 export function valueOfKey(key: string): ValueSet["value"] | undefined {
   if (!settable(key)) return undefined;
@@ -58,6 +62,7 @@ export function valueOfKey(key: string): ValueSet["value"] | undefined {
 export function keyOfValue(v: ValueSet["value"]): string {
   if (v === null) return "none";
   if ("optionId" in v) return v.optionId;
+  if ("optionIds" in v) return optionsKey(v.optionIds);
   if ("iterationId" in v) return v.iterationId;
   if ("text" in v) return "t:" + v.text;
   if ("number" in v) return "n:" + String(v.number);
@@ -72,6 +77,8 @@ export function keyOn(item: ItemVal, fieldId: number): string {
   switch (v.kind) {
     case "option":
       return v.optionId;
+    case "options":
+      return optionsKey(v.optionIds);
     case "iteration":
       return v.iterationId;
     case "text":
@@ -91,6 +98,13 @@ export function keyName(field: FieldVal | undefined, key: string): string {
   if (option !== undefined) return option.name;
   const iteration = field.iteration?.iterations.find((i) => i.id === key);
   if (iteration !== undefined) return iteration.title;
+  if (field.dataType === "MULTI_SELECT") {
+    const ids = key.split(",");
+    return field.options
+      .filter((o) => ids.includes(o.id))
+      .map((o) => o.name)
+      .join(", ");
+  }
   if (/^d:\d{4}-\d{2}-\d{2}$/.test(key)) return dayName(key.slice(2));
   return /^[tnd]:/.test(key) ? key.slice(2) : key;
 }
@@ -166,11 +180,12 @@ export interface RawSet {
 }
 
 /**
- * `op=set`, as roadmap-ux's RoadmapLayout and a table's cell post it: one `value:<fieldId>` per
+ * `op=set`, as RoadmapLayout and a table's cell post it: one `value:<fieldId>` per
  * field (a date YYYY-MM-DD, an option's or iteration's id, a number, text; empty clears it), and
  * `clear=1` to clear every field the form names. A form that shows several fields may say what each
  * held as it was drawn, `was:<fieldId>`: a value posted unchanged is left out, so the write and its
- * outcome name only what the person changed (unless nothing changed, when every value stays).
+ * outcome name only what the person changed (unless nothing changed, when every value stays). A
+ * multi-select's options come as `pick:<fieldId>`, one for each, and an empty one so that none clears it.
  */
 export interface SetForm {
   readonly op: "set";
@@ -352,6 +367,31 @@ export const MAX_COLUMN_LIMIT = 1000;
 export const MAX_OPTION_NAME = 100;
 export const MAX_OPTION_DESCRIPTION = 256;
 
+/** One cell of a paste: what it takes, and what the page showed it holding; null for nothing. */
+export interface PasteSet {
+  readonly item: number;
+  readonly raw: string | null;
+  readonly was: string | null;
+  /** Undo's, for an issue the paste closed: when it did, to reopen it. */
+  readonly reopen: number | null;
+}
+
+/**
+ * `op=paste`: one field's value on many items in one write, a table's paste or clear (and its Undo,
+ * `undo=1`). `field`, then for each cell in order: `cell` its item, `raw` what it takes as `op=set`
+ * posts it (empty clears it), `was` what it held as drawn, and for Undo `reopen`. A cell that holds
+ * something else by now is left alone. Each item at most once, at most MAX_PASTE.
+ */
+export interface PasteForm {
+  readonly op: "paste";
+  readonly fieldId: number;
+  readonly sets: readonly PasteSet[];
+  readonly undo: boolean;
+}
+
+/** The most cells one paste sets (projects.ts MAX_PASTE; this file imports types only). */
+export const MAX_PASTE = 50;
+
 /** Items archived (`op=archive`, one `item` each), or brought back (`op=restore`), in one write. */
 export interface ArchiveForm {
   readonly op: "archive" | "restore";
@@ -393,6 +433,7 @@ export type WriteForm =
   | AddBatchForm
   | FieldForm
   | ArchiveForm
+  | PasteForm
   | DeleteForm
   | ViewForm;
 
@@ -575,6 +616,47 @@ export function archiveFormOf(
   return { op, items };
 }
 
+/** A paste's cells, each with what it takes and held; a reason when they don't pair, or there are too many. */
+export function pasteFormOf(
+  fieldId: number | undefined,
+  named: {
+    readonly cells: readonly string[];
+    readonly raws: readonly string[];
+    readonly was: readonly string[];
+    /** None, or one a cell. */
+    readonly reopens: readonly string[];
+  },
+  undo: boolean,
+): PasteForm | { readonly bad: string } {
+  const { cells, raws, was, reopens } = named;
+  if (fieldId === undefined) return { bad: "the form names no field" };
+  if (cells.length === 0) return { bad: "choose a cell first" };
+  if (
+    cells.length !== raws.length ||
+    cells.length !== was.length ||
+    (reopens.length !== 0 && cells.length !== reopens.length)
+  )
+    return { bad: "the form's cells and values don't pair" };
+  if (cells.length > MAX_PASTE)
+    return { bad: `paste into at most ${MAX_PASTE} cells at a time` };
+  const sets: PasteSet[] = [];
+  for (const [i, c] of cells.entries()) {
+    const item = id(c);
+    if (item === undefined) return { bad: "the form's cells aren't items" };
+    const raw = (raws[i] ?? "").trim();
+    const held = was[i] ?? "";
+    sets.push({
+      item,
+      raw: raw === "" ? null : raw,
+      was: held === "" ? null : held,
+      reopen: id(reopens[i] ?? "") ?? null,
+    });
+  }
+  if (new Set(sets.map((x) => x.item)).size !== sets.length)
+    return { bad: "the form names a cell twice" };
+  return { op: "paste", fieldId, sets, undo };
+}
+
 /** A posted write, or a reason it can't be read (a form this page never draws). */
 export function writeFormOf(
   form: FormData,
@@ -639,6 +721,17 @@ export function writeFormOf(
   }
   if (op === "archive" || op === "restore")
     return archiveFormOf(op, all("item"));
+  if (op === "paste")
+    return pasteFormOf(
+      field,
+      {
+        cells: all("cell"),
+        raws: all("raw"),
+        was: all("was"),
+        reopens: all("reopen"),
+      },
+      get("undo") === "1",
+    );
   const item = id(get("item"));
   if (item === undefined) return { bad: "the form names no item" };
   if (op === "delete") return { op, item };
@@ -655,6 +748,20 @@ export function writeFormOf(
       if (fieldId === undefined)
         return { bad: "the form's values aren't fields" };
       const raw = v.trim();
+      sets.push({ fieldId, raw: clear || raw === "" ? null : raw });
+    }
+    // A multi-select's boxes: `pick:<fieldId>` for each one checked, and an empty one always.
+    const picks = new Set(
+      [...form.keys()].filter((k) => k.startsWith("pick:")),
+    );
+    for (const k of picks) {
+      const fieldId = id(k.slice("pick:".length));
+      if (fieldId === undefined)
+        return { bad: "the form's values aren't fields" };
+      const raw = form
+        .getAll(k)
+        .flatMap((v) => (typeof v === "string" && v !== "" ? [v] : []))
+        .join(",");
       sets.push({ fieldId, raw: clear || raw === "" ? null : raw });
     }
     if (sets.length === 0) return { bad: "the form sets nothing" };
@@ -753,6 +860,8 @@ export interface Outcome {
   readonly undo: UndoState | undefined;
   /** The items it archived, which its own Undo brings back. */
   readonly archived?: readonly number[];
+  /** A paste's: what each cell held before, which its own Undo puts back (`op=paste`, `undo=1`). */
+  readonly pasted?: Omit<PasteForm, "undo"> | undefined;
 }
 
 /**
@@ -781,6 +890,16 @@ export function outcomeParam(o: Outcome): string {
   const p = new URLSearchParams({ k: o.kind, said: o.said.slice(0, MAX_SAID) });
   if (o.item !== undefined) p.set("item", String(o.item));
   if (o.archived !== undefined) p.set("ar", o.archived.join("."));
+  if (o.pasted !== undefined) {
+    p.set("pf", String(o.pasted.fieldId));
+    for (const x of o.pasted.sets) {
+      p.append("pc", String(x.item));
+      p.append("pr", x.raw ?? "");
+      p.append("pw", x.was ?? "");
+    }
+    if (o.pasted.sets.some((x) => x.reopen !== null))
+      for (const x of o.pasted.sets) p.append("px", String(x.reopen ?? ""));
+  }
   if (o.undo !== undefined) {
     p.set("ua", o.undo.after === null ? "" : String(o.undo.after));
     p.set("ue", String(o.undo.expect));
@@ -828,7 +947,25 @@ export function outcomeOf(url: URLSearchParams): Outcome | undefined {
         }
       : undefined;
   const named = archiveFormOf("restore", (q.get("ar") ?? "").split("."));
-  return kind === "archived" && !("bad" in named)
-    ? { kind, item, said, undo, archived: named.items }
+  if (kind === "archived" && !("bad" in named))
+    return { kind, item, said, undo, archived: named.items };
+  const pasted = pasteFormOf(
+    id(q.get("pf") ?? ""),
+    {
+      cells: q.getAll("pc"),
+      raws: q.getAll("pr"),
+      was: q.getAll("pw"),
+      reopens: q.getAll("px"),
+    },
+    true,
+  );
+  return kind === "set" && !("bad" in pasted)
+    ? {
+        kind,
+        item,
+        said,
+        undo,
+        pasted: { op: "paste", fieldId: pasted.fieldId, sets: pasted.sets },
+      }
     : { kind, item, said, undo };
 }

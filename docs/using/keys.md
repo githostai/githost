@@ -35,7 +35,7 @@ Actions page's **Secrets and variables**. The same is in the API, as
 - **What it may be used for there:** only the requests you list, one on a line as a method and a
   path, or any request. In a path, `*` stands for one part and `**` at the end for everything
   under it, the path itself included: `GET /v1/deliveries/**` covers `/v1/deliveries` and
-  `/v1/deliveries/42/attempts` (a key saved before this change with `/x/**` reaches `/x` itself now too). With a list, githost stops any other request that uses the key and says
+  `/v1/deliveries/42/attempts`. With a list, githost stops any other request that uses the key and says
   why, and whoever uses it never has the key. A request that names another method than its own (in a
   header such as `X-HTTP-Method-Override`, or a `_method` field in its query, form or JSON body) is
   refused too, as is `TRACE`. With **Any request**, whoever uses it can do everything the service lets
@@ -85,7 +85,10 @@ workflow that uses the key. A fork's pull request can't use it, except through t
 **Take away…** beside an agent, or beside the workflows, ends that use at once: the next request
 with the key fails, in a job or a session that's already running too. You can give it again later.
 **Remove it…**, under **The key itself**, deletes the key, and every use of it fails from then on.
-When the repository changes hands, every use ends.
+If the repository moves to another owner, every use ends: whoever has it now gives the key again to
+whom they choose. When a person moves it to another account or organization, the saved keys
+themselves are deleted, since they were saved for the last owner's use. An agent's repository that
+goes back to its person when the agent retires keeps them.
 
 ## Who used it
 

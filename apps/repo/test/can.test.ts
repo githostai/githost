@@ -7,6 +7,7 @@ import * as Acts from "../src/acts/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { unusedForks } from "./fixtures/forks-port.ts";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -35,7 +36,7 @@ import {
   type Params,
 } from "../src/repo/can.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
-import { guideReaderOf } from "../src/record/record-http.ts";
+import { guideReaderOf } from "../src/starts/starts-http.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -261,6 +262,9 @@ async function decideCounted(
               warnings: [],
             }),
           teamIds: async () => [],
+          startable: async (_home, b) => ({
+            states: b.agents.map(() => "could" as const),
+          }),
           expandTeams: async () => ({ members: [], next: null }),
           approvers: () => Promise.resolve([]),
           owns: async () => false,
@@ -283,7 +287,6 @@ async function decideCounted(
         directory: {
           claimWiki: () => Promise.reject(new Error("unused")),
           settle: () => Promise.reject(new Error("unused")),
-          liveRepos: async (ids: readonly number[]) => new Set(ids),
           wikiOf: async () => null,
           markDeleted: async () => {},
           restore: async () => {},
@@ -305,7 +308,7 @@ async function decideCounted(
       });
       const claims =
         c.seed === undefined ? c.claims : c.seed(state.storage.sql);
-      const built = instance.initContext();
+      const built = instance.initContext(reads(env.directory));
       if (built === undefined) throw new Error("not constructed");
       const context = { ...built, ports };
       const outcome = async (): Promise<Outcome> => {
@@ -331,7 +334,7 @@ async function decideCounted(
             return { ok: true, role: a.role, bypass: a.bypass };
           }
           if (by === "guide") {
-            // A session's guide read from auth's queue (record-http guideReaderOf): auth's claim
+            // A session's guide read from auth's queue (starts-http guideReaderOf): auth's claim
             // acting for the starter by id, and its owner in the query.
             if (c.claims === undefined || c.claims.kind !== "agent")
               throw new Error("guide cases are an agent's");
@@ -347,7 +350,7 @@ async function decideCounted(
                 },
                 iss: "auth",
               },
-              new URL("https://repo/record/guide?" + q.toString()),
+              new URL("https://repo/starts/guide?" + q.toString()),
             );
             return { ok: true, role: a.role, bypass: a.bypass };
           }
@@ -1105,7 +1108,7 @@ describe("can: branch protection", () => {
       }),
     ).toEqual({ ok: true, role: "write", bypass: "refs/heads/main" });
     // A force push past the rule is the admin's alone, as on GitHub: the named bypass covers pull
-    // requests only (rev-git's G-git-41).
+    // requests only.
     const force = { ...push("main"), force: true };
     expect(
       await decide({
@@ -1128,8 +1131,7 @@ describe("can: branch protection", () => {
         tell,
       }),
     ).toEqual({ ok: true, role: "admin", bypass: "refs/heads/main" });
-    // A rule without a pull request requirement: an admin's force push past it is named too
-    // (rev-authority).
+    // A rule without a pull request requirement: an admin's force push past it is named too.
     expect(
       await decide({
         claims: person(PERSON),
@@ -1691,6 +1693,9 @@ describe("can: path grants", () => {
                 warnings: [],
               }),
             teamIds: async () => [],
+            startable: async (_home, b) => ({
+              states: b.agents.map(() => "could" as const),
+            }),
             expandTeams: async () => ({ members: [], next: null }),
             approvers: () => Promise.resolve([]),
             owns: async () => false,
@@ -1713,7 +1718,6 @@ describe("can: path grants", () => {
           directory: {
             claimWiki: () => Promise.reject(new Error("unused")),
             settle: () => Promise.reject(new Error("unused")),
-            liveRepos: async (ids: readonly number[]) => new Set(ids),
             wikiOf: async () => null,
             markDeleted: async () => {},
             restore: async () => {},
@@ -1730,7 +1734,7 @@ describe("can: path grants", () => {
             rename: () => Promise.resolve("renamed" as const),
           },
         });
-        const built = instance.initContext();
+        const built = instance.initContext(reads(env.directory));
         if (built === undefined) throw new Error("not constructed");
         const context = {
           ...built,

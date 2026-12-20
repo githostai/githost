@@ -7,6 +7,7 @@ import { actOf } from "./fixtures/acts.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -97,7 +98,7 @@ async function repository(
   await addRepo(env.directory, { ownerId: 11, owner: "acme", repoId, name });
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
     instance.ports = {
-      ...instance.portsOf(),
+      ...instance.portsOf(reads(env.directory)),
       engine: {
         code<T>(
           granted: CodeGranted,
@@ -1541,7 +1542,7 @@ describe("RepoService /code", () => {
       stub(3187),
       (instance: RepoDomain, state: DurableObjectState) => {
         instance.ports = {
-          ...instance.portsOf(),
+          ...instance.portsOf(reads(env.directory)),
           forks: {
             ...unusedForks,
             lend: () =>

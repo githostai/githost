@@ -1,5 +1,5 @@
 // The goal aspect's types: the one goal an agent has, set by whoever it answers to, claimed done by
-// the agent and called done or not yet by its supervisor (MECHANISMS.md, "The goal"). The goal is the
+// the agent and called done or not yet by its supervisor (docs/contributing/agents.md#the-goal). The goal is the
 // agent's, so it outlives its sessions; the live session's goal follows it (session-ops.ts).
 import * as Session from "../session/session.ts";
 
@@ -172,7 +172,10 @@ interface GoalView {
         readonly claim: GoalClaim | null;
       })
     | null;
+  /** The last call; with no goal now, only one that judged the goal it last had. */
   readonly lastCall: GoalLastCall | null;
+  /** Called done, with no goal set since: the goal that was met, in its words. Null in the answer to a set or a call. */
+  readonly met: Pick<GoalWords, "sentence" | "issue"> | null;
   /** Whether the reader may call it done or not yet now. */
   readonly mayCall: boolean;
 }

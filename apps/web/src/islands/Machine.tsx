@@ -1,5 +1,5 @@
-// An agent's codespace, in the page (program#394; the wiki's
-// How-an-agents-machine-is-a-codespace): its folder as a tree, what changed in it lately, a file read (Markdown rendered,
+// An agent's codespace, in the page (program#394;
+// docs/contributing/runners.md): its folder as a tree, what changed in it lately, a file read (Markdown rendered,
 // an image shown, a log that tails), files put in and taken out, and shells of the person's own. The page
 // (pages/agents/[...name]/codespace.astro) only places it; from arriving on, every call is the page's own
 // to `/-/machine/<op>` (lib/machine.ts says what each answers), same origin. Where the page says
@@ -107,7 +107,7 @@ async function reason(res: Response): Promise<string> {
     // Not JSON: say the status.
   }
   return res.status === 502 || res.status === 503
-    ? "Its codespace didn’t answer. Try again in a minute."
+    ? "Its codespace didn't answer. Try again in a minute."
     : `It answered ${String(res.status)}.`;
 }
 
@@ -237,7 +237,7 @@ export default function Machine(props: Props): ReactNode {
     return (
       <div className="mc-wait" role="status">
         {mark}
-        <p>Opening {short}’s codespace…</p>
+        <p>Opening {short}'s codespace…</p>
       </div>
     );
   if (state.kind === "waking") {
@@ -245,10 +245,10 @@ export default function Machine(props: Props): ReactNode {
     return (
       <section className="mc-wait" aria-labelledby="mc-wake-h">
         {mark}
-        <h1 id="mc-wake-h">Waking {short}’s codespace</h1>
+        <h1 id="mc-wake-h">Waking {short}'s codespace</h1>
         <p>
           This takes about a minute, and {short} itself stays asleep: you get
-          its folder and a shell, and {short} doesn’t start working.
+          its folder and a shell, and {short} doesn't start working.
         </p>
         <div
           className="mc-wbar"
@@ -281,7 +281,7 @@ export default function Machine(props: Props): ReactNode {
           </h1>
           <p>
             Waking its codespace takes about a minute, and {short} itself stays
-            asleep: you get its folder and a shell, and {short} doesn’t start
+            asleep: you get its folder and a shell, and {short} doesn't start
             working.
           </p>
           <div className="mc-acts">
@@ -315,7 +315,7 @@ export default function Machine(props: Props): ReactNode {
       {r.kind === "secrets" && (
         <>
           <h1 id="mc-refused-h">
-            {short}’s codespace holds someone’s own secrets, so only they can
+            {short}'s codespace holds someone's own secrets, so only they can
             open it
           </h1>
           <p>
@@ -332,11 +332,11 @@ export default function Machine(props: Props): ReactNode {
       {r.kind === "no-machine" && (
         <>
           <h1 id="mc-refused-h">
-            {short} isn’t running, so it has no codespace
+            {short} isn't running, so it has no codespace
           </h1>
           <p>
             Its codespace comes with a session. Start {short} from its page, or
-            try again once a session that’s starting or stopping has settled.
+            try again once a session that's starting or stopping has settled.
           </p>
           <div className="mc-acts">
             <a
@@ -354,7 +354,7 @@ export default function Machine(props: Props): ReactNode {
       {r.kind === "limit" && (
         <>
           <h1 id="mc-refused-h">
-            {short}’s codespace can’t open until a limit is lifted
+            {short}'s codespace can't open until a limit is lifted
           </h1>
           <p>{r.line} Its work is saved.</p>
           <div className="mc-acts">
@@ -382,9 +382,9 @@ export default function Machine(props: Props): ReactNode {
       )}
       {r.kind === "person-only" && (
         <>
-          <h1 id="mc-refused-h">Only a person opens an agent’s codespace</h1>
+          <h1 id="mc-refused-h">Only a person opens an agent's codespace</h1>
           <p>
-            Opening it is done by hand, from {short}’s page, by someone who may
+            Opening it is done by hand, from {short}'s page, by someone who may
             steer it.
           </p>
           <div className="mc-acts">
@@ -396,7 +396,7 @@ export default function Machine(props: Props): ReactNode {
       )}
       {r.kind === "not-yours" && (
         <>
-          <h1 id="mc-refused-h">This codespace isn’t yours to open</h1>
+          <h1 id="mc-refused-h">This codespace isn't yours to open</h1>
           <p>
             Only the people who may steer {short} can open its codespace. Ask
             whoever runs it.
@@ -410,8 +410,8 @@ export default function Machine(props: Props): ReactNode {
       )}
       {r.kind === "signed-out" && (
         <>
-          <h1 id="mc-refused-h">You’re signed out</h1>
-          <p>Sign in again to open {short}’s codespace.</p>
+          <h1 id="mc-refused-h">You're signed out</h1>
+          <p>Sign in again to open {short}'s codespace.</p>
           <div className="mc-acts">
             <a
               className="btn btn-primary"
@@ -424,7 +424,7 @@ export default function Machine(props: Props): ReactNode {
       )}
       {r.kind === "unreachable" && (
         <>
-          <h1 id="mc-refused-h">{short}’s codespace didn’t answer</h1>
+          <h1 id="mc-refused-h">{short}'s codespace didn't answer</h1>
           <p>
             Nothing in its codespace answered just now. Try again in a minute.
           </p>
@@ -620,7 +620,7 @@ function Open({
               tone: "failed",
               text: (
                 <>
-                  Couldn’t open <code>{path}</code>:{" "}
+                  Couldn't open <code>{path}</code>:{" "}
                   {e instanceof Error ? e.message : String(e)}
                 </>
               ),
@@ -681,7 +681,7 @@ function Open({
       if (res.status === 412) {
         if (
           !window.confirm(
-            `${path} is already in ${short}’s folder. Replace it with yours?`,
+            `${path} is already in ${short}'s folder. Replace it with yours?`,
           )
         )
           return;
@@ -694,7 +694,7 @@ function Open({
             res.status === 422 ? (
               <>
                 <code>{file.name}</code> arrived damaged each time it was sent,
-                so it wasn’t put in. Try again.
+                so it wasn't put in. Try again.
               </>
             ) : (
               <>Not put in: {await reason(res)}</>
@@ -711,7 +711,7 @@ function Open({
           <>
             <b>Put in.</b> <code>{file.name}</code> is in{" "}
             {dir === "" ? "its folder" : <code>{`${dir}/`}</code>}, and {short}{" "}
-            hasn’t been told.{" "}
+            hasn't been told.{" "}
             <a
               href={`${back}?${new URLSearchParams({ draft: `I put ${path} in your folder.` }).toString()}#write`}
             >
@@ -816,14 +816,14 @@ function Open({
         </a>
       </div>
       <p className="mc-note">
-        You’re in {short}’s codespace. Its page keeps a line for this visit:
+        You're in {short}'s codespace. Its page keeps a line for this visit:
         that you came, whether you used the shell, and what you put in or took
         out.
       </p>
       <div role="status">
         {limit !== null && (
           <p className="mc-note mc-limit">
-            <b>This month’s machine time is used up.</b>{" "}
+            <b>This month's machine time is used up.</b>{" "}
             {limit.stopped
               ? "This codespace has stopped, with its work saved."
               : `This codespace saves its work and stops at ${new Date(limit.stopsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`}{" "}
@@ -1146,13 +1146,13 @@ function Lately(p: {
       <h2 id="mc-lately-h">Lately</h2>
       {files.length === 0 ? (
         <p className="mc-lede">
-          Nothing in {p.short}’s folder changed in the last hour. The whole
+          Nothing in {p.short}'s folder changed in the last hour. The whole
           folder is in the tree.
         </p>
       ) : (
         <>
           <p className="mc-lede">
-            What changed in {p.short}’s folder in the last hour, newest first.
+            What changed in {p.short}'s folder in the last hour, newest first.
           </p>
           <ul className="mc-sheet mc-changes">
             {files.map((c) => {
@@ -1203,7 +1203,7 @@ function Lately(p: {
         <div>
           <dt>Its folder</dt>
           <dd>
-            <span className="mono">~</span>, githost’s folder for {p.short}
+            <span className="mono">~</span>, githost's folder for {p.short}
           </dd>
         </div>
         <div>
@@ -1431,7 +1431,7 @@ function FileView({
       )}
       {state.kind === "failed" && (
         <p className="mc-failed">
-          Couldn’t read {name}. {state.why}
+          Couldn't read {name}. {state.why}
         </p>
       )}
       {state.kind === "image" && (
@@ -1477,7 +1477,7 @@ function FileView({
           </pre>
           <p className="mc-tail">
             {following
-              ? "Following new lines as they’re written"
+              ? "Following new lines as they're written"
               : "Paused. Press Following to catch up."}
           </p>
         </>
@@ -1490,7 +1490,7 @@ function FileView({
         )}
       {state.kind === "text" && look === "binary" && (
         <p className="mc-binary">
-          {name} isn’t text. Take it out to open it on your computer.
+          {name} isn't text. Take it out to open it on your computer.
         </p>
       )}
       {state.kind === "text" && state.size > SHOW_BYTES && look !== "log" && (

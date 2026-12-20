@@ -61,11 +61,26 @@ type ThreadRow = {
 
 // A thread's change is its slot's (null once read); a thread with no repository shows its slot's
 // message, which a read keeps.
-const COLUMNS =
+/** A thread's columns, and its slot's, without the FROM. */
+const SELECTED =
   "t.thread_id AS threadId, t.repo, t.subject, t.reason, t.unread, t.updated_at AS updatedAt, " +
   "t.last_read_at AS lastReadAt, t.actor, t.relation, t.role, t.retired_mention_id AS retiredMentionId, t.watch, " +
-  "s.reach, s.change, CASE WHEN t.repo_id IS NULL THEN json_extract(s.now_facets, '$.message[0]') END AS text " +
-  "FROM threads t LEFT JOIN slots s ON s.key = t.key";
+  "s.reach, s.change, CASE WHEN t.repo_id IS NULL THEN json_extract(s.now_facets, '$.message[0]') END AS text ";
+
+const COLUMNS = SELECTED + "FROM threads t LEFT JOIN slots s ON s.key = t.key";
+
+/**
+ * How many threads one page of the list walks, at most, for each it may show: a filter few threads
+ * match (unread, a reason, a repository) passes over the rest, and a page stops after this many
+ * whatever it found, its `next` going on from there.
+ */
+const WALKED_EACH = 2;
+
+/**
+ * However small the page, it may walk this many threads: what's ready, say, is seldom among the newest,
+ * and a page of two shouldn't come back empty for a thread a little further on.
+ */
+const WALKED_LEAST = 200;
 
 const RELATIONS: readonly Inbox.Relation[] = [
   "person",
@@ -80,6 +95,12 @@ const relationOf = (v: string | null): Inbox.Relation | null =>
   RELATIONS.find((r) => r === v) ?? null;
 const roleOf = (v: string | null): Role | null =>
   ROLES.find((r) => r === v) ?? null;
+
+/** How a line asked to be heard, as a thread says it: only watched (`list`) is no choice of anyone's. */
+function choiceOf(stored: string | null): Inbox.Thread["reach"] {
+  const reach = reachOf(stored);
+  return reach === undefined || reach === "list" ? null : reach;
+}
 
 /** A row as the contract answers it; undefined when its stored JSON doesn't read. */
 function threadOf(r: ThreadRow): Inbox.Thread | undefined {
@@ -99,7 +120,7 @@ function threadOf(r: ThreadRow): Inbox.Thread | undefined {
     role: roleOf(r.role),
     retiredMentionId: r.retiredMentionId,
     watch: stored(r.watch, watchMatchOf) ?? null,
-    reach: unread ? (reachOf(r.reach) ?? null) : null,
+    reach: unread ? choiceOf(r.reach) : null,
     change: unread ? (stored(r.change, netChangeOf) ?? null) : null,
     text: typeof r.text === "string" ? r.text : null,
   };
@@ -110,25 +131,40 @@ const keep = (t: Inbox.Thread | undefined): t is Inbox.Thread =>
 
 // ---- seen ----
 
-function seenHas(sql: SqlStorage, event: string): boolean {
+/** Whether the event came in the last week; one older, not yet forgotten, counts as new. */
+function seenHas(sql: SqlStorage, event: string, now: number): boolean {
   return (
     sql
-      .exec<{ event: string }>("SELECT event FROM seen WHERE event = ?", event)
+      .exec<{ event: string }>(
+        "SELECT event FROM seen WHERE event = ? AND at >= ?",
+        event,
+        now - SEEN_MS,
+      )
       .toArray().length > 0
   );
 }
 
-/** Remember the event, and forget those older than a week. */
+/**
+ * How many events older than a week each one remembered forgets: more than one, so what's past a week
+ * goes faster than new ones come, and few, so a delivery after a quiet spell costs what any does.
+ */
+const SEEN_FORGOTTEN_EACH = 2;
+
+/** Remember the event, and forget the oldest of those older than a week, a few at a time. */
 function seenAdd(sql: SqlStorage, event: string, now: number): void {
   sql
     .exec(
-      "INSERT INTO seen (event, at) VALUES (?, ?) ON CONFLICT (event) DO NOTHING RETURNING event",
+      "INSERT INTO seen (event, at) VALUES (?, ?) ON CONFLICT (event) DO UPDATE SET at = excluded.at WHERE seen.at < excluded.at RETURNING event",
       event,
       now,
     )
     .toArray();
   sql
-    .exec("DELETE FROM seen WHERE at < ? RETURNING event", now - SEEN_MS)
+    .exec(
+      "DELETE FROM seen WHERE event IN (SELECT event FROM seen INDEXED BY seen_at WHERE at < ? LIMIT ?) RETURNING event",
+      now - SEEN_MS,
+      SEEN_FORGOTTEN_EACH,
+    )
     .toArray();
 }
 
@@ -339,6 +375,33 @@ function foldNotice(sql: SqlStorage, w: ThreadWrite): number | undefined {
     .toArray()[0]?.threadId;
 }
 
+/**
+ * A folded notice's cause is over: its line, if it has one, takes `title` and `url` (no count: what
+ * was over is the cause, not how many it reached) and is read, so it no longer counts as gone wrong
+ * (unreadNotices) but still says, where it's listed, what became of it. One marked done stays done.
+ * Its thread, or undefined when there's no such line.
+ */
+function settleNotice(
+  sql: SqlStorage,
+  w: {
+    readonly key: string;
+    readonly title: string;
+    readonly url: string;
+    readonly at: number;
+  },
+): number | undefined {
+  return sql
+    .exec<{ threadId: number }>(
+      "UPDATE threads SET subject = json_remove(json_set(subject, '$.title', ?, '$.url', ?), '$.many'), " +
+        "unread = 0, updated_at = MAX(updated_at, ?) WHERE key = ? RETURNING thread_id AS threadId",
+      w.title,
+      w.url,
+      w.at,
+      w.key,
+    )
+    .toArray()[0]?.threadId;
+}
+
 /** The actors a stored subject has folded; undefined when it has none or doesn't read. */
 function foldedOf(subject: string): readonly number[] | undefined {
   let v: unknown;
@@ -422,30 +485,85 @@ function listThreads(
   }
   if (q.place === "repository") where.push("t.repo_id IS NOT NULL");
   if (q.place === "account") where.push("t.repo_id IS NULL");
+  // Where the walk starts: past the cursor, and past what a numbered page skips.
+  const bounds: string[] = [];
+  const boundArgs: number[] = [];
   if (after !== null) {
-    where.push("(t.updated_at < ? OR (t.updated_at = ? AND t.thread_id < ?))");
-    args.push(after.updatedAt, after.updatedAt, after.threadId);
+    where.push("(t.updated_at, t.thread_id) < (?, ?)");
+    args.push(after.updatedAt, after.threadId);
+    bounds.push("(updated_at, thread_id) < (?, ?)");
+    boundArgs.push(after.updatedAt, after.threadId);
   }
+  if (q.skip !== undefined && q.skip > 0) {
+    // The last thread skipped is found without its slot, and the page goes on from it: an OFFSET on
+    // the page itself would join every thread it passes over.
+    const passed = sql
+      .exec<{ updatedAt: number; threadId: number }>(
+        "SELECT t.updated_at AS updatedAt, t.thread_id AS threadId FROM threads t WHERE " +
+          where.join(" AND ") +
+          " ORDER BY t.updated_at DESC, t.thread_id DESC LIMIT 1 OFFSET ?",
+        ...args,
+        q.skip - 1,
+      )
+      .toArray()[0];
+    if (passed === undefined) return { threads: [], next: null };
+    bounds.push("(updated_at, thread_id) < (?, ?)");
+    boundArgs.push(passed.updatedAt, passed.threadId);
+  }
+  // The walk: the threads past the cursor, newest first, at most `walk`. The filters keep what the
+  // page shows of them.
+  const walk = Math.max(WALKED_EACH * q.limit, WALKED_LEAST);
+  const bound = bounds.length === 0 ? "" : " AND " + bounds.join(" AND ");
   const rows = sql
     .exec<ThreadRow>(
       "SELECT " +
-        COLUMNS +
-        " WHERE " +
+        SELECTED +
+        "FROM (SELECT * FROM threads INDEXED BY threads_list WHERE done = 0" +
+        bound +
+        " ORDER BY updated_at DESC, thread_id DESC LIMIT ?) t LEFT JOIN slots s ON s.key = t.key WHERE " +
         where.join(" AND ") +
-        " ORDER BY t.updated_at DESC, t.thread_id DESC LIMIT ? OFFSET ?",
+        " LIMIT ?",
+      ...boundArgs,
+      walk,
       ...args,
       q.limit,
-      q.skip ?? 0,
     )
-    .toArray();
+    .toArray()
+    .toSorted(newestFirst);
   const last = rows.at(-1);
+  if (rows.length === q.limit && last !== undefined)
+    return { threads: rows.map(threadOf).filter(keep), next: cursorOf(last) };
+  // A short page: the walk ended there, or went as far as it may, and the list goes on after it.
+  const end = sql
+    .exec<{ updatedAt: number; threadId: number }>(
+      "SELECT updated_at AS updatedAt, thread_id AS threadId FROM threads INDEXED BY threads_list WHERE done = 0" +
+        bound +
+        " ORDER BY updated_at DESC, thread_id DESC LIMIT 1 OFFSET ?",
+      ...boundArgs,
+      walk - 1,
+    )
+    .toArray()[0];
   return {
     threads: rows.map(threadOf).filter(keep),
-    next:
-      rows.length === q.limit && last !== undefined
-        ? String(last.updatedAt) + "." + String(last.threadId)
-        : null,
+    next: end === undefined ? null : cursorOf(end),
   };
+}
+
+/** A list's cursor at a thread: the page after it starts past it. */
+function cursorOf(t: {
+  readonly updatedAt: number;
+  readonly threadId: number;
+}): string {
+  return String(t.updatedAt) + "." + String(t.threadId);
+}
+
+/** The list's order, newest first: threads_list's, kept after the filters. */
+function newestFirst(
+  a: { readonly updatedAt: number; readonly threadId: number },
+  b: { readonly updatedAt: number; readonly threadId: number },
+): number {
+  if (a.updatedAt !== b.updatedAt) return b.updatedAt - a.updatedAt;
+  return b.threadId - a.threadId;
 }
 
 /** One thread, not done, within the scope. */
@@ -517,26 +635,32 @@ function readThread(
   return t.key;
 }
 
-/** Read everything updated up to `lastReadAt` (in one repository, or all). The keys read. */
+/**
+ * Read what's unread and updated up to `lastReadAt` (in one repository, or all), at most `limit` of
+ * it, found through threads_unread. The keys read.
+ */
 function readUpTo(
   sql: SqlStorage,
   lastReadAt: number,
   repoId: number | null,
   now: number,
   scope: Inbox.Scope | null,
+  limit: number,
 ): string[] {
   const scoped = scopeTerm(scope);
   return sql
     .exec<{ key: string }>(
-      "UPDATE threads SET unread = 0, last_read_at = ? " +
+      "UPDATE threads SET unread = 0, last_read_at = ? WHERE thread_id IN (" +
+        "SELECT thread_id FROM threads INDEXED BY threads_unread " +
         "WHERE unread = 1 AND done = 0 AND updated_at <= ? AND (? IS NULL OR repo_id = ?) AND " +
         scoped.sql +
-        " RETURNING key",
+        " LIMIT ?) RETURNING key",
       now,
       lastReadAt,
       repoId,
       repoId,
       ...scoped.args,
+      limit,
     )
     .toArray()
     .map((r) => r.key);
@@ -550,6 +674,51 @@ function doneThread(sql: SqlStorage, threadId: number): string | undefined {
       threadId,
     )
     .toArray()[0]?.key;
+}
+
+/** Away this long, and the next look starts a new visit (githost#157, "Since they last looked"). */
+const VISIT_GAP_MS = 30 * 60_000;
+/** Within a visit, when it was last seen is kept to the minute: a load a minute writes nothing. */
+const VISIT_TICK_MS = 60_000;
+
+/**
+ * A look at Home at `now`: where "since" counts from, the start of the visit before this one, or null
+ * on a first visit. A visit starts after VISIT_GAP_MS away and holds still while it lasts, on every
+ * device, with nothing to press. Three markers (visit:start, visit:last, visit:since), read together.
+ */
+function visit(sql: SqlStorage, now: number): number | null {
+  const held = new Map(
+    sql
+      .exec<{ thing: string; at: number }>(
+        "SELECT thing, at FROM marks WHERE thing IN ('visit:start', 'visit:last', 'visit:since')",
+      )
+      .toArray()
+      .map((r) => [r.thing, r.at] as const),
+  );
+  const put = (thing: string, at: number) =>
+    sql
+      .exec(
+        "INSERT INTO marks (thing, at) VALUES (?, ?) ON CONFLICT (thing) DO UPDATE SET at = excluded.at RETURNING thing",
+        thing,
+        at,
+      )
+      .toArray();
+  const start = held.get("visit:start");
+  const last = held.get("visit:last");
+  const since = held.get("visit:since") ?? null;
+  if (start === undefined || last === undefined) {
+    put("visit:start", now);
+    put("visit:last", now);
+    return null;
+  }
+  if (now - last > VISIT_GAP_MS) {
+    put("visit:since", start);
+    put("visit:start", now);
+    put("visit:last", now);
+    return start;
+  }
+  if (now - last > VISIT_TICK_MS) put("visit:last", now);
+  return since;
 }
 
 /**
@@ -615,8 +784,10 @@ export {
   getThreadByKey as getByKey,
   foldNotice,
   insertNotice,
+  settleNotice,
   listThreads as list,
   moveMark,
+  visit,
   readKeys,
   readThread as read,
   readUpTo,

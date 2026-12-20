@@ -1,5 +1,5 @@
-// The Tenant Domain's Durable Object (backend-domain): an owner's hub, `t<accountId>`. Program
-// design: design/tenant.md; its routes are tenant-routes.ts, and that table drives the edge.
+// The Tenant Domain's Durable Object (backend-domain): an owner's hub, `t<accountId>`. Its
+// routes are tenant-routes.ts, and that table drives the edge.
 //
 // The edge, in order: read the claims once (addressed to this object); match the route in
 // TENANT_ROUTES and check the claims against its `accepts`; a Tenant not constructed answers 404 to
@@ -15,7 +15,7 @@
 //   local read; the answer is assembled from rows read before the await and the version after.
 // - Every write runs in one transactionSync, so nothing interleaves inside a write.
 import { DurableObject } from "cloudflare:workers";
-import { isAgentId } from "@githost/directory/read";
+import { FOUND_RETRIES, isAgentId } from "@githost/directory/read";
 import type {
   AlarmInvocationInfo,
   DurableObjectState,
@@ -39,6 +39,7 @@ import * as Queue from "@githost/lib/queue";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "./audit-acts.ts";
+import * as AuditBackupOps from "./audit-backup-ops.ts";
 import * as AuditCopies from "./audit-copies.ts";
 import * as AuditRead from "./audit-read.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -61,8 +62,8 @@ import * as ReachAskersOps from "./reach/reach-askers-ops.ts";
 import * as OwnersOps from "./reach/owners-ops.ts";
 import * as OwnersSql from "./reach/owners-sql.ts";
 import * as ReachKeysOps from "./reach/reach-keys-ops.ts";
+import * as AccessSetOps from "./reach/access-set-ops.ts";
 import * as ReachOps from "./reach/reach-ops.ts";
-import * as RoleCompareOps from "./reach/role-compare-ops.ts";
 import type * as Reach from "./reach/reach.ts";
 import * as ReachSql from "./reach/reach-sql.ts";
 import {
@@ -102,11 +103,13 @@ import * as ListingSql from "./listing/listing-sql.ts";
 import * as RefusedReplayOps from "./ingest/refused-replay-ops.ts";
 import * as RefusedReplaySql from "./ingest/refused-replay-sql.ts";
 import * as SpendOps from "./listing/spend-ops.ts";
+import * as StartableOps from "./listing/startable-ops.ts";
 import * as StatusSql from "./status/status-sql.ts";
 import * as Status from "./status/status.ts";
 import * as TenantAuth from "./tenant-auth.ts";
 import {
   contract,
+  deletedParam,
   idSegment,
   intParam,
   isIds,
@@ -129,6 +132,8 @@ import * as IssueTypes from "./issue-types/issue-types.ts";
 import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
 import * as IssueTypesOps from "./issue-types/issue-types-ops.ts";
 import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
+import * as WaitingBackupOps from "./reach/waiting-backup-ops.ts";
+import * as SettingsBackupOps from "./settings/settings-backup-ops.ts";
 import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
 import * as MachineTimeOps from "./machine-time/machine-time-ops.ts";
 import * as MachineTimeSql from "./machine-time/machine-time-sql.ts";
@@ -139,7 +144,6 @@ import type * as Places from "./places/places.ts";
 import * as UsageActor from "./usage/usage-actor.ts";
 import * as UsageOps from "./usage/usage-ops.ts";
 import * as UsageSql from "./usage/usage-sql.ts";
-import * as DirectoryArchivedOps from "./directory/directory-archived-ops.ts";
 import * as FactsOps from "./facts/facts-ops.ts";
 import * as AgentReachOps from "./views/agent-reach-ops.ts";
 import * as FactsSql from "./facts/facts-sql.ts";
@@ -155,6 +159,7 @@ import * as WaitingSql from "./waiting/waiting-sql.ts";
 import type * as Usage from "./usage/usage.ts";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
+import { reads, type Reads } from "@githost/directory/d1";
 
 /** Every aspect's migrations, in the order they apply. A new aspect adds its spread here. */
 const MIGRATIONS: readonly Migration[] = [
@@ -422,6 +427,27 @@ function receiveOf(body: Json): Views.ReceiveBody {
   return { from: body.from, first: body.first, items };
 }
 
+/** A `POST /reach/agents/:accountId/like` body (repo `made-copy`). */
+function likeBodyOf(body: Json): {
+  readonly makerId: number;
+  readonly path: string;
+  readonly repos: readonly number[] | null;
+  readonly cap: number;
+  readonly after: number;
+} {
+  const { makerId, path, repos, cap, after } = body;
+  if (!isInt(makerId) || !isInt(after) || !isInt(cap))
+    return contract("makerId, cap and after must be whole numbers");
+  if (repos !== null && !(Array.isArray(repos) && repos.every(isInt)))
+    return contract("repos must be null or ids");
+  return { makerId, path: creatorPathOf(path), repos, cap, after };
+}
+
+const creatorPathOf = (path: unknown): string =>
+  typeof path === "string" && /^(?:[0-9a-f]{16}){2,}$/.test(path)
+    ? path
+    : contract("path must be a creator path");
+
 function roleOf(v: unknown): Role {
   return isRole(v) ? v : contract("role must be a repository role");
 }
@@ -465,6 +491,8 @@ function reserveOf(body: Json): Usage.ReserveBody {
     return contract("counted must be a boolean");
   if (body.creator !== undefined && !isInt(body.creator))
     return contract("creator must be an id");
+  if (body.restored !== undefined && typeof body.restored !== "boolean")
+    return contract("restored must be a boolean");
   return {
     repoId: body.repoId,
     bytes: body.bytes,
@@ -472,6 +500,7 @@ function reserveOf(body: Json): Usage.ReserveBody {
     repo: body.repo,
     deletes: body.deletes,
     counted: body.counted,
+    restored: body.restored,
     creator: body.creator,
     agent: body.agent === undefined ? undefined : makingAgentOf(body.agent),
   };
@@ -550,17 +579,18 @@ function placesAskOf(body: Json): Places.Ask {
   };
 }
 
-/** POST /projects/standing's body: {repos}, repository ids. */
-function standingReposOf(body: Json): readonly number[] {
-  const { repos } = body;
-  if (
-    !Array.isArray(repos) ||
-    !repos.every(
-      (r): r is number => typeof r === "number" && Number.isSafeInteger(r),
-    )
-  )
-    return contract("repos must be repository ids");
-  return repos;
+/** POST /projects/standing's body: {repos, teams}, repository ids and the Project's team ids. */
+function standingAskOf(body: Json): {
+  readonly repos: readonly number[];
+  readonly teams: readonly number[];
+} {
+  const { repos, teams = [] } = body;
+  const ids = (v: unknown): v is number[] =>
+    Array.isArray(v) &&
+    v.every((r) => typeof r === "number" && Number.isSafeInteger(r));
+  if (!ids(repos)) return contract("repos must be repository ids");
+  if (!ids(teams)) return contract("teams must be team ids");
+  return { repos, teams };
 }
 
 /** POST /projects's body: {title, ownerLogin}. */
@@ -670,8 +700,35 @@ function param(params: Readonly<Record<string, string>>, name: string): number {
   return idSegment(params[name] ?? "");
 }
 
+/**
+ * A unit of work's context over `kept`: the entity and the active stream read and set through to it,
+ * so every unit sees the same, and the unit's own directory Reads.
+ */
+function unitOf(kept: Tenant.Kept, directory: Reads): Tenant.Context {
+  return {
+    env: kept.env,
+    storage: kept.storage,
+    sql: kept.sql,
+    get entity() {
+      return kept.entity;
+    },
+    set entity(entity) {
+      kept.entity = entity;
+    },
+    get activeStream() {
+      return kept.activeStream;
+    },
+    set activeStream(stream) {
+      kept.activeStream = stream;
+    },
+    askers: kept.askers,
+    directory,
+  };
+}
+
 class TenantDomain extends DurableObject<Env> {
-  context: Tenant.Context | undefined;
+  /** What outlives a unit of work. Each unit's context is a view of it (unitOf). */
+  context: Tenant.Kept | undefined;
   /** The schema, checked once per wake (lib/migrate.ts Schema). */
   readonly schema: Schema;
 
@@ -684,7 +741,8 @@ class TenantDomain extends DurableObject<Env> {
 
   override async fetch(request: Request): Promise<Response> {
     try {
-      return await this.route(request);
+      // The request is a unit of work: one directory Reads for all of it (packages/directory d1.ts).
+      return await this.route(request, reads(this.env.directory));
     } catch (error) {
       if (!(error instanceof HttpError) || error.status === 500)
         console.error(error);
@@ -702,16 +760,23 @@ class TenantDomain extends DurableObject<Env> {
 
   /** The alarm: the actor queue's drain, one message at a time. */
   override async alarm(alarmInfo?: AlarmInvocationInfo): Promise<void> {
-    const context = this.initContext();
+    const context = this.kept();
     if (context === undefined) return;
     try {
-      await QueueOps.drain<Tenant.Context, Messages.Message>(context, {
+      await QueueOps.drain<Tenant.Kept, Messages.Message>(context, {
         retrying: alarmInfo?.isRetry,
         entity: "tenant:t" + String(context.entity.tenantId),
-        ...QueueOps.drainBudget<Tenant.Context, Messages.Message>(
+        ...QueueOps.drainBudget<Tenant.Kept, Messages.Message>(
           ALARM_BUDGETS.TenantDomain,
           Messages.policies,
-          Messages.receive,
+          // Each message is a unit of work: its own Reads, made as it starts.
+          (access, message) =>
+            Messages.receive(
+              { context: unitOf(access.context, reads(this.env.directory)) },
+              message,
+            ),
+          // Each message is also charged its Reads' one found() retry (d1.ts).
+          FOUND_RETRIES,
         ),
         policies: Messages.policies,
         retryAfter: (attempts, retry) =>
@@ -724,8 +789,27 @@ class TenantDomain extends DurableObject<Env> {
     }
   }
 
-  /** The Domain's context if constructed, else undefined. */
-  initContext(): Tenant.Context | undefined {
+  /**
+   * A unit's view of what the Domain holds now, as it is in memory (no row read afresh), else
+   * undefined: for a test that set something on the kept state and runs what follows on it.
+   */
+  view(directory: Reads): Tenant.Context | undefined {
+    return this.context === undefined
+      ? undefined
+      : unitOf(this.context, directory);
+  }
+
+  /**
+   * The Domain's context for one unit of work if constructed, else undefined: the kept state, and
+   * `directory`, the unit's one Reads.
+   */
+  initContext(directory: Reads): Tenant.Context | undefined {
+    const kept = this.kept();
+    return kept === undefined ? undefined : unitOf(kept, directory);
+  }
+
+  /** What the Domain keeps if constructed, else undefined. */
+  kept(): Tenant.Kept | undefined {
     // Never constructed (or wiped): nothing to read, and nothing written; the schema is checked
     // once per wake (lib/migrate.ts Schema).
     if (!this.schema.built()) return undefined;
@@ -746,7 +830,6 @@ class TenantDomain extends DurableObject<Env> {
     // Once an instance wakes: what its migrations left pending (search's backfill, and the
     // listing's, whose first page goes in now).
     FactsOps.resume(this.context, Date.now());
-    DirectoryArchivedOps.resume(this.context, Date.now());
     ListingFillOps.resume(this.context);
     // On new code, what ingest refused is taken again (a deploy may have fixed why).
     RefusedReplayOps.woke(this.context, RefusedReplayOps.codeOf(this.context));
@@ -754,7 +837,7 @@ class TenantDomain extends DurableObject<Env> {
     return this.context;
   }
 
-  async route(request: Request): Promise<Response> {
+  async route(request: Request, directory: Reads): Promise<Response> {
     const url = new URL(request.url);
     const keys = await importIssuerKeys(
       this.env.PRINCIPAL_PUBLIC_KEYS,
@@ -772,7 +855,7 @@ class TenantDomain extends DurableObject<Env> {
     );
     requireAccepted(route, opened);
     const key = route.method + " " + route.path;
-    if (key === "POST /") return this.construct(request);
+    if (key === "POST /") return this.construct(request, directory);
     if (key === "DELETE /") {
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
@@ -781,10 +864,10 @@ class TenantDomain extends DurableObject<Env> {
       this.schema.forget();
       return noContent();
     }
-    if (this.initContext() === undefined) return notFound();
-    const grant = await this.requireFreshGrant(opened);
+    if (this.kept() === undefined) return notFound();
+    const grant = await this.requireFreshGrant(opened, directory);
     // Re-read the entity after the await: another request may have changed it meanwhile.
-    const context = this.initContext();
+    const context = this.initContext(directory);
     if (context === undefined) return notFound();
     const access: Tenant.ContextAccess = { context, opened, grant };
     switch (route.aspect) {
@@ -806,6 +889,28 @@ class TenantDomain extends DurableObject<Env> {
           ? json(IngestOps.replay(context, await readObject(request)))
           : json(IngestOps.deliver(context, await readObject(request)));
       case "audit":
+        if (key === "GET /audit/backup")
+          return json(
+            await AuditBackupOps.entriesPage(access, {
+              after: url.searchParams.has("after")
+                ? requiredIntParam(url, "after")
+                : undefined,
+              through: url.searchParams.has("through")
+                ? requiredIntParam(url, "through")
+                : undefined,
+            }),
+          );
+        if (key === "GET /audit/backup/names")
+          return json(
+            await AuditBackupOps.namesPage(access, intParam(url, "after", 0)),
+          );
+        if (key === "POST /audit/backup")
+          return json(
+            await AuditBackupOps.restore(
+              access,
+              AuditBackupOps.parseRestore(await readObject(request)),
+            ),
+          );
         if (request.method === "GET")
           return json(await AuditRead.list(access, url));
         AuditCopies.keep(access, await readObject(request), Date.now());
@@ -830,12 +935,21 @@ class TenantDomain extends DurableObject<Env> {
         return this.places(access, key, request);
       case "issue-types":
         return this.issueTypes(access, key, params, request);
+      case "settings":
+        return json(
+          key === "GET /settings/backup"
+            ? SettingsBackupOps.read(context)
+            : SettingsBackupOps.restore(
+                access,
+                SettingsBackupOps.parse(await readObject(request)),
+              ),
+        );
       case "projects":
         if (key === "POST /projects/standing")
           return json(
             TenantProjectsOps.standingWith(
               access,
-              standingReposOf(await readObject(request)),
+              standingAskOf(await readObject(request)),
             ),
           );
         return key === "GET /projects/standing"
@@ -850,6 +964,13 @@ class TenantDomain extends DurableObject<Env> {
       case "feed":
         return this.feed(access, key, url);
       case "listing":
+        if (key === "POST /agents/startable")
+          return json(
+            StartableOps.startable(
+              access,
+              StartableOps.bodyOf(await readObject(request)),
+            ),
+          );
         return key === "GET /agents/listing/rows"
           ? json(ListingOps.rows(access, ListingOps.idsOf(url.searchParams)))
           : key === "GET /agents/home"
@@ -913,15 +1034,17 @@ class TenantDomain extends DurableObject<Env> {
   /**
    * An agent's seal names the grant version auth sealed; its home Tenant (its owner's) holds the
    * grant and its version. An older one, or none where the home holds a version past 0, is 401
-   * `grant-stale`, and the front fetches a fresh seal once (system-design.md, claims). An agent whose
+   * `grant-stale`, and the front fetches a fresh seal once. An agent whose
    * home holds no grant is 403 `no-grant` (fail closed). This is the +1 subrequest every principal
    * route counts, and no subrequest when the agent's home is this Tenant.
    */
   /** The acting agent's grant, after refusing a seal older than it (null: no agent acts). */
   async requireFreshGrant(
     opened: OpenedClaims | undefined,
+    directory: Reads,
   ): Promise<AgentGrant | null> {
-    const context = this.context;
+    // The route has just read the entity: what's kept will do, with no row read again.
+    const context = this.view(directory);
     const c = actingAgent(opened);
     if (opened === undefined || context === undefined || c === undefined)
       return null;
@@ -937,7 +1060,7 @@ class TenantDomain extends DurableObject<Env> {
    * person's Tenant with one), unless the body says `ownerless: true` for an organization with
    * no first owner (the instance's own org). 409 `constructed` once it exists.
    */
-  async construct(request: Request): Promise<Response> {
+  async construct(request: Request, directory: Reads): Promise<Response> {
     const body = await readObject(request);
     if (
       !isInt(body.tenantId) ||
@@ -999,7 +1122,7 @@ class TenantDomain extends DurableObject<Env> {
       }
       return entity;
     });
-    const context = this.initContext();
+    const context = this.initContext(directory);
     if (firstOwner !== null && context !== undefined) {
       const now = Date.now();
       // The first owner's login, for the people list's order.
@@ -1204,20 +1327,6 @@ class TenantDomain extends DurableObject<Env> {
         return json(
           ReachKeysOps.agentKeys(context, param(params, "accountId")),
         );
-      case "GET /reach/compare": {
-        const place = (name: string): number => {
-          const n = Number(url.searchParams.get(name) ?? 0);
-          return Number.isSafeInteger(n) && n >= 0
-            ? n
-            : contract(name + " must be an id, or 0");
-        };
-        return json(
-          RoleCompareOps.comparePage(context, {
-            agentId: place("agentId"),
-            repoId: place("repoId"),
-          }),
-        );
-      }
       case "POST /reach/members/which": {
         const caller = isService(access.opened)
           ? null
@@ -1274,6 +1383,11 @@ class TenantDomain extends DurableObject<Env> {
         };
         return json(answer);
       }
+      case "GET /reach/members/:accountId/leaving":
+        TenantAuth.requireOwner(access, "read");
+        return json(
+          await AccessSetOps.leaving(context, param(params, "accountId")),
+        );
       case "PUT /reach/members/:accountId": {
         const body = await readObject(request);
         if (!isMemberRole(body.role))
@@ -1318,6 +1432,7 @@ class TenantDomain extends DurableObject<Env> {
           access,
           param(params, "accountId"),
           now,
+          url.searchParams.get("keep") === "1",
         );
         // The removed account's home hears it before this answers (one call; the queue retries a
         // failure), so a cached page can't outlive the membership.
@@ -1556,12 +1671,15 @@ class TenantDomain extends DurableObject<Env> {
       }
       case "GET /reach/repos/:repoId/teams": {
         const repoId = param(params, "repoId");
-        if (DirectorySql.selectRepo(context.sql, repoId) === undefined)
-          return notFound();
         // Its maintainers read which teams it has (they manage its people's page), as admins do; and
-        // a site administrator's backup.
-        if (!TenantAuth.isSiteAdmin(access))
-          TenantAuth.requireRepoMaintainer(access, repoId);
+        // a site administrator's backup, of a deleted one too (ReachOps.grants).
+        const backup = TenantAuth.isSiteAdmin(access);
+        if (
+          !(backup && deletedParam(url)) &&
+          DirectorySql.selectRepo(context.sql, repoId) === undefined
+        )
+          return notFound();
+        if (!backup) TenantAuth.requireRepoMaintainer(access, repoId);
         const limit = limitParam(url, PAGE);
         const teams = ReachSql.repoTeams(
           context.sql,
@@ -1585,6 +1703,7 @@ class TenantDomain extends DurableObject<Env> {
             param(params, "repoId"),
             intParam(url, "after", 0),
             limitParam(url, PAGE),
+            deletedParam(url),
           ),
         );
       case "GET /reach/repos/:repoId/shut-out":
@@ -1594,8 +1713,48 @@ class TenantDomain extends DurableObject<Env> {
             param(params, "repoId"),
             intParam(url, "after", 0),
             limitParam(url, PAGE),
+            deletedParam(url),
           ),
         );
+      case "GET /reach/waiting":
+        return json(
+          WaitingBackupOps.waiting(
+            access,
+            {
+              repoId: url.searchParams.has("repoId")
+                ? requiredIntParam(url, "repoId")
+                : null,
+              after: intParam(url, "after", 0),
+              limit: limitParam(url, PAGE),
+              deleted: deletedParam(url),
+            },
+            now,
+          ),
+        );
+      case "POST /reach/waiting":
+        return json(
+          await WaitingBackupOps.restoreWaiting(
+            access,
+            WaitingBackupOps.parse(await readObject(request)),
+            now,
+          ),
+        );
+      case "GET /reach/repos/:repoId/makers":
+        return json(
+          WaitingBackupOps.makers(
+            access,
+            param(params, "repoId"),
+            deletedParam(url),
+          ),
+        );
+      case "POST /reach/repos/:repoId/makers":
+        WaitingBackupOps.restoreMakers(
+          access,
+          param(params, "repoId"),
+          WaitingBackupOps.parseMakers(await readObject(request)),
+          now,
+        );
+        return noContent();
       case "POST /reach/access/:repoId": {
         const repoId = param(params, "repoId");
         const body = await readObject(request);
@@ -1653,7 +1812,7 @@ class TenantDomain extends DurableObject<Env> {
         return noContent();
       }
       case "DELETE /reach/access/:repoId/:accountId": {
-        const home = ReachOps.removeAccess(
+        const home = await ReachOps.removeAccess(
           access,
           param(params, "repoId"),
           param(params, "accountId"),
@@ -1662,6 +1821,61 @@ class TenantDomain extends DurableObject<Env> {
         if (home !== null) await ViewsOps.deliver(access.context, home);
         return noContent();
       }
+      case "POST /reach/agents/:accountId/like": {
+        const body = await readObject(request);
+        return json(
+          AccessSetOps.copyLike(
+            access.context,
+            param(params, "accountId"),
+            likeBodyOf(body),
+            Date.now(),
+          ),
+        );
+      }
+      case "POST /reach/agents/:accountId/path": {
+        const { path } = await readObject(request);
+        AccessSetOps.moveTo(
+          access.context,
+          param(params, "accountId"),
+          creatorPathOf(path),
+          Date.now(),
+        );
+        return noContent();
+      }
+      case "GET /reach/agents/all":
+        return json(
+          ReachOps.agentsAll(
+            access,
+            intParam(url, "after", 0),
+            limitParam(url, PAGE),
+          ),
+        );
+      case "PUT /reach/restore/agents/:accountId/all": {
+        const body = await readObject(request);
+        return json(
+          await ReachOps.restoreAgentAll(
+            access,
+            param(params, "accountId"),
+            roleOf(body.role),
+            giverRootOf(body.giverRoot),
+          ),
+        );
+      }
+      case "GET /reach/agents/:accountId/all":
+        return json(ReachOps.agentAll(access, param(params, "accountId")));
+      case "PUT /reach/agents/:accountId/all": {
+        const body = await readObject(request);
+        return json(
+          await ReachOps.putAgentAll(
+            access,
+            param(params, "accountId"),
+            roleOf(body.role),
+          ),
+        );
+      }
+      case "DELETE /reach/agents/:accountId/all":
+        ReachOps.removeAgentAll(access, param(params, "accountId"));
+        return noContent();
       case "GET /reach/approvers":
         return json(
           ReachOps.approvers(

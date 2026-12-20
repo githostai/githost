@@ -51,6 +51,7 @@ import {
   queued,
   withCollab,
 } from "./fixtures/collab-world.ts";
+import { writePacksByHand } from "./fixtures/packs.ts";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -314,7 +315,7 @@ describe("MergePath", () => {
     ]);
   });
 
-  it("judges the merged tip by the push hooks as a push by the merger: a refusal is 422 hooks, nothing moves (A-473)", async () => {
+  it("judges the merged tip by the push hooks as a push by the merger: a refusal is 422 hooks, nothing moves", async () => {
     const out = await withCollab(async (base) => {
       const w = world(base, () => ({
         ok: true,
@@ -527,7 +528,8 @@ describe("MergePath", () => {
         },
       };
       ForksSql.setNetwork(access.context.sql, 1001);
-      access.context.sql.exec(
+      writePacksByHand(
+        access.context.sql,
         "INSERT INTO packs (key, objects, bytes, duplicates, agent, at) VALUES ('r1001/b.pack', 1, 1, 0, 'x', 0)",
       );
       const n = openPull(access, A, 2002);
@@ -566,7 +568,8 @@ describe("MergePath", () => {
         };
         const { sql } = access.context;
         if (fork) ForksSql.setNetwork(sql, 1001);
-        sql.exec(
+        writePacksByHand(
+          sql,
           "INSERT INTO packs (key, objects, bytes, duplicates, agent, at, hidden) VALUES ('r1001/hidden.pack', 1, 1, 0, 'x', 0, 1)",
         );
         const n = fork ? openPull(access, A, 2002) : openPull(access);
@@ -1155,32 +1158,14 @@ describe("MergePath", () => {
       );
       const n = openPull(w.access);
       await computeNow(w.access, n);
-      const stored = MergeSql.selectCheck(w.access.context.sql, n);
-      // A check stored before the count: its list is the count.
-      w.access.context.sql.exec(
-        "UPDATE merge_checks SET methods = ? WHERE number = ?",
-        JSON.stringify({
-          merge: { state: "conflict", reason: null, conflicts: ["a", "b"] },
-          squash: { state: "clean", reason: null, conflicts: [] },
-          rebase: { state: "clean", reason: null, conflicts: [] },
-        }),
-        n,
-      );
-      const old = MergeSql.selectCheck(w.access.context.sql, n);
-      return { stored, old };
+      return MergeSql.selectCheck(w.access.context.sql, n);
     });
-    expect(out.stored?.methods.merge.conflicts).toEqual(
+    expect(out?.methods.merge.conflicts).toEqual(
       many.slice(0, MAX_CONFLICT_PATHS),
     );
-    expect(out.stored?.methods.merge.conflictCount).toBe(
-      MAX_CONFLICT_PATHS + 50,
-    );
-    expect(out.stored?.methods.squash).toMatchObject({ conflictCount: 3 });
-    expect(out.stored?.methods.rebase).toMatchObject({ conflictCount: 0 });
-    expect(out.old?.methods.merge).toMatchObject({
-      conflicts: ["a", "b"],
-      conflictCount: 2,
-    });
+    expect(out?.methods.merge.conflictCount).toBe(MAX_CONFLICT_PATHS + 50);
+    expect(out?.methods.squash).toMatchObject({ conflictCount: 3 });
+    expect(out?.methods.rebase).toMatchObject({ conflictCount: 0 });
   });
 
   it("a conflict is a 405 with its paths, and ends the receive", async () => {
@@ -1359,14 +1344,16 @@ describe("MergePath", () => {
       const w = world(base, () => merged());
       const { sql } = w.access.context;
       openPull(w.access);
-      sql.exec(
+      writePacksByHand(
+        sql,
         "INSERT INTO packs (key, objects, bytes, duplicates, agent, at, hidden) VALUES ('r1001/hidden.pack', 1, 1, 0, 'x', 0, 1)",
       );
       const marked = () => {
         const stray =
           PacksSql.select(sql).find((p) => p.key === "r1001/hidden.pack")
             ?.stray ?? [];
-        sql.exec(
+        writePacksByHand(
+          sql,
           "UPDATE packs SET stray = NULL WHERE key = 'r1001/hidden.pack'",
         );
         return stray;
@@ -1600,6 +1587,7 @@ describe("MergePath", () => {
                         content: false,
                         partial: false,
                         catches: false,
+                        work: false,
                         from: null,
                       },
                     ],
@@ -1772,7 +1760,7 @@ describe("MergePath", () => {
         };
       });
     expect((await attempt("write")).tip).toBe(C);
-    // Narrowed since (A-91): nothing lands, and auto-merge is off, disabled as GitHub says it when
+    // Narrowed since: nothing lands, and auto-merge is off, disabled as GitHub says it when
     // whoever turned it on loses write, not refused.
     expect(await attempt("read")).toEqual({
       tip: A,

@@ -3,7 +3,7 @@
 //
 //   node scripts/check.ts [--list] [--no-tests | --types]      against $GATE_BASE, else origin/main
 //
-// The source scans, the format and lint of its files, the types of the packages it touches and of those that import what it changed,
+// The source scans, the format of its files, lint over the whole tree, the types of the packages it touches and of those that import what it changed,
 // and the tests that bear on it (scripts/bearing.ts). A change to styles, words or docs runs only the docs' own suites. Three kinds
 // of change bring a guard of their own, since a miss reaches stored data or stops everyone's build:
 // - apps/repo's code or migrations: every Domain's alarm budget, that an export accounts for
@@ -22,7 +22,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { bearing, importersOf } from "./bearing.ts";
+import { bearing, importersOf, pagesReached } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -87,9 +87,9 @@ step("scans", "node", "scripts/gate.ts", "--preflight");
 if (ts.length > 0) step("format", "pnpm", "exec", "oxfmt", "--check", ...ts);
 if (code.length > 0 || everyones)
   step("astro-types", "node", "scripts/astro-types.ts");
-if (changed.includes(".oxlintrc.json") || everyones)
+// The whole tree, since a changed type can put an error in a file that didn't change. About 25 s of CPU.
+if (code.length > 0 || everyones || changed.includes(".oxlintrc.json"))
   step("lint", "pnpm", "exec", "oxlint");
-else if (code.length > 0) step("lint", "pnpm", "exec", "oxlint", ...code);
 
 if (everyones) step("types", "pnpm", "typecheck");
 else {
@@ -145,6 +145,17 @@ if (repo && !noTests)
 if (!noTests) chosen.add("apps/web/test/docs.test.ts");
 if (!noTests && changed.some((f) => f.startsWith("docs/")))
   chosen.add("apps/mcp/test/docs.test.ts");
+// The web's ui.test serves the built Worker against the mock API, so it imports no page and no import leads to
+// it. A change that reaches a page, or to the web's own code or its mock, runs it: #347's topics read a field
+// the mock Repo lacked, and nine pages went to "This page didn't load" on main past every check.
+if (
+  !noTests &&
+  (changed.some((f) =>
+    /^apps\/web\/(?:src\/.*\.(?:tsx?|astro)|test\/mock\/.*\.ts)$/.test(f),
+  ) ||
+    pagesReached(root, changed).pages.length > 0)
+)
+  chosen.add("apps/web/test/ui.test.ts");
 
 /** Whether a package's test file runs in the Workers runtime (vitest), or under node --test. */
 const inWorkerd = (dir: string, file: string): boolean => {

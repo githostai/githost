@@ -1,12 +1,14 @@
 // Adding a computer with a code, as Settings → Runners makes the code and says yes to the computer that
 // answered it: auth's join client at the account the computer will belong to, on the viewer's seal. auth
 // takes these only from a person signed in themselves, never on a token, and for an organization only from
-// its owners (the wiki's How-a-persons-computer-runs-agents, "Joining with a code").
+// its owners (docs/contributing/runners.md, "Joining a computer").
 //
-// Bounds, in subrequests: each call 1 (auth).
+// Bounds, in subrequests: each call 1 (auth). Adding one with other people named looks them up first, 2 at
+// most (the directory).
 
 import * as JoinClient from "@githost/auth/join-client";
 import type * as Join from "@githost/auth/join";
+import { accountsByLogins, agentsByLogins } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
 
@@ -38,16 +40,64 @@ export const lookJoin = (
 ): Promise<JoinView> =>
   onAccount(s, "auth join look", (a) => JoinClient.look(a, { accountId }, id));
 
-/** The page's yes, to the computer whose three words it showed. */
+/** The page's yes, to the computer whose three words it showed, and who else may start agents on it. */
 export const addJoin = (
   s: Services,
   accountId: number,
   id: string,
-  words: string,
+  yes: { readonly words: string; readonly others: readonly number[] },
 ): Promise<JoinView> =>
   onAccount(s, "auth join add", (a) =>
-    JoinClient.add(a, { accountId }, id, words),
+    JoinClient.add(a, { accountId }, id, yes),
   );
+
+/** The most people and agents one yes names (auth's Join.MAX_OTHERS). */
+export const MAX_OTHERS = 10;
+
+/**
+ * The people and agents a person typed, by login with spaces or commas between: their ids, or a sentence saying
+ * what to change. One that isn't right and none is added, since who may run things here is not to be guessed.
+ */
+export async function othersNamed(
+  s: Services,
+  typed: string,
+): Promise<{ readonly ids: number[] } | { readonly wrong: string }> {
+  const logins = [
+    ...new Set(
+      typed
+        .split(/[\s,]+/)
+        .map((l) => l.replace(/^@/, "").toLowerCase())
+        .filter((l) => l !== ""),
+    ),
+  ];
+  if (logins.length === 0) return { ids: [] };
+  if (logins.length > MAX_OTHERS)
+    return {
+      wrong: `Name at most ${String(MAX_OTHERS)} here. You can add more on the computer's own page.`,
+    };
+  const agents = logins.filter((l) => l.includes("/"));
+  const people = logins.filter((l) => !l.includes("/"));
+  const dir = await s.directory();
+  if (people.length > 0) s.budget.spend("directory accounts by login");
+  if (agents.length > 0) s.budget.spend("directory agents by login");
+  const [byLogin, byName] = await Promise.all([
+    accountsByLogins(dir, people),
+    agentsByLogins(dir, agents),
+  ]);
+  const ids: number[] = [];
+  for (const login of logins) {
+    const person = byLogin.get(login);
+    if (person?.type === "Organization")
+      return {
+        wrong: `${person.login} is an organization. Name its people or its agents instead.`,
+      };
+    const found = person ?? byName.get(login);
+    if (found === undefined)
+      return { wrong: `There's no person or agent called ${login}.` };
+    ids.push(found.id);
+  }
+  return { ids };
+}
 
 /** Not this computer: the code is done. */
 export const refuseJoin = (
@@ -59,7 +109,7 @@ export const refuseJoin = (
     JoinClient.refuse(a, { accountId }, id),
   );
 
-/** Installing githost-runner, and taking it off again (runner-download's release). */
+/** Installing githost-runner, and taking it off again. */
 export const INSTALL = "brew install githostai/tap/githost-runner";
 export const UNINSTALL =
   "githost-runner leave && brew uninstall githost-runner";
@@ -86,11 +136,13 @@ export type JoinPage =
       readonly view: JoinView | null;
       readonly said: string | null;
       readonly status: number;
+      /** Who else was typed, when it has to be put right: shown again as it was. */
+      readonly typed?: string | undefined;
     };
 
 /**
  * A join's page, its presses and its poll: `?poll=1` answers `{state}` for the page's script, POST
- * `action=add` (with the words it showed) or `action=refuse`. A join that's gone is `view: null`, 404.
+ * `action=add` (with the words it showed, and who else may start agents there) or `action=refuse`. A join that's gone is `view: null`, 404.
  */
 export async function joinPage(
   s: Services,
@@ -122,12 +174,25 @@ export async function joinPage(
     if (request.method === "POST") {
       const form = await request.formData();
       const action = text(form, "action");
-      if (action === "add")
+      if (action === "add") {
+        const typed = text(form, "others");
+        const others = await othersNamed(s, typed);
+        if ("wrong" in others)
+          return {
+            view: await lookJoin(s, accountId, id),
+            said: `Not added yet. ${others.wrong}`,
+            status: 422,
+            typed,
+          };
         return {
-          view: await addJoin(s, accountId, id, text(form, "words")),
+          view: await addJoin(s, accountId, id, {
+            words: text(form, "words"),
+            others: others.ids,
+          }),
           said: null,
           status: 200,
         };
+      }
       if (action === "refuse") {
         await refuseJoin(s, accountId, id);
         said =

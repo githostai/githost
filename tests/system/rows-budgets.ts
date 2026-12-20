@@ -1,5 +1,5 @@
 // Budgets in the rows world (rows-world.ts): what a call to Claude costs to count, from an agent's own
-// budget and from the one above it, and what moving money costs (MECHANISMS.md §3). The calls are told as
+// budget and from the one above it, and what moving money costs (docs/contributing/agents.md#budgets-and-spend). The calls are told as
 // the engine tells them, signed with the serve's own key.
 import { keysIn } from "../../config/keys.ts";
 import {
@@ -124,9 +124,14 @@ export async function budgetActions({
     iss: "engine",
     ring: "service",
   });
+  // As the engine's outbox numbers an agent's reports (apps/engine/src/spend-outbox.ts).
+  const streams = new Map<number, { readonly id: string; seq: number }>();
   /** One call to Claude by `agent`, let go by `budgetId`, as the engine tells what it used. */
   const called = async (agent: number, budgetId: number): Promise<void> => {
     const now = Date.now();
+    const stream = streams.get(agent) ?? { id: crypto.randomUUID(), seq: 0 };
+    streams.set(agent, stream);
+    stream.seq++;
     const claim = await signClaims(
       engineKey,
       {
@@ -146,6 +151,8 @@ export async function budgetActions({
       },
       body: JSON.stringify({
         agent,
+        stream: stream.id,
+        seq: stream.seq,
         call: crypto.randomUUID(),
         at: now,
         budgetId,
@@ -177,12 +184,18 @@ export async function budgetActions({
       name: "budget: a call to Claude, from its own budget",
       // At its costliest run: the first call of a day, session, goal or model inserts its ledger
       // entry, 23 R 5 W. A later call adds to that entry, about 21 R 2 W.
-      rows: { read: 24, written: 6 },
+      // A cold wake of the account reads its whole ledger once (ledger-sql.ts booksOf), about 55 rows in
+      // this world, and the round can find it cold: githost/githost#357 bounds that read.
+      rows: { read: 24 + 55, written: 6 },
       act: () => called(keeper.id, keeper.id),
     },
     {
       name: "budget: a call to Claude, from the budget above",
-      rows: { read: 31, written: 4 },
+      // At its costliest run: the call that queues what its home is told (budget/told), at most one
+      // every five minutes, 32 R 7 W. Any other, 4 W.
+      // A cold wake of the account reads its whole ledger once (ledger-sql.ts booksOf), about 55 rows in
+      // this world, and the round can find it cold: githost/githost#357 bounds that read.
+      rows: { read: 35 + 55, written: 8 },
       act: () => called(below.id, keeper.id),
     },
     {
@@ -203,7 +216,9 @@ export async function budgetActions({
       // Counted by cause, at its costliest run (2026-12-20): 185 R / 49 W. What both accounts are told
       // (budget/told and stream/deliver, each ×2) and the Tenants' delivery always count now, where
       // they sometimes slipped to the next run's window.
-      rows: { read: 220, written: 59 },
+      // A cold wake of the account reads its whole ledger once (ledger-sql.ts booksOf), about 55 rows in
+      // this world, and the round can find it cold: githost/githost#357 bounds that read.
+      rows: { read: 220 + 55, written: 59 },
       act: async () => {
         await rest("POST", budgetOf(given.login), keeping, { amount_usd: 1 });
         budget += 1;
@@ -224,7 +239,10 @@ export async function budgetActions({
     },
     {
       name: "budget: an agent with a share retires",
-      rows: { read: 360, written: 140 },
+      // Counted by cause, at its costliest run (2026-12-20): 356 R / 141 W; 338 R / 134 W on average.
+      // The count of each agent's repositories (views/agent-reach), which the retirement causes, runs
+      // on its own timer, so it lands in some runs and not in others.
+      rows: { read: 425, written: 170 },
       act: async () => {
         await tool({ name: keeper.login, token: keeping }, "retire_agent", {
           agent: leaving.pop() ?? (await leaver()),

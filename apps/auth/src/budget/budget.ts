@@ -1,6 +1,6 @@
 // The budget aspect's wire types: what an agent may spend, what it spent and what it handed to other
-// agents, in micro-dollars, with the ledger that explains them (the wiki's
-// How-budgets-and-spend-work). Notional USD at list prices: githost bills nobody for it. Money is
+// agents, in micro-dollars, with the ledger that explains them
+// (docs/contributing/agents.md). Notional USD at list prices: githost bills nobody for it. Money is
 // integer micro-dollars throughout (1 USD = 1_000_000), so sums never drift.
 //
 // A budget belongs to one agent and covers the agents under it, unless one is given its own share
@@ -72,6 +72,9 @@ interface BudgetLine extends BudgetAfter {
   readonly before: BudgetAfter | null;
 }
 
+/** Five minutes' spending: when they began, and the micro-dollars spent in them. */
+type BudgetSlot = readonly [at: number, microUsd: number];
+
 /** How fast a budget is being spent, in micro-dollars. */
 interface BudgetPace {
   /** By the hour while it works: over the latest hour of slots it spent in, however long ago. */
@@ -117,8 +120,23 @@ interface BudgetSpentMessage {
 interface BudgetSpare {
   readonly login: string;
   readonly able: boolean;
+  /** Whose budget that comes out of, its own or one above it. */
+  readonly budgetId: number;
   /** null: no limit. */
   readonly spare: number | null;
+}
+
+/**
+ * GET /budget/above: what an agent spends from with no budget of its own, as it stands now. Null: nothing
+ * above it has a budget, so nothing limits it.
+ */
+interface BudgetNext {
+  readonly budgetId: number;
+  /** What's left of it, in micro-dollars; never less than 0. */
+  readonly left: number;
+}
+interface BudgetNextAnswer {
+  readonly next: BudgetNext | null;
 }
 
 /** A budget that was spent has something left again: tell the agents that spent from it, a page a time. */
@@ -192,6 +210,11 @@ interface BudgetAboveBody {
 interface BudgetView {
   readonly state: BudgetState;
   readonly pace: BudgetPace;
+  /**
+   * What it spent in each five minutes of the last day that it spent in, the pace's own figures, newest
+   * first: so a page can say what went since a moment (an agent's last push, say) to five minutes.
+   */
+  readonly slots: readonly BudgetSlot[];
   /** It has less than 45 minutes of work left, as of now; null: it has more. */
   readonly lowAt: number | null;
   readonly ledger: readonly BudgetLine[];
@@ -392,6 +415,16 @@ type BudgetAsked =
   | { readonly kind: "beyond"; readonly message: string };
 
 /**
+ * Which of a container's reports one is: the engine numbers each container's (`stream`) from 1 and sends
+ * them in order, trying one again until it's answered. So one at or before the last counted is counted
+ * already, whenever it comes.
+ */
+interface BudgetMark {
+  readonly stream: string;
+  readonly seq: number;
+}
+
+/**
  * POST /budget/ask's body: what a message call asks for, as the engine read it; null in either, it
  * named none. Each is held to the limit its session's starter set.
  */
@@ -505,10 +538,12 @@ export type {
   BudgetLine as Line,
   BudgetView as View,
   BudgetPace as Pace,
+  BudgetSlot as Slot,
   BudgetHorizon as Horizon,
   BudgetLowMessage as LowMessage,
   BudgetSpentMessage as SpentMessage,
   BudgetSpare as Spare,
+  BudgetNextAnswer as NextAnswer,
   BudgetRaisedMessage as RaisedMessage,
   BudgetTellMessage as TellMessage,
   BudgetToldMessage as ToldMessage,
@@ -543,6 +578,7 @@ export type {
   BudgetStanding as Standing,
   BudgetAsked as Asked,
   BudgetAskBody as AskBody,
+  BudgetMark as Mark,
   BudgetReader as Reader,
   BudgetReaders as Readers,
 };

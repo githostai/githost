@@ -101,10 +101,10 @@ interface BranchQuery {
   readonly protected: boolean | null;
 }
 
-/** A page of branches, and how many the query matches in all. */
+/** A page of branches, and whether another follows. */
 interface BranchPage {
   readonly items: readonly Branch[];
-  readonly total: number;
+  readonly more: boolean;
 }
 
 /** `GET /refs/counts`: the repository home's branch and tag counts. */

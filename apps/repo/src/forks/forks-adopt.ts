@@ -1,4 +1,4 @@
-// A base's adoption of a deleted fork's pulls (rev-git F2), public or private: for each pull whose head
+// A base's adoption of a deleted fork's pulls, public or private: for each pull whose head
 // repository was deleted, the engine stores here only what the pull's head reaches beyond the base, so
 // the pull keeps its head past the fork's purge and the base's readers see none of the fork's other
 // objects. It stores no more than a copy of the head would while the fork is there (ForksCopy.roomOf):
@@ -33,8 +33,8 @@ interface ForksAdoptMessage {
   readonly after: number;
   /** The ledger has this repository's borrow of `keys`: the first step's work. */
   readonly borrowed?: true | undefined;
-  /** When it was queued: a full plan is tried again until the fork's window ends. Absent in a message queued before it was kept. */
-  readonly at?: Repo.Millis | undefined;
+  /** When it was queued: a full plan is tried again until the fork's window ends. */
+  readonly at: Repo.Millis;
   /** The owner's plan had no room for a pull before `after`: those are tried again in another pass. */
   readonly full?: true | undefined;
   /** A pass over the pulls the plan had no room for: the others were seen to. */
@@ -78,7 +78,7 @@ async function adoptStep(
   if (number === undefined) {
     const { full, ...rest } = m;
     const due = now + FULL_RETRY_MS;
-    if (full !== true || m.at === undefined || due >= m.at + RESTORE_WINDOW_MS)
+    if (full !== true || due >= m.at + RESTORE_WINDOW_MS)
       return releaseHead(context, m);
     context.storage.transactionSync(() =>
       enqueueNext(sql, { ...rest, again: true }, 0, due),

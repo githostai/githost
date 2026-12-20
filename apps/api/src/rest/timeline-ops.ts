@@ -19,11 +19,7 @@
 // agent's own acts wherever it acted, so the page leaves out repositories the caller doesn't read,
 // as activity does. Calls past the caller's: the logins (1, or 2 with `with`), the Tenant (1), the
 // names (1), the repositories (1, only when the page has pushes).
-import {
-  accountsByLogins,
-  agentsByLogins,
-  reads,
-} from "@githost/directory/read";
+import { accountsByLogins, agentsByLogins } from "@githost/directory/read";
 import { readable } from "@githost/repo/reads";
 import * as TenantClient from "@githost/repo/tenant";
 import type { Timeline } from "@githost/repo/tenant";
@@ -79,7 +75,7 @@ function askOf(url: URL): Omit<Timeline.Query, "of" | "with"> {
 async function withOf(call: RestCall): Promise<number | null> {
   const given = call.url.searchParams.get("with");
   if (given === null || given === "") return null;
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   const key = given.toLowerCase();
   const found = given.includes("/")
     ? (await agentsByLogins(directory, [given])).get(key)

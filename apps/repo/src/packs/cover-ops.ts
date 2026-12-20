@@ -89,6 +89,13 @@ interface PacksCoverReachMessage {
  */
 const MAX_REACH = 8;
 
+/**
+ * How far behind the ref log a ready rest's mark may fall before refsMoved moves it up, when nothing
+ * moved away: what each fetch served by the rest reads of the log, at most, against one write per
+ * that many ref updates.
+ */
+const CLEAR_AFTER = 32;
+
 /** Ended covers whose rows stay, for what the last ones say. */
 const COVERS_KEPT = 8;
 
@@ -113,7 +120,7 @@ const CLONE_PREFIXES: readonly string[] = ["refs/heads/", "refs/tags/"];
 
 /**
  * The refs a re-headed whole cover answers to: every one, since it holds whatever any visible pack
- * does, which pull and review refs reach too (rev-auth). Wider than what's advertised (review refs
+ * does, which pull and review refs reach too. Wider than what's advertised (review refs
  * aren't), so it only ever checks more: a move away of one is checked against every advertised tip.
  */
 const EVERY_REF: readonly string[] = [""];
@@ -180,7 +187,7 @@ const readyOf = (c: CoverSql.Cover | undefined): Ready | undefined =>
  * Whether a clone served `c` should also ask for the next cover, built while this one serves: once
  * its packs since are half of what a clone streams beside it, by count or by bytes. Asked only by a
  * clone refused, the next cover would make that clone wait for a build on a busy repository: here
- * it's asked while the old one still serves, and swaps in when ready (rev-eng: no clone waits on a
+ * it's asked while the old one still serves, and swaps in when ready (no clone waits on a
  * cover about to be replaced). Not after a rest that failed (reheadWhy's way): only a clone refused
  * asks again then, as before, so a rest that keeps failing can't keep its engine building. Nor within
  * RENEW_MIN_MS of the last rest's start: a rest that builds but can't serve (its packs since never
@@ -425,7 +432,7 @@ function restCovered(
 /**
  * Why `cover` no longer holds what it did when asked for, as far as its packs say: one it was built
  * from left the list, or, re-headed, one it copied is hidden now (a removal's: what only unadvertised
- * refs reach, perhaps a secret), which drops it, never suspends it (rev-auth). Undefined: neither.
+ * refs reach, perhaps a secret), which drops it, never suspends it. Undefined: neither.
  */
 function sourceLost(
   cover: CoverSql.Cover,
@@ -542,7 +549,7 @@ function ask(
     // A whole cover is the whole answer only to a clone whose wants are all its heads (no packs
     // since are followed beside it): another, whose refs moved as it was asked, has the engine's.
     const cover = CoverSql.selectCoverByJob(context.sql, asked.jobId);
-    // Nor to any clone once a clone ref has moved away since its roots were read (rev-auth): it may
+    // Nor to any clone once a clone ref has moved away since its roots were read: it may
     // hold what no ref reaches now. Checked at its swap (suspend), as a ready rest is; clones already
     // following it started before the move, as any clone in progress did.
     if (
@@ -670,7 +677,7 @@ function refsMoved(context: Repo.Context, now: number): void {
  * serves (no `readable` limit, nothing lent: the clone path) may read that by id (98, plan.ts
  * holdsUnreadable), so it serves on; a kept tip taken out for good drops every cover at once
  * (ReclaimOps.noteExpired), as a removal does. A re-headed one, the stored packs as they were,
- * answers to every move away (rev-auth: no unadvertised ref vouches for it).
+ * answers to every move away (no unadvertised ref vouches for it).
  */
 function keptCounts(cover: CoverSql.Cover): boolean {
   return cover.reheaded;
@@ -701,7 +708,15 @@ function suspend(
   );
   const [first] = rows;
   const last = rows.at(-1);
-  if (first === undefined || last === undefined) return false;
+  if (first === undefined || last === undefined) {
+    // Nothing moved away through the log's end. Once the rest's mark is CLEAR_AFTER rows behind, it
+    // moves up to here, so what a fetch reads to say the same (movedAwaySince, from the mark) stays
+    // within CLEAR_AFTER rows however long the log grows: a write every CLEAR_AFTER ref updates.
+    const newest = RefsSql.selectNewestSeq(sql);
+    if (newest - checkedThrough(rest) > CLEAR_AFTER)
+      CoverSql.setCleared(sql, rest.id, newest);
+    return false;
+  }
   if (rows.length > MAX_REACH) {
     drop(
       sql,
@@ -745,7 +760,7 @@ async function reach(
       MAX_REACH,
       keptCounts(rest),
     ).filter((r) => r.seq <= through);
-    // Re-headed, what the advertised refs reach (rev-auth): no unadvertised ref vouches for anything.
+    // Re-headed, what the advertised refs reach: no unadvertised ref vouches for anything.
     // Nor a pull's head, read from the pulls table, which moves or is let go with no ref write, so
     // no ref_log row would ever ask again (plat-mainfix's 97, the same subset).
     const tips = [

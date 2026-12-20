@@ -7,6 +7,7 @@ import { actOf, byOf } from "./fixtures/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { unusedForks } from "./fixtures/forks-port.ts";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -24,6 +25,7 @@ import * as EventsSql from "../src/events/events-sql.ts";
 import type * as Events from "../src/events/events.ts";
 import * as RecordEvent from "../src/events/record.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
+import * as SubscriptionsSql from "../src/subscriptions/subscriptions-sql.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as ProjectItemsSql from "../src/project-items/project-items-sql.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
@@ -32,7 +34,7 @@ import * as RefsOps from "../src/refs/refs-ops.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type * as Refs from "../src/refs/refs.ts";
 import * as ReplicationOps from "../src/replication/replication-ops.ts";
-import { facts } from "../src/replication/replication-translate.ts";
+import { facts, translate } from "../src/replication/replication-translate.ts";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as ReplicationSql from "../src/replication/replication-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -45,7 +47,7 @@ import * as StoredSql from "../src/stored/stored-sql.ts";
 import * as StreamOps from "../src/inbox/stream/stream-ops.ts";
 import type * as Stream from "../src/inbox/stream/stream.ts";
 import { parseEvent } from "../src/tenant/ingest/ingest-ops.ts";
-import type * as Ingest from "../src/tenant/ingest/ingest.ts";
+import * as Ingest from "../src/tenant/ingest/ingest.ts";
 import { isObject, isStr } from "../src/tenant/tenant-parse.ts";
 import { acting, AGENT, OWNER, PERSON, T0 } from "./fixtures/collab-world.ts";
 import { repo } from "./fixtures/repo-values.ts";
@@ -101,6 +103,7 @@ async function withRepo<T>(
         ...SecretScanningSql.migrations,
         ...WebhooksSql.migrations,
         ...IssuesSql.migrations,
+        ...SubscriptionsSql.migrations,
         ...ProjectItemsSql.migrations,
         ...PullsSql.migrations,
         ...RefsSql.migrations,
@@ -125,6 +128,7 @@ async function withRepo<T>(
         sql: state.storage.sql,
         entity: repo,
         activeStream: undefined,
+        directory: reads(env.directory),
         ports: {
           beacon: NO_BEACON,
           crossRefs: NO_CROSS_REFS,
@@ -159,6 +163,9 @@ async function withRepo<T>(
                 warnings: [],
               }),
             teamIds: () => Promise.reject(new Error("unused")),
+            startable: async (_home, b) => ({
+              states: b.agents.map(() => "could" as const),
+            }),
             expandTeams: () => Promise.reject(new Error("unused")),
             approvers: () => Promise.reject(new Error("unused")),
             owns: async () => false,
@@ -178,7 +185,6 @@ async function withRepo<T>(
             claimWiki: () => Promise.reject(new Error("unused")),
             settle: () => Promise.reject(new Error("unused")),
             restore: async () => {},
-            liveRepos: async (ids: readonly number[]) => new Set(ids),
             wikiOf: async () => null,
             markDeleted: () => Promise.reject(new Error("unused")),
             release: () => Promise.reject(new Error("unused")),
@@ -466,6 +472,160 @@ describe("replication: recording", () => {
     expect(parseEvent({ ...sent, archived: "yes" })).toBeNull();
     expect(parseEvent(sent)).toMatchObject({ publicStatuses: false });
     expect(parseEvent({ ...sent, publicStatuses: "yes" })).toBeNull();
+  });
+
+  it("sends a restored repository's creation again with its facts, for the dates its backup had", async () => {
+    const kept = { ...repo, createdAt: 1000, updatedAt: 3000, pushedAt: 2000 };
+    const edited = (payload: Events.Def["payload"]): Events.Def => ({
+      ...created,
+      type: "repo.edited",
+      payload,
+    });
+    const [restored, plain] = await withRepo(({ context: { sql } }) => [
+      translate(sql, kept, edited({ name: repo.name, restore: true })),
+      translate(sql, kept, edited({ name: repo.name })),
+    ]);
+    expect(restored).toMatchObject([
+      { type: "repo/created", createdAt: 1000 },
+      { type: "repo/facts", updatedAt: 3000, pushedAt: 2000 },
+    ]);
+    expect(plain.map((e) => e.type)).toEqual(["repo/facts"]);
+  });
+
+  it("tells a restored repository's labels and milestones, then each issue and pull with everyone it has had, a page at a time, and nobody else", async () => {
+    const COUNT = ReplicationOps.RETELL_PAGE + 1;
+    const out = await withRepo(async (access, sent) => {
+      const { context } = access;
+      const { sql } = context;
+      // As a restore leaves them: rows, and a log that never sends them.
+      sql.exec("INSERT INTO labels (name, created_at) VALUES ('Bug', 1)");
+      for (let n = 1; n <= COUNT; n++) {
+        sql.exec(
+          "INSERT INTO issue_numbers (number, kind, at) VALUES (?, 'issue', 1)",
+          n,
+        );
+        sql.exec(
+          "INSERT INTO issues (number, is_pull, title, author_id, author_relation, state, created_at, updated_at) VALUES (?, 0, 't', ?, 'OWNER', 'open', 1, 1)",
+          n,
+          OWNER,
+        );
+      }
+      sql.exec("INSERT INTO issue_labels (number, label_id) VALUES (2, 1)");
+      IssuesSql.insertMilestone(
+        sql,
+        {
+          title: "v1",
+          description: null,
+          dueOn: null,
+          state: "open",
+          creator: { accountId: OWNER, ownerId: null },
+        },
+        1,
+      );
+      sql.exec("UPDATE issues SET milestone = 1 WHERE number = 2");
+      for (let id = 1; id <= Ingest.MAX_PEOPLE + 1; id++)
+        sql.exec(
+          "INSERT INTO issue_mentions (number, account_id) VALUES (2, ?)",
+          id,
+        );
+      const comment = (number: number, author: number, deletedAt?: number) =>
+        sql.exec(
+          "INSERT INTO issue_comments (number, author_id, author_relation, body, created_at, deleted_at) VALUES (?, ?, 'NONE', 'x', 1, ?)",
+          number,
+          author,
+          deletedAt ?? null,
+        );
+      // A thread longer than a page: PERSON on both, OWNER only past the first. Neither a deleted
+      // comment's author nor the ghost is told.
+      for (let i = 0; i < ReplicationOps.RETELL_PAGE; i++) comment(2, PERSON);
+      comment(2, PERSON);
+      comment(2, OWNER);
+      comment(2, AGENT, 1);
+      comment(2, 0);
+      comment(3, AGENT);
+      const waiting = (): ReplicationOps.RetellMessage | undefined => {
+        const row = sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'replication/retell'",
+          )
+          .toArray()[0];
+        sql.exec("DELETE FROM actor_queue WHERE type = 'replication/retell'");
+        return row === undefined
+          ? undefined
+          : (JSON.parse(row.payload) as ReplicationOps.RetellMessage);
+      };
+      context.storage.transactionSync(() => {
+        ReplicationOps.retell(context);
+      });
+      const steps: string[] = [];
+      for (let m = waiting(); m !== undefined; m = waiting()) {
+        steps.push(m.part + " " + m.after.join("/"));
+        ReplicationOps.retellQueued(context, m);
+      }
+      await flush(access);
+      return {
+        steps,
+        events: sentToTenant(sent),
+        inboxes: sent.filter((s) => s.kind === "inbox").length,
+      };
+    });
+    expect(out.steps).toEqual([
+      "labels 0/0",
+      "milestones 0/0",
+      "entries 0/0",
+      "entries " + String(ReplicationOps.RETELL_PAGE) + "/0",
+      "commenters 0/0",
+      "commenters 2/" + String(ReplicationOps.RETELL_PAGE),
+      "mentioned 0/0",
+      "mentioned 2/" + String(Ingest.MAX_PEOPLE),
+    ]);
+    expect(out.inboxes).toBe(0);
+    expect(out.events[0]).toMatchObject({
+      type: "repo/label",
+      label: { name: "Bug" },
+    });
+    expect(out.events[1]).toMatchObject({
+      type: "repo/milestone",
+      milestone: { number: 1, title: "v1", deleted: false },
+    });
+    const entries = out.events.filter((e) => e.type === "review/upsert");
+    expect(entries.map((e) => e.entry.number)).toEqual(
+      Array.from({ length: COUNT }, (_, i) => i + 1),
+    );
+    expect(entries[1]?.entry.labelIds).toEqual([1]);
+    expect(entries.slice(0, 2).map((e) => e.entry.milestone)).toEqual([
+      null,
+      1,
+    ]);
+    // Everyone, past what one event holds.
+    const people = out.events.filter((e) => e.type === "review/people");
+    expect(
+      people.map((e) => [e.number, e.mentioned.length, e.commenters]),
+    ).toEqual([
+      [2, 0, [PERSON]],
+      [2, 0, [PERSON, OWNER]],
+      [3, 0, [AGENT]],
+      [2, Ingest.MAX_PEOPLE, []],
+      [2, 1, []],
+    ]);
+    // Every entry comes before anyone of it: the Tenant adds nobody to one it hasn't.
+    expect(out.events.map((e) => e.type)).toEqual([
+      "repo/label",
+      "repo/milestone",
+      ...entries.map((e) => e.type),
+      ...people.map((e) => e.type),
+    ]);
+  });
+
+  it("tells nothing again from a wiki: its Tenant lists none of it", async () => {
+    const queued = await withRepo(({ context }) => {
+      context.sql.exec("UPDATE repo SET wiki_of = 1");
+      ReplicationOps.retell(context);
+      return context.sql
+        .exec("SELECT 1 FROM actor_queue WHERE type = 'replication/retell'")
+        .toArray().length;
+    });
+    expect(queued).toBe(0);
   });
 
   it("sends the facts from the ref-write door for every writer, the merge queue's too, and pushed_at only for a push", async () => {

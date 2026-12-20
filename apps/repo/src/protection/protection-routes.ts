@@ -5,6 +5,7 @@
 import {
   anonymous,
   FRONTS,
+  job,
   principal,
   service,
   type Route,
@@ -20,7 +21,7 @@ const PROTECTION_ROUTES: readonly Route[] = [
     aspect: "protection",
     method: "GET",
     path: "/rules",
-    accepts: [anonymous, principal, COLLAB],
+    accepts: [anonymous, principal, job, COLLAB],
     subrequests: 2,
     summary:
       "Every protected pattern with its rule (contents:read), for GitHub's rulesets and the rules on a branch: {rules: Protection.Val[], actors}. With ?actors=1, actors says whether the caller may change the rules (rules:admin), for a ruleset's bypass_actors; else false.",
@@ -53,7 +54,11 @@ const PROTECTION_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Write the pattern's rule, protecting it if it wasn't (rules:admin): Protection.RuleWrite, bypass teams by slug. 200 with Protection.Val. Open pulls, auto-merge and merge queues it covers are redone in the background.",
-    rows: { read: 28, written: 14 },
+    // A rule moved to a new pattern deletes the old row and writes the new one, each with its audit entry
+    // and the number index, then queues the redo of what it covers: 60 R / 34 W past the floor in the
+    // system suite's rulesets test (2026-12-20), and a quarter more. Rules are capped at MAX_RULES and one
+    // write moves at most one, so it doesn't grow.
+    rows: { read: 80, written: 44 },
   },
   {
     aspect: "protection",

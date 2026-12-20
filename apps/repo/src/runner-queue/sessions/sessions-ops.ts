@@ -3,11 +3,13 @@
 // Every move the runner made, rather than one githost asked for, is told to the agent's Account
 // through the outbox.
 import type { RanOn } from "@githost/lib/agent-model";
+import type { RemoteControlLink } from "@githost/lib/remote-control";
 import { failedCause } from "@githost/lib/failed-turn";
 import * as OutboxActor from "../outbox/outbox-actor.ts";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
+import * as LinkOps from "../link/link-ops.ts";
 import * as RunnerSql from "../runner-queue-sql.ts";
 import * as SessionsSql from "./sessions-sql.ts";
 
@@ -23,6 +25,8 @@ interface MoveOptions {
   readonly until?: number | undefined;
   /** Its Remote Control link, as its runner said it (an ack or a report): told only when it's new. */
   readonly remoteControlUrl?: string | undefined;
+  /** Whether that link is live, as a report said it: told only when it's new. */
+  readonly remoteControlLink?: RemoteControlLink | undefined;
   /**
    * Out of stopping into `state`: a renewal its runner never answered, whose old session was never
    * ended there (jobs-ops.ts finish). Nothing else leaves stopping but for ended.
@@ -34,6 +38,8 @@ interface MoveOptions {
   readonly incident?: string | undefined;
   /** Asleep because its machine stopped under its turn, and how: its Account wakes it (cut-ops.ts). */
   readonly cut?: string | undefined;
+  /** Stopping because a person asked its runner to stop everything it runs: their account (githost#245). */
+  readonly by?: number | undefined;
 }
 
 function tellOf(
@@ -54,12 +60,28 @@ function tellOf(
       kept: o.kept ?? null,
       until: o.until ?? null,
       remoteControlUrl: s.remoteControlUrl,
+      remoteControlLink: SessionsSql.linkOfRow(s.remoteControlLink),
       ran: SessionsSql.ranOfRow(s.ran),
       incident: o.incident ?? null,
       cut: o.cut,
+      by: o.by,
     },
     now,
   );
+}
+
+/**
+ * A session a person's stop moved to stopping (quietly, as every stop githost asks for): told to its
+ * agent's Account all the same, with who asked, since that Account didn't ask (jobs-ops.ts stopAll).
+ */
+function tellStopping(
+  context: Ctx.Context,
+  id: string,
+  by: number,
+  now: number,
+): void {
+  const s = SessionsSql.selectSession(context.sql, id);
+  if (s?.state === "stopping") tellOf(context, s, { by }, now);
 }
 
 /**
@@ -83,10 +105,14 @@ function moveSession(
     o.remoteControlUrl === undefined
       ? undefined
       : SessionsSql.setRemoteControlUrl(sql, id, o.remoteControlUrl);
-  // So is what it ran on: the row read last has both.
+  // So are whether the link is live and what it ran on: the row read last has them all.
+  const link =
+    o.remoteControlLink === undefined
+      ? undefined
+      : SessionsSql.setRemoteControlLink(sql, id, o.remoteControlLink);
   const ran =
     o.ran === undefined ? undefined : SessionsSql.setRan(sql, id, o.ran);
-  const noted = ran ?? linked;
+  const noted = ran ?? link ?? linked;
   if (before.state === "stopping" && state !== "ended" && o.unstop !== true) {
     if (o.nativeId !== undefined) {
       const named = SessionsSql.setNativeId(sql, id, o.nativeId);
@@ -250,6 +276,8 @@ function asleepAs(
 
 /** A disk free this far from what's stored is written: what's read of a runner once it's gone. */
 const DISK_STEP = 1 << 30;
+/** How old the stored time of a connected computer's last report may grow: its socket says it's there. */
+const SEEN_STEP_MS = 3_600_000;
 /** A folder this far from its stored size (or a tenth of it, if more) is written. */
 const FOLDER_STEP = 256 << 20;
 
@@ -265,8 +293,10 @@ function moved(
 
 /**
  * A report heard: held in memory (`context.heard`), and written only when what's stored would
- * mislead once the object is gone (MECHANISMS.md rule 3). So the first report since the object
- * started writes (the runner row and its folders), and after it only a change: whether it keeps
+ * mislead once the object is gone (the wiki's What-githost-may-cost, rule 3). So the first report since the object
+ * started writes (the runner row and its folders), unless the computer's socket is open: between an idle
+ * one's reports this object sleeps, so each is the first since it started, and it's held to what's
+ * stored, written once that's SEEN_STEP_MS old. Past that only a change: whether it keeps
  * budgets, what stands on it (its conditions), its disk free by DISK_STEP, its folders' set or one's size by FOLDER_STEP. A report
  * that changes nothing writes nothing.
  */
@@ -283,9 +313,16 @@ function noteHeard(
     agent: f.agent.toLowerCase(),
     bytes: f.bytes,
   }));
-  let storedDiskFree = before?.storedDiskFree ?? null;
+  const { seenAt } = context.entity;
+  const fresh =
+    before === undefined &&
+    (seenAt === null ||
+      now - seenAt > SEEN_STEP_MS ||
+      !LinkOps.connected(context));
+  let storedDiskFree =
+    before === undefined ? context.entity.diskFree : before.storedDiskFree;
   if (
-    before === undefined ||
+    fresh ||
     report.budgets !== context.entity.budgets ||
     !sameConditions(conditions, context.entity.conditions) ||
     moved(storedDiskFree, diskFree, DISK_STEP)
@@ -300,13 +337,13 @@ function noteHeard(
     if (entity !== undefined) context.entity = entity;
     storedDiskFree = diskFree;
   }
-  let storedFolders = before?.storedFolders;
+  let storedFolders =
+    before?.storedFolders ??
+    new Map(SessionsSql.selectFolders(sql).map((f) => [f.agent, f.bytes]));
   if (
-    storedFolders === undefined ||
+    fresh ||
     storedFolders.size !== folders.length ||
-    folders.some((f) =>
-      moved(storedFolders?.get(f.agent), f.bytes, FOLDER_STEP),
-    )
+    folders.some((f) => moved(storedFolders.get(f.agent), f.bytes, FOLDER_STEP))
   ) {
     SessionsSql.replaceFolders(sql, folders, now);
     storedFolders = new Map(folders.map((f) => [f.agent, f.bytes]));
@@ -382,6 +419,7 @@ function reconcile(
             // Said again each report: only a new one is a move.
             nativeId: s.native_id === mine.nativeId ? undefined : s.native_id,
             remoteControlUrl: s.remote_control_url,
+            remoteControlLink: s.remote_control_link,
             ran: s.ran,
           });
     if (m !== undefined) moved.push(m);
@@ -396,4 +434,11 @@ function reconcile(
 }
 
 export type { MoveOptions };
-export { moveSession, reconcile, saySleepsWhy, sessionState, withHeard };
+export {
+  moveSession,
+  reconcile,
+  saySleepsWhy,
+  sessionState,
+  tellStopping,
+  withHeard,
+};

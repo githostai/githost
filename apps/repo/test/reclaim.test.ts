@@ -5,6 +5,7 @@
 import { actOf } from "./fixtures/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub, SqlStorage } from "@cloudflare/workers-types";
 import type { Claims } from "@githost/lib/claims";
 import { describe, expect, it, vi } from "vitest";
@@ -35,11 +36,14 @@ import * as RefsOps from "../src/refs/refs-ops.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
-import { listPack } from "./fixtures/packs.ts";
+import { listPack, writePacksByHand } from "./fixtures/packs.ts";
 import { moveRef } from "./fixtures/ref-moves.ts";
 import { noEngine, attest, rootsRead } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+
+/** A reachable set no job here asked for: a scan that reports it leaves the set in force as it was. */
+const UNASKED_REACH = "r0/unasked.reach";
 
 function stub(repoId: number): DurableObjectStub<RepoDomain> {
   return env.RepoDomain.getByName(
@@ -52,7 +56,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -114,7 +118,7 @@ async function repository(
 ): Promise<string[]> {
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
     instance.ports = {
-      ...instance.portsOf(),
+      ...instance.portsOf(reads(env.directory)),
       engine: {
         ...noEngine,
         async putRoots(_granted, key, roots, bytes) {
@@ -203,6 +207,7 @@ async function reportAndSwap(
   repoId: number,
   req: JobRequest,
   result: PackJobReport["result"],
+  ownStep = false,
 ): Promise<void> {
   const report: PackJobReport = {
     repo: "r" + String(repoId),
@@ -214,6 +219,9 @@ async function reportAndSwap(
   expect((await post(repoId, req.job_id, report)).status).toBe(200);
   await inRepo(repoId, async (c) => {
     await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
+    // A test that takes the next step itself (step) after changing something: the object's own
+    // alarm, which the swap armed, would otherwise take it between visits, before the change.
+    if (ownStep) await c.storage.deleteAlarm();
   });
 }
 
@@ -287,8 +295,11 @@ describe("reclaim and repack", () => {
     await step(9266);
     expect(started.map((r) => r.job.kind)).toEqual(["scan"]);
     started.length = 0;
-    // The last job was a reclaim step, and a repack is due and queued: reclaim waits its turn.
-    await inRepo(9266, (c) => {
+    // The last job was a reclaim step, and a repack is due and queued: reclaim waits its turn. In one
+    // visit, with the object's own alarm off: between two, it could take the repack first, and reclaim
+    // would rightly go.
+    await inRepo(9266, async (c) => {
+      await c.storage.deleteAlarm();
       c.sql.exec("DELETE FROM pack_jobs");
       ended(c.sql, "s-1", "scan", 1);
       QueueSql.enqueue(
@@ -296,8 +307,9 @@ describe("reclaim and repack", () => {
         { type: "packs/repack" },
         { priority: Queue.PRIORITY_BACKGROUND },
       );
+      ReclaimOps.markReclaim(c.sql, Date.now());
+      await ReclaimOps.reclaim(c);
     });
-    await step(9266);
     expect(started).toEqual([]);
     // The repack went (here, as one that ended): reclaim goes now.
     await inRepo(9266, (c) => {
@@ -371,7 +383,11 @@ describe("reclaim and repack", () => {
         hidden: false,
       });
       // A visible pack's rewrite marks nothing.
-      c.sql.exec("UPDATE packs SET duplicates = 0 WHERE key = ?", later);
+      writePacksByHand(
+        c.sql,
+        "UPDATE packs SET duplicates = 0 WHERE key = ?",
+        later,
+      );
       PacksSql.replaceInPlace(c.sql, p1, {
         key: "r9268/1700000000008-p1.pack",
         objects: 9,
@@ -461,6 +477,7 @@ describe("reclaim", () => {
             bytes: 1000,
             live: 500,
             unreachable: 500,
+            hidden: 0,
             duplicates: 0,
           },
         ],
@@ -513,7 +530,11 @@ describe("reclaim", () => {
         reach: null,
         fresh: [p0, p1],
       });
-      c.sql.exec("UPDATE packs SET stray = 'unknown' WHERE key = ?", p1);
+      writePacksByHand(
+        c.sql,
+        "UPDATE packs SET stray = 'unknown' WHERE key = ?",
+        p1,
+      );
       expect(PacksSql.selectReadable(c.sql)).toEqual({
         reach: null,
         fresh: [p0],
@@ -523,7 +544,6 @@ describe("reclaim", () => {
     const scan = started[0];
     if (scan?.job.kind !== "scan") throw new Error("no scan started");
     const reach = scan.job.reach;
-    if (reach === undefined) throw new Error("no set asked for");
     expect(reach).toMatch(/^r9250\/[0-9]+-[0-9a-f-]+\.reach$/);
     // A push lands while it runs: after its roots were copied, so it's no part of the set.
     const p2 = "r9250/1700000000009-p2.pack";
@@ -550,18 +570,24 @@ describe("reclaim", () => {
       bytes: 1000,
       live: 1000 - unreachable,
       unreachable,
+      hidden: 0,
       duplicates: 0,
     });
-    await reportAndSwap(9250, scan, {
-      ok: true,
-      kind: "scan",
-      value: {
-        packs: [live(p0, 0), live(p1, 400)],
-        reachable: 25,
-        missing: 0,
-        reach,
+    await reportAndSwap(
+      9250,
+      scan,
+      {
+        ok: true,
+        kind: "scan",
+        value: {
+          packs: [live(p0, 0), live(p1, 400)],
+          reachable: 25,
+          missing: 0,
+          reach,
+        },
       },
-    });
+      true,
+    );
     await inRepo(9250, (c) => {
       expect(PacksSql.selectReach(c.sql)?.key).toBe(reach);
       expect(garbageAll(c.sql)).not.toContain(reach);
@@ -591,8 +617,7 @@ describe("reclaim", () => {
     });
     await step(9250);
     const again = started[1];
-    if (again?.job.kind !== "scan" || again.job.reach === undefined)
-      throw new Error("no second scan");
+    if (again?.job.kind !== "scan") throw new Error("no second scan");
     const second = again.job.reach;
     await reportAndSwap(9250, again, {
       ok: true,
@@ -601,6 +626,7 @@ describe("reclaim", () => {
         packs: [live(p0, 0), live(p2, 0)],
         reachable: 26,
         missing: 0,
+        reach: UNASKED_REACH,
       },
     });
     await inRepo(9250, (c) => {
@@ -619,14 +645,14 @@ describe("reclaim", () => {
     if (p0 === undefined || p1 === undefined) throw new Error("two packs");
     await step(9272);
     const scan = started[0];
-    if (scan?.job.kind !== "scan" || scan.job.reach === undefined)
-      throw new Error("no scan started");
+    if (scan?.job.kind !== "scan") throw new Error("no scan started");
     const reach = scan.job.reach;
     const live = (key: string, unreachable: number) => ({
       key,
       bytes: 1000,
       live: 1000 - unreachable,
       unreachable,
+      hidden: 0,
       duplicates: 0,
     });
     await reportAndSwap(9272, scan, {
@@ -731,15 +757,21 @@ describe("reclaim", () => {
     if (p0 === undefined) throw new Error("one pack");
     await step(9262);
     const scan = started[0];
-    if (scan?.job.kind !== "scan" || scan.job.reach === undefined)
-      throw new Error("no scan started");
+    if (scan?.job.kind !== "scan") throw new Error("no scan started");
     const reach = scan.job.reach;
     await reportAndSwap(9262, scan, {
       ok: true,
       kind: "scan",
       value: {
         packs: [
-          { key: p0, bytes: 1000, live: 1000, unreachable: 0, duplicates: 0 },
+          {
+            key: p0,
+            bytes: 1000,
+            live: 1000,
+            unreachable: 0,
+            hidden: 0,
+            duplicates: 0,
+          },
         ],
         reachable: 10,
         missing: 0,
@@ -900,13 +932,13 @@ describe("reclaim", () => {
     if (p0 === undefined || p1 === undefined) throw new Error("two packs");
     await step(9264);
     const scan = started[0];
-    if (scan?.job.kind !== "scan" || scan.job.reach === undefined)
-      throw new Error("no scan started");
+    if (scan?.job.kind !== "scan") throw new Error("no scan started");
     const live = (key: string, unreachable: number) => ({
       key,
       bytes: 1000,
       live: 1000 - unreachable,
       unreachable,
+      hidden: 0,
       duplicates: 0,
     });
     await reportAndSwap(9264, scan, {
@@ -990,7 +1022,7 @@ describe("reclaim", () => {
       await ReclaimOps.reclaim(c);
     });
     const second = started[3];
-    if (second?.job.kind !== "scan" || second.job.reach === undefined)
+    if (second?.job.kind !== "scan")
       throw new Error("no scan between the rewrites");
     const secondReach = second.job.reach;
     expect(rootsOf(second.job)).toContain(oid(10));
@@ -1042,11 +1074,13 @@ describe("reclaim", () => {
       bytes: 1000,
       live: 1000 - unreachable,
       unreachable,
+      hidden: 0,
       duplicates: 0,
     });
     // Both hold a refused ref's commits, as far as anyone knew: p2's are reached after all.
     await inRepo(9201, (c) => {
-      c.sql.exec(
+      writePacksByHand(
+        c.sql,
         "UPDATE packs SET stray = 'unknown' WHERE key IN (?, ?)",
         p1,
         p2,
@@ -1059,6 +1093,7 @@ describe("reclaim", () => {
         packs: [live(p0, 0), live(p1, 400), live(p2, 0)],
         reachable: 25,
         missing: 0,
+        reach: UNASKED_REACH,
       },
     });
     await inRepo(9201, async (c) => {
@@ -1143,12 +1178,32 @@ describe("reclaim", () => {
       const none = new Set<string>();
       expect(PacksSql.selectForgetNow(c.sql, none, at - 60_000)).toEqual([]);
       expect(PacksSql.selectForgetNow(c.sql, none, at + 1)).toEqual([p1]);
+      // Within it or past it, without reading each key's garbage row: every push and fetch makes a grant.
+      const asked: string[] = [];
+      const watched = new Proxy(c.sql, {
+        get(target, key, receiver) {
+          const value: unknown = Reflect.get(target, key, receiver);
+          if (key !== "exec" || typeof value !== "function") return value;
+          return (query: string, ...bindings: unknown[]): unknown => {
+            asked.push(query);
+            return Reflect.apply(value, target, [query, ...bindings]);
+          };
+        },
+      });
+      expect(PacksSql.selectForgetNow(watched, none, at + 1)).toEqual([p1]);
+      expect(PacksSql.selectForgetNow(watched, none, at - 60_000)).toEqual([]);
+      expect(asked.filter((q) => q.includes("pack_garbage"))).toEqual([]);
       expect(PacksSql.selectForgetNow(c.sql, new Set([p1]), at + 1)).toEqual(
         [],
       );
+      // A list kept without the recent row (from before it, or restored without it) is judged by
+      // its keys' garbage rows: held back within the hold all the same.
+      c.sql.exec("DELETE FROM pack_work WHERE name = 'forget-recent'");
+      expect(PacksSql.selectForgetNow(c.sql, none, at - 60_000)).toEqual([]);
+      expect(PacksSql.selectForgetNow(c.sql, none, at + 1)).toEqual([p1]);
       // Its garbage row gone, deleted from R2 long since: named still, until the engine says so.
       c.sql.exec("DELETE FROM pack_garbage WHERE key = ?", p1);
-      expect(PacksSql.selectForgetNow(c.sql, none, Date.now())).toEqual([p1]);
+      expect(PacksSql.selectForgetNow(c.sql, none, at + 1)).toEqual([p1]);
     });
   });
 
@@ -1205,6 +1260,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 500,
               unreachable: 500,
+              hidden: 0,
               duplicates: 0,
             },
           ],
@@ -1350,25 +1406,16 @@ describe("reclaim", () => {
         objects: 4,
         bytes: 400,
         deduplicated: 0,
-        kept:
-          first.kept === undefined
-            ? null
-            : { key: first.kept, objects: 2, bytes: 50 },
+        kept: { key: first.kept, objects: 2, bytes: 50 },
         extras: [],
       },
     });
     await inRepo(9202, (c) => {
       const list = PacksSql.select(c.sql);
-      expect(list.map((p) => p.key)).toEqual([
-        keys[0],
-        first.key,
-        ...(first.kept === undefined ? [] : [first.kept]),
-      ]);
+      expect(list.map((p) => p.key)).toEqual([keys[0], first.key, first.kept]);
       expect(garbage(c.sql)).toEqual([pick]);
       // What was set apart is marked until a scan finds no visible root reaches into it: a ref
       // that came to while the rewrite ran (a kept tip restored, a branch at its parent) would.
-      if (first.kept === undefined)
-        throw new Error("a rewrite that keeps apart");
       expect(list.at(-1)).toMatchObject({ hidden: true, stray: ["unknown"] });
     });
   });
@@ -1398,7 +1445,7 @@ describe("reclaim", () => {
     const parts = (req: JobRequest | undefined): [string[], string[]] => {
       if (req?.job.kind !== "scan") throw new Error("no scan started");
       const lines = linesOf(req.job);
-      const shown = req.job.visible ?? 0;
+      const shown = req.job.visible;
       return [lines.slice(0, shown).sort(), lines.slice(shown)];
     };
     // The first sync of this many roots takes more than one step.
@@ -1465,7 +1512,7 @@ describe("reclaim", () => {
     });
     const visible = { ...row(1000, 0), key: p0 };
     await inRepo(9290, (c) => {
-      c.sql.exec("UPDATE packs SET hidden = 1 WHERE key = ?", p1);
+      writePacksByHand(c.sql, "UPDATE packs SET hidden = 1 WHERE key = ?", p1);
       const stray = () => PacksSql.select(c.sql).map((p) => p.stray ?? null);
       // Listed unmarked, yet a visible root reaches 400 bytes of it: marked, even by a scan that
       // may clear marks, so a fetch's grant lists the hidden packs again.
@@ -1496,6 +1543,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 0,
               unreachable: 1000,
+              hidden: 0,
               duplicates: 0,
             },
           ],
@@ -1546,7 +1594,7 @@ describe("reclaim", () => {
     });
   });
 
-  // rev-engine's E1: a rewrite leaves to an older pack what it holds; a repack that merged that
+  // A rewrite leaves to an older pack what it holds; a repack that merged that
   // older pack while the pick was still listed left out what the pick held. Both swapped, the
   // object was in no pack. Two ways in: a rewrite kept to collect again (a lost start, a moved root)
   // while a repack ran, and a job reported but not yet swapped, which counted as not running.
@@ -1566,6 +1614,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 0,
               unreachable: 1000,
+              hidden: 0,
               duplicates: 0,
             },
           ],
@@ -1627,6 +1676,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 0,
               unreachable: 1000,
+              hidden: 0,
               duplicates: 0,
             },
           ],
@@ -1681,6 +1731,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 0,
               unreachable: 1000,
+              hidden: 0,
               duplicates: 0,
             },
           ],
@@ -1782,10 +1833,18 @@ describe("reclaim", () => {
       kind: "scan",
       value: {
         packs: [
-          { key: p0, bytes: 1000, live: 1000, unreachable: 0, duplicates: 0 },
+          {
+            key: p0,
+            bytes: 1000,
+            live: 1000,
+            unreachable: 0,
+            hidden: 0,
+            duplicates: 0,
+          },
         ],
         reachable: 1,
         missing: 0,
+        reach: UNASKED_REACH,
       },
     };
     // A scan that settles: the stray cadence now runs from it.
@@ -1880,11 +1939,13 @@ describe("reclaim", () => {
             bytes: 1000,
             live: 400,
             unreachable: 600,
+            hidden: 0,
             duplicates: 0,
           },
         ],
         reachable: 1,
         missing: 0,
+        reach: UNASKED_REACH,
       },
     });
     const done = (req: JobRequest | undefined) => {
@@ -1961,11 +2022,13 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 0,
               unreachable: 1000,
+              hidden: 0,
               duplicates: 0,
             },
           ],
           reachable: 1,
           missing: 0,
+          reach: UNASKED_REACH,
         },
       });
     } finally {
@@ -1997,11 +2060,13 @@ describe("reclaim", () => {
             bytes: 1000,
             live: 400,
             unreachable: 600,
+            hidden: 0,
             duplicates: 0,
           },
         ],
         reachable: 1,
         missing: 0,
+        reach: UNASKED_REACH,
       },
     });
     // A push between the list stored for the scan and the rewrite: the rewrite has it only in its
@@ -2171,8 +2236,9 @@ describe("reclaim", () => {
     await inRepo(9205, (c) => {
       c.storage.transactionSync(() => {
         ForksSql.setNetwork(c.sql, 7);
-        c.sql.exec("UPDATE packs SET seq = seq + 1");
-        c.sql.exec(
+        writePacksByHand(c.sql, "UPDATE packs SET seq = seq + 1");
+        writePacksByHand(
+          c.sql,
           "INSERT INTO packs (seq, key, objects, bytes, duplicates, agent, at) VALUES (1, ?, 10, 1000, 0, 'acme', 1)",
           borrowed,
         );
@@ -2184,6 +2250,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 0,
               unreachable: 1000,
+              hidden: 0,
               duplicates: 0,
             },
             {
@@ -2191,6 +2258,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 900,
               unreachable: 100,
+              hidden: 0,
               duplicates: 0,
             },
           ],
@@ -2209,7 +2277,8 @@ describe("reclaim", () => {
     await inRepo(9207, (c) => {
       c.storage.transactionSync(() => {
         ForksSql.setNetwork(c.sql, 8);
-        c.sql.exec(
+        writePacksByHand(
+          c.sql,
           "INSERT INTO packs (key, objects, bytes, duplicates, agent, at) VALUES ('r9105/old.pack', 10, 1000, 0, 'acme', 1)",
         );
         PacksSql.replaceLive(
@@ -2220,6 +2289,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 0,
               unreachable: 1000,
+              hidden: 0,
               duplicates: 0,
             },
             {
@@ -2227,6 +2297,7 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 1000,
               unreachable: 0,
+              hidden: 0,
               duplicates: 0,
             },
           ],
@@ -2242,7 +2313,7 @@ describe("reclaim", () => {
     const started: JobRequest[] = [];
     await repository(9206, 1, started);
     await runInDurableObject(stub(9206), async (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       const { sql } = context;
       sql.exec(
@@ -2319,7 +2390,7 @@ describe("reclaim", () => {
     expect(await asked.json()).toMatchObject({ kept: 1 });
 
     await runInDurableObject(stub(9221), async (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       await instance.alarm();
       expect(context.sql.exec("SELECT 1 FROM kept_tips").toArray()).toEqual([]);
@@ -2331,14 +2402,22 @@ describe("reclaim", () => {
       kind: "scan",
       value: {
         packs: [
-          { key: p0, bytes: 1000, live: 1000, unreachable: 0, duplicates: 0 },
+          {
+            key: p0,
+            bytes: 1000,
+            live: 1000,
+            unreachable: 0,
+            hidden: 0,
+            duplicates: 0,
+          },
         ],
         reachable: 10,
         missing: 0,
+        reach: UNASKED_REACH,
       },
     });
     await runInDurableObject(stub(9221), async (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       context.sql.exec(
         "UPDATE actor_queue SET scheduled = 0, heldUntil = NULL",
@@ -2431,11 +2510,13 @@ describe("reclaim", () => {
               bytes: 1000,
               live: 900,
               unreachable: 100,
+              hidden: 0,
               duplicates: 0,
             },
           ],
           reachable: 9,
           missing: 0,
+          reach: UNASKED_REACH,
         },
       });
       expect(await ahead()).toEqual(["packs/swap", "packs/reclaim"]);
@@ -2443,7 +2524,14 @@ describe("reclaim", () => {
       report(started[1], {
         ok: true,
         kind: "rewrite",
-        value: { key, objects: 9, bytes: 900, deduplicated: 0, extras: [] },
+        value: {
+          key,
+          objects: 9,
+          bytes: 900,
+          deduplicated: 0,
+          extras: [],
+          kept: null,
+        },
       });
       expect((await ahead())[0]).toBe("packs/swap");
       expect(PacksSql.select(c.sql).map((p) => p.key)).toEqual([key]);
@@ -2488,10 +2576,12 @@ describe("reclaim", () => {
         bytes: 1000,
         live: 1000 - n,
         unreachable: n,
+        hidden: 0,
         duplicates: 0,
       })),
       reachable: 9,
       missing: 0,
+      reach: UNASKED_REACH,
     },
   });
 
@@ -2522,8 +2612,22 @@ describe("reclaim", () => {
       PacksSql.replaceLive(
         c.sql,
         [
-          { key: p0, bytes: 1000, live: 900, unreachable: 100, duplicates: 0 },
-          { key: p1, bytes: 1000, live: 1000, unreachable: 0, duplicates: 0 },
+          {
+            key: p0,
+            bytes: 1000,
+            live: 900,
+            unreachable: 100,
+            hidden: 0,
+            duplicates: 0,
+          },
+          {
+            key: p1,
+            bytes: 1000,
+            live: 1000,
+            unreachable: 0,
+            hidden: 0,
+            duplicates: 0,
+          },
         ],
         Date.now() - 60_000,
       );
@@ -2656,8 +2760,22 @@ describe("reclaim's state (GET /packs/reclaim)", () => {
       PacksSql.replaceLive(
         c.sql,
         [
-          { key: p0, bytes: 1000, live: 1000, unreachable: 0, duplicates: 0 },
-          { key: p1, bytes: 1000, live: 600, unreachable: 400, duplicates: 0 },
+          {
+            key: p0,
+            bytes: 1000,
+            live: 1000,
+            unreachable: 0,
+            hidden: 0,
+            duplicates: 0,
+          },
+          {
+            key: p1,
+            bytes: 1000,
+            live: 600,
+            unreachable: 400,
+            hidden: 0,
+            duplicates: 0,
+          },
         ],
         at,
       );

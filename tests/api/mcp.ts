@@ -50,8 +50,6 @@ const TOOLS = [
   "delete_comment",
   "repos",
   "create_repository",
-  "record",
-  "project",
   "read_file",
   "list_tree",
   "log",
@@ -67,9 +65,12 @@ const TOOLS = [
   "project_view",
   "project_archived",
   "project_add_field",
+  "project_change_field",
   "project_add_item",
   "project_set_item",
   "project_save_view",
+  "project_status_updates",
+  "project_save_status_update",
   "overlaps",
   "pull_request",
   "pull_files",
@@ -90,6 +91,7 @@ const TOOLS = [
   "receipts",
   "session",
   "whoami",
+  "set_bio",
   "report_usage",
   "status_since",
   "begin_session",
@@ -103,7 +105,6 @@ const TOOLS = [
   "statuses",
   "timeline",
   "set_goal",
-  "set_bio",
   "goal_done",
   "answer_goal",
   "cancel_session",
@@ -134,9 +135,11 @@ const WRITES = [
   "remove_archived",
   "promote",
   "project_add_field",
+  "project_change_field",
   "project_add_item",
   "project_set_item",
   "project_save_view",
+  "project_save_status_update",
   "open_pull_request",
   "update_pull_request",
   "review_pull_request",
@@ -147,6 +150,7 @@ const WRITES = [
   "read_notification",
   "ack_delivery",
   "send",
+  "set_bio",
   "report_usage",
   "begin_session",
   "end_session",
@@ -155,7 +159,6 @@ const WRITES = [
   "turn_rest",
   "start_agent",
   "set_goal",
-  "set_bio",
   "goal_done",
   "answer_goal",
   "cancel_session",
@@ -296,7 +299,7 @@ export async function run(t: Helpers): Promise<void> {
         edits: [
           {
             path: ".githost/config",
-            content: "status: STATUS.md\nprojects: [projects/]\n",
+            content: "roles: team\n",
           },
           { path: "STATUS.md", content: "# Status\n\nAll well.\n" },
           { path: "projects/alpha/STATUS.md", content: "Alpha is starting.\n" },
@@ -399,12 +402,10 @@ export async function run(t: Helpers): Promise<void> {
 
   // Each tool against its route: the same data, and exactly the route's subrequests. Each pick
   // declares the shape it reads.
-  type Recorded = { status: { markdown: string } };
   type Oid = { oid: string };
   type Named = { name: string };
   type Pull = { number: number; title: string; head: { ref: string } };
   type Searched = { total_count: number; incomplete_results: boolean };
-  const R = `/api/repos/${repo}`;
   const V = `/api/v3/repos/acceptance/${name}`;
   const same = async <S, J>(
     toolName: string,
@@ -427,24 +428,6 @@ export async function run(t: Helpers): Promise<void> {
     );
   };
   await check("mcp: each read tool is its route: same answer", async () => {
-    // The record summary is computed after the push: wait for it.
-    for (let i = 0; i < 100; i++) {
-      const r = await call<{ pending: boolean; built_from: string | null }>(
-        "GET",
-        `${R}/record`,
-        { auth: bearer(rd) },
-      );
-      if (r.status === 200 && !r.json.pending && r.json.built_from === tip)
-        break;
-      await new Promise((f) => setTimeout(f, 100));
-    }
-    await same(
-      "record",
-      { repo },
-      `${R}/record`,
-      (o: Recorded) => o.status.markdown,
-      (j: Recorded) => j.status.markdown,
-    );
     await same(
       "read_file",
       { repo, path: "STATUS.md" },
@@ -491,15 +474,8 @@ export async function run(t: Helpers): Promise<void> {
   });
 
   await check(
-    "mcp: a project is its route; an issue is opened, spoken on and its comments edited",
+    "mcp: an issue is opened, spoken on and its comments edited",
     async () => {
-      // The shapes this check reads (docs/api/record.md, docs/api/mcp.md).
-      type Page = {
-        built_from: string | null;
-        project: { path: string } | null;
-        status: { markdown: string | null } | null;
-        page: string;
-      };
       const poll = async <T>(
         f: () => Promise<T>,
         okf: (v: T) => boolean,
@@ -617,19 +593,6 @@ export async function run(t: Helpers): Promise<void> {
           ),
         `promote: ${noItem.content[0]?.text}`,
       );
-      await same(
-        "project",
-        { repo, path: "projects/alpha" },
-        `${R}/record?project=projects/alpha`,
-        (o: Page) => [o.project?.path, o.status?.markdown],
-        (j: Page) => [j.project?.path, j.status?.markdown],
-      );
-      const pj = (await tool<Page>(rd, "project", { repo, path: "" })).out
-        .structuredContent;
-      expect(
-        pj.page.endsWith(`/acceptance/${name}`),
-        `the root's page ${pj.page}`,
-      );
     },
   );
 
@@ -743,7 +706,6 @@ export async function run(t: Helpers): Promise<void> {
         blobs: Record<string, string>;
       };
       type Logged = { commits: { oid: string }[] };
-      type Brief = Record<string, unknown> & { brief?: boolean };
       const commitError = async (a: Principal, args: Record<string, unknown>) =>
         (await tool<ToolError>(a, "commit_files", { repo, ...args })).out;
 
@@ -957,27 +919,6 @@ export async function run(t: Helpers): Promise<void> {
       expect(
         tip.status !== 200,
         `no branch from the fork's commit: ${tip.status}`,
-      );
-
-      // brief: the top of the record, from the same route.
-      const full = await tool<Brief>(rd, "record", { repo });
-      const brief = await tool<Brief>(rd, "record", { repo, brief: true });
-      const bd = brief.out.structuredContent;
-      eq(
-        [
-          bd.brief,
-          "notes" in bd,
-          "activity" in bd,
-          "branches" in bd,
-          Array.isArray(bd.projects),
-        ],
-        [true, false, false, false, true],
-        "brief: no notes, activity or branches",
-      );
-      expect(
-        (brief.out.content[0]?.text ?? "").length <
-          (full.out.content[0]?.text ?? "").length,
-        "brief is shorter",
       );
     },
   );
@@ -1344,7 +1285,7 @@ export async function run(t: Helpers): Promise<void> {
     const badCall = await rpc(
       { token: "ghp_notarealtokenatall0000000000000000000000000x" },
       "tools/call",
-      { name: "record", arguments: { repo } },
+      { name: "read_file", arguments: { repo, path: "STATUS.md" } },
     );
     eq(badCall.status, 401, "a bad token on tools/call");
     eq(
@@ -1388,7 +1329,7 @@ export async function run(t: Helpers): Promise<void> {
     const nameMism = await rpc(
       rd,
       "tools/call",
-      { name: "record", arguments: { repo } },
+      { name: "read_file", arguments: { repo, path: "STATUS.md" } },
       { headers: { "mcp-name": "log" } },
     );
     eq(
@@ -1746,8 +1687,6 @@ export async function run(t: Helpers): Promise<void> {
         [author, author, author],
         "a draft waits on its author: MCP, GET pull, the list",
       );
-      // Retired: the review index behind GET /api/pulls (parity G-372, A-267: the route is gone;
-      // GitHub's pulls list, read above, says the same waiting_on).
       const dup = await refused(
         w,
         "open_pull_request",

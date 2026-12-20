@@ -1,6 +1,6 @@
 // "What starts agents here" (githost#114): each rule's line says what the agents it started spent,
 // counting a row only when its own owner, asked once, named its agent as one the viewer may read (as
-// "Spent on this", rev-auth on githost#51). A rule since removed keeps its line while it has spend
+// "Spent on this", githost#51). A rule since removed keeps its line while it has spend
 // shown; one with nothing shown doesn't.
 import { test } from "node:test";
 import assert from "node:assert/strict";

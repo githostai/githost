@@ -24,7 +24,7 @@ type Query {
   repositoryOwner(login: String!): RepositoryOwner
   "An issue's or a pull request's URL on this host."
   resource(url: URI!): UniformResourceLocatable
-  "Issues and pull requests of the one repository the query's repo: qualifier names, newest update first."
+  "Issues and pull requests of the one repository the query's repo: qualifier names, newest update first, or by sort:created or sort:updated."
   search(query: String!, type: SearchType!, first: Int, after: String, last: Int, before: String): SearchResultItemConnection!
 }
 
@@ -84,6 +84,9 @@ type Mutation {
   createProjectV2View(input: CreateProjectV2ViewInput!): CreateProjectV2ViewPayload
   updateProjectV2View(input: UpdateProjectV2ViewInput!): UpdateProjectV2ViewPayload
   deleteProjectV2View(input: DeleteProjectV2ViewInput!): DeleteProjectV2ViewPayload
+  createProjectV2StatusUpdate(input: CreateProjectV2StatusUpdateInput!): CreateProjectV2StatusUpdatePayload
+  updateProjectV2StatusUpdate(input: UpdateProjectV2StatusUpdateInput!): UpdateProjectV2StatusUpdatePayload
+  deleteProjectV2StatusUpdate(input: DeleteProjectV2StatusUpdateInput!): DeleteProjectV2StatusUpdatePayload
   "githost's: moves a view among the Project's tabs, as updateProjectV2ItemPosition moves an item (afterId null: first)."
   updateProjectV2ViewPosition(input: UpdateProjectV2ViewPositionInput!): UpdateProjectV2ViewPositionPayload
   updateProjectV2Collaborators(input: UpdateProjectV2CollaboratorsInput!): UpdateProjectV2CollaboratorsPayload
@@ -131,11 +134,12 @@ type UnmarkProjectV2AsTemplatePayload { projectV2: ProjectV2, clientMutationId: 
 input ConvertProjectV2DraftIssueItemToIssueInput { itemId: ID!, repositoryId: ID!, clientMutationId: String }
 type ConvertProjectV2DraftIssueItemToIssuePayload { item: ProjectV2Item, clientMutationId: String }
 input ProjectV2SingleSelectFieldOptionInput { name: String!, color: ProjectV2SingleSelectFieldOptionColor!, description: String, id: String }
+input ProjectV2MultiSelectFieldOptionInput { name: String!, color: ProjectV2SingleSelectFieldOptionColor!, description: String!, id: String }
 input ProjectV2Iteration { title: String!, startDate: Date!, duration: Int!, id: String }
 input ProjectV2IterationFieldConfigurationInput { startDate: Date!, duration: Int!, iterations: [ProjectV2Iteration!]! }
-input CreateProjectV2FieldInput { projectId: ID!, name: String!, dataType: ProjectV2CustomFieldType!, singleSelectOptions: [ProjectV2SingleSelectFieldOptionInput!], iterationConfiguration: ProjectV2IterationFieldConfigurationInput, clientMutationId: String }
+input CreateProjectV2FieldInput { projectId: ID!, name: String!, dataType: ProjectV2CustomFieldType!, singleSelectOptions: [ProjectV2SingleSelectFieldOptionInput!], multiSelectOptions: [ProjectV2MultiSelectFieldOptionInput!], iterationConfiguration: ProjectV2IterationFieldConfigurationInput, clientMutationId: String }
 type CreateProjectV2FieldPayload { projectV2Field: ProjectV2FieldConfiguration, clientMutationId: String }
-input UpdateProjectV2FieldInput { fieldId: ID!, name: String, singleSelectOptions: [ProjectV2SingleSelectFieldOptionInput!], iterationConfiguration: ProjectV2IterationFieldConfigurationInput, clientMutationId: String }
+input UpdateProjectV2FieldInput { fieldId: ID!, name: String, singleSelectOptions: [ProjectV2SingleSelectFieldOptionInput!], multiSelectOptions: [ProjectV2MultiSelectFieldOptionInput!], iterationConfiguration: ProjectV2IterationFieldConfigurationInput, clientMutationId: String }
 type UpdateProjectV2FieldPayload { projectV2Field: ProjectV2FieldConfiguration, clientMutationId: String }
 input DeleteProjectV2FieldInput { fieldId: ID!, clientMutationId: String }
 type DeleteProjectV2FieldPayload { projectV2Field: ProjectV2FieldConfiguration, clientMutationId: String }
@@ -143,6 +147,12 @@ input CreateProjectV2ViewInput { projectId: ID!, name: String!, layout: ProjectV
 type CreateProjectV2ViewPayload { projectV2View: ProjectV2View, clientMutationId: String }
 input UpdateProjectV2ViewInput { viewId: ID!, name: String, layout: ProjectV2ViewLayout, filter: String, configuration: ProjectV2ViewConfigurationInput, clientMutationId: String }
 type UpdateProjectV2ViewPayload { projectV2View: ProjectV2View, clientMutationId: String }
+input CreateProjectV2StatusUpdateInput { projectId: ID!, status: ProjectV2StatusUpdateStatus, startDate: Date, targetDate: Date, body: String, clientMutationId: String }
+type CreateProjectV2StatusUpdatePayload { statusUpdate: ProjectV2StatusUpdate, clientMutationId: String }
+input UpdateProjectV2StatusUpdateInput { statusUpdateId: ID!, status: ProjectV2StatusUpdateStatus, startDate: Date, targetDate: Date, body: String, clientMutationId: String }
+type UpdateProjectV2StatusUpdatePayload { statusUpdate: ProjectV2StatusUpdate, clientMutationId: String }
+input DeleteProjectV2StatusUpdateInput { statusUpdateId: ID!, clientMutationId: String }
+type DeleteProjectV2StatusUpdatePayload { deletedStatusUpdateId: ID, projectV2: ProjectV2, clientMutationId: String }
 input DeleteProjectV2ViewInput { viewId: ID!, clientMutationId: String }
 enum ProjectV2Roles { ADMIN NONE READER WRITER }
 input ProjectV2Collaborator { userId: ID, teamId: ID, role: ProjectV2Roles! }
@@ -160,7 +170,7 @@ input AddProjectV2DraftIssueInput { projectId: ID!, title: String!, body: String
 type AddProjectV2DraftIssuePayload { projectItem: ProjectV2Item, clientMutationId: String }
 input UpdateProjectV2DraftIssueInput { draftIssueId: ID!, title: String, body: String, assigneeIds: [ID!], clientMutationId: String }
 type UpdateProjectV2DraftIssuePayload { draftIssue: DraftIssue, clientMutationId: String }
-input ProjectV2FieldValue { text: String, number: Float, date: Date, singleSelectOptionId: String, iterationId: String }
+input ProjectV2FieldValue { text: String, number: Float, date: Date, singleSelectOptionId: String, multiSelectOptionIds: [String!], iterationId: String }
 input UpdateProjectV2ItemFieldValueInput { projectId: ID!, itemId: ID!, fieldId: ID!, value: ProjectV2FieldValue!, clientMutationId: String }
 type UpdateProjectV2ItemFieldValuePayload { projectV2Item: ProjectV2Item, clientMutationId: String }
 input ClearProjectV2ItemFieldValueInput { projectId: ID!, itemId: ID!, fieldId: ID!, clientMutationId: String }
@@ -451,11 +461,30 @@ type ProjectV2 implements Node & Closable & Updatable {
   field(name: String!): ProjectV2FieldConfiguration
   fields(first: Int, after: String, last: Int, before: String, orderBy: ProjectV2FieldOrder): ProjectV2FieldConfigurationConnection!
   items(first: Int, after: String, last: Int, before: String, archivedStates: [ProjectV2ItemArchivedState!] = [NOT_ARCHIVED], orderBy: ProjectV2ItemOrder, query: String = ""): ProjectV2ItemConnection!
+  statusUpdates(first: Int, after: String, last: Int, before: String, orderBy: ProjectV2StatusOrder = {field: CREATED_AT, direction: DESC}): ProjectV2StatusUpdateConnection!
   view(number: Int!): ProjectV2View
   views(first: Int, after: String, last: Int, before: String, orderBy: ProjectV2ViewOrder = {field: POSITION, direction: ASC}): ProjectV2ViewConnection!
   workflow(number: Int!): ProjectV2Workflow
   workflows(first: Int, after: String, last: Int, before: String, orderBy: ProjectV2WorkflowOrder = {field: NAME, direction: ASC}): ProjectV2WorkflowConnection!
 }
+enum ProjectV2StatusUpdateStatus { AT_RISK COMPLETE INACTIVE OFF_TRACK ON_TRACK }
+enum ProjectV2StatusUpdateOrderField { CREATED_AT }
+input ProjectV2StatusOrder { field: ProjectV2StatusUpdateOrderField!, direction: OrderDirection! }
+type ProjectV2StatusUpdate implements Node {
+  id: ID!
+  databaseId: Int
+  fullDatabaseId: String
+  status: ProjectV2StatusUpdateStatus
+  startDate: Date
+  targetDate: Date
+  body: String
+  creator: Actor
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  project: ProjectV2!
+}
+type ProjectV2StatusUpdateEdge { cursor: String!, node: ProjectV2StatusUpdate }
+type ProjectV2StatusUpdateConnection { nodes: [ProjectV2StatusUpdate], edges: [ProjectV2StatusUpdateEdge], totalCount: Int!, pageInfo: PageInfo! }
 enum ProjectV2WorkflowsOrderField { CREATED_AT NAME NUMBER UPDATED_AT }
 input ProjectV2WorkflowOrder { field: ProjectV2WorkflowsOrderField!, direction: OrderDirection! }
 type ProjectV2Workflow implements Node {
@@ -578,6 +607,17 @@ type ProjectV2SingleSelectField implements Node & ProjectV2FieldCommon {
   updatedAt: DateTime!
   options(names: [String!]): [ProjectV2SingleSelectFieldOption!]!
 }
+type ProjectV2MultiSelectFieldOption { id: String!, name: String!, nameHTML: String!, color: ProjectV2SingleSelectFieldOptionColor!, description: String!, descriptionHTML: String! }
+type ProjectV2MultiSelectField implements Node & ProjectV2FieldCommon {
+  id: ID!
+  databaseId: Int
+  name: String!
+  dataType: ProjectV2FieldType!
+  project: ProjectV2!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  multiSelectOptions(names: [String!]): [ProjectV2MultiSelectFieldOption!]!
+}
 type ProjectV2IterationFieldIteration { id: String!, title: String!, titleHTML: String!, startDate: Date!, duration: Int! }
 type ProjectV2IterationFieldConfiguration { duration: Int!, startDay: Int!, iterations: [ProjectV2IterationFieldIteration!]!, completedIterations: [ProjectV2IterationFieldIteration!]! }
 type ProjectV2IterationField implements Node & ProjectV2FieldCommon {
@@ -590,7 +630,7 @@ type ProjectV2IterationField implements Node & ProjectV2FieldCommon {
   updatedAt: DateTime!
   configuration: ProjectV2IterationFieldConfiguration!
 }
-union ProjectV2FieldConfiguration = ProjectV2Field | ProjectV2IterationField | ProjectV2SingleSelectField
+union ProjectV2FieldConfiguration = ProjectV2Field | ProjectV2IterationField | ProjectV2MultiSelectField | ProjectV2SingleSelectField
 type ProjectV2FieldConfigurationEdge { cursor: String!, node: ProjectV2FieldConfiguration }
 type ProjectV2FieldConfigurationConnection { nodes: [ProjectV2FieldConfiguration], edges: [ProjectV2FieldConfigurationEdge], totalCount: Int!, pageInfo: PageInfo! }
 
@@ -626,6 +666,7 @@ type ProjectV2ItemFieldTextValue implements Node { id: ID!, text: String, field:
 type ProjectV2ItemFieldNumberValue implements Node { id: ID!, number: Float, field: ProjectV2FieldConfiguration!, item: ProjectV2Item!, createdAt: DateTime!, updatedAt: DateTime! }
 type ProjectV2ItemFieldDateValue implements Node { id: ID!, date: Date, field: ProjectV2FieldConfiguration!, item: ProjectV2Item!, createdAt: DateTime!, updatedAt: DateTime! }
 type ProjectV2ItemFieldSingleSelectValue implements Node { id: ID!, optionId: String, name: String, nameHTML: String, color: ProjectV2SingleSelectFieldOptionColor!, description: String, descriptionHTML: String, field: ProjectV2FieldConfiguration!, item: ProjectV2Item!, createdAt: DateTime!, updatedAt: DateTime! }
+type ProjectV2ItemFieldMultiSelectValue implements Node { id: ID!, value: String!, options: [ProjectV2MultiSelectFieldOption!], field: ProjectV2FieldConfiguration!, item: ProjectV2Item!, createdAt: DateTime!, updatedAt: DateTime! }
 type ProjectV2ItemFieldIterationValue implements Node { id: ID!, iterationId: String!, title: String!, titleHTML: String!, startDate: Date!, duration: Int!, field: ProjectV2FieldConfiguration!, item: ProjectV2Item!, createdAt: DateTime!, updatedAt: DateTime! }
 type ProjectV2ItemFieldLabelValue { labels(first: Int, after: String, last: Int, before: String): LabelConnection, field: ProjectV2FieldConfiguration! }
 type ProjectV2ItemFieldUserValue { users(first: Int, after: String, last: Int, before: String): UserConnection, field: ProjectV2FieldConfiguration! }
@@ -633,7 +674,7 @@ type ProjectV2ItemFieldMilestoneValue { milestone: Milestone, field: ProjectV2Fi
 type ProjectV2ItemFieldRepositoryValue { repository: Repository, field: ProjectV2FieldConfiguration! }
 type ProjectV2ItemFieldPullRequestValue { pullRequests(first: Int, after: String, last: Int, before: String): PullRequestConnection, field: ProjectV2FieldConfiguration! }
 type ProjectV2ItemFieldReviewerValue { reviewers(first: Int, after: String, last: Int, before: String): RequestedReviewerConnection, field: ProjectV2FieldConfiguration! }
-union ProjectV2ItemFieldValue = ProjectV2ItemFieldDateValue | ProjectV2ItemFieldIterationValue | ProjectV2ItemFieldLabelValue | ProjectV2ItemFieldMilestoneValue | ProjectV2ItemFieldNumberValue | ProjectV2ItemFieldPullRequestValue | ProjectV2ItemFieldRepositoryValue | ProjectV2ItemFieldReviewerValue | ProjectV2ItemFieldSingleSelectValue | ProjectV2ItemFieldTextValue | ProjectV2ItemFieldUserValue
+union ProjectV2ItemFieldValue = ProjectV2ItemFieldDateValue | ProjectV2ItemFieldIterationValue | ProjectV2ItemFieldLabelValue | ProjectV2ItemFieldMilestoneValue | ProjectV2ItemFieldMultiSelectValue | ProjectV2ItemFieldNumberValue | ProjectV2ItemFieldPullRequestValue | ProjectV2ItemFieldRepositoryValue | ProjectV2ItemFieldReviewerValue | ProjectV2ItemFieldSingleSelectValue | ProjectV2ItemFieldTextValue | ProjectV2ItemFieldUserValue
 type ProjectV2ItemFieldValueEdge { cursor: String!, node: ProjectV2ItemFieldValue }
 type ProjectV2ItemFieldValueConnection { nodes: [ProjectV2ItemFieldValue], edges: [ProjectV2ItemFieldValueEdge], totalCount: Int!, pageInfo: PageInfo! }
 

@@ -1,5 +1,5 @@
 // How much reached someone (main's docs/api/push.md, the gateway's v3-push.ts):
-// - `GET /api/v3/admin/users/:login/notification-stats?hours=` → `{login, hours: [{hour,
+// - `GET /api/admin/users/:login/notification-stats?hours=` → `{login, hours: [{hour,
 //   deliveries: {inbox?, push?, plugin?}, lines: {…}, nil, fold}]}`: the principal's Inbox counts
 //   by the hour, and keeps a week; `hours` is 1 to 168 (24 when not given, else 422). Only hours that
 //   counted something, oldest first, and in each only the channels that counted.
@@ -55,7 +55,7 @@ function hourOut(h: StatsHour) {
 }
 
 /**
- * @route GET /api/v3/admin/users/:login/notification-stats
+ * @route GET /api/admin/users/:login/notification-stats
  */
 async function getNotificationStats(
   call: AdminCall,

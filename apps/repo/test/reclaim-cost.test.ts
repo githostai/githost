@@ -2,13 +2,14 @@
 // kept tips, pulls) and a push every 25 s all day, a third of them forced. A fake engine finishes
 // each job 20 s after it starts. A simulated hour of pack maintenance is driven step by step, and
 // every SQL statement reclaim's start and swap run is counted (cursor rowsRead and rowsWritten), so
-// the rows per job and per hour are measured, not estimated (githost's wiki, How-storage-clean-up-works).
+// the rows per job and per hour are measured, not estimated (docs/contributing/git.md, Reclaiming what nothing reaches).
 //
 // What has to hold: a job's rows written don't grow with the roots (no copy from scratch), a rewrite
 // refused because a root moved isn't started again at once, and an hour of it stays within a fixed
 // number of jobs and rows however many roots the repository has.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub, SqlStorage } from "@cloudflare/workers-types";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { JobRequest, PackJobReport } from "@githost/engine/contract";
@@ -41,7 +42,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -85,7 +86,7 @@ function counting(sql: SqlStorage): { sql: SqlStorage; take(): Rows } {
 async function construct(repoId: number, started: JobRequest[]): Promise<void> {
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
     instance.ports = {
-      ...instance.portsOf(),
+      ...instance.portsOf(reads(env.directory)),
       engine: {
         ...noEngine,
         async putRoots(_granted, _key, roots) {
@@ -328,14 +329,13 @@ async function hour(repoId: number, shape: typeof SHAPE): Promise<Hour> {
                       bytes: p.bytes,
                       live: old ? p.bytes - 1_000 : p.bytes,
                       unreachable: old ? 1_000 : 0,
+                      hidden: 0,
                       duplicates: 0,
                     };
                   }),
                   reachable: roots,
                   missing: 0,
-                  ...(req.job.reach === undefined
-                    ? {}
-                    : { reach: req.job.reach }),
+                  reach: req.job.reach,
                 },
               }
             : req.job.kind === "rewrite"
@@ -456,7 +456,7 @@ function summary(
   );
   // Rewrites that took effect, and how often one was put off in a row (refused for a root that
   // moved, then started again): a rewrite that never lands would need swaps put off only on a real
-  // conflict (MECHANISMS.md, 2c).
+  // conflict (the wiki's What-githost-may-cost, rule 7).
   let row = 0;
   let mostInARow = 0;
   for (const j of h.jobs.filter((j) => j.kind === "rewrite")) {

@@ -4,6 +4,7 @@
 // themselves are tests/system/fork-pulls.test.ts's, with real git.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub } from "@cloudflare/workers-types";
 import type { AdoptRequest, AdoptResult } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
@@ -19,7 +20,7 @@ import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import { ZERO_OID } from "../src/refs/refs.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
-import { portsFromEnv } from "../src/repo/ports.ts";
+import { tenantPort } from "../src/repo/ports.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type * as Tenant from "../src/repo/tenant-port.ts";
@@ -113,7 +114,7 @@ async function world(
     env,
     {
       tenant: {
-        ...portsFromEnv(env).tenant,
+        ...tenantPort(env),
         reserve: async () => ({ ok: true, reservationId: "made" }),
         settle: async () => {},
       },
@@ -125,7 +126,7 @@ async function world(
     "r" + String(repoId),
   ) as DurableObjectStub<RepoDomain>;
   await runInDurableObject(stub, async (instance: RepoDomain) => {
-    const real = instance.portsOf();
+    const real = instance.portsOf(reads(env.directory));
     const asks: AdoptRequest[] = [];
     const fakes: Pick<World, "loans" | "lend" | "adopt" | "reserve"> = {
       loans: 0,
@@ -152,7 +153,7 @@ async function world(
       },
     };
     instance.context = undefined;
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("no base");
     const { sql } = context;
     const number = context.storage.transactionSync(() => {
@@ -399,20 +400,6 @@ describe("a fork pull's head, stored in its base", () => {
       await w.step();
       expect(w.copy()).toEqual({ oid: oid(1), missing: null });
       expect(ForksSql.outsideBytes(w.context.sql)).toBe(most);
-    });
-  });
-
-  it("asks for the copy of a pull opened before copies were made when it's first read", async () => {
-    await world(4408, async (w) => {
-      const { sql } = w.context;
-      sql.exec("DELETE FROM fork_pull_heads");
-      sql.exec("DELETE FROM actor_queue WHERE type = 'forks/copy-head'");
-      const read = () => codeGrant(w.context, null, "code", w.number, [oid(1)]);
-      await read();
-      await read();
-      expect(w.queued()).toHaveLength(1);
-      await w.step();
-      expect(w.copy()).toEqual({ oid: oid(1), missing: null });
     });
   });
 

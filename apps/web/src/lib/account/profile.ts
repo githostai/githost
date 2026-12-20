@@ -23,6 +23,7 @@ import * as BudgetClient from "@githost/auth/budget-client";
 import type * as Credential from "@githost/auth/credential";
 import * as CredentialClient from "@githost/auth/credential-client";
 import type * as Session from "@githost/auth/session";
+import type * as Machine from "@githost/auth/machine";
 import * as SessionClient from "@githost/auth/session-client";
 import {
   accountByLogin,
@@ -34,6 +35,7 @@ import type { ModelChoice } from "@githost/lib/agent-model";
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
+import { alreadyFound } from "../already-found";
 import type { GitEvent } from "../api";
 import {
   eventIds,
@@ -56,6 +58,7 @@ import type {
   Goal,
   GoalSpend,
   LedgerEntry,
+  Role,
   Runner,
   Usage,
   Budget as WebBudget,
@@ -74,9 +77,14 @@ import {
   sessionIds,
   shownName,
 } from "./page-parts";
-import { restIds, restShown, type RestShown } from "./rest-words";
+import { viewerRef } from "./read";
+import { needsYou, spokeOfListed } from "./spoke";
+import { outranOf, workSeen, type Outran } from "./spend-since";
+import type { Spoke } from "./spoke-words";
+import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
+import { startingAgents } from "./grant-change";
 import { mayDo, mayDoRepos, type MayDo } from "./may-do";
 
 const accountAccess = async (s: Services, on: string | null) => ({
@@ -110,7 +118,7 @@ const unlessBadCursor = <T>(p: Promise<T>, fallback: () => Promise<T>) =>
     throw e;
   });
 
-/** How many events a profile's activity reads at a time: main's 50. */
+/** How many events a profile's activity reads at a time. */
 export const PROFILE_EVENTS = 50;
 
 /** A page of someone's activity as a profile shows it, oldest first. */
@@ -377,7 +385,7 @@ export interface ShownCredential {
   readonly expiresAt: number | null;
 }
 
-/** One part of an agent's budget: whose, and what of it is left, in dollars. */
+/** One part of an agent's budget: whose, and what they gave less what went back, in dollars. What it spent isn't taken off. */
 export interface FundedRow {
   /** A login; null for the people who gave it money directly. */
   readonly by: string | null;
@@ -444,15 +452,24 @@ export interface AgentRetired {
   readonly to: string | null;
 }
 
+/** How long what an agent is for may be (auth's Account.MAX_BIO). */
+export const BIO_MAX = 160;
+
 export interface AgentProfile {
   readonly agent: DirectoryAgent;
   readonly name: string | null;
+  /** What it's for, in a line it or those it answers to wrote; "" for none. Anyone can read it. */
+  readonly bio: string;
   readonly createdAt: number;
   readonly revoked: boolean;
   readonly siteAdmin: boolean;
   readonly creator: string | null;
+  /** An agent made it, by its maker's id: what it spends from without a budget of its own rests on this. */
+  readonly creatorIsAgent: boolean;
   /** Creator first, up to its person: an agent can do no more than any of them. */
   readonly chain: readonly string[];
+  /** The same, by id. */
+  readonly chainIds: readonly number[];
   /** The person it acts for had their account revoked, and it was revoked with them. */
   readonly personRevoked: boolean;
   /**
@@ -477,6 +494,24 @@ export interface AgentProfile {
     readonly version: number;
     /** The viewer may answer it (Done…, Not yet…) now. */
     readonly mayCall: boolean;
+    /** When it said it's done, while it says so; null otherwise. */
+    readonly claimedAt: number | null;
+  } | null;
+  /**
+   * The last time someone called its goal done or not yet, and who, and why: for its goal as it is
+   * now (a not yet), or, with no goal now, the done that ended it. Null when there's none to say;
+   * "done" is never said without who called it.
+   */
+  readonly goalCall: {
+    readonly verdict: "done" | "not_yet";
+    readonly by: string;
+    readonly at: number;
+    readonly reason: string;
+    /** Called done: the goal that was met. */
+    readonly met: {
+      readonly sentence: string;
+      readonly issue: AgentGoal.Issue | null;
+    } | null;
   } | null;
   readonly stopped: { readonly org: string } | null;
   /** Someone stopped it (its Stop): on the overview, what that did; null when nobody has. */
@@ -530,6 +565,8 @@ export interface AgentProfile {
    * (lib/said-to.ts), newest first; null when the read failed.
    */
   readonly saidTo: readonly SaidTo[] | null;
+  /** The role its newest session is in; null with none, or where the viewer can't read its repository. */
+  readonly role: Role | null;
   /** What its statuses, and those of the agents it made, point to (lib/status-links.ts). */
   readonly links: RefsNow;
   /** Its pull requests the viewer reads, newest updated first (agent-pulls.ts); null off the overview. */
@@ -540,10 +577,27 @@ export interface AgentProfile {
   readonly writeTo: WriteTo | null;
   /** The agents it made and still has, with their state, spend and newest words; overview only. */
   readonly started: readonly StartedAgent[];
+  /**
+   * Those below it, at any depth, that need whoever answers for it (spoke.ts needsYou), as /agents
+   * shows them, in tree order; overview only.
+   */
+  readonly needsYou: readonly Spoke[];
+  /** More agents are below it than the page read (BELOW_READ), so `needsYou` may not be all of them. */
+  readonly belowMore: boolean;
+  /**
+   * What it has spent since its work last showed, where that has outrun the work (spend-since.ts):
+   * overview only, from its own budget, and never for one with agents below it, whose work is theirs.
+   */
+  readonly outran: Outran | null;
   /** What it may use: the keys it was given and whether it holds its owner's Claude login (agent-keys.ts). */
   readonly uses: AgentKeys;
   /** What it may do, in sentences (may-do.ts); null off the overview, or where auth refuses the viewer. */
   readonly mayDo: MayDo;
+  /**
+   * The viewer's computers its kept sessions ran on, each with their choice for it alone (auth's
+   * machine choices): empty off the overview, and for anyone whose computer it never ran on.
+   */
+  readonly transcripts: readonly Machine.Choice[];
 }
 
 /** How many of its stream's newest entries the overview reads, and how many it shows. */
@@ -704,8 +758,8 @@ export interface AgentHalt {
   readonly resumes: { readonly goal: Goal | null } | null;
 }
 
-/** How many of the agents it started the page reads, whoever spoke last first: the listing's most. */
-const MADE_READ = 100;
+/** How many of the agents below it the page reads, in tree order: the listing's most. */
+const BELOW_READ = 100;
 /** How many of those still at work a stopped agent's page names. */
 const HALT_NAMED = 20;
 /** How many of the agents it started the overview lists. */
@@ -816,9 +870,9 @@ async function readableOf(
  * is the Activity tab's cursor, or the Repositories tab's key.
  *
  * Bounds, in subrequests: the directory 1; its Account's page read (its account, tree, grant,
- * goal, sessions, budget and tokens), its owner's runners and its repositories, together, 3, and on the overview what a stop put down 1;
+ * goal, sessions, budget, the viewer's computers it ran on and tokens), its owner's runners and its repositories, together, 3, and on the overview what a stop put down 1;
  * with them its activity: on the newest page its home's and the merged reads' (whose tail the page
- * follows), 2, and on the overview the agents it made 1; on an older page its home's 1, again from the
+ * follows), 2, and on the overview those below it 1; on an older page its home's 1, again from the
  * newest for a cursor it refuses 1, or the merged reads instead where the home refuses the viewer
  * 2; on the overview its stream 1; and what it may use, its keys and its owner's Claude login, 2
  * (agent-keys.ts). Then the names and the repositories 2, then which repositories the viewer
@@ -829,8 +883,22 @@ export async function agentProfile(
   login: string,
   tab: ProfileTab,
   at: string | null,
+  signedIn: boolean,
 ): Promise<AgentProfile> {
   const agent = await agentNamed(s, login, "retired-too");
+  // Found: a read that fails from here on is an error to try again, never "Not found".
+  return alreadyFound(signedIn, "This agent's profile", () =>
+    profileOf(s, agent, tab, at),
+  );
+}
+
+/** agentProfile, of the agent found. */
+async function profileOf(
+  s: Services,
+  agent: DirectoryAgent,
+  tab: ProfileTab,
+  at: string | null,
+): Promise<AgentProfile> {
   const ref = { accountId: agent.id };
   const home = { tenantId: agent.ownerId };
   const feedAt = tab === "activity" ? at : null;
@@ -892,7 +960,7 @@ export async function agentProfile(
     runners,
     repos,
     feedRead,
-    made,
+    belowRead,
     streamRead,
     spentOn,
     uses,
@@ -933,21 +1001,22 @@ export async function agentProfile(
       }),
     ),
     wantsFeed ? feedOf(feedAt) : Promise.resolve(null),
-    // The agents it made: the overview's "Agents it started", its Revoke confirm, and a stop's.
+    // Those below it, in tree order: the overview's "What needs you below it", and from those it made
+    // itself, "Agents it started", its Revoke confirm and a stop's. One read of the whole subtree.
     tab === "overview"
       ? unlessRefused(
           s.withSeal(async (on) => {
-            s.budget.spend("tenant agents it made");
+            s.budget.spend("tenant agents below it");
             return Tenant.listing(await tenantAccess(s, on), home, {
-              sort: "status",
+              sort: "tree",
               incident: null,
-              below: null,
+              below: agent.id,
               ready: false,
               withMe: false,
-              creator: agent.id,
+              creator: null,
               repo: null,
               after: null,
-              limit: MADE_READ,
+              limit: BELOW_READ,
             });
           }),
         )
@@ -1004,11 +1073,28 @@ export async function agentProfile(
   // reads an empty sentence with no issue as an issue they can't read.
   const goalView = partOrNull(page.goal);
   const shown = goalView?.goal ?? null;
+  // The call that says where its goal stands: a not yet on the goal as it is, said on while the agent
+  // says again that it's done, since whoever answers looks for what they asked; or the done that ended
+  // it (no goal now). One on a goal set again since no longer stands.
+  const last = goalView?.lastCall ?? null;
+  const call =
+    last === null
+      ? null
+      : shown !== null
+        ? last.version === shown.version && last.verdict === "not_yet"
+          ? last
+          : null
+        : last.verdict === "done"
+          ? last
+          : null;
+  const met = sentenceNamed(goalView?.met ?? null);
   const goal = sentenceNamed(
     shown === null ? null : { ...shown, sentence: shown.sentence ?? "" },
   );
   // What it may do: its repositories' names join the batch below.
   const mayDoRead = tab === "overview" ? partOrNull(page.grant) : null;
+  const transcripts =
+    tab === "overview" ? (partOrNull(page.machines)?.machines ?? []) : [];
   const pullEntries = pullsRead?.reviews ?? [];
   const chain = [...tree.chain];
   const kept =
@@ -1039,11 +1125,28 @@ export async function agentProfile(
   const latestRead = streamRead?.latest ?? null;
   const streamEvents =
     streamRead === null ? [] : streamShown(streamRead.events, latestRead?.id);
+  // Those below it still there. Those it made itself are "Agents it started", whoever spoke last first;
+  // those that need the viewer are /agents' own rows (spokeOfListed), in tree order.
+  const below = (belowRead?.agents ?? []).filter(
+    (m) => m.retiredAt === null && m.revokedAt === null,
+  );
+  const made = below
+    .filter((m) => m.creatorId === agent.id)
+    .sort((x, y) => (y.status?.at ?? 0) - (x.status?.at ?? 0));
+  const owner = {
+    login: agent.owner,
+    type:
+      agent.ownerType === "Organization"
+        ? ("Organization" as const)
+        : ("User" as const),
+  };
+  const needing = below.filter((m) =>
+    needsYou(spokeOfListed(owner, m, String)),
+  );
   const saidOn = [
     ...(latestRead === null ? [] : [latestRead]),
-    ...(made?.agents ?? []).flatMap((m) =>
-      m.status === null ? [] : [m.status],
-    ),
+    ...needing.flatMap((m) => (m.status === null ? [] : [m.status])),
+    ...made.flatMap((m) => (m.status === null ? [] : [m.status])),
     ...streamEvents.flatMap((e) => (e.kind === "status" ? [e.status] : [])),
   ];
   const ids = [
@@ -1072,6 +1175,14 @@ export async function agentProfile(
       : []),
     ...pullEntries.flatMap((e) => e.pull?.waitingOn.accounts ?? []),
     ...(goal === null ? [] : [goal.setBy]),
+    ...(call === null ? [] : [call.by]),
+    ...needing.flatMap((m) => [
+      ...(m.creatorId === null ? [] : [m.creatorId]),
+      ...(m.held === null ? [] : [m.held.setBy]),
+      ...(m.held === null || m.held.lastCall === null
+        ? []
+        : [m.held.lastCall.by]),
+    ]),
   ];
   const [{ who, personRevoked }, repo] = await Promise.all([
     peopleStanding(s, ids),
@@ -1079,6 +1190,7 @@ export async function agentProfile(
       ...kept.map((e) => e.repoId),
       ...narrowed.map((n) => n.repoId),
       ...mayDoRepos(mayDoRead),
+      ...restRepos(goalView?.rest ?? null),
       ...(repos?.repos ?? []).map((r) => r.repoId),
       ...(left?.pulls ?? []).map((p) => p.repoId),
       ...(left?.runs ?? []).map((r) => r.repoId),
@@ -1143,25 +1255,28 @@ export async function agentProfile(
     tab === "overview" && saidWhere !== null && halted === null
       ? readSaidTo(s, agent.id, saidWhere)
       : Promise.resolve([]);
+  const shownSessions = sessions.map((d) =>
+    sessionFrom(d, agent.login, loginOf),
+  );
   const mayDoNames = mayDoRepos(mayDoRead).flatMap((id) => repo(id) ?? []);
   // What its statuses and its goal name, each with its title and state: 1. Which of them the viewer sees is that
   // read's own to say.
   const linksRead = readStatusLinks(s, [
     // Its goal's issue first, which the goal's line names by its title.
-    ...(goal?.issue == null || !("number" in goal.issue)
-      ? []
-      : [
-          {
-            text: "",
-            issue: {
-              repo: goal.issue.repository,
-              number: goal.issue.number,
-            },
-          },
-        ]),
+    ...[goal?.issue ?? met?.issue ?? null].flatMap((on) =>
+      on === null
+        ? []
+        : [{ text: "", issue: { repo: on.repository, number: on.number } }],
+    ),
     ...saidOn.map((st) => ({ text: st.text, issue: namedOn(st.issue) })),
   ]);
   const readable = await readableOf(s, [
+    // First, so a long list never cuts it: the role's line is shown only where this one is read.
+    ...shownSessions.slice(0, 1).flatMap((x) => x.role?.program ?? []),
+    ...restRepos(goalView?.rest ?? null).flatMap((id) => {
+      const name = repo(id);
+      return name === undefined ? [] : [name];
+    }),
     ...mayDoNames,
     ...rows.map((r) => r.repo),
     ...repoRows.map((r) => r.name),
@@ -1176,6 +1291,7 @@ export async function agentProfile(
     }),
   ]);
   const [saidToIt, links] = await Promise.all([saidToRead, linksRead]);
+  const roleNow = shownSessions[0]?.role ?? null;
   const reads = (n: string) => readable.has(n.toLowerCase());
   const shownRepos = repoRows.filter((r) => reads(r.name));
   const statusOf = (
@@ -1216,17 +1332,17 @@ export async function agentProfile(
     };
   };
   const current = sessions.find(isCurrent);
-  const shownSessions = sessions.map((d) =>
-    sessionFrom(d, agent.login, loginOf),
-  );
   return {
     agent,
     name: shownName(account.name, agent.login),
+    bio: account.bio,
     createdAt: account.createdAt,
     revoked: account.revokedAt !== null,
     siteAdmin: account.siteAdmin,
     creator: tree.creatorId === null ? null : loginOf(tree.creatorId),
+    creatorIsAgent: tree.creatorId !== null && isAgentId(tree.creatorId),
     chain: chain.map(loginOf),
+    chainIds: chain,
     personRevoked: chain.some(personRevoked),
     may: page.may,
     goal:
@@ -1241,6 +1357,18 @@ export async function agentProfile(
             state: goal.state,
             version: goal.version,
             mayCall: goalView?.mayCall ?? false,
+            claimedAt:
+              shown?.state === "says_done" ? (shown.claim?.at ?? null) : null,
+          },
+    goalCall:
+      call === null
+        ? null
+        : {
+            verdict: call.verdict,
+            by: loginOf(call.by),
+            at: call.at,
+            reason: call.reason,
+            met,
           },
     stopped: creatorLeft === null ? null : { org: loginOf(creatorLeft.orgId) },
     imported: account.placeholder,
@@ -1259,7 +1387,11 @@ export async function agentProfile(
                 ? null
                 : loginOf(tree.creatorId),
           },
-    resting: restShown(goalView?.rest ?? null, loginOf),
+    role: roleNow !== null && reads(roleNow.program) ? roleNow : null,
+    resting: restShown(goalView?.rest ?? null, loginOf, (id) => {
+      const name = repo(id);
+      return name !== undefined && reads(name) ? name : undefined;
+    }),
     halt:
       halted === null
         ? null
@@ -1290,7 +1422,7 @@ export async function agentProfile(
                       })),
                   },
             saved: keptRefs.filter((k) => reads(k.repo)),
-            working: (made?.agents ?? [])
+            working: made
               .filter(
                 (m) => !["none", "stopping", "ended"].includes(m.run.state),
               )
@@ -1302,6 +1434,7 @@ export async function agentProfile(
                 : { goal: ended.goal },
           },
     cascade: tree.cascade,
+    transcripts,
     mayDo: mayDo(
       mayDoRead,
       (id) => {
@@ -1324,8 +1457,8 @@ export async function agentProfile(
       n: shownRepos.length,
       more: repos === null ? false : repos.next !== null,
     },
-    // Its home lists its repositories to the agent, its chain and its home's owners only
-    // (authority.ts A-721): anyone else sees its activity, not its repositories.
+    // Its home lists its repositories to the agent, its chain and its home's owners only:
+    // anyone else sees its activity, not its repositories.
     repos: repos === null ? null : { rows: shownRepos, next: repos.next },
     feed:
       feedRead === null
@@ -1370,34 +1503,60 @@ export async function agentProfile(
         ? null
         : pausedSince(tokens.tokens, current !== undefined, Date.now()),
     made:
-      made === null
+      belowRead === null
         ? null
         : {
-            names: made.agents.slice(0, MADE_NAMED).map((m) => m.login),
-            total: made.total ?? made.agents.length,
-            more: made.next !== null,
+            names: made.slice(0, MADE_NAMED).map((m) => m.login),
+            total: made.length,
+            more: belowRead.next !== null,
           },
-    started:
-      made === null
-        ? []
-        : made.agents.map((m): StartedAgent => ({
-            login: `${agent.owner}/${m.login}`,
-            name: m.login,
-            state: m.run.state,
-            spent: m.spend === null ? null : m.spend.spent / 1_000_000,
-            budget:
-              m.spend === null || m.spend.budget === null
-                ? null
-                : m.spend.budget / 1_000_000,
-            stopped: m.stop !== null || m.creatorLeft,
-            said: m.status === null ? null : statusOf(m.status),
-            saidWithheld: m.statusWithheld,
-            exhausted:
-              m.budgetSpentAt !== null ||
-              (m.spend !== null &&
-                m.spend.budget !== null &&
-                m.spend.spent >= m.spend.budget),
-          })),
+    needsYou: needing.map((m) => {
+      const spoke = spokeOfListed(owner, m, loginOf);
+      const said = spoke.said;
+      // Its status's issue only where the viewer reads the repository.
+      return said === null || said.issue === null || reads(said.issue.repo)
+        ? spoke
+        : { ...spoke, said: { ...said, issue: null } };
+    }),
+    belowMore: belowRead !== null && belowRead.next !== null,
+    outran:
+      tab !== "overview" ||
+      budget === null ||
+      budget.spendsFrom !== agent.id ||
+      // Its budget's slots hold what agents below it spent from it too: only one with none below
+      // (retired ones too, or below it unread) is said, so the figure is its own.
+      belowRead === null ||
+      belowRead.agents.length > 0 ||
+      feedRead === null ||
+      !feedRead.home
+        ? null
+        : outranOf(
+            budget.slots,
+            workSeen(
+              feedRead.events,
+              feedRead.cursor === null,
+              account.createdAt,
+            ),
+            Date.now(),
+          ),
+    started: made.map((m): StartedAgent => ({
+      login: `${agent.owner}/${m.login}`,
+      name: m.login,
+      state: m.run.state,
+      spent: m.spend === null ? null : m.spend.spent / 1_000_000,
+      budget:
+        m.spend === null || m.spend.budget === null
+          ? null
+          : m.spend.budget / 1_000_000,
+      stopped: m.stop !== null || m.creatorLeft,
+      said: m.status === null ? null : statusOf(m.status),
+      saidWithheld: m.statusWithheld,
+      exhausted:
+        m.budgetSpentAt !== null ||
+        (m.spend !== null &&
+          m.spend.budget !== null &&
+          m.spend.spent >= m.spend.budget),
+    })),
     uses,
     links,
     saidTo: saidToIt === null ? null : saidToIt.filter((x) => reads(x.repo)),
@@ -1483,14 +1642,25 @@ interface FeedRead {
 }
 
 /**
- * Sign the person `login` out everywhere, as an administrator (or the person): auth ends their
+ * Sign the person `accountId` out everywhere, as themselves or an administrator: their tokens, web
+ * sessions (the one that asks too, when it's theirs) and connected apps end, and their agents keep
+ * working. Each stops within a minute. One subrequest, at their Account.
+ */
+export async function signOutEverywhere(
+  s: Services,
+  accountId: number,
+): Promise<void> {
+  await onAccount(s, "auth end credentials", (x) =>
+    CredentialClient.endCredentials(x, { accountId }),
+  );
+}
+
+/**
+ * Sign the person `login` out everywhere, as an administrator: auth ends their
  * tokens, web sessions and connected apps; their agents keep working. auth's refusal throws
  * (HttpError). Bounds, in subrequests: 2 (the directory's login, then their Account).
  */
-export async function personCutOff(
-  s: Services,
-  login: string,
-): Promise<number> {
+export async function personCutOff(s: Services, login: string): Promise<void> {
   s.budget.spend("directory account by login");
   const a = await accountByLogin(await s.directory(), login);
   if (a === undefined || a.type !== "User")
@@ -1499,10 +1669,7 @@ export async function personCutOff(
       type: "not-found",
       message: "no such person",
     });
-  const r = await onAccount(s, "auth end credentials", (x) =>
-    CredentialClient.endCredentials(x, { accountId: a.id }),
-  );
-  return r.ended;
+  await signOutEverywhere(s, a.id);
 }
 
 /** What the agent's page asks of it, each one call at its Account. */
@@ -1516,6 +1683,14 @@ export type AgentAct =
       /** Chosen in the form; null chooses nothing, undefined leaves each as it is. */
       readonly model: string | null | undefined;
       readonly effort: string | null | undefined;
+      /** The role it starts in, from its program's repository; null for none, undefined for the one it had. */
+      readonly role?:
+        | {
+            readonly program: string;
+            readonly role: string;
+          }
+        | null
+        | undefined;
     }
   | {
       readonly kind: "goal";
@@ -1539,8 +1714,12 @@ export type AgentAct =
   | { readonly kind: "lift" }
   /** Its tokens that ended, or end last, go on until then: its owner, signed in. */
   | { readonly kind: "carry"; readonly until: number }
+  /** Say what it's for, in a line anyone can read; empty says nothing. */
+  | { readonly kind: "bio"; readonly bio: string }
   | { readonly kind: "wake" }
-  | { readonly kind: "revoke" };
+  | { readonly kind: "revoke" }
+  /** For good: its work goes back to its owner, the agents it made to its creator; why, when given. */
+  | { readonly kind: "retire"; readonly reason: string | null };
 
 /** What an act did, for the page's flash: a fund's resume, a start's session. */
 export interface Acted {
@@ -1550,6 +1729,149 @@ export interface Acted {
   readonly place: "computer" | "codespace" | null;
   readonly overflowed: "offline" | "full" | null;
   readonly waits: "offline" | "full" | null;
+}
+
+/**
+ * What the viewer's own budget has left, in dollars (1 call); null where they have none of their own,
+ * and give from the nearest above them that has one, if there is one.
+ */
+export async function budgetLeft(s: Services): Promise<number | null> {
+  const { state } = await onAccount(s, "auth own budget", (a) =>
+    BudgetClient.getBudget(a, viewerRef(s), { before: null, limit: 0 }),
+  );
+  const { headroom } = budgetFrom(state);
+  return headroom === null ? null : Math.max(0, headroom);
+}
+
+/** How many of an owner's agents run at once, and the most that may (repo's Tenant places). */
+export interface Places {
+  readonly running: number;
+  readonly most: number;
+}
+
+/**
+ * How many of the owner's agents are running and the most that may at once, for a page whose agent waits for a
+ * place (1 call, only then): its home answers the owner, an organization's owners and no one else, so null for
+ * anyone it refuses.
+ */
+export async function placesOf(
+  s: Services,
+  ownerId: number,
+): Promise<Places | null> {
+  try {
+    const { session } = await s.withSeal(async (on) => {
+      s.budget.spend("tenant places");
+      return Tenant.places(await tenantAccess(s, on), { tenantId: ownerId });
+    });
+    return { running: session.taken, most: session.places };
+  } catch (e) {
+    if (e instanceof HttpError && (e.status === 403 || e.status === 404))
+      return null;
+    throw e;
+  }
+}
+
+/**
+ * The budget agent `a` spends from with none of its own, its login and what's left of it in dollars, as
+ * auth tells whoever may set its budget (1 call); null where nothing above it limits it.
+ */
+export async function nextBudget(
+  s: Services,
+  a: Pick<AgentProfile, "agent" | "chain" | "chainIds">,
+): Promise<{ readonly login: string; readonly left: number } | null> {
+  const { next } = await onAccount(s, "auth budget above", (x) =>
+    BudgetClient.getAbove(x, { accountId: a.agent.id }),
+  );
+  if (next === null) return null;
+  // Whose it is stands above this one, so the page has its name; a moved chain hasn't caught up yet.
+  const login = a.chain[a.chainIds.indexOf(next.budgetId)];
+  return { login: login ?? "an agent above it", left: next.left / 1_000_000 };
+}
+
+/**
+ * Take an agent's budget away, from the one its reader saw, in dollars (auth's PUT /budget, 2 calls in
+ * all). Null where it has changed since, and nothing moved; otherwise what went back to the budgets
+ * it came from, in dollars, and whether it goes on at once.
+ */
+export async function takeBudgetAway(
+  s: Services,
+  login: string,
+  was: number,
+): Promise<{ readonly back: number; readonly resumed: boolean } | null> {
+  const agent = await agentNamed(s, login);
+  const answer = await onAccount(s, "auth take budget away", (a) =>
+    BudgetClient.setBudget(
+      a,
+      { accountId: agent.id },
+      // auth keeps micro-dollars.
+      { budget: null, was: Math.round(was * 1_000_000) },
+    ),
+  );
+  return answer.set
+    ? { back: answer.back / 1_000_000, resumed: answer.resumed }
+    : null;
+}
+
+/**
+ * Give an agent that has no budget one, in dollars (auth's PUT /budget, 2 calls in all): a total, which
+ * auth raises to what its own books say has gone already. Null where somebody gave it one meanwhile, and
+ * nothing moved; otherwise its budget, what's left of it, and whether it goes on at once.
+ */
+export async function giveBudget(
+  s: Services,
+  login: string,
+  dollars: number,
+): Promise<{
+  readonly budget: number;
+  readonly left: number;
+  readonly resumed: boolean;
+} | null> {
+  const agent = await agentNamed(s, login);
+  const answer = await onAccount(s, "auth give budget", (a) =>
+    BudgetClient.setBudget(
+      a,
+      { accountId: agent.id },
+      // auth keeps micro-dollars.
+      { budget: Math.round(dollars * 1_000_000), was: null },
+    ),
+  );
+  if (!answer.set) return null;
+  const { budget, headroom } = budgetFrom(answer.state);
+  return {
+    budget: budget ?? dollars,
+    left: headroom ?? dollars,
+    resumed: answer.resumed,
+  };
+}
+
+/**
+ * Say whether agent `login` may make and start agents, on the version of its grant the viewer read
+ * (3 calls: the directory, its grant, the save). Everything else in the grant goes back as it is. False
+ * where somebody changed it since, and nothing was saved.
+ */
+export async function setStartsAgents(
+  s: Services,
+  login: string,
+  may: boolean,
+  version: number,
+): Promise<boolean> {
+  const agent = await agentNamed(s, login);
+  const ref = { accountId: agent.id };
+  const read = await onAccount(s, "auth agent grant", (a) =>
+    AgentsClient.getGrant(a, ref),
+  );
+  if (read.version !== version) return false;
+  const grant = startingAgents(read, may, agent.ownerType === "Organization");
+  if (grant === undefined) return true;
+  try {
+    await onAccount(s, "auth set agent grant", (a) =>
+      AgentsClient.setGrant(a, ref, { grant, version }),
+    );
+    return true;
+  } catch (e) {
+    if (e instanceof HttpError && e.type === "grant-changed") return false;
+    throw e;
+  }
 }
 
 /**
@@ -1602,7 +1924,7 @@ export async function agentAct(
           message: act.message,
           model: act.model,
           effort: act.effort,
-          role: null,
+          ...(act.kind === "start" ? { role: act.role } : {}),
           // A renew ends its live session and starts afresh in its folder, on its runner.
           fresh: act.kind === "renew",
           // Starting a stopped agent goes on from where it was.
@@ -1651,6 +1973,11 @@ export async function agentAct(
         SessionClient.liftStop(a, ref),
       );
       return none;
+    case "bio":
+      await onAccount(s, "auth set bio", (a) =>
+        AccountClient.updateProfile(a, ref, { bio: act.bio }),
+      );
+      return none;
     case "wake":
       await onAccount(s, "auth wake session", (a) =>
         SessionClient.wakeSession(a, ref),
@@ -1659,6 +1986,11 @@ export async function agentAct(
     case "revoke":
       await onAccount(s, "auth revoke agent", (a) =>
         AgentsClient.revokeAccount(a, ref),
+      );
+      return none;
+    case "retire":
+      await onAccount(s, "auth retire agent", (a) =>
+        AgentsClient.retireAgent(a, ref, { reason: act.reason }),
       );
       return none;
   }

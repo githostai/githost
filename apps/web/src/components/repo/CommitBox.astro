@@ -4,7 +4,8 @@
  * asks it: a message (its default said as the placeholder), an optional description, and where the
  * commit goes, directly on the branch or on a new branch for a pull request. A protected branch
  * offers only the new branch. The button says what happens: "Commit changes", or "Propose changes"
- * when the commit starts a branch for a pull request. It lives inside the page's form.
+ * when the commit starts a branch for a pull request. An empty repository's first commit has nowhere
+ * else to go, so it only says where (`first`). It lives inside the page's form.
  *
  * @example <CommitBox branch="main" direct fields={fields} fallback="Update README.md" cancel={blobPath(name, "main", "README.md")} />
  */
@@ -18,9 +19,11 @@ interface Props {
   /** GitHub's default message for the change ("Update README.md"), used when none is typed. */
   fallback: string;
   cancel: string;
+  /** The repository's first commit: it makes `branch`, so no other is offered. */
+  first?: boolean;
 }
-const { branch, direct, fields, fallback, cancel } = Astro.props;
-const toBranch = !direct || fields.target === "branch";
+const { branch, direct, fields, fallback, cancel, first = false } = Astro.props;
+const toBranch = !first && (!direct || fields.target === "branch");
 ---
 <section class="commit-box" aria-labelledby="commit-h" id="commit">
   <h2 id="commit-h" class="commit-h">Commit changes</h2>
@@ -32,6 +35,9 @@ const toBranch = !direct || fields.target === "branch";
     <label for="description">Extended description <span class="hint">(optional)</span></label>
     <textarea id="description" name="description" rows="3" placeholder="Add an optional extended description…">{fields.description}</textarea>
   </div>
+  {first ? (
+  <p class="hint commit-first"><input type="hidden" name="target" value="direct" />This is the first commit. It starts the <span class="ref"><span class="ref-t">{branch}</span></span> branch.</p>
+  ) : (
   <fieldset class="commit-where">
     <legend class="sr-only">Where the commit goes</legend>
     {direct ? (
@@ -46,6 +52,7 @@ const toBranch = !direct || fields.target === "branch";
       <span class="hint" id="new-branch-hint">Started from <span class="ref"><span class="ref-t">{branch}</span></span>.</span>
     </div>
   </fieldset>
+  )}
   <div class="btn-group commit-acts">
     <button class="btn btn-primary" type="submit" data-commit-go>{toBranch ? "Propose changes" : "Commit changes"}</button>
     <a class="btn" href={cancel}>Cancel changes</a>
@@ -67,10 +74,11 @@ const toBranch = !direct || fields.target === "branch";
   }
 </script>
 <style>
-  .commit-box { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); }
+  .commit-first { margin: 0; }
+  .commit-box { display: flex; flex-direction: column; gap: var(--space-parts); padding: var(--gap-rows); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); }
   .commit-h { margin: 0; font-size: var(--text-md); font-weight: var(--fw-semibold); }
-  .commit-where { display: flex; flex-direction: column; gap: var(--space-2); }
-  .commit-branch { padding-inline-start: calc(1rem + var(--space-2)); max-width: 28rem; }
+  .commit-where { display: flex; flex-direction: column; gap: var(--space-inline); }
+  .commit-branch { padding-inline-start: calc(1rem + var(--space-inline)); max-width: 28rem; } /* spacing: in line with the words after the mark above */
   .commit-protected { margin: 0; font-size: var(--text-sm); }
   .commit-acts { flex-wrap: wrap; }
 </style>

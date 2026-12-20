@@ -66,10 +66,20 @@ async function purgeRepo(
   );
 }
 
+/** `GET /transfer`: what a person's move would leave behind here, for its confirmation. One subrequest. */
+async function leftBehind(
+  access: CollabAccess,
+  repoId: number,
+): Promise<Repo.LeftBehind> {
+  return (
+    await callRepo(access, repoId, "GET", "/transfer")
+  ).json<Repo.LeftBehind>();
+}
+
 /**
- * `POST /transfer`: a new owner (a front's admin transfer, or auth's `retire` hand-back to an agent's
- * owner). Applied only while the owner is still `from` and `generation` is newer, so a repeat is a
- * no-op answered with the row as it stands. One subrequest.
+ * `POST /transfer`: a new owner (a person's move, or auth's `retire` hand-back to an agent's owner).
+ * Applied only while the owner is still `from`, so a repeat is a no-op answered with the row as it
+ * stands. One subrequest.
  */
 async function transferRepo(
   access: CollabAccess,
@@ -134,18 +144,6 @@ async function roleChanged(
   await callRepo(access, repoId, "POST", "/roles/changed", change);
 }
 
-/**
- * `POST /facts/backfill` (S(repo, facts-backfill)): an archived repository sends its facts to its
- * Tenant again, which then knows it's archived, and one that hasn't worked out whether its default
- * branch passes does, and sends it (0). 204.
- */
-async function backfillFacts(
-  access: CollabAccess,
-  repoId: number,
-): Promise<void> {
-  await callRepo(access, repoId, "POST", "/facts/backfill");
-}
-
 /** `GET /agent-work/:agentId` (S(repo, agent-work)): the merges it set to happen by themselves there, and its unfinished runs. */
 async function agentWorkOf(
   access: CollabAccess,
@@ -160,12 +158,12 @@ async function agentWorkOf(
 export {
   agentWorkOf as agentWork,
   forgetRoles,
-  backfillFacts,
   roleChanged,
   getRepo as get,
   pitrRepo as pitr,
   restartRepo as restart,
   transferRepo as transfer,
+  leftBehind,
   handBackRepo as handBack,
   editRepo as edit,
   deleteRepo as remove,

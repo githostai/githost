@@ -69,6 +69,10 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   ],
   // githostd's sentence (cause.rs), with the name the agent was started on (failed-turn.ts).
   [NO_MODEL, "no-model"],
+  // githostd's sentence (cause.rs): its session never began, and trying again didn't help.
+  [/hasn't answered since it was last started/i, "unanswered"],
+  // githostd's sentence (cause.rs): every command its session ran failed in Claude Code's sandbox.
+  [/sandbox can't run/i, "sandbox-failed"],
   // Before fetch-failed: a role's guide that couldn't be fetched is its role, not its repository.
   [/role'?s guide|^role: /i, "role-unread"],
   [
@@ -80,6 +84,8 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [/cloud machines (have )?reached their limit/i, "machine-limit"],
   [/never started: no runner took it/i, "never-taken"],
   [/machine stopped in the middle of its turn/i, "machine-stopped"],
+  // The runner queue's CRASHED (cut-ops.ts), alone or in a third stop in a row; before machine-lost's.
+  [/Claude Code crashed in the middle of its turn/i, "harness-failed"],
   [
     /^lost: |stopped reporting|container (was ended|stopped)|stopped \d+ times in a row|ended on the runner|runner didn't answer|didn't finish stopping/i,
     "machine-lost",
@@ -163,6 +169,8 @@ function sentence(
       return "its owner's machine minutes are used up";
     case "machine-limit":
       return "its account's cloud machines reached their limit for the month";
+    case "no-place":
+      return "waiting for another of its owner's agents to finish: as many are running as may at once";
     case "never-taken":
       return "couldn't start: its computer was off";
     case "credential":
@@ -175,6 +183,10 @@ function sentence(
       return "couldn't restore or save its memory";
     case "turn-refused":
       return "Claude refused its last turn";
+    case "unanswered":
+      return "didn't answer after its last start";
+    case "sandbox-failed":
+      return "every command failed, since Claude Code's sandbox can't run on its computer";
     case "no-model":
       return noModel(text) ?? "its model wasn't found";
     case "no-key":
@@ -182,7 +194,9 @@ function sentence(
     case "provider-away":
       return "its model provider wasn't answering";
     case "harness-failed":
-      return "stopped unexpectedly";
+      return waking
+        ? "Claude Code crashed in the middle of its turn; starting it again"
+        : "Claude Code kept crashing in the middle of its turn";
     case "wake-refused":
       return its + " wouldn't wake it";
     case "start-failed":
@@ -257,6 +271,7 @@ const TOLD: Readonly<Record<Cause, Told>> = {
       "stopped: your cloud machines reached their limit for the month. It carries on when the limit is raised or the month turns",
     act: "billing",
   },
+  "no-place": { words: null, act: "look" },
   "never-taken": {
     words: "couldn't start: its computer was off",
     act: "start",
@@ -279,6 +294,16 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     words: "had its last turn refused by Claude",
     act: "start",
   },
+  unanswered: {
+    words:
+      "hasn't answered since it was last started, though githost tried again. Wake it, or send it a message",
+    act: "start",
+  },
+  "sandbox-failed": {
+    words:
+      "stopped: every command failed, since Claude Code's sandbox can't run on its computer. The guide says which computers agents work on; or start it on githost's own",
+    act: "start",
+  },
   "no-model": {
     words: "stopped: its model wasn't found. Start it again on another",
     act: "start",
@@ -292,7 +317,10 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     words: "stopped: its model provider wasn't answering",
     act: "start",
   },
-  "harness-failed": { words: "stopped unexpectedly", act: "start" },
+  "harness-failed": {
+    words: "stopped: Claude Code kept crashing in the middle of its turn",
+    act: "start",
+  },
   "wake-refused": { words: null, act: "start" },
   "start-failed": { words: null, act: "start" },
   ended: { words: null, act: "start" },
@@ -343,6 +371,8 @@ interface EndingFacts {
   readonly waitsUntil: number | null;
   /** Its budget is spent. */
   readonly exhausted: boolean;
+  /** It waits for a place among its owner's agents running at once (Session.View.queued). */
+  readonly queued?: boolean | undefined;
   /** Who ended it (or started the session that renewed it), by login; null when none. */
   readonly by: string | null;
   /** The cause its runner reported, when it did; null to read its text. */
@@ -353,7 +383,7 @@ interface EndingFacts {
 
 /**
  * Why a session isn't working, or null while it is (running, starting, or asleep with nothing
- * against it). Ended: by `endedWhy`. Asleep: on a spent budget, on its owner's Claude limit until
+ * against it). Ended: by `endedWhy`. Starting or being woken, with no place yet to run in: that. Asleep: on a spent budget, on its owner's Claude limit until
  * `waitsUntil`, or refused a wake (`wakeRefused`).
  */
 function endingOf(f: EndingFacts): Ending | null {
@@ -388,6 +418,8 @@ function endingOf(f: EndingFacts): Ending | null {
   }
   if (f.exhausted && f.state !== "running")
     return ending("budget", null, "", null, false);
+  if (f.queued === true && (f.state === "starting" || f.state === "asleep"))
+    return ending("no-place", null, "", null, true);
   if (f.state !== "asleep") return null;
   if (f.waitsUntil !== null)
     return ending("limit", null, "", f.waitsUntil, true);
@@ -409,7 +441,11 @@ function endingOf(f: EndingFacts): Ending | null {
     const rest = text.replace(turn, "");
     const read = causeOfText(rest);
     return ending(
-      read === "limit" || read === "no-model" || read === "no-key"
+      read === "limit" ||
+        read === "no-model" ||
+        read === "no-key" ||
+        read === "unanswered" ||
+        read === "sandbox-failed"
         ? read
         : "turn-refused",
       null,

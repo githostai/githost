@@ -23,6 +23,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import { skipParam } from "@githost/lib/page-skip";
+import { countItems } from "@githost/lib/row-meter-part";
 import type { OpenedClaims } from "@githost/lib/claims";
 import { requireService } from "@githost/lib/claims";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
@@ -183,6 +184,7 @@ async function routeLog(
     return acceptanceLog(access.context.sql);
   }
   const q = logQuery(routing.url);
+  countItems(q.limit);
   const updates = RefsSql.selectLog(access.context.sql, q);
   // Who the reader is gets asked only when there's something to leave out, so most reads stay off
   // the owner's Tenant.
@@ -447,6 +449,7 @@ function branchesOf(sql: SqlStorage, url: URL): Refs.Branch | Refs.BranchPage {
   const want = url.searchParams.get("protected");
   if (!(want === null || want === "true" || want === "false"))
     contract("protected must be true or false");
+  countItems(perPage);
   return RefsOps.branches(sql, {
     page,
     perPage,

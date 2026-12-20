@@ -12,7 +12,7 @@
 // What a name doesn't find here: a person or agent is the ghost, as in a repository's restore; a
 // repository keeps an id past any this instance gives (ELSEWHERE), so the status still says which
 // issue it was about and nobody can be shown it through that repository.
-import { reads } from "@githost/directory/d1";
+import { primaryReads } from "@githost/directory/d1";
 import {
   MAX_LOOKUP,
   ownersOfAgents,
@@ -21,7 +21,7 @@ import {
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { ELSEWHERE, GHOST_ID } from "../../export/restore-remap.ts";
-import { portsFromEnv } from "../../repo/ports.ts";
+import { directoryPort } from "../../repo/ports.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
 import * as RetiredSql from "../listing/retired-sql.ts";
@@ -65,7 +65,7 @@ async function page(
   { context }: Tenant.ContextAccess,
   after: number,
 ): Promise<StatusBackup.SavedPage> {
-  const { env, sql } = context;
+  const { env, sql, directory } = context;
   const found = StatusBackupSql.selectAfter(sql, after, Status.MAX_PAGE + 1);
   const rows = withinLookup(found.slice(0, Status.MAX_PAGE));
   const accounts = new Set(
@@ -78,8 +78,8 @@ async function page(
   const [logins, repos] = await Promise.all([
     accounts.size === 0
       ? new Map<number, string>()
-      : portsFromEnv(env).directory.logins([...accounts]),
-    reposByIds(reads(env.directory), [...new Set(rows.flatMap(reposOf))]),
+      : directoryPort(env, directory).logins([...accounts]),
+    reposByIds(directory, [...new Set(rows.flatMap(reposOf))]),
   ]);
   const login = (id: number | null): string | null =>
     id === null ? null : (logins.get(id) ?? null);
@@ -191,6 +191,10 @@ async function here(
   readonly speaker: (login: string | null) => number | undefined;
   readonly repository: (repo: StatusBackup.NamedRepo) => number | undefined;
 }> {
+  // A restore resolves what its earlier requests made, which a replica may not have yet: the primary
+  // (#475). Its own Reads rather than the unit's, which may have started on a replica: only a
+  // restore calls this, and it opens none besides.
+  const directory = primaryReads(env.directory);
   const logins = new Set(
     statuses
       .flatMap((s) => [
@@ -216,7 +220,7 @@ async function here(
   const found =
     logins.size === 0
       ? Promise.resolve(new Map<string, number>())
-      : portsFromEnv(env).directory.ids([...logins], "retired-too");
+      : directoryPort(env, directory).ids([...logins], "retired-too");
   const speakers = statuses.flatMap((s) =>
     s.by === null ? [] : [s.by.toLowerCase()],
   );
@@ -224,7 +228,7 @@ async function here(
     found,
     found.then((ids) =>
       ownersOfAgents(
-        reads(env.directory),
+        directory,
         speakers.flatMap((l) => {
           const id = ids.get(l);
           return id === undefined ? [] : [id];
@@ -232,7 +236,7 @@ async function here(
       ),
     ),
     reposByNames(
-      reads(env.directory),
+      directory,
       names.map((full) => {
         const [owner = "", name = ""] = full.split("/");
         return { owner, name };
@@ -272,12 +276,20 @@ async function restore(
   { context }: Tenant.ContextAccess,
   statuses: readonly StatusBackup.SavedStatus[],
   now: number,
-): Promise<{ readonly restored: number }> {
+): Promise<StatusBackup.Restored> {
   const { account, speaker, repository } = await here(context, statuses);
   const { sql } = context;
   return context.storage.transactionSync(() => {
     const spoke = new Set<number>();
     let restored = 0;
+    let speakers = 0;
+    const repositories = new Set<string>();
+    // A repository by a name the page gives that isn't here: no repository, and counted once.
+    const found = (r: StatusBackup.NamedRepo): number | undefined => {
+      const id = repository(r);
+      if (id === undefined && r.name !== null) repositories.add(r.name);
+      return id;
+    };
     for (const s of statuses) {
       if (StatusBackupSql.selectAt(sql, s.id) === s.at) continue;
       if (StatusBackupSql.selectLast(sql) >= s.id)
@@ -288,6 +300,7 @@ async function restore(
             "This account has statuses of its own here, so the backup's can't go before them",
         });
       const by = speaker(s.by) ?? GHOST_ID;
+      if (s.by !== null && by === GHOST_ID) speakers++;
       StatusBackupSql.insert(sql, {
         seq: s.id,
         at: s.at,
@@ -303,14 +316,14 @@ async function restore(
         issue_repo_id:
           s.issue === null
             ? null
-            : (repository(s.issue.repository) ??
+            : (found(s.issue.repository) ??
               ELSEWHERE + s.issue.repository.repoId),
         issue_repo: s.issue?.repo ?? null,
         issue_number: s.issue?.number ?? null,
         issue_path: s.issue?.path ?? null,
         copies: JSON.stringify(
           s.copies.flatMap((c) => {
-            const id = repository(c);
+            const id = found(c);
             return id === undefined ? [] : [id];
           }),
         ),
@@ -341,7 +354,10 @@ async function restore(
       );
       RetiredSql.place(sql, agentId);
     }
-    return { restored };
+    return {
+      restored,
+      unfound: { speakers, repositories: repositories.size },
+    };
   });
 }
 

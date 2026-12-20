@@ -18,7 +18,7 @@ import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { viewerCan } from "../../../../lib/can";
 import { actionsSettings, deleteVariable, pullTarget, saveVariable, setPullTarget, variable, VARIABLES_LISTED } from "../../../../lib/ci/settings";
 import { repoParam, repoPath, repoSettingsPath } from "../../../../lib/format";
-import { flash, load } from "../../../../lib/page";
+import { flash, load, loadFound } from "../../../../lib/page";
 import { pageParam, withParam } from "../../../../lib/paging";
 import { repoPage } from "../../../../lib/repo/page";
 
@@ -37,7 +37,7 @@ const back = page > 1 ? withQ({}) : here;
 // agent with variables:read), and can refuse someone the repository's detail lets in: an org's agent
 // with only secrets:write. Its refusal is this page's 403, in a person's words, never a 500 that says
 // reloading helps and prints the grant.
-const data = await load(Astro, () =>
+const data = await loadFound(Astro, "This repository's secrets and variables", () =>
   actionsSettings(services, found.repoId, page).catch((e: unknown) => {
     if (e instanceof HttpError && e.status === 403) return null;
     throw e;
@@ -96,7 +96,7 @@ if (form === undefined && asked === "variable") {
   }
 }
 // Shown with the lists only: a form's page (an edit, a refused save) makes its own call instead.
-const target = admin && !refused && form === undefined ? await load(Astro, () => pullTarget(services, found.repoId)) : undefined;
+const target = admin && !refused && form === undefined ? await loadFound(Astro, "This repository's pull request target", () => pullTarget(services, found.repoId)) : undefined;
 if (target instanceof Response) return target;
 const confirming = (kind: Kind, n: string) => q.get("confirm") === kind && askedName === n;
 const last = Math.max(1, Math.ceil(variables.totalCount / VARIABLES_LISTED));
@@ -106,7 +106,7 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
 {refused ? (
   <Layout title={`Actions · ${name}`} repo={{ name, tab: "settings", detail: repo, openPulls: found.openPulls }}>
     <ErrorState status={403} title="Not yours to see" icon="lock">
-      <p>{name}’s secrets and variables are for the people who can write to it, and the agents they give them to.</p>
+      <p>{name}'s secrets and variables are for the people who can write to it, and the agents they give them to.</p>
       <Button slot="actions" href={repoPath(name)}>Back to {name}</Button>
     </ErrorState>
   </Layout>
@@ -151,7 +151,7 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
       <h2 id="secrets-h">Secrets</h2>
       <div class="set-sheet">
         <div class="set-row">
-          <div class="set-row-main"><p class="set-row-d">{count(secrets.totalCount, "secret")}. Passwords and keys a workflow reads as <code>{"${{ secrets.NAME }}"}</code> have their own page, where your browser seals each value before it’s sent.</p></div>
+          <div class="set-row-main"><p class="set-row-d">{count(secrets.totalCount, "secret")}. Passwords and keys a workflow reads as <code>{"${{ secrets.NAME }}"}</code> have their own page, where your browser seals each value before it's sent.</p></div>
           <div class="set-row-side"><Button href={`${repoSettingsPath(name)}/secrets/actions`} icon="lock">Actions secrets</Button></div>
         </div>
       </div>
@@ -164,40 +164,41 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
         <p class="set-count">{count(variables.totalCount, "variable")}</p>
         <Button size="sm" class="av-new" href={`${withQ({ set: "variable" })}#set`}>New variable</Button>
       </div>
-      <div class="set-sheet">
-        {variables.variables.length === 0 ? (
-          <p class="set-empty"><Icon name="gear" /> {variables.totalCount > 0 ? "No variables on this page." : "No variables. Add settings that aren't secret, such as a region or a URL."}</p>
-        ) : (
-          <ul class="set-rows" aria-labelledby="variables-h">
-            {variables.variables.map((x) => (
-              <li>
-                <div class="set-row">
-                  <div class="set-who">
-                    <span class="set-icon" aria-hidden="true"><Icon name="gear" /></span>
-                    <div class="set-row-main">
-                      <p class="set-row-h av-key">{x.name}</p>
-                      <p class="set-row-d av-value">{x.value === "" ? "empty" : <span class="mono">{x.value.slice(0, 200)}</span>}</p>
+      <Pagination label="Variable pages" page={page} last={last} href={(n) => withParam(new URL(here, Astro.url), "page", n, "variables-h")}>
+        <div class="set-sheet">
+          {variables.variables.length === 0 ? (
+            <p class="set-empty"><Icon name="gear" /> {variables.totalCount > 0 ? "No variables on this page." : "No variables. Add settings that aren't secret, such as a region or a URL."}</p>
+          ) : (
+            <ul class="set-rows" aria-labelledby="variables-h">
+              {variables.variables.map((x) => (
+                <li>
+                  <div class="set-row">
+                    <div class="set-who">
+                      <span class="set-icon" aria-hidden="true"><Icon name="gear" /></span>
+                      <div class="set-row-main">
+                        <p class="set-row-h av-key">{x.name}</p>
+                        <p class="set-row-d av-value">{x.value === "" ? "empty" : <span class="mono">{x.value.slice(0, 200)}</span>}</p>
+                      </div>
                     </div>
+                    {!confirming("variable", x.name) && (
+                      <div class="set-row-side">
+                        <Button size="sm" href={`${withQ({ set: "variable", name: x.name })}#set`} aria-label={`Update ${x.name}`}>Update…</Button>
+                        <Button size="sm" href={`${withQ({ confirm: "variable", name: x.name })}#delete`} aria-label={`Delete ${x.name}`}>Delete…</Button>
+                      </div>
+                    )}
                   </div>
-                  {!confirming("variable", x.name) && (
-                    <div class="set-row-side">
-                      <Button size="sm" href={`${withQ({ set: "variable", name: x.name })}#set`} aria-label={`Update ${x.name}`}>Update…</Button>
-                      <Button size="sm" href={`${withQ({ confirm: "variable", name: x.name })}#delete`} aria-label={`Delete ${x.name}`}>Delete…</Button>
-                    </div>
+                  {confirming("variable", x.name) && (
+                    <Confirm id="delete" title={`Delete ${x.name}?`} action={back} value="delete" confirm={`Delete ${x.name}`} cancel={back}>
+                      Workflows that read it get an empty value from their next run.
+                      <Fragment slot="fields"><input type="hidden" name="kind" value="variable" /><input type="hidden" name="name" value={x.name} /></Fragment>
+                    </Confirm>
                   )}
-                </div>
-                {confirming("variable", x.name) && (
-                  <Confirm id="delete" title={`Delete ${x.name}?`} action={back} value="delete" confirm="Yes, delete the variable" cancel={back}>
-                    Workflows that read it get an empty value from their next run.
-                    <Fragment slot="fields"><input type="hidden" name="kind" value="variable" /><input type="hidden" name="name" value={x.name} /></Fragment>
-                  </Confirm>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      <Pagination label="Variable pages" page={page} last={last} href={(n) => withParam(new URL(here, Astro.url), "page", n, "variables-h")} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Pagination>
     </section>
 
     {target !== undefined && (
@@ -213,7 +214,7 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
               ? "This repository is public, so those runs fail, saying why, until you allow them."
               : repo.visibility === "public"
                 ? "Allowed: those runs start for anyone's pull request."
-                : "This repository is private, so only people who can read it can open a pull request, and those runs start."}</p>
+                : `This repository is private, so only people who can read it can open a pull request, and those runs start. If it's made public, they ${target.allowed ? "still start: that's allowed already" : "fail until you allow them"}.`}</p>
             {target.workflows.length === 0 ? (
               <p class="set-empty"><Icon name="gear" /> No workflow on the default branch asks for it.</p>
             ) : (
@@ -227,7 +228,7 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
           </div>
           <form method="post" action={back} class="set-foot">
             <input type="hidden" name="allowed" value={target.allowed ? "0" : "1"} />
-            <Button type="submit" variant={target.allowed ? "default" : "primary"} name="action" value="pull-target">{target.allowed ? "Stop allowing it" : "Allow pull_request_target"}</Button>
+            <Button type="submit" variant={target.held ? "primary" : "default"} name="action" value="pull-target">{target.allowed ? "Stop allowing it" : target.held ? "Allow pull_request_target" : "Allow it if this is made public"}</Button>
           </form>
         </div>
       </section>
@@ -245,5 +246,5 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
   .av-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .av-note { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .av-state { margin-inline-start: auto; }
-  .av-files { margin: 0; padding-inline-start: var(--space-4); overflow-wrap: anywhere; }
+  .av-files { margin: 0; padding-inline-start: var(--gap-rows); overflow-wrap: anywhere; }
 </style>

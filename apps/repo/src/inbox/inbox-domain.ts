@@ -23,6 +23,7 @@
 // - await testDevice's send: the device is re-read after it, by id, before its outcome is written.
 // - The alarm's receivers: see each (slots-ops.ts, wake-ops.ts, push-ops.ts).
 // - Every write is one transactionSync, so nothing interleaves inside a write.
+import { countItems } from "@githost/lib/row-meter-part";
 import { DurableObject } from "cloudflare:workers";
 import type {
   AlarmInvocationInfo,
@@ -97,6 +98,7 @@ import * as SubscriptionsSql from "./subscriptions/subscriptions-sql.ts";
 import * as WatchesSql from "./watches/watches-sql.ts";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
+import { FOUND_RETRIES, reads, type Reads } from "@githost/directory/d1";
 
 /** How long a watch that answers once counts as waiting, as an unanswered mention does (tenant/waiting). */
 const WAITS_MS = 24 * 3600_000;
@@ -166,6 +168,7 @@ const FULL_CREDENTIAL: ReadonlySet<string> = new Set([
   "POST /messages",
   "GET /messages/:messageId",
   "POST /marks/:thing",
+  "POST /visit",
   "PUT /mutes/:kind/:key",
   "DELETE /mutes/:kind/:key",
   "PUT /devices/:deviceId",
@@ -316,8 +319,65 @@ function markOf(body: Json): Inbox.MarkBody {
   return { at: body.at };
 }
 
+/**
+ * A unit of work's context over `kept`: what the Domain keeps read and set through to it, so every
+ * unit sees the same, and the unit's own directory Reads.
+ */
+function unitOf(kept: Ctx.Kept, directory: Reads): Ctx.Context {
+  return {
+    env: kept.env,
+    state: kept.state,
+    storage: kept.storage,
+    sql: kept.sql,
+    get entity() {
+      return kept.entity;
+    },
+    set entity(entity) {
+      kept.entity = entity;
+    },
+    get chainHeard() {
+      return kept.chainHeard;
+    },
+    set chainHeard(heard) {
+      kept.chainHeard = heard;
+    },
+    get activeStream() {
+      return kept.activeStream;
+    },
+    set activeStream(stream) {
+      kept.activeStream = stream;
+    },
+    get channelClosedAt() {
+      return kept.channelClosedAt;
+    },
+    set channelClosedAt(at) {
+      kept.channelClosedAt = at;
+    },
+    get goneChecks() {
+      return kept.goneChecks;
+    },
+    set goneChecks(checks) {
+      kept.goneChecks = checks;
+    },
+    get handed() {
+      return kept.handed;
+    },
+    set handed(lines) {
+      kept.handed = lines;
+    },
+    get ports() {
+      return kept.ports;
+    },
+    set ports(ports) {
+      kept.ports = ports;
+    },
+    directory,
+  };
+}
+
 class InboxDomain extends DurableObject<Env> {
-  context: Ctx.Context | undefined;
+  /** What outlives a unit of work. Each unit's context is a view of it (unitOf). */
+  context: Ctx.Kept | undefined;
   /** The ports the context carries: built once from env, or given by a test. */
   ports: Ctx.Ports | undefined;
   /** The schema, checked once per wake (lib/migrate.ts Schema). */
@@ -335,7 +395,8 @@ class InboxDomain extends DurableObject<Env> {
     try {
       let response: Response;
       try {
-        response = await this.route(request);
+        // The request is a unit of work: one directory Reads for all of it (packages/directory d1.ts).
+        response = await this.route(request, reads(this.env.directory));
       } catch (error) {
         if (!(error instanceof HttpError) || error.status === 500)
           console.error(error);
@@ -350,16 +411,23 @@ class InboxDomain extends DurableObject<Env> {
   }
 
   override async alarm(alarmInfo?: AlarmInvocationInfo): Promise<void> {
-    const context = this.initContext();
+    const context = this.kept();
     if (context === undefined) return;
     try {
-      await QueueOps.drain<Ctx.Context, InboxActor.Message>(context, {
+      await QueueOps.drain<Ctx.Kept, InboxActor.Message>(context, {
         retrying: alarmInfo?.isRetry,
         entity: "inbox:" + Inbox.objectName(context.entity),
-        ...QueueOps.drainBudget<Ctx.Context, InboxActor.Message>(
+        ...QueueOps.drainBudget<Ctx.Kept, InboxActor.Message>(
           ALARM_BUDGETS.InboxDomain,
           InboxActor.policies,
-          InboxActor.receive,
+          // Each message is a unit of work: its own Reads, made as it starts.
+          (access, message) =>
+            InboxActor.receive(
+              { context: unitOf(access.context, reads(this.env.directory)) },
+              message,
+            ),
+          // Each message is also charged its Reads' one found() retry (d1.ts).
+          FOUND_RETRIES,
         ),
         policies: InboxActor.policies,
         now: context.ports.now,
@@ -393,7 +461,7 @@ class InboxDomain extends DurableObject<Env> {
    * one closed because its session went asleep: /asleep judged already.
    */
   async channelClosed(ws: WebSocket): Promise<void> {
-    const context = this.initContext();
+    const context = this.kept();
     if (context === undefined) return;
     const attached: unknown = ws.deserializeAttachment();
     if (
@@ -421,10 +489,29 @@ class InboxDomain extends DurableObject<Env> {
   }
 
   /**
-   * The Domain's context if constructed, else undefined. An Inbox nobody constructed has no schema
+   * A unit's view of what the Domain holds now, as it is in memory (no row read afresh), else
+   * undefined: for a test that set something on the kept state and runs what follows on it.
+   */
+  view(directory: Reads): Ctx.Context | undefined {
+    return this.context === undefined
+      ? undefined
+      : unitOf(this.context, directory);
+  }
+
+  /**
+   * The Domain's context for one unit of work if constructed, else undefined: the kept state, and
+   * `directory`, the unit's one Reads.
+   */
+  initContext(directory: Reads): Ctx.Context | undefined {
+    const kept = this.kept();
+    return kept === undefined ? undefined : unitOf(kept, directory);
+  }
+
+  /**
+   * What the Domain keeps if constructed, else undefined. An Inbox nobody constructed has no schema
    * and gets none here (lib/migrate.ts Schema): a stray request writes nothing and is answered 404.
    */
-  initContext(): Ctx.Context | undefined {
+  kept(): Ctx.Kept | undefined {
     if (!this.schema.built()) return undefined;
     const ports = this.portsOf();
     // The entity row is written only here (made, retired), and each write updates the context, so a
@@ -453,7 +540,7 @@ class InboxDomain extends DurableObject<Env> {
     return this.ports;
   }
 
-  async route(request: Request): Promise<Response> {
+  async route(request: Request, directory: Reads): Promise<Response> {
     const url = new URL(request.url);
     const keys = await importIssuerKeys(
       this.env.PRINCIPAL_PUBLIC_KEYS,
@@ -473,7 +560,7 @@ class InboxDomain extends DurableObject<Env> {
     const key = route.method + " " + route.path;
     if (key === "POST /") return this.construct(request);
     if (key === "DELETE /") return this.remove();
-    const here = this.initContext();
+    const here = this.kept();
     if (here === undefined) return notFound();
     // A delivery sealed for one recipient (repo's key asks) is theirs alone: another Inbox refuses it.
     if (
@@ -503,7 +590,7 @@ class InboxDomain extends DurableObject<Env> {
       held ??= error;
     }
     // Re-read the entity after the await: another request may have changed it meanwhile.
-    const context = this.initContext();
+    const context = this.initContext(directory);
     if (context === undefined) return notFound();
     // A front's claim stands for its caller: one with no seal to act on names no one, but for
     // api's seal for a site administrator's read of the counters (its route accepts it alone).
@@ -731,7 +818,13 @@ class InboxDomain extends DurableObject<Env> {
           " bytes; send less, or put it in a file or an issue and send its link",
       });
     const { held: port } = context.ports;
-    if (!(await port.answersFor(principal.id, context.entity.accountId)))
+    if (
+      !(await port.answersFor(
+        context.directory,
+        principal.id,
+        context.entity.accountId,
+      ))
+    )
       throw refusal;
     const how = await ThreadsOps.requireMessageable(context);
     // Counted before it's taken, so a send past the rate wakes no one.
@@ -778,6 +871,7 @@ class InboxDomain extends DurableObject<Env> {
     switch (key) {
       case "POST /forwarded/deliveries": {
         const deliveries = HeirOps.deliveriesOf(body);
+        countItems(deliveries.length);
         if (context.entity.retiredAt !== null)
           await HeirOps.forward(context, deliveries);
         else HeirOps.take(context, deliveries);
@@ -826,7 +920,7 @@ class InboxDomain extends DurableObject<Env> {
         });
       return InboxSql.insert(storage.sql, ref, now);
     });
-    this.initContext();
+    this.kept();
     return json(made, 201);
   }
 
@@ -880,6 +974,8 @@ class InboxDomain extends DurableObject<Env> {
           limit: threadsLimit(url),
           skip: skipParam(url),
         };
+        // Its items are the page it asked for: the threads it may walk are so many for each.
+        countItems(q.limit);
         const answer = await ThreadsNamed.namedPage(
           context,
           ThreadsSql.list(sql, q, threadsCursor(url), access.scope),
@@ -904,16 +1000,7 @@ class InboxDomain extends DurableObject<Env> {
         );
       case "POST /threads/read": {
         const body = ThreadsOps.readBodyOf(await readObject(request));
-        context.storage.transactionSync(() => {
-          const keys = ThreadsSql.readUpTo(
-            sql,
-            body.lastReadAt,
-            body.repoId,
-            now,
-            access.scope,
-          );
-          SlotsOps.readSubjects(context, keys, now);
-        });
+        ThreadsOps.readUpTo(context, body, now, access.scope);
         return noContent();
       }
       case "POST /threads/:threadId/read": {
@@ -969,6 +1056,14 @@ class InboxDomain extends DurableObject<Env> {
         const answer: Inbox.MarkAnswer = {
           previous: context.storage.transactionSync(() =>
             ThreadsSql.moveMark(sql, thing, at),
+          ),
+        };
+        return json(answer);
+      }
+      case "POST /visit": {
+        const answer: Inbox.VisitAnswer = {
+          since: context.storage.transactionSync(() =>
+            ThreadsSql.visit(sql, Date.now()),
           ),
         };
         return json(answer);

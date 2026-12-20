@@ -6,6 +6,7 @@
 // Tenant's, on the viewer's seal (lib/account/org-settings.ts); its refusals become Flashes.
 // Subrequests: the org; a member reads a page of members (named in one directory call); an owner
 // reads members and invitations side by side, named in one call, and how many owners there are.
+import AgentAccessNote from "../../../components/AgentAccessNote.astro";
 import Blankslate from "../../../components/Blankslate.astro";
 import Button from "../../../components/Button.astro";
 import Confirm from "../../../components/Confirm.astro";
@@ -23,7 +24,7 @@ import { orgTabs } from "../../../lib/nav";
 import { unsent } from "../../../lib/form-fields";
 import { flash } from "../../../lib/page";
 import { orgMembers, readOrg } from "../../../lib/account/orgs";
-import { cancelInvite, ownerCount, removeMember, setMember, settingsPeople } from "../../../lib/account/org-settings";
+import { cancelInvite, leaving, ownerCount, removeMember, setMember, settingsPeople } from "../../../lib/account/org-settings";
 import { atLeast, exactly, keyAt, keyLinks, keyQuery, loginKey } from "../../../lib/paging";
 
 const { services, me } = Astro.locals;
@@ -55,8 +56,9 @@ if (Astro.request.method === "POST") {
         await cancelInvite(services, o, Number(form.get("id")));
         return go(`${login}'s invitation is canceled.`);
       case "remove-member":
-        await removeMember(services, o, login);
-        return go(`${login} is no longer a member, and has left its teams.`);
+        const keep = form.get("keep") === "on" && !login.includes("/");
+        await removeMember(services, o, login, keep);
+        return go(`${login} is no longer a member, and has left its teams. ${login.includes("/") ? `It lost every role it had here, and so did any agents it made.` : `${keep ? "They keep the repositories they were given directly." : "They lost every role they had here."} Any agents of theirs lost theirs, and agents of ${o.login}'s that they made have stopped until an owner adopts them.`}`);
     }
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -75,6 +77,22 @@ const total = list !== null ? exactly(list.total) : null;
 const links = keyLinks(Astro.url, at, list === null ? null : list.next);
 const q = Astro.url.searchParams;
 const removing = owner && q.get("confirm") === "remove-member" ? members?.find((m) => m.login === q.get("login")) : undefined;
+// Taking anyone off takes the roles of the agents below them too, so the question says what goes.
+const goes = removing === undefined ? undefined : await leaving(services, o, removing.login);
+const agentsGone =
+  goes === undefined || goes.agents === 0 ? null : goes.more ? `more than ${goes.agents} agents` : goes.agents === 1 ? "the agent" : `the ${goes.agents} agents`;
+const one = goes?.agents === 1 && !goes.more;
+const alsoLose = agentsGone === null ? "" : `, and so ${one ? "does" : "do"} ${agentsGone} ${removing?.type === "Bot" ? "it" : "they"} made`;
+// The repositories a person was given by name: offered to keep, the first of them named.
+const given = goes?.repositories;
+const named = given?.names.map((n) => `${o.login}/${n}`) ?? [];
+const others = given === undefined ? 0 : given.count - named.length;
+const rest = given?.more ? `more than ${others} more` : others > 0 ? `${others} more` : null;
+const listed = [...named, ...(rest === null ? [] : [rest])];
+const keepWords =
+  given === undefined || given.count === 0
+    ? null
+    : `Keep the ${given.more ? "repositories" : given.count === 1 ? "repository" : `${given.count} repositories`} they were given directly: ${listed.length > 1 ? `${listed.slice(0, -1).join(", ")} and ${listed.at(-1)}` : listed.join("")}`;
 // Giving up your own ownership asks first: only another owner can give it back.
 const steppingDown = owner && q.get("confirm") === "step-down" ? members?.find((m) => m.login === me?.name && m.role === "owner") : undefined;
 const canceling = owner && q.get("confirm") === "cancel-invite" ? invites.find((i) => String(i.id) === q.get("id")) : undefined;
@@ -94,52 +112,56 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
       {owner && <div class="sec-acts"><Button size="sm" href="#invite" icon="person-add">Invite member</Button></div>}
     </div>
   ) : <h2 class="sr-only" id="people-h">Members</h2>}
-  {!members?.length && o.viewerRole === null ? (
-    <Blankslate icon="lock" title="Members only">Only members of {o.login} can see who belongs to it.</Blankslate>
-  ) : !members?.length ? (
-    <Blankslate icon="person" title="No members yet">People who join {o.login} are listed here.</Blankslate>
-  ) : (
-    <ul class="sheet op-sheet" aria-labelledby="people-h">
-      {members.map((m) => (
-        <li>
-          <div class="op-row">
-            <IdentityMark name={m.login} kind={m.type} size={32} />
-            <span class="op-name"><a href={accountPath(m.login, m.type)}>{m.login}</a>{m.type === "Bot" && <Label size="sm">Agent</Label>}{m.revoked && (owner || m.role === "owner") && <Label size="sm">Can't sign in</Label>}</span>
-            <span class="op-side">
-              {m.role !== null && <span class="op-role">{m.role === "owner" ? "Owner" : "Member"}</span>}
-              {owner && removing !== m && steppingDown !== m && (m.role === "owner" && soleOwner ? <span class="op-note">The only owner</span> : (
-                <>
-                  {m.role === "owner" && m.login === me?.name ? <Button size="sm" href={`${back({ confirm: "step-down" })}#step-down`} aria-label="Make yourself a member">Make member…</Button> : !(m.type === "Bot" && m.role !== "owner") && <form method="post" action={here}>
-                    <input type="hidden" name="login" value={m.login} />
-                    <input type="hidden" name="role" value={m.role === "owner" ? "member" : "owner"} />
-                    <Button size="sm" type="submit" name="action" value="member">{m.role === "owner" ? "Make member" : "Make owner"}<span class="sr-only">: {m.login}</span></Button>
-                  </form>}
-                  <Button size="sm" href={`${back({ confirm: "remove-member", login: m.login })}#remove-member`} aria-label={`Remove ${m.login}`}>Remove…</Button>
-                </>
-              ))}
-            </span>
-          </div>
-          {steppingDown === m && (
-            <Confirm id="step-down" title={`Stop being an owner of ${o.login}?`} action={here} value="member" confirm="Yes, make me a member" cancel={back({})}>
-              You lose its settings at once, and can no longer manage its people or teams. Only another owner can make you one again.
-              <Fragment slot="fields">
-                <input type="hidden" name="login" value={m.login} />
-                <input type="hidden" name="role" value="member" />
-              </Fragment>
-            </Confirm>
-          )}
-          {removing === m && (
-            <Confirm id="remove-member" title={`Remove ${m.login} from ${o.login}?`} action={here} value="remove-member" confirm="Yes, remove them" cancel={back({})}>
-              They lose what membership gave them at once: the base permissions and their teams. Direct access to repositories stays.
-              <input slot="fields" type="hidden" name="login" value={m.login} />
-            </Confirm>
-          )}
-        </li>
-      ))}
-    </ul>
-  )}
-  <Pagination label="Member pages" previous={links.previous} following={links.next} />
-  {o.viewerRole !== null && <p class="op-foot ink-links"><a href={`${agentsPath()}?org=${encodeURIComponent(o.login)}`}>What {o.login}’s agents are doing</a></p>}
+  <Pagination label="Member pages" previous={links.previous} following={links.next}>
+    {!members?.length && o.viewerRole === null ? (
+      <Blankslate icon="lock" title="Members only">Only members of {o.login} can see who belongs to it.</Blankslate>
+    ) : !members?.length ? (
+      <Blankslate icon="person" title="No members yet">People who join {o.login} are listed here.</Blankslate>
+    ) : (
+      <ul class="sheet op-sheet" aria-labelledby="people-h">
+        {members.map((m) => (
+          <li>
+            <div class="op-row">
+              <IdentityMark name={m.login} kind={m.type} size={32} />
+              <span class="op-name"><a href={accountPath(m.login, m.type)}>{m.login}</a>{m.type === "Bot" && <Label size="sm">Agent</Label>}{m.revoked && (owner || m.role === "owner") && <Label size="sm">Can't sign in</Label>}</span>
+              <span class="op-side">
+                {m.role !== null && <span class="op-role">{m.role === "owner" ? "Owner" : "Member"}</span>}
+                {owner && removing !== m && steppingDown !== m && (m.role === "owner" && soleOwner ? <span class="op-note">The only owner</span> : (
+                  <>
+                    {m.role === "owner" && m.login === me?.name ? <Button size="sm" href={`${back({ confirm: "step-down" })}#step-down`} aria-label="Make yourself a member">Make member…</Button> : !(m.type === "Bot" && m.role !== "owner") && <form method="post" action={here}>
+                      <input type="hidden" name="login" value={m.login} />
+                      <input type="hidden" name="role" value={m.role === "owner" ? "member" : "owner"} />
+                      <Button size="sm" type="submit" name="action" value="member">{m.role === "owner" ? "Make member" : "Make owner"}<span class="sr-only">: {m.login}</span></Button>
+                    </form>}
+                    <Button size="sm" href={`${back({ confirm: "remove-member", login: m.login })}#remove-member`} aria-label={`Remove ${m.login}`}>Remove…</Button>
+                  </>
+                ))}
+              </span>
+            </div>
+            {steppingDown === m && (
+              <Confirm id="step-down" title={`Stop being an owner of ${o.login}?`} action={here} value="member" confirm="Stop being an owner" cancel={back({})}>
+                You lose its settings at once, and can no longer manage its people or teams. Only another owner can make you one again.
+                <Fragment slot="fields">
+                  <input type="hidden" name="login" value={m.login} />
+                  <input type="hidden" name="role" value="member" />
+                </Fragment>
+              </Confirm>
+            )}
+            {removing === m && (
+              <Confirm id="remove-member" title={m.type === "Bot" ? `Take ${m.login} off ${o.login}?` : `Remove ${m.login} from ${o.login}?`} action={here} value="remove-member" confirm={m.type === "Bot" ? `Take ${m.login} off` : `Remove ${m.login}`} cancel={back({})}>
+                {m.type === "Bot"
+                  ? `It loses every role it has here${alsoLose}. You can give roles back by hand.`
+                  : `They lose every role they have here${alsoLose}. Agents of ${o.login}'s that they made stop until an owner adopts them.`}
+                {keepWords !== null && <label slot="fields" class="choice"><input type="checkbox" name="keep" /> {keepWords}</label>}
+                <input slot="fields" type="hidden" name="login" value={m.login} />
+              </Confirm>
+            )}
+          </li>
+        ))}
+      </ul>
+    )}
+  </Pagination>
+  {o.viewerRole !== null && <p class="op-foot ink-links"><a href={`${agentsPath()}?org=${encodeURIComponent(o.login)}`}>What {o.login}'s agents are doing</a></p>}
   </section>
 
   {owner && invites.length > 0 && (
@@ -167,19 +189,19 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
           <select id="member-role" name="role"><option value="member">Member</option><option value="owner">Owner</option></select>
         </div>
         <Button type="submit" variant="primary" name="action" value="member">Invite</Button>
-        <p id="member-login-d" class="hint">A person is invited, and joins when they accept. An agent of yours or {o.login}’s joins at once, as a member: owners are people.</p>
+        <p id="member-login-d" class="hint">A person is invited, and joins when they accept. An agent of yours or {o.login}'s joins at once, as a member: owners are people. Joining gives an agent no access. <AgentAccessNote /></p>
       </form>
     </section>
   )}
   </div>
 </ProfileLayout>
 <style>
-  .op-row { display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto; gap: var(--space-4); align-items: center; padding: var(--space-3) var(--card-pad); }
+  .op-row { display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto; gap: var(--gap-rows); align-items: center; padding: var(--pad-row); }
   .op-sheet > li + li { border-top: 1px solid var(--border-muted); }
-  .op-name { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; font-size: var(--text-body); }
+  .op-name { display: flex; align-items: baseline; gap: var(--space-inline); min-width: 0; font-size: var(--text-body); }
   .op-name a { font-weight: var(--fw-medium); color: var(--fg-default); text-decoration: none; overflow-wrap: anywhere; }
   .op-name a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
-  .op-side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+  .op-side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-inline); }
   .op-side form { margin: 0; }
   .op-foot { margin: 0; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
   /* Its role: a fact about this member, in ink. The role names itself. An agent is marked by a Label. */

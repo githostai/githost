@@ -6,6 +6,7 @@ import type * as Audit from "@githost/lib/audit";
 import type { PlanLimit } from "@githost/lib/http-error";
 import type * as Ingest from "../tenant/ingest/ingest.ts";
 import type * as IssueTypes from "../tenant/issue-types/issue-types.ts";
+import type * as Listing from "../tenant/listing/listing.ts";
 import type * as Places from "../tenant/places/places.ts";
 import type * as Reach from "../tenant/reach/reach.ts";
 import type * as Status from "../tenant/status/status.ts";
@@ -113,6 +114,14 @@ interface TenantPort {
     orgId: Repo.AccountId,
     slugs: readonly string[],
   ): Promise<Reach.TeamsWhichAnswer["teams"]>;
+  /**
+   * `POST /agents/startable`: whether a mod `lander` put in place could start each of at most 64 agents
+   * of this home now, told to `reader` (docs/contributing/mods.md). One call, local SQL there.
+   */
+  startable(
+    homeId: Repo.AccountId,
+    body: Listing.StartableBody,
+  ): Promise<Listing.StartableAnswer>;
   /**
    * `POST /reach/teams/expand`: whom at most MAX_MENTION_TEAMS of an org's teams hold between them,
    * as they stand, the page past account `after` (0: the first), in one call, for a writer who is

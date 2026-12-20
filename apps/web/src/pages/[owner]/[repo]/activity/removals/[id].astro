@@ -6,7 +6,7 @@
  * rather than refreshing itself. Confirming posts here (`action=confirm`).
  *
  * The commit is named as a person knows it, by its subject, author and date (one code read, while it
- * can still be read), and what goes with it is named in the confirmation itself (settings-ink).
+ * can still be read), and what goes with it is named in the confirmation itself.
  *
  * Subrequests, at most (besides the middleware's): a GET 4, the repository (2), the removal (1) and
  * the commit (1); a POST 3, the repository (2) and the confirm (1), then the redirect.
@@ -197,8 +197,8 @@ const status: Record<Removal.State["state"], string> = {
 </Layout>
 <style>
   .rm { max-inline-size: 56rem; }
-  .rm-sec h2 { margin: 0 0 var(--space-2); font-size: var(--text-md); }
-  .rm-sec p { margin: 0 0 var(--space-2); font-size: var(--text-sm); }
-  .rm-list { margin: 0 0 var(--space-2); padding-inline-start: var(--space-4); display: grid; gap: var(--space-1); font-size: var(--text-sm); }
-  .rm-wait { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .rm-sec h2 { margin: 0 0 var(--space-inline); font-size: var(--text-md); }
+  .rm-sec p { margin: 0 0 var(--space-inline); font-size: var(--text-sm); }
+  .rm-list { margin: 0 0 var(--space-inline); padding-inline-start: var(--gap-rows); display: grid; gap: var(--space-pair); font-size: var(--text-sm); }
+  .rm-wait { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>

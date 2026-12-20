@@ -1,0 +1,98 @@
+---
+/**
+ * A sidebar section that is part of a form (New issue): the issue page's Sidebar sections as they
+ * look (styles/components/side.css), with what's chosen under the heading and the choices behind
+ * Edit, so what's set before an issue is opened looks like what's changed on it after. Its choices
+ * are the slot, each a `.choice` label with what it shows in `.choice-what`. With JavaScript the
+ * line under the heading follows what's ticked, and a long list gets a field that narrows it (each
+ * label's `data-name`). Past a list's first hundred (`search`), the same field searches the server:
+ * its Find button submits the form it's in with `find=<id>`, and the page draws the form again, the
+ * draft kept, with the matching list and what's ticked still listed. One way to find a name, as the
+ * issue page's MenuFilter finds one (docs/contributing/ui.md, Long lists).
+ *
+ * @example <SideChoice id="new-labels" heading="Labels" chosen={["bug"]} none="None yet" edit>{rows}</SideChoice>
+ */
+import { menuNote, type Tally } from "../../lib/paging";
+import Icon from "../Icon.astro";
+interface Props {
+  id: string;
+  heading: string;
+  /** What's chosen now, as words, for a page without JavaScript. */
+  chosen: readonly string[];
+  /** What the line says when nothing is chosen. */
+  none: string;
+  /** There are choices to show behind Edit. */
+  edit: boolean;
+  /** The words in the field that narrows a long list; none for a short one. */
+  find?: string | undefined;
+  /** A list past its first hundred: the field searches the server (`name`, "labels_q"), with what's in force and how much is shown. */
+  search?: { name: string; value: string; shown: number; total: Tally; noun: readonly [string, string] } | undefined;
+}
+const { id, heading, chosen, none, edit, find, search } = Astro.props;
+const note = search === undefined ? null : menuNote(search.shown, search.total, search.value, search.noun);
+---
+<section class="side-sec" aria-labelledby={id} data-side-choice>
+  <h2 id={id} class="side-h">{heading}</h2>
+  <p class:list={["small side-chosen", { muted: chosen.length === 0 }]} data-none={none} aria-live="polite">{chosen.length === 0 ? none : chosen.join(", ")}</p>
+  {edit && (
+    <details class="side-edit" open={search !== undefined && search.value !== ""}>
+      <summary>Edit<span class="sr-only"> {heading.toLowerCase()}</span></summary>
+      <fieldset>
+        <legend class="sr-only">{heading}</legend>
+        {search !== undefined ? (
+          <div class="side-search">
+            <div class="menu-filter-row">
+              <Icon name="search" />
+              <input type="search" class="side-find" name={search.name} value={search.value} placeholder={find ?? `Find ${search.noun[1]}`} aria-label={find ?? `Find ${search.noun[1]}`} autocomplete="off" spellcheck="false" maxlength="100" data-side-search />
+              <button type="submit" class="btn btn-sm" name="find" value={id} formnovalidate>Find</button>
+            </div>
+            {note !== null && <p class="menu-filter-note" aria-live="polite">{note}</p>}
+          </div>
+        ) : find !== undefined && <input type="search" class="side-find" placeholder={find} aria-label={find} autocomplete="off" spellcheck="false" hidden />}
+        <slot />
+      </fieldset>
+    </details>
+  )}
+</section>
+<script>
+  for (const sec of document.querySelectorAll<HTMLElement>("[data-side-choice]")) {
+    const line = sec.querySelector<HTMLElement>(".side-chosen");
+    if (line === null) continue;
+    const inputs = [...sec.querySelectorAll<HTMLInputElement>(".choice input")];
+    // The line shows what's ticked as the list draws it: a label's color, a person's picture.
+    const follow = (): void => {
+      const ticked = inputs.filter((i) => i.checked && i.value !== "");
+      line.replaceChildren(
+        ...ticked.flatMap((i, n) => {
+          const what = i.closest(".choice")?.querySelector(".choice-what")?.cloneNode(true);
+          return what === undefined ? [] : n === 0 ? [what] : [document.createTextNode(" "), what];
+        }),
+      );
+      if (ticked.length === 0) line.textContent = line.dataset["none"] ?? "";
+      line.classList.toggle("muted", ticked.length === 0);
+    };
+    for (const i of inputs) i.addEventListener("change", follow);
+    follow();
+    const find = sec.querySelector<HTMLInputElement>(".side-find");
+    if (find === null) continue;
+    find.hidden = false;
+    // Enter in a field that searches the server asks it (Find), never opens the issue.
+    if (find.dataset["sideSearch"] !== undefined)
+      find.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        find.form?.requestSubmit(sec.querySelector<HTMLButtonElement>('button[name="find"]'));
+      });
+    find.addEventListener("input", () => {
+      const q = find.value.trim().toLowerCase();
+      for (const row of sec.querySelectorAll<HTMLElement>(".choice[data-name]"))
+        row.hidden = q !== "" && !(row.dataset["name"] ?? "").includes(q);
+    });
+  }
+</script>
+<style>
+  .side-chosen { display: flex; flex-wrap: wrap; gap: var(--space-pair); align-items: center; }
+  .side-find { margin-block-end: var(--space-pair); }
+  .side-search { margin-block-end: var(--space-pair); }
+  .side-search .side-find { margin-block-end: 0; }
+</style>

@@ -56,8 +56,8 @@ const backHref = within === undefined || `/${within}` === Astro.url.pathname ? u
 <Layout title="Updating">
   <ErrorState status={503} title="githost is updating" icon="history">
     {sent ? <p>A new version of githost is reaching every server, which takes a minute or two.</p>
-      : <p>A new version of githost is reaching every server, which takes a minute or two. This page will open by itself in a moment: there’s nothing you need to do.</p>}
-    {sent && <p>This change wasn’t saved. Send it again in a minute, when githost has finished updating.</p>}
+      : <p>A new version of githost is reaching every server, which takes a minute or two. This page will open by itself in a moment: there's nothing you need to do.</p>}
+    {sent && <p>This change wasn't saved. Send it again in a minute, when githost has finished updating.</p>}
     <Fragment slot="actions">{sent
       ? from !== undefined && <Button href={from}>Back to the page</Button>
       : <Button href={here}>Reload now</Button>}</Fragment>
@@ -84,5 +84,5 @@ const backHref = within === undefined || `/${within}` === Astro.url.pathname ? u
 </Layout>
 )}
 <style>
-  .err-msg { margin: 0; padding: var(--space-3); border-radius: var(--radius-control); background: var(--bg-inset); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .err-msg { margin: 0; padding: var(--space-parts); border-radius: var(--radius-control); background: var(--bg-inset); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

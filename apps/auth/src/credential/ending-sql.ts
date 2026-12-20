@@ -40,20 +40,23 @@ function upsertWake(sql: SqlStorage, wake: EndingWake): void {
 
 /**
  * When the account's personal tokens end, the last of them, run out or not; null when one never does,
- * or all are revoked. At most MAX_LIVE_TOKENS live rows, and the ended ones kept 90 days.
+ * or all are revoked. Two rows read, however many tokens there are (TokenEnd).
  */
 function selectLastEnd(sql: SqlStorage, accountId: number): number | null {
   const row = sql
-    .exec<{ lastEnd: number | null; endless: number | null }>(
-      "SELECT max(expiresAt) AS lastEnd, sum(expiresAt IS NULL) AS endless FROM Token " +
-        "WHERE accountId = ? AND kind = 'p' AND revokedAt IS NULL",
+    .exec<{ lastEnd: number | null; endless: number }>(
+      "SELECT (SELECT max(expiresAt) FROM Token INDEXED BY TokenEnd WHERE accountId = ?1 AND kind = 'p' AND revokedAt IS NULL) AS lastEnd, " +
+        "EXISTS (SELECT 1 FROM Token INDEXED BY TokenEnd WHERE accountId = ?1 AND kind = 'p' AND revokedAt IS NULL AND expiresAt IS NULL) AS endless",
       accountId,
     )
     .one();
-  return (row.endless ?? 0) > 0 ? null : row.lastEnd;
+  return row.endless === 1 ? null : row.lastEnd;
 }
 
-/** When any of the account's live personal tokens was last used; null: none ever was. */
+/**
+ * When any of the account's live personal tokens was last used; null: none ever was. A row for each live
+ * token (TokenEnd), and none for the ended ones kept.
+ */
 function selectLastUsed(
   sql: SqlStorage,
   accountId: number,
@@ -61,8 +64,9 @@ function selectLastUsed(
 ): number | null {
   return sql
     .exec<{ usedAt: number | null }>(
-      "SELECT max(lastUsedAt) AS usedAt FROM Token " +
-        "WHERE accountId = ? AND kind = 'p' AND revokedAt IS NULL AND (expiresAt IS NULL OR expiresAt > ?)",
+      "SELECT max(usedAt) AS usedAt FROM (" +
+        "SELECT max(lastUsedAt) AS usedAt FROM Token INDEXED BY TokenEnd WHERE accountId = ?1 AND kind = 'p' AND revokedAt IS NULL AND expiresAt IS NULL " +
+        "UNION ALL SELECT max(lastUsedAt) FROM Token INDEXED BY TokenEnd WHERE accountId = ?1 AND kind = 'p' AND revokedAt IS NULL AND expiresAt > ?2)",
       accountId,
       now,
     )
@@ -190,29 +194,46 @@ function markRefused(sql: SqlStorage, agentId: number, why: string): void {
 }
 
 /** The agents of one warning that no notice has counted: how many, and one's login. */
-function countUntold(
+/** Whether any agent of this end and warning waits to be told of. One row read. */
+function hasUntold(
   sql: SqlStorage,
   endsAt: number,
   warning: Credential.EndingWarning,
-): { readonly n: number; readonly login: string | null } {
-  return sql
-    .exec<{ n: number; login: string | null }>(
-      "SELECT count(*) AS n, min(login) AS login FROM EndingAgent WHERE endsAt = ? AND warning = ? AND told = 0",
-      endsAt,
-      warning,
-    )
-    .one();
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM EndingAgent WHERE endsAt = ? AND warning = ? AND told = 0 LIMIT 1",
+        endsAt,
+        warning,
+      )
+      .toArray().length > 0
+  );
 }
 
-function markTold(
+/** Up to `limit` of the agents of this end and warning not told of yet, by the index. */
+function pageUntold(
   sql: SqlStorage,
   endsAt: number,
   warning: Credential.EndingWarning,
-): void {
+  limit: number,
+): { readonly agentId: number; readonly login: string }[] {
+  return sql
+    .exec<{ agentId: number; login: string }>(
+      "SELECT agentId, login FROM EndingAgent WHERE endsAt = ? AND warning = ? AND told = 0 LIMIT ?",
+      endsAt,
+      warning,
+      limit,
+    )
+    .toArray();
+}
+
+/** These agents have been told of. */
+function markTold(sql: SqlStorage, agentIds: readonly number[]): void {
+  if (agentIds.length === 0) return;
   sql.exec(
-    "UPDATE EndingAgent SET told = 1 WHERE endsAt = ? AND warning = ? AND told = 0",
-    endsAt,
-    warning,
+    "UPDATE EndingAgent SET told = 1 WHERE agentId IN (SELECT value FROM json_each(?))",
+    JSON.stringify(agentIds),
   );
 }
 
@@ -222,12 +243,13 @@ function pruneEnding(sql: SqlStorage, before: number): void {
 }
 
 export {
-  countUntold,
   deleteEnding,
+  hasUntold,
   markCarried,
   markRefused,
   markTold,
   moveLastEnd,
+  pageUntold,
   pruneEnding,
   selectCarried,
   selectEnding,

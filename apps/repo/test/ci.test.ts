@@ -3,6 +3,7 @@
 import { actOf } from "./fixtures/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   SqlStorage,
@@ -16,6 +17,7 @@ import type * as Issues from "../src/issues/issues.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { TEST_KEYS } from "./keys.ts";
+import { rowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 import { recorded } from "../src/repo/acting.ts";
 
@@ -135,7 +137,7 @@ describe("ci checks and statuses", () => {
     );
     expect(stranger.status).toBe(404);
     await runInDurableObject(stub, (instance: RepoDomain) => {
-      const context = instance.context;
+      const context = instance.view(reads(env.directory));
       if (context === undefined) throw new Error("no context");
       const otherWriter: Issues.Acting = recorded({
         actor: { accountId: 33, ownerId: null },
@@ -358,6 +360,38 @@ describe("ci checks and statuses", () => {
     const rest = await read("?limit=2&cursor=" + String(first.next));
     expect(seen(rest)).toEqual([["b", "pending"]]);
     expect(rest.next).toBeNull();
+  });
+
+  it("reads a page of a commit's statuses and one more, however many it has", async () => {
+    const stub = await fresh("ci-status-pages");
+    const report = async (from: number, to: number): Promise<void> => {
+      for (let i = from; i < to; i++)
+        expect(
+          (
+            await post(stub, "/ci/statuses/" + HEAD, {
+              context: "c" + String(i),
+              state: "success",
+            })
+          ).status,
+        ).toBe(201);
+    };
+    const read = async (q: string): Promise<Repo.Page<Ci.StatusVal>> =>
+      (
+        await stub.fetch(
+          "https://repo/ci/commits/" + HEAD + "/statuses?limit=2" + q,
+        )
+      ).json<Repo.Page<Ci.StatusVal>>();
+    await report(0, 6);
+    const few = await rowsOf(stub, () => read(""));
+    await report(6, 40);
+    expect(await rowsOf(stub, () => read(""))).toEqual(few);
+    // And a page reached by its cursor, deep in the list.
+    const { next } = await (
+      await stub.fetch("https://repo/ci/commits/" + HEAD + "/statuses?limit=30")
+    ).json<Repo.Page<Ci.StatusVal>>();
+    expect(await rowsOf(stub, () => read("&cursor=" + String(next)))).toEqual(
+      few,
+    );
   });
 
   it("rolls up each commit's state over its check runs and statuses", async () => {

@@ -21,15 +21,15 @@ const reload = href ?? Astro.url.pathname + Astro.url.search;
 ---
 <p class="couldnt-read ink-links" role="status">
   <Icon name="alert" class="couldnt-read-icon" />
-  <span>Couldn’t read {what} just now. <a href={reload}>Reload</a></span>
+  <span>Couldn't read {what} just now. <a href={reload}>Reload</a></span>
 </p>
 
 <style>
   .couldnt-read {
     display: flex;
     align-items: baseline;
-    gap: var(--space-2);
-    margin: var(--space-2) 0;
+    gap: var(--space-inline);
+    margin: var(--space-inline) 0;
     color: var(--fg-default);
   }
   .couldnt-read :global(.couldnt-read-icon) {

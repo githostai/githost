@@ -17,6 +17,7 @@ import type {
   AlarmInvocationInfo,
   DurableObjectState,
 } from "@cloudflare/workers-types";
+import { FOUND_RETRIES, reads, type Reads } from "@githost/directory/d1";
 import { importIssuerKeys } from "@githost/lib/claims";
 import { postPitr, postPitrRestart } from "@githost/lib/pitr";
 import { HttpError } from "@githost/lib/http-error";
@@ -55,6 +56,7 @@ import * as RateLimitSql from "../ratelimit/ratelimit-sql.ts";
 import * as RunnerDomain from "../runner/runner-domain.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import * as SessionDomain from "../session/session-domain.ts";
+import * as StopOps from "../stop/stop-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as JoinDomain from "../join/join-domain.ts";
 import * as JoinSql from "../join/join-sql.ts";
@@ -64,7 +66,6 @@ import * as SessionSql from "../session/session-sql.ts";
 import * as GoalDomain from "../goal/goal-domain.ts";
 import * as PageDomain from "../page/page-domain.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
-import * as StopOps from "../stop/stop-ops.ts";
 import * as StopSql from "../stop/stop-sql.ts";
 import * as MachineDomain from "../machine/machine-domain.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
@@ -142,9 +143,13 @@ const notFound = (): HttpError =>
  * The subrequests one alarm's drain may make: the larger of its routes' and its messages' fixed
  * costs, so its costliest message runs. A step of a whole transcript's assembly
  * (Transcript.WHOLE_COST) reads more parts than any request does (program#390). Fixed either way.
+ * Each message is its own unit, so its cost includes its Reads' one found() retry (d1.ts).
  */
 function alarmSubrequests(): number {
-  return Math.max(maxSubrequests(), QueueOps.maxCost(AccountActor.policies));
+  return Math.max(
+    maxSubrequests(),
+    QueueOps.maxCost(AccountActor.policies, FOUND_RETRIES),
+  );
 }
 
 /** A route the port hasn't reached yet: its contract stands, its body comes. */
@@ -156,7 +161,8 @@ const notPorted = (route: Route): HttpError =>
   });
 
 class AccountDomain extends DurableObject<Env> {
-  context: Account.Context | undefined;
+  /** What outlives a unit of work: storage and the row. Each unit's context is a view of it. */
+  context: Account.Kept | undefined;
   /** The schema, checked once per wake (lib/migrate.ts Schema). */
   readonly schema: Schema;
 
@@ -168,8 +174,11 @@ class AccountDomain extends DurableObject<Env> {
   }
 
   override async fetch(request: Request): Promise<Response> {
+    // The request is a unit of work: one Reads per database for all of it (packages/directory d1.ts).
+    const directory = reads(this.env.directory);
+    const signin = reads(this.env.signin);
     try {
-      return await this.route(request);
+      return await this.route(request, directory, signin);
     } catch (error) {
       return errorResponse(error);
     } finally {
@@ -181,18 +190,32 @@ class AccountDomain extends DurableObject<Env> {
 
   /** The actor queue's drain: one message at a time, each within what the invocation has left. */
   override async alarm(alarmInfo?: AlarmInvocationInfo): Promise<void> {
-    const context = this.initContext();
+    const context = this.kept();
     if (context === undefined) return;
     let left = alarmSubrequests();
     try {
-      await QueueOps.drain<Account.Context, AccountActor.Message>(context, {
+      await QueueOps.drain<Account.Kept, AccountActor.Message>(context, {
         retrying: alarmInfo?.isRetry,
         entity: "account:" + context.selfName,
         receive: async (access, message) => {
-          left -= AccountActor.policies[message.type].cost;
-          await AccountActor.receive(access, message);
+          left -= QueueOps.charged(
+            AccountActor.policies[message.type].cost,
+            FOUND_RETRIES,
+          );
+          // Each message is a unit of work: its own Reads of each database, made as it starts.
+          await AccountActor.receive(
+            {
+              context: this.unitOf(
+                access.context,
+                reads(this.env.directory),
+                reads(this.env.signin),
+              ),
+            },
+            message,
+          );
         },
         policies: AccountActor.policies,
+        perMessage: FOUND_RETRIES,
         budgetLeft: () => left,
         retryAfter: (attempts, retry) =>
           Math.min(retry.baseMs * 2 ** Math.max(0, attempts - 1), retry.capMs),
@@ -203,12 +226,61 @@ class AccountDomain extends DurableObject<Env> {
   }
 
   /**
-   * The Context if constructed, else undefined. Reads the row afresh each time, so a route that
-   * awaited sees what another request wrote meanwhile. A fresh object has no tables, and reading
-   * none writes none. A constructed one is brought up to this code's schema once per wake, before
-   * its row is first read: the row's columns are this code's (lib/migrate.ts Schema).
+   * A unit's view of what the Domain holds now, as it is in memory (no row read afresh), else
+   * undefined: for a test that set something on the kept state and runs what follows on it.
    */
-  initContext(): Account.Context | undefined {
+  view(directory: Reads, signin: Reads): Account.Context | undefined {
+    return this.context === undefined
+      ? undefined
+      : this.unitOf(this.context, directory, signin);
+  }
+
+  /**
+   * The Context for one unit of work if constructed, else undefined: the kept state (kept(), with
+   * the row read afresh), and `directory` and `signin`, the unit's one Reads of each database.
+   */
+  initContext(directory: Reads, signin: Reads): Account.Context | undefined {
+    const kept = this.kept();
+    return kept === undefined
+      ? undefined
+      : this.unitOf(kept, directory, signin);
+  }
+
+  /**
+   * A unit of work's context over `kept`: the row and the active stream read and set through to it,
+   * so every unit sees the same, and the unit's own Reads.
+   */
+  unitOf(kept: Account.Kept, directory: Reads, signin: Reads): Account.Context {
+    return {
+      env: kept.env,
+      storage: kept.storage,
+      sql: kept.sql,
+      selfName: kept.selfName,
+      get entity() {
+        return kept.entity;
+      },
+      set entity(entity) {
+        kept.entity = entity;
+      },
+      get activeStream() {
+        return kept.activeStream;
+      },
+      set activeStream(stream) {
+        kept.activeStream = stream;
+      },
+      rate: kept.rate,
+      directory,
+      signin,
+    };
+  }
+
+  /**
+   * What the Domain keeps if constructed, else undefined. Reads the row afresh each time, so a route
+   * that awaited sees what another request wrote meanwhile. A fresh object has no tables, and
+   * reading none writes none. A constructed one is brought up to this code's schema once per wake,
+   * before its row is first read: the row's columns are this code's (lib/migrate.ts Schema).
+   */
+  kept(): Account.Kept | undefined {
     const { sql } = this.ctx.storage;
     if (!this.schema.built()) return undefined;
     const entity = AccountSql.select(sql);
@@ -231,7 +303,11 @@ class AccountDomain extends DurableObject<Env> {
     return this.context;
   }
 
-  async route(request: Request): Promise<Response> {
+  async route(
+    request: Request,
+    directory: Reads,
+    signin: Reads,
+  ): Promise<Response> {
     const url = new URL(request.url);
     const rid = request.headers.get("X-Request-Id") ?? crypto.randomUUID();
     const { route, params } = matchRoute(
@@ -246,12 +322,13 @@ class AccountDomain extends DurableObject<Env> {
     const caller = await readCaller(request, route, keys);
     requireAccepted(route, caller);
     const key = route.method + " " + route.path;
-    if (key === "POST /") return await this.construct(request, rid);
+    if (key === "POST /")
+      return await this.construct(request, rid, directory, signin);
     // Point-in-time recovery (S(api, admin)): before the object reads its own state, which may be
     // what went wrong.
     if (key === "POST /pitr") return await postPitr(this.ctx, request);
     if (key === "POST /pitr/restart") return postPitrRestart(this.ctx);
-    const context = this.initContext();
+    const context = this.initContext(directory, signin);
     if (context === undefined) throw notFound();
     const access: Account.ContextAccess = { context, caller, rid };
     AgentsOps.requireFreshSeal(access);
@@ -325,9 +402,17 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /credential/leaked":
         return await CredentialDomain.postLeaked(access, request);
       case "POST /tokens/made-by":
-        return await CredentialDomain.postTokensMadeBy(access, request);
+        return await CredentialDomain.postTokensMadeBy(access, request, "left");
+      case "POST /tokens/owner-demoted":
+        return await CredentialDomain.postTokensMadeBy(
+          access,
+          request,
+          "demoted",
+        );
       case "POST /agents/member-left":
-        return await AgentsDomain.postMemberLeft(access, request);
+        return await AgentsDomain.postStandingLost(access, request, "left");
+      case "POST /agents/owner-demoted":
+        return await AgentsDomain.postStandingLost(access, request, "demoted");
       case "POST /tokens/:tokenId/exported":
         return CredentialDomain.postTokenExported(
           access,
@@ -494,6 +579,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.deleteSession(access, request);
       case "PUT /stop":
         return await SessionDomain.putStop(access, request);
+      case "GET /stop/standing":
+        return Response.json(StopOps.keyStanding(access));
       case "DELETE /stop":
         return await SessionDomain.deleteStop(access);
       case "GET /goal":
@@ -650,6 +737,8 @@ class AccountDomain extends DurableObject<Env> {
         return await BudgetDomain.getReaders(access, url);
       case "GET /budget/spare":
         return await BudgetDomain.getSpare(access);
+      case "GET /budget/above":
+        return await BudgetDomain.getAbove(access);
       case "GET /budget/used":
         return BudgetDomain.getUsed(access, url);
       case "POST /budget/ask":
@@ -759,8 +848,13 @@ class AccountDomain extends DurableObject<Env> {
    * then its row. The object's own name must be the body's id's, so a body can't construct one
    * account under another's name.
    */
-  async construct(request: Request, rid: string): Promise<Response> {
-    if (this.initContext() !== undefined) throw exists();
+  async construct(
+    request: Request,
+    rid: string,
+    directory: Reads,
+    signin: Reads,
+  ): Promise<Response> {
+    if (this.kept() !== undefined) throw exists();
     const body = AccountOps.parseCreateBody(await AccountOps.readJson(request));
     if (!isNamed(this.env.AccountDomain, this.ctx.id, Account.objectName(body)))
       throw new HttpError({
@@ -770,14 +864,14 @@ class AccountDomain extends DurableObject<Env> {
       });
     await AccountOps.constructExternal({ env: this.env }, body, rid);
     // After the awaits: a concurrent construction may have won.
-    if (this.initContext() !== undefined) throw exists();
+    if (this.kept() !== undefined) throw exists();
     this.schema.build();
     const now = Date.now();
     const entity = AccountSql.insert(
       this.ctx.storage.sql,
       AccountOps.newAccount(body, now),
     );
-    const context = this.initContext();
+    const context = this.initContext(directory, signin);
     if (context === undefined)
       throw new HttpError({
         status: 500,
@@ -793,6 +887,8 @@ class AccountDomain extends DurableObject<Env> {
         kind: entity.type,
         ownerId: entity.ownerId,
         name: entity.name,
+        // A restore's, or a placeholder's identity's: what its owner's lists show.
+        ...(entity.createdAt === now ? {} : { createdAt: entity.createdAt }),
       },
       now,
     );
@@ -891,7 +987,10 @@ class AccountDomain extends DurableObject<Env> {
    */
   async getAccount(access: Account.ContextAccess): Promise<Response> {
     const full = await AccountOps.readsWhole(access);
-    const context = this.initContext();
+    const context = this.initContext(
+      access.context.directory,
+      access.context.signin,
+    );
     if (context === undefined) throw notFound();
     return AccountOps.json(
       full ? context.entity : AccountOps.publicView(context.entity),
@@ -899,9 +998,9 @@ class AccountDomain extends DurableObject<Env> {
   }
 
   /**
-   * The account itself changes its profile. An agent's is its bio alone, what it's for: the agent
-   * itself, in a session too, since a bio gives nothing to anyone; an owner of its organization; or
-   * whoever may set its goal. Its name isn't changed here: one can pass for somebody else's.
+   * The account itself changes its profile. An agent's is its bio alone, what it's for, by whoever
+   * may say that (SessionOps.requireMayDescribe). Its name isn't changed here: one can pass for
+   * somebody else's.
    */
   async patchAccount(
     access: Account.ContextAccess,
@@ -909,11 +1008,7 @@ class AccountDomain extends DurableObject<Env> {
   ): Promise<Response> {
     if (access.context.entity.type !== "Bot")
       await AccountOps.requireProfileEditor(access);
-    else {
-      AccountOps.requireFullCredential(access);
-      if (!AccountOps.isSelf(access) && !(await AccountOps.isOrgOwner(access)))
-        await SessionOps.requireMayRun(access, "change the bio of", Date.now());
-    }
+    else await SessionOps.requireMayDescribe(access, Date.now());
     const change = AccountOps.parseProfileChange(
       await AccountOps.readJson(request),
     );
@@ -923,7 +1018,10 @@ class AccountDomain extends DurableObject<Env> {
         type: "invalid",
         message: "An agent's name can't be changed here. Its bio can",
       });
-    const context = this.initContext();
+    const context = this.initContext(
+      access.context.directory,
+      access.context.signin,
+    );
     if (context === undefined) throw notFound();
     const entity = AccountOps.setProfile(context, change);
     await StreamOps.deliverNow(context, access.rid);

@@ -1,3 +1,4 @@
+import type { SqlStorage } from "@cloudflare/workers-types";
 // The watches aspect (program notebooks/watches.md, watches-port.md): its globs (lifted from the
 // gateway's watches.test.ts), a watch's writes with their versions and the Inbox copy on the outbox
 // stream, and ringing over real DO SQL: a ref update through RefsOps.apply arms watches/ring, and a
@@ -24,6 +25,9 @@ import {
 } from "../src/watches/watches-glob.ts";
 import * as WatchesOps from "../src/watches/watches-ops.ts";
 import * as WatchesSql from "../src/watches/watches-sql.ts";
+import * as WatchesActor from "../src/watches/watches-actor.ts";
+import { rowsIn } from "./rows-of.ts";
+import { ONES_MOST } from "../src/watches/watches-routes.ts";
 import { changedOf } from "../src/git/git-service.ts";
 import {
   AGENT,
@@ -37,6 +41,7 @@ import {
   withCollab,
 } from "./fixtures/collab-world.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
+import globCount from "../migrations/watches-repo/0004-glob-count.sql";
 import * as ReplicationOps from "../src/replication/replication-ops.ts";
 
 const A = "a".repeat(40);
@@ -182,6 +187,28 @@ function withEngine(
 }
 
 describe("watches: a watch's writes", () => {
+  it("leaves only its new globs when it moves to another ref, and none once it's removed", async () => {
+    await withCollab((access) => {
+      const globs = () =>
+        access.context.sql
+          .exec<{ line: string }>(
+            "SELECT ref || ' ' || account_id || ' ' || watch_id || ' ' || glob AS line FROM watch_globs ORDER BY ref, account_id, watch_id, glob",
+          )
+          .toArray()
+          .map((r) => r.line);
+      const put = (id: number, ref: string | null, ...globbed: string[]) =>
+        WatchesOps.put(access, reader(id), "w", { ref, paths: globbed }, T0);
+      put(PERSON, null, "a/**", "b.md");
+      put(OTHER, null, "a/**");
+      put(PERSON, "main", "b.md", "c/*.ts");
+      const others = " " + String(OTHER) + " w a/**";
+      const mine = MAIN + " " + String(PERSON) + " w ";
+      expect(globs()).toEqual([others, mine + "b.md", mine + "c/*.ts"]);
+      WatchesOps.remove(access, reader(PERSON), "w", T0);
+      expect(globs()).toEqual([others]);
+    });
+  });
+
   it("puts, lists and reads the caller's own; the Inbox copy follows on the stream", async () => {
     await withCollab((access) => {
       const put = WatchesOps.put(
@@ -282,6 +309,88 @@ describe("watches: a watch's writes", () => {
         WatchesOps.put(access, me, "w", { ref: null, paths: ["x"] }, T0)
           .created,
       ).toBe(true);
+    });
+  });
+
+  it("checks the repository's cap with one row, however many globs its watches hold", async () => {
+    const readOf = async (watchers: number) =>
+      withCollab((access) => {
+        const ten = Array.from(
+          { length: 10 },
+          (_, i) => "d" + String(i) + "/**",
+        );
+        for (let i = 0; i < watchers; i++)
+          WatchesOps.put(
+            access,
+            reader(2000 + i),
+            "w",
+            { ref: null, paths: ten },
+            T0,
+          );
+        // One replaced and one removed: the count follows both.
+        WatchesOps.put(
+          access,
+          reader(2000),
+          "w",
+          { ref: null, paths: ["x"] },
+          T0,
+        );
+        const sql = access.context.sql;
+        const cursors: { readonly rowsRead: number }[] = [];
+        const metered = new Proxy(sql, {
+          get: (target, p): unknown =>
+            p === "exec"
+              ? (...args: Parameters<SqlStorage["exec"]>) => {
+                  const cursor = target.exec(...args);
+                  cursors.push(cursor);
+                  return cursor;
+                }
+              : Reflect.get(target, p),
+        });
+        const globs = WatchesSql.countGlobs(metered);
+        const counted = sql
+          .exec<{ n: number }>("SELECT COUNT(*) AS n FROM watch_globs")
+          .one().n;
+        return {
+          globs,
+          counted,
+          read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+        };
+      });
+    const few = await readOf(10);
+    const many = await readOf(90);
+    expect(few.globs).toBe(few.counted);
+    expect(many.globs).toBe(many.counted);
+    expect(many.globs).toBe(89 * 10 + 1);
+    expect(many.read).toBe(few.read);
+  });
+
+  it("counts the globs a repository already held when the count arrives, and follows them from there", async () => {
+    await withCollab((access) => {
+      for (let i = 0; i < 3; i++)
+        WatchesOps.put(
+          access,
+          reader(2000 + i),
+          "w",
+          { ref: null, paths: ["a/**", "b/**"] },
+          T0,
+        );
+      // As a repository was before the count: its globs, and no count or triggers.
+      const sql = access.context.sql;
+      sql.exec("DROP TRIGGER watch_glob_count_ai");
+      sql.exec("DROP TRIGGER watch_glob_count_ad");
+      sql.exec("DROP TABLE watch_glob_count");
+      sql.exec(globCount);
+      expect(WatchesSql.countGlobs(sql)).toBe(6);
+      WatchesOps.put(
+        access,
+        reader(2000),
+        "w",
+        { ref: null, paths: ["x"] },
+        T0,
+      );
+      WatchesOps.remove(access, reader(2001), "w", T0);
+      expect(WatchesSql.countGlobs(sql)).toBe(3);
     });
   });
 
@@ -781,5 +890,89 @@ describe("watches: what a push says changed", () => {
       expect(JSON.parse(row.paths)).toHaveLength(Watches.CHANGED_MAX);
       expect(JSON.parse(row.oids)).toHaveLength(Watches.CHANGED_MAX);
     });
+  });
+});
+
+describe("watches: what each step costs, beside few watches and many", () => {
+  /**
+   * A ring step's first page, at `size` watchers of ten globs each, for a push that changes
+   * CHANGED_MAX paths, each under someone's globs: the most a step matches.
+   */
+  const ringRows = (size: number) =>
+    withCollab(async (access) => {
+      for (let i = 0; i < size; i++)
+        WatchesOps.put(
+          access,
+          reader(3000 + i),
+          "w",
+          {
+            ref: null,
+            paths: Array.from(
+              { length: Watches.WATCH_GLOBS },
+              (_, k) => "d" + String(i) + "/" + String(k) + "/**",
+            ),
+          },
+          T0,
+        );
+      const changed = Array.from(
+        { length: Watches.CHANGED_MAX },
+        (_, j) =>
+          "d" +
+          String(j % size) +
+          "/" +
+          String(j % Watches.WATCH_GLOBS) +
+          "/f" +
+          String(j) +
+          ".ts",
+      );
+      push(access, OTHER, MAIN, A, B, paths(...changed));
+      return rowsIn(access.context.sql, () =>
+        WatchesOps.ringStep(access, T0 + 1),
+      );
+    });
+
+  /** A sweep step, with `size` versions of one watch past their window. */
+  const sweepRows = (size: number) =>
+    withCollab(async (access) => {
+      for (let i = 0; i <= size; i++)
+        WatchesOps.put(
+          access,
+          reader(PERSON),
+          "w",
+          { ref: null, paths: ["v" + String(i) + "/**"] },
+          T0 + i,
+        );
+      return rowsIn(access.context.sql, async () => {
+        WatchesOps.sweep(access, T0 + 400 * 86_400_000);
+      });
+    });
+
+  it("declares an account's own watches at the most it may have", () => {
+    expect(ONES_MOST).toBe(Watches.REPO_GLOBS + Watches.ONCE_EACH);
+  });
+
+  it("sweeps a page for the same however many versions wait, and rings a page within its cap at the most globs a repository holds", async () => {
+    const policies = WatchesActor.policies;
+    const [few, many] = [await sweepRows(150), await sweepRows(1_000)];
+    expect(many).toEqual(few);
+    expect(many.read).toBeLessThanOrEqual(
+      policies["watches/sweep"].rows?.read ?? 0,
+    );
+    expect(many.written).toBeLessThanOrEqual(
+      policies["watches/sweep"].rows?.written ?? 0,
+    );
+    // Matching reads more as more globs match, up to REPO_GLOBS: a hundred watchers of ten is all of
+    // them, so that's the most a step reads.
+    expect(100 * Watches.WATCH_GLOBS).toBe(Watches.REPO_GLOBS);
+    const ring = [await ringRows(Watches.RING_PAGE + 10), await ringRows(100)];
+    console.info(JSON.stringify({ ring, sweep: [few, many] }));
+    for (const used of ring) {
+      expect(used.read).toBeLessThanOrEqual(
+        policies["watches/ring"].rows?.read ?? 0,
+      );
+      expect(used.written).toBeLessThanOrEqual(
+        policies["watches/ring"].rows?.written ?? 0,
+      );
+    }
   });
 });

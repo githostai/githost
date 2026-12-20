@@ -11,6 +11,9 @@
 //   name and description unweighted), fed the summed statistics, so the order is the one a single
 //   index over every store would give. Term frequencies come from the candidate's own text through
 //   the stores' tokenizer (tokens.ts). The exact name ranks first, as GitHub's does.
+//
+// A search with no words but a topic (`topic:`) reads the store's topic index instead of its text
+// index: the newest WALK repositories with the topic, most recently pushed first.
 
 import { batch, type Query, type Reads } from "./d1.ts";
 import type { PublicEntry } from "./facts.ts";
@@ -33,6 +36,8 @@ export interface RankNarrow {
   readonly in?: "name" | "description" | undefined;
   /** An owner's login, any case. */
   readonly owner?: string | undefined;
+  /** A topic the repository has, lowercase. */
+  readonly topic?: string | undefined;
   /** Pushed between, inclusive; null for an open side. */
   readonly pushed?:
     | { readonly min: number | null; readonly max: number | null }
@@ -64,6 +69,7 @@ export interface RankCandidate {
   readonly fullName: string;
   readonly name: string;
   readonly description: string | null;
+  readonly topics: readonly string[];
   readonly defaultBranch: string | null;
   readonly pushedAt: number | null;
   readonly createdAt: number;
@@ -119,6 +125,10 @@ function narrowOf(n: RankNarrow): { sql: string; params: unknown[] } {
     where.push("f.owner_lc = ?");
     params.push(n.owner.toLowerCase());
   }
+  if (n.topic !== undefined) {
+    where.push("f.id IN (SELECT id FROM repo_topics WHERE topic = ?)");
+    params.push(n.topic);
+  }
   if (n.pushed !== undefined && n.pushed.min !== null) {
     where.push("f.pushed_at >= ?");
     params.push(n.pushed.min);
@@ -138,7 +148,7 @@ export function leafQueries(
   Query<{ docs: number; nameTokens: number; descriptionTokens: number }[]>,
   Query<{ term: string; doc: number }[]>,
   Query<{ n: number; walked: number }[]>,
-  Query<(Omit<RankCandidate, "entry"> & { entry: string | null })[]>,
+  Query<StoredCandidate[]>,
 ] {
   const distinct = [...new Set(terms)];
   const column = query.narrow.in;
@@ -193,12 +203,7 @@ export function leafQueries(
       ],
     },
     {
-      sql:
-        cand +
-        "SELECT f.id, f.tenant, f.full_name AS fullName, f.name, f.description, " +
-        "f.default_branch AS defaultBranch, f.pushed_at AS pushedAt, f.created_at AS createdAt, f.entry, " +
-        order +
-        " LIMIT ?",
+      sql: cand + CANDIDATE_COLUMNS + order + " LIMIT ?",
       params: [
         match,
         WALK,
@@ -211,13 +216,81 @@ export function leafQueries(
   ];
 }
 
-/** One store's answer to `query`, in one batch (one subrequest); none for a query with no terms. */
+/**
+ * One store's statements for a query with no terms but a topic (exported for tests): its count of
+ * repositories with the topic, and its top K among the newest WALK, most recently pushed first. No
+ * statistics: nothing is scored.
+ */
+export function topicQueries(
+  query: RankQuery,
+  topic: string,
+): [Query<{ n: number; walked: number }[]>, Query<StoredCandidate[]>] {
+  const narrow = narrowOf(query.narrow);
+  const cand =
+    "WITH cand AS (SELECT id FROM repo_topics WHERE topic = ? ORDER BY id DESC LIMIT ?) ";
+  const from =
+    "FROM repo_facts f WHERE f.id IN (SELECT id FROM cand) AND " + narrow.sql;
+  return [
+    {
+      sql:
+        cand +
+        "SELECT (SELECT count(*) FROM (SELECT 1 " +
+        from +
+        " LIMIT ?)) AS n, (SELECT count(*) FROM (SELECT 1 FROM repo_topics WHERE topic = ? " +
+        "ORDER BY id DESC LIMIT ?)) AS walked",
+      params: [topic, WALK, ...narrow.params, COUNT_CAP, topic, WALK + 1],
+    },
+    {
+      sql:
+        cand +
+        CANDIDATE_COLUMNS +
+        "coalesce(f.pushed_at, 0) AS local " +
+        from +
+        " ORDER BY coalesce(f.pushed_at, 0) DESC, f.id LIMIT ?",
+      params: [topic, WALK, ...narrow.params, query.k],
+    },
+  ];
+}
+
+/** A candidate as the store holds it: its topics and entry as stored JSON. */
+type StoredCandidate = Omit<RankCandidate, "entry" | "topics"> & {
+  readonly entry: string | null;
+  readonly topics: string | null;
+};
+
+/** What a candidate reads from repo_facts `f`, ending where its `local` goes. */
+const CANDIDATE_COLUMNS =
+  "SELECT f.id, f.tenant, f.full_name AS fullName, f.name, f.description, f.topics, " +
+  "f.default_branch AS defaultBranch, f.pushed_at AS pushedAt, f.created_at AS createdAt, f.entry, ";
+
+/** A stored candidate, read back. */
+const candidateOf = (c: StoredCandidate): RankCandidate => ({
+  ...c,
+  topics: topicsOf(c.topics),
+  entry: entryOf(c.entry),
+});
+
+/**
+ * One store's answer to `query`, in one batch (one subrequest); none for a query with neither terms
+ * nor a topic.
+ */
 export async function leafSearch(
   r: Reads,
   query: RankQuery,
 ): Promise<RankAnswer> {
   const terms = termsOf(query.q);
-  if (terms.length === 0) return EMPTY;
+  if (terms.length === 0) {
+    const topic = query.narrow.topic;
+    if (topic === undefined) return EMPTY;
+    const [count, candidates] = await batch(r, topicQueries(query, topic));
+    const n = count[0];
+    return {
+      stats: EMPTY.stats,
+      candidates: candidates.map(candidateOf),
+      count: n?.n ?? 0,
+      incomplete: (n?.walked ?? 0) > WALK || (n?.n ?? 0) > MAX_RESULTS,
+    };
+  }
   const [stats, df, count, candidates] = await batch(
     r,
     leafQueries(query, terms),
@@ -231,7 +304,7 @@ export async function leafSearch(
       descriptionTokens: s?.descriptionTokens ?? 0,
       df: df.map((d): readonly [string, number] => [d.term, d.doc]),
     },
-    candidates: candidates.map((c) => ({ ...c, entry: entryOf(c.entry) })),
+    candidates: candidates.map(candidateOf),
     count: n?.n ?? 0,
     incomplete: (n?.walked ?? 0) > WALK || (n?.n ?? 0) > MAX_RESULTS,
   };
@@ -364,9 +437,10 @@ function ordered(
   stats: RankStats,
   candidates: readonly RankCandidate[],
 ): RankedRepo[] {
-  if (query.sort === "updated")
-    return [...candidates].sort(byPush).map((c) => ({ ...c, score: 0 }));
   const terms = termsOf(query.q);
+  // With no terms (a topic alone) there's nothing to score: the newest push first, as updated.
+  if (query.sort === "updated" || terms.length === 0)
+    return [...candidates].sort(byPush).map((c) => ({ ...c, score: 0 }));
   const exact = exactOf(query.q);
   const scored = candidates.map((c) => ({
     ...c,
@@ -381,6 +455,19 @@ function ordered(
 
 const isInt = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v);
+
+/** Stored topics, read back: none for none, or for what isn't an array of names. */
+function topicsOf(text: string | null): readonly string[] {
+  if (text === null) return [];
+  try {
+    const v: unknown = JSON.parse(text);
+    return Array.isArray(v)
+      ? v.filter((t): t is string => typeof t === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
 
 /** A stored entry, read back; null for none, or for one that isn't what the writer writes. */
 function entryOf(text: string | null): PublicEntry | null {

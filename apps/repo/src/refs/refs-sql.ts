@@ -194,9 +194,44 @@ function selectRefs(sql: SqlStorage, q: Refs.ListQuery): Refs.Val[] {
 const RECENT_MOVES = 1000;
 
 /**
+ * Every ref under `prefix`, those moved in the last RECENT_MOVES log rows first, latest first, then by
+ * name; undefined when there are more than `limit`. One seek of ref_log_ref for each.
+ */
+function selectFew(
+  sql: SqlStorage,
+  prefix: string,
+  names: "ASC" | "DESC",
+  limit: number,
+): Refs.Val[] | undefined {
+  const { n } = sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM (SELECT 1 FROM refs WHERE name >= ?1 AND name < ?2 LIMIT ?3)",
+      prefix,
+      prefix + TOP,
+      limit + 1,
+    )
+    .one();
+  if (n > limit) return undefined;
+  return sql
+    .exec<RefRow & { at: number | null }>(
+      `SELECT r.name, r.oid, r.peeled,
+         (SELECT l.at FROM ref_log l WHERE l.ref = r.name AND l.seq > (SELECT max(seq) FROM ref_log) - ?1
+          ORDER BY l.seq DESC LIMIT 1) AS at
+       FROM refs r WHERE r.name >= ?2 AND r.name < ?3 ORDER BY r.name ${names}`,
+      RECENT_MOVES,
+      prefix,
+      prefix + TOP,
+    )
+    .toArray()
+    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
+    .map(({ name, oid, peeled }) => ({ name, oid, peeled }));
+}
+
+/**
  * At most `limit` refs under `prefix` for a picker: `lead` (a full name) first, then those moved in
- * the last RECENT_MOVES log rows, latest first, then the rest by name. Reads the same few rows
- * however many refs there are. Refs one push moved together share a time and go by name, tags
+ * the last RECENT_MOVES log rows, latest first, then the rest by name. Refs that all fit are each
+ * asked for their latest move, two rows a ref however often they're pushed to; with more than fit,
+ * the log's rows are read, however many refs there are. Refs one push moved together share a time and go by name, tags
  * highest first, so an imported repository's newest versions lead.
  */
 function selectRecent(
@@ -206,6 +241,12 @@ function selectRecent(
   limit: number,
 ): Refs.Val[] {
   const names = prefix === "refs/tags/" ? "DESC" : "ASC";
+  const all = selectFew(sql, prefix, names, limit);
+  if (all !== undefined)
+    return [
+      ...all.filter((r) => r.name === lead),
+      ...all.filter((r) => r.name !== lead),
+    ];
   const moved = sql
     .exec<RefRow>(
       `SELECT r.name, r.oid, r.peeled
@@ -494,10 +535,7 @@ type RefLogRow = {
 const LOG_COLUMNS =
   "l.seq AS seq, l.ref AS ref, l.old AS old, l.new AS new, l.agent_id AS agentId, " +
   "l.agent_owner_id AS agentOwnerId, l.act AS act, l.reason AS reason, l.session AS session, " +
-  "l.at AS at, k.seq IS NOT NULL AS kept, l.replaced AS replaced";
-
-/** The log joined to what it kept: one primary-key probe of kept_tips per row. */
-const LOG_FROM = "ref_log l LEFT JOIN kept_tips k ON k.seq = l.seq";
+  "l.at AS at, EXISTS (SELECT 1 FROM kept_tips k WHERE k.seq = l.seq) AS kept, l.replaced AS replaced";
 /** Branches and tags, as ranges on ref_log_ref's leading column (`0` follows `/`). */
 const WORK_REFS =
   "((l.ref >= 'refs/heads/' AND l.ref < 'refs/heads0') OR (l.ref >= 'refs/tags/' AND l.ref < 'refs/tags0'))";
@@ -526,33 +564,36 @@ function fromRefLogRow(
   };
 }
 
-/** A page of the ref log: oldest first after `after`, or newest first before `before`. */
+/**
+ * A page of the ref log: oldest first after `after`, or newest first before `before`. Whether a tip is
+ * still kept is a probe for each row shown, so a row skipped is one row read.
+ */
 function selectRefLog(sql: SqlStorage, q: Refs.LogQuery): Repo.RefUpdate[] {
   const before = "after" in q ? 0 : (q.before ?? Number.MAX_SAFE_INTEGER);
   const rows =
     "after" in q
       ? sql.exec<RefLogRow>(
-          `SELECT ${LOG_COLUMNS} FROM ${LOG_FROM} WHERE l.seq > ? ORDER BY l.seq LIMIT ? OFFSET ?`,
+          `SELECT ${LOG_COLUMNS} FROM ref_log l WHERE l.seq > ? ORDER BY l.seq LIMIT ? OFFSET ?`,
           q.after,
           q.limit,
           q.skip ?? 0,
         )
       : q.ref === undefined && q.work === true
         ? sql.exec<RefLogRow>(
-            `SELECT ${LOG_COLUMNS} FROM ${LOG_FROM} WHERE ${WORK_REFS} AND l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
+            `SELECT ${LOG_COLUMNS} FROM ref_log l WHERE ${WORK_REFS} AND l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
             before,
             q.limit,
             q.skip ?? 0,
           )
         : q.ref === undefined
           ? sql.exec<RefLogRow>(
-              `SELECT ${LOG_COLUMNS} FROM ${LOG_FROM} WHERE l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
+              `SELECT ${LOG_COLUMNS} FROM ref_log l WHERE l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
               before,
               q.limit,
               q.skip ?? 0,
             )
           : sql.exec<RefLogRow>(
-              `SELECT ${LOG_COLUMNS} FROM ${LOG_FROM} WHERE l.ref = ? AND l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
+              `SELECT ${LOG_COLUMNS} FROM ref_log l WHERE l.ref = ? AND l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
               q.ref,
               before,
               q.limit,
@@ -569,7 +610,7 @@ function selectRefLog(sql: SqlStorage, q: Refs.LogQuery): Repo.RefUpdate[] {
 /**
  * Which of `oids` a cover asked for at log seq `seq`, whose heads were `heads`, holds: an oid some
  * ref was set to at or before `seq` and moved only forward from, through `seq`, to one of `heads`
- * (rev-eng: exact, not hopeful). Forward means no update of that ref in between replaced its tip
+ * (exact, not hopeful). Forward means no update of that ref in between replaced its tip
  * (`replaced`: a deletion, or an update the engine didn't check was a fast-forward), so the oid is
  * an ancestor of the ref's tip at `seq`, which the cover holds. A merge queue ref never counts: its
  * rewrites aren't marked replaced. A missing log only finds fewer. A cover's packs since bottom on
@@ -963,6 +1004,17 @@ const movedAway = (kept: boolean): string =>
     ? "(replaced = 1 OR (ref LIKE ?2 AND old != ?3))"
     : "(ref LIKE ?2 AND old != ?3)";
 
+/** The newest ref_log row's seq, or 0 before any: one row, by the key. */
+function selectNewestSeq(sql: SqlStorage): number {
+  return (
+    sql
+      .exec<{ seq: number }>(
+        "SELECT seq FROM ref_log ORDER BY seq DESC LIMIT 1",
+      )
+      .toArray()[0]?.seq ?? 0
+  );
+}
+
 /** A ref_log row a ref moved away by: its seq, the ref, the tip it left, and how. */
 interface MovedAway {
   readonly seq: number;
@@ -973,7 +1025,8 @@ interface MovedAway {
 
 /**
  * The first `limit` ref_log rows after `seq` that moved a ref under `prefixes` away from its tip
- * (movedAwaySince's), oldest first.
+ * (movedAwaySince's), oldest first. By the key from `seq` (NOT INDEXED): with the names' ranges,
+ * SQLite otherwise walks ref_log_ref over every branch's history, however recent `seq` is.
  */
 function movedAwayRows(
   sql: SqlStorage,
@@ -996,7 +1049,7 @@ function movedAwayRows(
       new: string;
       replaced: number;
     }>(
-      `SELECT seq, ref, old, new, replaced FROM ref_log WHERE seq > ?1 AND ${movedAway(kept)} AND (${within}) ORDER BY seq LIMIT ?4`,
+      `SELECT seq, ref, old, new, replaced FROM ref_log NOT INDEXED WHERE seq > ?1 AND ${movedAway(kept)} AND (${within}) ORDER BY seq LIMIT ?4`,
       seq,
       QUEUE_REFS + "%",
       ZERO_OID,
@@ -1033,7 +1086,7 @@ function movedAwaySince(
     .join(" OR ");
   const row = sql
     .exec<{ ref: string; new: string; replaced: number }>(
-      `SELECT ref, new, replaced FROM ref_log WHERE seq > ?1 AND ${movedAway(kept)} AND (${within}) ORDER BY seq LIMIT 1`,
+      `SELECT ref, new, replaced FROM ref_log NOT INDEXED WHERE seq > ?1 AND ${movedAway(kept)} AND (${within}) ORDER BY seq LIMIT 1`,
       seq,
       QUEUE_REFS + "%",
       ZERO_OID,
@@ -1278,6 +1331,7 @@ export {
   selectLogSeq,
   movedAwayRows,
   movedAwaySince,
+  selectNewestSeq,
   ROOTS,
   REF_ROOTS,
   KEPT_ROOTS,

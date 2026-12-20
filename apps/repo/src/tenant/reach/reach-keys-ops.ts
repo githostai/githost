@@ -13,7 +13,6 @@ import {
   isAgentId,
   type Named,
   namedByIdsWithRepos,
-  reads,
 } from "@githost/directory/read";
 import type { Principal } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
@@ -142,7 +141,7 @@ async function agentKeyUses(
   );
   // The repositories and who gave each key: one batch.
   const named = await namedByIdsWithRepos(
-    reads(env.directory),
+    context.directory,
     given.flatMap(({ keys }) => keys.map((k) => k.givenBy)),
     given.flatMap(({ repoId, keys }) => (keys.length === 0 ? [] : [repoId])),
   );
@@ -227,14 +226,14 @@ async function keyStanding(
 ): Promise<Reach.KeyStanding> {
   const held = await homeKeyGrant(context, q, Date.now());
   if (!held.may) return held;
-  const everyone = [q.accountId, ...held.chain].every(
-    (id) =>
-      ReachSql.rankOn(context.sql, q.repoId, id, {
-        public: false,
-        direct: true,
-      }) > 0,
+  // As its own requests are judged (ReachSql.lowestRank): its own rows, at most its person's role.
+  const rank = ReachSql.chainRankOn(
+    context.sql,
+    q.repoId,
+    [q.accountId, ...held.chain],
+    { public: false, direct: true },
   );
-  return everyone
+  return rank > 0
     ? { may: true, endedAt: held.endedAt, chain: held.chain }
     : { may: false, why: "repository" };
 }

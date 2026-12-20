@@ -1,5 +1,5 @@
-// A site administrator puts back the people and agents a backup carries (scripts/backup.ts's restore;
-// program tests/parity/backup.ts B-23). An organization's is admin-orgs.ts's.
+// A site administrator puts back the people and agents a backup carries (scripts/backup.ts's restore).
+// An organization's is admin-orgs.ts's.
 //
 //   PUT /api/admin/accounts/:name {admin?, fullName?, bio?, token?, restore?, placeholder?}
 //     → 201 {name, kind, admin, id, type, owner, token, restore?, message?}
@@ -33,9 +33,9 @@ import {
 } from "@githost/auth/agents-client";
 import type * as Agents from "@githost/auth/agents";
 import { validAgentName } from "@githost/auth/names";
-import { registerAccount } from "@githost/auth/service-client";
+import { raiseIdsAbove, registerAccount } from "@githost/auth/service-client";
 import { invalidLogin, validLogin } from "@githost/auth/names";
-import { accountsByLoginsQuery, primary, reads } from "@githost/directory/read";
+import { accountsByLoginsQuery, primary } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { adminAccess, siteAdmin, type AdminCall } from "./admin-ops.ts";
 import { ownSeal } from "./instance-export.ts";
@@ -164,6 +164,8 @@ async function restoreAccount(
     optText(v["fullName"] ?? v["display_name"], "fullName", MAX_FULL_NAME) ??
     "";
   const bio = optText(v["bio"], "bio", MAX_BIO);
+  const createdAt = createdAtOf(v, caller, req.now);
+  const formerIds = formerIdsOf(v, caller);
   const seal = ownSeal(caller);
 
   if (kind === "user") {
@@ -182,7 +184,7 @@ async function restoreAccount(
           req.now,
         ),
       },
-      { login: name, type: "User", name: fullName, bio },
+      { login: name, type: "User", name: fullName, bio, createdAt, formerIds },
     ).catch(takenAs409);
     const account = { AccountDomain: call.env.AccountDomain, token: seal };
     const ref = { accountId: made.accountId };
@@ -217,7 +219,7 @@ async function restoreAccount(
       400,
       invalidLogin("invalid name: an agent is owner/name", name),
     );
-  const [found] = await primary(reads(call.env.directory), [
+  const [found] = await primary(call.directory, [
     accountsByLoginsQuery([owner]),
   ] as const);
   const o = found[0];
@@ -232,7 +234,7 @@ async function restoreAccount(
         token: (await adminAccess(call.env, caller, req)).token,
       },
       { accountId: o.id },
-      { name: own, createdAt: null },
+      { name: own, createdAt: createdAt ?? null },
     ).catch(takenAs409);
     return json(
       {
@@ -258,6 +260,8 @@ async function restoreAccount(
     token: v["token"] !== false && !isRestoreCaller(caller),
     // Made stopped, in the transaction that makes it, so it's never here unstopped (#197).
     stopped: rebuild.stopped,
+    createdAt: createdAt ?? null,
+    formerIds,
   };
   const made = await restoreOwnedAgent(
     {
@@ -299,5 +303,118 @@ async function putRestoredAccount(
   });
 }
 
+/**
+ * @route POST /api/admin/ids-above
+ *
+ * `{account, agent}`: the highest person or organization id and the highest agent id a backup
+ * carries, its people's former ids included, so every account made from now on gets an id above
+ * them, and a commit's noreply address naming a backup's id never names someone new (githost#197).
+ * The instance's restore alone (403 for anyone else, a site administrator's token included), before
+ * it puts back any account: auth's POST /service/accounts/ids-above on the caller's seal (1). 204;
+ * the same again changes nothing, and ids already past them stay.
+ */
+async function postIdsAbove(call: AdminCall): Promise<Response> {
+  const { caller, req } = await siteAdmin(call);
+  if (!isRestoreCaller(caller))
+    return fail(403, "Only an instance restore raises the next account ids");
+  const v = await readBody(call.request);
+  const id = (k: string): number => {
+    const x = v[k];
+    return typeof x === "number" && Number.isSafeInteger(x) && x >= 0
+      ? x
+      : fail(422, k + ": an account id, or 0");
+  };
+  const above = { account: id("account"), agent: id("agent") };
+  await raiseIdsAbove(
+    {
+      AuthService: call.env.AuthService,
+      token: await serviceClaim(
+        call.env.SERVICE_KEYS,
+        {
+          callee: "auth",
+          purpose: "create",
+          acting: { kind: "on", seal: ownSeal(caller) },
+          rid: req.rid,
+        },
+        req.now,
+      ),
+    },
+    above,
+  );
+  return new Response(null, { status: 204 });
+}
+
 export type { Restored };
-export { MAX_LOGIN, fail, optText, putRestoredAccount, takenAs409, text };
+/**
+ * `formerIds` in a body (as a backup's accounts.jsonl gives them, with its `id` last): the ids the
+ * account had on the instances the backup came from, so a commit's noreply address naming one is
+ * theirs (githost#197). Only an instance restore says so; from any other caller it's refused. Absent
+ * or empty: none.
+ */
+function formerIdsOf(
+  v: Readonly<Record<string, unknown>>,
+  caller: Parameters<typeof isRestoreCaller>[0],
+): readonly number[] | undefined {
+  const ids = v["formerIds"];
+  if (ids === undefined || ids === null) return undefined;
+  if (!isRestoreCaller(caller))
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "Only an instance restore says what ids an account had before",
+    });
+  if (
+    !Array.isArray(ids) ||
+    ids.length > MAX_FORMER_IDS ||
+    !ids.every((x) => Number.isSafeInteger(x) && Number(x) > 0)
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: `formerIds: at most ${String(MAX_FORMER_IDS)} account ids`,
+    });
+  return ids.length === 0
+    ? undefined
+    : ids.filter((x): x is number => typeof x === "number");
+}
+
+/** The most former ids an account carries: one more each time it's restored. */
+const MAX_FORMER_IDS = 100;
+
+/**
+ * `createdAt` in a body (ms, as a backup's accounts.jsonl has it): when the account was made on the
+ * instance the backup came from. Only an instance restore says so, since it's the backup's word; from
+ * any other caller it's refused. Absent or null: now.
+ */
+function createdAtOf(
+  v: Readonly<Record<string, unknown>>,
+  caller: Parameters<typeof isRestoreCaller>[0],
+  now: number,
+): number | undefined {
+  const at = v["createdAt"];
+  if (at === undefined || at === null) return undefined;
+  if (!isRestoreCaller(caller))
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "Only an instance restore says when an account was made",
+    });
+  if (typeof at !== "number" || !Number.isSafeInteger(at) || at < 1 || at > now)
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "createdAt: a time in ms, not ahead",
+    });
+  return at;
+}
+
+export {
+  MAX_LOGIN,
+  createdAtOf,
+  fail,
+  optText,
+  postIdsAbove,
+  putRestoredAccount,
+  takenAs409,
+  text,
+};

@@ -3,6 +3,7 @@
 // client exchanges its code with PKCE, its access token verifies as a connector only when mcp asks, and reaches repo nested in mcp's claim, refresh
 // tokens rotate with one grace retry, a replayed code or refresh token revokes the grant, and Settings
 // → Connections lists and ends it.
+import { reads } from "@githost/directory/d1";
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
 import { SELF, env, runInDurableObject } from "cloudflare:test";
@@ -16,7 +17,14 @@ import { s256 } from "../../src/connector/connector-ops.ts";
 import { CLIENT_ID, CLIENT_REDIRECT, LYING_CLIENT_ID } from "../fake-client.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
-import { makeWorld, send, serviceSeal, type AnyFixture } from "./replay.ts";
+import {
+  makeWorld,
+  send,
+  serviceSeal,
+  stubOf,
+  type AnyFixture,
+} from "./replay.ts";
+import { countRowsAt, expectWithinRoute, type Rows } from "./rows-at.ts";
 
 const ORIGIN = "http://127.0.0.1:8787";
 const RESOURCE = ORIGIN + "/mcp";
@@ -519,7 +527,7 @@ describe("connecting an OAuth client to mcp", () => {
     const standing = await runInDurableObject(
       stub,
       (instance: AccountDomain, state: DurableObjectState) => {
-        const context = instance.context;
+        const context = instance.view(reads(env.directory), reads(env.signin));
         if (context === undefined) throw new Error("the account isn't open");
         const now = Date.now();
         endAccount(context, { revokedAt: now }, now, NOBODY);
@@ -591,5 +599,137 @@ describe("connecting an OAuth client to mcp", () => {
       ORIGIN,
     );
     expect(first.searchParams.get("error")).toBeNull();
+  });
+});
+
+/**
+ * Old connections at the person's Account: `grants` ended ones, each with `tokens` tokens, and
+ * `history` more tokens of every connection that stands (the pairs its refreshes replaced).
+ */
+async function oldConnections(
+  grants: number,
+  tokens: number,
+  history: number,
+): Promise<void> {
+  await runInDurableObject(stubOf("person"), (_instance, state) => {
+    const { sql } = state.storage;
+    const now = Date.now();
+    const token = (grantId: string, i: number): void => {
+      sql.exec(
+        "INSERT INTO ConnectorToken (hash, grantId, kind, pair, expiresAt, rotatedAt, createdAt) VALUES (?, ?, 'refresh', ?, NULL, ?, ?)",
+        crypto.randomUUID(),
+        grantId,
+        grantId + "-" + String(i),
+        now - 1_000,
+        now - 2_000,
+      );
+    };
+    const standing = sql
+      .exec<{ id: string }>(
+        "SELECT id FROM ConnectorGrant WHERE revokedAt IS NULL",
+      )
+      .toArray();
+    for (const { id } of standing)
+      for (let i = 0; i < history; i++) token(id, i);
+    for (let g = 0; g < grants; g++) {
+      const id = "old-" + String(g);
+      sql.exec(
+        "INSERT INTO ConnectorGrant (id, clientId, clientName, redirectUri, resource, scope, createdAt, endsAt, lastUsedAt, revokedAt) VALUES (?, ?, 'Old', ?, ?, 'mcp', ?, ?, ?, ?)",
+        id,
+        CLIENT_ID,
+        CLIENT_REDIRECT,
+        RESOURCE,
+        now - 2_000,
+        now + 86_400_000,
+        now - 2_000,
+        now - 1_000,
+      );
+      for (let i = 0; i < tokens; i++) token(id, i);
+    }
+  });
+}
+
+describe("what a connection's routes read and write at the person's Account", () => {
+  beforeEach(async () => {
+    await makeWorld(SERVICE_FIXTURES.connections);
+  });
+
+  /** Each route's rows through one connection's life, beside `grants` old connections. */
+  async function life(grants: number): Promise<Record<string, Rows>> {
+    const rows: Record<string, Rows> = {};
+    const at = async (
+      route: string,
+      run: () => Promise<unknown>,
+    ): Promise<void> => {
+      const count = await countRowsAt("person");
+      await run();
+      const r = count();
+      for (const [query, q] of r.by)
+        console.log(
+          "  " + String(q.read) + " R " + String(q.written) + " W  " + query,
+        );
+      rows[route] = { read: r.read, written: r.written };
+    };
+    await oldConnections(grants, 10, 0);
+    let code = "";
+    await at("POST /connector/codes", async () => {
+      code = await approvedCode();
+    });
+    let pair: { status: number; body: unknown } = { status: 0, body: null };
+    await at("POST /connector/token (a code)", async () => {
+      pair = await exchangeCode(code);
+    });
+    expect(pair.status).toBe(200);
+    // The connection has refreshed many times before.
+    await oldConnections(0, 0, grants);
+    await at("POST /connector/token (a refresh)", async () => {
+      const next = await tokenCall({
+        grant_type: "refresh_token",
+        refresh_token: String(field(pair.body, "refresh_token")),
+      });
+      expect(next.status).toBe(200);
+    });
+    let id = "";
+    await at("GET /connector/grants", async () => {
+      const listed = await send(
+        asPerson("GET", "/service/connections", "connections", null),
+      );
+      const connections = field(listed.body, "connections");
+      id = String(
+        field(Array.isArray(connections) ? connections[0] : undefined, "id"),
+      );
+    });
+    await at("DELETE /connector/grants/:id", async () => {
+      const ended = await send({
+        ...asPerson(
+          "DELETE",
+          "/service/connections/" + encodeURIComponent(id),
+          "connections",
+          null,
+        ),
+        route: "/service/connections/:id",
+      });
+      expect(ended.status).toBe(204);
+    });
+    const again = await exchangeCode(await approvedCode());
+    await oldConnections(0, 0, grants);
+    await at("POST /connector/revoke", async () => {
+      const given = await revokeCall({
+        token: String(field(again.body, "access_token")),
+      });
+      expect(given.status).toBe(200);
+    });
+    return rows;
+  }
+
+  it("measures each beside a few old connections and beside many", async () => {
+    const few = await life(0);
+    await makeWorld(SERVICE_FIXTURES.connections);
+    const many = await life(200);
+    for (const [label, rows] of [
+      ...Object.entries(few),
+      ...Object.entries(many),
+    ])
+      expectWithinRoute(label.replace(/ \(.*\)$/, ""), rows);
   });
 });

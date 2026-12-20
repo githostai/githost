@@ -1,5 +1,5 @@
 //! What githostd says about a session, typed (the wiki's What-a-runner-says-about-a-session, and
-//! Why-an-agent-stopped-and-who-hears for the causes table): GitHub's run `status` (`waiting` for
+//! docs/contributing/agents.md for the causes table): GitHub's run `status` (`waiting` for
 //! asleep, never a conclusion), its `conclusion` once `completed`, a `cause` from githost's one
 //! table of causes, `until` with a limit, and a `message` for people, only beside a cause or a
 //! conclusion.
@@ -36,9 +36,14 @@ pub enum Cause {
     NoModel,
     /// Asleep: githost keeps no Claude secret it may use (removed, or not chosen for it).
     NoKey,
+    /// Asleep: started or woken with something to do, it never began, nor when it was tried again.
+    Unanswered,
+    /// Asleep: every command it ran failed, since Claude Code's sandbox can't run on its computer.
+    SandboxFailed,
     /// No sign-in for the model.
     Credential,
-    /// The harness died on its own.
+    /// Asleep: the harness died in the middle of its turn with nobody stopping it. Its session is
+    /// kept, and githost wakes it to carry on, until it's happened too often in a row.
     HarnessFailed,
     /// Its conversation or folder is gone from this machine.
     MachineLost,
@@ -69,6 +74,8 @@ const ALL: &[Cause] = &[
     Cause::TurnRefused,
     Cause::NoModel,
     Cause::NoKey,
+    Cause::Unanswered,
+    Cause::SandboxFailed,
     Cause::Credential,
     Cause::HarnessFailed,
     Cause::MachineLost,
@@ -94,6 +101,8 @@ impl Cause {
             Cause::TurnRefused => "turn-refused",
             Cause::NoModel => "no-model",
             Cause::NoKey => "no-key",
+            Cause::Unanswered => "unanswered",
+            Cause::SandboxFailed => "sandbox-failed",
             Cause::Credential => "credential",
             Cause::HarnessFailed => "harness-failed",
             Cause::MachineLost => "machine-lost",
@@ -128,8 +137,17 @@ impl Cause {
             Cause::NoModel => "Its model wasn't found.",
             // auth's ending.ts reads "no secret for its model" in it.
             Cause::NoKey => "There's no secret for its model that it can use.",
+            // githost lets this through by its words (packages/lib/src/failed-turn.ts).
+            Cause::Unanswered => {
+                "It hasn't answered since it was last started, though it was tried again."
+            }
+            // githost lets this through by its words (packages/lib/src/failed-turn.ts), and auth
+            // reads its cause in them (ending.ts).
+            Cause::SandboxFailed => {
+                "Every command it ran failed: its sandbox can't run on this computer."
+            }
             Cause::Credential => "It has no working sign-in for the model.",
-            Cause::HarnessFailed => "Its harness stopped on its own.",
+            Cause::HarnessFailed => "Its harness crashed in the middle of its turn.",
             Cause::MachineLost => "Its conversation or folder is gone from the machine it ran on.",
             Cause::MachineStopped => {
                 "Its machine stopped in the middle of its turn; its session is kept, asleep."
