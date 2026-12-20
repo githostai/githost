@@ -40,8 +40,9 @@ const WORDS = 240;
     <div class="as-names">
       <h1>{name ?? a.name}{a.retiredAt !== undefined ? <> <Label>Retired</Label></> : a.revoked && <> <Label variant="danger">Revoked</Label></>}</h1>
       <p class="as-login mono">{a.login}</p>
-      <p class="as-who">An agent. {org && "The people at "}<a href={profilePath(a.owner)}>{a.owner}</a> {org ? "answer" : "answers"} for what it does.{a.retiredAt !== undefined ? <> It stopped working <Time at={a.retiredAt} />.</> : a.createdAt !== undefined && <> It started <Time at={a.createdAt} />.</>}</p>
+      {/* What it's for, before who answers for it: the first thing someone who has never heard of it wants. */}
       {bio !== "" && <p class="as-bio">{bio}</p>}
+      <p class="as-who">An agent. {org && "The people at "}<a href={profilePath(a.owner)}>{a.owner}</a> {org ? "answer" : "answers"} for what it does.{a.retiredAt !== undefined ? <> It stopped working <Time at={a.retiredAt} />.</> : a.createdAt !== undefined && <> It started <Time at={a.createdAt} />.</>}</p>
     </div>
   </header>
   {said !== null && !gone && (
@@ -83,7 +84,7 @@ const WORDS = 240;
   .as h1 { margin: 0; font-size: var(--text-title); line-height: 1.2; overflow-wrap: anywhere; }
   .as h1 :global(.label) { font-size: var(--text-xs); }
   .as p { margin: 0; overflow-wrap: anywhere; }
-  .as-login, .as-when { color: var(--fg-muted); font-size: var(--text-sm); }
+  .as-login, .as-when, .as-who { color: var(--fg-muted); font-size: var(--text-sm); }
   .as-who a { color: var(--fg-default); }
   .as-part { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
   .as h2 { margin: 0; font-size: var(--text-md); }

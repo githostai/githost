@@ -109,6 +109,31 @@ const THREE = workflow({
 });
 
 describe("run control", () => {
+  it("gives a re-run of an older run its concurrency group, as the newest to ask", async () => {
+    const w = await world();
+    w.files = [
+      workflow({ concurrency: { group: "deploy", cancelInProgress: true } }),
+    ];
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    await pushed(w, "refs/heads/main", A, B);
+    await drive(w);
+    const older = await runNow(w, 1);
+    expect(older.conclusion).toBe("cancelled");
+    expect((await runNow(w, 2)).status).toBe("queued");
+    await rerun(w, older.runId, { kind: "all" });
+    await drive(w);
+    expect(await runNow(w, 1)).toMatchObject({
+      attempt: 2,
+      status: "queued",
+      cancelRequested: false,
+    });
+    expect(await runNow(w, 2)).toMatchObject({
+      conclusion: "cancelled",
+      canceled: { kind: "replaced", run: older.runId },
+    });
+  });
+
   it("takes a workflow_dispatch at a branch or a tag, never a sha, and plans it like any", async () => {
     const w = await world();
     const T = "c".repeat(40);
