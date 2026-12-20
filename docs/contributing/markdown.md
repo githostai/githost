@@ -12,10 +12,7 @@ The aim is GitHub's: as safe, and as faithful, so a README written for GitHub re
 
 **There's one renderer,** `crates/engine/src/markdown.rs`. pulldown-cmark parses, then ammonia removes whatever HTML isn't allowed. READMEs, files, issues, comments, reviews and release notes all go through it. Two things don't: the site's own docs, which Astro builds, and a Project's draft issue, which has no repository to render in and shows only paragraphs, code and mentions.
 
-**When its output changes, bump two versions,** or readers keep seeing the old HTML:
-
-- `VERSION` in `markdown.rs`, for what's rendered when a push lands.
-- `CODE_CACHE_VERSION` in `apps/repo/src/code/code-cache.ts`, for the copies in KV. A missed bump there heals within a day.
+**When its output changes, bump `CODE_CACHE_VERSION`** in `apps/repo/src/code/code-cache.ts`, or readers keep seeing the copies in KV. A missed bump heals within a day. What's rendered as a push lands is stored with the repository's record, and changes only when that's next built.
 
 ## Which HTML it keeps
 
