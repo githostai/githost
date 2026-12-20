@@ -20,8 +20,8 @@ import { NO_FILES, NO_PROCESS, NO_TRANSCRIPT } from "./stub.ts";
 /**
  * 34 real endings, by number: what was pending when the agent stopped, and whether a person reading
  * it would have had it continue or rest. `none`: it waited on something githost doesn't hold, or on
- * nothing. From the program repository, projects/runner/notebooks/goal-hook.md, section 2, which says
- * what each was; 5, 27, 28, 29 and 39 are left out, since no Stop hook runs on those.
+ * nothing. The scoring is on githost/githost#155;
+ * 5, 27, 28, 29 and 39 are left out, since no Stop hook runs on those.
  */
 type Pending = "mention" | "merge" | "check" | "claim" | "background" | "none";
 const ENDINGS: readonly [number, Pending, "continue" | "rest"][] = [
