@@ -77,18 +77,15 @@ void test("every owner's are one list, whoever spoke last first, and say when th
   assert.equal(cut.more, true);
 });
 
-void test("its goal is the sentence it was set, else the issue its session is on; a cleared one is none of the first", () => {
+void test("its goal is the sentence it was set, and whether it's done; a cleared one, or an issue its session is on, is none", () => {
   assert.deepEqual(one(held("working"))?.goal, {
-    goal: { text: "Orders never fail" },
+    sentence: "Orders never fail",
     state: "open",
   });
   assert.equal(one(held("says_done"))?.goal?.state, "says_done");
   assert.equal(one(held("done"))?.goal?.state, "done");
-  assert.deepEqual(one(held("cleared"))?.goal, {
-    goal: { repo: "geo/orbit", number: 4 },
-    state: "open",
-  });
-  assert.equal(one({})?.goal, null);
+  assert.equal(one(held("cleared"))?.goal, null);
+  assert.equal(one({ goal: "geo/orbit#4" })?.goal, null);
 });
 
 void test("one that stopped says why, and whether someone chose it; one at work or not getting messages doesn't", () => {

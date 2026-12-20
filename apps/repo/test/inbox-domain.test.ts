@@ -7159,6 +7159,25 @@ describe("what's ready (GET /ready)", () => {
       { by: A.member, passages: ["@mona second"] },
       { by: A.member, passages: ["@mona first"] },
     ]);
+    // Edited or deleted by its author: the new words, or none, at once.
+    const rewrite = (v: number, comment: number, words: string) =>
+      deliver(name, {
+        ...on(
+          REPOS.personRepo,
+          1,
+          v,
+          "comment",
+          { ["wrote:comment:" + String(comment)]: words },
+          { ["wrote:comment:" + String(comment)]: "" },
+        ),
+        reason: null,
+        rewrite: true,
+      });
+    await rewrite(11, 2, wrote(2, ["@mona mended"]));
+    await rewrite(12, 1, "");
+    expect(await mentions()).toEqual([
+      { by: A.member, passages: ["@mona mended"] },
+    ]);
     // Read, the words go; the review still asks.
     await ok(name, "POST", "/threads/read", as("person"), {});
     expect(await mentions()).toEqual([]);

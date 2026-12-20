@@ -2,15 +2,14 @@
 // its newest words, the goal it was set, and why it isn't working where it has stopped.
 import type { Listing } from "@githost/repo/tenant";
 import { conditionOf } from "../account/condition.ts";
-import { goalOfKey, type Goal } from "../goal.ts";
 import type { AgentSaid } from "./agents.ts";
 
 /** The agents Home shows of those the viewer leads: the rest are on the Agents page. */
 export const LED_SHOWN = 6;
 
-/** The goal an agent was set: its sentence, or the issue its session is on. */
+/** The goal an agent was set, in the words it was set in. */
 export interface LedGoal {
-  readonly goal: Goal;
+  readonly sentence: string;
   /** It says it's done and nobody has answered, or somebody said it is. */
   readonly state: "open" | "says_done" | "done";
 }
@@ -29,15 +28,14 @@ export interface LedAgent extends AgentSaid {
   } | null;
 }
 
-function goalOf(a: Listing.Listed): LedGoal | null {
-  const h = a.held;
-  if (h !== null && h.state !== "cleared")
-    return {
-      goal: { text: h.sentence },
-      state: h.state === "says_done" || h.state === "done" ? h.state : "open",
-    };
-  const goal = a.goal === null ? undefined : goalOfKey(a.goal);
-  return goal === undefined ? null : { goal, state: "open" };
+/** What its session is on isn't one: its words name that issue already. */
+function goalOf({ held: h }: Listing.Listed): LedGoal | null {
+  return h === null || h.state === "cleared"
+    ? null
+    : {
+        sentence: h.sentence,
+        state: h.state === "says_done" || h.state === "done" ? h.state : "open",
+      };
 }
 
 function stoppedOf(a: Listing.Listed): LedAgent["stopped"] {

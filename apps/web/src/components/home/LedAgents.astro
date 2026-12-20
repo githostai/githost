@@ -9,7 +9,6 @@
  */
 import type { LedAgent } from "../../lib/home/led";
 import type { People } from "../../lib/repo/collab";
-import { goalHref, goalWords } from "../../lib/sessions";
 import { refKey, statusParts, statusRefs } from "../../lib/status-refs";
 import { accountPath, agentShown, issuePath, ownerObvious } from "../../lib/format";
 import IdentityMark from "../IdentityMark.astro";
@@ -47,7 +46,7 @@ const rows = agents.flatMap((a) => {
           {r.for !== undefined && <span class="hl-for ink-links">for <a href={`/${r.for}`}>{r.for}</a></span>}
         </p>
         {goals && r.goal !== null && (
-          <p class="hl-goal">{goalHref(r.goal.goal) !== null ? <a href={goalHref(r.goal.goal)!}>{goalWords(r.goal.goal)}</a> : "text" in r.goal.goal && r.goal.goal.text}{r.goal.state !== "open" && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
+          <p class="hl-goal">{r.goal.sentence}{r.goal.state !== "open" && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
         )}
         {r.stopped !== null ? (
           <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>Stopped: {r.stopped.why}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}</p>
@@ -73,7 +72,6 @@ const rows = agents.flatMap((a) => {
   .hl-name:not(:hover, :focus-visible) { text-decoration-line: none; }
   .hl-for { color: var(--fg-muted); }
   .hl-agent .hl-goal { margin-top: var(--space-1); font-size: var(--text-md); font-weight: var(--fw-semibold); line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-  .hl-goal a { color: inherit; }
   .hl-goal-state { font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); }
   .hl-said { margin: var(--space-1) 0 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
   .hl-agent :is(.hl-stopped, .hl-none) { margin-top: var(--space-1); font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }

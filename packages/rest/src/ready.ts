@@ -212,7 +212,7 @@ export async function listReady(
           asks: g.asks.map((a) =>
             askShape(
               deps.origin,
-              invited ? a : hidden(deps.origin, a),
+              invited ? { ...a, mentions: [] } : hidden(deps.origin, a),
               null,
               said,
             ),
