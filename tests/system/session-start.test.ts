@@ -1,5 +1,5 @@
 // A session's start on serve:system: what its goal's repository says is what its runner is told, and
-// what githost holds to. The setting is pushed with git, read by the record's pass, asked for by
+// what githost holds to. The setting is pushed with git, read at the branch's tip when asked for by
 // auth as it records the start, and carried on the job; the append is refused whatever the runner
 // does. Reached as a person, their agent and their runner reach it.
 import { ok, strictEqual } from "node:assert/strict";
@@ -114,7 +114,7 @@ void describe("a session's start on serve:system", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  /** A repository with `files` on main, pushed with git, once the record's pass has read them. */
+  /** A repository with `files` on main, pushed with git. */
   async function repository(
     name: string,
     files: Readonly<Record<string, string>>,
@@ -138,13 +138,6 @@ void describe("a session's start on serve:system", () => {
     git("commit", "-q", "-m", "files");
     const url = base.replace("://", "://ines:" + person + "@");
     git("push", "-q", url + "/ines/" + name + ".git", "main");
-    for (let i = 0; i < 100; i++) {
-      const record = await call("GET", `/api/repos/ines/${name}/record`);
-      if (JSON.stringify(field(record.body, "config")).includes("MARK.md"))
-        return;
-      await new Promise((r) => setTimeout(r, 300));
-    }
-    throw new Error("the record's pass never read " + name);
   }
 
   /** A new agent's session, started with `body`, and the job its runner takes for it. */
@@ -235,7 +228,7 @@ void describe("a session's start on serve:system", () => {
 
   void it("starts an agent in a role with its instructions, and refuses a role that isn't there", async () => {
     await repository("program", {
-      ".githost/config": "status: MARK.md\nroles: team\n",
+      ".githost/config": "# Settings\nroles: team\n",
       "team/lead.md": "You lead the survey.\n",
       "AGENTS.md": "# House rules\n\n@docs/style.md\n",
       "docs/style.md": "Write plainly.\n",
@@ -345,7 +338,7 @@ void describe("a session's start on serve:system", () => {
 
   void it("keeps no transcript when the goal's repository says transcripts: off", async () => {
     await repository("quiet", {
-      ".githost/config": "status: MARK.md\ntranscripts: off\n",
+      ".githost/config": "# Settings\ntranscripts: off\n",
     });
     const { id, job } = await started("q1", {
       goal: { repo: "ines/quiet", number: 1 },
@@ -360,12 +353,12 @@ void describe("a session's start on serve:system", () => {
   // session.test.ts.
   void it("a config that doesn't parse can't become a goal's repository's, by a switch of its default branch", async () => {
     await repository("broken", {
-      ".githost/config": "status: MARK.md\ntranscripts: off\n",
+      ".githost/config": "# Settings\ntranscripts: off\n",
     });
     const at = join(dir, "broken");
     writeFileSync(
       join(at, ".githost/config"),
-      "status: MARK.md\ntranscripts: off\njust words\n",
+      "# Settings\ntranscripts: off\njust words\n",
     );
     const url = base.replace("://", "://ines:" + person + "@");
     for (const args of [
@@ -389,14 +382,8 @@ void describe("a session's start on serve:system", () => {
 
   void it("keeps one for the days it says, as the config is really parsed", async () => {
     await repository("week", {
-      ".githost/config": "status: MARK.md\ntranscripts_days: 7\n",
+      ".githost/config": "# Settings\ntranscripts_days: 7\n",
     });
-    const record = await call("GET", "/api/repos/ines/week/record");
-    strictEqual(
-      JSON.stringify(field(record.body, "config_warnings")),
-      "[]",
-      "transcripts_days is a known key",
-    );
     const { id } = await started("w1", {
       goal: { repo: "ines/week", number: 1 },
     });
@@ -404,7 +391,7 @@ void describe("a session's start on serve:system", () => {
   });
 
   void it("keeps one when it says nothing", async () => {
-    await repository("plain", { ".githost/config": "status: MARK.md\n" });
+    await repository("plain", { "README.md": "# plain\n" });
     const { id, job } = await started("p1", {
       goal: { repo: "ines/plain", number: 1 },
     });

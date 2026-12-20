@@ -11,7 +11,6 @@ import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
-import * as RecordOps from "../record/record-ops.ts";
 import * as CommitsOps from "./commits-ops.ts";
 import * as CommitsSave from "./commits-save.ts";
 import * as CommitsStage from "./commits-stage.ts";
@@ -163,14 +162,11 @@ async function routeSave(
   access: Repo.ContextAccess,
   request: Request,
 ): Promise<Response> {
-  const { context } = access;
   const req = parseSave(await readBody(request));
   const answer = await can(access, "contents:write", {
     ref: "refs/heads/" + req.branch,
   });
   const saved = await CommitsSave.saveFile(access, answer, req);
-  if (saved.saved && req.branch === context.entity.defaultBranch)
-    await RecordOps.settle(access, Date.now());
   return json(saved);
 }
 
@@ -223,9 +219,6 @@ async function routeCommits(
     ref: "refs/heads/" + req.branch,
   });
   const committed = await CommitsOps.commitFiles(access, answer, req);
-  // On the default branch, where the record reads: into it before this answers (RecordOps.settle).
-  if (req.branch === context.entity.defaultBranch)
-    await RecordOps.settle(access, Date.now());
   return json(committed, 201);
 }
 

@@ -1,0 +1,55 @@
+---
+/**
+ * Projects in an issue's sidebar: the Projects it's in, each with its Status there, as GitHub's issue
+ * page shows them, and for someone with triage an Edit that adds it to one of the repository's
+ * linked Projects (posting `action=project-add` to the issue's page). A Project that refuses says why
+ * on the page. Status is changed in the Project. It's a server island, so the issue page keeps its
+ * own budget; it's placed only for someone signed in.
+ *
+ * Subrequests, at most 7: the shell's 2, the Projects it's in from the Repo (1), the viewer's
+ * standing with the repository's owner (1, when signed in and not the owner), the Projects' names
+ * (1), and for triage the linked ones it could join (1).
+ */
+import type { DirectoryProject } from "@githost/directory/project-reads";
+import * as ProjectItemsClient from "@githost/repo/project-items-client";
+import { projectHref } from "../../lib/projects/project-lists";
+import { inOrLinked } from "../../lib/projects/repo-projects";
+
+interface Props {
+  repoId: number;
+  ownerId: number;
+  number: number;
+  /** The viewer has triage here: they may add it to a Project. */
+  canAdd: boolean;
+  /** Where the add form posts: the issue's page. */
+  action: string;
+}
+const { repoId, ownerId, number, canAdd, action } = Astro.props;
+Astro.response.headers.set("cache-control", "private, no-store");
+const s = Astro.locals.services;
+const { inIt, could } = await inOrLinked(s, { repoId, ownerId }, number, canAdd);
+const statusOf = new Map<number, ProjectItemsClient.Listed["status"]>(inIt.map((x) => [x.row.id, x.status]));
+const rows: readonly DirectoryProject[] = inIt.map((x) => x.row);
+---
+<section class="side-sec" aria-labelledby="side-projects">
+  <h2 id="side-projects" class="side-h">Projects</h2>
+  {rows.length === 0 ? <p class="muted small">None yet</p> : (
+    <ul class="side-list">
+      {rows.map((p) => { const st = statusOf.get(p.id) ?? null; return (
+        <li><a href={projectHref(p)}>{p.title}</a>{st !== null && <span class="muted"> · {st.name}</span>}</li>
+      ); })}
+    </ul>
+  )}
+  {canAdd && could.length > 0 && (
+    <details class="side-edit">
+      <summary>Edit<span class="sr-only"> projects</span></summary>
+      <form method="post" action={action} class="stack-sm">
+        <input type="hidden" name="action" value="project-add" />
+        <fieldset><legend class="sr-only">Add to a project</legend>
+          {could.map((p) => <label class="choice"><input type="radio" name="project" value={String(p.id)} required />{p.title}</label>)}
+        </fieldset>
+        <button type="submit" class="btn btn-sm">Add to project</button>
+      </form>
+    </details>
+  )}
+</section>

@@ -1,5 +1,5 @@
 // A role's file as text: its front matter, read as Claude Code's own agent files name theirs.
-import type * as Record_ from "./record.ts";
+import type * as Starts from "./starts.ts";
 
 const FRONT_KEYS = 50;
 const VALUE_CHARS = 500;
@@ -23,7 +23,7 @@ const unquoted = (s: string): string =>
  * FRONT_KEYS keys of VALUE_CHARS characters; a bare key with no items an empty list, unless
  * indented lines under it make it a map (skipped).
  */
-function frontMatter(text: string): { front: Record_.Front; body: string } {
+function frontMatter(text: string): { front: Starts.Front; body: string } {
   const out: Record<string, string | string[]> = {};
   const rest = text.startsWith("---\n")
     ? text.slice(4)

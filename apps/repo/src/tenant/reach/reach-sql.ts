@@ -10,6 +10,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0022 from "../../../migrations/reach/0022-tables.sql";
 import accessSet0001 from "../../../migrations/access-set/0001-access-set.sql";
+import accessSet0002 from "../../../migrations/access-set/0002-mark-clock.sql";
 import migration0023 from "../../../migrations/reach/0023-makers-by-repository.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
@@ -31,6 +32,7 @@ const reachMigrations: readonly Migration[] = [
     name: "access-set",
     sql: accessSet0001,
   },
+  { aspect: "access-set", version: 2, name: "mark-clock", sql: accessSet0002 },
 ];
 
 const RANKED: readonly Reach.Role[] = [
@@ -65,7 +67,7 @@ function roleRank(column: string): string {
 
 /**
  * Whether a collaborator row `x` (of `access`) still stands after a person left the organization: no mark
- * of their leaving takes it (MECHANISMS.md §2). Such a mark is at the person's own path, on every
+ * of their leaving takes it (docs/contributing/access.md). Such a mark is at the person's own path, on every
  * repository, and takes their own rows given by then (`excepts`); one that leaves those only reaches
  * their agents'. An agent's path is longer, so this is always true of its rows, which withdrawnCap caps.
  * One point read, and the marks live only while the rows go.
