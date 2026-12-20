@@ -61,7 +61,7 @@ export interface Deps {
   readonly viewer: Viewer | undefined;
   /** The caller is a running CI job's token (GITHUB_TOKEN): only its repository takes its seal. */
   readonly job?: boolean | undefined;
-  /** Where an issue search's next page resumes (search.ts, SearchPages); absent, it pages by number. */
+  /** Where an issue search's next page resumes (search.ts, SearchPages); absent, a page has no next. */
   readonly searchPages?: SearchPages | undefined;
 }
 

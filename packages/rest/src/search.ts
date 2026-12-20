@@ -720,7 +720,10 @@ const isKept = (v: unknown): v is KeptState => {
   );
 };
 
-/** The page `token` names, for this same search by this same caller; 422 for any other. */
+/**
+ * The page `token` names, for this same search by this same caller; 422 for any other, and 503 when
+ * the store can't be read, since the number may still be good.
+ */
 async function keptOf(
   deps: Deps,
   token: string,
@@ -728,7 +731,17 @@ async function keptOf(
   sort: string | null,
   order: "asc" | "desc",
 ): Promise<{ readonly state: KeptState }> {
-  const raw = await deps.searchPages?.get("search/" + token);
+  let raw: string | null | undefined;
+  try {
+    raw = await deps.searchPages?.get("search/" + token);
+  } catch (error) {
+    console.warn("search: a kept page couldn't be read:", error);
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message: "This page couldn't be read just now: ask for it again",
+    });
+  }
   let state: unknown = null;
   try {
     state = raw === null || raw === undefined ? null : JSON.parse(raw);
@@ -752,21 +765,29 @@ async function keptOf(
   return { state };
 }
 
-/** Keeps where the next page resumes; its number. */
+/**
+ * Keeps where the next page resumes; its number, or undefined when it couldn't be kept. A store that
+ * fails never fails the search: this page's results are good without a next one.
+ */
 async function keep(
   deps: Deps,
-  pages: NonNullable<Deps["searchPages"]>,
   state: Omit<KeptState, "viewer">,
-): Promise<string> {
+): Promise<string | undefined> {
+  if (deps.searchPages === undefined) return undefined;
   const digits = crypto.getRandomValues(new Uint8Array(15));
   const token = Array.from(digits, (d, i) =>
     String(i === 0 ? 1 + (d % 9) : d % 10),
   ).join("");
-  await pages.put(
-    "search/" + token,
-    JSON.stringify({ ...state, viewer: deps.viewer?.accountId ?? null }),
-    { expirationTtl: KEPT_SECONDS },
-  );
+  try {
+    await deps.searchPages.put(
+      "search/" + token,
+      JSON.stringify({ ...state, viewer: deps.viewer?.accountId ?? null }),
+      { expirationTtl: KEPT_SECONDS },
+    );
+  } catch (error) {
+    console.warn("search: the next page couldn't be kept:", error);
+    return undefined;
+  }
   return token;
 }
 
@@ -1015,20 +1036,20 @@ export async function searchIssues(
   // Where the next page starts: the read's cursor, after this page's last row.
   const at = (kept?.state.at ?? (page - 1) * per) + listed.length;
   const resume = resumable ? (answers[0]?.cursor ?? null) : null;
-  const next = !resumable
-    ? undefined
-    : resume === null || at >= MAX_RESULTS || deps.searchPages === undefined
-      ? null
-      : await keep(deps, deps.searchPages, {
-          q: query.q,
-          sort,
-          order,
-          cursor: resume,
-          at,
-          total,
-          incomplete,
-          withheld,
-        });
+  const more = resume !== null && at < MAX_RESULTS;
+  const keptNext = more
+    ? await keep(deps, {
+        q: query.q,
+        sort,
+        order,
+        cursor: resume,
+        at,
+        total,
+        incomplete,
+        withheld,
+      })
+    : undefined;
+  const next = resumable ? (keptNext ?? null) : undefined;
   const [people, names] = await Promise.all([
     namedByIds(
       deps.directory,
@@ -1041,8 +1062,9 @@ export async function searchIssues(
   ]);
   return {
     total_count: Math.min(total, MAX_RESULTS),
-    // A sort other than the read's own orders only the window read: said so when more matched.
-    incomplete_results: incomplete,
+    // A sort other than the read's own orders only the window read: said so when more matched. So is
+    // a next page that couldn't be kept, or this one would look like the last.
+    incomplete_results: incomplete || (more && keptNext === undefined),
     ...(next === undefined ? {} : { [NEXT]: next }),
     // githost's own: a search that finds nothing for want of a permission isn't taken for "none".
     ...(withheld.length === 0 ? {} : { withheld }),
