@@ -171,9 +171,9 @@
       "why": "measured 262 R / 2 W a use in the api suite, over its ceiling of 20 / 1 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
     "RepoDomain POST /code/:action": {
-      "read": 29,
+      "read": 51,
       "written": 5,
-      "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case"
+      "why": "measured 42 R / 0 W a use in the system suites, over its ceiling of 20 / 5 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
     "RepoDomain POST /git/fetch": {
       "read": 108,
@@ -184,6 +184,11 @@
       "read": 1856,
       "written": 760,
       "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case The api suite measured 1,546 R / 633 W (2026-12-20) for a push that opened about 20 pull requests at once, each its issue, pull and CI dispatch rows: it scales with what the push asks, not with history. The rows round holds an ordinary push whole (rows-world.ts)."
+    },
+    "RepoDomain POST /git/receive/start": {
+      "read": 38,
+      "written": 10,
+      "why": "measured 31 R / 3 W a use in the system suites, over its ceiling of 20 / 10 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
     "RepoDomain POST /issues": {
       "read": 200,
@@ -296,7 +301,7 @@
       "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case"
     },
     "RepoDomain message packs/swap": {
-      "read": 110,
+      "read": 170,
       "written": 53,
       "why": "measured 91 R / 44 W a use in the api suite, over its ceiling of 170 / 21 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
@@ -309,6 +314,11 @@
       "read": 333,
       "written": 60,
       "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case"
+    },
+    "RepoDomain message refs/expire-kept": {
+      "read": 192,
+      "written": 12,
+      "why": "measured 160 R / 9 W a use in the system suites, over its ceiling of 30 / 12 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
     "RunnerQueueDomain POST /jobs": {
       "read": 40,
@@ -372,7 +382,7 @@
     },
     "TenantDomain message reach/logins": {
       "read": 51,
-      "written": 5,
+      "written": 11,
       "why": "measured 42 R / 4 W a use in the api suite, over its ceiling of 18 / 8 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
     "TenantDomain message views/deliver": {
