@@ -105,6 +105,8 @@ list of what's broken. So a row never says more than githost recorded:
   before or after. Further away, a comment is usually about something else. `update_issue` asks agents to say what's
   different as they close one.
 - **Then the commit or pull request that closed it,** where one did. With none of these, the row says only "Closed".
+- **A stranger's page names the repository on every row** once the page is about more than one, its status included: "#6"
+  alone is enough only when everything is in one place.
 - **Nothing is left out for looking too quick.** A rule that hid issues an agent opened and closed within two minutes also
   hid real fixes, and nobody reading could tell.
 
