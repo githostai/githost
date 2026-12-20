@@ -606,9 +606,35 @@ try {
     await settle(/Put Priority back on 3 items/);
     check("Undo puts back what each cell held", same(await priorities(), before), await priorities());
 
+    // Someone changes one of them between a paste and its Undo: Undo leaves theirs alone, and says so.
+    const toPriority = async () => {
+      await page.locator(".pj-row").first().locator(".pj-t-title a").focus();
+      for (let i = 0; i < 12 && !(await active()).label.startsWith("Priority"); i++) await page.keyboard.press("ArrowRight");
+    };
+    const pf = (await api("GET", main.rest + "/fields")).find((f: any) => f.name === "Priority");
+    const theirs = async (row: number, name: string) => {
+      const id = await page.locator(".pj-row").nth(row).getAttribute("data-item");
+      await api("PATCH", `${main.rest}/items/${String(id)}`, { fields: [{ id: pf.id, value: pf.options.find((o: any) => (o.name?.raw ?? o.name) === name)?.id }] });
+    };
+    await toPriority();
+    await page.keyboard.press("Shift+ArrowDown"); await page.keyboard.press("Shift+ArrowDown");
+    await paste("low");
+    await settle(/Set Priority to Low on 3 items/);
+    await theirs(1, "Medium");
+    await page.locator("[data-pj-flash] button", { hasText: "Undo" }).click();
+    await settle(/Put Priority back on 2 items/);
+    check("Undo leaves what someone changed since the paste, and says so", same((await priorities()).slice(0, 3), [before[0], "Medium", before[2]]) && (await flash(page)).some((t) => /1 item left as it is: changed since you saw it/.test(t)), [await priorities(), await flash(page)]);
+    await picture(page, "keys-undo-left.desk-light");
+    // The page as drawn, and a change it hasn't seen: a paste doesn't write over that either.
+    await theirs(0, "Low");
+    await toPriority(); await paste("Medium");
+    await settle(/1 item left as it is: changed since you saw it/);
+    check("a paste leaves a cell someone changed since the page was drawn, and shows theirs", (await priorities())[0] === "Low", [await priorities(), await flash(page)]);
+    for (const row of [0, 1]) await theirs(row, before[row] ?? "");
+    await page.goto(BASE + table);
+
     // A name that isn't an option pastes nothing.
-    await page.locator(".pj-row").first().locator(".pj-t-title a").focus();
-    for (let i = 0; i < 12 && !(await active()).label.startsWith("Priority"); i++) await page.keyboard.press("ArrowRight");
+    await toPriority();
     await paste("Someday");
     await page.waitForTimeout(800);
     check("a value that isn't the field's pastes nothing, and says why", same(await priorities(), before) && /isn't one of Priority's options/.test(await page.locator("#pj-live").innerText()), await page.locator("#pj-live").innerText());
@@ -660,7 +686,8 @@ try {
     const optId = (n: string) => st.options.find((o: any) => (o.name?.raw ?? o.name) === n)?.id as string;
     const live = async () => (await api("GET", main.rest + "/items?per_page=50")) as any[];
     const two = (await live()).slice(0, 2);
-    for (const it of two) await api("PATCH", `${main.rest}/items/${String(it.id)}`, { fields: [{ id: st.id, value: optId("In Progress") }] });
+    // Only these two there, whatever the sections before left in it.
+    for (const it of await live()) await api("PATCH", `${main.rest}/items/${String(it.id)}`, { fields: [{ id: st.id, value: two.some((t) => t.id === it.id) ? optId("In Progress") : optId("Todo") }] });
     const board = await newView(main.path, "board");
     const col = (name: string) => page.locator(".pj-cols > .pj-slot").filter({ has: page.locator(".pj-col-name", { hasText: new RegExp(`^${name}$`) }) });
     const cards = async (name: string) => col(name).locator(".pj-card").count();

@@ -688,67 +688,60 @@ void test("A column's Archive all and Delete name the field and the column", () 
   });
 });
 
-void test("a paste pairs each cell with its value, in one write, and its Undo rides the outcome", () => {
+void test("a paste pairs each cell with its value and what it held, and its Undo rides the outcome", () => {
+  const paste = (pairs: [string, string][]) =>
+    writeFormOf(form([["op", "paste"], ...pairs]));
   assert.deepEqual(
-    writeFormOf(
-      form([
-        ["op", "paste"],
-        ["field", "7"],
-        ["cell", "11"],
-        ["raw", "opt-a"],
-        ["cell", "12"],
-        ["raw", " "],
-      ]),
-    ),
+    paste([
+      ["field", "7"],
+      ["cell", "11"],
+      ["raw", "opt-a"],
+      ["was", "opt-b"],
+      ["cell", "12"],
+      ["raw", " "],
+      ["was", " as it was "],
+    ]),
     {
       op: "paste",
       fieldId: 7,
       sets: [
-        { item: 11, raw: "opt-a" },
-        { item: 12, raw: null },
+        { item: 11, raw: "opt-a", was: "opt-b", reopen: null },
+        // What it takes is trimmed, as op=set's is; what it held is compared, so it stays whole.
+        { item: 12, raw: null, was: " as it was ", reopen: null },
       ],
       undo: false,
     },
   );
   const bad = (pairs: [string, string][]) => {
-    const f = writeFormOf(form([["op", "paste"], ...pairs]));
+    const f = paste(pairs);
     return "bad" in f ? f.bad : "read";
   };
-  assert.equal(
-    bad([
-      ["cell", "1"],
-      ["raw", "x"],
-    ]),
-    "the form names no field",
-  );
+  const cell = (n: number): [string, string][] => [
+    ["cell", String(n)],
+    ["raw", "x"],
+    ["was", ""],
+  ];
+  assert.equal(bad(cell(1)), "the form names no field");
   assert.equal(
     bad([
       ["field", "7"],
       ["cell", "1"],
+      ["raw", "x"],
     ]),
     "the form's cells and values don't pair",
   );
   assert.equal(
-    bad([
-      ["field", "7"],
-      ["cell", "1"],
-      ["raw", "a"],
-      ["cell", "1"],
-      ["raw", "b"],
-    ]),
+    bad([["field", "7"], ...cell(1), ...cell(1)]),
     "the form names a cell twice",
   );
   assert.equal(
     bad([
       ["field", "7"],
-      ...Array.from({ length: 51 }, (_, i): [string, string][] => [
-        ["cell", String(i + 1)],
-        ["raw", ""],
-      ]).flat(),
+      ...Array.from({ length: 51 }, (_, i) => cell(i + 1)).flat(),
     ]),
     "paste into at most 50 cells at a time",
   );
-  // The outcome carries what each cell held, for its Undo; an Undo's own outcome has none.
+  // The outcome carries what Undo posts: what each cell held, what it holds now, and a close to take back.
   const o: Outcome = {
     kind: "set",
     item: undefined,
@@ -758,8 +751,8 @@ void test("a paste pairs each cell with its value, in one write, and its Undo ri
       op: "paste",
       fieldId: 7,
       sets: [
-        { item: 11, raw: "opt-b" },
-        { item: 12, raw: null },
+        { item: 11, raw: "opt-b", was: "opt-a", reopen: 1_797_000_000_000 },
+        { item: 12, raw: null, was: "opt-a", reopen: null },
       ],
     },
   };

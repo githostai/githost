@@ -59,6 +59,8 @@ const title = o?.kind === "conflict" ? "Someone changed this meanwhile." : o?.ki
             <>
               <input type="hidden" name="cell" value={x.item} />
               <input type="hidden" name="raw" value={x.raw ?? ""} />
+              <input type="hidden" name="was" value={x.was ?? ""} />
+              <input type="hidden" name="reopen" value={x.reopen ?? ""} />
             </>
           ))}
           <button type="submit" class="btn btn-sm"><Icon name="undo" />Undo</button>

@@ -348,7 +348,14 @@ function parseValuesSet(b: Json): Projects.ValuesSet {
     );
   const parsed = sets.map((v: unknown) => {
     if (!isObject(v)) return contract("each set must be an object");
-    return { itemId: id(v["itemId"], "itemId"), value: value(v["value"]) };
+    // `was` has to be said, null for none: a write that leaves it out would overwrite anything.
+    if (v["was"] === undefined) return contract("each set says what it was");
+    return {
+      itemId: id(v["itemId"], "itemId"),
+      value: value(v["value"]),
+      was: value(v["was"]),
+      reopen: reopenOf(v["reopen"]) ?? null,
+    };
   });
   if (new Set(parsed.map((x) => x.itemId)).size !== parsed.length)
     return contract("each item at most once");

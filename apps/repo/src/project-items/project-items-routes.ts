@@ -36,6 +36,19 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
   {
     aspect: "project-items",
     method: "PUT",
+    path: "/project-items/statuses/:projectId(\\d+)",
+    accepts: [PROJECT_ITEMS],
+    // can() 2, once for them all, only with a `close` or a `reopen`.
+    subrequests: 2,
+    summary:
+      "A Project telling many of its items' Statuses here at once (a table's paste): {items: ≤ MAX_PASTE of {number, itemId, status, close, reopen}}, each as PUT /project-items/:number/:projectId takes one. Projects.StatusesTold: one StatusTold each, in order; one that fails says so and stops none of the others.",
+    // Each item's membership written, and its issue closed or reopened as PATCH /issues/:n edits one
+    // (28 read, 16 written), for MAX_PASTE, 50.
+    rows: { read: 1_700, written: 950 },
+  },
+  {
+    aspect: "project-items",
+    method: "PUT",
     path: "/project-items/restored/:projectId(\\d+)",
     accepts: [RESTORED],
     subrequests: 0,

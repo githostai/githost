@@ -236,6 +236,13 @@ function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
         number,
         m,
       ),
+    statuses: async (repoId, projectId, items) =>
+      ProjectItemsClient.statuses(
+        await membershipAccess(env, seal),
+        repoId,
+        projectId,
+        items,
+      ),
     leave: async (repoId, number, projectId) =>
       ProjectItemsClient.leave(
         await membershipAccess(env, seal),

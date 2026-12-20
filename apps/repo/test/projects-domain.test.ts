@@ -2074,159 +2074,293 @@ describe("its fields and items", () => {
     expect((await option({ ...shipped, id: "gone" })).status).toBe(404);
   });
 
-  it("sets one field on many items in one write, refuses the lot for a value that doesn't fit, and closes by Status as one item's set does", async () => {
+  /** A Project with `repos` repositories' issues as items, `each` from every one, and its Status. */
+  async function pasting(repos: number, each: number) {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Paste");
     const P = projectOf(p.id);
-    const repo = await makeRepo(OWNER);
-    const R = repoOf(repo.id);
-    const opened = await ok(
-      call<{ number: number }>(R, owner, "POST", "/issues", { title: "Ship" }),
-    );
-    const { item: issue } = await ok(
-      call<Projects.FramedItem>(P, owner, "POST", "/items", {
-        repoId: repo.id,
-        owner: "p4801",
-        repo: repo.name,
-        number: opened.number,
-      }),
-    );
-    const drafts: number[] = [];
-    for (const title of ["One", "Two"])
-      drafts.push(
-        (
-          await ok(
-            call<Projects.FramedItem>(P, owner, "POST", "/drafts", { title }),
-          )
-        ).item.itemId,
-      );
+    const items: { itemId: number; repoId: number; number: number }[] = [];
+    for (let r = 0; r < repos; r++) {
+      const repo = await makeRepo(OWNER);
+      for (let i = 0; i < each; i++) {
+        const { number } = await ok(
+          call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
+            title: "Ship",
+          }),
+        );
+        const { item } = await ok(
+          call<Projects.FramedItem>(P, owner, "POST", "/items", {
+            repoId: repo.id,
+            owner: "p4801",
+            repo: repo.name,
+            number,
+          }),
+        );
+        items.push({ itemId: item.itemId, repoId: repo.id, number });
+      }
+    }
     const { fields, workflows } = await ok(
       call<Projects.FramedWorkflows>(P, owner, "GET", "/workflows"),
     );
-    const status = fields.find((f) => f.name === "Status");
-    const done = status?.options.find((o) => o.name === "Done")?.id ?? "";
-    const todo = status?.options.find((o) => o.name === "Todo")?.id ?? "";
-    const { field: hours } = await ok(
-      call<Projects.FramedField>(P, owner, "POST", "/fields", {
-        name: "Hours",
-        dataType: "NUMBER",
-      }),
-    );
-    const paste = (fieldId: number, sets: readonly object[], token = owner) =>
-      call<Projects.FramedValuesSet>(P, token, "POST", "/items/values", {
-        fieldId,
-        sets,
-      });
-    const held = async (fieldId: number) =>
-      (
-        await ok(call<Projects.FramedItems>(P, owner, "GET", "/items"))
-      ).page.rows.map((r) => {
-        const v = r.values.find((x) => x.fieldId === fieldId);
-        return v === undefined
-          ? null
-          : v.kind === "number"
-            ? v.number
-            : v.kind === "option"
-              ? v.optionId
-              : "?";
-      });
-    const all = [issue.itemId, ...drafts];
-
-    // A number on every item, each its own; one gone is left out.
-    const first = await ok(
-      paste(hours.fieldId, [
-        ...all.map((itemId, i) => ({ itemId, value: { number: i + 1 } })),
-        { itemId: 9999, value: { number: 9 } },
-      ]),
-    );
-    expect(first.items.map((i) => i.itemId)).toEqual(all);
-    expect(first.before).toEqual(
-      all.map((itemId) => ({ itemId, value: null })),
-    );
-    expect(await held(hours.fieldId)).toEqual([1, 2, 3]);
-
-    // A value that isn't the field's refuses them all, before any is written.
-    expect(
-      (
-        await paste(hours.fieldId, [
-          { itemId: all[0], value: { number: 7 } },
-          { itemId: all[1], value: { optionId: done } },
-        ])
-      ).status,
-    ).toBe(422);
-    expect(await held(hours.fieldId)).toEqual([1, 2, 3]);
-    // A field from the issue itself isn't the Project's to set.
-    const title = fields.find((f) => f.dataType === "TITLE")?.fieldId ?? 0;
-    expect(
-      (await paste(title, [{ itemId: all[0], value: { text: "x" } }])).status,
-    ).toBe(422);
-    // Who only reads the Project sets nothing.
-    expect(
-      (
-        await paste(
-          hours.fieldId,
-          [{ itemId: all[0], value: null }],
-          await sealOf(STRANGER),
-        )
-      ).status,
-    ).toBe(404);
-
-    // Cleared together, and Undo is the same write with what each held.
-    const cleared = await ok(
-      paste(
-        hours.fieldId,
-        all.map((itemId) => ({ itemId, value: null })),
-      ),
-    );
-    expect(await held(hours.fieldId)).toEqual([null, null, null]);
-    await ok(paste(hours.fieldId, cleared.before));
-    expect(await held(hours.fieldId)).toEqual([1, 2, 3]);
-
-    // Status, with Auto-close issue on: the issue closes, as one item's Done closes it.
     const auto = workflows.find((w) => w.kind === "issue_auto_close");
     await ok(
       call(P, owner, "PATCH", "/workflows/" + String(auto?.number), {
         enabled: true,
       }),
     );
-    const sid = status?.fieldId ?? 0;
-    const closed = await ok(
-      paste(
-        sid,
-        all.map((itemId) => ({ itemId, value: { raw: done } })),
-      ),
+    const status = fields.find((f) => f.name === "Status");
+    const option = (name: string) => ({
+      raw: status?.options.find((o) => o.name === name)?.id ?? "",
+    });
+    return {
+      owner,
+      P,
+      items,
+      fields,
+      status: status?.fieldId ?? 0,
+      done: option("Done"),
+      todo: option("Todo"),
+      paste: (
+        fieldId: number,
+        sets: readonly object[],
+        token: string = owner,
+      ) =>
+        call<Projects.FramedValuesSet>(P, token, "POST", "/items/values", {
+          fieldId,
+          sets,
+        }),
+      held: async (fieldId: number) =>
+        (
+          await ok(call<Projects.FramedItems>(P, owner, "GET", "/items"))
+        ).page.rows.map((r) => {
+          const v = r.values.find((x) => x.fieldId === fieldId);
+          return v?.kind === "number"
+            ? v.number
+            : v?.kind === "option"
+              ? v.optionId
+              : null;
+        }),
+      state: async (i: { repoId: number; number: number }) =>
+        (
+          await ok(
+            call<{ state: string }>(
+              repoOf(i.repoId),
+              owner,
+              "GET",
+              "/issues/" + String(i.number),
+            ),
+          )
+        ).state,
+    };
+  }
+
+  /** The calls `act` has the Project's object make to other objects, by class. */
+  async function callsOf(
+    P: never,
+    act: () => Promise<unknown>,
+  ): Promise<Record<string, number>> {
+    const calls: Record<string, number> = {};
+    const swap = (make: (had: object) => object) =>
+      runInDurableObject(P, (o: object) => {
+        const had = Reflect.get(o, "env") as object;
+        Reflect.set(o, "env", make(had));
+        return had;
+      });
+    const had = await swap((was) => {
+      const counted = Object.create(was) as object;
+      for (const cls of ["RepoDomain", "TenantDomain"]) {
+        const ns = Reflect.get(was, cls) as {
+          getByName(name: string): {
+            fetch(...a: unknown[]): Promise<Response>;
+          };
+        };
+        Object.defineProperty(counted, cls, {
+          value: {
+            getByName: (name: string) => ({
+              fetch: (...a: unknown[]) => {
+                calls[cls] = (calls[cls] ?? 0) + 1;
+                return ns.getByName(name).fetch(...a);
+              },
+            }),
+          },
+        });
+      }
+      return counted;
+    });
+    try {
+      await act();
+    } finally {
+      await swap(() => had);
+    }
+    return calls;
+  }
+
+  it("sets one field on many items in one write, each its own, and refuses the lot for a value that doesn't fit", async () => {
+    const { owner, P, items, fields, paste, held } = await pasting(1, 3);
+    const all = items.map((i) => i.itemId);
+    const [a = 0, b = 0] = all;
+    const { field: hours } = await ok(
+      call<Projects.FramedField>(P, owner, "POST", "/fields", {
+        name: "Hours",
+        dataType: "NUMBER",
+      }),
     );
-    expect(closed.closed).toBe(1);
-    expect(await held(sid)).toEqual([done, done, done]);
-    const read = await ok(
-      call<{ state: string }>(
-        R,
-        owner,
-        "GET",
-        "/issues/" + String(opened.number),
-      ),
+    const first = await ok(
+      paste(hours.fieldId, [
+        ...all.map((itemId, i) => ({
+          itemId,
+          value: { number: i + 1 },
+          was: null,
+        })),
+        { itemId: 9999, value: { number: 9 }, was: null },
+      ]),
     );
-    expect(read.state).toBe("closed");
-    // Set to Done again, nothing more closes.
+    expect(first.items.map((i) => i.itemId)).toEqual(all);
+    expect(first.before.map((x) => [x.itemId, x.value])).toEqual(
+      all.map((itemId) => [itemId, null]),
+    );
+    expect([first.changed, first.waiting]).toEqual([[], []]);
+    expect(await held(hours.fieldId)).toEqual([1, 2, 3]);
+
+    const refused = async (
+      fieldId: number,
+      sets: readonly object[],
+      token?: string,
+    ) => (await paste(fieldId, sets, token)).status;
     expect(
-      (await ok(paste(sid, [{ itemId: all[0], value: { raw: done } }]))).closed,
-    ).toBe(0);
+      await refused(hours.fieldId, [
+        { itemId: a, value: { number: 7 }, was: { number: 1 } },
+        { itemId: b, value: { optionId: "x" }, was: { number: 2 } },
+      ]),
+    ).toBe(422);
+    // A field from the issue itself isn't the Project's to set.
+    const title = fields.find((f) => f.dataType === "TITLE")?.fieldId ?? 0;
     expect(
-      (await ok(paste(sid, [{ itemId: all[1], value: { raw: todo } }]))).closed,
-    ).toBe(0);
-    // More than MAX_PASTE at once is refused.
+      await refused(title, [{ itemId: a, value: { text: "x" }, was: null }]),
+    ).toBe(422);
+    const one = [{ itemId: a, value: null, was: { number: 1 } }];
+    expect(await refused(hours.fieldId, one, await sealOf(STRANGER))).toBe(404);
+    // What it was has to be said, and at most MAX_PASTE are set at once.
+    expect(await refused(hours.fieldId, [{ itemId: a, value: null }])).toBe(
+      400,
+    );
     expect(
-      (
-        await paste(
-          sid,
-          Array.from({ length: Projects.MAX_PASTE + 1 }, (_, i) => ({
-            itemId: i + 1,
-            value: null,
-          })),
-        )
-      ).status,
+      await refused(
+        hours.fieldId,
+        Array.from({ length: Projects.MAX_PASTE + 1 }, (_, i) => ({
+          itemId: i + 1,
+          value: null,
+          was: null,
+        })),
+      ),
     ).toBe(400);
+    expect(await held(hours.fieldId)).toEqual([1, 2, 3]);
   });
+
+  it("leaves an item that changed since the caller saw it, in a paste and between it and its Undo, and says which", async () => {
+    const { owner, P, items, status, done, todo, paste, held, state } =
+      await pasting(1, 3);
+    const [a, b, c] = items;
+    if (a === undefined || b === undefined || c === undefined)
+      throw new Error("three items");
+    const set = (itemId: number, value: object) =>
+      ok(
+        call(P, owner, "PATCH", "/items/" + String(itemId), {
+          values: [{ fieldId: status, value }],
+        }),
+      );
+    // Someone set the first to Todo after the page was drawn with none.
+    await set(a.itemId, todo);
+    const pasted = await ok(
+      paste(
+        status,
+        items.map((i) => ({ itemId: i.itemId, value: done, was: null })),
+      ),
+    );
+    expect(pasted.changed).toEqual([a.itemId]);
+    expect(pasted.items.map((i) => i.itemId)).toEqual([b.itemId, c.itemId]);
+    expect(await held(status)).toEqual([todo.raw, done.raw, done.raw]);
+    // Auto-close closed the two it set, and not the one it left.
+    expect(pasted.before.map((x) => x.autoClose)).toEqual(["closed", "closed"]);
+    expect([await state(a), await state(b), await state(c)]).toEqual([
+      "open",
+      "closed",
+      "closed",
+    ]);
+
+    // Between the paste and its Undo, someone moves the second on: Undo leaves it, its issue too.
+    await set(b.itemId, todo);
+    const undone = await ok(
+      paste(
+        status,
+        pasted.before.map((x) => ({
+          itemId: x.itemId,
+          value: x.value,
+          was: done,
+          reopen: x.closedAt,
+        })),
+      ),
+    );
+    expect(undone.changed).toEqual([b.itemId]);
+    expect(undone.before.map((x) => [x.itemId, x.reopened])).toEqual([
+      [c.itemId, "reopened"],
+    ]);
+    expect(await held(status)).toEqual([todo.raw, todo.raw, null]);
+    expect([await state(b), await state(c)]).toEqual(["closed", "open"]);
+  });
+
+  it("tells a Status in one call a repository, at most MAX_PASTE_REPOS, however many items, and the same paste again does the rest", async () => {
+    const repos = Projects.MAX_PASTE_REPOS + 2;
+    const { P, items, status, done, paste, held, state } = await pasting(
+      repos,
+      3,
+    );
+    const sets = items.map((i) => ({
+      itemId: i.itemId,
+      value: done,
+      was: null,
+    }));
+    let first: Projects.FramedValuesSet | undefined;
+    let calls: Record<string, number> = {};
+    const used = await rowsOf(P, async () => {
+      calls = await callsOf(P, async () => {
+        first = await ok(paste(status, sets));
+      });
+    });
+    expect(calls).toEqual({
+      TenantDomain: 1,
+      RepoDomain: Projects.MAX_PASTE_REPOS,
+    });
+    // With the directory (1) and two more owners' Tenants (2), what the route declares.
+    const route = PROJECTS_ROUTES.find((r) => r.path === "/items/values");
+    expect(route?.subrequests).toBe(1 + 3 + Projects.MAX_PASTE_REPOS);
+    const set = Projects.MAX_PASTE_REPOS * 3;
+    expect(first?.items).toHaveLength(set);
+    expect(first?.before.every((x) => x.autoClose === "closed")).toBe(true);
+    expect(first?.waiting).toEqual(items.slice(set).map((i) => i.itemId));
+    // Every object's rows together, under what this route and the Repos' declare for as many.
+    const told = declared(
+      PROJECT_ITEMS_ROUTES,
+      "PUT",
+      "/project-items/statuses/:projectId(\\d+)",
+    );
+    const own = declared(PROJECTS_ROUTES, "POST", "/items/values");
+    expect(used.written).toBeLessThanOrEqual(
+      ((told.written + own.written) * set) / Projects.MAX_PASTE + 40,
+    );
+    console.log("a paste of", set, "Statuses, closing each:", used);
+
+    // The same paste again: those that hold it aren't told again, so it reaches the two left.
+    const again = await callsOf(P, async () => {
+      const rest = await ok(paste(status, sets));
+      expect([rest.changed, rest.waiting]).toEqual([[], []]);
+      expect(rest.items).toHaveLength(items.length);
+    });
+    expect(again).toEqual({ TenantDomain: 1, RepoDomain: 2 });
+    expect(new Set(await held(status))).toEqual(new Set([done.raw]));
+    const last = items.at(-1);
+    expect(last === undefined ? "" : await state(last)).toBe("closed");
+  }, 60_000);
 
   it("archives several items in one write, lists the latest archived first, and brings them back in place", async () => {
     const owner = await sealOf(OWNER);

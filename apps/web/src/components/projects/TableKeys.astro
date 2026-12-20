@@ -158,6 +158,13 @@
     return k?.length === 2 && k[0] !== undefined && k[1] !== undefined ? [k[0], k[1]] : undefined;
   };
 
+  /** What the page drew the cell holding, as `op=set` posts it: a change since, by anyone, isn't pasted over. */
+  function drawn(cell: HTMLTableCellElement): string {
+    const c = cell.querySelector<HTMLSelectElement | HTMLInputElement>(EDIT);
+    if (c instanceof HTMLSelectElement) return [...c.options].find((o) => o.defaultSelected)?.value ?? "";
+    return c?.defaultValue ?? "";
+  }
+
   /** One write: each cell its own value, posted in place (ProjectDrag). */
   function post(cells: readonly HTMLTableCellElement[], raws: readonly string[]) {
     const board = boardOf();
@@ -185,6 +192,7 @@
     keys.forEach((k, n) => {
       add("cell", k?.[0] ?? "");
       add("raw", raws[n] ?? "");
+      add("was", cells[n] === undefined ? "" : drawn(cells[n]));
     });
     made.dataset.pjCell = keys[0]?.join(":") ?? "";
     board.append(made);

@@ -91,6 +91,12 @@ interface ProjectPorts {
       readonly reopen: number | null;
     },
   ) => Promise<Projects.StatusTold>;
+  /** One Repo told many of its items' Statuses (PUT /project-items/statuses/:projectId). */
+  readonly statuses: (
+    repoId: number,
+    projectId: number,
+    items: readonly Projects.StatusTell[],
+  ) => Promise<Projects.StatusesTold>;
   /** Its Repo forgets that it's an item here (DELETE /project-items/:n/:projectId). */
   readonly leave: (
     repoId: number,
@@ -1288,13 +1294,26 @@ async function setArchived(
   return { ...framed(ctx, items), items };
 }
 
+/** Two values as the same: by key, a text's line ends whichever way a form or a page spells them. */
+function sameValue(
+  a: Projects.ValueSet["value"],
+  b: Projects.ValueSet["value"],
+): boolean {
+  const key = (v: Projects.ValueSet["value"]) =>
+    heldKey(v)?.replace(/\r\n?/g, "\n");
+  return key(a) === key(b);
+}
+
 /**
  * POST /items/values: one field's value on many items, each its own, in one write (a table's paste,
  * its clear, and their Undo). A value that doesn't fit the field refuses the whole write before
  * anything is written. An item that's gone, or whose repository the caller doesn't read, is left
- * out. Setting Status tells each issue's Repo, as setting one item's does, and closes an issue
- * when "Auto-close issue" says to. Subrequests: the Tenant (1), the directory and two owners'
- * Tenants for items from other owners (3), and with Status each item's Repo (MAX_PASTE).
+ * out; one that no longer holds what the caller saw (`was`) stays as it is, and is named.
+ *
+ * A Status is told to the issues' Repos as one item's is, closing or reopening them, but one call a
+ * Repo, side by side, to at most MAX_PASTE_REPOS: the items of the repositories past those wait,
+ * unwritten, and are named. One that holds its value already is neither written nor told, so the
+ * same write again goes on to them.
  */
 async function setValues(
   ctx: ProjectContext,
@@ -1312,63 +1331,105 @@ async function setValues(
   if (!CUSTOM.has(field.dataType))
     invalid(`${field.name} comes from the issue itself: change it there`);
   const sets = p.sets.map((x) => ({
-    itemId: x.itemId,
+    ...x,
     stored: x.value === null ? undefined : storedOf(ctx.sql, field, x.value),
   }));
+  const isStatus = ProjectsSql.fieldNamed(ctx.sql, "Status") === p.fieldId;
+  const closeAt = isStatus ? autoCloseAt(ctx) : null;
   // Read again after the wait: another write may have come between.
   const byId = new Map(
     ProjectsSql.selectItemsById(ctx.sql, ids).map((i) => [i.itemId, i]),
   );
-  const done: {
-    readonly had: Projects.ItemVal;
-    readonly stored: Stored | undefined;
-  }[] = [];
+  const changed: number[] = [];
+  const waiting: number[] = [];
+  const items = new Map<number, Projects.ItemVal>();
+  const before = new Map<number, Projects.ItemValueWas>();
+  const tells = new Map<number, Projects.StatusTell[]>();
   for (const s of sets) {
     const had = byId.get(s.itemId);
     if (had === undefined || seen(readable, had).content.type === "Redacted")
       continue;
+    const v = had.values.find((x) => x.fieldId === p.fieldId);
+    const held = v === undefined ? null : valueSetOf(v);
+    const was: Projects.ItemValueWas = {
+      itemId: had.itemId,
+      value: held,
+      autoClose: null,
+      closedAt: null,
+      reopened: null,
+    };
+    if (sameValue(held, s.value)) {
+      items.set(had.itemId, had);
+      before.set(had.itemId, was);
+      continue;
+    }
+    if (!sameValue(held, s.was)) {
+      changed.push(had.itemId);
+      continue;
+    }
+    const facts = isStatus ? Projects.contentFacts(had.content) : undefined;
+    if (
+      facts !== undefined &&
+      !tells.has(facts.repoId) &&
+      tells.size >= Projects.MAX_PASTE_REPOS
+    ) {
+      waiting.push(had.itemId);
+      continue;
+    }
     ProjectsSql.setValue(ctx.sql, had.itemId, p.fieldId, s.stored, ctx.now);
     ProjectsSql.touchItem(ctx.sql, had.itemId, ctx.now);
-    done.push({ had, stored: s.stored });
-  }
-  if (done.length > 0) ProjectsSql.touchProject(ctx.sql, ctx.now);
-  const before = done.map(({ had }) => {
-    const v = had.values.find((x) => x.fieldId === p.fieldId);
-    return {
+    const now = itemAfter(ctx, had, [{ fieldId: p.fieldId, stored: s.stored }]);
+    items.set(had.itemId, now);
+    before.set(had.itemId, was);
+    if (facts === undefined) continue;
+    const status = statusIn(ctx, now.values);
+    const tell: Projects.StatusTell = {
+      number: facts.number,
       itemId: had.itemId,
-      value: v === undefined ? null : valueSetOf(v),
+      status,
+      reopen: s.reopen,
+      close:
+        s.reopen === null &&
+        status !== null &&
+        status.optionId === closeAt &&
+        !facts.isPull &&
+        facts.state === "open",
     };
-  });
-  let items = done.map(({ had, stored }) =>
-    itemAfter(ctx, had, [{ fieldId: p.fieldId, stored }]),
-  );
-  // Written first, then told: a Repo's answer may come after another write here.
-  let closed = 0;
-  if (ProjectsSql.fieldNamed(ctx.sql, "Status") === p.fieldId) {
-    const closeAt = autoCloseAt(ctx);
-    items = [];
-    for (const { had, stored } of done) {
-      let now = itemAfter(ctx, had, [{ fieldId: p.fieldId, stored }]);
-      const facts = Projects.contentFacts(had.content);
-      if (facts !== undefined) {
-        const status = statusIn(ctx, now.values);
-        const told = await tellStatus(ctx, facts, had.itemId, status, {
-          reopen: null,
-          close:
-            status !== null &&
-            status.optionId !== statusIn(ctx, had.values)?.optionId &&
-            !facts.isPull &&
-            facts.state === "open" &&
-            status.optionId === closeAt,
-        });
-        if (told.autoClose === "closed") closed++;
-        if (told.issue !== null) now = restated(ctx, now, told.issue);
-      }
-      items.push(now);
-    }
+    tells.set(facts.repoId, [...(tells.get(facts.repoId) ?? []), tell]);
   }
-  const shown = items.map((i) => seen(readable, i));
-  return { ...framed(ctx, shown), items: shown, before, closed };
+  if (items.size > 0) ProjectsSql.touchProject(ctx.sql, ctx.now);
+  // Written first, then told: a Repo's answer may come after another write here.
+  await Promise.all(
+    [...tells].map(async ([repoId, its]) => {
+      const told = await tellStatuses(ctx, repoId, its);
+      for (const [n, t] of its.entries()) {
+        const answer = told[n];
+        const now = items.get(t.itemId);
+        const was = before.get(t.itemId);
+        if (answer === undefined || now === undefined || was === undefined)
+          continue;
+        before.set(t.itemId, {
+          ...was,
+          autoClose: answer.autoClose,
+          closedAt:
+            answer.autoClose === "closed"
+              ? (answer.issue?.closedAt ?? null)
+              : null,
+          reopened: answer.reopened,
+        });
+        if (answer.issue !== null)
+          items.set(t.itemId, restated(ctx, now, answer.issue));
+      }
+    }),
+  );
+  const shown = [...items.values()].map((i) => seen(readable, i));
+  return {
+    ...framed(ctx, shown),
+    items: shown,
+    before: [...before.values()],
+    changed,
+    waiting,
+  };
 }
 
 async function item(ctx: ProjectContext, itemId: number): Promise<WithItem> {
@@ -2703,6 +2764,27 @@ async function tellStatus(
         issue: null,
       };
     });
+}
+
+/** tellStatus for many of one Repo's issues, in one call; failed, the write stands the same way. */
+async function tellStatuses(
+  ctx: ProjectContext,
+  repoId: number,
+  items: readonly Projects.StatusTell[],
+): Promise<readonly Projects.StatusTold[]> {
+  try {
+    return (await ctx.ports.statuses(repoId, projectOf(ctx).id, items)).told;
+  } catch (error) {
+    console.error(
+      "project-items statuses failed; the Repo learns them at each issue's next change:",
+      error instanceof Error ? error.message : String(error),
+    );
+    return items.map((t) => ({
+      autoClose: t.close ? "failed" : null,
+      reopened: t.reopen === null ? null : "failed",
+      issue: null,
+    }));
+  }
 }
 
 /** updateProjectV2ItemPosition: after an item, or first for null. */

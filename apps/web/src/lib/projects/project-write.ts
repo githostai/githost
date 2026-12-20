@@ -26,7 +26,7 @@
 //
 // Bounds, in subrequests, beside the shell's: the directory's number (1), then one write (1); for
 // `op=set` the fields and the write (2); for `op=add` the draft and its values (2), or the repository, the item and its values (3); for `op=field`
-// the field (1); for `op=archive` and `op=restore` the write (1), whatever the count; for a view's write at most 3 (the view, then a create and its settings, or a delete
+// the field (1); for `op=archive` and `op=restore` the write (1), whatever the count; for `op=paste` the fields and the write (2), whatever the cells; for a view's write at most 3 (the view, then a create and its settings, or a delete
 // and the views left). The page the redirect lands on is a request of its own.
 
 import { HttpError } from "@githost/lib/http-error";
@@ -39,9 +39,14 @@ import type {
   ItemPatch,
   ItemVal,
   ProjectPerson,
+  ItemValueSet,
   ValueSet,
 } from "@githost/repo/projects";
-import { contentFacts, MAX_PER_CELL } from "@githost/repo/projects";
+import {
+  contentFacts,
+  MAX_PASTE_REPOS,
+  MAX_PER_CELL,
+} from "@githost/repo/projects";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
@@ -413,9 +418,33 @@ function rawOf(v: ValueSet["value"]): string | null {
   return String(v.number);
 }
 
+/** What an item holds, the same way. */
+function rawOfItem(v: ItemVal["values"][number]): string {
+  switch (v.kind) {
+    case "text":
+      return v.text;
+    case "number":
+      return String(v.number);
+    case "date":
+      return v.date;
+    case "option":
+      return v.optionId;
+    case "iteration":
+      return v.iterationId;
+  }
+}
+
+/** "1 issue", "3 issues". */
+const count = (n: number, one: string): string =>
+  `${String(n)} ${one}${n === 1 ? "" : "s"}`;
+
+/** How long an outcome's address may grow with what a paste's Undo carries; past it there's no Undo. */
+const MAX_UNDO_ADDRESS = 12_000;
+
 /**
  * A table's paste or clear: one field's value on many items, in one write, whatever their number
- * (at most MAX_PASTE). Its Undo is the same write, with what each cell held before.
+ * (at most MAX_PASTE). A cell someone changed since the page was drawn is left, and said. Its Undo
+ * is the same write with what each cell held before, so it leaves alone what has changed since too.
  */
 async function paste(
   s: Services,
@@ -426,54 +455,99 @@ async function paste(
     ProjectsClient.fields(a, projectId),
   );
   const field = fieldsOf(all).get(form.fieldId);
-  const sets: { itemId: number; value: ValueSet["value"] }[] = [];
+  const sets: ItemValueSet[] = [];
   for (const x of form.sets) {
     const value = setOf(field, x.raw);
     if (value !== null && "bad" in value)
       return refused(`Nothing was pasted: ${value.bad}.`);
-    sets.push({ itemId: x.item, value });
+    sets.push({
+      itemId: x.item,
+      value,
+      was: x.was === null ? null : { raw: x.was },
+      reopen: x.reopen,
+    });
   }
   const name = field?.name ?? "a field";
   const w = await onProject(s, "project items set", (a) =>
     ProjectsClient.setValues(a, projectId, { fieldId: form.fieldId, sets }),
   );
   const n = w.items.length;
-  const items = n === 1 ? "1 item" : `${String(n)} items`;
-  const left = form.sets.length - n;
-  const leftSaid =
-    left === 0
-      ? ""
-      : ` ${left === 1 ? "1 wasn't" : `${String(left)} weren't`}: gone, or in a repository you don't read.`;
-  const closedSaid =
-    w.closed === 0
-      ? ""
-      : ` That closed ${w.closed === 1 ? "1 issue" : `${String(w.closed)} issues`}.`;
-  const keys = new Set(w.items.map((i) => keyOn(i, form.fieldId)));
-  const [only] = keys;
-  const said = form.undo
-    ? `Put ${name} back on ${items}.`
-    : form.sets.every((x) => x.raw === null)
-      ? `Cleared ${name} on ${items}.`
-      : keys.size === 1 && only !== undefined
-        ? `Set ${name} to ${keyName(field, only)} on ${items}.`
-        : `Set ${name} on ${items}.`;
-  return {
-    kind: "set",
+  const said: string[] = [];
+  if (n > 0) {
+    const keys = new Set(w.items.map((i) => keyOn(i, form.fieldId)));
+    const [only] = keys;
+    const on = `on ${count(n, "item")}`;
+    said.push(
+      form.undo
+        ? `Put ${name} back ${on}.`
+        : form.sets.every((x) => x.raw === null)
+          ? `Cleared ${name} ${on}.`
+          : keys.size === 1 && only !== undefined
+            ? `Set ${name} to ${keyName(field, only)} ${on}.`
+            : `Set ${name} ${on}.`,
+    );
+  }
+  const closed = (how: string) =>
+    w.before.filter((b) => b.autoClose === how).length;
+  const reopened = (how: string) =>
+    w.before.filter((b) => b.reopened === how).length;
+  if (closed("closed") > 0)
+    said.push(`That closed ${count(closed("closed"), "issue")}.`);
+  if (closed("refused") > 0)
+    said.push(
+      `${count(closed("refused"), "issue")} stayed open: you can't close issues there.`,
+    );
+  if (reopened("reopened") > 0)
+    said.push(`That reopened ${count(reopened("reopened"), "issue")}.`);
+  const shut = reopened("changed") + reopened("refused");
+  if (shut > 0) said.push(`${count(shut, "issue")} stayed closed.`);
+  const unsure = closed("failed") + reopened("failed");
+  if (unsure > 0)
+    said.push(
+      `${count(unsure, "issue")} may not have been ${closed("failed") > 0 ? "closed" : "reopened"}: the repository didn't answer.`,
+    );
+  if (w.changed.length > 0)
+    said.push(
+      `${count(w.changed.length, "item")} left as ${w.changed.length === 1 ? "it is" : "they are"}: changed since you saw ${w.changed.length === 1 ? "it" : "them"}.`,
+    );
+  if (w.waiting.length > 0)
+    said.push(
+      `${count(w.waiting.length, "item")} not set yet: ${name} is set in ${String(MAX_PASTE_REPOS)} repositories at a time. Paste again for the rest.`,
+    );
+  const gone = form.sets.length - n - w.changed.length - w.waiting.length;
+  if (gone > 0)
+    said.push(
+      `${count(gone, "item")} left out: gone, or in a repository you don't read.`,
+    );
+  const after = new Map(w.items.map((i) => [i.itemId, i]));
+  const outcome: Outcome = {
+    kind: n === 0 && w.changed.length > 0 ? "conflict" : "set",
     item: undefined,
-    said: said + closedSaid + leftSaid,
+    said: said.join(" "),
     undo: undefined,
-    pasted:
-      form.undo || n === 0
-        ? undefined
-        : {
-            op: "paste",
-            fieldId: form.fieldId,
-            sets: w.before.map((b) => ({
-              item: b.itemId,
-              raw: rawOf(b.value),
-            })),
-          },
   };
+  if (form.undo || n === 0) return outcome;
+  const undoable: Outcome = {
+    ...outcome,
+    pasted: {
+      op: "paste",
+      fieldId: form.fieldId,
+      sets: w.before.map((b) => {
+        const now = after
+          .get(b.itemId)
+          ?.values.find((v) => v.fieldId === form.fieldId);
+        return {
+          item: b.itemId,
+          raw: rawOf(b.value),
+          was: now === undefined ? null : rawOfItem(now),
+          reopen: b.closedAt,
+        };
+      }),
+    },
+  };
+  return encodeURIComponent(outcomeParam(undoable)).length > MAX_UNDO_ADDRESS
+    ? { ...outcome, said: `${outcome.said} Too much text to undo from here.` }
+    : undoable;
 }
 
 async function add(

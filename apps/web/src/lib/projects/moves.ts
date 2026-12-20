@@ -352,18 +352,25 @@ export const MAX_COLUMN_LIMIT = 1000;
 export const MAX_OPTION_NAME = 100;
 export const MAX_OPTION_DESCRIPTION = 256;
 
+/** One cell of a paste: what it takes, and what the page showed it holding; null for nothing. */
+export interface PasteSet {
+  readonly item: number;
+  readonly raw: string | null;
+  readonly was: string | null;
+  /** Undo's, for an issue the paste closed: when it did, to reopen it. */
+  readonly reopen: number | null;
+}
+
 /**
  * `op=paste`: one field's value on many items in one write, a table's paste or clear (and its Undo,
- * `undo=1`). `field`, then pairs in order: `cell` an item, `raw` what it takes as `op=set` posts it
- * (empty clears it). Each item at most once, at most MAX_PASTE.
+ * `undo=1`). `field`, then for each cell in order: `cell` its item, `raw` what it takes as `op=set`
+ * posts it (empty clears it), `was` what it held as drawn, and for Undo `reopen`. A cell that holds
+ * something else by now is left alone. Each item at most once, at most MAX_PASTE.
  */
 export interface PasteForm {
   readonly op: "paste";
   readonly fieldId: number;
-  readonly sets: readonly {
-    readonly item: number;
-    readonly raw: string | null;
-  }[];
+  readonly sets: readonly PasteSet[];
   readonly undo: boolean;
 }
 
@@ -588,25 +595,41 @@ export function archiveFormOf(
   return { op, items };
 }
 
-/** A paste's cells, paired with what each takes; a reason when they don't pair, or there are too many. */
+/** A paste's cells, each with what it takes and held; a reason when they don't pair, or there are too many. */
 export function pasteFormOf(
   fieldId: number | undefined,
-  cells: readonly string[],
-  raws: readonly string[],
+  named: {
+    readonly cells: readonly string[];
+    readonly raws: readonly string[];
+    readonly was: readonly string[];
+    /** None, or one a cell. */
+    readonly reopens: readonly string[];
+  },
   undo: boolean,
 ): PasteForm | { readonly bad: string } {
+  const { cells, raws, was, reopens } = named;
   if (fieldId === undefined) return { bad: "the form names no field" };
   if (cells.length === 0) return { bad: "choose a cell first" };
-  if (cells.length !== raws.length)
+  if (
+    cells.length !== raws.length ||
+    cells.length !== was.length ||
+    (reopens.length !== 0 && cells.length !== reopens.length)
+  )
     return { bad: "the form's cells and values don't pair" };
   if (cells.length > MAX_PASTE)
     return { bad: `paste into at most ${MAX_PASTE} cells at a time` };
-  const sets: { item: number; raw: string | null }[] = [];
+  const sets: PasteSet[] = [];
   for (const [i, c] of cells.entries()) {
     const item = id(c);
     if (item === undefined) return { bad: "the form's cells aren't items" };
     const raw = (raws[i] ?? "").trim();
-    sets.push({ item, raw: raw === "" ? null : raw });
+    const held = was[i] ?? "";
+    sets.push({
+      item,
+      raw: raw === "" ? null : raw,
+      was: held === "" ? null : held,
+      reopen: id(reopens[i] ?? "") ?? null,
+    });
   }
   if (new Set(sets.map((x) => x.item)).size !== sets.length)
     return { bad: "the form names a cell twice" };
@@ -677,7 +700,16 @@ export function writeFormOf(
   if (op === "archive" || op === "restore")
     return archiveFormOf(op, all("item"));
   if (op === "paste")
-    return pasteFormOf(field, all("cell"), all("raw"), get("undo") === "1");
+    return pasteFormOf(
+      field,
+      {
+        cells: all("cell"),
+        raws: all("raw"),
+        was: all("was"),
+        reopens: all("reopen"),
+      },
+      get("undo") === "1",
+    );
   const item = id(get("item"));
   if (item === undefined) return { bad: "the form names no item" };
   if (op === "delete") return { op, item };
@@ -825,7 +857,10 @@ export function outcomeParam(o: Outcome): string {
     for (const x of o.pasted.sets) {
       p.append("pc", String(x.item));
       p.append("pr", x.raw ?? "");
+      p.append("pw", x.was ?? "");
     }
+    if (o.pasted.sets.some((x) => x.reopen !== null))
+      for (const x of o.pasted.sets) p.append("px", String(x.reopen ?? ""));
   }
   if (o.undo !== undefined) {
     p.set("ua", o.undo.after === null ? "" : String(o.undo.after));
@@ -878,8 +913,12 @@ export function outcomeOf(url: URLSearchParams): Outcome | undefined {
     return { kind, item, said, undo, archived: named.items };
   const pasted = pasteFormOf(
     id(q.get("pf") ?? ""),
-    q.getAll("pc"),
-    q.getAll("pr"),
+    {
+      cells: q.getAll("pc"),
+      raws: q.getAll("pr"),
+      was: q.getAll("pw"),
+      reopens: q.getAll("px"),
+    },
     true,
   );
   return kind === "set" && !("bad" in pasted)
