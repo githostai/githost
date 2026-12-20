@@ -175,10 +175,12 @@ export async function budgetActions({
   return [
     {
       name: "budget: a call to Claude, from its own budget",
+      rows: { read: 22, written: 3 },
       act: () => called(keeper.id, keeper.id),
     },
     {
       name: "budget: a call to Claude, from the budget above",
+      rows: { read: 31, written: 4 },
       act: () => called(below.id, keeper.id),
     },
     {
