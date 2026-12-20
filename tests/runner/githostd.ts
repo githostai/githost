@@ -36,7 +36,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { servePort } from "../port.ts";
-import { joinComputer, writeRunnerHome } from "./join.ts";
+import { joinComputer, makeCode, writeRunnerHome } from "./join.ts";
 import {
   claimFirstAdminSession,
   claimIdp,
@@ -65,6 +65,17 @@ const home = mkdtempSync(join(shortBase, "gd-"));
 
 let failed = 0;
 const children: ChildProcess[] = [];
+
+/** A person's terminal on a computer joining with `home`: not under Claude Code, with the stand-ins. */
+function joinEnv(home: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    PATH: `${join(tmp, "stand-ins")}:${process.env.PATH ?? ""}`,
+    CLAUDE_CONFIG_DIR: join(home, "claude"),
+  };
+  delete env["CLAUDECODE"];
+  return env;
+}
 
 async function check(name: string, f: () => Promise<void>): Promise<void> {
   const t = Date.now();
@@ -1221,6 +1232,95 @@ async function main(): Promise<void> {
       must(
         twice.status === 2 && twice.stderr.includes("nothing to leave"),
         `leave again: ${String(twice.status)} ${twice.stderr}`,
+      );
+    },
+  );
+
+  await check(
+    "join with a code, at a terminal: the person says yes there and on the page, and the computer is on githost",
+    async () => {
+      // A second computer, joined by the program itself as a person does it: it has to be asked at a
+      // terminal, so it runs under `script`. Claude Code is a stand-in that says its version.
+      const second = mkdtempSync(join(shortBase, "gj-"));
+      writeFileSync(
+        join(stand, "claude"),
+        "#!/bin/sh\necho '2.9999.0 (Claude Code)'\n",
+        { mode: 0o755 },
+      );
+      mkdirSync(join(second, "claude"), { recursive: true });
+      writeFileSync(
+        join(second, "claude", ".claude.json"),
+        '{"numStartups": 1}',
+      );
+      const page = await makeCode(BASE, { session: webSession });
+      must(
+        page.command === `githost-runner join --host ${BASE} ${page.code}`,
+        `the page's command: ${page.command}`,
+      );
+      const args = ["join", page.code, "--host", BASE, "--home", second];
+      // A Mac's script refuses a socket for its input, which is what this gets; a shell's pipe it takes.
+      const c =
+        process.platform === "darwin"
+          ? spawn(
+              "sh",
+              ["-c", 'cat | script -q /dev/null "$0" "$@"', githostd, ...args],
+              {
+                env: joinEnv(second),
+              },
+            )
+          : spawn(
+              "script",
+              ["-qec", [githostd, ...args].join(" "), "/dev/null"],
+              {
+                env: joinEnv(second),
+              },
+            );
+      let shown = "";
+      let asked = 0;
+      let words = "";
+      c.stdout.on("data", (d: Buffer) => {
+        shown += d.toString().replaceAll("\r", "");
+        const questions = shown.split("[y/N]").length - 1;
+        // Yes to the first question, whose agents may run here; no to running in the background.
+        if (questions > asked) {
+          c.stdin.write(asked === 0 ? "y\n" : "\n");
+          asked = questions;
+        }
+        words ||= /three words:\n\n\s+(\S+ \S+ \S+)\n/.exec(shown)?.[1] ?? "";
+      });
+      c.stderr.on("data", (d: Buffer) => (shown += d.toString()));
+      const ended = new Promise<number | null>((done) => c.on("close", done));
+      await until("the words in the terminal", 60, async () =>
+        words !== "" ? true : undefined,
+      );
+      must(
+        shown.includes("Let ") &&
+          shown.includes(" start agents on this computer"),
+        `the question: ${shown}`,
+      );
+      must(await page.add(words), `the page didn't add it: ${words}`);
+      const late = setTimeout(() => c.kill(), 60_000);
+      const code = await ended;
+      clearTimeout(late);
+      c.stdin.end();
+      must(code === 0, `join ended ${String(code)}: ${shown}`);
+      must(shown.includes("This computer is on "), `joined: ${shown}`);
+      const token = readFileSync(join(second, "runner-token"), "utf8");
+      must(!shown.includes(token), "the credential was shown");
+      const listed = await ok<{ runners: Runner[] }>(
+        "GET",
+        "/api/v3/user/runners",
+        person.token,
+      );
+      must(listed.runners.length === 2, `listed: ${listed.runners.length}`);
+      // And it takes itself off again, as anyone's would.
+      const off = spawnSync(githostd, ["leave", "--home", second], {
+        env: joinEnv(second),
+        encoding: "utf8",
+      });
+      must(
+        off.status === 0 && off.stdout.includes("took this computer off"),
+        `leave: ${String(off.status)} ${off.stderr}`,
       );
     },
   );
