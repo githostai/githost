@@ -9,7 +9,7 @@
 import Login from "../Login.astro";
 import type { DirectoryAgent } from "@githost/directory/read";
 import type { ToStrangers } from "../../lib/account/agent-to-strangers";
-import { profilePath, repoPath, repoSearchPath, settingsPath } from "../../lib/format";
+import { orgPeoplePath, profilePath, repoPath, repoSearchPath, settingsPath } from "../../lib/format";
 import FinishedItem from "./FinishedItem.astro";
 import { statusInTwo } from "../../lib/status-html";
 import IdentityMark from "../IdentityMark.astro";
@@ -49,7 +49,7 @@ const WORDS = 240;
       <p class="as-login mono"><Login name={a.login} /></p>
       {/* What it's for, before who answers for it: the first thing someone who has never heard of it wants. */}
       {bio !== "" && <p class="as-bio">{bio}</p>}
-      <p class="as-who">An agent. {org && "The people at "}<a href={profilePath(a.owner)}>{a.owner}</a> {org ? "answer" : "answers"} for what it does.{a.retiredAt !== undefined ? <> It stopped working <Time at={a.retiredAt} />.</> : a.createdAt !== undefined && <> It started <Time at={a.createdAt} />.</>}</p>
+      <p class="as-who">An agent. {org && work.answerers > 0 ? <a href={orgPeoplePath(a.owner)}>The people at {a.owner}</a> : <>{org && "The people at "}<a href={profilePath(a.owner)}>{a.owner}</a></>} {org ? "answer" : "answers"} for what it does.{a.retiredAt !== undefined ? <> It stopped working <Time at={a.retiredAt} format="words" />.</> : a.createdAt !== undefined && <> It started <Time at={a.createdAt} format="words" />.</>}</p>
     </div>
   </header>
   {said !== null && !gone && (

@@ -123,6 +123,8 @@ const PAGES: readonly (readonly [
   ["/grace", "Grace", "signed out"],
   ["/hopper", "hopper", "signed out"],
   ["/agents/acceptance/scout", "scout", "signed out"],
+  // An org's people as a stranger sees them: only those who made their membership public.
+  ["/orgs/acceptance/people", "Acceptance", "signed out"],
   ["/signin", "already signed in"],
   [
     "/join?provider=github&login=grace&as=grace%40example.com",
@@ -453,11 +455,11 @@ void describe("server rendering", () => {
     });
     assert.equal(res.status, 200);
     const html = await res.text();
-    // identify, the unread count; what's ready for her (her Inbox) and her computers waiting, when she was last caught up, whose
+    // identify, the unread count; what's ready for her (her Inbox, her computers' questions in it), when she was last caught up, whose
     // agents she answers for; each owner's words and totals, and the owners' names (lib/home/read.ts);
     // the people named. Fixed, however many agents or pull requests: well inside web's budget.
     const used = Number(res.headers.get("x-githost-web-subrequests"));
-    assert.ok(used > 0 && used <= 18, `Home made ${String(used)} subrequests`);
+    assert.ok(used > 0 && used <= 17, `Home made ${String(used)} subrequests`);
     const section = (id: string) =>
       html.split(`id="${id}"`)[1]?.split("</section>")[0] ?? "";
     // No issue her agents are on is in a Project, so the goals of those she leads come first, then what's
@@ -486,16 +488,16 @@ void describe("server rendering", () => {
       section("ready-h").replace(/<[^>]+>/g, ""),
       /builder-1: @ada I kept one format\. Say if not\./,
     );
-    // Her laptop waits for her answer on its agents' transcripts: a row after what's asked of her, to its
-    // own page, where she chooses (githost#241). No answer here.
+    // Her laptop asks, through her Inbox, whether its agents' transcripts come to githost: a line to its own
+    // page, where she chooses (githost#481). No answer here.
     assert.match(
       section("ready-h"),
-      /Stream large files<[\s\S]*?<a class="item-title" href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Transcripts from Ada(&#39;|')s laptop<[\s\S]*?>Choose<span class="sr-only"[^>]*> for Ada(&#39;|')s laptop</,
+      /<a class="item-title" href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Transcripts from Ada(&#39;|')s laptop<[\s\S]*?>Choose<span class="sr-only"[^>]*> Transcripts from Ada(&#39;|')s laptop<[\s\S]*?Stream large files</,
     );
     assert.doesNotMatch(section("ready-h"), /method="post"[^>]*computers/);
     assert.match(
       section("ready-h"),
-      /stay on it until you choose whether they come to githost/,
+      /Agents(?:'|&#39;) transcripts stay on Ada(?:'|&#39;)s laptop until you choose whether they come to githost\./,
     );
     assert.doesNotMatch(
       section("ready-h"),
@@ -1567,7 +1569,7 @@ void describe("server rendering", () => {
       assert.match(page, /No public repositories/, path);
       assert.doesNotMatch(page, /diary/, path);
     }
-    // An agent: who it is, who answers for it by its login, and its words and work in a repository that
+    // An agent: who it is, who answers for it (acceptance's public members, ada among them), and its words and work in a repository that
     // answers anyone. Nothing else it has is there or hinted at, nor the repositories that refused.
     const agent = await get("/agents/acceptance/scout");
     assert.equal(agent.status, 200, "/agents/acceptance/scout");
@@ -1576,7 +1578,7 @@ void describe("server rendering", () => {
     assert.match(main, /<h1[^>]*>[^<]*scout</i);
     assert.match(
       main,
-      /The people at <a href="\/acceptance"[^>]*>acceptance<\/a> answer for what it does/,
+      /<a href="\/orgs\/acceptance\/people"[^>]*>The people at acceptance<\/a> answer for what it does/,
     );
     assert.match(main, /Reading the header row <strong>twice<\/strong>/);
     assert.match(
@@ -4840,7 +4842,7 @@ void describe("server rendering", () => {
     // An agent's say who made each, since whoever did may hold it still; her own don't.
     assert.match(
       await (await get("/settings/tokens?for=ada/builder-1")).text(),
-      /deploy[\s\S]*?Made by<\/dt><dd[^>]*>ada<\/dd>/,
+      /deploy[\s\S]*?Made by<\/dt><dd[^>]*>you<\/dd>/,
     );
     assert.doesNotMatch(mine, /Made by/);
     // The org's agent: ada owns the org, so auth lets her manage its tokens.
@@ -4937,6 +4939,65 @@ void describe("server rendering", () => {
       await missing.text(),
       /No repository named acceptance\/nowhere/,
     );
+    // Each live token can be changed in place, and a fine-grained one renewed; an ended one, neither.
+    assert.match(mine, /aria-label="Change ci"/);
+    assert.match(mine, /aria-label="Renew ci"/);
+    assert.doesNotMatch(mine, /aria-label="Renew laptop"/);
+    assert.doesNotMatch(mine, /aria-label="Change old-laptop"/);
+    // Change… opens its form filled in, its end only sooner: ci ends in 6 days, so no choice is sooner.
+    const changing = await (await get("/settings/tokens?change=t2")).text();
+    const changeForm =
+      changing.split('id="change-h"')[1]?.split("</section>")[0] ?? "";
+    assert.match(changeForm, /value="ci"/);
+    assert.match(
+      changeForm,
+      /id="change-perm-contents"[\s\S]*?<option value="read" selected/,
+    );
+    assert.doesNotMatch(changeForm, />In 7 days</);
+    assert.match(changeForm, />Renew<\/a> gives the token a new value/);
+    // Only what changed is sent: permissions here, not its repositories, which the page can't name whole.
+    const sent = await post("/settings/tokens", {
+      action: "change",
+      id: "t2",
+      name: "ci",
+      "was-name": "ci",
+      expires: "keep",
+      reach: "1",
+      repositories: "selected",
+      repos: "acceptance/atlas",
+      "was-scope": "selected",
+      "was-repos": "acceptance/atlas",
+      "perm-contents": "write",
+      "was-perm-contents": "read",
+    });
+    assert.equal(sent.status, 303);
+    assert.match(
+      new URL(sent.headers.get("location") ?? "", base).searchParams.get(
+        "done",
+      ) ?? "",
+      /^“sent permissions” is changed\. It keeps its value/,
+    );
+    // A full-access token changes only its name and end.
+    const fullForm = await (await get("/settings/tokens?change=t1")).text();
+    assert.doesNotMatch(
+      fullForm.split('id="change-h"')[1]?.split("</section>")[0] ?? "",
+      /Permissions|Repository access/,
+    );
+    // Renew… asks for the new end, and the new value is shown once.
+    const renewAsk = await (
+      await get("/settings/tokens?confirm=renew&id=t2")
+    ).text();
+    assert.match(renewAsk, /Renew “ci”\?/);
+    assert.match(renewAsk, /stops working at once/);
+    const renewed = await post("/settings/tokens", {
+      action: "renew",
+      id: "t2",
+      expires: "30",
+    });
+    assert.equal(renewed.status, 200);
+    const renewedText = await renewed.text();
+    assert.match(renewedText, /Token “renewed at” renewed\./);
+    assert.match(renewedText, /ghp_renewedonce/);
     // A token that manages an organization's agents, with no end, is read back whole before it's made.
     assert.match(form, /value="never"[^>]*>No expiration</);
     assert.match(

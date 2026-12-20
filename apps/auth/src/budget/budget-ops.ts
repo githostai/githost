@@ -2,6 +2,7 @@
 // budget, what its page says, and what its Inbox hears of it. What a budget is and how it adds up is
 // ledger.ts's; asking it before a call and writing what the call cost, budget-spend-ops.ts; moving money,
 // budget-money-ops.ts; saying it's running low or spent, budget-low-ops.ts.
+import { countItems } from "@githost/lib/row-meter-part";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -182,6 +183,7 @@ async function readersOf(
   params: URLSearchParams,
 ): Promise<Budget.Readers> {
   const ids = readerIds(params);
+  countItems(ids.length);
   const { context } = access;
   const { entity } = context;
   const principal = AccountOps.principalOf(access);

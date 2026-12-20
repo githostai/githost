@@ -9,6 +9,8 @@ import type * as DirectoryRead from "@githost/directory/read";
 import type { DomainStub } from "@githost/lib/domain-fetch";
 import type * as Directory from "../tenant/directory/directory.ts";
 import type * as Feed from "../tenant/feed/feed.ts";
+import type * as WikiText from "../tenant/wiki-text/wiki-text.ts";
+import type * as Wiki from "../wiki/wiki.ts";
 import type * as Reviews from "../tenant/reviews/reviews.ts";
 
 /** What a front needs to call the merged reads: repo's service binding, and its service claims `on` the reader's seal. */
@@ -176,6 +178,55 @@ interface SearchAnswer {
   readonly omitted?: number;
 }
 
+/** Pages a search across wikis reaches: each request ranks these and checks who may read them. */
+const MAX_WIKI_PAGES = 100;
+
+/** `GET /reads/wikis`: the pages that say `q`, in every wiki the reader reads. */
+interface WikisQuery extends WikiText.Narrow {
+  /** Words as typed, "a phrase", NOT, OR, a word's start with *. */
+  readonly q: string;
+  /** From 1; page × perPage is at most MAX_WIKI_PAGES. */
+  readonly page: number;
+  readonly perPage: number;
+}
+
+/** A line of a page that matches, or the part of it around the match. */
+type WikiLine = Omit<Wiki.FoundLine, "line">;
+
+interface WikiPage {
+  readonly repoId: number;
+  readonly ownerId: number;
+  readonly ownerLogin: string;
+  /** The repository whose wiki it's in. */
+  readonly repoName: string;
+  readonly visibility: Directory.Visibility;
+  readonly name: string;
+  /** Its file in the wiki's repository. */
+  readonly path: string;
+  readonly title: string;
+  readonly titleRanges: readonly Wiki.Range[];
+  /** Lines of its best passage, at most 5; none when only the title matches. */
+  readonly lines: readonly WikiLine[];
+  /** When it last changed and who changed it; null where that isn't known for this page. */
+  readonly updatedAt: number | null;
+  readonly updatedBy: number | null;
+}
+
+/**
+ * Best first. There's no count: `more` says only that a page the reader reads follows this answer's
+ * last, so nothing here tells of one they can't.
+ */
+interface WikisAnswer {
+  readonly pages: readonly WikiPage[];
+  readonly more: boolean;
+  /** `["contents"]` when the reader's token or grant lacks it: only public wikis were searched. */
+  readonly withheld?: readonly string[];
+  /** Owners past the 16 a read asks, whose wikis that aren't public weren't searched. */
+  readonly omitted?: number;
+  /** A store or an owner's Tenant didn't answer, so pages may be missing. */
+  readonly incomplete?: true;
+}
+
 /** At most this many names and ids in one readable read (the directory's lookup). */
 const MAX_READABLE = 100;
 
@@ -309,8 +360,8 @@ interface SourcesBody {
   readonly repoId: number | null;
   readonly actorId: number | null;
   /**
-   * Reviews and search (null otherwise): a search's qualifiers, as query parameters
-   * (reviews-narrow.ts, or directory-narrow.ts for search).
+   * Reviews, search and wikis (null otherwise): a search's qualifiers, as query parameters
+   * (reviews-narrow.ts, directory-narrow.ts for search, or wiki-text-query.ts for wikis).
    */
   readonly narrow: string | null;
   /** ≤ 16; past MAX_CHILD_SOURCES the child splits. */
@@ -337,6 +388,10 @@ export type {
   EventsAnswer,
   SearchQuery,
   SearchAnswer,
+  WikiLine,
+  WikiPage,
+  WikisAnswer,
+  WikisQuery,
   AssignableQuery,
   AssignableAnswer,
   NamedAnswer,
@@ -355,6 +410,7 @@ export {
   MAX_NAMED,
   MAX_NAMED_REPOS,
   MAX_READABLE,
+  MAX_WIKI_PAGES,
   MAX_WAIT_S,
   PROBE_EVERY_S,
 };

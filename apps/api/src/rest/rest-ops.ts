@@ -563,6 +563,30 @@ async function getOrgMembers(call: RestCall, login: string): Promise<Response> {
   return pageResponse(deps.origin, call.url, page);
 }
 
+/** @route GET /api/v3/orgs/:org/public_members */
+async function getOrgPublicMembers(
+  call: RestCall,
+  login: string,
+): Promise<Response> {
+  const role = roleOf(call.url);
+  const deps = await depsOf(call);
+  const page = await Orgs.orgPublicMembers(deps, login, {
+    ...pageQueryOf(call.url),
+    role,
+  });
+  return pageResponse(deps.origin, call.url, page);
+}
+
+/** @route GET /api/v3/orgs/:org/public_members/:username */
+async function getOrgPublicMember(
+  call: RestCall,
+  login: string,
+  username: string,
+): Promise<Response> {
+  await Orgs.orgPublicMember(await depsOf(call), login, username);
+  return new Response(null, { status: 204 });
+}
+
 /** @route GET /api/v3/orgs/:org/teams */
 async function getOrgTeams(call: RestCall, login: string): Promise<Response> {
   const deps = await depsOf(call);
@@ -771,6 +795,8 @@ export {
   getOrgMember,
   getOrgMembers,
   getOrgMembership,
+  getOrgPublicMember,
+  getOrgPublicMembers,
   getOrgRepos,
   getOrgTeam,
   getOrgTeamMembers,

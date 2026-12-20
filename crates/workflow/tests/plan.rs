@@ -393,7 +393,7 @@ fn a_job_githost_has_no_machine_for_ends_without_running() {
     let o = r.step();
     assert_eq!(ready(&o), ["t (ubuntu-latest)"], "the other combination still runs");
     assert_eq!(ended(&o), [("t (macos-latest)", "failure")]);
-    assert!(o.end[0].error.as_ref().unwrap().starts_with("jobs.t.runs-on: macos-latest asks for macOS"), "{o:?}");
+    assert!(o.end[0].error.as_ref().unwrap().starts_with("jobs.t.runs-on: githost runs jobs on x86 Linux (ubuntu-latest), and macos-latest asks for macOS"), "{o:?}");
     assert!(o.cancel.is_empty());
     let o = r.done("t (ubuntu-latest)", "success", json!({}));
     assert_eq!(ended(&o), [("after", "skipped")], "the run doesn't pass without it");

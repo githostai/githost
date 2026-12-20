@@ -518,7 +518,7 @@
     "a review whose author owes an answer is 'waiting on the author', not 'awaiting a verdict', until the author pushes again",
     "a review whose required check fails waits on its author, with the check named, and isn't offered for approval",
     "accounts: a bot's profile shows its owner; /<login> serves orgs and users, and sends agents to their page",
-    "accounts: an org lists its members to members only; Your organizations is in the avatar menu",
+    "accounts: an org lists its members to members, and to anyone else only those who made it public; Your organizations is in the avatar menu",
     "mark as seen empties 'since you last looked', on every device: the marker is the person's, not a cookie",
     "new repository: + menu → /new, create ada/e2e-new, land on it; a taken name is refused on the form; axe-clean",
     "page / renders real data and is axe-clean",
@@ -570,7 +570,7 @@
     "invitations: ada accepts a repository invitation for herself and declines one for her agent; an org's, as its owner; each page axe-clean"
   ],
   "orgs/[org]/people.astro": [
-    "accounts: an org lists its members to members only; Your organizations is in the avatar menu",
+    "accounts: an org lists its members to members, and to anyone else only those who made it public; Your organizations is in the avatar menu",
     "an org's agents: everyone in it reads what they said on its Agents tab; its owner creates, revokes and restores one in its settings; a member can't; an outsider is told the tab is its members'; axe-clean",
     "an org, as on GitHub (owners): Settings' Member privileges sets base permissions; People invites, makes owner, removes via Confirm; Teams makes a team, whose page adds a member and a repository and deletes it; axe-clean"
   ],
@@ -661,12 +661,12 @@
     "an org, as on GitHub (owners): Settings' Member privileges sets base permissions; People invites, makes owner, removes via Confirm; Teams makes a team, whose page adds a member and a repository and deletes it; axe-clean"
   ],
   "orgs/[org]/teams/index.astro": [
-    "accounts: an org lists its members to members only; Your organizations is in the avatar menu",
+    "accounts: an org lists its members to members, and to anyone else only those who made it public; Your organizations is in the avatar menu",
     "an org, as on GitHub (owners): Settings' Member privileges sets base permissions; People invites, makes owner, removes via Confirm; Teams makes a team, whose page adds a member and a repository and deletes it; axe-clean",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "orgs/index.astro": [
-    "accounts: an org lists its members to members only; Your organizations is in the avatar menu",
+    "accounts: an org lists its members to members, and to anyone else only those who made it public; Your organizations is in the avatar menu",
     "page /orgs renders real data and is axe-clean"
   ],
   "pricing.astro": [
@@ -765,7 +765,7 @@
     "a reader sees no Settings tab and no merge controls, and a verdict that says it won't count",
     "a repository's front pages: the Overview leads with its README, Code opens at /tree, and the Projects tab says when none are linked",
     "accounts: a bot's profile shows its owner; /<login> serves orgs and users, and sends agents to their page",
-    "accounts: an org lists its members to members only; Your organizations is in the avatar menu",
+    "accounts: an org lists its members to members, and to anyone else only those who made it public; Your organizations is in the avatar menu",
     "an org's agents: everyone in it reads what they said on its Agents tab; its owner creates, revokes and restores one in its settings; a member can't; an outsider is told the tab is its members'; axe-clean",
     "an org, as on GitHub (owners): Settings' Member privileges sets base permissions; People invites, makes owner, removes via Confirm; Teams makes a team, whose page adds a member and a repository and deletes it; axe-clean",
     "invitations: ada accepts a repository invitation for herself and declines one for her agent; an org's, as its owner; each page axe-clean",

@@ -82,6 +82,8 @@ export function pageOf(
   if (t.subject.type === "Release") return localOf(t.subject.html_url);
   // An agent's ask for a key opens on its own page, where it's given or declined.
   if (t.subject.type === "KeyAsk") return localOf(t.subject.html_url);
+  // A computer's question about its transcripts opens on the computer's own page, where it's answered.
+  if (t.subject.type === "TranscriptAsk") return localOf(t.subject.html_url);
   // GitHub's URL for accepting or declining (lib/format.ts has the page's address).
   if (t.subject.type === "RepositoryInvitation")
     return `${repoPath(r)}/invitations`;
