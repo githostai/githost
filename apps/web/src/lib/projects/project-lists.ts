@@ -21,7 +21,7 @@ import {
   type ListSort,
 } from "@githost/directory/project-reads";
 import { HttpError } from "@githost/lib/http-error";
-import type { ProjectVal } from "@githost/repo/projects";
+import type { ProjectVal, ViewLayout, ViewPatch } from "@githost/repo/projects";
 import * as ProjectsClient from "@githost/repo/projects-client";
 import * as TenantClient from "@githost/repo/tenant";
 import { readOrg, type OrgRead } from "../account/orgs";
@@ -195,16 +195,62 @@ export const templateOf = (form: FormData): number | undefined => {
   return CURSOR.test(v) && Number(v) > 0 ? Number(v) : undefined;
 };
 
+/** A view patch that changes nothing, for one that changes one thing. */
+const NO_VIEW_CHANGE: ViewPatch = {
+  name: null,
+  layout: null,
+  filter: null,
+  visibleFields: null,
+  sortBy: null,
+  groupBy: null,
+  verticalGroupBy: null,
+  sliceBy: null,
+  fieldSums: null,
+  roadmap: null,
+  columns: null,
+  after: null,
+};
+
+/** The layout a New project form chose for its first view: GitHub's table, board or roadmap. */
+export const layoutOf = (form: FormData): ViewLayout => {
+  const v = field(form, "layout", 8);
+  return v === "board" || v === "roadmap" ? v : "table";
+};
+
+const REPO_NAME =
+  /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+/** The repository a New project form names to import from, as owner/name; undefined for none. */
+export const importOf = (form: FormData): string | undefined => {
+  const v = field(form, "import", 201);
+  return REPO_NAME.test(v) ? v : undefined;
+};
+
+/**
+ * Where a Project just made opens: its first view, or, where the form named a repository to import
+ * from, that view's Add from a repository with it chosen, to add its items there (GitHub's "Import
+ * items from repository").
+ */
+export const madeHref = (
+  made: Pick<DirectoryProject, "ownerType" | "ownerLogin" | "number">,
+  from: string | undefined,
+): string =>
+  from === undefined
+    ? projectHref(made)
+    : `${projectHref(made)}/views/1/add?${new URLSearchParams({ repo: from })}`;
+
 /**
  * Make a Project at an owner's Tenant, as createProjectV2 makes it, or as a copy of a template with
  * its drafts, as GitHub's New project from a template is (1 either way): the Project, or the reason
- * it wasn't made, in words.
+ * it wasn't made, in words. An empty one's first view takes `layout` (1 more, where it isn't a
+ * table); a template's views come with it.
  */
 export async function makeProject(
   s: Services,
   owner: { readonly id: number; readonly login: string },
   title: string,
   template: number | undefined,
+  layout: ViewLayout,
 ): Promise<ProjectVal | string> {
   if (title === "") return "Give the project a name.";
   const e = await s.env();
@@ -218,7 +264,7 @@ export async function makeProject(
           includeDrafts: true,
         }),
       );
-    return await s.withSeal((on) => {
+    const made = await s.withSeal((on) => {
       s.budget.spend("tenant create project");
       return TenantClient.createProject(
         { TenantDomain: e.TenantDomain, token: on ?? undefined },
@@ -226,6 +272,19 @@ export async function makeProject(
         { title, ownerLogin: owner.login },
       );
     });
+    if (layout !== "table")
+      try {
+        await onProject(s, "project first layout", (a) =>
+          ProjectsClient.patchView(a, made.id, 1, {
+            ...NO_VIEW_CHANGE,
+            layout,
+          }),
+        );
+      } catch (err) {
+        // The Project is made either way: a layout refused leaves its table, which the view menu changes.
+        if (!(err instanceof HttpError) || err.status >= 500) throw err;
+      }
+    return made;
   } catch (err) {
     // The Tenant answers 404 to anyone outside the owner, 403 where making is refused.
     if (err instanceof HttpError && (err.status === 403 || err.status === 404))
@@ -339,8 +398,9 @@ export async function ownerList(
     if (form.get("op") !== "create" || !canCreate) return Astro.rewrite("/404");
     const title = field(form, "title", TITLE_MAX);
     const template = templateOf(form);
-    const made = await makeProject(s, owner, title, template);
-    if (typeof made !== "string") return Astro.redirect(projectHref(made), 303);
+    const made = await makeProject(s, owner, title, template, layoutOf(form));
+    if (typeof made !== "string")
+      return Astro.redirect(madeHref(made, importOf(form)), 303);
     refused = { text: made, title, template };
   }
   const search = listSearch(url.searchParams.get("query"));
