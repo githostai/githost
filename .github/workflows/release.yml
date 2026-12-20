@@ -220,6 +220,8 @@ jobs:
           command -v bwrap socat
           echo "As Ubuntu comes, a person would see:"
           bwrap --ro-bind / / --dev /dev --unshare-net --unshare-pid --proc /proc -- /bin/sh -c 'exec unshare --user --map-root-user true' || true
+          # Only because this machine is thrown away with the job: on a computer that lasts, profiles like these
+          # weaken Ubuntu's protection for every program on it, which is why the guide doesn't give them (#332).
           for p in /etc/apparmor.d/*bwrap*; do [ -e "$p" ] && sudo apparmor_parser -R "$p" && sudo rm "$p"; done
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' "profile bwrap $(brew --prefix)/Cellar/bubblewrap/*/bin/bwrap flags=(unconfined) {" '  userns,' '}' | sudo tee /etc/apparmor.d/bwrap
           # GitHub's image has Ubuntu's own bubblewrap too, whose profile went above. githost-runner checks

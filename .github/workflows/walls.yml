@@ -61,7 +61,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends bubblewrap socat
           # Ubuntu's own profile lets bubblewrap start, but not the step Claude Code takes inside it. This
-          # is the one Claude Code's documentation gives, in its place.
+          # is the one Claude Code's documentation gives, in its place. Only because this machine is thrown away
+          # with the job: on a computer that lasts, it weakens Ubuntu's protection for every program (#332).
           ls /etc/apparmor.d | grep -i -e bwrap -e userns || true
           # Ubuntu's own, kept for the sandbox check below, which puts it back.
           [ -e /etc/apparmor.d/bwrap-userns-restrict ] && cp /etc/apparmor.d/bwrap-userns-restrict "$RUNNER_TEMP/"
