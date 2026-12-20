@@ -58,7 +58,7 @@ const anchor = `position-anchor: --${id}`;
         <input type="hidden" name="field" value={field.fieldId} />
         <input type="hidden" name="key" value={c.key} />
         <input type="hidden" name="name" value={c.name} />
-        <p class="cm-label" id={`${id}-ah`}>Archive all in {c.name}?</p>
+        <p class="cm-label" id={`${id}-ah`}>Archive every item in {c.name}?</p>
         <p class="small muted cm-note">The {items(c.count)} this view shows in {c.name} leave the Project's views and keep their values. Archived items can be restored.</p>
         <div class="cm-acts"><button class="btn btn-sm btn-primary" type="submit" data-focus-on-open>Archive {items(c.count)}</button></div>
       </form>
@@ -117,6 +117,8 @@ const anchor = `position-anchor: --${id}`;
   .cm-b { min-width: 24px; min-height: 24px; padding-inline: var(--space-1); color: var(--fg-subtle); }
   .cm-b:hover, .cm-b:focus-visible { color: var(--fg-default); }
   .cm-menu { min-width: 13rem; }
+  /* A form opened from the menu takes its place: the menu under it would peek out below. */
+  .cm:has(.cm-form:popover-open) .cm-menu { visibility: hidden; }
   .cm-sep { margin-block: var(--space-1); border-block-start: 1px solid var(--border-muted); }
   .cm-danger { color: var(--fg-danger); }
   .cm-now { margin-inline-start: auto; padding-inline-start: var(--space-3); font-variant-numeric: tabular-nums; }
