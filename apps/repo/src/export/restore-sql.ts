@@ -230,29 +230,12 @@ function versionRefusal(
 }
 
 /**
- * `_r_state`'s columns as made here: none when there's no staging. PRAGMA table_info reads the
- * parsed schema, a row per column: sqlite_master has no index, so asking it by name reads every
- * table, index and trigger the repository has (hundreds of rows, on the first request of each wake).
- */
-function stateColumns(sql: SqlStorage): string[] {
-  return sql
-    .exec<{ name: string }>("PRAGMA table_info(_r_state)")
-    .toArray()
-    .map((c) => c.name);
-}
-
-/**
- * Whether a restore is staged here. One staged by code from before the commit went in steps has no
- * phase: never begun, it's taken for nothing staged (dropStale), and its client begins it again.
+ * Whether a restore is staged here. PRAGMA table_info reads the parsed schema, a row per column and
+ * none without the table: sqlite_master has no index, so asking it by name reads every table, index
+ * and trigger the repository has (hundreds of rows, on the first request of each wake).
  */
 function stateHere(sql: SqlStorage): boolean {
-  return stateColumns(sql).includes("phase");
-}
-
-/** Drop a staging older code left (stateHere): nothing of it is the repository's. */
-function dropStale(sql: SqlStorage): void {
-  const columns = stateColumns(sql);
-  if (columns.length > 0 && !columns.includes("phase")) drop(sql);
+  return sql.exec("PRAGMA table_info(_r_state)").toArray().length > 0;
 }
 
 /** Restore `id`'s manifest and where its commit stands, if `id` names the one staged. */
@@ -1285,7 +1268,6 @@ export {
   changers,
   committing,
   drop,
-  dropStale,
   forgetAllHeld,
   insert,
   insertObject,
