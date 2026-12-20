@@ -2,8 +2,7 @@
 // agent's account stream (created, chain, run, spend, the stop on its grant, retired) and the Tenant's
 // own statuses; read a page at a time by GET /agents/listing, one index range whose rows read follow
 // the page and stay flat as the team grows, and by id for auth's lists (GET /agents/listing/rows).
-// A spend tick writes the row alone; agents a Tenant held before the table are filled in from what
-// it already had.
+// A spend tick writes the row alone.
 import * as DirectoryOps from "../src/tenant/directory/directory-ops.ts";
 import * as MadeSql from "../src/tenant/reach/made-sql.ts";
 import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
@@ -27,8 +26,6 @@ import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Listing from "../src/tenant/listing/listing.ts";
 import * as DirectorySql from "../src/tenant/directory/directory-sql.ts";
 import * as StatusSql from "../src/tenant/status/status-sql.ts";
-import * as ListingFillOps from "../src/tenant/listing/listing-fill-ops.ts";
-import { policies as listingPolicies } from "../src/tenant/listing/listing-actor.ts";
 import * as IncidentSql from "../src/tenant/listing/incident-sql.ts";
 import * as ListingOps from "../src/tenant/listing/listing-ops.ts";
 import * as ListingSql from "../src/tenant/listing/listing-sql.ts";
@@ -39,15 +36,11 @@ import * as TimelineSql from "../src/tenant/timeline/timeline-sql.ts";
 import { applyDirectory } from "./directory.ts";
 import { ACCOUNTS } from "./fixtures/fixture.ts";
 import { TEST_KEYS } from "./keys.ts";
-import { declared, rowsIn, rowsOf as routeRows } from "./rows-of.ts";
+import { declared, rowsOf as routeRows } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 const A = ACCOUNTS;
 const T = "t" + String(A.person);
-const LISTING_FILL_ROWS = listingPolicies["listing/fill"].rows ?? {
-  read: 0,
-  written: 0,
-};
 const AGENT = A.agent;
 /** A second agent of person's, made by the first. */
 const CHILD = 2 ** 40 + 900;
@@ -496,170 +489,6 @@ describe("the owner's listing row", () => {
     expect(writes.statusSet).toBeLessThanOrEqual(5);
   });
 
-  it("fills in the agents a Tenant already held, from its directory, grants and statuses", async () => {
-    await within((sql) => {
-      sql.exec(
-        "INSERT OR REPLACE INTO accounts (account_id, login, kind, name, owner_id, chain) VALUES " +
-          "(?, 'mona/old-bot', 'Bot', 'Old', ?, ?), (?, 'mona/kid', 'Bot', '', ?, ?)",
-        AGENT,
-        A.person,
-        JSON.stringify([A.person]),
-        CHILD,
-        A.person,
-        JSON.stringify([AGENT, A.person]),
-      );
-      sql.exec(
-        "INSERT OR REPLACE INTO agent_grants (account_id, version, limits, stopped_at, stopped_by) " +
-          "VALUES (?, 1, NULL, 77, 'mona')",
-        CHILD,
-      );
-      sql.exec(
-        "INSERT INTO status (at, agent_id, creator_id, session, text) VALUES (5, ?, ?, NULL, 'first'), (9, ?, ?, NULL, 'newest')",
-        AGENT,
-        A.person,
-        AGENT,
-        A.person,
-      );
-      // As the table's migration leaves a Tenant that had agents.
-      sql.exec("DELETE FROM agent_listing");
-      ListingSql.setFillAfter(sql, 0);
-    });
-    await runInDurableObject(
-      env.TenantDomain.getByName(T),
-      (instance: TenantDomain) => {
-        const context = instance.initContext(reads(env.directory));
-        if (context === undefined) throw new Error("no Tenant");
-        ListingFillOps.resume(context);
-      },
-    );
-    const filled = await within((sql) => {
-      expect(ListingSql.fillAfter(sql)).toBeNull();
-      return ListingSql.page(sql, {
-        sort: "tree",
-        incident: null,
-        below: null,
-        creator: null,
-        repo: null,
-        ready: false,
-        after: null,
-        limit: 10,
-      });
-    });
-    expect(filled).toMatchObject([
-      {
-        accountId: AGENT,
-        login: "old-bot",
-        createdAt: null,
-        creatorId: A.person,
-        created: 1,
-        status: { text: "newest", at: 9 },
-        stop: null,
-      },
-      {
-        accountId: CHILD,
-        login: "kid",
-        depth: 1,
-        creatorId: AGENT,
-        stop: { at: 77, by: "mona" },
-      },
-    ]);
-  });
-
-  it("fills more agents than its first page a page a message, and a fact for one still to come fills it first", async () => {
-    const total = ListingFillOps.FIRST_PAGE + ListingFillOps.FILL_PAGE + 20;
-    const first = 2 ** 40 + 10_000;
-    const last = first + total - 1;
-    await within((sql) => {
-      // Each made by the one before it in threes: a, a's, then the next a.
-      sql.exec(
-        "WITH RECURSIVE n (i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?) " +
-          "INSERT INTO accounts (account_id, login, kind, name, owner_id, chain) " +
-          "SELECT ? + i, 'mona/a' || i, 'Bot', '', ?, CASE i % 3 WHEN 0 THEN json_array(?) " +
-          "ELSE json_array(? + i - i % 3, ?) END FROM n",
-        total,
-        first,
-        A.person,
-        A.person,
-        first,
-        A.person,
-      );
-      sql.exec("DELETE FROM agent_listing");
-      ListingSql.setFillAfter(sql, 0);
-    });
-    const step = (run: "resume" | "step"): Promise<number> =>
-      runInDurableObject(
-        env.TenantDomain.getByName(T),
-        (instance: TenantDomain, state: DurableObjectState) => {
-          const context = instance.initContext(reads(env.directory));
-          if (context === undefined) throw new Error("no Tenant");
-          if (run === "resume") ListingFillOps.resume(context);
-          else ListingFillOps.step(context, ListingFillOps.FILL_PAGE);
-          // The queue's own drain mustn't race the steps driven here.
-          state.storage.sql.exec(
-            "DELETE FROM actor_queue WHERE type = 'listing/fill'",
-          );
-          return state.storage.sql
-            .exec<{ n: number }>("SELECT count(*) AS n FROM agent_listing")
-            .one().n;
-        },
-      );
-    expect(await step("resume")).toBe(ListingFillOps.FIRST_PAGE);
-    // The last agent's run arrives before its page does.
-    await deliver(last, [
-      {
-        type: "account/run",
-        seq: 1,
-        at: 50,
-        accountId: last,
-        state: "running",
-        since: 50,
-        session: "s9",
-        goal: null,
-        stopped: null,
-      },
-    ]);
-    expect(await within((sql) => ListingSql.select(sql, last))).toMatchObject({
-      run: { state: "running", session: "s9" },
-    });
-    // A page of FILL_PAGE, as one listing/fill message runs it: within what the message declares.
-    const page = await runInDurableObject(
-      env.TenantDomain.getByName(T),
-      async (instance: TenantDomain, state: DurableObjectState) => {
-        const context = instance.initContext(reads(env.directory));
-        if (context === undefined) throw new Error("no Tenant");
-        const used = await rowsIn(state.storage.sql, () => {
-          ListingFillOps.step(context, ListingFillOps.FILL_PAGE);
-          return Promise.resolve();
-        });
-        state.storage.sql.exec(
-          "DELETE FROM actor_queue WHERE type = 'listing/fill'",
-        );
-        return used;
-      },
-    );
-    expect(page.read).toBeLessThanOrEqual(LISTING_FILL_ROWS.read);
-    expect(page.written).toBeLessThanOrEqual(LISTING_FILL_ROWS.written);
-    expect(
-      await within(
-        (sql) =>
-          sql
-            .exec<{ n: number }>("SELECT count(*) AS n FROM agent_listing")
-            .one().n,
-      ),
-    ).toBe(ListingFillOps.FIRST_PAGE + ListingFillOps.FILL_PAGE + 1);
-    expect(await step("step")).toBe(total);
-    await within((sql) => {
-      expect(ListingSql.fillAfter(sql)).toBeNull();
-      expect(ListingSql.select(sql, first)?.created).toBe(2);
-      expect(ListingSql.select(sql, first + 1)).toMatchObject({
-        created: 0,
-        creatorId: first,
-        depth: 1,
-      });
-      expect(ListingSql.select(sql, last)?.run.state).toBe("running");
-    });
-  });
-
   it("counts the agents stopped by one cause nobody chose as one incident, flat as the team grows", async () => {
     const agents = [AGENT, AGENT + 1, AGENT + 2];
     const budget = { kind: "account" as const, id: String(AGENT) };
@@ -747,7 +576,6 @@ describe("the owner's listing row", () => {
         },
       ],
       total: { incidents: 2, agents: 4 },
-      filling: false,
     });
     // Which agents: one incident's, a page at a time.
     const page = await ok(
@@ -907,7 +735,6 @@ describe("the owner's listing row", () => {
       lastHour: 3_000_000,
       left: 9_000_000,
       unlimited: 0,
-      filling: false,
       // One made by a person spent today: the leads are those right below it.
       leads: [{ accountId: below, login: "below", days: [0, 2_000_000] }],
     });
@@ -1235,33 +1062,17 @@ describe("the owner's listing row", () => {
     expect(measured.stops.written).toBe(0);
   });
 
-  /** The object as it next wakes: its context built again by the request that follows. */
-  function asleep(): Promise<void> {
-    return runInDurableObject(
-      env.TenantDomain.getByName(T),
-      (instance: TenantDomain) => {
-        instance.context = undefined;
-      },
-    );
-  }
-
-  /** Two agents of one name in the directory, and a listing still to fill. */
+  /** Two agents of one name, both listed. */
   function twoOfOneName(sql: SqlStorage): void {
-    sql.exec(
-      "INSERT OR REPLACE INTO accounts (account_id, login, kind, name, owner_id, chain) VALUES " +
-        "(?, 'mona/Bot', 'Bot', '', ?, NULL), (?, 'mona/bot', 'Bot', '', ?, NULL)",
-      AGENT,
-      A.person,
-      CHILD,
-      A.person,
-    );
-    sql.exec("DELETE FROM agent_listing");
-    ListingSql.setFillAfter(sql, 0);
+    for (const [accountId, login] of [
+      [AGENT, "mona/Bot"],
+      [CHILD, "mona/bot"],
+    ] as const)
+      ListingSql.insert(sql, A.person, { accountId, login, name: "", at: 1 });
   }
 
-  it("wakes holding two agents with one name: it answers with both, and by name with the newer", async () => {
+  it("holds two agents with one name: it answers with both, and by name with the newer", async () => {
     await within(twoOfOneName);
-    await asleep();
     expect(
       await ok("GET", "/agents/listing?sort=tree", await personSeal()),
     ).toMatchObject({
@@ -1271,53 +1082,9 @@ describe("the owner's listing row", () => {
       ],
     });
     await within((sql) => {
-      expect(ListingSql.fillAfter(sql)).toBeNull();
       expect(ListingSql.selectByLogin(sql, "mona/BOT")?.accountId).toBe(
         Math.max(AGENT, CHILD),
       );
-    });
-  });
-
-  it("wakes to a fill that fails: it answers, with nothing half written, and a message fills it later", async () => {
-    await within((sql) => {
-      twoOfOneName(sql);
-      sql.exec("DELETE FROM actor_queue WHERE type = 'listing/fill'");
-      // The second agent's row is refused, once the first's is in.
-      sql.exec(
-        "CREATE TRIGGER refused BEFORE INSERT ON agent_listing WHEN NEW.login = 'bot' " +
-          "BEGIN SELECT RAISE(ABORT, 'refused'); END",
-      );
-    });
-    await asleep();
-    const before = Date.now();
-    expect(
-      await ok("GET", "/agents/listing?sort=tree", await personSeal()),
-    ).toMatchObject({ agents: [] });
-    await within((sql) => {
-      expect(ListingSql.fillAfter(sql)).toBe(0);
-      expect(
-        sql.exec("SELECT account_id FROM agent_listing").toArray(),
-      ).toEqual([]);
-      const queued = sql
-        .exec<{ scheduled: number }>(
-          "SELECT scheduled FROM actor_queue WHERE type = 'listing/fill'",
-        )
-        .toArray();
-      expect(queued).toHaveLength(1);
-      expect(queued[0]?.scheduled).toBeGreaterThan(before);
-      sql.exec("DROP TRIGGER refused");
-      sql.exec(
-        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'listing/fill'",
-      );
-    });
-    await runInDurableObject(
-      env.TenantDomain.getByName(T),
-      (instance: TenantDomain) => instance.alarm(),
-    );
-    await within((sql) => {
-      expect(ListingSql.fillAfter(sql)).toBeNull();
-      expect(ListingSql.select(sql, AGENT)?.login).toBe("Bot");
-      expect(ListingSql.select(sql, CHILD)?.login).toBe("bot");
     });
   });
 

@@ -1608,6 +1608,18 @@ function originOf(
     : { by: token.madeBy, at: token.createdAt };
 }
 
+/** Whether this account's token `tokenId` has ended by `now`: revoked, or past its expiry. */
+function isEnded(
+  context: Account.Context,
+  tokenId: string,
+  now: number,
+): boolean {
+  const { accountId } = context.entity;
+  const token = CredentialSql.select(context.sql, { accountId, tokenId });
+  // Ended tokens are kept 90 days, so one that isn't here ended long ago.
+  return token === undefined || !Credential.isLive(token, now);
+}
+
 /** The caller as a token's giver; nobody when it's no principal. */
 function giverOf(access: Account.ContextAccess): CredentialGiver {
   const principal = AccountOps.principalOf(access);
@@ -2663,6 +2675,7 @@ function standsByHash(
 
 export {
   originOf,
+  isEnded,
   mintBrowserCode,
   openBrowser,
   parseBrowserCodeBody,

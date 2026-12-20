@@ -63,8 +63,6 @@ interface ListingIncidents {
   })[];
   /** All of them, those past MAX_INCIDENTS included, and the agents they stopped. */
   readonly total: { readonly incidents: number; readonly agents: number };
-  /** Agents this Tenant held before its listing are still being filled in: the counts are short. */
-  readonly filling: boolean;
 }
 
 /** GET /agents/spend's answer, in micro-dollars. */
@@ -85,7 +83,6 @@ interface ListingSpending {
     readonly days: readonly number[];
     readonly left: number | null;
   }[];
-  readonly filling: boolean;
 }
 
 /** GET /agents/home's answer: both of Home's totals, in one call. */

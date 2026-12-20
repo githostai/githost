@@ -432,7 +432,6 @@ function incidentsOf(sql: SqlStorage): Listing.Incidents {
         : null,
     })),
     total: IncidentSql.total(sql),
-    filling: ListingSql.fillAfter(sql) !== null,
   };
 }
 

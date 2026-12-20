@@ -123,7 +123,7 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 - **Each order is one range of one index,** so a page reads about as many rows as it shows, with ten agents or ten thousand. `listing.test.ts` counts them, and a new order without its index fails there. SQLite uses a partial index only when the query repeats its condition as a literal, never as a bound parameter.
 - **A name can belong to two agents,** one revoked and one made since. A name means the one that isn't revoked, then the newest.
 
-**Adding a field to the row:** an agent at rest tells nobody anything, so a new column stays empty for quiet agents, perhaps for weeks. Add it to what `POST /session/retell` sends, and a migration in `apps/auth/migrations/agents` that has each owner ask its agents once (`agents-retell-ops.ts`). The asking waits ten minutes after the owner wakes on new code, because during a deploy a Tenant on the old code would refuse what it's told and nothing sends it again.
+**Adding a field to the row:** an agent at rest tells nobody anything, so a new column stays empty for a quiet agent until something about it changes. Fill what's already stored once, with a statement run against githost.ai before anything reads the column, the way any change to stored data is carried across.
 
 **Stops nobody chose are counted as incidents.** A row keeps the cause and what it's about, the one thing that would put it right, and rows with the same two are one incident in a small table of counts. So Home says "21 agents are out of budget" without reading an agent. An agent someone stopped isn't counted.
 

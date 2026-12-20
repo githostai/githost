@@ -6,6 +6,8 @@ import { MAX_AGENT_ID } from "@githost/directory/read";
 import type { Migration } from "@githost/lib/migrate";
 import migration0017 from "../../migrations/agents/0017-tables.sql";
 import migration0018 from "../../migrations/agents/0018-owner-demoted.sql";
+import migration0019 from "../../migrations/agents/0019-no-retell.sql";
+import migration0020 from "../../migrations/agents/0020-walks-kept.sql";
 import since0001 from "../../migrations/chain-since/0001-initial.sql";
 import * as Agents from "./agents.ts";
 
@@ -13,6 +15,8 @@ import * as Agents from "./agents.ts";
 const agentsMigrations: readonly Migration[] = [
   { aspect: "agents", version: 17, name: "tables", sql: migration0017 },
   { aspect: "agents", version: 18, name: "owner-demoted", sql: migration0018 },
+  { aspect: "agents", version: 19, name: "no-retell", sql: migration0019 },
+  { aspect: "agents", version: 20, name: "walks-kept", sql: migration0020 },
   // A table of its own, so an aspect of its own.
   { aspect: "chain-since", version: 1, name: "initial", sql: since0001 },
 ];
@@ -420,32 +424,6 @@ function putGeneration(
   );
 }
 
-/** Where asking the owner's agents to tell their home stands; undefined: nothing left to ask. */
-function selectRetell(
-  sql: SqlStorage,
-): { readonly after: number; readonly queued: boolean } | undefined {
-  const row = sql
-    .exec<{ after: number; queued: number }>(
-      "SELECT after, queued FROM AgentsRetell",
-    )
-    .toArray()[0];
-  return row === undefined
-    ? undefined
-    : { after: row.after, queued: row.queued === 1 };
-}
-
-function setRetellQueued(sql: SqlStorage): void {
-  sql.exec("UPDATE AgentsRetell SET queued = 1 RETURNING id").toArray();
-}
-
-/** The page up to `after` has been asked (its successor is queued); null: the last one has. */
-function setRetellAfter(sql: SqlStorage, after: number | null): void {
-  if (after === null)
-    sql.exec("DELETE FROM AgentsRetell RETURNING id").toArray();
-  else
-    sql.exec("UPDATE AgentsRetell SET after = ? RETURNING id", after).toArray();
-}
-
 /** The next `limit` of the agents the owner made, retired ones too, above `after`, by id. */
 function selectMadeAfter(
   sql: SqlStorage,
@@ -799,6 +777,18 @@ const LOST_TABLE: Readonly<Record<Agents.StandingLost, string>> = {
   demoted: "OwnerDemoted",
 };
 
+/** What each starts again with: a demotion tells nobody. */
+const LOST_RESTART: Readonly<Record<Agents.StandingLost, string>> = {
+  left: "at = excluded.at, after = 0, doneAt = NULL, told = 0",
+  demoted: "at = excluded.at, after = 0, doneAt = NULL",
+};
+
+/** Whether its owners' notice has read who stopped. */
+const LOST_TOLD: Readonly<Record<Agents.StandingLost, string>> = {
+  left: "told",
+  demoted: "0 AS told",
+};
+
 /**
  * A member who left, or an owner made a member, as of `at`: a newer one starts its walk again; an
  * older one is ignored.
@@ -814,7 +804,7 @@ function putMemberLeft(
     sql
       .exec<{ memberId: number }>(
         `INSERT INTO ${table} (memberId, at, after) VALUES (?, ?, 0) ` +
-          "ON CONFLICT (memberId) DO UPDATE SET at = excluded.at, after = 0 " +
+          `ON CONFLICT (memberId) DO UPDATE SET ${LOST_RESTART[lost]} ` +
           `WHERE excluded.at > ${table}.at RETURNING memberId`,
         memberId,
         at,
@@ -828,13 +818,27 @@ function selectMemberLeft(
   sql: SqlStorage,
   lost: Agents.StandingLost,
   memberId: number,
-): { readonly at: number; readonly after: number } | undefined {
-  return sql
-    .exec<{ at: number; after: number }>(
-      `SELECT at, after FROM ${LOST_TABLE[lost]} WHERE memberId = ?`,
+):
+  | { readonly at: number; readonly after: number; readonly told: boolean }
+  | undefined {
+  const row = sql
+    .exec<{ at: number; after: number; told: number }>(
+      `SELECT at, after, ${LOST_TOLD[lost]} FROM ${LOST_TABLE[lost]} WHERE memberId = ? AND doneAt IS NULL`,
       memberId,
     )
     .toArray()[0];
+  return row === undefined ? undefined : { ...row, told: row.told === 1 };
+}
+
+/** The owners' notice of the leaving at `at` has read which agents it stops; a newer one's hasn't. */
+function tellMemberLeft(sql: SqlStorage, memberId: number, at: number): void {
+  sql
+    .exec(
+      "UPDATE MemberLeft SET told = 1 WHERE memberId = ? AND at = ? RETURNING memberId",
+      memberId,
+      at,
+    )
+    .toArray();
 }
 
 /** Move the walk as of `at` past `after`: one a newer change restarted stays where it is. */
@@ -855,18 +859,56 @@ function advanceMemberLeft(
     .toArray();
 }
 
-/** The walk is done. */
-function deleteMemberLeft(
+/** A finished walk is kept this long: far longer than an agent takes to make. */
+const WALK_KEPT_MS = 3_600_000;
+
+/** Old finished walks a finish deletes, at most: more than the one it adds, so they run down. */
+const WALKS_DROPPED = 5;
+
+/** The walk is done at `now`; a few of those done long enough ago go, oldest first. */
+function finishMemberLeft(
   sql: SqlStorage,
   lost: Agents.StandingLost,
   memberId: number,
+  now: number,
 ): void {
+  const table = LOST_TABLE[lost];
   sql
     .exec(
-      `DELETE FROM ${LOST_TABLE[lost]} WHERE memberId = ? RETURNING memberId`,
+      `UPDATE ${table} SET doneAt = ? WHERE memberId = ? RETURNING memberId`,
+      now,
       memberId,
     )
     .toArray();
+  sql
+    .exec(
+      `DELETE FROM ${table} WHERE memberId IN (SELECT memberId FROM ${table} ` +
+        "WHERE doneAt IS NOT NULL AND doneAt < ? ORDER BY doneAt LIMIT ?) RETURNING memberId",
+      now - WALK_KEPT_MS,
+      WALKS_DROPPED,
+    )
+    .toArray();
+}
+
+/**
+ * The walk for `memberId` if it's running or finished at `since` or later, and whether its owners'
+ * notice has read who stopped (`told`).
+ */
+function selectWalkSince(
+  sql: SqlStorage,
+  lost: Agents.StandingLost,
+  memberId: number,
+  since: number,
+): { readonly at: number; readonly told: boolean } | undefined {
+  const row = sql
+    .exec<{ at: number; told: number }>(
+      `SELECT at, ${LOST_TOLD[lost]} FROM ${LOST_TABLE[lost]} ` +
+        "WHERE memberId = ? AND (doneAt IS NULL OR doneAt >= ?)",
+      memberId,
+      since,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : { at: row.at, told: row.told === 1 };
 }
 
 /** Up to `limit` of the agents this account owns with ids past `after`, by id (the primary key). */
@@ -940,47 +982,99 @@ function selectChains(
   return chains;
 }
 
+/** Agents selectHeadedBy walks at most, so that its cost is a constant. */
+const HEADED_WALKED = 20;
+
+/** Live agents one account heads: some of their names, and how many. */
+interface Headed {
+  readonly names: readonly string[];
+  readonly total: number;
+  /** Not all were walked: there may be more than `total`. */
+  readonly more: boolean;
+}
+
 /**
  * The live agents whose chains `headId` heads, nearest first, then by name: `limit` of their names,
- * and how many there are.
+ * and how many there are among the HEADED_WALKED nearest. A level at a time, each read stopping at what
+ * is still wanted, so it reads a fixed number of rows however many agents there are.
  */
 function selectHeadedBy(
   sql: SqlStorage,
   headId: number,
   limit: number,
-): { readonly names: readonly string[]; readonly total: number } {
-  const rows = sql
-    .exec<{ name: string; total: number }>(
-      "WITH RECURSIVE Down (id, depth) AS (" +
-        "SELECT accountId, 1 FROM OwnedAgent WHERE creatorId = ? AND retiredAt IS NULL AND made = 1 " +
-        "UNION ALL SELECT o.accountId, Down.depth + 1 FROM Down JOIN OwnedAgent o ON o.creatorId = Down.id " +
-        "AND o.retiredAt IS NULL AND o.made = 1 WHERE Down.depth < ?) " +
-        "SELECT o.name, count(*) OVER () AS total FROM Down JOIN OwnedAgent o ON o.accountId = Down.id " +
-        "WHERE o.revokedAt IS NULL ORDER BY Down.depth, o.nameLc LIMIT ?",
-      headId,
-      MAX_CLAIMS_CHAIN,
-      limit,
-    )
-    .toArray();
-  return { names: rows.map((r) => r.name), total: rows[0]?.total ?? 0 };
+): Headed {
+  const found: { readonly name: string; readonly revokedAt: number | null }[] =
+    [];
+  let level: readonly number[] = [headId];
+  for (
+    let depth = 0;
+    depth < MAX_CLAIMS_CHAIN &&
+    level.length > 0 &&
+    found.length <= HEADED_WALKED;
+    depth++
+  ) {
+    const rows = sql
+      .exec<{
+        accountId: number;
+        name: string;
+        nameLc: string;
+        revokedAt: number | null;
+      }>(
+        "SELECT accountId, name, nameLc, revokedAt FROM OwnedAgent " +
+          "WHERE creatorId IN (SELECT value FROM json_each(?)) AND retiredAt IS NULL AND made = 1 LIMIT ?",
+        JSON.stringify(level),
+        HEADED_WALKED + 1 - found.length,
+      )
+      .toArray()
+      .sort((a, b) => (a.nameLc < b.nameLc ? -1 : a.nameLc > b.nameLc ? 1 : 0));
+    found.push(...rows);
+    level = rows.map((row) => row.accountId);
+  }
+  const live = found
+    .slice(0, HEADED_WALKED)
+    .filter((row) => row.revokedAt === null);
+  return {
+    names: live.slice(0, limit).map((row) => row.name),
+    total: live.length,
+    more: found.length > HEADED_WALKED,
+  };
+}
+
+/** The live agent `agentId` as selectHeadedBy answers it, if `headId` heads its chain. */
+function selectHeadedOne(
+  sql: SqlStorage,
+  headId: number,
+  agentId: number,
+): Headed {
+  const names =
+    selectHeads(sql, [agentId]).get(agentId) === headId
+      ? sql
+          .exec<{ name: string }>(
+            "SELECT name FROM OwnedAgent WHERE accountId = ? AND made = 1 AND retiredAt IS NULL AND revokedAt IS NULL",
+            agentId,
+          )
+          .toArray()
+          .map((row) => row.name)
+      : [];
+  return { names, total: names.length, more: false };
 }
 
 export {
   selectMadeAfter,
-  selectRetell,
-  setRetellAfter,
-  setRetellQueued,
   selectChains,
   selectHeads,
   selectHeadedBy,
+  selectHeadedOne,
   retiredNameHeld,
   selectRetiredByName,
   markPlaceholderMade,
   agentsMigrations as migrations,
   putMemberLeft,
   selectMemberLeft,
+  tellMemberLeft,
   advanceMemberLeft,
-  deleteMemberLeft,
+  finishMemberLeft,
+  selectWalkSince,
   ownedIdsAfter,
   insertOwned,
   insertTree,

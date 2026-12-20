@@ -2195,33 +2195,3 @@ describe("a subtree's move, a page at a time (agents/repath)", () => {
     ).toEqual({ n: 120 });
   });
 });
-
-describe("an owner asking its agents to tell their homes again (agents/retell)", () => {
-  it("costs a page no more than its type declares, those that can't answer queued again", async () => {
-    await world();
-    await within(ACCOUNTS.person, (context) => {
-      for (let i = 0; i < 20; i++)
-        context.sql.exec(
-          "INSERT INTO OwnedAgent (accountId, name, nameLc, displayName, creatorId, createdAt, made) VALUES (?, ?, ?, ?, ?, 0, 1)",
-          1_073_820_000 + i,
-          "told" + String(i),
-          "told" + String(i),
-          "told" + String(i),
-          ACCOUNTS.person,
-        );
-      context.sql.exec(
-        "INSERT OR REPLACE INTO AgentsRetell (id, after, queued) VALUES (1, 0, 1)",
-      );
-    });
-    const step = async (): Promise<{ read: number; written: number }> =>
-      await within(
-        ACCOUNTS.person,
-        async (context) =>
-          await spentBy(context, (c) =>
-            AgentsActor.receive({ context: c }, { type: "agents/retell" }),
-          ),
-      );
-    expectWithin("agents/retell", await step());
-    expectWithin("agents/retell", await step());
-  });
-});

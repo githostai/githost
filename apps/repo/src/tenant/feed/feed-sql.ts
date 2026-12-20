@@ -4,7 +4,7 @@ import migration0009 from "../../../migrations/feed/0009-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import { POSTED_SQL, type Excerpt } from "../../events/excerpt.ts";
 import type * as Ingest from "../ingest/ingest.ts";
-import type * as ReachSql from "../reach/reach-sql.ts";
+import * as ReachSql from "../reach/reach-sql.ts";
 
 const feedMigrations: readonly Migration[] = [
   { aspect: "feed", version: 9, name: "tables", sql: migration0009 },
@@ -260,7 +260,8 @@ function grantedRepos(
     .exec<{ readonly n: number }>(
       "SELECT COUNT(*) AS n FROM (SELECT repo_id FROM access WHERE account_id = ? " +
         "UNION SELECT g.repo_id FROM team_members AS m " +
-        "JOIN team_grants AS g ON g.team_id = m.team_id WHERE m.account_id = ?" +
+        "JOIN team_grants AS g ON g.team_id = m.team_id WHERE m.account_id = ? AND " +
+        ReachSql.placeStands("m") +
         (only === null ? "" : " INTERSECT SELECT value FROM json_each(?)") +
         " LIMIT ?)",
       accountId,

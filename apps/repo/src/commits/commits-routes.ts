@@ -31,9 +31,9 @@ const COMMITS_ROUTES: readonly Route[] = [
     path: "/commits/file",
     accepts: [principal, service(FRONTS, "collab")],
     subrequests: 31,
-    // One file, so POST /commits's figure with no staged files (140 read, 92 written), and the read of a
-    // renamed file's row: read from the code, not measured.
-    rows: { read: 160, written: 100 },
+    // Its costliest, merged with an edit that landed since and committed: 94 read and 31 written
+    // (commits.test.ts, "edits to different lines both land"). Nothing here grows with the repository.
+    rows: { read: 130, written: 50 },
     summary:
       "One text file saved from an editor, as one commit by the caller (commits-save.ts): {branch, from?, path, was? (a rename), base: <blob opened> | null, contentBase64, message}. 200 Commits.Saved: saved, merged with an edit that landed since base when they changed different lines; else saved: false with the file now, the draft and the passages both changed. 409 exists a rename onto another file, 404 no such branch, 422 the request, 403 path grants or the plan. can() ≤2, a renamed file's read 1, two rounds of a commit ≤12 each, a read 1 and a merge 1.",
   },
