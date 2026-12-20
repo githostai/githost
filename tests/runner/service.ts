@@ -1,5 +1,6 @@
 // githost-runner in the background of a real computer, started by launchd on a Mac and by systemd on
-// Linux: `join`'s question at a terminal, `start`, `stop`, and `leave`. githost is made up here, and
+// Linux: `join`'s question at a terminal, `start`, `stop`, and `leave`, and that asking any command for help
+// only ever prints. githost is made up here, and
 // no agent runs: what's tried is what a person types and what the computer does.
 //
 //   GITHOSTD=<the installed program> node tests/runner/service.ts
@@ -21,6 +22,11 @@ if (process.env.GITHUB_ACTIONS !== "true" || program === undefined)
 const home = join(homedir(), ".githost-runner");
 if (existsSync(home)) throw new Error(`${home} is already there`);
 const mac = process.platform === "darwin";
+/** Where Claude Code keeps which folders are trusted. */
+const claudes = join(
+  process.env.CLAUDE_CONFIG_DIR ?? homedir(),
+  ".claude.json",
+);
 const file = mac
   ? join(homedir(), "Library/LaunchAgents/ai.githost.runner.plist")
   : join(homedir(), ".config/systemd/user/githost-runner.service");
@@ -91,7 +97,10 @@ async function run(
   let said = "";
   for (const out of [c.stdout, c.stderr])
     out.on("data", (d: Buffer) => (said += d.toString()));
+  // `run` goes on until it's stopped, and nothing else here takes this long.
+  const late = setTimeout(() => c.kill("SIGKILL"), 60_000);
   const code = await new Promise<number | null>((done) => c.on("close", done));
+  clearTimeout(late);
   return { code, said };
 }
 
@@ -152,6 +161,106 @@ async function works(): Promise<boolean> {
   return false;
 }
 
+/** What a person would mind losing: whether this computer is on githost, what runs, and the files. */
+function standing(): string {
+  const read = (f: string): string =>
+    existsSync(f) ? readFileSync(f, "utf8") : "(none)";
+  const trusted = JSON.parse(
+    existsSync(claudes) ? readFileSync(claudes, "utf8") : "{}",
+  ) as { projects?: Record<string, { hasTrustDialogAccepted?: boolean }> };
+  return JSON.stringify(
+    {
+      onGithost: at.joined,
+      runs: pid(),
+      startsAtSignIn: read(file),
+      config: read(join(home, "config.json")),
+      credential: existsSync(join(home, "runner-token")),
+      home: existsSync(home),
+      trusted: Object.entries(trusted.projects ?? {})
+        .filter(([, v]) => v.hasTrustDialogAccepted === true)
+        .map(([k]) => k)
+        .sort(),
+    },
+    null,
+    2,
+  );
+}
+
+const COMMANDS = ["join", "run", "start", "stop", "status", "leave", "trust"];
+/** What only githost-runner's own sessions, git and the container's image run. */
+const INTERNAL = ["guard", "credential", "token", "container"];
+
+/** Every command asked for help, or given something it doesn't know, does nothing but answer. */
+async function onlyAnswers(when: string): Promise<void> {
+  const before = standing();
+  const asks = [[], ...COMMANDS.map((c) => [c])].flatMap((c) => [
+    [...c, "--help"],
+    [...c, "-h"],
+  ]);
+  for (const args of [
+    ...asks,
+    // After an option that takes a value, it's still a question.
+    ["leave", "--home", "--help"],
+    ["join", "TRIA-LCOD-E123", "--host", "--help"],
+  ]) {
+    const { code, said } = await run(...args);
+    check(
+      `${when}: \`${args.join(" ")}\` explains itself`,
+      code === 0 && said.includes("githost-runner") && !said.includes("[y/N]"),
+      `exit ${String(code)}: ${said}`,
+    );
+  }
+  for (const args of [
+    ...COMMANDS.map((c) => [c, "--no-such-option"]),
+    ...COMMANDS.filter((c) => c !== "join").map((c) => [c, "no-such-word"]),
+    ["no-such-command"],
+    ["leave", "--home"],
+  ]) {
+    const { code, said } = await run(...args);
+    check(
+      `${when}: \`${args.join(" ")}\` is refused, and says what it didn't take`,
+      code !== null && code !== 0 && said.includes(args.at(-1) ?? ""),
+      `exit ${String(code)}: ${said}`,
+    );
+  }
+  const after = standing();
+  check(
+    `${when}: and nothing changed`,
+    after === before,
+    `${before}\n${after}`,
+  );
+}
+
+check("nothing is joined yet", !existsSync(home));
+await onlyAnswers("not joined");
+let r = await run("--help");
+check(
+  "help is for a person: the commands they'd use, and where the guide is",
+  COMMANDS.every((c) => r.said.includes(c)) &&
+    !INTERNAL.some((c) =>
+      new RegExp(`^\\s*(githost-runner )?${c}\\b`, "m").test(r.said),
+    ) &&
+    r.said.includes("docs/using/agents"),
+  r.said,
+);
+console.log(r.said);
+const alone = await run();
+check(
+  "and with no command at all, it says the same",
+  alone.said.includes(r.said.trim()),
+  alone.said,
+);
+for (const c of ["status", "start", "run"]) {
+  r = await run(c);
+  check(
+    `not joined: \`${c}\` says so, and how to join`,
+    r.code !== 0 &&
+      r.said.includes("githost-runner join") &&
+      !r.said.includes("os error"),
+    r.said,
+  );
+}
+
 // No, by pressing Enter.
 let said = await joins("\n");
 check("join asks at a terminal", said.includes("[y/N]"), said);
@@ -164,7 +273,7 @@ check(
 );
 check("and nothing runs", pid() === "");
 
-let r = await run("stop");
+r = await run("stop");
 check("stop, with nothing to stop, says so", r.code !== 0, r.said);
 
 // Changing their mind.
@@ -188,6 +297,8 @@ check(
   r.code === 0 && pid() !== "" && pid() !== first,
   `${first} ${pid()} ${r.said}`,
 );
+await onlyAnswers("joined and running");
+check("and it still asks for work", await works());
 r = await run("stop");
 check(
   "stop: it's stopped, and won't start at sign-in",

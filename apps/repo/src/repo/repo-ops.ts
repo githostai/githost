@@ -37,6 +37,7 @@ import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import * as Can from "./can.ts";
 import { can } from "./can.ts";
 import type * as Repo from "./repo.ts";
+import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
 import * as RepoSql from "./repo-sql.ts";
 import { overLimit } from "./over-limit.ts";
 
@@ -197,7 +198,11 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     forksCount:
       ForksSql.selectForkCount(sql) +
       (viewer === null ? 0 : ForksSql.selectOwnForkCount(sql, viewer)),
+    subscribersCount: SubscriptionsSql.count(sql),
     inside: answer.inside,
+    ...(viewer !== null && SubscriptionsSql.selectAt(sql, viewer) !== undefined
+      ? { subscribed: true }
+      : {}),
     ...(answer.visitor === true ? { visitor: true } : {}),
     record: RecordSql.hasRecord(sql),
     usage,
