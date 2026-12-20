@@ -62,7 +62,7 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
   <div class="set-head">
     <h2 id="runners-h">{whose === "you" ? "On your computers" : `On ${whose}'s computers`}</h2>
     <div class="rl-head-end">
-      {runners.length > 0 && <p class="set-count">{runners.filter((r) => r.online).length} online</p>}
+      {runners.some((r) => r.online) && <p class="set-count">{runners.filter((r) => r.online).length} online</p>}
     </div>
   </div>
   <div class="set-sheet">
