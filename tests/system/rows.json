@@ -11,11 +11,9 @@
   },
   "left": {
     "git push, one commit": {
-      "packs/receive-expire": "The receive's expiry, queued at its start for when an unfinished push would lapse (packs/receive-expire): to be swept at the next start instead, on MECHANISMS.md's list of cuts, and then gone from here.",
       "packs/swap": "Pack upkeep: a job queued when the packs call for one, which runs on its own timer, not the push's."
     },
     "git push, one commit to a branch with an open pull request": {
-      "packs/receive-expire": "The receive's expiry, queued at its start for when an unfinished push would lapse (packs/receive-expire): to be swept at the next start instead, on MECHANISMS.md's list of cuts, and then gone from here.",
       "packs/swap": "Pack upkeep: a job queued when the packs call for one, which runs on its own timer, not the push's."
     },
     "budget: an agent with a share retires": {
@@ -23,7 +21,6 @@
       "views/agent-reach": "The site administrators' count of each agent's repositories, at idle priority after 2 s so a burst of grant changes is written in one batch (views/agent-reach-ops.ts COALESCE_MS)."
     },
     "git push, one commit to a base with many open pull requests": {
-      "packs/receive-expire": "The receive's expiry, queued at its start for when an unfinished push would lapse (packs/receive-expire): to be swept at the next start instead, on MECHANISMS.md's list of cuts, and then gone from here.",
       "packs/swap": "Pack upkeep: a job queued when the packs call for one, which runs on its own timer, not the push's."
     },
     "projects: MCP project_view, a view's first page": {

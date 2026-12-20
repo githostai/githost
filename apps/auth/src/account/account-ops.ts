@@ -23,6 +23,7 @@ import * as SignInD1 from "../signin/signin-d1.ts";
 import type * as Account from "./account.ts";
 import * as Agents from "../agents/agents.ts";
 import * as Budget from "../budget/budget.ts";
+import * as Stop from "../stop/stop.ts";
 import * as AccountClient from "./account-client.ts";
 import * as AccountSql from "./account-sql.ts";
 import * as ConnectorSql from "../connector/connector-sql.ts";
@@ -603,10 +604,31 @@ function parseCreateBody(body: unknown): Account.CreateBody {
         budget: parseStartingBudget(body["budget"]),
         budgetId: parseBudgetId(body["budgetId"]),
         ...parsePlaceholder(body["placeholder"], grant, body["budget"]),
+        ...parseStop(body["stop"]),
       };
     default:
       throw invalid("type: User, Organization or Bot");
   }
+}
+
+/** A restore's stop an agent is constructed with (Stop.Mark); absent or null: none. */
+function parseStop(value: unknown): { stop?: Stop.Mark } {
+  if (value === undefined || value === null) return {};
+  const shape = "stop: {at, by: {id, login, rank}, why}";
+  if (!isRecord(value)) throw invalid(shape);
+  const { at, by, why } = value;
+  if (!isId(at) || !isRecord(by) || typeof why !== "string")
+    throw invalid(shape);
+  const { id, login, rank } = by;
+  if (
+    !isId(id) ||
+    typeof login !== "string" ||
+    login === "" ||
+    (rank !== "agent" && rank !== "person" && rank !== "owner") ||
+    why.length > Stop.MAX_WHY
+  )
+    throw invalid(shape);
+  return { stop: { at, by: { id, login, rank }, why } };
 }
 
 /** A person's choice an agent is constructed with (Agents.Chosen), or null. */

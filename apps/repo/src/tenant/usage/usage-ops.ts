@@ -299,12 +299,12 @@ function checkReserve(body: Usage.ReserveBody): void {
 /**
  * Hold room for a push or an upload of `bytes` (and a repository's slot, with `repo`), or refuse
  * it: 403 `over-limit` with the readable text, naming the largest of `largest` (the payer's
- * repositories, from the directory and `largestRepos`).
+ * repositories, from the directory and `largestRepos`), read only for a refusal.
  */
 function reserve(
   sql: SqlStorage,
   body: Usage.ReserveBody,
-  largest: readonly LargestRepo[],
+  largest: () => readonly LargestRepo[],
   now: number,
 ): Usage.ReserveAnswer {
   checkReserve(body);
@@ -371,7 +371,7 @@ function reserve(
             "%), past " +
             formatBytes(at) +
             ", so pushes and uploads are refused. To push again, " +
-            freeSpace(largest) +
+            freeSpace(largest()) +
             ". Nothing stored has been removed; clones, fetches and the API keep working.",
           numbers,
         );
@@ -393,7 +393,7 @@ function reserve(
             " plan (" +
             formatBytes(limits.storageBytes) +
             ") refuses new storage. To store it, " +
-            freeSpace(largest) +
+            freeSpace(largest()) +
             ". Nothing of it was kept.",
           numbers,
         );
