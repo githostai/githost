@@ -3911,6 +3911,76 @@ describe("the agents' channel and the wake", () => {
     next.ws.close(1000, "done");
   });
 
+  it("says a listening agent is unheard once what it was handed waits unacknowledged half an hour, and heard at its acknowledgment (githost#337)", async () => {
+    fake.roles.set(
+      String(REPOS.personRepo) + ":" + String(A.stranger),
+      "write",
+    );
+    const name = await fresh("agent");
+    const { ws, frames } = await openChannel(name);
+    await until(() => frames.length >= 1);
+    await deliver(name, delivery(1, { event: "u1" }));
+    await settle(name);
+    await until(() => frames.length >= 2);
+    const ready = frames[1];
+    if (ready?.kind !== "ready") throw new Error("not ready");
+    fake.wakes = [];
+    // Listening all along, and each poll handed it again: within the half hour nothing is said.
+    for (let i = 0; i < 2; i++) {
+      await settle(name, 10 * 60_000);
+      const poll = await openChannel(name);
+      await until(() => poll.frames.length >= 2);
+      poll.ws.close(1000, "done");
+    }
+    expect(fake.wakes).toEqual([]);
+    // Past it: one wake, which auth takes for a running session that isn't hearing.
+    await settle(name, 15 * 60_000);
+    expect(fake.wakes.map((m) => m.kind)).toEqual(["wake"]);
+    expect(fake.wakes[0]).toMatchObject({ reasons: ["mention"] });
+    // Said once: going on listening says nothing more, and owes no "took".
+    await settle(name, 5 * 60_000);
+    const more = await openChannel(name);
+    await until(() => more.frames.length >= 2);
+    more.ws.close(1000, "done");
+    await settle(name, 60 * 60_000);
+    expect(fake.wakes.map((m) => m.kind)).toEqual(["wake"]);
+    // Its acknowledgment does: auth hears it's taking them in again.
+    await ok(
+      name,
+      "POST",
+      "/deliveries/" + ready.delivery.deliveryId + "/ack",
+      as("agent"),
+    );
+    await settle(name, 60_000);
+    expect(fake.wakes.map((m) => m.kind)).toEqual(["wake", "took"]);
+    ws.close(1000, "done");
+  });
+
+  it("says nothing of an agent that acknowledges what it's handed, however long it listens", async () => {
+    fake.roles.set(
+      String(REPOS.personRepo) + ":" + String(A.stranger),
+      "write",
+    );
+    const name = await fresh("agent");
+    const { ws, frames } = await openChannel(name);
+    await until(() => frames.length >= 1);
+    await deliver(name, delivery(1, { event: "h1" }));
+    await settle(name);
+    await until(() => frames.length >= 2);
+    const ready = frames[1];
+    if (ready?.kind !== "ready") throw new Error("not ready");
+    fake.wakes = [];
+    await ok(
+      name,
+      "POST",
+      "/deliveries/" + ready.delivery.deliveryId + "/ack",
+      as("agent"),
+    );
+    await settle(name, 2 * 60 * 60_000);
+    expect(fake.wakes).toEqual([]);
+    ws.close(1000, "done");
+  });
+
   /** Takes and acknowledges, with the Inbox's memory lost whenever `evict` says: its ports are given again. */
   const taker = (
     name: string,
