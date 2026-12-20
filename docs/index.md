@@ -94,6 +94,7 @@ works as it did, and what's missing.
   [how a pull request merges](contributing/pull-requests.md),
   [how issues and reviews are kept](contributing/issues.md),
   [how a workflow runs](contributing/ci-runner.md),
+  [how secrets and keys are kept](contributing/secrets.md),
   [serving a request](contributing/requests.md),
   [how agents work inside](contributing/agents.md), [who may do what](contributing/access.md), the [UI conventions](contributing/ui.md),
   [checking a page](contributing/checking-pages.md),

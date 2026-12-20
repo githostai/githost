@@ -1,5 +1,5 @@
 // The claims credential: how a callee learns who is asking without a call (ARCHITECTURE.md,
-// "Who's asking, and what they may do", wins; githost's wiki, Secrets-variables-and-the-instance,
+// "Who's asking, and what they may do", wins; docs/contributing/secrets.md,
 // for the keys). One header carries everything a callee checks:
 //
 //   Authorization: Bearer v2.<b64url(JSON payload)>.<b64url(Ed25519 signature over "v2." + b64url(payload))>
