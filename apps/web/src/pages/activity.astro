@@ -94,8 +94,15 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   .act {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 18.5rem;
-    gap: var(--space-6);
+    gap: var(--gap-section);
     align-items: start;
+  }
+  /* The pager under the feed: the page's stack spaces it. */
+  .act-feed {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-rows);
+    min-width: 0;
   }
   .act-side {
     position: sticky;
@@ -108,11 +115,11 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     font-size: var(--text-md);
   }
   .act-h2 {
-    margin-top: var(--space-6);
-    margin-bottom: var(--space-2);
+    margin-top: var(--gap-section);
+    margin-bottom: var(--space-inline);
   }
   .act-sub {
-    margin: 2px 0 var(--space-3);
+    margin: var(--space-line) 0 var(--space-parts);
     font-size: var(--text-meta);
     color: var(--fg-muted);
   }
@@ -127,16 +134,16 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   .act-who li {
     display: grid;
     grid-template-columns: 1.5rem minmax(0, 1fr) auto;
-    gap: var(--space-3);
+    gap: var(--space-parts);
     align-items: baseline;
-    padding: var(--space-1) 0;
+    padding: var(--space-pair) 0;
   }
   .act-who li > :global(.mark) { align-self: center; } /* a box among words: centered on them */ /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (an IdentityMark centered on its words) */
   .act-name {
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;
-    gap: 0 var(--space-2);
+    gap: 0 var(--space-inline);
     min-width: 0;
     font-size: var(--text-sm);
   }
@@ -162,7 +169,7 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: var(--space-3);
+    gap: var(--space-parts);
     font-size: var(--text-sm);
     line-height: 28px;
   }

@@ -25,7 +25,7 @@ const refuse = (field: string, id: number, what: string): never => {
       String(id) +
       " isn't " +
       what +
-      " this secret can be selected for",
+      " this can be selected for",
   });
 };
 

@@ -333,7 +333,8 @@ organization, and nothing else that manages an account:
   of this: the agents it makes go on after it. The grant may include `"agents": "write"`, so the agent
   can make agents too ([Agents that make agents](accounts.md#agents-that-make-agents)): the token has
   that for the organization.
-- `PUT /api/v3/repos/:owner/:repo/collaborators/:agent`, up to maintain, on a repository it names. It
+- `PUT /api/v3/repos/:owner/:repo/collaborators/:agent`, on a repository it names: at most the role the
+  agent's grant gives (`422` otherwise), and never admin. It
   needs `metadata: read`. A person, another owner's agent and anyone who is an admin there are `403`.
 - `POST /api/v3/agents/:org/:name/token` → `201` with one new `"token"`, shown once. Every token the
   agent had ends, with the web sessions and connected apps they opened; its grant, its roles and the

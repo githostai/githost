@@ -53,7 +53,7 @@ const propose = (branch: string) =>
 )}
 <style>
   .recent-pushes { box-shadow: var(--shadow-sm); }
-  .recent-push { align-items: center; flex-wrap: wrap; padding-block: var(--space-2); }
+  .recent-push { align-items: center; flex-wrap: wrap; padding-block: var(--space-inline); }
   .recent-push:hover, .recent-more:hover { background: none; }
   .disc {
     display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
@@ -61,10 +61,10 @@ const propose = (branch: string) =>
     color: var(--fg-accent); background: var(--bg-accent-subtle);
   }
   .recent-text { margin: 0; overflow-wrap: anywhere; font-size: var(--text-sm); }
-  .recent-more { padding-block: var(--space-2); }
-  .recent-more a { display: inline-block; padding-block: 0.125rem; }
+  .recent-more { padding-block: var(--space-inline); }
+  .recent-more a { display: inline-block; padding-block: 0.125rem; } /* spacing: a target or a chip around one line, without a taller line */
   @media (max-width: 40rem) {
     .recent-text { flex-basis: calc(100% - 24px - var(--space-3)); }
-    .recent-push :global(.btn) { margin-left: calc(24px + var(--space-3)); }
+    .recent-push :global(.btn) { margin-left: calc(24px + var(--space-parts)); } /* spacing: in line with the words after the mark above */
   }
 </style>

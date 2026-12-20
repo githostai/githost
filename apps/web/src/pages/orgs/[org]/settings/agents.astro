@@ -41,7 +41,7 @@ const note = flash(Astro.url);
     <div class="org-agents-head">
       <div>
         <h1 class="org-agents-h">Agents</h1>
-        <p class="muted">Agents started in {o.login}. Each has its own login, tokens and history; it reaches what its grant allows here, and the repositories and teams you add it to. What they're doing is on <a href={orgAgentsPath(o.login)}>{o.login}'s Agents tab</a>.</p>
+        <p class="muted">Agents started in {o.login}. Each has its own login, tokens and history; it reaches what its grant allows here. Teams and base permissions give it nothing. What they're doing is on <a href={orgAgentsPath(o.login)}>{o.login}'s Agents tab</a>.</p>
       </div>
       {!showForm && <Button variant="primary" href={`${here}?new=1`} icon="cpu">New agent</Button>}
     </div>
@@ -66,7 +66,7 @@ const note = flash(Astro.url);
   </div>
 </SettingsLayout>
 <style>
-  .org-agents-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
-  .org-agents-head p { margin: var(--space-1) 0 0; max-width: 60ch; }
+  .org-agents-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-parts); }
+  .org-agents-head p { margin: var(--space-pair) 0 0; max-width: 60ch; }
   .org-agents-h { margin: 0; font-size: var(--text-xl); font-weight: var(--fw-semibold); }
 </style>

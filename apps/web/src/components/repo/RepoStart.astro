@@ -51,13 +51,13 @@ const admin = viewerCan(repo, "administration:write");
   </>)}
 </section>
 <style>
-  .start { padding: var(--space-5) var(--card-pad); display: flex; flex-direction: column; gap: var(--space-2); }
+  .start { padding: var(--pad-sheet); display: flex; flex-direction: column; gap: var(--space-inline); }
   .start h2 { margin: 0; font-size: var(--text-lg); }
   .start-lede { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
-  .start :global(.start-clone) { margin: var(--space-2) 0 var(--space-3); max-width: 42rem; }
+  .start :global(.start-clone) { margin: var(--space-inline) 0 var(--space-parts); max-width: 42rem; }
   /* The other way in: under the steps' own line, at the sheet's edge, since it's none of them. */
-  .start-or { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2) var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--border-muted); }
+  .start-or { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-inline) var(--gap-rows); padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); }
   .start-or > div { flex: 1 1 18rem; min-width: 0; }
-  .start-or h3 { margin: 0 0 var(--space-1); font-size: var(--text-md); font-weight: var(--fw-semibold); }
+  .start-or h3 { margin: 0 0 var(--space-pair); font-size: var(--text-md); font-weight: var(--fw-semibold); }
   .start-or p { max-width: 42rem; margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>
