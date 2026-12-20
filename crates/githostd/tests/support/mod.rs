@@ -98,16 +98,14 @@ pub struct State {
     /// Sockets accepted, and how many of those to close, oldest first.
     pub accepted: usize,
     pub close: usize,
-    /// Where it says it serves MCP, when something does; else [`MCP_URL`].
+    /// Where it says it serves MCP, when something does; else its own port by another name
+    /// ([`Fake::mcp_url`]).
     pub mcp_url: Option<String>,
     /// What an agent's containers saved (`/disk`), each object with its version.
     pub disk: BTreeMap<String, (Vec<u8>, u64)>,
     /// While this folder is there, a pack's read waits: a clone half way back (`hold_disk`).
     pub disk_hold: Option<PathBuf>,
 }
-
-/// Where the fake says it serves MCP: another host than its API, as a deployed githost's is.
-pub const MCP_URL: &str = "http://mcp.githost.test/mcp";
 
 pub struct Fake {
     pub url: String,
@@ -144,6 +142,12 @@ impl Fake {
         });
         let repos = tmp("repos");
         let state: Arc<(Mutex<State>, Condvar)> = Arc::default();
+        // Another host than its API, as a deployed githost's is, and one that answers: githostd asks
+        // it before it starts Claude Code (runner.rs `mcp_answers`).
+        state.0.lock().unwrap().mcp_url = Some(format!(
+            "http://localhost:{}/mcp",
+            server.server_addr().to_ip().unwrap().port()
+        ));
         let runner_token = "runner-token-0123456789".to_string();
         let (s2, st2, r2, rt2) = (
             server.clone(),
@@ -165,6 +169,17 @@ impl Fake {
             server,
             thread: Some(thread),
         }
+    }
+
+    /// Where it says it serves MCP.
+    pub fn mcp_url(&self) -> String {
+        self.state
+            .0
+            .lock()
+            .unwrap()
+            .mcp_url
+            .clone()
+            .unwrap_or_default()
     }
 
     /// A bare repository `<name>.git` with one commit on main; returns its clone URL.
@@ -445,7 +460,7 @@ fn handle(
         }
         let g = st.0.lock().unwrap();
         let sessions: Vec<serde_json::Value> = g.sessions.values().cloned().collect();
-        let mcp_url = g.mcp_url.clone().unwrap_or_else(|| MCP_URL.into());
+        let mcp_url = g.mcp_url.clone().unwrap_or_default();
         drop(g);
         return json(
             rq,

@@ -228,6 +228,18 @@ impl Client {
         serde_json::from_str(&s).map_err(|e| format!("/api/runner: {e}"))
     }
 
+    /// Whether anything answers HTTP at `url` within `within`: any status, a 401 included. No
+    /// credential is sent, and the answer isn't read.
+    pub fn answers(&self, url: &str, within: Duration) -> bool {
+        self.http
+            .get(url)
+            .config()
+            .timeout_global(Some(within))
+            .build()
+            .call()
+            .is_ok()
+    }
+
     /// Take this computer off githost (`DELETE /api/runner`), on its own credential. `Ok(true)`: it's
     /// off now. `Ok(false)`: githost doesn't take this credential (401), so it was already off, or
     /// never this githost's. Anything else, or no answer, is an error, and the computer may still be on.
@@ -517,5 +529,36 @@ mod tests {
             .unwrap_err();
         assert!(!e.contains("TLS required"), "{e}");
         hung_up.join().unwrap().unwrap();
+    }
+
+    /// Any HTTP answer is an answer, a refusal included; a port where nothing listens isn't.
+    #[test]
+    fn a_refusal_answers_and_a_closed_port_does_not() {
+        use std::io::{Read, Write};
+        use std::time::Duration;
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let served = std::thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = c.read(&mut buf);
+            c.write_all(
+                b"HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+            )
+            .unwrap();
+        });
+        let api = Client::new("http://127.0.0.1:1", "t");
+        assert!(api.answers(
+            &format!("http://127.0.0.1:{port}/mcp"),
+            Duration::from_secs(5)
+        ));
+        served.join().unwrap();
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let gone = closed.local_addr().unwrap().port();
+        drop(closed);
+        assert!(!api.answers(
+            &format!("http://127.0.0.1:{gone}/mcp"),
+            Duration::from_secs(5)
+        ));
     }
 }

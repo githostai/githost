@@ -273,7 +273,8 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     let mcp: serde_json::Value =
         serde_json::from_slice(&std::fs::read(r.home.join("sessions/s-alice-1/mcp.json")).unwrap())
             .unwrap();
-    assert_eq!(mcp["mcpServers"]["githost"]["url"], support::MCP_URL);
+    assert_eq!(mcp["mcpServers"]["githost"]["url"], fake.mcp_url());
+    assert!(!fake.mcp_url().starts_with(&fake.url));
 
     // The session's settings: the platform's, built from nothing.
     let settings: serde_json::Value = serde_json::from_slice(
