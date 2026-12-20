@@ -582,6 +582,16 @@ const haltRunner = live === undefined ? null : (() => {
 
   {tab === "overview" && a !== null && (
     <div class="pf">
+      {confirm === "revoke" && !isSelf && !gone && (
+        <Confirm id="revoke" level={2} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={here}>
+          {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}
+        </Confirm>
+      )}
+      {confirm === "restore" && head !== null && head.mayRestore && (
+        <Confirm id="restore" level={2} neutral title={`Restore ${short}?`} action={`${here}/restore`} value="restore" confirm={`Restore ${short}`} cancel={here}>
+          {head.personRevoked && head.person !== null ? `${head.person}'s account stays revoked, as a person's account always does: this restores ${short} alone. ` : ""}It gets a new token, shown once. Its old tokens and sessions stay ended, and the agents it made stay revoked: each is restored on its own page.
+        </Confirm>
+      )}
       <SinceLooked agent={login} />
       <WhatItsFor bio={a.bio} short={short} action={here} mayChange={may.bio && !gone} typed={bioTyped} />
       {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={me.name} links={a.links} short={short} />}
@@ -589,16 +599,6 @@ const haltRunner = live === undefined ? null : (() => {
         <div id="goal" class="pf-goal-acts">
           <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={me.name.toLowerCase()} mayChange={may.goal} session={live === undefined ? "none" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none"} action={here} acted={goalActed} cancel={here} open={Astro.url.searchParams.get("goal") === "1" && tab === "overview" ? "change" : undefined} />
         </div>
-      )}
-      {confirm === "revoke" && !isSelf && !gone && (
-        <Confirm id="revoke" level={2} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={here}>
-          {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; each is restored on its own page, with Restore….</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}; {madeCount === null ? "each is restored on its own page" : "you can restore it here"}, with Restore….</>}
-        </Confirm>
-      )}
-      {confirm === "restore" && head !== null && head.mayRestore && (
-        <Confirm id="restore" level={2} neutral title={`Restore ${short}?`} action={`${here}/restore`} value="restore" confirm={`Restore ${short}`} cancel={here}>
-          {head.personRevoked && head.person !== null ? `${head.person}'s account stays revoked, as a person's account always does: this restores ${short} alone. ` : ""}It gets a new token, shown once. Its old tokens and sessions stay ended, and the agents it made stay revoked: each is restored on its own page.
-        </Confirm>
       )}
       {on !== null && (
         <OnCard status={on.latest} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live}>
@@ -713,7 +713,7 @@ const haltRunner = live === undefined ? null : (() => {
             </Confirm>
           ) : confirm === "revoke" && a !== null && !isSelf && !gone ? (
             <Confirm id="revoke" title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={creds}>
-              {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; each is restored on its own page, with Restore….</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}; {madeCount === null ? "each is restored on its own page" : "you can restore it here"}, with Restore….</>}
+              {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}
             </Confirm>
           ) : (
             <ul class="pf-creds">

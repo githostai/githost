@@ -783,7 +783,7 @@ void describe("server rendering", () => {
     assert.match(confirm, /Revoke builder-1 and the 2 agents it made\?/);
     assert.match(
       confirm,
-      /ledger-bot and helper\. Their tokens and sessions end at once; each is restored on its own page, with Restore…/,
+      /ledger-bot and helper\. Their tokens and sessions end at once; Restore… on its own page brings each one back\./,
     );
     // Its button says what it does: builder-1 and the two it made.
     assert.match(confirm, /Revoke all 3/);
@@ -4990,7 +4990,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       live.replace(/<[^>]+>/g, ""),
-      /Only you, builder-1 and those above it can read this\./,
+      /Only you and builder-1 can read this\./,
     );
     assert.match(
       live,
