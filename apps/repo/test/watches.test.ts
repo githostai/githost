@@ -27,6 +27,7 @@ import * as WatchesOps from "../src/watches/watches-ops.ts";
 import * as WatchesSql from "../src/watches/watches-sql.ts";
 import * as WatchesActor from "../src/watches/watches-actor.ts";
 import { rowsIn } from "./rows-of.ts";
+import { ONES_MOST } from "../src/watches/watches-routes.ts";
 import { changedOf } from "../src/git/git-service.ts";
 import {
   AGENT,
@@ -945,6 +946,10 @@ describe("watches: what each step costs, beside few watches and many", () => {
         WatchesOps.sweep(access, T0 + 400 * 86_400_000);
       });
     });
+
+  it("declares an account's own watches at the most it may have", () => {
+    expect(ONES_MOST).toBe(Watches.REPO_GLOBS + Watches.ONCE_EACH);
+  });
 
   it("sweeps a page for the same however many versions wait, and rings a page within its cap at the most globs a repository holds", async () => {
     const policies = WatchesActor.policies;

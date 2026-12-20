@@ -8,10 +8,12 @@ import {
   type Route,
   service,
 } from "@githost/lib/route-table";
-import * as Watches from "./watches.ts";
 
-/** The most watches one account has here: a glob each at least, and its watches on a thing. */
-const ONES_MOST = Watches.REPO_GLOBS + Watches.ONCE_EACH;
+/**
+ * The most watches one account has here: Watches.REPO_GLOBS (a glob each at least) and
+ * Watches.ONCE_EACH on a thing. A number, as config reads this table (watches.test.ts holds it).
+ */
+const ONES_MOST = 1_050;
 
 /** The caller's own seal, or a front's call on it (mcp's watch tools): can() checks the caller either way. */
 const mine = [principal, service(FRONTS, "collab")];
@@ -97,4 +99,4 @@ const WATCHES_ROUTES: readonly Route[] = [
   },
 ];
 
-export { WATCHES_ROUTES };
+export { ONES_MOST, WATCHES_ROUTES };
