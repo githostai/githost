@@ -1,7 +1,7 @@
-// The fact stores' tokenizer, in TypeScript: FTS5's `unicode61 remove_diacritics 2`, which
-// the facts store's FTS5 table (migrations/facts/) pins. Two uses need the same tokens FTS5 makes: the writer's per-row token
-// counts (the stores' `fts_stats`), and search's root, which scores candidates with global BM25 from
-// their text (notebooks/search-ranking.md, "Reads"). The tables come from SQLite itself
+// The fact stores' tokenizer, in TypeScript: FTS5's `unicode61 remove_diacritics 2`, which the
+// facts store's FTS5 table pins (migrations/facts/). Two uses need the same tokens FTS5 makes: the
+// writer's per-row token counts (the stores' `fts_stats`), and search's root, which scores
+// candidates with global BM25 from their text (notebooks/search-ranking.md, "Reads"). The tables come from SQLite itself
 // (scripts/tokens-table.ts), and test/tokens.test.ts holds them to it on every codepoint.
 
 import { FOLD_RUNS, TOKEN_RANGES } from "./tokens-table.ts";
