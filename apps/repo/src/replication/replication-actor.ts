@@ -24,7 +24,7 @@ const replicationPolicies: Queue.Policies<ReplicationMessage> = {
   },
   "replication/retell": {
     kind: "must-not-be-lost",
-    why: "A restored repository's issues, pulls and labels reach its owner's lists and search only by it: lost, they stay missing there until each one next changes. It makes no calls, and a step that throws is tried again from its page.",
+    why: "A restored repository's labels, issues and pulls, and whom those have had comment and mentioned, reach its owner's lists and search only by it: lost, the entries stay missing there until each one next changes, and those people for good. It makes no calls, and a step that throws is tried again from its page.",
     cost: 0,
     rows: {
       read: 10,
