@@ -5,6 +5,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0007 from "../../../migrations/slots/0007-tables.sql";
 import migration0008 from "../../../migrations/slots/0008-no-lease.sql";
 import migration0009 from "../../../migrations/slots/0009-unheard.sql";
+import migration0010 from "../../../migrations/slots/0010-asks.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -16,6 +17,7 @@ const slotsMigrations: readonly Migration[] = [
   { aspect: "slots", version: 7, name: "tables", sql: migration0007 },
   { aspect: "slots", version: 8, name: "no-lease", sql: migration0008 },
   { aspect: "slots", version: 9, name: "unheard", sql: migration0009 },
+  { aspect: "slots", version: 10, name: "asks", sql: migration0010 },
 ];
 
 /**
@@ -66,12 +68,35 @@ type SlotRow = {
   readonly heard: number;
   readonly reach: string | null;
   readonly asked: string | null;
+  /** The newest version Done put away (slots/asks.ts), 0 for none. */
+  readonly askDone: number;
+  readonly ask: string | null;
 };
 
 const COLUMNS =
   "key, repo, subject, reason, seen_facets AS seen, now_facets AS now, actor, by, watch, " +
   "retired_mention_id AS retiredMentionId, admin, first_at AS firstAt, due, attempts, at, " +
-  "(fired IS NOT NULL AND delivered IS NOT NULL AND delivered = fired) AS heard, reach, asked";
+  "(fired IS NOT NULL AND delivered IS NOT NULL AND delivered = fired) AS heard, reach, asked, ask_done AS askDone, ask";
+
+/**
+ * What's ready on the slot (slots/asks.ts askOf), set beside the facets it's read from, as a SET term
+ * (with its leading comma) and its arguments: the kind and since when. Undefined is no change, and
+ * names neither column, since naming one writes slots_ask's entry again.
+ */
+function askSet(
+  ask: Inbox.AskKind | null | undefined,
+  t: number,
+): { readonly sql: string; readonly args: (string | number | null)[] } {
+  return ask === undefined
+    ? { sql: "", args: [] }
+    : { sql: ", ask = ?, ask_at = ?", args: [ask, ask === null ? null : t] };
+}
+
+/** The ask to write: `next` where it differs from what the slot holds, else undefined (askSet). */
+const askChange = (
+  held: string | null,
+  next: Inbox.AskKind | null,
+): Inbox.AskKind | null | undefined => (next === held ? undefined : next);
 
 function selectSlot(sql: SqlStorage, key: string): SlotRow | undefined {
   return sql
@@ -97,6 +122,8 @@ interface SlotWrite {
   readonly reach: Inbox.ReachChoice | null;
   /** The newest the agent's owner, or someone in its chain, addressed to it here (slots-ops.ts askedOf). */
   readonly asked: Inbound.WakeAsked | null;
+  /** What's ready on it now (slots/asks.ts); undefined: unchanged, for a slot that's there. */
+  readonly ask: Inbox.AskKind | null | undefined;
   readonly firstAt: number;
   readonly due: number;
   readonly at: number;
@@ -108,11 +135,16 @@ function upsertSlot(sql: SqlStorage, w: SlotWrite): void {
   sql
     .exec(
       "INSERT INTO slots (key, repo_id, repo, subject, reason, seen_facets, now_facets, actor, by, watch, " +
-        "retired_mention_id, admin, reach, asked, first_at, due, at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+        "retired_mention_id, admin, reach, asked, ask, ask_at, first_at, due, at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (key) DO UPDATE SET repo = excluded.repo, subject = excluded.subject, " +
         "reason = excluded.reason, seen_facets = excluded.seen_facets, now_facets = excluded.now_facets, actor = excluded.actor, " +
         "by = excluded.by, watch = excluded.watch, retired_mention_id = excluded.retired_mention_id, admin = excluded.admin, " +
-        "reach = excluded.reach, asked = excluded.asked, first_at = excluded.first_at, due = excluded.due, held = 0, at = MAX(slots.at, excluded.at), updated_at = excluded.updated_at " +
+        "reach = excluded.reach, asked = excluded.asked, " +
+        // An ask keeps its place however much is said after it, and isn't written again.
+        (w.ask === undefined
+          ? ""
+          : "ask = excluded.ask, ask_at = excluded.ask_at, ") +
+        "first_at = excluded.first_at, due = excluded.due, held = 0, at = MAX(slots.at, excluded.at), updated_at = excluded.updated_at " +
         "RETURNING key",
       w.key,
       w.repoId,
@@ -128,6 +160,8 @@ function upsertSlot(sql: SqlStorage, w: SlotWrite): void {
       w.admin ? 1 : 0,
       w.reach,
       w.asked === null ? null : JSON.stringify(w.asked),
+      w.ask ?? null,
+      (w.ask ?? null) === null ? null : w.at,
       w.firstAt,
       w.due,
       w.at,
@@ -145,6 +179,8 @@ interface SlotWords {
   readonly repo: string | null;
   /** When to settle for them, where nothing pending does already; null leaves it. */
   readonly due: number | null;
+  readonly ask: Inbox.AskKind | null | undefined;
+  readonly t: number;
 }
 
 /** The words as the line keeps them, for an edit to replace. */
@@ -170,7 +206,9 @@ function rewriteSlot(sql: SqlStorage, key: string, w: SlotWords): void {
   sql
     .exec(
       "UPDATE slots SET seen_facets = ?, now_facets = ?, said_facets = ?, change = ?, repo = ?, " +
-        "due = COALESCE(due, ?), first_at = COALESCE(first_at, ?) WHERE key = ? RETURNING key",
+        "due = COALESCE(due, ?), first_at = COALESCE(first_at, ?)" +
+        askSet(w.ask, w.t).sql +
+        " WHERE key = ? RETURNING key",
       JSON.stringify(w.seen),
       JSON.stringify(w.now),
       w.said === null ? null : JSON.stringify(w.said),
@@ -178,17 +216,28 @@ function rewriteSlot(sql: SqlStorage, key: string, w: SlotWords): void {
       w.repo,
       w.due,
       w.due,
+      ...askSet(w.ask, w.t).args,
       key,
     )
     .toArray();
 }
 
 /** A stale event still says what the subject was before the changes already pending. */
-function updateSeen(sql: SqlStorage, key: string, seen: Held): void {
+function updateSeen(
+  sql: SqlStorage,
+  key: string,
+  seen: Held,
+  ask: Inbox.AskKind | null | undefined,
+  t: number,
+): void {
+  const set = askSet(ask, t);
   sql
     .exec(
-      "UPDATE slots SET seen_facets = ? WHERE key = ? RETURNING key",
+      "UPDATE slots SET seen_facets = ?" +
+        set.sql +
+        " WHERE key = ? RETURNING key",
       JSON.stringify(seen),
+      ...set.args,
       key,
     )
     .toArray();
@@ -202,10 +251,13 @@ function lookSlot(
   now: Held,
   t: number,
   open: boolean,
+  ask: Inbox.AskKind | null | undefined,
 ): void {
+  const set = askSet(ask, t);
   sql
     .exec(
       "UPDATE slots SET seen_facets = ?, now_facets = ?, updated_at = ?" +
+        set.sql +
         (open
           ? ""
           : ", due = NULL, first_at = NULL, held = 0, by = '[]', watch = NULL, attempts = 0, reach = NULL") +
@@ -213,21 +265,36 @@ function lookSlot(
       JSON.stringify(seen),
       JSON.stringify(now),
       t,
+      ...set.args,
       key,
     )
     .toArray();
 }
 
-/** Reading the subjects: `seen` moves to `now`, and nothing is pending. */
-function readSlots(sql: SqlStorage, keys: readonly string[]): void {
-  for (const key of keys)
-    sql
-      .exec(
-        "UPDATE slots SET seen_facets = now_facets, due = NULL, first_at = NULL, held = 0, by = '[]', watch = NULL, attempts = 0, reach = NULL " +
-          "WHERE key = ? RETURNING key",
-        key,
-      )
-      .toArray();
+/**
+ * Reading a subject: `seen` moves to `now`, and nothing is pending. `ask` is what stands after it
+ * (slots/asks.ts: a review request does, a mention doesn't); `done`, when it was put away (Done), is
+ * the version only something newer is ready after.
+ */
+function readSlot(
+  sql: SqlStorage,
+  key: string,
+  ask: Inbox.AskKind | null | undefined,
+  done: number | null,
+  t: number,
+): void {
+  const set = askSet(ask, t);
+  sql
+    .exec(
+      "UPDATE slots SET seen_facets = now_facets, due = NULL, first_at = NULL, held = 0, by = '[]', watch = NULL, attempts = 0, reach = NULL" +
+        set.sql +
+        (done === null ? "" : ", ask_done = ?") +
+        " WHERE key = ? RETURNING key",
+      ...set.args,
+      ...(done === null ? [] : [done]),
+      key,
+    )
+    .toArray();
 }
 
 type DueRow = {
@@ -531,6 +598,9 @@ type HeardRow = {
   readonly reach: string | null;
   readonly due: number | null;
   readonly firstAt: number | null;
+  readonly subject: string;
+  readonly askDone: number;
+  readonly ask: string | null;
 };
 
 /** The most unacknowledged lines an acknowledgment looks among: the oldest, as they're handed over. */
@@ -560,7 +630,7 @@ function selectHeard(
     .exec<HeardRow>(
       "SELECT key, reason, repo_id AS repoId, fired, delivered, " +
         SAID +
-        " AS said, seen_facets AS seen, now_facets AS now, by, reach, due, first_at AS firstAt " +
+        " AS said, seen_facets AS seen, now_facets AS now, by, reach, due, first_at AS firstAt, subject, ask_done AS askDone, ask " +
         "FROM slots WHERE key = ? AND " +
         scoped.sql,
       key,
@@ -573,18 +643,92 @@ function selectHeard(
 function hearSlot(
   sql: SqlStorage,
   key: string,
-  to: Pick<HeardRow, "delivered" | "seen" | "by" | "reach" | "due" | "firstAt">,
+  to: Pick<
+    HeardRow,
+    "delivered" | "seen" | "by" | "reach" | "due" | "firstAt"
+  > & { readonly ask: Inbox.AskKind | null | undefined; readonly t: number },
 ): void {
+  const set = askSet(to.ask, to.t);
   sql
     .exec(
-      "UPDATE slots SET delivered = ?, seen_facets = ?, by = ?, reach = ?, due = ?, first_at = ? WHERE key = ? RETURNING key",
+      "UPDATE slots SET delivered = ?, seen_facets = ?, by = ?, reach = ?, due = ?, first_at = ?" +
+        set.sql +
+        " WHERE key = ? RETURNING key",
       to.delivered,
       to.seen,
       to.by,
       to.reach,
       to.due,
       to.firstAt,
+      ...set.args,
       key,
+    )
+    .toArray();
+}
+
+/**
+ * The next repository with a ready ask of `kind` (slots_ask), past `after`: undefined starts at the
+ * first, an account's own (null) before any repository's. One seek, a row read, however many wait in
+ * the repository before it. Undefined when there's none.
+ */
+function readyRepo(
+  sql: SqlStorage,
+  kind: Inbox.AskKind,
+  after: number | null | undefined,
+): { readonly repoId: number | null } | undefined {
+  const past =
+    after === undefined
+      ? ""
+      : after === null
+        ? " AND repo_id IS NOT NULL"
+        : " AND repo_id > ?";
+  return sql
+    .exec<{ repoId: number | null }>(
+      "SELECT repo_id AS repoId FROM slots INDEXED BY slots_ask WHERE ask = ?" +
+        past +
+        " ORDER BY repo_id LIMIT 1",
+      kind,
+      ...(after === undefined || after === null ? [] : [after]),
+    )
+    .toArray()[0];
+}
+
+type AskRow = {
+  readonly key: string;
+  readonly repo: string | null;
+  readonly subject: string;
+  readonly reason: string;
+  readonly at: number;
+};
+
+/**
+ * One kind's asks in one repository (null: the account's own), the longest waiting first, at most
+ * `limit`, within the scope and newer than `since` when given: read in the index's order.
+ */
+function readyGroup(
+  sql: SqlStorage,
+  q: {
+    readonly kind: Inbox.AskKind;
+    readonly repoId: number | null;
+    readonly since: number | null;
+    readonly limit: number;
+  },
+  scope: Inbox.Scope | null,
+): AskRow[] {
+  const scoped = scopeTerm(scope);
+  return sql
+    .exec<AskRow>(
+      "SELECT key, repo, subject, reason, ask_at AS at FROM slots INDEXED BY slots_ask " +
+        "WHERE ask = ? AND held = 0 AND repo_id IS ?" +
+        (q.since === null ? "" : " AND ask_at > ?") +
+        " AND " +
+        scoped.sql +
+        " ORDER BY ask_at LIMIT ?",
+      q.kind,
+      q.repoId,
+      ...(q.since === null ? [] : [q.since]),
+      ...scoped.args,
+      q.limit,
     )
     .toArray();
 }
@@ -678,6 +822,7 @@ export type {
   DueRow,
   Held,
   ReadyRow,
+  AskRow,
   SlotRow,
   SlotWrite,
   UnheardRow,
@@ -696,12 +841,15 @@ export {
   hearSlot as hear,
   unackedRings,
   selectHeard,
+  askChange,
   heldOf,
   lookSlot as look,
   nextDue,
   nextWaitEnd,
-  readSlots as read,
+  readSlot as read,
   readySlots as ready,
+  readyGroup,
+  readyRepo,
   rewriteSlot as rewrite,
   selectLine,
   retrySlot as retry,

@@ -13,6 +13,8 @@ Versions are below 1.0. A release that needs something from operators bumps the 
 
 - **Change — each D1 database's tables are made in one step:** the directory's, the fact store's and sign-in's migrations up to now are replaced by one file each, which keeps the last file's name. **Migrations:** a database that's up to date runs nothing. No action needed.
 
+- **New — restore a revoked agent from its page:** **Restore…** is on a revoked agent's page for whoever may restore it, and shows its new token once ([Agents](docs/using/agents.md#revoke-restore-retire)). No action needed.
+- **Change — Change goal… once:** an agent's page offers it under the goal it changes, not again at the top ([Agents](docs/using/agents.md)). No action needed.
 - **New — a Project's status updates:** say whether a Project is On track, At risk, Off track, Inactive or Complete, with a start date, a target date and a note. The newest shows beside its name, and every update is listed on its own page. Updates aren't in the API yet ([Projects](docs/using/projects.md#say-where-it-stands)). No action needed.
 - **New — export a view, and more for a board's columns:** **Export view data** downloads a view as a CSV file. A board column's menu archives every item in it, or deletes the column's option from every view. Groups in a table or on a board fold to their headings ([Projects](docs/using/projects.md#see-it-your-way)). No action needed.
 - **New — an agent that leaves its deliveries untaken:** if a working agent stays connected but leaves something addressed to it untaken for two hours, it reads `unheard` and whoever answers for it is told, as when its plugin stops listening ([docs/api/runners.md](docs/api/runners.md#waking)). No action needed.

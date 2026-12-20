@@ -1,8 +1,8 @@
-// Adding a computer with a code, at the account it will belong to (program
-// projects/runner/plans/join-with-code.md). Whoever may add a computer makes the code and says yes to the
-// computer that answered it, each time signed in to githost themselves: never on a token, nor in a browser a
-// token opened. The person at the computer says yes there. Only then does the computer collect a credential,
-// with the secret it answered with.
+// Adding a computer with a code, at the account it will belong to (the wiki's
+// How-a-persons-computer-runs-agents, "Joining with a code"). Whoever may add a computer makes the code and
+// says yes to the computer that answered it, each time signed in to githost themselves: never on a token,
+// nor in a browser a token opened. The person at the computer says yes there. Only then does the computer
+// collect a credential, with the secret it answered with.
 //
 // Who may is asked three times: as the code is made, at the page's yes, and as the computer collects, because
 // that's when the credential is made. A code that doesn't work is one answer, whatever the reason.
