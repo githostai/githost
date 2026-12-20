@@ -25,6 +25,7 @@ import {
   reposByIds,
   type DirectoryRepo,
 } from "@githost/directory/read";
+import { termsOf } from "@githost/directory/rank";
 import { issueId, nodeId } from "@githost/github-shapes/ids";
 import { repoMinimalShape } from "@githost/github-shapes/repos";
 import type { Account } from "@githost/github-shapes/users";
@@ -62,7 +63,8 @@ export const BOUNDS = {
   // The names, each repository's access and reviews, the people and repositories listed, and the
   // kept page read and the next one kept.
   searchIssues: 1 + 2 * MAX_ISSUE_REPOS + 2 + 2,
-  searchRepositories: 2,
+  // The search and its owners, and, with no words to rank, the kept page read and the next one kept.
+  searchRepositories: 2 + 2,
   searchIndex: 1,
 } as const;
 
@@ -1195,7 +1197,8 @@ function issueShape(
  * them (repo's merged reads, rank=bm25: BM25 over the public corpus, the exact name first), with
  * in:, user: and org:, topic:, and pushed:; sort=updated is the latest push first. GitHub's other sorts
  * (stars, forks, help-wanted-issues) have nothing here to order by: best match, said so as
- * incomplete. Calls: the search (1), the owners (1).
+ * incomplete. Calls: the search (1), the owners (1), and with no words to rank, the kept page read
+ * and the next one kept (2).
  */
 export async function searchRepositories(
   deps: Deps,
@@ -1211,22 +1214,60 @@ export async function searchRepositories(
     asked !== "help-wanted-issues"
   )
     return invalid("sort must be stars, forks, help-wanted-issues or updated");
-  const { page, per, order } = windowOf(query, rankedOrder(query));
+  const token =
+    query.page !== null && KEPT.test(query.page) ? query.page : null;
+  const { page, per, order } = windowOf(
+    token === null ? query : { ...query, page: null },
+    rankedOrder(query),
+  );
   const q = repoQuery(query.q);
   applied(q.ignored);
   const updated = asked === "updated" || q.sort === "updated";
+  // Repo ranks what has words or a topic, and pages that by offset. Anything else it reads in its
+  // own order by cursor, which no page number reaches: so past the first MAX_PER_PAGE, the Link's
+  // next page is a kept number naming where the read stopped, as issue search's is.
+  const ranks = rankedOrder(query) && (q.topic !== null || rankable(q.words));
+  const resumable = rankedOrder(query) && !ranks;
+  if (!resumable && token !== null)
+    return invalid(
+      "This page isn't one this search gave, or was given over ten minutes ago: start again from page 1",
+    );
+  if (resumable && token === null && page * per > MAX_PER_PAGE)
+    return invalid(
+      "Only the first " +
+        String(MAX_PER_PAGE) +
+        " results of this search by number are available: follow its Link header for the rest",
+    );
+  const kept =
+    token === null ? null : await keptOf(deps, token, query, asked, order);
+  if (kept !== null) {
+    const per1 = Math.min(per, MAX_RESULTS - kept.state.at);
+    const answer = await ReadsClient.search(deps.reads, {
+      q: q.words,
+      narrow: narrowed(q, false),
+      cursor: kept.state.cursor,
+      limit: per1,
+      rank: "bm25",
+      ...(updated ? { sort: "updated" } : {}),
+    });
+    return await repositoriesBody(deps, answer.repos, {
+      total: kept.state.total,
+      incomplete: kept.state.incomplete || (answer.omitted ?? 0) > 0,
+      next: await nextKept(deps, query, asked, order, {
+        cursor: answer.cursor,
+        at: kept.state.at + answer.repos.length,
+        total: kept.state.total,
+        incomplete: kept.state.incomplete,
+      }),
+    });
+  }
   const answer = await ReadsClient.search(deps.reads, {
     q: q.words,
-    narrow: {
-      ...(q.in === undefined ? {} : { in: q.in }),
-      ...(q.owner === null ? {} : { owner: q.owner }),
-      ...(q.topic === null ? {} : { topic: q.topic }),
-      ...(q.pushed === undefined ? {} : { pushed: q.pushed }),
-      count: true,
-    },
+    narrow: narrowed(q, true),
     // The ranked read pages by offset over the candidates its stores walk, which are as many on a
-    // deep page as on the first: so each page reads its own. A reversed order reads the window.
-    ...(rankedOrder(query)
+    // deep page as on the first: so each page reads its own. Any other reads the window to this
+    // page's end, at most MAX_PER_PAGE.
+    ...(ranks
       ? {
           cursor: page === 1 ? null : "r" + String((page - 1) * per),
           limit: per,
@@ -1237,21 +1278,103 @@ export async function searchRepositories(
   });
   const read =
     updated && order === "asc" ? [...answer.repos].reverse() : answer.repos;
-  const listed = rankedOrder(query)
-    ? read
-    : read.slice((page - 1) * per, page * per);
+  const listed = ranks ? read : read.slice((page - 1) * per, page * per);
+  const total = answer.total?.count ?? answer.repos.length;
+  const incomplete =
+    answer.total?.capped === true ||
+    (answer.omitted ?? 0) > 0 ||
+    (asked !== null && asked !== "updated") ||
+    (updated && order === "asc" && total > answer.repos.length);
+  return await repositoriesBody(deps, listed, {
+    total,
+    incomplete,
+    ...(resumable
+      ? {
+          next: await nextKept(deps, query, asked, order, {
+            cursor: answer.cursor,
+            at: (page - 1) * per + listed.length,
+            total,
+            incomplete,
+          }),
+        }
+      : {}),
+  });
+}
+
+/** Whether repo ranks `words`: it has terms as the stores index them (too many is repo's 400). */
+function rankable(words: string): boolean {
+  try {
+    return termsOf(words).length > 0;
+  } catch (error) {
+    if (error instanceof RangeError) return true;
+    throw error;
+  }
+}
+
+/** A repository query's narrowing as repo's search takes it, counted on the first page. */
+function narrowed(
+  q: ReturnType<typeof repoQuery>,
+  count: boolean,
+): ReadsClient.SearchQuery["narrow"] {
+  return {
+    ...(q.in === undefined ? {} : { in: q.in }),
+    ...(q.owner === null ? {} : { owner: q.owner }),
+    ...(q.topic === null ? {} : { topic: q.topic }),
+    ...(q.pushed === undefined ? {} : { pushed: q.pushed }),
+    ...(count ? { count: true } : {}),
+  };
+}
+
+/**
+ * The kept number of the page after one a repository search read by cursor, null on the last (or
+ * when it couldn't be kept, which says the results are incomplete only by stopping there).
+ */
+async function nextKept(
+  deps: Deps,
+  query: MetaSearchQuery,
+  sort: string | null,
+  order: "asc" | "desc",
+  at: {
+    readonly cursor: string | null;
+    readonly at: number;
+    readonly total: number;
+    readonly incomplete: boolean;
+  },
+): Promise<string | null> {
+  if (at.cursor === null || at.at >= MAX_RESULTS) return null;
+  return (
+    (await keep(deps, {
+      q: query.q,
+      sort,
+      order,
+      cursor: at.cursor,
+      at: at.at,
+      total: at.total,
+      incomplete: at.incomplete,
+      withheld: [],
+    })) ?? null
+  );
+}
+
+/** A repository search's body: GitHub's, with its next page where it pages by a kept number. */
+async function repositoriesBody(
+  deps: Deps,
+  listed: ReadsClient.SearchAnswer["repos"],
+  found: {
+    readonly total: number;
+    readonly incomplete: boolean;
+    readonly next?: string | null;
+  },
+): Promise<MetaBody> {
   const owners = await accountsByIds(
     deps.directory,
     listed.map((r) => r.ownerId),
   );
-  const total = answer.total?.count ?? answer.repos.length;
+  const iso = (ms: number | null): string | null =>
+    ms === null ? null : new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
   return {
-    total_count: Math.min(total, MAX_RESULTS),
-    incomplete_results:
-      answer.total?.capped === true ||
-      (answer.omitted ?? 0) > 0 ||
-      (asked !== null && asked !== "updated") ||
-      (updated && order === "asc" && total > answer.repos.length),
+    total_count: Math.min(found.total, MAX_RESULTS),
+    incomplete_results: found.incomplete,
     items: listed.map((r) => {
       const o = owners.get(r.ownerId);
       const owner: Account = {
@@ -1259,10 +1382,6 @@ export async function searchRepositories(
         login: r.ownerLogin,
         type: o?.type ?? "User",
       };
-      const iso = (ms: number | null): string | null =>
-        ms === null
-          ? null
-          : new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
       return {
         ...repoMinimalShape(r, {
           origin: deps.origin,
@@ -1280,5 +1399,6 @@ export async function searchRepositories(
         score: 1,
       };
     }),
+    ...(found.next === undefined ? {} : { [NEXT]: found.next }),
   };
 }

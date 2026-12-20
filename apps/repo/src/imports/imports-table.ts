@@ -53,6 +53,8 @@ const IMPORTS_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Write (can()'s reach), then R2's createMultipartUpload; the row and its expiry in one transaction.",
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 10, written: 10 },
   },
   {
     aspect: "imports",
@@ -62,6 +64,8 @@ const IMPORTS_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Write (can()'s reach) and an open import; the part's presigned PUT is local crypto.",
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 10, written: 5 },
   },
   {
     aspect: "imports",
@@ -71,6 +75,8 @@ const IMPORTS_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Write (can()'s reach) and an open import: where RepoService puts a part.",
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 10, written: 5 },
   },
   {
     aspect: "imports",
@@ -80,6 +86,8 @@ const IMPORTS_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Write (can()'s reach), R2's complete, the Tenant's reservation; the receive opened and the push granted.",
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 20, written: 10 },
   },
   {
     aspect: "imports",
@@ -89,6 +97,8 @@ const IMPORTS_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Each update authorized (can()'s reach, the Tenant's role once), then the receive's commit in one transaction, all or nothing. When the engine found githost credentials, the owner's login (the directory, 1) and their hashes on githost-credential-leaked (one sendBatch, 1).",
+    // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 130, written: 75 },
   },
 ];
 

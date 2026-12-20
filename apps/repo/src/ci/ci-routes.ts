@@ -985,6 +985,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Set the CI log retention (members:admin): {days}, 1 to MAX_RETENTION_DAYS, else 422. Applies to logs and logs ZIPs already stored; a shortened one arms ci/prune at once, which deletes the expired ones a batch a step (one EngineService /logs/delete each, in the queue, not here). Ci.LogRetention.",
+    // The setting, and ci/prune armed for the oldest kept log or ZIP, found by index: 9 read and 4
+    // written measured, however many are kept.
+    rows: { read: 12, written: 6 },
   },
   {
     aspect: "ci",

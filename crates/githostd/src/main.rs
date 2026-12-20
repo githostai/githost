@@ -396,9 +396,29 @@ fn run(home: PathBuf, in_container: bool) {
         r2.stop_by_signal();
     });
     r.run().unwrap_or_else(|e| die(e));
+    if let Some(exe) = r.switch_to() {
+        drop(_lock);
+        switch(&exe);
+    }
     if !in_container {
         say_if_still_running(&home);
     }
+}
+
+/// Run the version now installed at `exe` in this one's place, with the same arguments, as the same
+/// process: a service that started this one, or the terminal it runs at, goes on with that one, and
+/// it adopts the sessions this one left running. If it can't be run, this ends as having failed, so
+/// a service starts it again.
+fn switch(exe: &std::path::Path) -> ! {
+    use std::os::unix::process::CommandExt;
+    println!(
+        "githost-runner: another version is installed at {}; going on with it",
+        exe.display()
+    );
+    let e = std::process::Command::new(exe)
+        .args(std::env::args_os().skip(1))
+        .exec();
+    die(format!("running {}: {e}", exe.display()))
 }
 
 /// The commands a session's settings or the container's image name (`cli::INTERNAL`). An argument they
@@ -457,14 +477,21 @@ fn join(home: &std::path::Path, code: Option<String>, host: Option<String>, trus
     };
     let host = host.unwrap_or_else(|| "https://githost.ai".into());
     // What would stop an agent here is said first: a code lasts minutes, and this may take longer.
+    // Where Claude Code's sandbox is installed and doesn't run, the question says what working without it
+    // means, and the yes covers that.
     let env: Vec<_> = std::env::vars().collect();
-    if let Err(why) = githostd::walls::agents_can_start(
-        &config::Config::load(home).unwrap_or_default().claude,
-        &env,
-    ) {
-        die(format!("this computer can't join yet, since {why}"));
-    }
-    let cfg = githostd::join::join(home, &host, &code, trust).unwrap_or_else(|e| die(e));
+    let claude = config::Config::load(home).unwrap_or_default().claude;
+    let ready = githostd::walls::claude_ready(&claude, &env);
+    let no_sandbox = match ready.and_then(|()| match githostd::walls::sandbox_runs(&env) {
+        Ok(()) => Ok(None),
+        Err(githostd::walls::NoSandbox::Fails(why)) => Ok(Some(why)),
+        Err(missing) => Err(missing.refusal()),
+    }) {
+        Ok(n) => n,
+        Err(why) => die(format!("this computer can't join yet, since {why}")),
+    };
+    let cfg = githostd::join::join(home, &host, &code, trust, no_sandbox.as_deref())
+        .unwrap_or_else(|e| die(e));
     if !trust {
         println!(
             "not changing Claude Code's trust (--no-trust): run `githost-runner trust` before the first start, or `claude` once in {} and accept its trust prompt",

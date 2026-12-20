@@ -15,6 +15,11 @@ pub struct Config {
     /// Whether that account is an organization, whose computers are in its own settings.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub organization: bool,
+    /// Whether the person said yes, as the computer joined, to agents running without Claude Code's
+    /// sandbox while it can't run here (`join`). Agents use the sandbox whenever it runs. Only `join` sets
+    /// it, after telling them what it means.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub without_sandbox: bool,
     /// Sessions running at once, at most. githost never sends more; the runner refuses past it too.
     pub capacity: usize,
     /// Where agents' folders live (one per agent, kept across its sessions). Default `<home>/agents`.
@@ -62,6 +67,9 @@ pub struct Config {
     pub tick_secs: u64,
     /// Seconds between full reports to githost.
     pub report_secs: u64,
+    /// Seconds between looks at a Remote Control link whose state is known: each starts Claude Code to
+    /// read the session's terminal. One whose state isn't known yet is looked for at each tick.
+    pub link_look_secs: u64,
     /// Seconds by which a session's MCP must have asked for its token, from its launch or, where it
     /// was told something, from when it asks its model.
     pub wake_check_secs: u64,
@@ -117,6 +125,7 @@ impl Default for Config {
             host: String::new(),
             account: None,
             organization: false,
+            without_sandbox: false,
             capacity: 4,
             root: None,
             helper: None,
@@ -135,6 +144,7 @@ impl Default for Config {
             transcripts: true,
             tick_secs: 15,
             report_secs: 240,
+            link_look_secs: 60,
             wake_check_secs: 60,
             begin_secs: 180,
             begin_most_secs: 600,

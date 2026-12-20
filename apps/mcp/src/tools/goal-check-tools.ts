@@ -130,6 +130,9 @@ const readyFor = (ctx: ToolContext): Promise<ReadyShape> =>
             ),
           READS_PURPOSE,
         ),
+      accountId: ctx.principal.id,
+      // It gives each ask's title and never the words written there.
+      names: undefined,
     },
     { kinds: OWED, limit: MAX_OWED },
   );

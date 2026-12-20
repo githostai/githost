@@ -29,6 +29,8 @@ interface ProjectPorts {
     ownerId: number,
     repos: readonly number[],
     how: Projects.OwnersAsk,
+    /** The Project's teams, for its owner's Tenant to say which the caller is in. */
+    teams: readonly number[],
   ) => Promise<Projects.StandingAnswer & Partial<Projects.OwnersAsked>>;
   /**
    * Ask the next owners of `repos` (up to MAX_OWNERS_ASKED) that have no remembered answer for the
@@ -163,6 +165,12 @@ interface ProjectPorts {
     newest: StatusFacts,
     at: number,
   ) => Promise<void>;
+  /** The directory's copy of the teams it gives a role, for each team's page. */
+  readonly teamsTold: (
+    id: number,
+    ownerId: number,
+    teams: readonly Projects.TeamCollaborator[],
+  ) => Promise<void>;
   /** The directory forgets the Project. */
   readonly indexRelease: (id: number) => Promise<void>;
   /** The directory links or unlinks a repository. */
@@ -226,13 +234,19 @@ async function roleOf(
   readonly role: Projects.ProjectRole | "none";
   readonly readable: Readable;
 }> {
+  // Its teams, for a signed-in caller of an organization's Project: the Tenant says which they're in.
+  const teams =
+    ctx.caller === undefined || p.ownerType !== "Organization"
+      ? []
+      : ProjectsSql.selectTeamCollaborators(ctx.sql).map((t) => t.teamId);
   const answer: Projects.StandingAnswer & Partial<Projects.OwnersAsked> =
     ctx.caller === undefined && repos.length === 0
-      ? { standing: "outside", readable: [], unasked: [], cap: null }
+      ? { standing: "outside", readable: [], unasked: [], cap: null, teams: [] }
       : await ctx.ports.standing(
           p.ownerId,
           repos.slice(0, Projects.MAX_STANDING_REPOS),
           how,
+          teams,
         );
   const readable: Readable = Object.assign(new Set(answer.readable), {
     unasked: new Set(answer.unasked),
@@ -257,19 +271,27 @@ async function roleOf(
     ctx.caller === undefined
       ? undefined
       : ProjectsSql.selectCollaboratorRole(ctx.sql, ctx.caller.id);
+  // A named role, cut to what the caller's token gives (the cap), whether it's the caller's own
+  // or a team's: a fine-grained token without the Projects permission gets neither.
   const cap = answer.cap;
-  const own =
-    named === undefined || cap === null
-      ? named
+  const capped = (
+    r: Projects.ProjectRole | undefined,
+  ): Projects.ProjectRole | undefined =>
+    r === undefined || cap === null
+      ? r
       : cap === "none"
         ? undefined
-        : cap === "read" && Projects.ROLE_RANK[named] > Projects.ROLE_RANK.read
+        : cap === "read" && Projects.ROLE_RANK[r] > Projects.ROLE_RANK.read
           ? cap
-          : named;
-  const best =
-    own !== undefined && Projects.ROLE_RANK[own] > Projects.ROLE_RANK[role]
-      ? own
-      : role;
+          : r;
+  const own = capped(named);
+  // A team's role, for a person in it (the Tenant names no team for an agent).
+  const team = capped(ProjectsSql.selectTeamRole(ctx.sql, answer.teams));
+  const best = [own, team].reduce<Projects.ProjectRole | "none">(
+    (a, b) =>
+      b !== undefined && Projects.ROLE_RANK[b] > Projects.ROLE_RANK[a] ? b : a,
+    role,
+  );
   if (p.public && Projects.ROLE_RANK[best] < Projects.ROLE_RANK.read)
     return { role: "read", readable };
   return { role: best, readable };
@@ -3436,6 +3458,48 @@ async function updateCollaborators(
     collaborators: ProjectsSql.selectCollaborators(ctx.sql).filter(
       (c) => !gone.has(c.person.id),
     ),
+    teams: ProjectsSql.selectTeamCollaborators(ctx.sql),
+  };
+}
+
+/**
+ * PUT /collaborators/teams: an admin's, on an organization's Project (422 else: a person has no
+ * teams). Each set gives one of the organization's teams a role here, or takes it away ("none"); a
+ * member of the team then holds at least that role, as a person. The web names the team from the
+ * organization's own list, so an id that isn't one of its teams is one nobody is in, and grants
+ * nothing. The answer is every collaborator and team after it. The Tenant (1), then the directory's
+ * copy for the team's page (1).
+ */
+async function updateTeamCollaborators(
+  ctx: ProjectContext,
+  sets: readonly Projects.TeamCollaboratorSet[],
+): Promise<Projects.FramedCollaborators> {
+  const { project } = await allowed(ctx, "admin");
+  if (project.ownerType !== "Organization")
+    invalid("only an organization's Project gives its teams a role");
+  const after = new Map(
+    ProjectsSql.selectTeamCollaborators(ctx.sql).map((t) => [t.teamId, t.role]),
+  );
+  for (const x of sets)
+    if (x.role === "none") after.delete(x.teamId);
+    else after.set(x.teamId, x.role);
+  if (after.size > Projects.MAX_TEAM_COLLABORATORS)
+    invalid(
+      `a Project gives at most ${String(Projects.MAX_TEAM_COLLABORATORS)} teams a role`,
+    );
+  ProjectsAudit.act(
+    ctx.storage,
+    { actor: ctx.actor, ownerId: project.ownerId, now: ctx.now },
+    () => {
+      ProjectsSql.setTeamCollaborators(ctx.sql, sets, ctx.now);
+    },
+  );
+  const teams = ProjectsSql.selectTeamCollaborators(ctx.sql);
+  await ctx.ports.teamsTold(project.id, project.ownerId, teams);
+  return {
+    ...framed(ctx),
+    collaborators: ProjectsSql.selectCollaborators(ctx.sql),
+    teams,
   };
 }
 
@@ -3446,6 +3510,7 @@ async function access(ctx: ProjectContext): Promise<Projects.FramedAccess> {
     ...framed(ctx),
     role,
     collaborators: ProjectsSql.selectCollaborators(ctx.sql),
+    teams: ProjectsSql.selectTeamCollaborators(ctx.sql),
   };
 }
 
@@ -3471,6 +3536,7 @@ async function setBaseRole(
     ...framed(ctx),
     role,
     collaborators: ProjectsSql.selectCollaborators(ctx.sql),
+    teams: ProjectsSql.selectTeamCollaborators(ctx.sql),
   };
 }
 
@@ -4515,6 +4581,7 @@ async function checkOwners(
 export {
   refusal,
   checkOwners,
+  updateTeamCollaborators,
   grid,
   access,
   setBaseRole,

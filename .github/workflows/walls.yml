@@ -53,7 +53,9 @@ jobs:
       # The version the agents' image has (crates/githostd/Dockerfile).
       - name: Claude Code
         run: |
-          npm install -g "$(grep -o '@anthropic-ai/claude-code@[0-9.]*' crates/githostd/Dockerfile | head -1)"
+          v=$(sed -n 's/^ARG CLAUDE_CODE=\([0-9][0-9.]*\)$/\1/p' crates/githostd/Dockerfile)
+          test -n "$v" || { echo "no ARG CLAUDE_CODE=<version> in crates/githostd/Dockerfile" >&2; exit 1; }
+          npm install -g "@anthropic-ai/claude-code@$v"
           claude --version
       - name: Sandbox
         if: runner.os == 'Linux'
@@ -61,7 +63,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends bubblewrap socat
           # Ubuntu's own profile lets bubblewrap start, but not the step Claude Code takes inside it. This
-          # is the one Claude Code's documentation gives, in its place.
+          # is the one Claude Code's documentation gives, in its place. Only because this machine is thrown away
+          # with the job: on a computer that lasts, it weakens Ubuntu's protection for every program (#332).
           ls /etc/apparmor.d | grep -i -e bwrap -e userns || true
           # Ubuntu's own, kept for the sandbox check below, which puts it back.
           [ -e /etc/apparmor.d/bwrap-userns-restrict ] && cp /etc/apparmor.d/bwrap-userns-restrict "$RUNNER_TEMP/"
@@ -106,6 +109,8 @@ jobs:
           WALLS_SANDBOX=restricted cargo test --locked -p githostd --test walls the_sandbox_check_agrees -- --ignored --nocapture
           # Every command fails there in Claude Code's words, and githost-runner stops the session (githost#485).
           WALLS_SANDBOX=restricted cargo test --locked -p githostd --test e2e a_session_in_claude_codes_own_sandbox -- --ignored --nocapture
+          # There, where the person said yes at join, an agent works without it, and nothing waits on a prompt (#332).
+          WALLS_SANDBOX=restricted cargo test --locked -p githostd --test walls where_the_sandbox_cant_start -- --ignored --nocapture
           # A copy of bubblewrap first on PATH, which Ubuntu's profile doesn't name, with the restriction off:
           # that one runs, and the system's still can't.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0

@@ -19,6 +19,8 @@ await readFile(commitWasm).catch(() => {
 
 await testsTurn();
 
+const METERED = process.env["GITHOST_ROW_METER"] === "1";
+
 export default defineConfig({
   // The Workers pool resolves `../../build/commit.wasm` from the wrong directory; pin it.
   resolve: {
@@ -36,6 +38,8 @@ export default defineConfig({
     setupFiles: [
       "./test/facts-setup.ts",
       "../../packages/lib/test/workerd/queue-forget.ts",
+      // GITHOST_ROW_METER=1: each use's rows, printed for tests/system/rows-from-units.ts.
+      ...(METERED ? ["../../packages/lib/test/workerd/rows-collect.ts"] : []),
     ],
   },
   plugins: [
@@ -82,6 +86,7 @@ export default defineConfig({
           throw new Error(`tests reach no network: ${req.method} ${req.url}`);
         },
         bindings: {
+          ...(METERED ? { GITHOST_ROW_METER: "1" } : {}),
           SERVICE_KEYS: TEST_KEYS.repoPrivate,
           // A fixed test ring: a repository list seals a cursor that stops on a hidden row under it.
           DATA_KEYS: JSON.stringify([

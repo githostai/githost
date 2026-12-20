@@ -57,6 +57,15 @@ export const accountNodeId = (type: AccountType, id: number): string =>
     (type === "Organization" ? "O" : type === "Bot" ? "BOT" : "U") + "_" + id,
   ).replace(/=+$/, "");
 
+/**
+ * An account's page: a person's or an organization's at `/<login>`, an agent's at `/agents/<owner>/<name>`, as the
+ * web's own links are. Its slash stays a slash: `/<owner>%2F<name>` is no page.
+ */
+const profilePath = (login: string): string =>
+  login.includes("/")
+    ? "/agents/" + login.split("/").map(encodeURIComponent).join("/")
+    : "/" + encodeURIComponent(login);
+
 /** GitHub's "simple user": an owner, an actor, a collaborator. */
 export function simpleUser(origin: string, a: Account) {
   const login = encodeURIComponent(a.login);
@@ -74,7 +83,7 @@ export function simpleUser(origin: string, a: Account) {
     avatar_url: origin + "/avatars/" + login,
     gravatar_id: "",
     url: api,
-    html_url: origin + "/" + login,
+    html_url: origin + profilePath(a.login),
     followers_url: users + "/followers",
     following_url: users + "/following{/other_user}",
     gists_url: users + "/gists{/gist_id}",

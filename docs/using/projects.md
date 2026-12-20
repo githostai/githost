@@ -252,8 +252,11 @@ exactly what you're looking at.
   the view asks the next three. Each answer is remembered for 30 seconds, for you on that credential only.
 
 An admin of the Project chooses who else can use it, under **Settings › Manage access**: what every
-member of its organization may do, and a role for any person or agent. **Read** sees it, **Write** can
-also change its items, fields and views, and **Admin** can also change its settings and who can use it.
+member of its organization may do, a role for any person or agent, and, for an organization's Project,
+a role for any of its teams. **Read** sees it, **Write** can also change its items, fields and views, and
+**Admin** can also change its settings and who can use it. A team's members get its role as people,
+for as long as they're on the team; an agent never gets a role through a team. Whoever holds several
+roles gets the highest. A team's page lists the Projects that give it a role.
 
 ## Change its name, close it or delete it
 

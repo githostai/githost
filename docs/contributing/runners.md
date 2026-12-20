@@ -64,6 +64,8 @@ On the computer's side, only an answered ping proves a connection: writes into a
 
 In a container there's one agent, and the container is the wall. On a person's computer, Claude Code's sandbox holds each session's shell, and `githostd guard`, a hook, decides each call of Claude Code's own tools. `walls.rs` opens with how each way in is closed.
 
+**Where the sandbox can't run, agents run without it, if the person said yes.** On Ubuntu 24.04 and later Claude Code's sandbox can't start, because Claude Code ignores `sandbox.seccomp.applyPath`, which would let it run under Ubuntu's restriction on user namespaces ([#332](https://githost.ai/githost/githost/issues/332)); and elsewhere it can fail for reasons of the computer's own. Where bubblewrap is installed and doesn't start, `join`'s one question says what working without the sandbox means, and its yes is kept as `without_sandbox` in `config.json`. Then `check_sandbox` lets a session start with the sandbox off and everything else the same: the guard, the denied tools, and `Bash` allowed, so nothing waits on a prompt. The computer's page says its agents run without the sandbox while they do. The check runs before every start, so a sandbox that runs again is used again. Where bubblewrap or socat isn't installed, installing them is the answer, and nothing is asked. A computer that joined without the yes is refused, and told that leaving and joining again asks.
+
 `tests/walls.rs` is the proof: a real Claude Code, with made-up credentials, on Linux and a Mac. `walls.yml` runs it. **Run it before you merge a change to the walls, to how a session starts, or to the plugin's hooks.** These have caught us out (Claude Code 2.1.348):
 
 - The read rules go to the sandbox too. A Mac's takes only so many, and past that no command runs at all.
@@ -110,6 +112,7 @@ So **any code that looks at a clone has to allow for one that isn't back yet.** 
 A stop, a retirement and a renewal push what the agent hadn't pushed (`ended.rs`). githostd reads the clone as data and runs none of its git configuration or hooks, since the agent could have written those.
 
 - **When githost says to wait, githostd waits and asks again,** for up to five minutes over the session's repositories. What it still can't push stays in the agent's folder.
+- **What githost won't take is kept as a bundle in the agent's folder,** under `.githost-kept`, so a person can fetch from it. That covers a repository the agent may only read: the clone is compared with what it last fetched, and one with nothing new in it is left alone.
 - **The agent's person is told when work couldn't be pushed,** and whether its folder was saved. When everything was pushed, a folder that couldn't be saved is only logged.
 - **A renewal checks budget, room and disk before it ends the old session.** githost counts it only when githostd says the old session ended. Otherwise the old one carries on as it was.
 
@@ -121,6 +124,7 @@ githostd reports when something changes, with a keepalive every few minutes. Mos
 - **The harness's own words never reach people.** They're part of the transcript, which few may read, while many may read why a session is asleep. githostd sends a fixed sentence for each cause, and `packages/lib/src/failed-turn.ts` drops anything else, since a runner is a program on somebody's computer.
 - **A session asleep is `waiting`, never failed,** even with its budget spent. Funding it carries it on.
 - **The model somebody chose and the one that ran are kept apart.** With one value, an inherited model would look chosen. githost keeps no list of models, so a mistyped one is accepted, and the session says so.
+- **Whether a Remote Control link is live is read from what Claude Code prints,** about once a minute, and reported only when it changes. Claude Code prints nothing about some drops, so githost can call a link live when it isn't. The causes are in `packages/lib/src/remote-control.ts`, and a test in `harness.rs` holds githostd's to that list.
 
 A transcript goes up when a turn ends, and during a turn only while someone has the session's page open.
 
@@ -138,21 +142,22 @@ An agent in githost's containers has one machine, and githost answers GitHub's [
 
 ## What's missing
 
-- **A computer takes agents, not workflow jobs.** Every CI job runs in githost's own containers.
-- **A start nobody takes is looked at again after 15 minutes** (`jobs/untaken-actor.ts`). It isn't offered to another of the person's computers.
+- **A computer takes agents, not workflow jobs.** Every CI job runs in githost's own containers. [#463](https://githost.ai/githost/githost/issues/463) is about that.
+- **A start nobody takes is looked at again after 15 minutes** (`jobs/untaken-actor.ts`). It isn't offered to another of the person's computers ([#237](https://githost.ai/githost/githost/issues/237)).
 - **A container is slow to wake next to a computer,** which keeps its folder. [#230](https://githost.ai/githost/githost/issues/230) is about that.
 
 ## Building and releasing githost-runner
 
 `release.yml` is started by hand, with a version. It installs the packed program with Homebrew on machines without Rust, and takes it from joining to leaving against a served githost. Run with `draft`, it then leaves a draft release for a person to publish. Its tag is `runner-v<version>`, because `v…` tags are the server's releases.
 
-Beside that, it follows the guide (`tests/runner/guide.ts`) the way somebody who already uses Claude Code would. Claude Code is installed by its own installer, with a hook, a plugin, a trusted project and a background session of the person's own running throughout. The commands come from `docs/using/agents.md` itself, in its order. Every difference left in the home folder after `leave`, and again after `brew uninstall` with the agents' folders deleted, has to have a reason, or it's a fault. On a Mac it checks the Keychain by entry name too. The release waits for it. On Linux it walks a system like Debian or Fedora, without Ubuntu's restriction on user namespaces or its own profile for bubblewrap, since the guide says agents don't work on Ubuntu 24.04 and later yet.
+Beside that, it follows the guide (`tests/runner/guide.ts`) the way somebody who already uses Claude Code would. Claude Code is installed by its own installer, with a hook, a plugin, a trusted project and a background session of the person's own running throughout. The commands come from `docs/using/agents.md` itself, in its order. Every difference left in the home folder after `leave`, and again after `brew uninstall` with the agents' folders deleted, has to have a reason, or it's a fault. On a Mac it checks the Keychain by entry name too. The release waits for it. On Linux it walks a system like Debian or Fedora, without Ubuntu's restriction on user namespaces or its own profile for bubblewrap, where Claude Code's sandbox runs. Ubuntu 24.04 and later, where it can't and agents run without it, is walked by `walls.yml` with a real Claude Code (`where_the_sandbox_cant_start_an_agent_works_without_it_unattended` in `tests/walls.rs`).
 
 - **A download can be checked as ours.** A release has `SHA256SUMS` and GitHub's signed record of the workflow and commit that built each archive (`gh attestation verify`). Only a release says a plain version, and any other build says `-dev`.
 - **Homebrew installs it from a tap of ours.** The formula holds the sums, and on Linux it brings what Claude Code's sandbox needs, bubblewrap and socat. A script for Linux without Homebrew is missing ([#334](https://githost.ai/githost/githost/issues/334)).
 - **githost's plugin is inside the program,** written to a folder named for a hash of its contents, so a running session keeps the plugin it began with.
 - **An upgrade mustn't break running sessions.** Their settings name the program by path and run its `guard` and `credential` commands. So it names itself by the path it was run as, not the version's folder that an upgrade deletes, and those commands' arguments have to mean the same in the next version.
 - **The service file is ours, not Homebrew's.** By default systemd kills everything in a service's group, so each restart would end every agent mid-command. Ours sets `KillMode=process`, and `AbandonProcessGroup` on a Mac. It carries only `PATH` and `CLAUDE_CONFIG_DIR`, since the rest of a shell's environment may hold secrets.
-- **It never updates itself.** Homebrew wouldn't know, and a program that fetches and runs new code unasked is a lot to trust.
+- **It never fetches an update, but it uses one.** Homebrew wouldn't know, and a program that fetches and runs new code unasked is a lot to trust. What the person installed is another matter: at each keepalive it asks the program at the path it was run as for its `--version`. When that's another version, the loop ends at the first moment with no job in flight and no answer owed, and the process `exec`s that program with the same arguments. launchd, systemd or the terminal goes on with it, and it adopts the running sessions as any restart does. It switches once for each installed version (`<home>/upgraded-to`), so a copy whose `--version` says something other than what it runs as isn't run again and again. Containers never switch.
+- **Its report says its versions:** the one running, the one installed at that path, and Claude Code's. A computer's page says when the first two differ, or when Claude Code is older than `walls.rs` `OLDEST`, with the command that fixes it.
 - **There's no browser download.** A Mac opens a program downloaded in a browser only if it's signed. One installed by Homebrew doesn't need to be.
 - **Windows means WSL 2.** Claude Code has no sandbox on native Windows, so half of the walls would be missing.

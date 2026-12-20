@@ -1694,6 +1694,22 @@ async function tenantHome(
   ).json<Listing.Home>();
 }
 
+/** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */
+async function tenantAgentsSaid(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  q: { readonly creatorId: number | null; readonly limit: number },
+): Promise<Listing.Said> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/agents/said" + query({ creatorId: q.creatorId, limit: q.limit }),
+    )
+  ).json<Listing.Said>();
+}
+
 /** `POST /agents/startable` (repo `startable`): whether a mod could start each of ≤64 agents now, for one reader. */
 async function tenantStartable(
   access: Tenant.DomainAccess,
@@ -1841,16 +1857,20 @@ async function getStanding(
 }
 
 /**
- * `POST /projects/standing` (a principal's seal, or none): the caller's standing, and which of a
- * Project's items' repositories it reads here.
+ * `POST /projects/standing` (a principal's seal, or none): the caller's standing, which of a
+ * Project's items' repositories it reads here, and which of the Project's teams it's in.
  */
 async function postStanding(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   repos: readonly number[],
+  teams: readonly number[] = [],
 ): Promise<Projects.StandingAnswer> {
   return (
-    await callTenant(access, ref, "POST", "/projects/standing", { repos })
+    await callTenant(access, ref, "POST", "/projects/standing", {
+      repos,
+      teams,
+    })
   ).json<Projects.StandingAnswer>();
 }
 
@@ -2263,6 +2283,7 @@ export {
   tenantAccountsWhich as accountsWhich,
   tenantFeedAgents as feedAgents,
   tenantHome as home,
+  tenantAgentsSaid as agentsSaid,
   tenantIncidents as incidents,
   tenantListing as listing,
   tenantSpend as spend,
