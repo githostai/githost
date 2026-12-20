@@ -336,6 +336,8 @@ export class GitHub {
 // ---- the run ----
 
 export interface Config {
+  /** The public repository on the instance that the checks read, `owner/name`. */
+  reads: string;
   host: string;
   drill: boolean;
   runUrl: string;
@@ -505,11 +507,47 @@ export function env(name: string, fallback?: string): string {
 export const pause = (ms: number): Promise<void> =>
   new Promise((r) => setTimeout(r, ms));
 
+/** githost's public mirror, whose watch is githost.ai's. */
+const MIRROR = "githostai/githost";
+
+/**
+ * Which instance to watch, and the repository on it to read. Only githost's mirror has a default: anywhere
+ * else, one left unset or mistyped would be a watch that looks well and is watching githost.ai.
+ */
+export function watched(
+  repo: string,
+  vars: Readonly<Record<string, string | undefined>>,
+): { host: string; reads: string } {
+  const own = repo === MIRROR;
+  const read = (name: string, ours: string, shape: RegExp, like: string) => {
+    const v = vars[name] ?? "";
+    if (v === "" && own) return ours;
+    if (shape.test(v)) return v;
+    throw new Error(
+      `${name} ${v === "" ? "isn't set" : `is ${JSON.stringify(v)}`}: set it to ${like}, as a variable of ${repo} (docs/selfhost/watch.md)`,
+    );
+  };
+  return {
+    host: read(
+      "WATCH_HOST",
+      "https://githost.ai",
+      /^https:\/\/[^/\s]+$/,
+      "your instance's address, such as https://git.example.com",
+    ),
+    reads: read(
+      "WATCH_REPO",
+      "githost/githost",
+      /^[^/\s]+\/[^/\s]+$/,
+      "a public repository on your instance, as owner/name",
+    ),
+  };
+}
+
 /** What the workflow set. */
 export function configured(): Config {
   const repo = env("GITHUB_REPOSITORY");
   return {
-    host: env("WATCH_HOST", "https://githost.ai"),
+    ...watched(repo, process.env),
     drill: env("WATCH_DRILL", "0") === "1",
     runUrl: `${env("GITHUB_SERVER_URL", "https://github.com")}/${repo}/actions/runs/${env("GITHUB_RUN_ID", "0")}`,
     github: new GitHub(
@@ -552,7 +590,7 @@ export async function check(cfg: Config): Promise<void> {
   const serving = await look(
     SERVING,
     cfg.drill ? env("WATCH_BASE", `${cfg.host}/watch-drill`) : cfg.host,
-    checks(env("WATCH_REPO", "githost/githost")),
+    checks(cfg.reads),
   );
   // An instance that's down can't say how old its backup is, and its outage is already told.
   if (!cfg.drill && serving.state === "up" && hours > 0)

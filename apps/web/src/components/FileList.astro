@@ -31,7 +31,7 @@ const lastOf = (name: string): Commit | null => {
 };
 const headline = (c: Commit) => c.message.split("\n", 1)[0] ?? "";
 // A row the walk didn't reach has no commit rather than a wrong one: a quiet "older" in its date
-// column, linking to the entry's history, and its hover says how far the walk went (design-head).
+// column, linking to the entry's history, and its hover says how far the walk went.
 const unreached = commits !== null && !commits.complete;
 const olderTitle = commits?.scanned !== undefined ? `Last changed before the newest ${commits.scanned.toLocaleString("en")} commits on this branch` : "Last changed before the commits read here";
 const sorted = [...entries].sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === "tree" ? -1 : 1));

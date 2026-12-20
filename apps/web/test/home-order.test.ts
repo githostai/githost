@@ -27,6 +27,10 @@ const facts = (number: number, title: string, state: "open" | "closed") => ({
   labels: [],
   milestone: null,
   parent: null,
+  parentTitle: null,
+  draft: false,
+  linkedPulls: [],
+  reviewers: [],
   subIssues: { total: 0, completed: 0 },
   createdAt: 1,
   updatedAt: 1,
@@ -45,6 +49,7 @@ const item = (
   archivedAt: null,
   createdAt: 1,
   updatedAt: 1,
+  movedAt: null,
   values: todo ? [{ fieldId: 9, kind: "option", optionId: "t" }] : [],
 });
 
@@ -84,6 +89,7 @@ function framed(
       },
     ],
     page: { rows, total: rows.length, after },
+    unasked: false,
   };
 }
 

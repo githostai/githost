@@ -218,7 +218,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The instance's restore from a backup: after the caller and auth's site-admin (1), the engine's GET /restore on S(api, restore) for them (1). 200 {running, last: {id, by, source: {host, dir}, startedAt, step, counts, starts, ended?} | null, failed: [{what, error}], wasPublic}; failures name repositories and accounts.",
+      "The instance's restore from a backup: after the caller and auth's site-admin (1), the engine's GET /restore on S(api, restore) for them (1). 200 {running, last: {id, by, source: {host, dir}, startedAt, step, counts, starts, ended?} | null, failed: [{what, error}], wasPublic, joinWas}; failures name repositories and accounts.",
   },
   {
     aspect: "admin",
@@ -346,6 +346,15 @@ const ADMIN_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 4,
     summary:
       "{role, refs?, paths?, giverRoot?}: a direct grant restored from a backup, with no invitation; giverRoot (an agent, owner/name) the first agent of its own tree that gave it, so it still counts as its maker in a required review, 422 when it isn't the agent or one above it (the repository as `owner%2Fname`, an agent as `owner/name`). After the caller and auth's site-admin (1): the repository and grantee from the directory's primary (1), its Tenant (1), the Tenant's PUT /reach/restore (1). 200 {name, role, refs, paths, restore: true}. `{role: null}` shuts an agent out again as the backup had it: 200 {name, role: null, restore: true}. 400 for a malformed grant, or a person shut out; 404 for no such repository, user or agent.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/repos/:repo/statuses/names",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{seqs, repositories: [{was, name}]}, at most 100 of each: which repository here each one that restored statuses name is, by its id and name in the backup. Only the instance's own restore (403 `restore-only` for anyone else). After the caller and auth's site-admin (1): the repositories from the directory's primary (1), the repository's POST /statuses/names on S(api, instance-restore) (1). 200 {named}; 400 a malformed body; 404 no such repository.",
   },
   // An organization as a backup reads it and a restore puts it back (admin/admin-orgs.ts).
   {
@@ -1272,18 +1281,18 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/orgs/:org/projectsV2/:project_number/views/:view_number/items",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 5,
     summary:
-      "A page of the view's items, its filter applied, in its order (fields, per_page, after): the directory (1), the Project's GET /views/:n/items (1), and what its items' issues say now, its GET /items/texts (1).",
+      "A page of the view's items, its filter applied, in its order (fields, per_page, after): the directory (1), the Project's GET /views/:n/items (1, and up to 2 more while a filtered or sorted view has owners left to check; 202 and an empty page when some still are), and what its items' issues say now, its GET /items/texts (1).",
   },
   {
     aspect: "projects",
     method: "GET",
     path: "/api/v3/users/:username/projectsV2/:project_number/views/:view_number/items",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 5,
     summary:
-      "As the org's: the directory (1), the Project's GET /views/:n/items (1), and what its items' issues say now, its GET /items/texts (1).",
+      "As the org's: the directory (1), the Project's GET /views/:n/items (1, and up to 2 more while a filtered or sorted view has owners left to check; 202 and an empty page when some still are), and what its items' issues say now, its GET /items/texts (1).",
   },
   {
     aspect: "projects",
@@ -4775,7 +4784,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 7,
     summary:
-      "{text}: an agent says what it's on, in its own words, naming the issue in them (what an older client sends beside them, `issue` and `assuming`, is said in the text). The repositories it names as the agent reads them (1, only with an issue), its home Tenant's POST /statuses (1), then a copy for the issue's repository and for each other one it names (≤5, only with an issue). 201, with `readers` saying who can read it. 403 for a person, 422 for a repository it can't read.",
+      "{text}: an agent says what it's on, in its own words, naming the issue in them. The repositories it names as the agent reads them (1, only with an issue), its home Tenant's POST /statuses (1), then a copy for the issue's repository and for each other one it names (≤5, only with an issue). 201, with `readers` saying who can read it. 403 for a person, 422 for a repository it can't read.",
   },
   {
     aspect: "principals",

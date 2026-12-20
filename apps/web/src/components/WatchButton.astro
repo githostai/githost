@@ -1,11 +1,13 @@
 ---
 /**
- * Watch, on a page showing a file, folder, project or board: hear when someone else changes what
- * it shows, once, until you read it (docs/api/record.md "Watches"). The glob comes from the page,
- * so nobody types one. The bell, since what it gives is a notification (the eye is a file's Preview). A toggle: "Watch" when you aren't, "Watching" (pressed) when you are, with
- * what it covers in its title. Signed in only. Settings › Watching lists every watch.
+ * Watch a file, a folder or all of a branch's files: hear when someone else changes what the page
+ * shows, once, until you read it (docs/api/overlaps.md "Watches"). Its words always say it's files:
+ * the repository's own Watch, in its header, is about issues and pull requests (githost/githost#205).
+ * The glob comes from the page, so nobody types one. The eye, as the header's Watch. A toggle: "Watch
+ * folder" when you aren't, "Watching folder" (pressed) when you are, with what it covers in its
+ * title. Signed in only. Settings › Watching lists every watch.
  *
- * @example <WatchButton repo="acme/app" glob="projects/web/" watching={false} what="projects/web" />
+ * @example <WatchButton repo="acme/app" glob="src/web/**" watching={false} what="src/web" />
  */
 import Button from "./Button.astro";
 import { repoPath } from "../lib/format";
@@ -27,6 +29,7 @@ interface Props {
 const { repo, glob, ref, base, watching, what, size = "sm" } = Astro.props;
 const back = Astro.url.pathname + Astro.url.search.replace(/([?&])watch_error=[^&]*&?/, "$1").replace(/[?&]$/, "");
 const on = ref !== undefined ? ` on ${ref}` : "";
+const kind = glob === "**" ? "files" : glob.endsWith("/**") ? "folder" : "file";
 // A refusal from the watch route (a full repository, a path it won't take), said beside the button.
 const error = Astro.url.searchParams.get("watch_error");
 ---
@@ -37,12 +40,17 @@ const error = Astro.url.searchParams.get("watch_error");
     <input type="hidden" name="back" value={back} />
     <input type="hidden" name="base" value={base} />
     <input type="hidden" name="action" value={watching ? "unwatch" : "watch"} />
-    <Button type="submit" size={size} icon="bell" aria-pressed={watching ? "true" : "false"} title={watching ? `Watching ${what}${on}: you hear when someone else changes it. Unwatch.` : `Hear when someone else changes ${what}${on}`} class="watch-btn">{watching ? "Watching" : "Watch"}</Button>
+    <Button type="submit" size={size} icon="eye" aria-pressed={watching ? "true" : "false"} title={watching ? `Watching ${what}${on}: you hear when someone else changes it. Unwatch.` : `Hear when someone else changes ${what}${on}`} class="watch-btn"><span class="watch-words">{`${watching ? "Watching" : "Watch"} ${kind}`}</span></Button>
   </form>
 )}
 {Astro.locals.me !== null && error !== null && <span class="watch-err small" role="alert">Not watched: {error}</span>}
 <style>
   .watch-form { display: inline; }
   .watch-err { color: var(--fg-danger); }
+  /* A file's bar is full on a phone: the eye alone, as the outline's button beside it; its words stay for a screen reader. */
+  @media (max-width: 639px) {
+    :global(.fh) .watch-form :global(.watch-btn) { inline-size: var(--control-sm); padding-inline: 0; justify-content: center; }
+    :global(.fh) .watch-words { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
   .watch-form :global(.watch-btn[aria-pressed="true"]) { background: var(--bg-accent-subtle); border-color: var(--fg-accent); color: var(--fg-accent); }
 </style>

@@ -619,6 +619,7 @@ function goalAnswer(s: Sent): Goal.View {
             claim: null,
           },
     lastCall: null,
+    met: null,
     mayCall: false,
   };
 }
@@ -2315,33 +2316,21 @@ describe("each tool", () => {
     ]);
   });
 
-  it("status says in its words what a session started before it was just text sends beside them", async () => {
+  it("status takes text and nothing else", async () => {
     const w = fakeWorld({
       reads: answerFor,
       tenant: tenantAnswer,
       repo: repoAnswer,
     });
-    const agent = w.accounts.agent.token;
-    const r = await callTool(w, agent, "status", {
-      text: "Moving the carriers",
-      issue: "mona/kiosk#7",
-      assuming: ["One server runs it", "Nobody calls v1."],
-      answers: [{ status: 3, n: 1 }],
-    });
-    expect(at(r.body, "result", "isError")).not.toBe(true);
-    expect(w.repoCalls().find((s) => s.name === "t101")?.body).toEqual({
-      text: "Moving the carriers (mona/kiosk#7). One server runs it. Nobody calls v1.",
-      issue: { repoId: 501, repo: "mona/kiosk", number: 7 },
-      copies: [],
-    });
-    // Anything else it doesn't take is still refused, and nothing more is said.
-    const calls = w.repoCalls().length;
-    const bad = await callTool(w, agent, "status", {
+    const r = await callTool(w, w.accounts.agent.token, "status", {
       text: "On it",
       mood: "ok",
     });
-    expect(at(bad.body, "result", "isError")).toBe(true);
-    expect(w.repoCalls()).toHaveLength(calls);
+    expect(at(r.body, "result", "isError")).toBe(true);
+    expect(JSON.stringify(r.body)).toContain(
+      "no argument mood: this tool takes text",
+    );
+    expect(w.repoCalls()).toHaveLength(0);
   });
 
   it("status says who reads it where the repository refuses the copy, and never that it's private where it didn't answer", async () => {
@@ -4559,7 +4548,7 @@ describe("the merge tools", () => {
     });
     expect(at(top, "branches")).toBeUndefined();
     expect(at(top, "activity")).toBeUndefined();
-    expect(at(top, "page")).toMatch(/\/mona\/kiosk\/projects\/web$/);
+    expect(at(top, "page")).toMatch(/\/mona\/kiosk\/tree\?path=web$/);
     expect(w.repoCalls().map((c) => c.path)).toContain("/record?project=web");
   });
 
@@ -7678,6 +7667,7 @@ const P_ITEM: Projects.ItemVal = {
   archivedAt: null,
   createdAt: 1,
   updatedAt: 1,
+  movedAt: null,
   values: [{ fieldId: 2, kind: "option", optionId: "o2" }],
 };
 
@@ -7706,6 +7696,7 @@ function projectAnswer(s: Sent): Answer {
       body: {
         ...framed,
         page: { rows: [P_ITEM], total: 1, after: null },
+        unasked: false,
         view: P_VIEW,
         views: [P_VIEW],
       } satisfies Projects.FramedViewItems,
@@ -7716,6 +7707,7 @@ function projectAnswer(s: Sent): Answer {
       body: {
         ...framed,
         role: "write",
+        unasked: false,
         page: { rows: [{ ...P_ITEM, archivedAt: 2 }], total: 4, after: "a1" },
       } satisfies Projects.FramedArchive,
     };
@@ -7811,7 +7803,7 @@ describe("the Projects tools", () => {
     expect(at(r.body, "result", "isError")).toBeUndefined();
     const asked = w.sent.find((c) => c.to === "project");
     expect(asked?.method).toBe("GET");
-    expect(asked?.path).toBe("/archive?query=plan&first=10&after=a0");
+    expect(asked?.path).toBe("/archive?query=plan&first=10&after=a0&whole=1");
     expect(at(r.body, "result", "structuredContent", "items")).toEqual([
       {
         item: 3,
@@ -7831,6 +7823,59 @@ describe("the Projects tools", () => {
     expect(String(at(archived.body, "result", "content", 0, "text"))).toContain(
       "until project_set_item with archived false brings it back",
     );
+  });
+
+  it("project_view goes on checking the items' owners, and says so rather than answer no items", async () => {
+    // The Project is still checking for `checks` calls, then lists its one item.
+    const view = async (checks: number) => {
+      let calls = 0;
+      const w = fakeWorld({
+        tenant: tenantAnswer,
+        project: (s) => {
+          if (!/^\/views\/\d+\/items/.test(s.path)) return projectAnswer(s);
+          calls++;
+          return calls > checks
+            ? projectAnswer(s)
+            : {
+                status: 200,
+                body: {
+                  project: P_PROJECT,
+                  fields: P_FIELDS,
+                  page: { rows: [], total: 0, after: "c" + String(calls) },
+                  unasked: true,
+                  view: P_VIEW,
+                  views: [P_VIEW],
+                } satisfies Projects.FramedViewItems,
+              };
+        },
+      });
+      const r = await callTool(w, w.accounts.person.token, "project_view", {
+        owner: "mona",
+        number: 1,
+      });
+      expect(at(r.body, "result", "isError")).toBeUndefined();
+      return {
+        answer: at(r.body, "result", "structuredContent"),
+        said: String(at(r.body, "result", "content", 0, "text")),
+        asked: w.sent.filter((c) => c.to === "project").map((c) => c.path),
+      };
+    };
+    const soon = await view(2);
+    expect(soon.asked).toEqual([
+      "/views/0/items?first=30&whole=1",
+      "/views/0/items?first=30&after=c1&whole=1",
+      "/views/0/items?first=30&after=c2&whole=1",
+    ]);
+    expect(soon.answer).toMatchObject({ total: 1, next: null });
+    expect(at(soon.answer, "still_checking")).toBeUndefined();
+    const later = await view(9);
+    expect(later.asked).toHaveLength(3);
+    expect(later.answer).toMatchObject({ items: [], total: null, next: "c3" });
+    for (const words of [
+      String(at(later.answer, "still_checking")),
+      later.said,
+    ])
+      expect(words).toContain("This isn't an empty answer: call again");
   });
 
   it("project_status_updates lists them, and project_save_status_update posts one or changes what's given", async () => {
@@ -8034,6 +8079,9 @@ describe("the Projects tools", () => {
         state: "open",
       },
       parent: null,
+      parentTitle: null,
+      draft: false,
+      linkedPulls: [],
       reviewers: [
         { person: P_PERSON, word: "commented" },
         { person: { ...P_PERSON, login: "ines" }, word: "requested" },
@@ -8048,7 +8096,7 @@ describe("the Projects tools", () => {
       number: 20,
       isPull: false,
       milestone: null,
-      reviewers: undefined,
+      reviewers: [],
       linkedPulls: [
         {
           number: 21,

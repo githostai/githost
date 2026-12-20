@@ -153,6 +153,28 @@ function rewriteJson(r: Remap, shape: Shape, text: string): string {
 }
 
 /**
+ * A status's names (said's column) as ids of no repository here. None named is none here too, and one
+ * never shown, or kept before its names were, stays so. Anything else isn't a status's names: never shown.
+ */
+function elsewhere(names: unknown): string | null {
+  if (names === null || names === undefined) return null;
+  const ids = typeof names === "string" && names !== "" ? parse(names) : "";
+  return Array.isArray(ids) && ids.every(isSourceId)
+    ? JSON.stringify(ids.map((id) => ELSEWHERE + id))
+    : "";
+}
+
+const isSourceId = (id: unknown): id is number =>
+  typeof id === "number" && Number.isSafeInteger(ELSEWHERE + id) && id > 0;
+
+/** The issue a status names first, in another repository, whose id is moved as its names are. */
+function firstElsewhere(first: unknown): string | null {
+  const v = typeof first === "string" ? parse(first) : undefined;
+  if (!isObject(v) || !isSourceId(v["repoId"])) return null;
+  return JSON.stringify({ ...v, repoId: ELSEWHERE + v["repoId"] });
+}
+
+/**
  * One staged row of `table` (its values in `columns` order) with its ids rewritten, or undefined
  * when the row doesn't come across (a team's review request). `ids` is the manifest's declaration
  * of the table's id columns.
@@ -192,12 +214,18 @@ function remapRow(
   if (table === "said") {
     const seq = out[at("seq")];
     if (typeof seq === "number") out[at("status_id")] = Said.RESTORED + seq;
-    // The repositories its words name are kept by the old instance's ids, and who could read this one
-    // was the old one's to say: as one kept before either was, except one that's never shown.
-    if (at("names") >= 0 && out[at("names")] !== "") out[at("names")] = null;
+    // The repositories its words name, by the old instance's ids: moved past any this one gives, so it
+    // isn't shown until the restore says which each is here (said-restore-ops.ts).
+    const names = at("names") < 0 ? null : elsewhere(out[at("names")]);
+    if (at("names") >= 0) out[at("names")] = names;
+    // Who could read this one was the old one's to say.
     if (at("visibility") >= 0) out[at("visibility")] = null;
-    // Another repository's issue, by the old instance's id for it.
-    if (at("first") >= 0) out[at("first")] = null;
+    // Another repository's issue, by the old instance's id for it: one of those names.
+    if (at("first") >= 0)
+      out[at("first")] =
+        names === null || names === ""
+          ? null
+          : firstElsewhere(out[at("first")]);
   }
   // A collaborator's change is about an account, by its id there.
   if (table === "repo_events" && out[at("subject_kind")] === "member") {

@@ -59,7 +59,7 @@ export const refuseJoin = (
     JoinClient.refuse(a, { accountId }, id),
   );
 
-/** Installing githost-runner, and taking it off again (runner-download's release). */
+/** Installing githost-runner, and taking it off again. */
 export const INSTALL = "brew install githostai/tap/githost-runner";
 export const UNINSTALL =
   "githost-runner leave && brew uninstall githost-runner";

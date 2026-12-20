@@ -8,7 +8,7 @@
  * (the key's own page, where it's taken away), and the viewer's Claude login with Revoke while it
  * holds it. The acts are the Sessions tab's forms and the page's own posts: this only points at them.
  *
- * The `acts` slot sits beside Change goal, for an act another page owns (its machine, #394).
+ * The `acts` slot sits beside Change goal, for an act another page owns (its machine, program#394).
  *
  * @example <AgentHeader login="ines/builder-7" short="builder-7" state={s} viewer="ines" … />
  */
@@ -102,7 +102,7 @@ const givenShare = limited ? Math.max(0, share(budget.spent + budget.allotted) -
 const gone = revoked || retired;
 const steer = canAct && !gone;
 // Done for now, its machine may be shut down: opening its page is reaching for it, so the page
-// starts it, by the same start a message makes (githost#145, projects/architecture/liveness.md).
+// starts it, by the same start a message makes (githost#145).
 // For whoever may steer it, the page's script posts the wake as it opens, and Wake beside its state does the same by hand.
 // One whose last turn was refused starts the same way; one out of budget waits to be funded, and nothing
 // here starts one on a person's own machine.
@@ -183,15 +183,15 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {hasActs && (
         <div class="ah-acts">
           {steer && !halted && (running
-            ? !goalHere && <Button size="sm" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
-            : !state.live && !startHere && <Button size="sm" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : "Start a session…"}</Button>)}
+            ? !goalHere && <Button href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
+            : !state.live && !startHere && <Button href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : "Start a session…"}</Button>)}
           {steer && !halted && asleep && (
         <form method="post" action={sessionsPath(login)} class="ah-wake">
           <input type="hidden" name="session" value={live.id} />
-          <Button type="submit" size="sm" name="action" value="wake" icon="play">Wake</Button>
+          <Button type="submit" name="action" value="wake" icon="play">Wake</Button>
         </form>
       )}
-          {mayRestore && <Button size="sm" href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}
+          {mayRestore && <Button href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}
           {actsSlot !== "" && <Fragment set:html={actsSlot} />}
           {hasMore && <Menu label="More" caret class="ah-more" panelClass="ah-more-panel">
             <ul class="menu-list">

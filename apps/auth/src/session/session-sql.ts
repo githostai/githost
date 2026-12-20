@@ -317,8 +317,8 @@ function insertSession(
     .exec(
       "INSERT INTO Session (" +
         COLUMNS +
-        ", limitModels, limitEffort) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?) RETURNING id",
+        ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -347,6 +347,7 @@ function insertSession(
         ? null
         : JSON.stringify(def.limit.models),
       def.limit?.effort ?? null,
+      def.startKey ?? null,
     )
     .toArray();
   if (def.resumes !== null) goesOnFrom(sql, def, def.resumes);
@@ -457,6 +458,20 @@ interface SessionMove {
   readonly by?: number | undefined;
   /** Ending: what its runner kept of its work. */
   readonly kept?: readonly Inbound.KeptWork[] | null | undefined;
+  /** A runner's move: what else it says. One githost makes itself says nothing more. */
+  readonly said?: SessionMoveSaid | undefined;
+}
+
+/** What its runner's move says beside its state, written with it. */
+interface SessionMoveSaid {
+  /** The move's place in its runner's outbox: one told again, or late, is behind it. */
+  readonly seq: number;
+  /** Asleep until then on its owner's Claude limit; null otherwise. */
+  readonly until: number | null;
+  /** Why it can't go on from its sleep; null when nothing holds it. */
+  readonly refused: string | null;
+  /** Its home is told a moment of it, whatever state it comes to. */
+  readonly moment: boolean;
 }
 
 /**
@@ -487,6 +502,10 @@ function moveSession(
     move.kept !== undefined && move.kept !== null && move.kept.length > 0
       ? JSON.stringify(move.kept)
       : null;
+  const { said } = move;
+  const asleep = to === "asleep";
+  const told =
+    said !== undefined && (said.moment || asleep || to === "running");
   sql
     .exec(
       "UPDATE Session SET unheardAt = CASE WHEN state = ? THEN unheardAt ELSE NULL END, " +
@@ -495,7 +514,11 @@ function moveSession(
         "endedAt = CASE WHEN ? = 'ended' THEN ? ELSE endedAt END, " +
         "endedWhy = CASE WHEN ? = 'ended' THEN ? ELSE endedWhy END, " +
         "endedBy = coalesce(endedBy, ?), kept = coalesce(?, kept), " +
-        "stoppingAt = CASE WHEN ? = 'stopping' THEN coalesce(stoppingAt, ?) ELSE stoppingAt END " +
+        "stoppingAt = CASE WHEN ? = 'stopping' THEN coalesce(stoppingAt, ?) ELSE stoppingAt END, " +
+        "lastMoveSeq = coalesce(?, lastMoveSeq), " +
+        "waitsUntil = CASE WHEN ? THEN ? ELSE waitsUntil END, " +
+        "wakeRefused = CASE WHEN ? THEN ? ELSE wakeRefused END, " +
+        "momentToldAt = CASE WHEN ? THEN coalesce(momentToldAt, ?) ELSE momentToldAt END " +
         "WHERE accountId = ? AND id = ? RETURNING id",
       to,
       to,
@@ -510,6 +533,13 @@ function moveSession(
       move.by ?? null,
       kept,
       to,
+      now,
+      said?.seq ?? null,
+      said === undefined ? 0 : 1,
+      asleep ? (said?.until ?? null) : null,
+      said !== undefined && asleep ? 1 : 0,
+      said?.refused ?? null,
+      told ? 1 : 0,
       now,
       ref.accountId,
       ref.id,
@@ -733,7 +763,19 @@ function setWakeRefused(
     .toArray();
 }
 
-/** Asleep until `until` on its owner's Claude limit; null once that's over, or it ran. */
+/** Whether the home has been told a moment of this session. */
+function isMomentTold(sql: SqlStorage, ref: Session.Ref): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM Session WHERE accountId = ? AND id = ? AND momentToldAt IS NOT NULL",
+        ref.accountId,
+        ref.id,
+      )
+      .toArray().length > 0
+  );
+}
+
 /**
  * Mark that the home has been told a moment of this session; true when it hadn't been before. One
  * write, which a second call finds already done.
@@ -755,6 +797,7 @@ function markMomentTold(
   );
 }
 
+/** Asleep until `until` on its owner's Claude limit; null once that's over, or it ran. */
 function setWaitsUntil(
   sql: SqlStorage,
   ref: Session.Ref,
@@ -1129,16 +1172,6 @@ function setRan(sql: SqlStorage, ref: Session.Ref, ran: RanOn): boolean {
   );
 }
 
-/** Record what a start by hand was asked (session-ops.ts startKey). */
-function setStartKey(sql: SqlStorage, ref: Session.Ref, key: string): void {
-  sql.exec(
-    "UPDATE Session SET startKey = ? WHERE accountId = ? AND id = ?",
-    key,
-    ref.accountId,
-    ref.id,
-  );
-}
-
 /** A session's role cleared: it runs with no guide. */
 function clearGuide(sql: SqlStorage, ref: Session.Ref): void {
   sql
@@ -1222,18 +1255,14 @@ function pruneSessions(sql: SqlStorage, accountId: number): SessionPruned {
 
 /** The agent's SessionState row, made on first use: no session, nothing heard, nothing told. */
 function ensureState(sql: SqlStorage, accountId: number): Session.StateRow {
-  sql
-    .exec(
-      "INSERT INTO SessionState (" +
-        STATE_COLUMNS +
-        ") VALUES (?, 'none', NULL, NULL, 0, NULL, 0, 0, NULL, NULL) ON CONFLICT (accountId) DO NOTHING " +
-        "RETURNING accountId",
-      accountId,
-    )
-    .toArray();
+  const kept = selectState(sql, accountId);
+  if (kept !== undefined) return kept;
   return sql
     .exec<Session.StateRow>(
-      "SELECT " + STATE_COLUMNS + " FROM SessionState WHERE accountId = ?",
+      "INSERT INTO SessionState (" +
+        STATE_COLUMNS +
+        ") VALUES (?, 'none', NULL, NULL, 0, NULL, 0, 0, NULL, NULL) RETURNING " +
+        STATE_COLUMNS,
       accountId,
     )
     .one();
@@ -1252,19 +1281,33 @@ function selectState(
     .toArray()[0];
 }
 
-/** Keep the agent's compact state. */
-function writeCompact(
+/** What a change of the agent's compact state writes, on its one row. */
+interface SessionStateChange {
+  readonly compact: Session.Compact;
+  /** What its home is told stopped it (JSON), or null. */
+  readonly stopped: string | null;
+  readonly heldAt: number | null;
+  /** The owner is to hear where it runs: the listed mark is set, and the generation goes up. */
+  readonly listed: boolean;
+}
+
+/** Keep the agent's compact state, in one write of the row the caller has read (ensureState). */
+function writeState(
   sql: SqlStorage,
   accountId: number,
-  compact: Session.Compact,
+  { compact, stopped, heldAt, listed }: SessionStateChange,
 ): void {
-  ensureState(sql, accountId);
   sql
     .exec(
-      "UPDATE SessionState SET state = ?, since = ?, session = ? WHERE accountId = ? RETURNING accountId",
+      "UPDATE SessionState SET state = ?1, since = ?2, session = ?3, stopped = ?4, heldAt = ?5, " +
+        "listedGeneration = listedGeneration + ?6, listedDirty = max(listedDirty, ?6) " +
+        "WHERE accountId = ?7 RETURNING accountId",
       compact.state,
       compact.since,
       compact.session,
+      stopped,
+      heldAt,
+      listed ? 1 : 0,
       accountId,
     )
     .toArray();
@@ -1508,7 +1551,6 @@ export {
   deletePrepare,
   selectPrepare,
   selectStartKey,
-  setStartKey,
   selectRemoteControl,
   selectRemoteControlBy,
   setRemoteControl,
@@ -1553,10 +1595,11 @@ export {
   setHeld,
   setStopped,
   setWakeRefused,
+  isMomentTold,
   markMomentTold,
   setWaitsUntil,
   upsertGuide,
-  writeCompact,
+  writeState,
   selectMachine,
   selectMachineTold,
   setMachineRepo,

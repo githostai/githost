@@ -394,18 +394,16 @@ function rowOf(
     state: f.state,
     stateReason: f.stateReason,
     merged: f.merged,
-    draft: f.draft ?? false,
+    draft: f.draft,
     blocked: f.state === "open" && f.blocked === true,
     issueType: f.type,
     assignees: f.assignees,
     labels: f.labels.map((l) => ({ name: l.name, color: l.color })),
     parent:
-      f.parent === null
-        ? null
-        : { number: f.parent, title: f.parentTitle ?? null },
+      f.parent === null ? null : { number: f.parent, title: f.parentTitle },
     subIssues: f.subIssues,
-    linkedPulls: f.linkedPulls ?? [],
-    reviewers: f.reviewers ?? [],
+    linkedPulls: f.linkedPulls,
+    reviewers: f.reviewers,
     updatedAt: f.updatedAt,
     itemUpdatedAt: i.updatedAt,
     values,
@@ -680,6 +678,9 @@ function build(input: GridInput): {
     fields,
     columns,
     total: items.length,
+    unasked: input.items.some(
+      (i) => i.content.type === "Redacted" && i.content.unasked === true,
+    ),
     slice,
   };
   const page = query.page;

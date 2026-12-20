@@ -11,7 +11,7 @@
 // two: 19. Words to it are 3 calls, then a redirect.
 import { wokenWhen } from "../../../../lib/account/woken-from";
 import { modelLabel } from "@githost/lib/agent-model";
-import Button from "../../../../components/Button.astro";
+import Confirm from "../../../../components/Confirm.astro";
 import Flash from "../../../../components/Flash.astro";
 import StateLabel from "../../../../components/StateLabel.astro";
 import Time from "../../../../components/Time.astro";
@@ -106,8 +106,8 @@ const issueTitle = repo !== null && s.goal !== null && "number" in s.goal ? awai
 const writeTo: WriteTo | null =
   repo === null ? null : s.goal !== null && "number" in s.goal ? { kind: "thread", repo: repo.full, number: s.goal.number, public: null } : { kind: "open", repos: [{ name: repo.full, public: null }] };
 // The top says what it did last where people read, and, asleep, that it's done for now and what
-// wakes it: a person watching only this page read "Asleep" as stuck when the agent had answered
-// them on the issue (agent-programs' staffing trial; design-head).
+// wakes it: "Asleep" alone reads as stuck to someone watching only this page, when the agent has
+// answered them on the issue.
 const latest = acts.at(-1);
 // Being woken, it isn't "done for now" any more, whatever the stored state still says.
 const asleep = state === "asleep" && woken !== "waking";
@@ -119,6 +119,8 @@ const inWords = s.goal !== null && !("repo" in s.goal) ? s.goal.text : null;
 const goalText = s.goal !== null && "repo" in s.goal ? (s.goal.text ?? null) : null;
 const tabs = tabsUnder(name, "sessions");
 const api = `/-/read/transcript?${new URLSearchParams({ agent: name, session: id, ...(goalFull !== null ? { repo: goalFull } : {}) })}`;
+/** A login as its reader is told it: themself as "you", as the header has it. */
+const you = (l: string): string => (l === me?.name ? "you" : l);
 const ended = !isLive ? endedWords(s, newer?.startedBy ?? null) : null;
 const goalLink = s.goal === null ? null : goalHref(s.goal);
 const note = flash(Astro.url);
@@ -147,9 +149,9 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
             </span>
           </>
         )}
-        <span class="ss-fact">Started <Time at={s.startedAt} /> by <a href={s.startedBy.includes("/") ? agentPath(s.startedBy) : profilePath(s.startedBy)}>{s.startedBy}</a>{s.goalSetBy !== null && s.goalSetAt !== null && s.goalSetAt > s.startedAt + 1000 && <>, goal set by {s.goalSetBy} <Time at={s.goalSetAt} /></>}</span>
+        <span class="ss-fact">Started <Time at={s.startedAt} /> by <a href={s.startedBy.includes("/") ? agentPath(s.startedBy) : profilePath(s.startedBy)}>{you(s.startedBy)}</a>{s.goalSetBy !== null && s.goalSetAt !== null && s.goalSetAt > s.startedAt + 1000 && <>, goal set by {you(s.goalSetBy)} <Time at={s.goalSetAt} /></>}</span>
         {s.wokenBy !== null && s.wokenAt !== null && (
-          <><span class="ss-fact">{woken === "waking" ? "Being woken by" : woken === "last" ? "Last woken by" : "Woken by"} <a href={s.wokenBy.includes("/") ? agentPath(s.wokenBy) : profilePath(s.wokenBy)}>{s.wokenBy}</a>{woken !== "waking" && <> <Time at={s.wokenAt} /></>}{s.wokenFrom !== null && <>, from a {s.wokenFrom.what} on <a href={s.wokenFrom.href}><TitleText text={s.wokenFrom.title} /></a></>}</span></>
+          <><span class="ss-fact">{woken === "waking" ? "Being woken by" : woken === "last" ? "Last woken by" : "Woken by"} <a href={s.wokenBy.includes("/") ? agentPath(s.wokenBy) : profilePath(s.wokenBy)}>{you(s.wokenBy)}</a>{woken !== "waking" && <> <Time at={s.wokenAt} /></>}{s.wokenFrom !== null && <>, from a {s.wokenFrom.what} on <a href={s.wokenFrom.href}><TitleText text={s.wokenFrom.title} /></a></>}</span></>
         )}
         {s.usage !== null && <span class="ss-fact">{usageWords(s.usage.models)}</span>}
       </p>
@@ -227,21 +229,16 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
     </section>
 
     {confirmDelete ? (
-      <section id="delete" class="ss-delete" aria-labelledby="delete-h">
-        <h2 id="delete-h" class="ss-h">Delete this transcript for good?</h2>
-        <p>The transcript goes, for everyone, and can't be brought back. Nothing more of it will be taken{isLive ? ", though the session goes on" : ""}. What the agent was asked to do and the messages sent to it stay, with when it began and ended, where it ran, and what it did on githost.</p>
-        <form method="post" action={here} class="ss-delete-row">
-          <Button type="submit" size="sm" variant="danger" name="action" value="delete-transcript">Delete for good</Button>
-          <Button size="sm" href={here}>Keep it</Button>
-        </form>
-      </section>
+      <Confirm id="delete" level={2} title="Delete this transcript for good?" action={here} value="delete-transcript" confirm="Delete for good" cancel={here}>
+        The transcript goes, for everyone, and can't be brought back. Nothing more of it will be taken{isLive ? ", though the session goes on" : ""}. What the agent was asked to do and the messages sent to it stay, with when it began and ended, where it ran, and what it did on githost.
+      </Confirm>
     ) : canDelete && (
       <p class="ss-delete-link"><a href={`${here}?confirm=delete#delete`}>Delete this transcript…</a></p>
     )}
 
     {canWrite && (
       <div class="stack ss-note">
-        <WriteBox to={writeTo} title={issueTitle} login={name} short={short} action={here} tab={Astro.url.searchParams.get("write") === "comment" ? "comment" : "message"} />
+        <WriteBox to={writeTo} title={issueTitle} login={name} short={short} action={here} tab={Astro.url.searchParams.get("write") === "comment" ? "comment" : "message"} chain={read.about.chain} viewer={me.name} writerAgent={me.kind === "agent"} />
       </div>
     )}
   </div>
@@ -276,9 +273,6 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-conv { min-width: 0; }
   .ss-note { margin-top: var(--space-2); }
   .ss-deleted { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-  .ss-delete { border: 1px solid var(--border-danger); border-radius: var(--radius-container); padding: var(--space-3) var(--space-4); max-inline-size: var(--measure); }
-  .ss-delete p { margin: 0 0 var(--space-3); font-size: var(--text-sm); }
-  .ss-delete-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .ss-delete-link { margin: 0; font-size: var(--text-sm); }
   .ss-delete-link a { color: var(--fg-muted); }
 </style>

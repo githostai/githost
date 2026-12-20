@@ -390,6 +390,8 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
     return "look and admin must be booleans";
   if (body.rewrite !== undefined && typeof body.rewrite !== "boolean")
     return "rewrite must be a boolean";
+  if (body.quiet !== undefined && typeof body.quiet !== "boolean")
+    return "quiet must be a boolean";
   return {
     event: body.event,
     repo: repo.value,
@@ -402,6 +404,7 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
     state: state.value,
     look: body.look,
     ...(body.rewrite === true ? { rewrite: true } : {}),
+    ...(body.quiet === true ? { quiet: true } : {}),
     admin: body.admin,
     reach: reach.value,
     at: body.at,
