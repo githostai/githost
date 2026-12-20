@@ -8,7 +8,7 @@
 // Each binds one person (`b`), who must pass the machine rule again wherever it's used, and one agent
 // (`a`), which must be the tunnel the path names; it lives TUNNEL_TOKEN_MS. It's no claims seal: those
 // live a minute and name no person beside whom they act for; nor a credential anywhere else, since only
-// the two checks above open it, each for its own purpose (rev-auth on #394).
+// the two checks above open it, each for its own purpose (#394).
 //
 // `ght1.<payload>.<signature>`: the payload base64url JSON `{v, p, a, b, e, k}`, the signature auth's
 // SERVICE_KEYS Ed25519 key's over TUNNEL_CONTEXT and the payload text, so no seal of another kind
@@ -22,7 +22,7 @@ type TunnelPurpose = "connect" | "ports";
 
 /**
  * How long one lives: a connect re-reads the codespace, and so gets a fresh one, each time. Short, as
- * it's a bearer credential that ending its person's credentials doesn't end (rev-auth on #394).
+ * it's a bearer credential that ending its person's credentials doesn't end (#394).
  */
 const TUNNEL_TOKEN_MS = 2 * 60_000;
 /** Clock skew allowed on its expiry. */

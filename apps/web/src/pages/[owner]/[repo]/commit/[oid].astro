@@ -91,17 +91,17 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
         <div class="ch-who">
           {/* What the commit itself claims: who wrote it and when, and when it was committed (into
              this history) where that differs. */}
-          <p class="ch-line"><span class="ch-note">As the commit claims:</span> authored by <Who name={c.author.name} kind={pusher === c.author.name ? pusherKind : undefined} link={linked && pusher === c.author.name} size={16} /> on <Time at={c.author.at} format="moment" />{committedApart && <> · committed{committerOther && <> by {c.committer.name}</>} on <Time at={c.committer.at} format="moment" /></>}<span class="ch-mail"> · {c.author.email}</span></p>
+          <p class="ch-line"><span class="ch-note">As the commit claims:</span> authored by <Who name={c.author.name} kind={pusher === c.author.name ? pusherKind : undefined} link={linked && pusher === c.author.name} size={16} /> on <span class="ch-when"><Time at={c.author.at} format="moment" /></span>{committedApart && <> · committed{committerOther && <> by {c.committer.name}</>} on <span class="ch-when"><Time at={c.committer.at} format="moment" /></span></>}<span class="ch-mail"> · {c.author.email}</span></p>
           {/* What the host recorded: the push that brought it here. This is what's verified. */}
           {pusher !== null ? (
-            <p class="ch-line"><span class="ch-note">As the host recorded:</span> pushed by <Who name={pusher} kind={pusherKind} link={linked} forWhom={owner} size={16} />{pushedTo !== null && <> to {pushedTo}</>}{pushedAt !== null && <> on <Time at={pushedAt} format="moment" /></>} · <span class="ch-verified" title="Recorded by the host as the push happened"><Icon name="shield-check" size={12} inline />verified</span>{sessionUrl && <> · <Session url={sessionUrl} commit={c.oid} /></>}</p>
+            <p class="ch-line"><span class="ch-note">As the host recorded:</span> pushed by <Who name={pusher} kind={pusherKind} link={linked} forWhom={owner} size={16} />{pushedTo !== null && <> to {pushedTo}</>}{pushedAt !== null && <> on <span class="ch-when"><Time at={pushedAt} format="moment" /></span></>} · <span class="ch-verified" title="Recorded by the host as the push happened"><Icon name="shield-check" size={12} inline />verified</span>{sessionUrl && <> · <Session url={sessionUrl} commit={c.oid} /></>}</p>
           ) : (
             <p class="ch-line" title="This commit arrived in the same push as a newer one; the repository's Activity names who pushed it."><span class="ch-note">As the host recorded:</span> pushed within a push</p>
           )}
         </div>
         <dl class="ch-ids">
           <div><dt>Commit</dt><dd class="mono">{c.oid}</dd></div>
-          <div><dt>{c.parents.length > 1 ? "Parents" : "Parent"}</dt><dd>{c.parents.length === 0 ? "none (root commit)" : c.parents.map((p, i) => <>{i > 0 && ", "}<Oid oid={p} href={pullCommitPath(name, { number: from ?? 0, head: { fork: from !== undefined } }, p)} /></>)}</dd></div>
+          <div><dt>{c.parents.length > 1 ? "Parents" : "Parent"}</dt><dd>{c.parents.length === 0 ? "none (root commit)" : c.parents.map((p, i) => <>{i > 0 && ", "}<Oid oid={p} href={pullCommitPath(name, { number: from ?? 0, head: { fork: from !== undefined } }, p)} quiet /></>)}</dd></div>
           {from === undefined ? <div><dt>Files</dt><dd><a class="link" href={treePath(name, c.oid)}>Browse the tree</a></dd></div> : <div><dt>From</dt><dd><a class="link" href={pullPath(name, from)}>#{from}</a></dd></div>}
         </dl>
       </div>
@@ -131,12 +131,11 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
   .ch-who { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
   .ch-line { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); line-height: 1.6; overflow-wrap: anywhere; }
   .ch-line :global(.who) { vertical-align: baseline; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Who on the line's baseline) */
-  .ch-line :global(time) { color: var(--fg-default); } /* global: reaches into Time's element; waits for a variant (#392) */
+  .ch-when { color: var(--fg-default); }
   .ch-mail { color: var(--fg-subtle); }
   .ch-note { color: var(--fg-subtle); }
   .ch-verified { display: inline-flex; align-items: baseline; gap: 2px; color: var(--fg-success); font-weight: var(--fw-normal); }
-  .ch-card dd :global(a:not(.link)) { color: var(--fg-default); text-decoration: none; } /* global: reaches into the links components draw in the card's facts; waits for a variant (#392) */
-  .ch-card dd :global(a:hover) { color: var(--fg-accent); text-decoration: underline; } /* global: reaches into the links components draw in the card's facts; waits for a variant (#392) */
+  .ch-ids dd a:hover { color: var(--fg-accent); text-decoration: underline; }
   .ch-ids { margin: 0; display: grid; grid-template-columns: auto auto; gap: var(--space-1) var(--space-3); font-size: var(--text-meta); align-content: start; }
   .ch-ids > div { display: contents; }
   .ch-ids dt { color: var(--fg-muted); }
