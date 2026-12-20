@@ -765,7 +765,7 @@ describe("narrowing an agent that made agents", () => {
     expect((await grantOf(worker.id))?.grant).toEqual(NARROW);
   });
 
-  it("a person's choice holds below, against what the agent makes and against its own maker (rev-auth's case)", async () => {
+  it("a person's choice holds below, against what the agent makes and against its own maker", async () => {
     await world();
     const person = await principalSeal("person", "session");
     // m: no grant, so no person's choice holds it; x, made by m, holds none either; c, x's, before.

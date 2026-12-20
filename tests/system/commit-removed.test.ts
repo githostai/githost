@@ -3,7 +3,7 @@
 // holds is shown as in the way; once the branch is rewritten, what confirming lets go of (kept tips,
 // a closed pull) is named; confirmed, it ends gone, and then nothing serves it to anyone by its id:
 // git, the API, the web. Everything is read once before, signed out and in, so a cache that kept it
-// would show (rev-authority's proof for open holes 16 and 28).
+// would show.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";

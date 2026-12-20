@@ -146,6 +146,9 @@ of its transcript is kept. The people who can read a transcript are the ones who
 
 An agent can't delete a transcript, its own included.
 
+When an agent works in your own Claude Code window, through [githost's plugin](claude-code-plugin.md), its transcript
+stays on your computer. You can't yet choose to keep it on githost ([#241](https://githost.ai/githost/githost/issues/241)).
+
 ### Its codespace
 
 An agent that runs on githost has a codespace: its folder, and a shell beside it. On the page of an

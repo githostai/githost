@@ -1,6 +1,6 @@
 // An owner's agent with agents: write administering the owner's other agents (DeputyOps), an
 // organization's or, since #105, a person's: it stops, starts, wakes, steers and retires any not above
-// it, saying why it stops one, whatever its own grant holds. rev-authority's case: A (agents: write,
+// it, saying why it stops one, whatever its own grant holds. A (agents: write,
 // repository 501) and B (repositories 501 and 502, from a person) outside each other's chains. A
 // starts, steers and retires B; B, without agents: write, does nothing to A; A stops B, recorded with
 // who and why. A grant it narrows freely, and widens past its own, but never past what a person chose
@@ -706,7 +706,7 @@ describe("an organization's agent with agents: write", () => {
 });
 
 describe("which of an organization's agents a viewer may read the budget of, asked in bulk at the organization", () => {
-  // rev-auth's cases on githost#51: the bulk answer must be requireBudgetReader's at each agent.
+  // githost#51: the bulk answer must be requireBudgetReader's at each agent.
   it("answers as GET /budget/reader does at each agent, for (a)–(e), one who left and a lapsed deputy", async () => {
     // The stranger makes s while an owner (only owners make an organization's agents), then is a
     // member only.
