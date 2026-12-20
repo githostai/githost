@@ -1841,16 +1841,20 @@ async function getStanding(
 }
 
 /**
- * `POST /projects/standing` (a principal's seal, or none): the caller's standing, and which of a
- * Project's items' repositories it reads here.
+ * `POST /projects/standing` (a principal's seal, or none): the caller's standing, which of a
+ * Project's items' repositories it reads here, and which of the Project's teams it's in.
  */
 async function postStanding(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   repos: readonly number[],
+  teams: readonly number[] = [],
 ): Promise<Projects.StandingAnswer> {
   return (
-    await callTenant(access, ref, "POST", "/projects/standing", { repos })
+    await callTenant(access, ref, "POST", "/projects/standing", {
+      repos,
+      teams,
+    })
   ).json<Projects.StandingAnswer>();
 }
 

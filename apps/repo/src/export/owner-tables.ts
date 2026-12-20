@@ -230,7 +230,11 @@ const PROJECT_TABLES: OwnerTables = {
     auto_archive_kept:
       "the items somebody restored that auto-archive leaves alone until its filter stops matching them",
   },
-  missing: AUDIT.missing,
+  missing: {
+    ...AUDIT.missing,
+    team_collaborators:
+      "which of its organization's teams may read or change it: a team id is its organization's own, and an export doesn't name teams yet",
+  },
   leftOut: {
     ...INTERNAL,
     ...AUDIT.leftOut,
