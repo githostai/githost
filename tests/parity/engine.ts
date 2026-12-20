@@ -452,7 +452,7 @@ const ANCHORS: Readonly<Record<string, string>> = {
   "E-77": "const REWRITTEN_KEPT = 32;",
   "E-78":
     "* The pack the rewrite takes next (reclaimPick), from those under the repository's own prefix: a",
-  "E-81": 'const own = page.filter((k) => k.startsWith(repo + "/"));',
+  "E-81": 'const own = page.keys.filter((k) => k.startsWith(repo + "/"));',
   "E-83": "const PURGE_GRACE_MS = 15 * 60_000;",
   "E-84": "async function purgeStep(",
   "E-85": "async function list(",

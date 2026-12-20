@@ -1357,6 +1357,14 @@ async function allows(
     .subject;
 }
 
+/** allows(), answering the act the caller reads as: what canStill() judges it by later. */
+async function allowsAs(
+  access: Repo.ContextAccess,
+  action: Action,
+): Promise<Acts.Def> {
+  return (await canAs(access, subjectOf(access), action, {}, false)).act;
+}
+
 /**
  * can() for an act recorded earlier: queued work going on as whoever arranged it (an auto-merge, a
  * merge queue's landing, a hook). `access` carries no seal. What its account may do is judged as it
@@ -1687,6 +1695,7 @@ export {
   actOfMaker,
   BRANCH_LOCKED,
   allows,
+  allowsAs,
   forgetRoles,
   forgetStanding,
   callerOf,

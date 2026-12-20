@@ -264,10 +264,11 @@ function deleteRepoBytes(sql: SqlStorage, repoId: number): number {
 }
 
 /** The payer's `n` largest repositories by stored bytes (their names are the directory's). */
+/** The largest by bytes, ties by id downward: the index's own order, so only these are read. */
 function selectLargest(sql: SqlStorage, n: number): RepoBytesRow[] {
   return sql
     .exec<RepoBytesRow>(
-      "SELECT repo_id AS repoId, bytes FROM usage_repos WHERE bytes > 0 ORDER BY bytes DESC, repo_id LIMIT ?",
+      "SELECT repo_id AS repoId, bytes FROM usage_repos WHERE bytes > 0 ORDER BY bytes DESC, repo_id DESC LIMIT ?",
       n,
     )
     .toArray();

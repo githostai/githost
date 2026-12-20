@@ -1009,7 +1009,12 @@ async function sessionRoutes(
           : null,
         cascade: null,
         stopped: stops.has(accountId)
-          ? { reason: "stopped", by: "ada", ...stops.get(accountId) }
+          ? {
+              reason: "stopped",
+              by: "ada",
+              rank: "person",
+              ...stops.get(accountId),
+            }
           : null,
       }),
     );
