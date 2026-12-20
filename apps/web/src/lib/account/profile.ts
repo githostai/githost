@@ -456,6 +456,8 @@ export interface AgentProfile {
   readonly revoked: boolean;
   readonly siteAdmin: boolean;
   readonly creator: string | null;
+  /** An agent made it, by its maker's id: what it spends from without a budget of its own rests on this. */
+  readonly creatorIsAgent: boolean;
   /** Creator first, up to its person: an agent can do no more than any of them. */
   readonly chain: readonly string[];
   /** The person it acts for had their account revoked, and it was revoked with them. */
@@ -1261,6 +1263,7 @@ export async function agentProfile(
     revoked: account.revokedAt !== null,
     siteAdmin: account.siteAdmin,
     creator: tree.creatorId === null ? null : loginOf(tree.creatorId),
+    creatorIsAgent: tree.creatorId !== null && isAgentId(tree.creatorId),
     chain: chain.map(loginOf),
     personRevoked: chain.some(personRevoked),
     may: page.may,
@@ -1607,8 +1610,8 @@ export interface Acted {
  */
 /**
  * Take an agent's budget away, from the one its reader saw, in dollars (auth's PUT /budget, 2 calls in
- * all). Null where it has changed since, and nothing moved; otherwise what went back to the agents that
- * gave it, in dollars, and whether it goes on at once.
+ * all). Null where it has changed since, and nothing moved; otherwise what went back to the budgets
+ * it came from, in dollars, and whether it goes on at once.
  */
 export async function takeBudgetAway(
   s: Services,

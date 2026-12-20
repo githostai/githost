@@ -29,6 +29,7 @@ import SinceLooked from "../../components/agents/SinceLooked.astro";
 import { MERGED_SHOWN, PULLS_READ, pullsShown } from "../../lib/account/agent-pulls";
 import { writeToAgent } from "../../lib/account/write-to";
 import { longer } from "../../lib/account/ending";
+import { takingItAway, tookItAway } from "../../lib/account/budget-away";
 import Blankslate from "../../components/Blankslate.astro";
 import CouldntRead from "../../components/CouldntRead.astro";
 import Box from "../../components/Box.astro";
@@ -181,7 +182,7 @@ if (Astro.request.method === "POST") {
     try {
       const r = await takeBudgetAway(s, name, was);
       if (r === null) return backTo({ confirm: "unbudget", failed: "Its budget changed since you opened this, so nothing was taken away. It's shown below as it is now." }, "unbudget");
-      return backTo({ done: `${name}'s budget is taken away.${r.back > 0 ? ` ${usd(r.back)} went back to the agents that gave it.` : ""}${r.resumed ? " It had run out: it's going on in the same session, with its memory." : ""}`, ...(r.resumed ? { funded: String(Date.now()) } : {}) }, "ledger-h");
+      return backTo({ done: tookItAway(name, r), ...(r.resumed ? { funded: String(Date.now()) } : {}) }, "ledger-h");
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return backTo({ confirm: "unbudget", failed: `That didn't work: ${e.message}.` }, "unbudget");
@@ -355,7 +356,7 @@ const changes = sess?.ledger ?? [];
 const tookAway = !limited && changes.some((e) => e.kind === "removed");
 const ledger = limited || tookAway ? changes : [];
 // What it spends from without a budget of its own: the agent's that made it, or nobody's.
-const maker = a?.creator?.includes("/") === true ? a.creator : null;
+const maker = a?.creatorIsAgent === true ? a.creator : null;
 // What it bought: its spend by the goal its sessions were set on, and what nobody said it was for.
 const spentOn = sess?.goals ?? null;
 // Who paid for it, when more than its maker did, in the order spending draws on them.
@@ -920,10 +921,7 @@ const haltRunner = live === undefined ? null : (() => {
       {unbudget && (
         <Confirm id="unbudget" title={`Take ${short}'s budget away?`} action={sessionsPath(name)} value="unbudget" confirm="Take its budget away" cancel={`${sessionsPath(name)}#ledger-h`}>
           <input slot="fields" type="hidden" name="was" value={budget.budget} />
-          {maker === null
-            ? <>Nothing limits what {short} spends from then on, until it's given a budget again.{budget.exhausted && " It has run out now, so it goes on at once."}</>
-            : <>{short} spends from {maker}'s budget from then on, or from the nearest above that has one. If none has, nothing limits what it spends.{budget.exhausted && " It has run out now, so it goes on if there's any left there."}{over > 0 && ` The ${usd(over)} it's over by counts there.`}</>}
-          {(budget.headroom ?? 0) > 0 && funded.some((f) => f.by !== null) && " What agents gave it and it hasn't spent goes back to them."}
+          {takingItAway({ short, maker, out: budget.exhausted, over, left: budget.headroom ?? 0, funded })}
         </Confirm>
       )}
       {fundForm && (
