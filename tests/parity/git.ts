@@ -2401,7 +2401,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/ci/store.ts:1880",
     check:
       "Re-run: actions:write; run must be completed (403); not while awaiting approval (403); failed-only needs a failed job.",
-    system: "apps/repo/src/ci/ci-http.ts:1109",
+    system: "apps/repo/src/ci/ci-http.ts:1113",
     anchor: 'const answer = await can(access, "actions:write");',
     status: "same",
     how: "[G-ci-32] Status codes differ (409/422 vs 403); stricter.",
@@ -2425,7 +2425,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/ci/store.ts:1395",
     check:
       "Approve: actions:write; run must await approval (403); author's side can't approve.",
-    system: "apps/repo/src/ci/ci-http.ts:1149",
+    system: "apps/repo/src/ci/ci-http.ts:1143",
     anchor: "if (answer.paths.limited)",
     status: "same",
     how: "[G-ci-34] And someone whose writes are limited to some paths can't approve (403), as main let them.",
@@ -3213,7 +3213,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/plans/plans-ci.ts:31",
     check:
       'the charge unit is each job\'s run time rounded up to a whole minute (at least 1), excluding carried jobs and the "(runner)" job.',
-    system: "apps/repo/src/ci/ci-runs-sql.ts:851",
+    system: "apps/repo/src/ci/ci-runs-sql.ts:869",
     anchor:
       "SUM(MAX(1, (c.completed_at - COALESCE(c.started_at, p.sent_at) + 59999) / 60000))",
     status: "same",
