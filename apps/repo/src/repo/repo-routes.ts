@@ -208,7 +208,8 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The ref log: `?before=` newest first (contents:read), `?after=` oldest first, or `?format=acceptance` (api's acceptance claim only): the whole log as the acceptance interface's JSON array, streamed in pages, whatever its size. What a later deletion or forced update took back has null ids for a reader who can't write (contents:write, asked when a page holds any: 1).",
-    rows: { read: 20, written: 0 },
+    // An update is its row and whether its tip is kept, its act, and the pull request at its commit (2).
+    rows: { read: 20, written: 0, each: { read: 5, written: 0, most: 1000 } },
   },
   {
     aspect: "refs",

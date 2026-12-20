@@ -184,6 +184,7 @@ async function routeLog(
     return acceptanceLog(access.context.sql);
   }
   const q = logQuery(routing.url);
+  countItems(q.limit);
   const updates = RefsSql.selectLog(access.context.sql, q);
   // Who the reader is gets asked only when there's something to leave out, so most reads stay off
   // the owner's Tenant.
