@@ -655,8 +655,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "From an agent's home, as it's made by another agent: a page of what its maker holds here (≤25 repositories, from {after}: the ones {repos} names, or every one, its \"all of\" row last) given to it at its {path}, each at what its maker holds now, with its branch and path limits, never over a row it has nor where it's kept out. {next}: the repository to go on after, or null (docs/contributing/access.md).",
-    // About 28 read and 13 written a repository, and the last page reads each row its maker has.
-    rows: { read: 800, written: 400 },
+    // About 29 read and 13 written a repository (one of them the mark clock, for each row's time),
+    // and the last page reads each row its maker has. Measured 807 for a page of 25.
+    rows: { read: 850, written: 400 },
   },
   {
     aspect: "reach",
@@ -698,7 +699,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "Give one of this owner's agents \"all of <owner>'s repositories\" at {role}, covering repositories made later: one row (the owner, on a full credential; never the agent itself). Lowered, the agents below it are capped in the same act (a mark), then their rows in pages. The directory once for its path where this Tenant doesn't hold its tree. 200 the row.",
-    rows: { read: 40, written: 16 },
+    // A mark writes the mark clock too (mark_clock).
+    rows: { read: 40, written: 17 },
   },
   {
     aspect: "reach",
@@ -708,7 +710,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: TOLD_AT_ONCE,
     summary:
       'Take "all of <owner>\'s repositories" from an agent and from every agent below it, in the same act (one mark on every repository here), its own collaborator rows staying. 204.',
-    rows: { read: 40, written: 16 },
+    // A mark writes the mark clock too (mark_clock).
+    rows: { read: 40, written: 17 },
   },
   {
     aspect: "reach",
