@@ -175,41 +175,60 @@ export interface Manifest {
 /** What selfhost asks of a registry. */
 export interface RegistryClient {
   manifest(repo: string, ref: string): Promise<Manifest | null>;
-  /** The repository's tags (none when it has no such repository). */
-  tags(repo: string): Promise<string[]>;
-  /** When `repo:ref`'s image was made (its config's `created`, ms since the epoch), or undefined. */
-  created(repo: string, ref: string): Promise<number | undefined>;
+}
+
+/** The registry devcontainer bases come from: Microsoft's, which serves them without signing in. */
+const MCR = "https://mcr.microsoft.com";
+
+/**
+ * A devcontainer base's current linux/amd64 image, by digest (`sha256:…`), from MCR's `latest`: what a
+ * stage on it is built on, and its tag names (`onBase`), so a base that moved is a new image.
+ */
+export async function baseDigest(base: string): Promise<string> {
+  const res = await fetch(`${MCR}/v2/${base}/manifests/latest`, {
+    headers: {
+      accept:
+        "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json",
+    },
+  });
+  if (!res.ok) throw new Error(`${base}: MCR answered ${res.status}`);
+  return amd64Of(base, await res.json());
+}
+
+/** The linux/amd64 image of a manifest list, by digest. Pure. */
+export function amd64Of(base: string, index: unknown): string {
+  const found =
+    typeof index === "object" &&
+    index !== null &&
+    "manifests" in index &&
+    Array.isArray(index.manifests)
+      ? (index.manifests as unknown[]).find(
+          (m): m is { digest: string } =>
+            typeof m === "object" &&
+            m !== null &&
+            "platform" in m &&
+            typeof m.platform === "object" &&
+            m.platform !== null &&
+            "architecture" in m.platform &&
+            m.platform.architecture === "amd64" &&
+            "os" in m.platform &&
+            m.platform.os === "linux" &&
+            "digest" in m &&
+            typeof m.digest === "string",
+        )
+      : undefined;
+  if (found === undefined)
+    throw new Error(`${base}: MCR lists no linux/amd64 image`);
+  return found.digest;
 }
 
 /**
- * The image CI built last in `repo` (a stage on a moving base, which images.yml builds on a schedule as
- * the base and githost's layer move): its tag and digest, or undefined when CI has built none. Newest by
- * when it was made, since the base digests in the tags say nothing of order. Its githost-runner may be
- * up to a day older than the deploy's, as one a person runs may be.
+ * A stage on a moving base: `<layer>-<12 hex of the base's digest>`. The deploy and CI's images.yml (through
+ * this file's `tag` command) both name it so, so a deploy finds what CI built for its own commit on the
+ * base as it is now, and builds it when CI hasn't. Pure.
  */
-export async function newestBuilt(
-  reg: RegistryClient,
-  repo: string,
-): Promise<{ tag: string; digest: string } | undefined> {
-  let best: { tag: string; digest: string; at: number } | undefined;
-  const undated: string[] = [];
-  for (const t of await reg.tags(repo)) {
-    const m = await reg.manifest(repo, t);
-    if (m === null) continue;
-    const created = await reg.created(repo, t);
-    if (created === undefined) undated.push(t);
-    const at = created ?? 0;
-    if (best === undefined || at > best.at)
-      best = { tag: t, digest: m.digest, at };
-  }
-  // Newest is chosen by `created`: without it among several, the pick would be the registry's order.
-  if (best !== undefined && best.at === 0 && undated.length > 1)
-    throw new Error(
-      `${repo}: ${undated.length} tags have no creation time to choose the newest by: ${undated.join(", ")}`,
-    );
-  return best === undefined
-    ? undefined
-    : { tag: best.tag, digest: best.digest };
+export function onBase(layer: string, digest: string): string {
+  return `${layer}-${digest.replace(/^sha256:/, "").slice(0, 12)}`;
 }
 
 /**
@@ -237,62 +256,21 @@ export function registry(
           `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
       };
     },
-    async tags(repo: string) {
-      const all: string[] = [];
-      let url: string | undefined = `${base}/v2/${repo}/tags/list?n=1000`;
-      while (url !== undefined) {
-        const res: Response = await fetch(url, { headers: { authorization } });
-        if (res.status === 404) return [];
-        if (!res.ok) throw new Error(`${url}: ${res.status}`);
-        const body = (await res.json()) as { tags?: string[] | null };
-        all.push(...(body.tags ?? []));
-        // The next page, as the distribution API's Link header names it.
-        const next = /<([^>]+)>;\s*rel="next"/.exec(
-          res.headers.get("link") ?? "",
-        )?.[1];
-        url = next === undefined ? undefined : new URL(next, base).href;
-      }
-      return all;
-    },
-    async created(repo: string, ref: string) {
-      const res = await fetch(`${base}/v2/${repo}/manifests/${ref}`, {
-        headers: {
-          authorization,
-          accept: [
-            "application/vnd.oci.image.manifest.v1+json",
-            "application/vnd.docker.distribution.manifest.v2+json",
-          ].join(", "),
-        },
-      });
-      if (!res.ok) return undefined;
-      const manifest = (await res.json()) as { config?: { digest?: string } };
-      const config = manifest.config?.digest;
-      if (config === undefined) return undefined;
-      const blob = await fetch(`${base}/v2/${repo}/blobs/${config}`, {
-        headers: { authorization },
-      });
-      if (!blob.ok) return undefined;
-      const at = Date.parse(
-        ((await blob.json()) as { created?: string }).created ?? "",
-      );
-      return Number.isNaN(at) ? undefined : at;
-    },
   };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const [cmd, dockerfile = "", target] = process.argv.slice(2);
+  const [cmd, dockerfile = "", target, base] = process.argv.slice(2);
   if (cmd !== "tag" || dockerfile === "") {
     console.error(
-      "usage: node scripts/selfhost/images.ts tag <dockerfile, relative to the repository root> [stage]",
+      "usage: node scripts/selfhost/images.ts tag <dockerfile, relative to the repository root> [stage] [base's digest]",
     );
     process.exit(2);
   }
-  console.log(
-    imageTag(
-      relative(root, join(root, dockerfile)),
-      root,
-      target === "" ? undefined : target,
-    ),
+  const layer = imageTag(
+    relative(root, join(root, dockerfile)),
+    root,
+    target === undefined || target === "" ? undefined : target,
   );
+  console.log(base === undefined || base === "" ? layer : onBase(layer, base));
 }

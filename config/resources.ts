@@ -70,9 +70,10 @@ export interface ContainerResource {
   /** A registry reference by digest; absent, the image is built from `dockerfile`. */
   readonly image?: string | undefined;
   /**
-   * The moving base CI builds this stage on (`devcontainers/rust`: MCR's
-   * `mcr.microsoft.com/devcontainers/rust`). Its tag is `images.ts`'s and the base's digest, so a deploy
-   * takes the newest CI pushed (images.ts `newestBuilt`), and never builds it.
+   * The moving base this stage is built on (`devcontainers/rust`: MCR's
+   * `mcr.microsoft.com/devcontainers/rust`). Its tag is the commit's layer and the base's current digest
+   * (images.ts `onBase`): a deploy takes it from the registry, where CI's daily build may have put it,
+   * or builds it, as any image.
    */
   readonly base?: string | undefined;
   /**

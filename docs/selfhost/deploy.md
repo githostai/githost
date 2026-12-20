@@ -34,7 +34,13 @@ after, what an instance runs, its limits and cost, and plans and billing.
   only what changed. The images are the account's, not the instance's: every instance in the
   account shares one repository for each, `githost-<key>`, tagged by a hash of its sources, so a
   second instance at the same commit builds nothing. Their base images come from Docker Hub; no other
-  registry or token is needed.
+  registry or token is needed. Agents' containers also come in five more images, one on each of
+  Microsoft's common devcontainer bases (`base`, `typescript-node`, `python`, `rust` and `go`, from
+  `mcr.microsoft.com`, without signing in), for repositories whose `devcontainer.json` names one. They're
+  built the same way, tagged by their sources and the base's current digest, so a later deploy builds
+  one again when its base has moved. A deploy with `--keep-images` builds none of them: one the registry
+  hasn't got is left out, the deploy says so, and agents that would run on it start on githost's own
+  image.
 - **A Cloudflare account on the Workers Paid plan** (Containers need it), with R2 enabled (the R2
   page in the dashboard, once).
 - **A domain that's a zone on that account**, active on Cloudflare's nameservers. The instance

@@ -121,7 +121,13 @@ import {
   type Live,
 } from "./selfhost/keep-live.ts";
 import { removeInstance, type Removal } from "./selfhost/remove.ts";
-import { imageTag, newestBuilt, registry, root } from "./selfhost/images.ts";
+import {
+  baseDigest,
+  imageTag,
+  onBase,
+  registry,
+  root,
+} from "./selfhost/images.ts";
 import { INSTANCE_ENV, type Instance } from "./selfhost/instance.ts";
 import { BROWSER_CHECK, browserCheckChange } from "./selfhost/scripted.ts";
 import { zoneOf, type Zone } from "./selfhost/zone.ts";
@@ -935,47 +941,54 @@ if (newImages.size > 0 && !keepImages)
       const dockerfile = relative(root, resolve(roleDir(w.role), c.dockerfile));
       const tag = imageTag(dockerfile, root, c.target);
       const repo = `${accountId}/githost-${c.key}`;
-      // A stage on a moving base (a devcontainer image): CI's newest build, never built here. CI
-      // builds these once a day as their base and githost's layer move, not at each push, so its
-      // githost-runner may be a day older than this deploy's, as a person's may be. One CI hasn't
-      // pushed yet is left out, and an agent asking for it starts on the standard image (engine
+      // A stage on a moving base (a devcontainer image): this commit's layer on the base as it is now,
+      // named so by CI's images.yml too (images.ts onBase), and built here when CI hasn't, as any
+      // image is. Its githost-runner is this deploy's. --keep-images, which can't push, leaves out one
+      // the registry hasn't got, and agents asking for it start on the standard image (engine
       // agent-start.ts).
-      if (c.base !== undefined) {
-        const built = await newestBuilt(reg, repo);
-        if (built === undefined) {
+      const base =
+        c.base === undefined
+          ? undefined
+          : `mcr.microsoft.com/${c.base}@${await baseDigest(c.base)}`;
+      const named =
+        base === undefined ? tag : onBase(tag, base.split("@")[1] ?? "");
+      if (base !== undefined && keepImages) {
+        const m = await reg.manifest(repo, named);
+        if (m === null) {
           say(
-            `  ${c.key}: not in the registry yet (CI's images.yml builds it on ${c.base} daily); left out, so its agents start on the standard image`,
+            `  ${c.key} ${named}: not in the registry, and --keep-images builds nothing; left out, so its agents start on the standard image`,
           );
           continue;
         }
-        images[c.key] = `${REG}/${repo}@${built.digest}`;
-        say(`  ${c.key}: ${built.tag} @${built.digest.slice(0, 19)}…`);
+        images[c.key] = `${REG}/${repo}@${m.digest}`;
+        say(`  ${c.key}: ${named} @${m.digest.slice(0, 19)}…`);
         continue;
       }
-      let m = await reg.manifest(repo, tag);
+      let m = await reg.manifest(repo, named);
       if (m === null && keepImages)
         fail(
           `--keep-images: ${workerName(w.role)} runs no ${c.key} image live, and the registry has no ${repo}:${tag} (CI's images.yml builds it on main). Deploy without --keep-images from a machine with Docker, or once CI has pushed it.`,
         );
       if (m === null) {
         say(
-          `  ${c.key} ${tag}: not in the registry; building it (linux/amd64; the first build takes a while)`,
+          `  ${c.key} ${named}: not in the registry; building it (linux/amd64; the first build takes a while)`,
         );
         const problem = buildAndPush({
           dockerfile,
           target: c.target,
-          name: `${REG}/${repo}:${tag}`,
+          base,
+          name: `${REG}/${repo}:${named}`,
           registry: REG,
           user: regCreds.username ?? "v1",
           password: regCreds.password,
         });
         if (problem !== null) fail(`${c.key}: ${problem}`);
-        m = await reg.manifest(repo, tag);
+        m = await reg.manifest(repo, named);
         if (m === null)
-          fail(`${c.key} ${tag} isn't in the registry after its push.`);
+          fail(`${c.key} ${named} isn't in the registry after its push.`);
       }
       images[c.key] = `${REG}/${repo}@${m.digest}`;
-      say(`  ${c.key} ${tag} @${m.digest.slice(0, 19)}…`);
+      say(`  ${c.key} ${named} @${m.digest.slice(0, 19)}…`);
     }
   // A new image restarts its Containers, the engine's emptying its cache: said, so it's no surprise.
   for (const w of WORKERS)
