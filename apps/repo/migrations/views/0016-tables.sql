@@ -1,4 +1,4 @@
--- The views aspect (org-views-design.md, fed views piece 2). At a home: the Tenants each of its
+-- The views aspect. At a home: the Tenants each of its
 -- accounts reads (`sources`, with the role signature and epoch the merge's page cache keys on), and
 -- how far each sender's items are applied. At a sender: its outbox to each home, and the cursor.
 CREATE TABLE sources (

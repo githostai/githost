@@ -1,4 +1,4 @@
-// The ranked search tree (program notebooks/search-ranking.md, "Reads"), in repo's service scope.
+// The ranked search tree, in repo's service scope.
 // A node answers for a range of fact stores: up to FANOUT of them, one D1 batch each; past that, it
 // splits the range among at most FANOUT children over this Worker's own entrypoint. Each node sums
 // its answers' statistics and trims their candidates to K by local rank, so every invocation's

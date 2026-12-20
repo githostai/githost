@@ -1,4 +1,4 @@
-// The Inbox Domain's contract (program design/inbox.md, ../inbox-domain.md): one per principal,
+// The Inbox Domain's contract: one per principal,
 // named `i<accountId>`, holding its notification threads, the slots that settle them, the wake,
 // watches, involvement search, mutes and push devices. The shapes are the
 // gateway's (apps/gateway/src/events/inbox.ts, slots.ts, emit.ts), keyed by account and
@@ -277,7 +277,7 @@ interface Delivery {
 type ReachChoice = "now" | "send";
 
 /**
- * Who's asking (design/inbox.md): the line's actor as the agent whose Inbox this is sees them. The
+ * Who's asking: the line's actor as the agent whose Inbox this is sees them. The
  * agent's own person; an agent above it in its chain; someone who, like the agent, can write the
  * repository; or anyone else who reads it.
  */

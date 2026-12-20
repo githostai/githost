@@ -1,5 +1,5 @@
 //! What still holds a commit: `POST /repos/<repo>/reaches` `{packs, roots, commit, files}`, a read-only job
-//! (jobs.rs) for removing a commit for good (program design/remove-commit.md) → `{commit, kind, stored,
+//! (jobs.rs) for removing a commit for good → `{commit, kind, stored,
 //! roots, holding: [id], holding_total, broken: [id], broken_total, files_total, files_checked,
 //! files_unread, copies: [{id, path, root}], copies_total, copies_unread}`.
 //!

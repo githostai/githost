@@ -196,7 +196,7 @@ async function postFetch(
           (p) => builtPack(env, engine, storageKey(repoId), p, rest),
         ),
       ]);
-    // The cover is written as a flight (cover-flight.md): followed as the engine writes it, as a
+    // The cover is written as a flight: followed as the engine writes it, as a
     // clone's flight is, so the clone's first byte comes after one count, not after the whole build.
     // RepoDomain's lines say nothing the follow doesn't.
     await lines.cancel("followed").catch(() => undefined);
@@ -385,7 +385,7 @@ type EnginePlan = Extract<FetchPlan, { engine: unknown }>;
 /**
  * The head a flight's follow opens with: under the plan's `follow` grant where it has one, which
  * lasts the whole follow (FOLLOW_CAP_MS), so a reopen late in a long build is let in; else the
- * call's own, 10 minutes (cover-flight.md, "A follow past ten minutes").
+ * call's own, 10 minutes.
  */
 function followHead(head: UploadPackHead, plan: EnginePlan): UploadPackHead {
   return plan.follow === undefined
@@ -568,7 +568,7 @@ function cutHead(e: unknown): boolean {
 }
 
 /**
- * A plan's build (design/engine-reads.md §2): on a reader when there are any and the build fits one,
+ * A plan's build: on a reader when there are any and the build fits one,
  * else on the repository's EngineDomain. A busy first choice is tried once more on the second, when
  * the client's request was small enough to keep; "busy" when the last choice had no room either. A
  * head cut on the way (a reset of the object it went through) is tried again on the same choice,
@@ -889,7 +889,7 @@ async function postReceive(
 }
 
 /**
- * The engine's answer for a push's pack (push-via-r2.md). One within MAX_DIRECT bytes is held here
+ * The engine's answer for a push's pack. One within MAX_DIRECT bytes is held here
  * and sent as it is; a larger one is written to R2 at the receive's key first, and the engine reads
  * it from there. Either way the call can be made again from what's held: a cut one (a deploy's
  * reset, a Container stopped, a connection lost) is, at most ENGINE_TRIES times, so once git has

@@ -1,4 +1,4 @@
-// Path grants (program project/platform issues/path-grants.md; docs/API.md "Path grants"): a
+// Path grants (docs/API.md "Path grants"): a
 // writer's grant, token or agent grant may name the folders and files it may change. What a
 // path-limited writer relies on, checked with git itself:
 // - a push is judged on what it introduces: its own files inside the grant go through, a file
