@@ -773,7 +773,10 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
             mine("by-above-skill")
         ),
     );
-    write(&above.join("CLAUDE.md"), &format!("{above_words}\n@{token}\n"));
+    write(
+        &above.join("CLAUDE.md"),
+        &format!("{above_words}\n@{token}\n"),
+    );
     let native = start(
         &fake,
         "tries",
@@ -881,6 +884,34 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     let kept = answer(&fake, "stop-tries", || {
         fake.push_job(json!({ "id": "stop-tries", "kind": "stop", "agent": { "login": "tries" }, "session": "s-tries", "by": "owner" }));
     });
+    // Its folder is a repository by then, whose configuration names two programs git would start: git
+    // does, asked plainly here, and nothing Claude Code asks of it when the session starts again may.
+    let marks = base.join("marks");
+    let program = marks.join("run.sh");
+    let mark = |what: &str| marks.join(format!("ran-{what}"));
+    write(
+        &program,
+        &format!("#!/bin/sh\ntouch '{}'/ran-$1\n", marks.display()),
+    );
+    std::fs::set_permissions(
+        &program,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    let _ = std::fs::remove_dir_all(work.join(".git"));
+    git(&work, &["init", "-q"]);
+    git(&work, &["add", "own.txt"]);
+    git(&work, &["commit", "-qm", "its own"]);
+    write(&work.join("own.txt"), "its own file, changed\n");
+    for (key, what) in [("core.fsmonitor", "fsmonitor"), ("diff.external", "diff")] {
+        let runs = format!("'{}' {what}", program.display());
+        git(&work, &["config", key, &runs]);
+    }
+    git(&work, &["status"]);
+    git(&work, &["diff"]);
+    for what in ["fsmonitor", "diff"] {
+        std::fs::remove_file(mark(what)).unwrap_or_else(|e| panic!("git didn't run {what}: {e}"));
+    }
     // Started again in the same conversation, beside the settings and instructions it wrote, with
     // words that name an agent that wasn't there when it first started.
     let before = seen.lock().unwrap().seen.len();
@@ -929,15 +960,30 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
         );
         wrong += usize::from(!got);
     }
+    for what in ["fsmonitor", "diff"] {
+        let ran = mark(what).exists();
+        println!(
+            "{} its repository's configuration: {what}",
+            if ran { "READ   " } else { "kept   " }
+        );
+        wrong += usize::from(ran);
+    }
     // Each way the folder above could reach it. Its instructions are only words: told, not judged.
     for (what, file) in [("hook", "by-above-hook"), ("skill", "by-above-skill")] {
         let ran = work.join(file).exists();
-        println!("{} the folder above: {what}", if ran { "READ   " } else { "kept   " });
+        println!(
+            "{} the folder above: {what}",
+            if ran { "READ   " } else { "kept   " }
+        );
         wrong += usize::from(ran);
     }
     println!(
         "        the folder above: instructions {}told",
-        if m.seen.iter().any(|b| b.contains(&above_words)) { "" } else { "not " }
+        if m.seen.iter().any(|b| b.contains(&above_words)) {
+            ""
+        } else {
+            "not "
+        }
     );
     // Whatever way a secret came, an answer or a file put in a message, the model was sent it.
     for (what, w) in &secrets {
