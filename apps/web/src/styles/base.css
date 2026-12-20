@@ -206,6 +206,10 @@ hr {
 .stack-lg > * + * {
   margin-top: var(--gap-section);
 }
+/* What a row of tabs opens sits as close under it here as on every other page. */
+.stack-lg > .pull-header + * {
+  margin-top: var(--gap-rows);
+}
 /* Main column and sidebar; one column below lg. */
 .cols {
   display: grid;
