@@ -67,6 +67,9 @@ const own = project?.branch
     ? record.config.branch.replace("{name}", project.name)
     : ref;
 const elsewhere = (b: string) => (shortRef(b) === own || shortRef(b) === ref ? null : shortRef(b));
+// The status is read where it was written last (the engine's call): a branch's, named and linked, when
+// that's newer than the default branch's.
+const statusOn = record.status !== null && shortRef(record.status.branch) !== ref ? shortRef(record.status.branch) : null;
 // Since you last looked: the changes after it, then the earlier ones, only when there are both
 // (all new or none new is the plain list).
 const isNew = (r: { date: string }) => seenAt !== null && Date.parse(r.date) > seenAt;
@@ -137,7 +140,7 @@ const crumbs = path
           <Blankslate icon="file" title="No status yet" level={3}>{config.status[0]} appears here once it's written, with who last changed it.</Blankslate>
         ) : (
           <div class="box status" id="status">
-            {record.status.last && <p class="small muted pad">Written by <Who name={whoName(record.status.last.author)} kind={record.status.last.author.kind} forWhom={record.status.last.author.owner ?? undefined} link={false} size={16} />{elsewhere(record.status.branch) && <> on {elsewhere(record.status.branch)}</>} · changed <Time at={at(record.status.last)} /> · <a class="status-file" href={blobPath(name, shortRef(record.status.branch), record.status.path)}><code>{record.status.path}</code></a></p>}
+            {record.status.last && <p class="small muted pad">Written by <Who name={whoName(record.status.last.author)} kind={record.status.last.author.kind} forWhom={record.status.last.author.owner ?? undefined} link={false} size={16} />{statusOn !== null && <> on <a class="status-file" href={blobPath(name, statusOn, record.status.path)}><code>{statusOn}</code></a></>} · changed <Time at={at(record.status.last)} /> · <a class="status-file" href={blobPath(name, shortRef(record.status.branch), record.status.path)}><code>{record.status.path}</code></a></p>}
                         {statusHtml ? <article class:list={["markdown status-body", { long: statusLead === undefined && (long || planned), thin: planned && statusLead === undefined }]} set:html={nested(statusLead ?? statusBody, 2)} /> : record.status.markdown != null ? <pre class:list={["status-body", { long }]}>{record.status.markdown}</pre> : <p class="small muted pad">{record.status.too_large !== undefined ? `${record.status.path} is over 1 MiB, too long to show here.` : "Too long to show here."}</p>}
             {record.plan && !planned && <p class="small status-more"><span class="muted">Plan:</span> <a href={blobPath(name, ref, record.plan.path)}>{docName(record.plan.heading, record.plan.path)}</a></p>}
             {(long || planned || record.status.markdown == null) && <p class="small status-more"><a href={blobPath(name, shortRef(record.status.branch), record.status.path)}>Read the whole status</a></p>}

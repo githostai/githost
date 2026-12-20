@@ -295,7 +295,7 @@ const RUN_STATES: readonly Listing.RunState[] = [
   "unheard",
   "none",
 ];
-/** The longest goal a run fact carries: a repository's full name and an issue file's path. */
+/** The longest goal a run fact carries, in words or a repository's full name and an issue's number. */
 const MAX_GOAL = 1024;
 /** The longest model id or effort a model fact carries, and the most models its cap names. */
 const MAX_MODEL = 128;
