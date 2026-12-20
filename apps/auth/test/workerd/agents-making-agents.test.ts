@@ -2190,14 +2190,16 @@ describe("a subtree's move, a page at a time (agents/repath)", () => {
         );
       }
     });
-    const step = (): Promise<{ read: number; written: number }> =>
-      within(ACCOUNTS.person, (context) =>
-        spentBy(context, (c) =>
-          AgentsActor.receive(
-            { context: c },
-            { type: "agents/repath", from, to },
+    const step = async (): Promise<{ read: number; written: number }> =>
+      await within(
+        ACCOUNTS.person,
+        async (context) =>
+          await spentBy(context, (c) =>
+            AgentsActor.receive(
+              { context: c },
+              { type: "agents/repath", from, to },
+            ),
           ),
-        ),
       );
     expectWithin("agents/repath", await step());
     expectWithin("agents/repath", await step());
