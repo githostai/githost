@@ -136,7 +136,7 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
       {result && (
         <div class="sr-count">
           {cursor !== undefined ? (
-            <h2 id="results-h" aria-live="polite" class:list={{ "sr-only": result.items.length === 0 || (cursor.counted === undefined && !(ranked !== undefined && ranked.from > 1)) }}>{result.items.length === 0 ? "No results" : cursor.counted !== undefined ? countText(cursor.counted) : ranked !== undefined && ranked.from > 1 ? `${ranked.from.toLocaleString("en")}–${(ranked.from + result.items.length - 1).toLocaleString("en")}${ranked.of !== undefined && (ranked.of.capped || ranked.of.count >= ranked.from + result.items.length - 1) ? ` of ${countText(ranked.of)}` : ` ${K.noun[1]}`}` : K.label}</h2>
+            <h2 id="results-h" aria-live="polite" class:list={{ "sr-only": result.items.length === 0 || (cursor.counted === undefined && !(ranked !== undefined && ranked.from > 1)) }}>{result.items.length === 0 ? (cursor.older !== undefined ? "None found yet" : "No results") : cursor.counted !== undefined ? countText(cursor.counted) : ranked !== undefined && ranked.from > 1 ? `${ranked.from.toLocaleString("en")}–${(ranked.from + result.items.length - 1).toLocaleString("en")}${ranked.of !== undefined && (ranked.of.capped || ranked.of.count >= ranked.from + result.items.length - 1) ? ` of ${countText(ranked.of)}` : ` ${K.noun[1]}`}` : K.label}</h2>
           ) : (
             <h2 id="results-h" aria-live="polite" class:list={{ "sr-only": total === 0 }}>{total === 0 ? (early ? "No results yet" : "No results") : `${total.toLocaleString("en")} ${total === 1 ? K.noun[0] : K.noun[1]}`}</h2>
           )}
@@ -156,7 +156,7 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
           </Flash>
         )}
         {result?.incomplete_results && waiting.length === 0 && (
-          <Flash variant="attention" title="Possibly incomplete.">{pages !== null ? "The newest edits may not be found yet. Reload in a moment." : "A repository's index is still being built, or the search stopped at its time limit. Reload in a moment."}</Flash>
+          <Flash variant="attention" title="Possibly incomplete.">{pages !== null ? "The newest edits may not be found yet. Reload in a moment." : issues !== null && cursor?.older !== undefined ? "This page stopped after reading part of the history. Older matches may be on the next pages." : "A repository's index is still being built, or the search stopped at its time limit. Reload in a moment."}</Flash>
         )}
       </div>
     )}

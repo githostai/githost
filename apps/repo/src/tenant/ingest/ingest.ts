@@ -46,6 +46,11 @@ interface AccountCreatedEvent extends StreamEventBase {
   /** An agent's owner (a person or an org); null for a person or an org. */
   readonly ownerId: number | null;
   readonly name: string;
+  /**
+   * When it was made, where that isn't the event's own time: a restore's (the backup's), or a
+   * placeholder's identity. Absent: `at`.
+   */
+  readonly createdAt?: number | undefined;
 }
 
 interface AccountRenamedEvent extends StreamEventBase {

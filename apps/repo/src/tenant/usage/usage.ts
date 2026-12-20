@@ -25,7 +25,7 @@ type Limits =
     };
 
 /** What the bytes are for: the refusal names it. */
-type Use = "push" | "release-asset" | "artifact" | "cache-entry";
+type Use = "push" | "release-asset" | "artifact" | "cache-entry" | "image";
 
 /** A warning in an answer, at 80% and 100% of a limit. */
 interface Warning {
@@ -49,6 +49,11 @@ interface ReserveBody {
    * nothing to settle: room is held only when this takes the payer past 80% of its storage.
    */
   readonly counted?: boolean | undefined;
+  /**
+   * With `repo`, a site administrator makes it, as a restore does: how many the account may have
+   * doesn't refuse it, since that can have been set below what it had. Storage is judged as ever.
+   */
+  readonly restored?: boolean | undefined;
   /**
    * A create by someone other than the owner (an org's member making a repository in it): the
    * Tenant refuses, 403 `forbidden`, unless they may create here. Absent: the owner's own create.

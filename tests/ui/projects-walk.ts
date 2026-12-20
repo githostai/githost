@@ -2060,6 +2060,36 @@ try {
       await open(p).waitFor();
     });
 
+    // On a phone, the tap that opens it leaves its row "hovered": the row's other controls stay quiet,
+    // so none peeks out from under the title as a stray edge.
+    {
+      const { ctx, page: p } = await context(session, {
+        width: 390,
+        touch: true,
+      });
+      await p.goto(BASE + at);
+      await p.waitForLoadState("load");
+      await buttons(p).first().scrollIntoViewIfNeeded();
+      await buttons(p).first().tap();
+      await open(p).waitFor();
+      const edges = await buttons(p)
+        .first()
+        .evaluate((b) =>
+          [
+            ...(b
+              .closest(".pj-row")
+              ?.querySelectorAll(".pj-set-s, .pj-set-i") ?? []),
+          ].map((c) => getComputedStyle(c).borderTopColor),
+        );
+      check(
+        "on a phone, opening it leaves the row's other controls without an edge",
+        edges.length > 0 && edges.every((c) => c === "rgba(0, 0, 0, 0)"),
+        edges,
+      );
+      await picture(p, "multi-open-touch.phone-light");
+      await ctx.close();
+    }
+
     // Grouped by it, an item is under each option it holds.
     await page.goto(BASE + at);
     await choose(page, "vt-group", "Areas");

@@ -385,33 +385,54 @@ async function removeRepo(
       { act: ActsSql.put(context.sql, act) },
     );
     if (current.visibility === "public") enqueueBeaconPurge(context, now);
-    const restorableUntil = now + RESTORE_WINDOW_MS;
-    RepoSql.setState(context.sql, "deleted", now);
-    RepoSql.insertDeletion(
-      context.sql,
+    // Its pulls into other repositories show their head as deleted (forks/head-gone).
+    ForksOps.tellBases(context, actorOf(subject), lastSeq, false);
+    enterWindow(
+      context,
       {
-        repoId: current.repoId,
         byId: subject.accountId,
         lastSeq,
-        restorableUntil,
+        restorableUntil: now + RESTORE_WINDOW_MS,
       },
       now,
     );
-    // Its pulls into other repositories show their head as deleted (forks/head-gone).
-    ForksOps.tellBases(context, actorOf(subject), lastSeq, false);
-    QueueSql.enqueue(
-      context.sql,
-      { type: "repo/delete" },
-      { priority: Queue.PRIORITY_BACKGROUND },
-    );
-    QueueSql.enqueue(
-      context.sql,
-      { type: "repo/purge" },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: restorableUntil },
-    );
-    const after = RepoSql.select(context.sql);
-    if (after !== undefined) context.entity = after;
   });
+}
+
+/**
+ * In the caller's act: the repository is deleted, and can be undeleted until `restorableUntil`, when its
+ * purge begins. The rest of the deletion drains from the queue (repo-actor.ts repo/delete). It counts as
+ * deleted a whole window before that, which is how everyone reads the time it has left: for one a
+ * restore brings back deleted, that's as long before now as it had been deleted when it was backed up.
+ */
+function enterWindow(
+  context: Repo.Context,
+  d: {
+    readonly byId: number | null;
+    readonly lastSeq: number;
+    readonly restorableUntil: number;
+  },
+  now: number,
+): void {
+  const { sql } = context;
+  RepoSql.setState(sql, "deleted", now);
+  RepoSql.insertDeletion(
+    sql,
+    { ...d, repoId: context.entity.repoId },
+    d.restorableUntil - RESTORE_WINDOW_MS,
+  );
+  QueueSql.enqueue(
+    sql,
+    { type: "repo/delete" },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+  QueueSql.enqueue(
+    sql,
+    { type: "repo/purge" },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: d.restorableUntil },
+  );
+  const after = RepoSql.select(sql);
+  if (after !== undefined) context.entity = after;
 }
 
 const actorOf = (subject: Can.Subject): Repo.Actor | null =>
@@ -437,6 +458,14 @@ function restorable(context: Repo.Context): RepoSql.Deletion {
       status: 404,
       type: "not-found",
       message: "the repository was purged: it can't be restored",
+    });
+  // Its window is over, though its purge, queued for then, hasn't run yet: as gone as once it has.
+  if (job.restorableUntil <= Date.now())
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message:
+        "the repository's time to be restored is over: it's being purged",
     });
   if (!(job.marked && job.drained && job.uncounted))
     return conflict(
@@ -492,6 +521,9 @@ async function restoreRepo(
     );
     // And its pulls elsewhere have their head again.
     ForksOps.tellBases(context, actorOf(subject), seq, true);
+    // Its owner's lists and search hear its issues and pulls: one a restore brought back deleted has
+    // never told them, and to any other it's the same again.
+    ReplicationOps.retell(context);
     QueueSql.enqueue(
       context.sql,
       { type: "repo/restore" },
@@ -832,6 +864,7 @@ export {
   validName,
   viewRepo,
   editRepo,
+  enterWindow,
   removeRepo,
   restoreRepo,
   purgeRepo,

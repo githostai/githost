@@ -397,6 +397,7 @@ export {
   patchAsset,
   patchRelease,
   postAsset,
+  streamToken,
   postAssetComplete,
   postAssetUpload,
   postRelease,

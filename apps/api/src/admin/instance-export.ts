@@ -75,7 +75,10 @@ const EXPORT_READS: readonly (readonly [string, RegExp])[] = [
   ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/agents-all$")],
   ["GET", /^\/api\/admin\/signin$/],
   ["GET", /^\/api\/admin\/repos$/],
-  ["GET", new RegExp("^/api/admin/orgs/" + NAME + "/(members|teams)$")],
+  [
+    "GET",
+    new RegExp("^/api/admin/orgs/" + NAME + "/(members|teams|invitations)$"),
+  ],
   [
     "GET",
     new RegExp("^/api/admin/orgs/" + NAME + "/teams/" + NAME + "/members$"),
@@ -91,7 +94,7 @@ const EXPORT_READS: readonly (readonly [string, RegExp])[] = [
         EXPORT +
         "/" +
         ID +
-        "/(objects|object|collaborators|teams|shut-out)$",
+        "/(objects|object|collaborators|teams|shut-out|invitations|makers)$",
     ),
   ],
   // The repository's saved keys (program#364, backup.ts exportKeys): each box still sealed to the
