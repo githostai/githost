@@ -4988,7 +4988,7 @@ async function codeReads({
       await proxied.arrayBuffer();
       // A page: the site-wide policy (Astro's, with its script hashes), and no framing. The old
       // gateway said that with frame-ancestors 'none'; web says it with X-Frame-Options: DENY on
-      // every page, as strong (tests/parity A-619).
+      // every page it renders, as strong (tests/parity A-619).
       const home = await fetch(`${BASE}/`, { headers: { cookie: "" } });
       const meta =
         /<meta http-equiv="content-security-policy" content="([^"]*)"/.exec(
@@ -4996,6 +4996,20 @@ async function codeReads({
         );
       const policy = `${home.headers.get("content-security-policy") ?? ""}; ${meta?.[1] ?? ""}`;
       eq(home.headers.get("x-frame-options"), "DENY", "a page can't be framed");
+      // A prerendered page never reaches the middleware: apps/web/public/_headers says it there.
+      for (const path of ["/docs", "/docs/api/auth", "/changelog"]) {
+        const page = await fetch(`${BASE}${path}`, { headers: { cookie: "" } });
+        await page.arrayBuffer();
+        eq(
+          [
+            page.status,
+            page.headers.get("x-frame-options"),
+            page.headers.get("content-security-policy"),
+          ],
+          [200, "DENY", "frame-ancestors 'none'"],
+          `${path} can't be framed`,
+        );
+      }
       expect(
         [
           "object-src 'none'",
