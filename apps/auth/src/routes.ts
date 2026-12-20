@@ -195,7 +195,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "DELETE",
     path: "/credentials",
-    // Each live personal token is revoked at about 9 rows read and 9 written (its row, its indexes and its audit entry): at the tokens cap (5,000), 45,000 each way. Its web sessions are found by reading every token the account keeps, ended ones too, which nothing caps (tests/system/rows.json). Measured beside 200 live tokens, 200 ended and 40 sessions: 2,333 R, 1,847 W (credential-rows.test.ts).
+    // Each live personal token is revoked at about 9 rows read and 9 written (its row, its indexes and its audit entry): at the tokens cap (5,000), 45,000 each way. Its web sessions end by their index (TokenSession) at about 3 rows read and 1 written each, and nothing caps how many are open (tests/system/rows.json). Measured beside 200 live tokens, 200 ended and 40 sessions: 2,333 R, 1,847 W (credential-rows.test.ts).
     rows: { read: 46000, written: 45500 },
     accepts: [principal],
     subrequests: 1,
@@ -220,9 +220,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary:
-      "The account's tokens, live then ended: the account itself, its person owner, an owner of the organization that owns it (its Tenant says, 1) or an administrator (the caller's Account says it is one, 1).",
-    // Every personal token the account keeps, live and ended, about 2 rows each, sorted before it cuts at the cap: 841 R
-    // beside 400. The ended ones kept 90 days have no count to cap them (tests/system/rows.json).
+      "The account's tokens: the live ones, newest first, then the ended ones kept, most recently ended first, at most the tokens cap in all. The account itself, its person owner, an owner of the organization that owns it (its Tenant says, 1) or an administrator (the caller's Account says it is one, 1).",
+    // The live tokens by TokenEnd and a page of the ended by TokenEnded, about 2 rows each, at most the tokens cap (5,000)
+    // in all: 841 R beside 200 live and 200 ended (credential-rows.test.ts).
     rows: { read: 10500, written: 0 },
   },
   {
@@ -303,7 +303,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "agents",
     method: "POST",
     path: "/tokens/replace",
-    // As DELETE /credentials, with the new token: 2,379 R, 1,877 W beside 200 live tokens, 200 ended and 40 sessions; at the tokens cap, about 45,000 each way, plus the uncapped session scan (tests/system/rows.json).
+    // As DELETE /credentials, with the new token: 2,379 R, 1,877 W beside 200 live tokens, 200 ended and 40 sessions; at the tokens cap, about 45,000 each way, plus its open web sessions, about 3 rows read each, which nothing caps (tests/system/rows.json).
     rows: { read: 46000, written: 45500 },
     accepts: [principal],
     subrequests: 4,
@@ -482,7 +482,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "tree",
     method: "POST",
     path: "/revoke",
-    // As DELETE /credentials, with the account's end: 2,376 R, 1,868 W beside 200 live tokens, 200 ended and 40 sessions; at the tokens cap, about 45,000 each way, plus the uncapped session scan (tests/system/rows.json). The children are the saga's.
+    // As DELETE /credentials, with the account's end: 2,376 R, 1,868 W beside 200 live tokens, 200 ended and 40 sessions; at the tokens cap, about 45,000 each way, plus its open web sessions, about 3 rows read each, which nothing caps (tests/system/rows.json). The children are the saga's.
     rows: { read: 46000, written: 45500 },
     accepts: [
       principal,
@@ -610,7 +610,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "page",
     method: "GET",
     path: "/page",
-    // Its tokens, when asked, as GET /tokens reads them: 868 R beside 200 live and 200 ended. Its sessions and ledger are pages.
+    // Its tokens, when asked, as GET /tokens reads them, at most the tokens cap: 868 R beside 200 live and 200 ended. Its sessions and ledger are pages.
     rows: { read: 10600, written: 0 },
     accepts: [principal],
     subrequests: 16,

@@ -13,16 +13,30 @@ interface Rows {
   readonly written: number;
 }
 
+/** A statement an Account ran, with what it was bound to. */
+interface Statement {
+  readonly query: string;
+  readonly bindings: readonly unknown[];
+}
+
 type Cursor = ReturnType<SqlStorage["exec"]>;
 
 /**
  * Count every cursor `account`'s Account makes from now on. The function returned sums them, by
- * statement too (`by`, its first 70 characters), and starts the count again.
+ * statement too (`by`, its first 70 characters), gives the statements themselves, and starts the
+ * count again.
  */
-async function countRowsAt(
-  account: FixtureAccount,
-): Promise<() => Rows & { readonly by: ReadonlyMap<string, Rows> }> {
-  const cursors: { readonly query: string; readonly cursor: Cursor }[] = [];
+async function countRowsAt(account: FixtureAccount): Promise<
+  () => Rows & {
+    readonly by: ReadonlyMap<string, Rows>;
+    readonly statements: readonly Statement[];
+  }
+> {
+  const cursors: {
+    readonly query: string;
+    readonly bindings: readonly unknown[];
+    readonly cursor: Cursor;
+  }[] = [];
   await runInDurableObject(stubOf(account), (instance, state) => {
     if (!(instance instanceof AccountDomain)) throw new Error("not an Account");
     const sql = instance.context?.sql ?? state.storage.sql;
@@ -31,7 +45,7 @@ async function countRowsAt(
       configurable: true,
       value: (query: string, ...bindings: unknown[]): Cursor => {
         const cursor = exec(query, ...bindings);
-        cursors.push({ query, cursor });
+        cursors.push({ query, bindings, cursor });
         return cursor;
       },
     });
@@ -50,9 +64,30 @@ async function countRowsAt(
         written: was.written + cursor.rowsWritten,
       });
     }
+    const statements = cursors.map(({ query, bindings }) => ({
+      query,
+      bindings,
+    }));
     cursors.length = 0;
-    return { read, written, by };
+    return { read, written, by, statements };
   };
+}
+
+/** How SQLite plans each of `statements` at `account`'s Account: its plan's steps, one line each. */
+async function plansAt(
+  account: FixtureAccount,
+  statements: readonly Statement[],
+): Promise<readonly { readonly query: string; readonly plan: string }[]> {
+  return await runInDurableObject(stubOf(account), (_instance, state) =>
+    statements.map(({ query, bindings }) => ({
+      query,
+      plan: state.storage.sql
+        .exec<{ detail: string }>("EXPLAIN QUERY PLAN " + query, ...bindings)
+        .toArray()
+        .map((r) => r.detail)
+        .join("; "),
+    })),
+  );
 }
 
 /**
@@ -85,5 +120,5 @@ function expectWithinRoute(route: string, rows: Rows): void {
   );
 }
 
-export type { Rows };
-export { countRowsAt, expectWithinRoute };
+export type { Rows, Statement };
+export { countRowsAt, expectWithinRoute, plansAt };
