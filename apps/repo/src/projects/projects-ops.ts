@@ -18,8 +18,9 @@ import * as ProjectsAudit from "./projects-audit.ts";
 /** What a Project reaches beyond itself, each one subrequest, on the caller's own seal. */
 interface ProjectPorts {
   /**
-   * The caller's standing with the owner, and which of `repos` (items' repositories) it reads there
-   * (the owner's Tenant, POST /projects/standing).
+   * The caller's standing with the owner, and which of `repos` (items' repositories) it reads, each
+   * as its own owner's Tenant says (POST /projects/standing): the directory says whose each is (1),
+   * then the Project's owner's Tenant and those of up to two others (3).
    */
   readonly standing: (
     ownerId: number,
@@ -179,7 +180,10 @@ function projectOf(ctx: ProjectContext): Projects.ProjectVal {
 }
 
 /** The repositories of the items a caller is about to be shown, which the caller must read to see them. */
-type Readable = ReadonlySet<number>;
+/** The repositories the caller reads, and those whose owners weren't asked (Projects.MAX_OWNERS_ASKED). */
+type Readable = ReadonlySet<number> & {
+  readonly unasked?: ReadonlySet<number>;
+};
 
 /**
  * The caller's role here: the owner's owners admin; an organization's members its base role; anyone
@@ -197,12 +201,14 @@ async function roleOf(
 }> {
   const answer: Projects.StandingAnswer =
     ctx.caller === undefined && repos.length === 0
-      ? { standing: "outside", readable: [], cap: null }
+      ? { standing: "outside", readable: [], unasked: [], cap: null }
       : await ctx.ports.standing(
           p.ownerId,
           repos.slice(0, Projects.MAX_STANDING_REPOS),
         );
-  const readable = new Set(answer.readable);
+  const readable: Readable = Object.assign(new Set(answer.readable), {
+    unasked: new Set(answer.unasked),
+  });
   const standing = answer.standing;
   const role: Projects.ProjectRole | "none" =
     standing === "owner"
@@ -264,7 +270,14 @@ function seen(readable: Readable, item: Projects.ItemVal): Projects.ItemVal {
   const c = item.content;
   if (c.type !== "Issue" && c.type !== "PullRequest") return item;
   if (readable.has(c.facts.repoId)) return item;
-  return { ...item, content: { type: "Redacted" }, values: [] };
+  return {
+    ...item,
+    content:
+      readable.unasked?.has(c.facts.repoId) === true
+        ? { type: "Redacted", unasked: true }
+        : { type: "Redacted" },
+    values: [],
+  };
 }
 
 /** The Project, the caller's role on it, and which of the repositories asked about they read. */

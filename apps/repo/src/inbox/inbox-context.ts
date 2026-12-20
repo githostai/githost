@@ -119,8 +119,13 @@ interface InboxContext {
   readonly state: DurableObjectState;
   readonly storage: DurableObjectStorage;
   readonly sql: SqlStorage;
-  /** The entity row; reassigned on every init. */
+  /** The entity row, read once; its writes (made, retired) update it here too. */
   entity: Inbox.Val;
+  /**
+   * The chain and scope the agent last called with, as written (chain-sql.ts hear, hearScope), in
+   * memory only: a call that brings the same writes nothing and reads nothing for them.
+   */
+  chainHeard?: string;
   /** Set while a queue message runs (lib/queue.ts). */
   activeStream: AbortController | undefined;
   /**

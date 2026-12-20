@@ -1868,6 +1868,18 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
     ],
     [
       "GET",
+      "/api/admin/accounts/:login/statuses",
+      "/api/admin/accounts/mona/statuses?after=0",
+      undefined,
+    ],
+    [
+      "POST",
+      "/api/admin/accounts/:login/statuses",
+      "/api/admin/accounts/mona/statuses",
+      { statuses: [] },
+    ],
+    [
+      "GET",
       "/api/v3/orgs/:org/audit-log",
       "/api/v3/orgs/acceptance/audit-log?what=role&why=repository-made",
       undefined,
@@ -5573,6 +5585,9 @@ describe("each route's subrequest bound", () => {
       "GET /api/admin/orgs/without-owner": 4 + AdminOwners.BOUNDS.settled,
       "GET /api/admin/accounts/:login/owns-alone":
         5 + AdminOwners.BOUNDS.settled,
+      // The caller's, auth's site-admin, the directory, the Tenant.
+      "GET /api/admin/accounts/:login/statuses": 6,
+      "POST /api/admin/accounts/:login/statuses": 6,
       "PUT /api/admin/accounts/:login/grant": 8,
       "POST /api/principals": 6,
       "PUT /api/admin/accounts/:name": 6,
