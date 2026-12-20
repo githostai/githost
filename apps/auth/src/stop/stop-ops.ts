@@ -21,7 +21,7 @@ const RANKS: readonly Stop.Rank[] = ["agent", "person", "owner"];
  * same owner outside its chain with agents: write (DeputyOps.deputyOf, 2) stops and starts it,
  * whatever its own grant holds (#105).
  * 404 for anyone else, the agent included, as if there were no such agent. Never on a fine-grained
- * token (rev-authority A1b).
+ * token.
  */
 async function standingOf(
   access: Account.ContextAccess,

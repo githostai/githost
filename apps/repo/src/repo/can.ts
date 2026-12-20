@@ -1583,7 +1583,7 @@ async function canAs(
   const capped = f.reach?.cappedBy ?? null;
   // An agent its chain leaves nothing here is told who, not that there's no such repository, only
   // where its grant names this one: it was told of it. Any wider grant (all, or none) would let it
-  // probe for private names its chain can't see (rev-authority), so that stays a 404.
+  // probe for private names its chain can't see, so that stays a 404.
   if (role === null) {
     if (
       capped !== null &&
