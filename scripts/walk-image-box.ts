@@ -130,7 +130,7 @@ export default async function walk(w: Walk): Promise<void> {
   // Its comment's ⋯ menu deletes it, after asking, in red.
   const src = (await img.getAttribute("src")) ?? "";
   const comment = page.locator("article.comment", { has: img });
-  await comment.locator(".comment-menu summary").click();
+  await comment.getByRole("button", { name: /^Actions on / }).click();
   const items = comment.locator(".comment-menu .menu-danger");
   const named = await items.allInnerTexts();
   check(
