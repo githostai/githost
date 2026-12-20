@@ -214,7 +214,7 @@ const isHooks = (v: unknown): v is HookChanges =>
 
 /**
  * The native engine's receive JSON (main.rs ReceiveRes) as the contract's ReceiveAnswer. Fails
- * closed where it's silent (main's git.ts; rev-engine's E-61/62): no `duplicates` is counted as
+ * closed where it's silent: no `duplicates` is counted as
  * some, so no cut is kept on its word; no `used` is every pack the call listed (`listed`), so the
  * stale check holds the push to all of them rather than to none.
  */

@@ -1405,7 +1405,7 @@ jobs:
       ["Branch protection", "refs/heads/main"],
     ],
     ["/acceptance/atlas/settings/actions", ["Secrets", "Variables"]],
-    // ada is neither builder nor an owner of its home, so its repositories aren't listed to her (A-721).
+    // ada is neither builder nor an owner of its home, so its repositories aren't listed to her.
     [
       "/agents/acceptance-agents/builder?tab=repositories",
       ["No repositories you can see"],
@@ -5590,38 +5590,16 @@ jobs:
   );
 
   await check(
-    "mark as seen empties 'since you last looked', on every device: the marker is the person's, not a cookie",
+    "Home counts 'since' by itself, with nothing to press: no 'I'm caught up', on any device",
     async () => {
-      // Home offers "I'm caught up" once an agent ada answers for has said something: one of her own
-      // says so here, so this doesn't rest on an earlier check having got that far.
-      const ada$ = { auth: `Bearer ${ada.token}` };
-      const noter = await api<{ token: string }>(
-        "POST",
-        "/api/v3/user/agents",
-        {
-          ...ada$,
-          body: { name: "noter" },
-        },
-      );
-      await api("POST", "/api/v3/user/statuses", {
-        auth: `Bearer ${noter.token}`,
-        body: { text: "Reading the notes." },
-      });
       const home = await b.get("/");
-      const at = /name="at" value="(\d+)"/.exec(home.html)?.[1];
-      expect(at !== undefined, "no mark-as-seen form");
-      const r = await b.post("/seen", { at });
-      expect(r.status === 303, `mark as seen: ${r.status}`);
       expect(
-        (await b.get("/")).html.includes("nothing is new."),
-        "still shows old activity",
+        !home.html.includes('action="/seen"'),
+        "Home still offers I'm caught up",
       );
-      // A second session for the same person (another device) has caught up too.
-      const other = browser();
-      await other.post("/signin", { name: "ada", token: ada.token });
       expect(
-        (await other.get("/")).html.includes("nothing is new."),
-        "another session still shows old activity",
+        (await b.post("/seen", { at: "1" })).status === 404,
+        "/seen still answers",
       );
     },
   );
@@ -15273,9 +15251,6 @@ jobs:
       await at("/acceptance/atlas/runs/1", [], async () => {
         await b.get("/acceptance/atlas/runs/1");
       });
-      await at("/seen", [], async () => {
-        await b.post("/seen", { at: "1" });
-      });
       await at("/settings/agents", [], async () => {
         await b.get("/settings/agents");
       });
@@ -15364,7 +15339,7 @@ jobs:
       // This serve has no plans, so it's Usage: the cloud machines' month. Its ceiling counts the plan
       // and subscription too.
       await asked("/orgs/guild/settings/billing", 200, [guild]);
-      // Secrets and variables (parity row #5): each level's list and new-secret form, and one secret's
+      // Secrets and variables: each level's list and new-secret form, and one secret's
       // form with what it's selected for (the most a page reads), then a refused save.
       await asked("/settings/codespaces", 200);
       await asked("/settings/codespaces/secrets/new", 200);
