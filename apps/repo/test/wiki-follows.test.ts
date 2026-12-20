@@ -364,6 +364,41 @@ describe("a wiki follows its repository", () => {
     ).toBe(404);
   });
 
+  it("its kept tips are listed, restored and removed by whoever may the repository's", async () => {
+    const { repoId, wikiId } = await withWiki("public");
+    const asks = [
+      ["GET", "/refs/kept"],
+      ["GET", "/refs/kept/removed"],
+      ["POST", "/refs/kept/99/restore", {}],
+      ["GET", "/refs/kept/removals/1"],
+      ["POST", "/refs/kept/removals/1/confirm", {}],
+      ["DELETE", "/refs/kept/99"],
+      ["DELETE", "/refs/kept"],
+    ] as const;
+    const all = async (id: number): Promise<readonly number[]> => {
+      const out: number[] = [];
+      for (const [method, path, body] of asks)
+        out.push(await status(HELPER, id, method, path, body));
+      return out;
+    };
+    // Reads: listed for a writer. 404 is a tip or removal that isn't there, told to who may ask.
+    const may = {
+      none: [403, 403, 403, 403, 403, 403, 403],
+      read: [403, 403, 403, 403, 403, 403, 403],
+      write: [200, 200, 404, 403, 403, 403, 403],
+      admin: [200, 200, 404, 404, 404, 404, 202],
+    } as const;
+    for (const role of ["none", "read", "write", "admin"] as const) {
+      // A role named for the wiki itself decides nothing: its repository's does.
+      roles.set(roleKey(wikiId, HELPER.id), "admin");
+      if (role !== "none") roles.set(roleKey(repoId, HELPER.id), role);
+      await wire(repoId);
+      await wire(wikiId);
+      expect([role, await all(repoId)]).toEqual([role, may[role]]);
+      expect([role, await all(wikiId)]).toEqual([role, may[role]]);
+    }
+  });
+
   it("its repository can't be asked: closed to everyone, a public one too", async () => {
     const p = await withWiki("public");
     answers = false;

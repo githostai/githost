@@ -1,5 +1,5 @@
 // A repository's wiki over REST v3: it's read and written by git, the web and MCP, and GitHub's API
-// doesn't answer it as a repository.
+// doesn't answer it as a repository. Only its kept tips (archived-refs, ours) are there.
 import { describe, expect, it } from "vitest";
 import { fakeWorld } from "./fakes.ts";
 import { call } from "./http.ts";
@@ -73,6 +73,57 @@ describe("a wiki over REST", () => {
         });
         expect(wiki.repo).toBe(0);
       }
+  });
+
+  it("takes a wiki on the kept tips' routes as it takes a repository, in the wiki's own object, asking no more", async () => {
+    const archive = "refs/archive/heads/topic/19700101T000000Z-41";
+    const routes = [
+      ["GET", "/archived-refs?ref=refs/heads/topic", undefined],
+      ["GET", "/archived-refs/removed", undefined],
+      ["DELETE", "/archived-refs?archive=" + archive, undefined],
+      ["POST", "/archived-refs/restore", { archive }],
+      ["POST", "/archived-refs/removals", { commit: "c".repeat(40) }],
+      ["GET", "/archived-refs/removals/1", undefined],
+      ["POST", "/archived-refs/removals/1/confirm", undefined],
+    ] as const;
+    for (const [method, sub, body] of routes) {
+      const answer = async (name: string) => {
+        const w = fakeWorld({ repos });
+        const r = await call(
+          w,
+          method,
+          "/api/v3/repos/acceptance/" + name + sub,
+          {
+            auth: "Bearer " + w.accounts.person.token,
+            ...(body === undefined ? {} : { body }),
+          },
+        );
+        return {
+          status: r.status,
+          body: r.body,
+          // Which object was asked, and what: the wiki's own (901), on the caller's seal, which
+          // decides who may, on its parent's roles (repo/can.ts).
+          repo: w.sent
+            .filter((s) => s.to === "repo")
+            .map((s) => [s.name, s.method, s.path, s.authorization !== null]),
+          directory: w.sent.filter((s) => s.to === "directory").length,
+        };
+      };
+      const wiki = await answer("Pin.Wiki");
+      const repo = await answer("pin");
+      expect({ method, sub, status: wiki.status }).toEqual({
+        method,
+        sub,
+        status: repo.status,
+      });
+      expect(wiki.body).toEqual(repo.body);
+      expect(wiki.directory).toBe(repo.directory);
+      expect(wiki.repo.length).toBeGreaterThan(0);
+      expect(wiki.repo).toEqual(
+        repo.repo.map(([n, ...rest]) => [n === "r501" ? "r901" : n, ...rest]),
+      );
+      expect(wiki.repo.map(([n]) => n)).toContain("r901");
+    }
   });
 
   it("leaves an ordinary repository named like one, and every other name, as they were", async () => {
