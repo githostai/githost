@@ -1,6 +1,6 @@
 // engine-client's reading of a receive answer (received), in the Workers runtime it runs in: where
-// the engine is silent about what a push relied on or duplicated, it fails closed, as main's git.ts
-// did (rev-engine's E-61/62): no cut kept on its word, and the stale check held to every pack.
+// the engine is silent about what a push relied on or duplicated, it fails closed: no cut kept on
+// its word, and the stale check held to every pack.
 import { describe, expect, it } from "vitest";
 import { received } from "@githost/engine/client";
 

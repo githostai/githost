@@ -546,7 +546,7 @@ describe("forks", () => {
         engine: {
           ...ports.engine,
           code: async <T>(_g: unknown, action: string, params: unknown) => {
-            // The push hooks' inputs for the sync, when a hook could match (G-124).
+            // The push hooks' inputs for the sync, when a hook could match.
             if (action === "push-hooks")
               return {
                 ok: true as const,
@@ -817,7 +817,7 @@ describe("forks", () => {
     expect(why.message).toContain(".githost/register.ts");
     changedPaths = ["README.md"];
 
-    // G-124: the push hooks judge the sync as a push of it by the caller. A refusal is a 422 with
+    // The push hooks judge the sync as a push of it by the caller. A refusal is a 422 with
     // the hooks' lines and the branch stays; the run is kept.
     let hookSays: { refuse: string; by: string } | null = {
       refuse: "no syncs on Fridays",
@@ -1203,7 +1203,7 @@ describe("forks", () => {
     ]);
   });
 
-  it("syncs a private fork by carrying what the parent's branch reaches, listing none of the parent's packs (G-fork-23)", async () => {
+  it("syncs a private fork by carrying what the parent's branch reaches, listing none of the parent's packs", async () => {
     const SYNCER = 4411;
     await addAccount(env.directory, { id: SYNCER, login: "syncer" });
     const who = user(SYNCER, "syncer");
@@ -1634,7 +1634,7 @@ describe("forks", () => {
           reader: by,
           caller,
         }).then((l) => l.keys.length >= 0);
-    // G-fork-18: read as the caller, with the claims it presented: a fine-grained token scoped to
+    // Read as the caller, with the claims it presented: a fine-grained token scoped to
     // the fork alone doesn't read the parent, though the account does.
     const withToken = (repos: readonly number[] | "all"): Principal => ({
       kind: "user",
