@@ -164,9 +164,7 @@ export async function agentsAtWork(
         issue:
           on === null || repo === undefined
             ? null
-            : "number" in on
-              ? { repo, number: on.number }
-              : { repo, path: on.path },
+            : { repo, number: on.number },
       });
     }
   const links = await readStatusLinks(s, [...saidBy.values()]);
