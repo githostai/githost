@@ -278,6 +278,8 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
   .ot-row { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; gap: var(--space-parts); align-items: center; padding: var(--space-inline) var(--pad-inline); min-height: 2.75rem; }
   /* A repository has no mark: its name leads. */
   .ot-row.ot-repo { grid-template-columns: minmax(0, 1fr) auto auto; }
+  /* On a phone a repository's name keeps the row's width: its Change and Remove… go beneath it. */
+  @media (max-width: 30rem) { .ot-row.ot-repo > .ot-acts { grid-column: 1 / -1; justify-self: start; } }
   .ot-acts { display: flex; gap: var(--space-inline); align-items: center; }
   .ot-sheet > li + li { border-top: 1px solid var(--border-muted); }
   .ot-who { display: flex; align-items: baseline; gap: var(--space-inline); min-width: 0; }

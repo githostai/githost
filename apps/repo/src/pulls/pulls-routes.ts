@@ -32,6 +32,8 @@ const write = [principal, job, COLLAB];
 
 /** The most line comments one review submits at once. */
 const MAX_REVIEW_COMMENTS = 100;
+/** Open pulls one branch may head (one per base): a push to it moves each, all in that push. */
+const MAX_TRACKING = 100;
 const PULLS_ROUTES: readonly Route[] = [
   {
     aspect: "pulls",
@@ -436,4 +438,4 @@ const PULLS_ROUTES: readonly Route[] = [
   },
 ];
 
-export { MAX_REVIEW_COMMENTS, PULLS_ROUTES };
+export { MAX_REVIEW_COMMENTS, MAX_TRACKING, PULLS_ROUTES };
