@@ -22,7 +22,7 @@ interface Props {
   note: string;
   templates?: readonly DirectoryProject[];
   refused?: RefusedNew | undefined;
-  /** On a repository's tab, its name: the box to add its items. Undefined elsewhere, a name to type. */
+  /** On a repository's tab, its owner/name: a box adds its items. Undefined elsewhere, a name to type. */
   here?: string | undefined;
 }
 const { action, note, templates = [], refused, here } = Astro.props;
@@ -62,7 +62,7 @@ const LAYOUTS: readonly { readonly layout: string; readonly name: string; readon
     </fieldset>
     {templates.length > 0 && <p class="small muted np-hint">A template brings its own views.</p>}
     {here !== undefined ? (
-      <label class="np-check"><input type="checkbox" name="import" value="here" /> <span>Add items from {here}</span></label>
+      <label class="np-check"><input type="checkbox" name="import" value="here" /> <span>Add items from this repository</span></label>
     ) : (
       <>
         <label for="np-import">Import items from a repository <span class="muted np-opt">(optional)</span></label>
