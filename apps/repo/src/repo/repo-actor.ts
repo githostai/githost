@@ -16,6 +16,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as ImportsOps from "../imports/imports-ops.ts";
+import * as ObjectPurgeOps from "../object-purge/object-purge-ops.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as SiteAdmins from "../notify/site-admins.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
@@ -253,7 +254,7 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
       await context.ports.tenant.unlist(repo.tenantId, job.repoId, job.cause);
       RepoSql.markDeletionPart(context.sql, "unlisted");
     }
-    // Part 5: the name, the open imports, then the packs.
+    // Part 5: the name, the open imports, the objects outside the packs, then the packs.
     if (!job.released) {
       // Its wiki purges itself, told before the directory forgets which it is.
       await WikiTell.purge(context);
@@ -263,6 +264,12 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
     // Open imports (≤ MAX_OPEN_IMPORTS): their uploads aborted, their objects deleted. Idempotent:
     // each ends with its row, so a retried step ends only what's left.
     await ImportsOps.purgeAll(context);
+    // Images, release assets and CI's objects, a page a step (2 subrequests), each step its own
+    // run so it never adds to the packs' page below.
+    if (!(await ObjectPurgeOps.purgeStep(context))) {
+      again(0);
+      return;
+    }
     // The packs (the packs aspect's): every object under the repository's prefix deleted once no
     // fetch can still be reading it, a page per step. Only after the purge began: a restorable
     // repository keeps its packs through its window.
@@ -514,7 +521,7 @@ const repoPolicies: Queue.Policies<RepoMessage> = {
   },
   "repo/delete": {
     kind: "must-not-be-lost",
-    why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is the purge's last parts in one go: its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), then a pack page's list, the network ledger's release and the delete (3). One that waited a day reads who the site administrators are (1).",
+    why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is the purge's last parts in one go: its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), then a pack page's list, the network ledger's release and the delete (3); a step emptying its images', release assets' and CI's objects is its own run, a page's list and delete (2). One that waited a day reads who the site administrators are (1).",
     cost: 10,
   },
   "repo/purge": {
