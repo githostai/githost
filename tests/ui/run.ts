@@ -40,7 +40,7 @@
 // Fails (exit 1) on any page wider than its viewport, component off its line or head off its inset,
 // with page, theme, width and selector; with --baselines, on any differing page, its diff, actual
 // and baseline images written to $UI_DIFF_DIR (else a temp dir) and their paths printed.
-// --plant injects a known violation into every page, to see a failing run (docs/contributing/ui.md).
+// --plant injects a known violation into every page, to see a failing run (docs/contributing/checking-pages.md).
 import type { ChildProcess } from "node:child_process";
 import {
   existsSync,
@@ -878,14 +878,14 @@ try {
     );
   if (overflows.length > 0) {
     console.log(
-      `\nFAIL pages: ${overflows.length} page views are wider than their viewport or didn't load (docs/contributing/ui.md "Checking your page"):`,
+      `\nFAIL pages: ${overflows.length} page views are wider than their viewport or didn't load (docs/contributing/checking-pages.md "The UI gate"):`,
     );
     for (const r of overflows) console.log(`  ${r}`);
   } else if (RULE !== "baseline")
     say(`overflow: every page fits its width, on ${views} page views`);
   if (baselines.length > 0) {
     console.log(
-      `\nFAIL baseline rule: ${baselines.length} parts sit off their line, or words over other words (text more than 0.5px off its baseline, a box more than 2px off its text's middle; docs/contributing/ui.md "Checking your page"):`,
+      `\nFAIL baseline rule: ${baselines.length} parts sit off their line, or words over other words (text more than 0.5px off its baseline, a box more than 2px off its text's middle; docs/contributing/checking-pages.md "The UI gate"):`,
     );
     for (const b of baselines) console.log(`  ${b}`);
   } else if (RULE !== "overflow")
