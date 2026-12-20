@@ -1266,7 +1266,7 @@ describe("Repo shell", () => {
         );
         QueueSql.enqueue(
           sql,
-          { type: "forks/head-gone", cursor: 0 },
+          { type: "forks/head-gone", cursor: 0, by: null, seq: 0 },
           { priority: Queue.PRIORITY_BACKGROUND, scheduled: 0 },
         );
         sql.exec(
