@@ -252,9 +252,13 @@ describe("a runner's credential", () => {
     expect(await removedQueued("person")).toHaveLength(1);
     await runDurableObjectAlarm(stubOf("person"));
     const sent = await sentTo(env.RunnerQueueDomain, "r" + id);
-    expect(sent.map((s) => s.method + " " + s.path)).toEqual(["POST /revoke"]);
+    // The queue made when the computer joined, then its revoke.
+    expect(sent.map((s) => s.method + " " + s.path)).toEqual([
+      "POST /",
+      "POST /revoke",
+    ]);
     expect(
-      await openAsRepo((sent[0]?.authorization ?? "").replace("Bearer ", "")),
+      await openAsRepo((sent[1]?.authorization ?? "").replace("Bearer ", "")),
     ).toMatchObject({
       kind: "service",
       purpose: "runner-removed",
@@ -301,12 +305,14 @@ describe("a runner's credential", () => {
     });
     await runDurableObjectAlarm(stubOf("org"));
     const sent = await sentTo(env.RunnerQueueDomain, "r" + id);
+    // The queue made when the computer joined, then the revoke that failed and the one that closed it.
     expect(sent.map((s) => s.method + " " + s.path)).toEqual([
+      "POST /",
       "POST /revoke",
       "POST /revoke",
     ]);
     expect(
-      await openAsRepo((sent[1]?.authorization ?? "").replace("Bearer ", "")),
+      await openAsRepo((sent[2]?.authorization ?? "").replace("Bearer ", "")),
     ).toMatchObject({
       purpose: "runner-removed",
       acting: { kind: "for", id: ACCOUNTS.org },
@@ -332,7 +338,7 @@ describe("a runner's credential", () => {
     });
     expect(
       (await sentTo(env.RunnerQueueDomain, "r" + id)).map((s) => s.path),
-    ).toEqual(["/revoke", "/revoke"]);
+    ).toEqual(["/", "/revoke", "/revoke"]);
     expect(await removedQueued("person")).toEqual([]);
     // A 404 (no queue there) has nothing to close: nothing is tried again.
     await inAccount("person", async (context) => {

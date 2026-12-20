@@ -2436,10 +2436,10 @@ export const area: Area = {
       main: "apps/gateway/src/runners/runners-routes.ts:59",
       check:
         "Register/PATCH runner: name 1-100 chars with no control characters, kind one of RUNNER_KINDS, capacity a whole number 1..64 (422 otherwise).",
-      system: "apps/auth/src/runner/runner-ops.ts:78",
-      anchor: "function parseCreateBody(body: unknown): Runner.CreateBody {",
-      status: "same",
-      how: "",
+      system: "apps/auth/src/join/join-ops.ts:167",
+      anchor: "function parseAnswer(body: unknown): Join.AnswerBody {",
+      status: "different",
+      how: "A computer is added by joining with a code, not registered: the computer's name is cleaned rather than refused (control and direction characters become spaces, spaces fold, and it is cut at 100 characters; empty is 422), every runner is local so there is no kind to send, and capacity is null or a whole number 1..64 (422 otherwise). PATCH takes capacity alone, in parseCapacityBody.",
       owner: "plat-retire",
     },
     {
