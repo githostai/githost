@@ -132,6 +132,13 @@ const selectCoverReady = (
   kind: CoverKind,
 ): CoverVal | undefined => one(sql, "kind = ? AND state = 'ready'", kind);
 
+/**
+ * How many of a cover's heads one row holds: 860 KB of them, within the 2 MB a row may be. They're only
+ * read all together, so a row each would make every cover, and every clone checked against one, cost
+ * what the repository has branches and tags.
+ */
+const HEADS_PER_PART = 20_000;
+
 /** A cover to build, running as job `jobId`, of `heads`. → its id. */
 function insertCover(
   sql: SqlStorage,
@@ -168,23 +175,28 @@ function insertCover(
       def.deadline,
     )
     .one();
-  sql.exec(
-    "INSERT OR IGNORE INTO pack_cover_heads (cover_id, oid) SELECT ?, value FROM json_each(?)",
-    id,
-    JSON.stringify(heads),
-  );
+  const oids = [...new Set(heads)].sort();
+  for (let part = 0; part * HEADS_PER_PART < oids.length; part++)
+    sql.exec(
+      "INSERT INTO pack_cover_heads (cover_id, part, oids) VALUES (?, ?, ?)",
+      id,
+      part,
+      JSON.stringify(
+        oids.slice(part * HEADS_PER_PART, (part + 1) * HEADS_PER_PART),
+      ),
+    );
   return id;
 }
 
 /** Cover `id`'s heads, in order. */
 function selectCoverHeads(sql: SqlStorage, id: number): string[] {
   return sql
-    .exec<{ oid: string }>(
-      "SELECT oid FROM pack_cover_heads WHERE cover_id = ? ORDER BY oid",
+    .exec<{ oids: string }>(
+      "SELECT oids FROM pack_cover_heads WHERE cover_id = ? ORDER BY part",
       id,
     )
     .toArray()
-    .map((r) => r.oid);
+    .flatMap((r) => JSON.parse(r.oids) as string[]);
 }
 
 /** Job `jobId`'s report kept, once: false when the cover isn't running. */
@@ -290,6 +302,7 @@ function selectPrevious(
 
 export type { CoverVal as Cover, CoverKind, CoverState };
 export {
+  HEADS_PER_PART,
   endCover,
   insertCover,
   pruneCovers,

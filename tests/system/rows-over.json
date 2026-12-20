@@ -120,11 +120,6 @@
       "written": 5,
       "why": "measured 42 R / 0 W a use in the system suites, over its ceiling of 20 / 5 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
-    "RepoDomain POST /git/fetch": {
-      "read": 108,
-      "written": 15,
-      "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case The api suite measured 90 R / 12 W (2026-12-20)."
-    },
     "RepoDomain POST /git/receive/commit": {
       "read": 1856,
       "written": 760,
