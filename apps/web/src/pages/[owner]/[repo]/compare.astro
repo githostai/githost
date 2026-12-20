@@ -344,8 +344,6 @@ const repos = [...new Set([name, ...(from.elsewhere === null ? [] : [from.elsewh
   .sum { padding-top: var(--space-3); border-top: 1px solid var(--border-muted); }
   .sum dd { --gap: var(--space-3); }
   .sum .num { font-variant-numeric: tabular-nums; }
-  .ink-links :global(a) { color: var(--fg-default); font-weight: var(--fw-normal); text-decoration-line: underline; text-decoration-color: var(--border-default); } /* global: reaches into the links components draw in these lines; waits for a variant (#392) */
-  .ink-links :global(a:is(:hover, :focus-visible)) { color: var(--fg-accent); text-decoration-color: currentColor; } /* global: reaches into the links components draw in these lines; waits for a variant (#392) */
   /* The proposal: a sheet whose head says what merges into what; the act at its foot, right. */
   .propose { box-shadow: var(--shadow-card); overflow: clip; }
   .propose-head { padding: var(--space-4) var(--card-pad, var(--space-4)) var(--space-3); border-bottom: 1px solid var(--border-muted); display: flex; flex-direction: column; gap: var(--space-1); }

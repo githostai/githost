@@ -105,9 +105,9 @@ const DEEP = deepStills();
           <div class="hero-cta">
             {/* One way in: someone coming back has Sign in in the header, which opens the same page. */}
             {canJoin ? (
-              <Button variant="primary" size="lg" href="/signin?join=1">Get started</Button>
+              <Button variant="primary" size="xl" href="/signin?join=1">Get started</Button>
             ) : (
-              <Button variant="primary" size="lg" href="/signin">Sign in</Button>
+              <Button variant="primary" size="xl" href="/signin">Sign in</Button>
             )}
             <a class="link-brand" href="/docs">Read the docs</a>
           </div>
@@ -189,7 +189,7 @@ const DEEP = deepStills();
             </li>
           ))}
         </ul>
-        <p class="does-all"><Button size="lg" href="/features">See all {TODAY} features</Button></p>
+        <p class="does-all"><Button size="xl" href="/features">See all {TODAY} features</Button></p>
       </section>
 
       <div class="abyss" data-scheme="dark">
@@ -205,9 +205,9 @@ const DEEP = deepStills();
           <p>{free ? "It’s early, it’s open source, and it’s free today. You pay for your agents’ models yourself, as you do now. " : "It’s early, and it’s open source. "}<a href="https://github.com/githostai/githost">Read the code</a>, or <a href={`${REPO}/issues`}>open an issue</a> if something’s&nbsp;missing.</p>
           <div class="hero-cta">
             {canJoin ? (
-              <Button variant="primary" size="lg" href="/signin?join=1">Get started</Button>
+              <Button variant="primary" size="xl" href="/signin?join=1">Get started</Button>
             ) : (
-              <Button variant="primary" size="lg" href="/signin">Sign in</Button>
+              <Button variant="primary" size="xl" href="/signin">Sign in</Button>
             )}
             <a class="link-brand" href="/docs">Read the docs</a>
           </div>
@@ -383,7 +383,6 @@ const DEEP = deepStills();
   .sub-lead { color: var(--fg-default); font-weight: 500; }
   .hero-sub { margin: clamp(1.25rem, 2.5vw, 2rem) 0 0; max-width: 34rem; font-size: clamp(1.125rem, 1rem + 0.45vw, 1.375rem); line-height: 1.45; color: var(--fg-muted); text-wrap: pretty; }
   .hero-cta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); margin-top: 2rem; }
-  .hero-cta :global(.btn) { min-height: 2.75rem; padding: 0 1.375rem; font-size: var(--text-md); } /* global: reaches into Button, for the front page's one large call to action; waits for a variant (#392) */
   .link-brand { color: var(--fg-default); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.25em; }
   .hero-note { margin: var(--space-3) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .deep { position: absolute; inset: 0; z-index: -2; overflow: hidden; }
@@ -515,7 +514,6 @@ const DEEP = deepStills();
   .does-grid a:hover h3 { text-decoration: underline; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
   .does-grid a:focus-visible { outline: 2px solid var(--fg-accent); outline-offset: 2px; }
   .does-all { display: flex; justify-content: center; margin: clamp(1.5rem, 3vw, 2.25rem) 0 0; padding-bottom: clamp(1rem, 2vw, 1.5rem); }
-  .does-all :global(.btn) { min-height: 2.75rem; padding: 0 1.375rem; font-size: var(--text-md); }
   .does-i { display: inline-flex; color: var(--fg-accent); }
   .does-grid h3 { margin: 0.875rem 0 0; font-family: var(--display); font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; }
   .does-grid p { margin: 0.5rem 0 0; font-size: 1rem; line-height: 1.5; color: var(--fg-muted); text-wrap: pretty; }
