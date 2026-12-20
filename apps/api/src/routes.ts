@@ -2235,6 +2235,15 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "POST",
+    path: "/api/v3/repos/:owner/:repo/transfer",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 7,
+    summary:
+      "{new_owner}: move it to another person or organization, 202 with the repository at its new owner. The Repo judges both ends on the caller's seal: it administers the repository, and may create repositories at the new owner. 409 while workflow runs are unfinished or when the new owner has a repository by its name; 422 for new_name other than its name. rest transferRepo (≤7).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
     path: "/api/v3/repos/:owner/:repo/merge-upstream",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,

@@ -48,7 +48,9 @@ select {
   font: inherit;
   font-size: var(--text-sm);
   color: var(--fg-default);
-  background: var(--bg-canvas);
+  /* The color alone: a shorthand here would clear the select's chevron (below) on a
+     <select class="input">, as .input outranks select. */
+  background-color: var(--bg-canvas);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-control);
   padding: var(--space-pair) var(--space-3) /* spacing: a control's own padding */;

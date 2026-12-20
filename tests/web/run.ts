@@ -7013,18 +7013,25 @@ jobs:
       // atlas is private: someone signed out gets what a missing image gets.
       const stranger = await browser().get(path);
       const missing = await browser().get(`${R}/${crypto.randomUUID()}`);
+      // Both drawn as the outside image proxy's "Image unavailable" box, so a comment shows that
+      // in the image's place.
       expect(
         stranger.status === 404 &&
           missing.status === 404 &&
-          stranger.html === missing.html,
-        `signed out: ${stranger.status}, missing: ${missing.status}`,
+          stranger.html === missing.html &&
+          stranger.html.startsWith("<svg") &&
+          stranger.html.includes("Image unavailable"),
+        `signed out: ${stranger.status}, missing: ${missing.status} ${missing.html.slice(0, 80)}`,
       );
       const svg = await b.send(R, new TextEncoder().encode("<svg/>"));
       expect(svg.status === 415, `an SVG: ${svg.status} ${svg.html}`);
       const off = await b.send(path, undefined, "DELETE");
       expect(off.status === 204, `delete: ${off.status} ${off.html}`);
       const gone = await b.get(path);
-      expect(gone.status === 404, `deleted: ${gone.status}`);
+      expect(
+        gone.status === 404 && gone.html === missing.html,
+        `deleted: ${gone.status}`,
+      );
     },
   );
 
@@ -8189,7 +8196,9 @@ jobs:
         (x) => x.html.includes("Required check"),
         "pulls list",
       );
-      const row = list.html.split("Say what it is")[1]?.split("</li>")[0] ?? "";
+      // The row from its title on (a ticking checkbox before it names it too).
+      const row =
+        list.html.split("Say what it is").at(-1)?.split("</li>")[0] ?? "";
       expect(
         /Required check <a href="\/acceptance\/gated\/runs\/\d+"[^>]*>gate<\/a> failing/.test(
           row,
@@ -8961,6 +8970,38 @@ jobs:
         "the Markdown isn't drawn",
       );
       expect(!/<html|<header/.test(r.html), "the preview is a whole page");
+    },
+  );
+
+  await check(
+    "an issue showing more of its repository's images than one read asks about offers to delete none past it, in a fixed number of calls",
+    async () => {
+      // Its worst case: 101 images from the repository in one comment, one past what the read of
+      // which the viewer may delete asks about (lib/repo/deletable-images.ts). They're never
+      // uploaded, so none may be deleted, and the menu offers none of them.
+      const opened = await api<{ number: number }>(
+        "POST",
+        "/api/v3/repos/acceptance/atlas/issues",
+        { body: { title: "Screens from the kiosk" } },
+      );
+      const many = Array.from(
+        { length: 101 },
+        (_, i) =>
+          `![Screen ${String(i + 1)}](/acceptance/atlas/images/5c1ee7a2-9b4d-4e3f-8a6c-${(0xabcdef000000 + i).toString(16)})`,
+      ).join("\n");
+      await api(
+        "POST",
+        `/api/v3/repos/acceptance/atlas/issues/${String(opened.number)}/comments`,
+        { body: { body: many } },
+      );
+      const r = await b.get(
+        `/acceptance/atlas/issues/${String(opened.number)}`,
+      );
+      expect(r.status === 200, `got ${r.status}`);
+      expect(
+        r.html.includes("Screen 101") && !r.html.includes("delete-image="),
+        "Delete image offered for an image the viewer may not delete",
+      );
     },
   );
 
@@ -10142,6 +10183,78 @@ jobs:
         `revoking it: ${cut.status} ${cut.location ?? ""}`,
       );
       is("then revoked", await as(pagedToken, "GET", "/api/v3/user"), 401);
+    },
+  );
+
+  await check(
+    "a repository moves to an organization its person owns, from Settings' Danger zone; its old address leads there",
+    async () => {
+      await guild();
+      const made = await b.post("/new", {
+        owner: "ada",
+        name: "moving",
+        visibility: "private",
+      });
+      expect(
+        made.status === 303 && made.location === "/ada/moving",
+        `create ada/moving: ${made.status} ${made.location}`,
+      );
+      const S = "/ada/moving/settings";
+      const pick = await b.get(`${S}?confirm=transfer`);
+      expect(
+        /<option value="guild"[^>]*>guild<\/option>/.test(pick.html) &&
+          !pick.html.includes('<option value="ada"'),
+        `guild isn't offered, or ada/moving's own owner is: ${pick.status} ${
+          /<select id="move-to"[\s\S]*?<\/select>/.exec(pick.html)?.[0] ??
+          "no picker"
+        }`,
+      );
+      let v = await audit(`${S}?confirm=transfer`, pick.html);
+      expect(v.length === 0, v.join("\n    "));
+      const ask = await b.get(`${S}?confirm=transfer&to=guild`);
+      expect(
+        ask.html.includes("Transfer ada/moving to guild?") &&
+          ask.html.includes("Transfer ada/moving</button>") &&
+          /<strong[^>]*>Goes with it:<\/strong>/.test(ask.html) &&
+          // A new repository has nobody to lose and nothing to delete: those lines are left out.
+          !ask.html.includes("Loses access:") &&
+          !ask.html.includes("Deleted:"),
+        `the confirmation doesn't name the act and what goes, or names what isn't there: ${ask.status} ${
+          /<div class="confirm-body[\s\S]*?<\/ul>/.exec(ask.html)?.[0] ??
+          ask.html.slice(0, 400)
+        }`,
+      );
+      v = await audit(`${S}?confirm=transfer&to=guild`, ask.html);
+      expect(v.length === 0, v.join("\n    "));
+      const wrong = await b.post(S, {
+        action: "transfer",
+        to: "guild",
+        verify: "moving",
+      });
+      expect(
+        wrong.status === 303 &&
+          wrong.location?.includes("Nothing+was+moved") === true,
+        `a wrong name: ${wrong.status} ${wrong.location}`,
+      );
+      const moved = await b.post(S, {
+        action: "transfer",
+        to: "guild",
+        verify: "ada/moving",
+      });
+      expect(
+        moved.status === 303 &&
+          moved.location?.startsWith("/guild/moving/settings?done=") === true,
+        `the move: ${moved.status} ${moved.location}`,
+      );
+      const there = await b.get("/guild/moving");
+      expect(there.status === 200, `guild/moving: ${there.status}`);
+      const old = await b.get("/ada/moving");
+      expect(
+        old.status === 301 || old.status === 302 || old.status === 308
+          ? old.location?.startsWith("/guild/moving") === true
+          : false,
+        `the old address: ${old.status} ${old.location}`,
+      );
     },
   );
 
@@ -13032,6 +13145,17 @@ jobs:
         `${handed.location ?? ""}: ${opening.status}`,
       );
       inBudget("/pj-org/site/issues/new", opening);
+      // Issues ticked in the list, then which Project to add them to: the owner's open ones.
+      const picking = await b.get(
+        "/pj-org/site/projects/add?n=1&n=2&back=%2Fpj-org%2Fsite%2Fissues",
+      );
+      expect(
+        picking.status === 200 && shows(picking.html, "Add to a project"),
+        `/pj-org/site/projects/add: ${picking.status}`,
+      );
+      inBudget("/pj-org/site/projects/add", picking);
+      v = await audit("/pj-org/site/projects/add", picking.html);
+      expect(v.length === 0, v.join("\n    "));
       // A heading's menu: sort by it, move it, hide it, each a link to the view with that change.
       const headings = (html: string): string[] =>
         [...html.matchAll(/class="hm-name"[^>]*>([^<]*)</g)].map(
@@ -14096,6 +14220,90 @@ jobs:
         })
       ).id;
       const base = `/orgs/pt-tools/projects/${n}`;
+
+      // The issue's Status, set from its sidebar: the menu fetched in place, its page without
+      // JavaScript, and the write, which comes back to the issue saying what it did.
+      {
+        const projectId = (await api<{ id: number }>("GET", rest)).id;
+        const field = `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields/status`;
+        const menu = await b.get(`${field}/menu`);
+        expect(
+          menu.status === 200 &&
+            shows(menu.html, "Todo") &&
+            shows(menu.html, "No Status") &&
+            !/<html|<header/.test(menu.html),
+          `${field}/menu: ${menu.status} ${menu.html.slice(0, 200)}`,
+        );
+        inBudget(`${field}/menu`, menu);
+        const sheet = await b.get(field);
+        expect(
+          sheet.status === 200 && shows(sheet.html, "Status in Tools"),
+          `${field}: ${sheet.status}`,
+        );
+        inBudget(field, sheet);
+        const todo = must(
+          /name="option" value="([^"]+)"[^>]*>(?:(?!<\/button>)[\s\S])*Todo/.exec(
+            sheet.html,
+          )?.[1],
+          "Todo's option",
+        );
+        const set = await b.post(field, {
+          option: todo,
+          back: `/pt-tools/work/issues/${issue.number}`,
+        });
+        expect(
+          set.status === 303 &&
+            (set.location ?? "").startsWith(
+              `/pt-tools/work/issues/${issue.number}?`,
+            ) &&
+            (set.location ?? "").endsWith("#side-projects"),
+          `${field} POST: ${set.status} ${set.location ?? ""}`,
+        );
+        inBudget(field, set);
+        const now = await api<{ fields: { name: string; value: unknown }[] }>(
+          "GET",
+          `${rest}/items/${issueItem}?fields=${
+            must(
+              (
+                await api<{ id: number; name: string }[]>(
+                  "GET",
+                  `${rest}/fields`,
+                )
+              ).find((f) => f.name === "Status"),
+              "the Status field",
+            ).id
+          }`,
+        );
+        expect(
+          JSON.stringify(now).includes("Todo"),
+          `the Status wasn't set: ${JSON.stringify(now).slice(0, 300)}`,
+        );
+        const gone = await b.get(
+          `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields/nosuch`,
+        );
+        expect(gone.status === 404, `a field that isn't one: ${gone.status}`);
+        // Every field it holds there, from the sidebar's Fields: the item with its Project's fields,
+        // and a save that changes nothing says so.
+        const fields = `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields`;
+        const all = await b.get(`${fields}?item=${issueItem}`);
+        expect(
+          all.status === 200 && shows(all.html, "Fields in Tools"),
+          `${fields}: ${all.status}`,
+        );
+        inBudget(fields, all);
+        const kept = await b.post(fields, {
+          item: String(issueItem),
+          back: `/pt-tools/work/issues/${issue.number}`,
+        });
+        expect(
+          kept.status === 303 &&
+            decodeURIComponent(
+              (kept.location ?? "").replace(/\+/g, " "),
+            ).includes("Nothing changed in Tools."),
+          `${fields} POST: ${kept.status} ${kept.location ?? ""}`,
+        );
+        inBudget(fields, kept);
+      }
 
       // The sidebar's Projects (components/collab/SideProjects.astro) at its worst case: the issue
       // in 25 Projects, the most it lists, and one more linked to the repository to add it to, under

@@ -3175,6 +3175,142 @@ try {
     );
   });
 
+  await section("listpick", async () => {
+    const p0 = await newProject("Harbor triage", []);
+    await page.goto(BASE + "/rhea/harbor/issues");
+    await page.waitForLoadState("load");
+    const ticks = page.locator("input[data-pick]");
+    const rows = await ticks.count();
+    await ticks.nth(0).check();
+    await ticks.nth(1).check();
+    const said = (await page.locator("[data-pick-count]").innerText()).trim();
+    check(
+      "ticking two issues in the list says so beside Add to project",
+      rows >= 2 && said === "2 selected",
+      [rows, said],
+    );
+    const picked = await Promise.all(
+      [0, 1].map(async (i) => Number(await ticks.nth(i).getAttribute("value"))),
+    );
+    await four("pick", "/rhea/harbor/issues", session, async (p) => {
+      await p.locator("input[data-pick]").nth(0).check();
+      await p.locator("input[data-pick]").nth(1).check();
+    });
+    await page.getByRole("button", { name: "Add to project…" }).click();
+    await page.waitForURL(/\/projects\/add\?/);
+    await page.waitForLoadState("load");
+    const asked = new URL(page.url());
+    check(
+      "Add to project asks which, naming the two",
+      (await page.locator("h1").innerText()).includes("Add to a project") &&
+        picked.every((n) => page.url().includes(`n=${String(n)}`)),
+      picked,
+    );
+    await four("pick-add", asked.pathname + asked.search);
+    await page
+      .locator("label.atp-row", { hasText: "Harbor triage" })
+      .locator("input[type=radio]")
+      .check();
+    await page.getByRole("button", { name: /^Add 2 issues$/ }).click();
+    await page.waitForURL((u) => u.pathname === "/rhea/harbor/issues");
+    await page.waitForLoadState("load");
+    const items = (await itemsOf(p0)).map((x) => x.content?.number);
+    check(
+      "Add puts both in the project and goes back to the list, saying so",
+      picked.every((n) => items.includes(n)) &&
+        (await flash(page)).some((t) =>
+          t.includes("Added 2 issues to “Harbor triage”."),
+        ),
+      [items, await flash(page)],
+    );
+    const named = page.locator(".flash a", { hasText: "Harbor triage" });
+    check(
+      "and its name there is a link to the project",
+      (await named.count()) === 1 &&
+        (await named.getAttribute("href")) === p0.path,
+      await named.getAttribute("href").catch(() => null),
+    );
+    await picture(page, "pick-added.desk-light");
+    // Without script: the form still sends what was ticked.
+    const ctx = await chrome.newContext({
+      viewport: { width: 1440, height: 900 },
+      javaScriptEnabled: false,
+    });
+    await ctx.addCookies([
+      { name: "githost_session", value: session, url: BASE },
+    ]);
+    const bare = await ctx.newPage();
+    await bare.goto(BASE + "/rhea/harbor/pulls?state=all");
+    const prTicks = bare.locator("input[data-pick]");
+    if ((await prTicks.count()) > 0) {
+      await prTicks.nth(0).check();
+      await bare.getByRole("button", { name: "Add to project…" }).click();
+      await bare.waitForURL(/\/projects\/add\?/);
+      check(
+        "without script, pull requests ticked go to Add to a project too",
+        (await bare.locator(".atp").first().innerText()).includes(
+          "1 pull request:",
+        ),
+        await bare.locator(".atp").first().innerText(),
+      );
+    }
+    await ctx.close();
+  });
+
+  await section("sidefields", async () => {
+    const n = (await itemsOf(main)).find((x) => x.content_type === "Issue")
+      ?.content?.number;
+    if (n === undefined) throw new Error("no issue in Harbor 1.0");
+    const issue = `/rhea/harbor/issues/${String(n)}`;
+    await page.goto(BASE + issue);
+    const link = page
+      .locator(".sp-row", { hasText: "Harbor 1.0" })
+      .locator("a.sp-fields");
+    await link.waitFor();
+    await link.click();
+    await page.waitForURL(/\/fields\?/);
+    await page.waitForLoadState("load");
+    const asked = new URL(page.url());
+    const names = await page.locator(".if-name").allInnerTexts();
+    check(
+      "Fields, from an issue's sidebar, lists the project's own fields with their values",
+      ["Status", "Priority", "Estimate", "Notes", "Target date"].every((f) =>
+        names.some((x) => x.trim() === f),
+      ),
+      names,
+    );
+    await four("sidefields", asked.pathname + asked.search);
+    // Values other than those it has, whatever earlier sections set.
+    const estimate = page.getByLabel("Estimate", { exact: true });
+    const was = Number(await estimate.inputValue());
+    const want = String(was + 3);
+    const priority = page.getByLabel("Priority", { exact: true });
+    const had = await priority.locator("option:checked").innerText();
+    const pick = had === "High" ? "Low" : "High";
+    await estimate.fill(want);
+    await priority.selectOption({ label: pick });
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.waitForURL((u) => u.pathname === issue);
+    await page.waitForLoadState("load");
+    const said = await flash(page);
+    await picture(page, "sidefields-saved.desk-light");
+    await page.goto(BASE + asked.pathname + asked.search);
+    const now = [
+      await page.getByLabel("Estimate", { exact: true }).inputValue(),
+      await page
+        .getByLabel("Priority", { exact: true })
+        .locator("option:checked")
+        .innerText(),
+    ];
+    check(
+      "Save sets both there and comes back to the issue saying which",
+      now[0] === want &&
+        now[1] === pick &&
+        said.some((t) => t.includes("Priority, Estimate set in Harbor 1.0.")),
+      [said, now],
+    );
+  });
+
   await section("order", async () => {
     const p0 = await newProject("Harbor tabs", []);
     await newView(p0.path, "board");

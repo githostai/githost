@@ -94,15 +94,17 @@ export default async function walk(w: Walk): Promise<void> {
   );
   // The issue's own sidebar names the Project it's in, then adds it to another.
   const projects = page.getByRole("region", { name: "Projects" });
-  await projects.getByText("Kiosk launch").waitFor();
+  await projects
+    .getByRole("link", { name: "Kiosk launch", exact: true })
+    .waitFor();
   check("the sidebar lists its Project", true);
   await projects.locator("summary").click();
-  await projects.getByRole("radio", { name: "Spring upkeep" }).check();
+  await projects.getByRole("checkbox", { name: "Spring upkeep" }).check();
   await projects.getByRole("button", { name: "Add to project" }).click();
   await page.waitForURL(/#side-projects$/);
   await page
     .getByRole("region", { name: "Projects" })
-    .getByText("Spring upkeep")
+    .getByRole("link", { name: "Spring upkeep", exact: true })
     .waitFor();
   check("the sidebar adds it to another", true);
   for (const width of [1440, 390]) {
@@ -126,7 +128,10 @@ export default async function walk(w: Walk): Promise<void> {
   );
 
   await page.goto(`${base}/harbor/host/projects`);
-  await page.getByRole("link", { name: "Kiosk launch" }).first().click();
+  await page
+    .getByRole("link", { name: "Kiosk launch", exact: true })
+    .first()
+    .click();
   await page
     .getByText("The lobby kiosk lost its network")
     .first()
@@ -141,12 +146,12 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}/harbor/host/pull/${String(pull)}`);
   const pullProjects = page.getByRole("region", { name: "Projects" });
   await pullProjects.locator("summary").click();
-  await pullProjects.getByRole("radio", { name: "Kiosk launch" }).check();
+  await pullProjects.getByRole("checkbox", { name: "Kiosk launch" }).check();
   await pullProjects.getByRole("button", { name: "Add to project" }).click();
   await page.waitForURL(/#side-projects$/);
   await page
     .getByRole("region", { name: "Projects" })
-    .getByRole("link", { name: "Kiosk launch" })
+    .getByRole("link", { name: "Kiosk launch", exact: true })
     .waitFor();
   check("a pull request's sidebar adds it to a Project", true);
   for (const width of [1440, 390]) {

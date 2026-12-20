@@ -475,6 +475,37 @@ void describe("ending: a failure in a notice, in plain words", () => {
       },
     );
   });
+  void it("says its commands all failed in Claude Code's sandbox, on the session and in the notice", () => {
+    const sentence =
+      "Every command it ran failed: Claude Code's sandbox can't run on this computer.";
+    for (const cause of [null, "sandbox-failed"]) {
+      const e = endingOf(
+        asleep({
+          wakeRefused: "its last turn failed: " + sentence,
+          cause,
+        }),
+      );
+      assert.equal(e?.cause, "sandbox-failed");
+      assert.equal(
+        e.why,
+        "every command failed, since Claude Code's sandbox can't run on its computer",
+      );
+      assert.equal(e.next, "restart");
+    }
+    const told = toldOf({
+      moment: "failed",
+      why: "turn",
+      until: null,
+      detail: sentence,
+      by: null,
+    });
+    assert.equal(told.act, "start");
+    // The guide first: githost's own computers cost the person money.
+    assert.match(
+      told.words ?? "",
+      /^stopped: every command failed, .* The guide says .*; or start it on githost's own$/,
+    );
+  });
   void it("names the model there isn't, on the session and in the notice", () => {
     const sentence = "There's no model named claude-opus-55 that it can use.";
     for (const cause of [null, "no-model"]) {

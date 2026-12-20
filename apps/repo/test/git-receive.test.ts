@@ -171,6 +171,7 @@ async function repository(
               state: async (parentId): Promise<Wiki.Sync> => ({
                 parentId,
                 version: 1,
+                updatedAt: 0,
                 name,
                 ownerId: OWNER_ID,
                 tenantId: OWNER_ID,

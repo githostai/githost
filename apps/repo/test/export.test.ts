@@ -1775,6 +1775,8 @@ describe("restore", () => {
   });
 
   it("makes a repository's wiki for an administrator's restore, archived or with its wiki off too, and the wiki keeps following its repository (program#395)", async () => {
+    const PARENT_CHANGED = 1_700_000_000_000;
+    const WIKI_CHANGED = PARENT_CHANGED + 5_000;
     const forAdmin = await testSeal({
       iss: "api",
       key: TEST_KEYS.apiPrivate,
@@ -1793,8 +1795,10 @@ describe("restore", () => {
     const parent = await repository("private");
     await payer(parent.repoId);
     await sql(parent.repoId, (s) => {
+      // Its last change as its backup had it, older than its wiki's (#197).
       s.exec(
-        "UPDATE repo SET settings = json_set(settings, '$.archived', json('true'), '$.hasWiki', json('false'))",
+        "UPDATE repo SET updated_at = ?, settings = json_set(settings, '$.archived', json('true'), '$.hasWiki', json('false'))",
+        PARENT_CHANGED,
       );
     });
     await runInDurableObject(domain(parent.repoId), (r: RepoDomain) => {
@@ -1860,7 +1864,10 @@ describe("restore", () => {
     // An export that says otherwise: public, not archived, its wiki on.
     const src = await repository("public");
     await sql(src.repoId, (s) => {
-      s.exec("UPDATE repo SET description = 'the wiki'");
+      s.exec(
+        "UPDATE repo SET description = 'the wiki', updated_at = ?",
+        WIKI_CHANGED,
+      );
       s.exec(
         "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL)",
         A,
@@ -1911,6 +1918,14 @@ describe("restore", () => {
       ...follows,
       description: "the wiki",
     });
+    // Its last change is its backup's, after its repository's: neither its make nor the sync moved it.
+    expect(
+      await sql(
+        made.wikiId,
+        (s) =>
+          s.exec<{ t: number }>("SELECT updated_at AS t FROM repo").one().t,
+      ),
+    ).toBe(WIKI_CHANGED);
     expect(
       await sql(made.wikiId, (s) => s.exec("SELECT oid FROM refs").toArray()),
     ).toEqual([{ oid: A }]);
@@ -2139,13 +2154,15 @@ describe("restore", () => {
       return {
         status: done.status,
         assets: await sql(dst.repoId, (s) =>
-          s.exec("SELECT asset_id, release_id FROM release_assets").toArray(),
+          s
+            .exec("SELECT asset_id, release_id, updated_at FROM release_assets")
+            .toArray(),
         ),
       };
     };
     expect(await into(null)).toEqual({
       status: 200,
-      assets: [{ asset_id: 6, release_id: 5 }],
+      assets: [{ asset_id: 6, release_id: 5, updated_at: 1 }],
     });
     expect(await into("releases")).toEqual({
       status: 409,
@@ -3321,6 +3338,14 @@ describe("a deleted repository that can still be undeleted (githost#197)", () =>
     expect(row.restorable_until - before - left).toBeGreaterThanOrEqual(0);
     expect(row.restorable_until - before - left).toBeLessThan(60_000);
     expect(row.restorable_until - row.started_at).toBe(RESTORE_WINDOW_MS);
+    // Its last change is its deletion's, as the backup had it, not the restore's time (#197).
+    const updated = (repoId: number) =>
+      sql(
+        repoId,
+        (s) =>
+          s.exec<{ t: number }>("SELECT updated_at AS t FROM repo").one().t,
+      );
+    expect(await updated(dst.repoId)).toBe(await updated(src.repoId));
     expect(await read(dst.repoId)).toBe(404);
     // Asked again, once the directory hides it too, it changes nothing.
     await env.directory
