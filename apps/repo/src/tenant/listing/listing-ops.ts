@@ -224,6 +224,8 @@ function listedOf(
       ...row,
       machine: machineListed(row.machine, reads, reader),
       status: reads ? row.status : null,
+      // What it spends goes with its words: auth's lists (a service) judge their own readers.
+      spend: reads || reader === null ? row.spend : null,
       held: reads ? row.held : null,
       mayCall: reads && mayCallOf(row, reader),
       statusWithheld: !reads,
