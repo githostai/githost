@@ -1,0 +1,376 @@
+// Adding a computer with a code (src/join/; program projects/runner/plans/join-with-code.md), at the account
+// it will belong to: the page makes the code, the computer answers it with a secret, both sides say yes,
+// and the computer collects its credential. A code, a join or a secret that doesn't work is one 404 and
+// writes nothing; who may add the computer is asked again as it collects.
+import { env, runInDurableObject } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import * as AccountSql from "../../src/account/account-sql.ts";
+import * as RunnerSql from "../../src/runner/runner-sql.ts";
+import { RUNNER_FIXTURES } from "../fixtures/runner.ts";
+import {
+  ACCOUNTS,
+  type Account as FixtureAccount,
+} from "../fixtures/fixture.ts";
+import {
+  atObject,
+  construct,
+  joinComputer,
+  makeWorld,
+  principalSeal,
+  serviceSeal,
+  setMembers,
+  stubOf,
+} from "./replay.ts";
+
+const SECRET = "5e".repeat(32);
+const OTHER_SECRET = "a7".repeat(32);
+
+/** The organization, its first owner the person, and a stranger. */
+async function world(): Promise<void> {
+  await makeWorld(RUNNER_FIXTURES.joinOrg);
+  const made = await construct("stranger");
+  if (made.status !== 201) throw new Error(await made.text());
+}
+
+const field = (value: unknown, name: string): unknown =>
+  Reflect.get(Object(value), name);
+
+const page = (as: FixtureAccount = "person") => principalSeal(as, "session");
+const fromAuth = (account: FixtureAccount) =>
+  serviceSeal("auth", "join", { for: ACCOUNTS[account] });
+const fromApi = (account: FixtureAccount) =>
+  serviceSeal("api", "join", { for: ACCOUNTS[account] });
+
+/** A code made at `account`: the join's id and the code. */
+async function make(
+  account: FixtureAccount = "person",
+): Promise<{ join: string; code: string }> {
+  const made = await atObject(account, await page(), "POST", "/joins");
+  expect(made.status).toBe(201);
+  return {
+    join: String(field(made.body, "id")),
+    code: String(field(made.body, "code")),
+  };
+}
+
+/** A computer answering `code`, with `secret`. */
+const answer = async (account: FixtureAccount, code: string, secret = SECRET) =>
+  await atObject(account, await fromAuth(account), "POST", "/joins/answer", {
+    code,
+    secret,
+    name: "laptop\u001b[2K\u202e",
+    system: "macOS 26.1 (arm64)",
+    capacity: null,
+    ip: "192.0.2.1",
+    place: "Lisbon, PT",
+  });
+
+const said = async (
+  account: FixtureAccount,
+  join: string,
+  yes: boolean,
+  secret = SECRET,
+) =>
+  await atObject(
+    account,
+    await fromApi(account),
+    "POST",
+    "/joins/" + join + "/said",
+    {
+      secret,
+      yes,
+    },
+  );
+
+const collect = async (
+  account: FixtureAccount,
+  join: string,
+  secret = SECRET,
+) =>
+  await atObject(
+    account,
+    await fromApi(account),
+    "POST",
+    "/joins/" + join + "/collect",
+    {
+      secret,
+    },
+  );
+
+const look = async (account: FixtureAccount, join: string) =>
+  await atObject(account, await page(), "GET", "/joins/" + join);
+
+const add = async (account: FixtureAccount, join: string, words: string) =>
+  await atObject(account, await page(), "POST", "/joins/" + join + "/add", {
+    words,
+  });
+
+/** The words the computer was answered with, said yes to on both sides: ready to collect. */
+async function bothSaidYes(
+  account: FixtureAccount = "person",
+): Promise<{ join: string; words: string }> {
+  const { join, code } = await make(account);
+  const answered = await answer(account, code);
+  expect(answered.status).toBe(200);
+  const words = (field(answered.body, "words") as string[]).join(" ");
+  expect((await said(account, join, true)).status).toBe(204);
+  expect((await add(account, join, words)).status).toBe(200);
+  return { join, words };
+}
+
+const verifies = async (account: FixtureAccount, token: string) =>
+  (await atObject(account, token, "POST", "/runner/verify")).status;
+
+const runners = (account: FixtureAccount) =>
+  runInDurableObject(stubOf(account), (_i, state) =>
+    RunnerSql.listLive(state.storage.sql, ACCOUNTS[account]),
+  );
+
+describe("adding a computer with a code", () => {
+  it("adds it once both sides say yes, as its page saw it, with a credential that works", async () => {
+    await world();
+    const { join, code } = await make();
+    expect(code).toMatch(
+      /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/,
+    );
+    expect(field((await look("person", join)).body, "state")).toBe("open");
+
+    // Typed in lower case, with spaces for dashes, and an O for a 0: still the code.
+    const typed = code.toLowerCase().replace(/-/g, " ").replace(/0/g, "o");
+    const answered = await answer("person", typed);
+    expect(answered.status).toBe(200);
+    expect(answered.body).toMatchObject({ join, account: "mona" });
+    expect(field(answered.body, "words")).toHaveLength(3);
+    expect(Number(field(answered.body, "expiresIn"))).toBeGreaterThan(14 * 60);
+
+    // What the page shows: what it says it is, cleaned, and the words.
+    const asking = await look("person", join);
+    expect(asking.body).toMatchObject({
+      state: "asking",
+      computer: {
+        name: "laptop [2K",
+        system: "macOS 26.1 (arm64)",
+        ip: "192.0.2.1",
+        place: "Lisbon, PT",
+        words: field(answered.body, "words"),
+      },
+    });
+    // The page can't say yes before the person at the computer has.
+    const words = (field(answered.body, "words") as string[]).join(" ");
+    expect((await add("person", join, words)).status).toBe(404);
+    expect(await collect("person", join)).toMatchObject({
+      body: { state: "waiting" },
+    });
+
+    expect((await said("person", join, true)).status).toBe(204);
+    expect(field((await look("person", join)).body, "state")).toBe("ready");
+    // A yes only to the words the page showed.
+    expect((await add("person", join, "some other words")).status).toBe(404);
+    const added = await add("person", join, words);
+    expect(added.body).toMatchObject({ state: "adding" });
+    // Pressed twice: as it was.
+    expect((await add("person", join, words)).body).toMatchObject({
+      state: "adding",
+    });
+
+    const collected = await collect("person", join);
+    expect(collected.body).toMatchObject({ state: "joined" });
+    const token = String(field(collected.body, "token"));
+    expect(await verifies("person", token)).toBe(200);
+    expect(field((await look("person", join)).body, "state")).toBe("added");
+    expect(await runners("person")).toMatchObject([
+      {
+        id: field(collected.body, "id"),
+        name: "laptop [2K",
+        createdBy: ACCOUNTS.person,
+      },
+    ]);
+  });
+
+  it("is one computer's: a second answer to the same code is the one 404", async () => {
+    await world();
+    const { code } = await make();
+    expect((await answer("person", code)).status).toBe(200);
+    expect((await answer("person", code, OTHER_SECRET)).status).toBe(404);
+  });
+
+  it("answers a code never made, one run out and one refused alike", async () => {
+    await world();
+    expect((await answer("person", "7QK2-M4XD-9TWH")).status).toBe(404);
+    expect((await answer("person", "not a code")).status).toBe(404);
+    const { join, code } = await make();
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE ComputerJoin SET expiresAt = 1 WHERE id = ?",
+        join,
+      );
+    });
+    expect((await answer("person", code)).status).toBe(404);
+    expect((await look("person", join)).status).toBe(404);
+    const refused = await make();
+    expect(
+      (
+        await atObject(
+          "person",
+          await page(),
+          "POST",
+          "/joins/" + refused.join + "/refuse",
+        )
+      ).status,
+    ).toBe(204);
+    expect((await answer("person", refused.code)).status).toBe(404);
+  });
+
+  it("takes only 32 random bytes as its secret, and answers another secret the one 404, changing nothing", async () => {
+    await world();
+    const { join, code } = await make();
+    expect((await answer("person", code, "5e".repeat(16))).status).toBe(422);
+    expect((await answer("person", code)).status).toBe(200);
+    expect((await said("person", join, true, OTHER_SECRET)).status).toBe(404);
+    expect((await said("person", join, false, OTHER_SECRET)).status).toBe(404);
+    expect(field((await look("person", join)).body, "state")).toBe("asking");
+    expect((await collect("person", join, OTHER_SECRET)).status).toBe(404);
+  });
+
+  it("ends at a no from either side", async () => {
+    await world();
+    const atComputer = await make();
+    await answer("person", atComputer.code);
+    expect((await said("person", atComputer.join, false)).status).toBe(204);
+    expect(await collect("person", atComputer.join)).toMatchObject({
+      body: { state: "refused" },
+    });
+
+    const { join } = await bothSaidYes().then(async () => {
+      const again = await make();
+      await answer("person", again.code);
+      await said("person", again.join, true);
+      return again;
+    });
+    expect(
+      (
+        await atObject(
+          "person",
+          await page(),
+          "POST",
+          "/joins/" + join + "/refuse",
+        )
+      ).status,
+    ).toBe(204);
+    expect(await collect("person", join)).toMatchObject({
+      body: { state: "refused" },
+    });
+  });
+
+  it("collected again before it's used, ends the first credential in the same write", async () => {
+    await world();
+    const { join } = await bothSaidYes();
+    const first = String(field((await collect("person", join)).body, "token"));
+    const second = String(field((await collect("person", join)).body, "token"));
+    expect(second).not.toBe(first);
+    expect(await verifies("person", first)).toBe(401);
+    expect(await verifies("person", second)).toBe(200);
+    // Used now: nothing more to collect.
+    expect((await collect("person", join)).status).toBe(404);
+    expect(await runners("person")).toHaveLength(1);
+  });
+
+  it("writes nothing for an id it never made: another account's number, or an invented one", async () => {
+    await world();
+    const { join } = await bothSaidYes();
+    const elsewhere = String(ACCOUNTS.stranger) + join.slice(join.indexOf("-"));
+    expect((await said("stranger", elsewhere, true)).status).toBe(404);
+    expect((await collect("stranger", elsewhere)).status).toBe(404);
+    expect(await runners("stranger")).toEqual([]);
+  });
+
+  it("is made and said yes to only by whoever may add a computer, signed in", async () => {
+    await world();
+    expect(
+      (await atObject("person", await page("stranger"), "POST", "/joins"))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await atObject(
+          "person",
+          await principalSeal("person", "full"),
+          "POST",
+          "/joins",
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (await atObject("person", await page("agent"), "POST", "/joins")).status,
+    ).toBe(403);
+    const { join, words } = await (async () => {
+      const m = await make();
+      const a = await answer("person", m.code);
+      await said("person", m.join, true);
+      return {
+        join: m.join,
+        words: (field(a.body, "words") as string[]).join(" "),
+      };
+    })();
+    expect(
+      (
+        await atObject(
+          "person",
+          await page("stranger"),
+          "POST",
+          "/joins/" + join + "/add",
+          { words },
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await atObject(
+          "person",
+          await page("stranger"),
+          "GET",
+          "/joins/" + join,
+        )
+      ).status,
+    ).toBe(403);
+  });
+
+  it("keeps no more than five codes waiting at once", async () => {
+    await world();
+    for (let i = 0; i < 5; i++) await make();
+    const sixth = await atObject("person", await page(), "POST", "/joins");
+    expect(sixth.status).toBe(422);
+    expect(field(sixth.body, "type")).toBe("too-many-codes");
+  });
+
+  it("at an organization: asks again as it collects, and adds nothing for an owner who left", async () => {
+    await world();
+    const { join } = await bothSaidYes("org");
+    await setMembers("org", [], ["person"]);
+    expect((await collect("org", join)).status).toBe(404);
+    expect(await runners("org")).toEqual([]);
+    await setMembers("org", ["person"], []);
+    expect(field((await collect("org", join)).body, "state")).toBe("joined");
+  });
+
+  it("at an organization: adds nothing for an owner whose account was suspended since", async () => {
+    await world();
+    const { join } = await bothSaidYes("org");
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      AccountSql.update(state.storage.sql, {
+        accountId: ACCOUNTS.person,
+        revokedAt: Date.now(),
+      });
+    });
+    expect((await collect("org", join)).status).toBe(404);
+    expect(await runners("org")).toEqual([]);
+  });
+
+  it("is what the helper the other tests use does", async () => {
+    await world();
+    const { id, token } = await joinComputer("person", "person");
+    expect(await verifies("person", token)).toBe(200);
+    expect(await runners("person")).toMatchObject([{ id }]);
+    void env;
+  });
+});

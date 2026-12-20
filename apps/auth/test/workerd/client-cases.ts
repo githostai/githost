@@ -348,22 +348,6 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
         sent,
       ),
   },
-  theRunnersATokenRegistered: {
-    f: CredentialF.theRunnersATokenRegistered,
-    call: (sent) =>
-      CALLS["GET /tokens/:tokenId/runners"](
-        CredentialF.theRunnersATokenRegistered,
-        sent,
-      ),
-  },
-  authRecordsARunnerUnderAToken: {
-    f: CredentialF.authRecordsARunnerUnderAToken,
-    call: (sent) =>
-      CALLS["POST /tokens/:tokenId/runners"](
-        CredentialF.authRecordsARunnerUnderAToken,
-        sent,
-      ),
-  },
   anAgentSPersonOwnerRevokesTheAgentSToken: {
     f: CredentialF.anAgentSPersonOwnerRevokesTheAgentSToken,
     call: (sent) =>
@@ -712,17 +696,25 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
     f: RunnerF.link,
     call: (sent) => CALLS["POST /runner/link"](RunnerF.link, sent),
   },
-  register: {
-    f: RunnerF.register,
-    call: (sent) => CALLS["POST /runners"](RunnerF.register, sent),
+  join: {
+    f: RunnerF.join,
+    call: (sent) => CALLS["POST /joins"](RunnerF.join, sent),
   },
-  registerOrg: {
-    f: RunnerF.registerOrg,
-    call: (sent) => CALLS["POST /runners"](RunnerF.registerOrg, sent),
+  joinOrg: {
+    f: RunnerF.joinOrg,
+    call: (sent) => CALLS["POST /joins"](RunnerF.joinOrg, sent),
   },
-  registerElsewhere: {
-    f: RunnerF.registerElsewhere,
-    call: (sent) => CALLS["POST /runners"](RunnerF.registerElsewhere, sent),
+  joinElsewhere: {
+    f: RunnerF.joinElsewhere,
+    call: (sent) => CALLS["POST /joins"](RunnerF.joinElsewhere, sent),
+  },
+  joinGone: {
+    f: RunnerF.joinGone,
+    call: (sent) => CALLS["GET /joins/:id"](RunnerF.joinGone, sent),
+  },
+  joinNoCode: {
+    f: RunnerF.joinNoCode,
+    call: (sent) => CALLS["POST /service/join"](RunnerF.joinNoCode, sent),
   },
   list: {
     f: RunnerF.list,

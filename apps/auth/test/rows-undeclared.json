@@ -32,7 +32,6 @@
   "AccountDomain GET /session/ends",
   "AccountDomain GET /session/reach",
   "AccountDomain GET /tokens/:tokenId/agents",
-  "AccountDomain GET /tokens/:tokenId/runners",
   "AccountDomain GET /tokens/ending",
   "AccountDomain GET /transcripts/:session",
   "AccountDomain GET /transcripts/:session/whole",

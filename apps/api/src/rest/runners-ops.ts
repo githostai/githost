@@ -1,7 +1,6 @@
-// Registering runners over REST (the gateway's runners/runners-routes.ts; docs/api/runners.md): a
-// person's under `/api/v3/user/runners`, an organization's under `/api/v3/orgs/:org/runners`.
-// `githostd register` calls POST …/user/runners with a person's token. The credential is answered
-// once, at registration.
+// Runners over REST (docs/api/runners.md): a person's under `/api/v3/user/runners`, an organization's
+// under `/api/v3/orgs/:org/runners`. A computer is added with a code from Settings → Runners, never on
+// a token (runner/runner-join.ts).
 //
 // auth's runner aspect decides who may (runner-ops.ts: a person's runners are their own, an org's
 // its owners' to change and its members' to read; an agent holds none) and checks the body; the

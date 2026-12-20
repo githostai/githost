@@ -269,7 +269,7 @@ describe("what a person does to an agent or their computers, never in a browser 
     [ACCOUNTS.agent, "PUT", "/session/goal"],
     [ACCOUNTS.agent, "PUT", "/session/role"],
     [ACCOUNTS.person, "POST", "/agents"],
-    [ACCOUNTS.person, "POST", "/runners"],
+    [ACCOUNTS.person, "POST", "/joins"],
     [ACCOUNTS.person, "PUT", "/runners/r1/allowed/" + String(ACCOUNTS.agent)],
   ];
 
@@ -300,9 +300,11 @@ describe("what a person does to an agent or their computers, never in a browser 
       expect(type(await at(id, signedInSeal, method, path)), what).not.toBe(
         "sign-in-required",
       );
-      // Letting someone else use a computer takes the person themselves; the rest, for now, a token too.
+      // Adding a computer, or letting someone else use one, takes the person themselves; the rest, for
+      // now, a token too.
       const byToken = await at(id, tokenSeal, method, path);
-      if (path.includes("/allowed/")) expectRefused(byToken, what);
+      if (path.includes("/allowed/") || path === "/joins")
+        expectRefused(byToken, what);
       else expect(type(byToken), what).not.toBe("sign-in-required");
     }
   });

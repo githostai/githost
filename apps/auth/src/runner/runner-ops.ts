@@ -56,15 +56,6 @@ const noSuchRunner = (): HttpError =>
 const badCredentials = (): HttpError =>
   new HttpError({ status: 401, ...Credential.BAD_CREDENTIALS });
 
-/** A control character (below U+0020, or DEL) anywhere in `text`. */
-function hasControl(text: string): boolean {
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if (code < 0x20 || code === 0x7f) return true;
-  }
-  return false;
-}
-
 function isCapacity(value: unknown): value is number {
   return (
     typeof value === "number" &&
@@ -75,25 +66,6 @@ function isCapacity(value: unknown): value is number {
 }
 
 const CAPACITY = "capacity is 1 to " + String(Runner.MAX_CAPACITY);
-
-/** POST /runners' body: a name (trimmed), a kind, and a capacity or null for the default. */
-function parseCreateBody(body: unknown): Runner.CreateBody {
-  if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { name, kind, capacity } = body;
-  const trimmed = typeof name === "string" ? name.trim() : "";
-  if (
-    trimmed === "" ||
-    trimmed.length > Runner.MAX_RUNNER_NAME ||
-    hasControl(trimmed)
-  )
-    throw invalid(
-      "name: 1 to " + String(Runner.MAX_RUNNER_NAME) + " characters",
-    );
-  if (kind !== "local")
-    throw invalid("kind: local, a computer running githost-runner");
-  if (capacity !== null && !isCapacity(capacity)) throw invalid(CAPACITY);
-  return { name: trimmed, kind, capacity };
-}
 
 /** PUT /runners/:id/capacity's body. */
 function parseCapacityBody(body: unknown): Runner.Capacity {
@@ -1003,7 +975,6 @@ export {
   leaveRunner,
   listRunners,
   parseCapacityBody,
-  parseCreateBody,
   parsePickBody,
   nextPlace,
   newRunnerId,
