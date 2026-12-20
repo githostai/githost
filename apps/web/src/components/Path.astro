@@ -1,0 +1,28 @@
+---
+/**
+ * A path as text, wrapping where a reader would break it: after a "/" first
+ * ("apps/web/src/" | "migration-planner-for-legacy-billing-v2.ts"), and inside a part only when the
+ * part alone is wider than the line. Left to the browser, a path breaks at whatever hyphen fits
+ * ("legacy-" | "billing"), which reads as two words (githost#388). Every "/"-separated name a page
+ * shows (a file's path, a login) goes through this, never through spans written by hand; its look
+ * is styles/components/path.css.
+ *
+ * A name with no "/" has nothing to break at and reads as plain text.
+ *
+ * `lead` styles every part but the last, `last` the last: a diff's file head mutes the folders and
+ * keeps the file's name in ink.
+ *
+ * @example <Path path="apps/web/src/components/Path.astro" lead="muted" />
+ */
+interface Props {
+  path: string;
+  /** A class for each part before the last ("apps/", "web/"). */
+  lead?: string | undefined;
+  /** A class for the last part, the file or the name itself. */
+  last?: string | undefined;
+}
+const { path, lead, last } = Astro.props;
+const parts = path.split("/");
+const end = parts.length - 1;
+---
+{end === 0 && last === undefined ? path : parts.map((part, i) => <>{i > 0 && <wbr />}<span class:list={["path-part", i < end ? lead : last]}>{i < end ? `${part}/` : part}</span></>)}
