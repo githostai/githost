@@ -995,22 +995,32 @@ function selectChains(
   sql: SqlStorage,
   ids: readonly number[],
 ): ReadonlyMap<number, readonly number[]> {
+  // Each agent above is read once, however many of these it's above (UNION, not UNION ALL). The walk
+  // goes a level at a time, so LIMIT stops it only past every chain at its deepest: a row for each
+  // step, and one more for an asked agent that's also above another.
   const rows = sql
-    .exec<{ id: number; upId: number; depth: number }>(
-      "WITH RECURSIVE Up (id, upId, depth) AS (" +
+    .exec<{ id: number; upId: number; asked: number }>(
+      "WITH RECURSIVE Up (id, upId, asked) AS (" +
         "SELECT accountId, creatorId, 1 FROM OwnedAgent WHERE made = 1 AND accountId IN (SELECT value FROM json_each(?)) " +
-        "UNION ALL SELECT Up.id, o.creatorId, Up.depth + 1 FROM Up JOIN OwnedAgent o ON o.accountId = Up.upId " +
-        "WHERE Up.depth < ?) " +
-        "SELECT id, upId, depth FROM Up ORDER BY id, depth",
+        "UNION SELECT o.accountId, o.creatorId, 0 FROM Up JOIN OwnedAgent o ON o.accountId = Up.upId " +
+        "LIMIT ?) " +
+        "SELECT id, upId, asked FROM Up",
       JSON.stringify(ids),
-      MAX_CLAIMS_CHAIN,
+      ids.length * (MAX_CLAIMS_CHAIN + 1),
     )
     .toArray();
+  const creators = new Map(rows.map((r) => [r.id, r.upId]));
   const chains = new Map<number, number[]>();
-  for (const { id, upId } of rows) {
-    const chain = chains.get(id);
-    if (chain === undefined) chains.set(id, [upId]);
-    else chain.push(upId);
+  for (const { id, asked } of rows) {
+    if (asked !== 1) continue;
+    const chain: number[] = [];
+    for (
+      let up = creators.get(id);
+      up !== undefined && chain.length < MAX_CLAIMS_CHAIN;
+      up = creators.get(up)
+    )
+      chain.push(up);
+    chains.set(id, chain);
   }
   return chains;
 }

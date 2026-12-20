@@ -88,6 +88,7 @@ async function receiveAccountMessage(
     case "credential/ending":
     case "credential/ending-notice":
       return await CredentialActor.receive(access, message);
+    case "session/resting":
     case "session/prepare":
     case "session/unheard":
     case "session/listed":

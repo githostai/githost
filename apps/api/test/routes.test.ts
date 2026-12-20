@@ -1773,6 +1773,14 @@ const REST_PATHS: readonly (readonly [string, string])[] = [
   ["/api/v3/orgs/:org", "/api/v3/orgs/acceptance"],
   ["/api/v3/orgs/:org/repos", "/api/v3/orgs/acceptance/repos"],
   ["/api/v3/orgs/:org/members", "/api/v3/orgs/acceptance/members"],
+  [
+    "/api/v3/orgs/:org/public_members",
+    "/api/v3/orgs/acceptance/public_members",
+  ],
+  [
+    "/api/v3/orgs/:org/public_members/:username",
+    "/api/v3/orgs/acceptance/public_members/mona",
+  ],
   ["/api/v3/orgs/:org/teams", "/api/v3/orgs/acceptance/teams"],
   [
     "/api/v3/orgs/:org/members/:username",
@@ -1814,6 +1822,7 @@ const REST_PATHS: readonly (readonly [string, string])[] = [
     "/api/v3/search/issues?q=wrap+author:mona+repo:acceptance/pin",
   ],
   ["/api/v3/search/repositories", "/api/v3/search/repositories?q=pin"],
+  ["/api/v3/search/wikis", "/api/v3/search/wikis?q=pin"],
 ];
 
 /** An organization backed up and restored (admin/admin-orgs.ts), each as a site administrator outside the org asks it. */
@@ -2063,6 +2072,20 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       "/api/v3/orgs/acceptance/members/mona",
       undefined,
       OrgV3.BOUNDS.deleteMember,
+    ],
+    [
+      "PUT",
+      "/api/v3/orgs/:org/public_members/:username",
+      "/api/v3/orgs/acceptance/public_members/mona",
+      undefined,
+      OrgV3.BOUNDS.setPublicMember,
+    ],
+    [
+      "DELETE",
+      "/api/v3/orgs/:org/public_members/:username",
+      "/api/v3/orgs/acceptance/public_members/mona",
+      undefined,
+      OrgV3.BOUNDS.setPublicMember,
     ],
     [
       "PUT",
@@ -4371,6 +4394,12 @@ const CASES: readonly Case[] = [
         "",
         { name: "t", permissions: {}, repositories: ["acceptance/pin"] },
       ],
+      [
+        "PATCH",
+        "/:token_id",
+        "/" + TOKEN_ID,
+        { name: "ci", repositories: ["acceptance/pin"] },
+      ],
       ["DELETE", "/:token_id", "/" + TOKEN_ID, undefined],
     ] as const
   ).flatMap(([method, suffix, rest, body]) =>
@@ -5318,6 +5347,9 @@ describe("each route's subrequest bound", () => {
       "/api/v3/orgs/:org": CALLER + Orgs.BOUNDS.getOrg,
       "/api/v3/orgs/:org/repos": CALLER + Orgs.BOUNDS.orgRepos,
       "/api/v3/orgs/:org/members": CALLER + Orgs.BOUNDS.orgMembers,
+      "/api/v3/orgs/:org/public_members": CALLER + Orgs.BOUNDS.orgPublicMembers,
+      "/api/v3/orgs/:org/public_members/:username":
+        CALLER + Orgs.BOUNDS.orgPublicMember,
       "/api/v3/orgs/:org/teams": CALLER + Orgs.BOUNDS.orgTeams,
       "/api/v3/orgs/:org/members/:username": CALLER + Orgs.BOUNDS.orgMember,
       "/api/v3/orgs/:org/memberships/:username":
@@ -5337,6 +5369,7 @@ describe("each route's subrequest bound", () => {
       "/api/v3/search/commits": CALLER + Search.BOUNDS.searchCommits,
       "/api/v3/search/issues": CALLER + Search.BOUNDS.searchIssues,
       "/api/v3/search/repositories": CALLER + Search.BOUNDS.searchRepositories,
+      "/api/v3/search/wikis": CALLER + Search.BOUNDS.searchWikis,
       // The path's last method, POST: the directory, then the Repo.
       "/api/v3/search/index/:owner/:repo": CALLER + 2,
       "/api/repos/:owner/:repo/keys/:name": CALLER + 2,

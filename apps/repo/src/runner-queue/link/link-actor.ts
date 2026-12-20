@@ -38,6 +38,13 @@ const LOST_PREFIX = "machine-lost: ";
 const LOST_SUFFIX = " went offline";
 const lostWhy = (computer: string): string =>
   LOST_PREFIX + computer + LOST_SUFFIX;
+/**
+ * Why a session is asleep on a computer its person stopped (githostd closed with "shutdown") and didn't
+ * start again within the grace. Not a lost computer's: its makers aren't told, and the session isn't moved
+ * elsewhere (auth's LOST_WHY doesn't match it). It waits for that computer, as its person meant.
+ */
+const stoppedWhy = (computer: string): string =>
+  computer + " was stopped by its person";
 /** Whether `why` is a lost computer's, as lostWhy writes it. */
 const isLostWhy = (why: string | null): boolean =>
   why !== null && why.startsWith(LOST_PREFIX) && why.endsWith(LOST_SUFFIX);
@@ -67,7 +74,10 @@ function receiveLostMessage(
     for (const s of SessionsSql.selectLive(context.sql))
       if (s.state === "running")
         SessionsOps.moveSession(context, s.id, "asleep", now, {
-          why: lostWhy(context.entity.name),
+          why:
+            context.entity.leftHow === "shutdown"
+              ? stoppedWhy(context.entity.name)
+              : lostWhy(context.entity.name),
           incident,
         });
     // A shutdown was told as it left.
@@ -95,6 +105,7 @@ export {
   GRACE_MS,
   isLostWhy,
   lostWhy,
+  stoppedWhy,
   lostPolicies as policies,
   queueLost,
   receiveLostMessage as receive,

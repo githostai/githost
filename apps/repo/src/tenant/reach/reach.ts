@@ -431,6 +431,16 @@ interface MemberPut {
   readonly role: MemberRole;
 }
 
+/** `PUT /reach/public-members/:accountId`: whether the caller's own membership shows to strangers. */
+interface PublicPut {
+  readonly public: boolean;
+}
+
+/** `GET /reach/public-members/:accountId`: whether that account's membership here is public. */
+interface PublicAnswer {
+  readonly public: boolean;
+}
+
 /**
  * A membership. PUT on an account that isn't a member yet invites it (GitHub's semantics): the
  * answer is `pending` until the invitee accepts; on a member it changes the role (`active`).
@@ -648,8 +658,16 @@ interface MembersQuery extends PageQuery {
   readonly cursor?: string | null;
 }
 
+/**
+ * A member as the members list answers it: an active member, and whether its membership is public
+ * (GitHub's: shown to strangers, set by that member alone; private until they make it public).
+ */
+interface ListedMember extends Member {
+  readonly public: boolean;
+}
+
 interface MembersAnswer {
-  readonly members: readonly Member[];
+  readonly members: readonly ListedMember[];
   /** By id: the next page's `after`; null at the end, and when sorted by login. */
   readonly next: number | null;
   /** By login: the next page's `cursor`; null at the end, and when sorted by id. */
@@ -979,6 +997,9 @@ export type {
   BulkAccessBody,
   MemberPut,
   Member,
+  ListedMember,
+  PublicPut,
+  PublicAnswer,
   BasePut,
   BaseRestore,
   TeamPut,

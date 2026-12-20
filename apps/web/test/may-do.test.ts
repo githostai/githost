@@ -224,7 +224,7 @@ void test("where it works and what it changes there are one sentence, with its l
       limits: [
         "Pushes and merges only to",
         "Its role is set in each of",
-        "Which repositories it's kept to is changed through the API for now",
+        "Which repositories it's kept to is changed through the API",
       ],
     },
   );
@@ -238,7 +238,7 @@ void test("an organization's agent isn't sent to a role, which isn't what holds 
   assert.deepEqual(works(FULL, true), {
     says: "Works in every repository its organization has, and can change code there",
     limits: [
-      "Where it works, and what it can do there, is changed through the API for now",
+      "Where it works, and what it can do there, is changed through the API",
     ],
   });
   const unset = shown(

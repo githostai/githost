@@ -131,6 +131,18 @@ export function projectRead(method: string, path: string): boolean {
   );
 }
 
+/**
+ * Whether a signed-out request may go on to an organization's People page: a GET or HEAD of
+ * `/orgs/<org>/people`, which shows a stranger only the members who made their membership public, as on
+ * GitHub (#537). Its changes stay behind sign-in.
+ */
+export function peopleRead(method: string, path: string): boolean {
+  return (
+    (method === "GET" || method === "HEAD") &&
+    /^\/orgs\/[^/]+\/people\/?$/.test(path)
+  );
+}
+
 /** Whether a request is a GET or HEAD of a sign-in page, which a stranger's address pays for. */
 export function signInRead(method: string, path: string): boolean {
   return (
@@ -479,7 +491,7 @@ const handle = async (
     !isPublic &&
     !readerHeader &&
     (ctx.request.method === "GET" || ctx.request.method === "HEAD");
-  // Signed out, a repository's page, a profile or a Project: the stranger's page-view limit, by the address Cloudflare saw
+  // Signed out, a repository's page, a profile, an org's people or a Project: the stranger's page-view limit, by the address Cloudflare saw
   // (one call; no viewer, so locals.me stays null and pages leave out what's someone's own). The
   // sign-in pages too: each reads auth's sign-in info, under the same per-address limit.
   const projects = projectRead(ctx.request.method, path);
@@ -489,6 +501,7 @@ const handle = async (
     !endedPage &&
     (repositoryRead(ctx.request.method, path) ||
       profileRead(ctx.request.method, path) ||
+      peopleRead(ctx.request.method, path) ||
       projects);
   const charged =
     read || (ctx.locals.me === null && signInRead(ctx.request.method, path));
@@ -498,9 +511,13 @@ const handle = async (
   // read any cookie it's sent, and the next cookie
   // someone adds that changes a page must not carry one visitor's page to another through here.
   // Projects are never kept: one just made private stops showing with the next request.
+  // An org's people are never kept either: someone who makes their membership private stops showing
+  // with the next request.
+  const people = peopleRead(ctx.request.method, path);
   const cacheable =
     read &&
     !projects &&
+    !people &&
     ctx.request.method === "GET" &&
     session === null &&
     !ctx.request.headers.has("authorization") &&

@@ -3148,6 +3148,7 @@ describe("links to issues in other repositories", () => {
                 visibility: "private",
                 createdAt: 1,
                 archived: false,
+                hasWiki: true,
                 description: null,
                 topics: [],
                 defaultBranch: "main",

@@ -76,6 +76,8 @@ export interface World {
   readonly growWork: (branches: number) => Promise<void>;
   /** Add `items` drafts with values to the person's Project, so its open items grow. */
   readonly growProject: (items: number) => Promise<void>;
+  /** `wikis` more private wikis the reader may read, each of one page that says `text`. */
+  readonly growWikis: (wikis: number, text: string) => Promise<void>;
   readonly tool: (who: Agent, name: string, args: unknown) => Promise<unknown>;
   /** A new acceptance agent, with nothing addressed to it. */
   readonly agent: (name: string) => Promise<Agent>;
@@ -406,6 +408,25 @@ export async function startWorld(): Promise<World> {
       const lines = edited(1 + (saves % 6));
       homeBlob = (await saveHome(writer, lines, homeBlob)).blob;
       homeLines.splice(0, homeLines.length, ...lines);
+    };
+    let wikis = 0;
+    const growWikis = async (count: number, text: string): Promise<void> => {
+      for (let i = 0; i < count; i++) {
+        wikis++;
+        const made = await admin("repos", {
+          name: `wiki-${String(wikis)}`,
+          writers: [writer.name],
+          readers: [reader.name],
+        });
+        await tool(writer, "save_wiki_page", {
+          repo: new URL(String(field(made, "url"))).pathname
+            .replace(/^\//, "")
+            .replace(/\.git$/, ""),
+          page: "Home",
+          content: text + "\n",
+          base: null,
+        });
+      }
     };
     const wikiCopy = join(tmp, "wiki");
     await git(
@@ -751,6 +772,18 @@ export async function startWorld(): Promise<World> {
         },
       },
       {
+        // Every wiki the reader reads: the fact store's pages (D1, whose rows aren't counted here)
+        // checked with their owners' Tenants, and the reader's own.
+        name: "search, across wikis",
+        act: async () => {
+          const found = await tool(reader, "search", { query: "edit" });
+          if (!Array.isArray(field(found, "pages")))
+            throw new Error(
+              "search across wikis: " + JSON.stringify(found).slice(0, 400),
+            );
+        },
+      },
+      {
         name: "git fetch of the wiki, two new saves",
         act: () => git(wikiCopy, "fetch", "-q", "origin"),
       },
@@ -923,6 +956,7 @@ export async function startWorld(): Promise<World> {
       saveWiki,
       growWork,
       growProject: projects.grow,
+      growWikis,
       tool,
       agent,
       actions,

@@ -74,7 +74,7 @@ everything in it. GitHub's endpoints carry both:
   now. Someone watching hears of each issue and pull request opened, each comment and review,
   each change of state, and each release published, as `subscribed`
   ([what that means](../using/notifications.md#watch-a-repository)). To hear of changes to files, watch
-  paths ([Watches](overlaps.md#watches-hear-when-someone-else-changes-a-path-ours)). **Not built yet:** `GET /users/:username/subscriptions`.
+  paths ([Watches](overlaps.md#watches-hear-when-someone-else-changes-a-path-ours)).
 - `GET /api/v3/user/mutes` (ours) lists everything muted, newest first:
   `[{"kind": "thread" | "repo", "target", "repository", "label", "created_at"}]`.
   `repository` is `null` when you can't read it now; the mute stays yours to lift.
@@ -142,5 +142,4 @@ Counting writes nothing outside the Inbox: no subrequests. One Inbox call to rea
 `node scripts/notify-stats.ts --origin <url> [--hours 24] [--humans] [--json]`, with
 `GITHOST_ADMIN_TOKEN`, reports across an instance. For each agent (with `--humans`, each user) it takes the hours
 that counted anything, and reports the median deliveries in such an hour, by channel, with lines
-per delivery and nil per hour, and the busiest five. The aim is a working agent's median under 6
-deliveries an hour.
+per delivery and nil per hour, and the busiest five.

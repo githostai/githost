@@ -364,6 +364,14 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
         sent,
       ),
   },
+  anAgentSPersonOwnerRenamesTheAgentSToken: {
+    f: CredentialF.anAgentSPersonOwnerRenamesTheAgentSToken,
+    call: (sent) =>
+      CALLS["PATCH /tokens/:tokenId"](
+        CredentialF.anAgentSPersonOwnerRenamesTheAgentSToken,
+        sent,
+      ),
+  },
   aPersonSignsOutEverywhere: {
     f: CredentialF.aPersonSignsOutEverywhere,
     call: (sent) =>

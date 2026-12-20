@@ -1145,6 +1145,14 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
         : await get(() => RestOps.getOrgRepos(call, b));
     if (s.length === 3 && c === "members")
       return await get(() => RestOps.getOrgMembers(call, b));
+    if (s.length === 3 && c === "public_members")
+      return await get(() => RestOps.getOrgPublicMembers(call, b));
+    if (s.length === 4 && c === "public_members" && s[3] !== undefined) {
+      const login = s[3];
+      return method === "PUT" || method === "DELETE"
+        ? await OrgV3Ops.setPublicMember(call, b, login, method === "PUT")
+        : await get(() => RestOps.getOrgPublicMember(call, b, login));
+    }
     if (s.length === 3 && c === "audit-log")
       return await get(() => OrgPeopleOps.getAuditLog(call, b));
     if (s.length === 3 && c === "teams")
@@ -1227,6 +1235,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return await get(() => CodeOps.searchIssues(call));
   if (s.length === 2 && a === "search" && b === "repositories")
     return await get(() => CodeOps.searchRepositories(call));
+  if (s.length === 2 && a === "search" && b === "wikis")
+    return await get(() => CodeOps.searchWikis(call));
   if (s.length === 1 && a === "meta")
     return await get(() => RestOps.getMeta(call));
   if (s.length === 1 && a === "rate_limit")
