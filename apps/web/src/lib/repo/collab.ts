@@ -16,6 +16,7 @@ import {
   batch,
   builtinBot,
   isAgentId,
+  reposByIds,
 } from "@githost/directory/read";
 import { bodiesHtml, candidates } from "@githost/rest/bodies";
 import { NOBODY } from "@githost/repo/issues";
@@ -1103,7 +1104,42 @@ export function pullQueueEntry(p: Pulls.Val, who: People): QueueEntry | null {
     : queueEntryOf(p.queueEntry, p.base.ref, who);
 }
 
-/** A pull request as its pages' header reads it: GET /pulls/:n (1), then its people (1). */
+/** What headRepoIds reads of a pull: its repository, and its head's. */
+type HeadOf = Pick<Pulls.Stored, "repoId" | "head">;
+
+/** The other repository a pull's head is in, when it isn't this one's and isn't deleted: its id, else none. */
+export const headRepoIds = (p: HeadOf): number[] =>
+  p.head.repoId === p.repoId || p.head.goneAt !== null ? [] : [p.head.repoId];
+
+/**
+ * Who owns the fork a pull's head is in, by repository id, from its directory row (1, none for a
+ * pull from this repository). Every reader of the pull is told the owner's login, as GitHub's
+ * head label (`owner:branch`) tells them, whether or not they may read the fork: never its name.
+ */
+export async function headOwners(
+  s: Services,
+  p: HeadOf,
+): Promise<ReadonlyMap<number, string>> {
+  const ids = headRepoIds(p);
+  if (ids.length === 0) return new Map();
+  s.budget.spend("directory the fork's owner");
+  const rows = await reposByIds(await s.directory(), ids);
+  return new Map([...rows].map(([id, r]) => [id, r.owner]));
+}
+
+/** The pull with its fork's owner (headOwners), where its row was found. */
+export function withHeadOwner(
+  pull: Pull,
+  p: HeadOf,
+  owners: ReadonlyMap<number, string>,
+): Pull {
+  const owner = headRepoIds(p).map((id) => owners.get(id))[0];
+  return owner === undefined
+    ? pull
+    : { ...pull, head: { ...pull.head, owner } };
+}
+
+/** A pull request as its pages' header reads it: GET /pulls/:n (1), then its people and its fork's name (1 each). */
 export async function readPull(
   s: Services,
   repoId: number,
@@ -1112,16 +1148,23 @@ export async function readPull(
   const stored = await onRepo(s, "repo pull", (a) =>
     PullsClient.get(a, repoId, number),
   );
-  const who = await people(s, [
-    ...pullIds(stored),
-    ...(stored.queueEntry === null ? [] : queueIds([stored.queueEntry])),
+  const [who, owners] = await Promise.all([
+    people(s, [
+      ...pullIds(stored),
+      ...(stored.queueEntry === null ? [] : queueIds([stored.queueEntry])),
+    ]),
+    headOwners(s, stored),
   ]);
   return {
     stored,
-    pull: {
-      ...pullOf(stored, who),
-      merge_queue_entry: pullQueueEntry(stored, who),
-    },
+    pull: withHeadOwner(
+      {
+        ...pullOf(stored, who),
+        merge_queue_entry: pullQueueEntry(stored, who),
+      },
+      stored,
+      owners,
+    ),
     who,
   };
 }
