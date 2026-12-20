@@ -4942,6 +4942,81 @@ describe("an agent whose session was canceled", () => {
     expect(await newest()).toMatchObject({ state: "ended" });
   });
 
+  it("reads no more rows however many sessions it has had, but for the start's own walk of those kept", async () => {
+    /** The rows the agent's account reads to answer one wake check. */
+    const rowsOf = async (
+      body: Partial<Session.WakeCheckBody>,
+    ): Promise<{ answer: unknown; read: number }> => {
+      const bearer = await serviceSeal("auth", "inbox/wake", { for: AGENT });
+      const caller = await callerOf(bearer);
+      return inAccount(AGENT, async (context) => {
+        const proto = Object.getPrototypeOf(context.sql) as {
+          exec: (...args: unknown[]) => { rowsRead: number };
+        };
+        const { exec } = proto;
+        const cursors: { rowsRead: number }[] = [];
+        proto.exec = function (this: unknown, ...args: unknown[]) {
+          const cursor = exec.apply(this, args);
+          cursors.push(cursor);
+          return cursor;
+        };
+        try {
+          const answer = await SessionOps.wakeCheck(
+            { context, caller, rid: "test" },
+            { authors: [ACCOUNTS.person], at: Date.now(), ...body },
+            Date.now(),
+          );
+          return {
+            answer,
+            read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+          };
+        } finally {
+          proto.exec = exec;
+        }
+      });
+    };
+    const reads = async (had: number): Promise<readonly number[]> => {
+      await world();
+      const id = await started();
+      // Those it had before, ended long since.
+      await inAccount(AGENT, (c) => {
+        const { columns } = c.sql
+          .exec<{ columns: string }>(
+            "SELECT group_concat(name) AS columns FROM pragma_table_info('Session') WHERE name NOT IN ('id', 'state', 'startedAt', 'endedAt')",
+          )
+          .one();
+        for (let i = 0; i < had; i++)
+          c.sql.exec(
+            `INSERT INTO Session (id, state, startedAt, endedAt, ${columns}) SELECT ?, 'ended', ?, ?, ${columns} FROM Session WHERE id = ?`,
+            "old-" + String(i),
+            1000 + i,
+            1001 + i,
+            id,
+          );
+      });
+      await move(moveOf(id, 1, "asleep"));
+      const woken = await rowsOf({});
+      expect(woken.answer).toMatchObject({ wake: true });
+      await move(moveOf(id, 2, "running"));
+      await cancel();
+      await move(moveOf(id, 3, "ended", { why: "stopped" }));
+      const idle = await rowsOf({});
+      expect(idle.answer).toEqual(none);
+      const on = await rowsOf({
+        asked: { by: ACCOUNTS.person, at: Date.now() + 1000 },
+      });
+      expect(on.answer).toEqual({ wake: false, why: "started" });
+      return [woken.read, idle.read, on.read];
+    };
+    const few = await reads(1);
+    const many = await reads(150);
+    // 12 R woken and 0 canceled; the first also makes the row of state the agent has from then on.
+    expect(Math.max(few[0] ?? 0, many[0] ?? 0)).toBeLessThanOrEqual(12);
+    expect([few[1], many[1]]).toEqual([0, 0]);
+    // A start lets go of the sessions past those it keeps, which it finds by walking them, once.
+    expect((many[2] ?? 0) - (few[2] ?? 0)).toBeLessThanOrEqual(150);
+  });
+
   it("waits for its runner to finish, counting what came while it was stopping", async () => {
     await world();
     const id = await started();

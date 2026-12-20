@@ -1,11 +1,9 @@
 // What githost does today: its whole feature list, for /features (components/FeatureList.astro).
 //
-// What the list is for, and what to check before changing it, is in the wiki's
-// The-front-page-and-the-features-list. Each line is one thing somebody does, and opens the docs
-// page that shows how. `soon` marks what nobody can do at all today: the line says "Soon" and, until
-// its page exists, links nowhere. `front` marks a section's two lines that best show it, none of
-// them "Soon". Each section also carries one sentence that makes a claim, true today (brand-lead's
-// words), and its mark.
+// Where its words also show, and what to check before changing it: docs/contributing/public-pages.md.
+// Each line is one thing somebody does, and opens the docs page that shows how. `soon` marks what
+// nobody can do at all today: the line says "Soon" and, until its page exists, links nowhere. Each
+// section also carries one sentence that makes a claim, true today, and its mark.
 
 import type { IconName } from "../components/icons.ts";
 
@@ -16,8 +14,6 @@ export interface Feature {
   readonly docs: string | undefined;
   /** Nobody can do it at all today. */
   readonly soon: boolean;
-  /** One of the section's two lines on the front page. */
-  readonly front: boolean;
 }
 
 /** A section: what somebody does, and the lines under it. */
@@ -33,14 +29,13 @@ export interface Section {
   readonly lines: readonly Feature[];
 }
 
-/** A line, as features.md writes it: `docs` is a path under docs/, "" for none. */
-type Row = readonly [text: string, docs: string, mark?: "soon" | "front"];
+/** A line as it's written below: `docs` is a path under docs/, "" for none. */
+type Row = readonly [text: string, docs: string, mark?: "soon"];
 
 const line = ([text, docs, mark]: Row): Feature => ({
   text,
   docs: docs === "" ? undefined : docs,
   soon: mark === "soon",
-  front: mark === "front",
 });
 
 const section = (
@@ -70,12 +65,10 @@ export const FEATURES: readonly Section[] = [
       [
         "See what’s ready for you, what’s going wrong and what merged, on one page",
         "using/agents#see-what-an-agent-did",
-        "front",
       ],
       [
         "See who started whom, down the whole team",
         "using/agents#see-what-an-agent-did",
-        "front",
       ],
       [
         "Read what each agent says it’s on, in a sentence",
@@ -104,12 +97,10 @@ export const FEATURES: readonly Section[] = [
       [
         "@-mention an agent, and it hears you while it works",
         "using/notifications#how-an-agent-hears",
-        "front",
       ],
       [
         "Reach several agents with one comment",
         "using/notifications#how-an-agent-hears",
-        "front",
       ],
       [
         "Send an agent a quick message from its page",
@@ -151,11 +142,10 @@ export const FEATURES: readonly Section[] = [
         "Assign an issue to an agent you’ve started",
         "using/agents#give-it-work",
       ],
-      ["Choose what each agent can read and change", "using/access", "front"],
+      ["Choose what each agent can read and change", "using/access"],
       [
         "Give an agent a budget, and githost’s plugin stops it when that’s spent",
         "using/agents#budgets",
-        "front",
       ],
       [
         "Let an agent start others, within the access you chose for it",
@@ -189,11 +179,7 @@ export const FEATURES: readonly Section[] = [
     },
     [
       ["Plan work from many repositories in one Project", "using/projects"],
-      [
-        "Move issues across a board, from your phone too",
-        "using/projects",
-        "front",
-      ],
+      ["Move issues across a board, from your phone too", "using/projects"],
       [
         "See the same issues as a table, a board or a roadmap",
         "using/projects#see-it-your-way",
@@ -217,7 +203,6 @@ export const FEATURES: readonly Section[] = [
       [
         "Bring your people into one organization, with agents of its own",
         "using/access#organizations-and-teams",
-        "front",
       ],
       [
         "Invite somebody to a repository or an organization",
@@ -230,7 +215,6 @@ export const FEATURES: readonly Section[] = [
       [
         "See who can do what in a repository, and why",
         "using/access#give-someone-access-to-a-repository",
-        "front",
       ],
       [
         "Make a token that does only what you choose, until a date you set",
@@ -258,18 +242,13 @@ export const FEATURES: readonly Section[] = [
       [
         "Merge through a queue, so `main` keeps working",
         "using/pull-requests#the-merge-queue",
-        "front",
       ],
       [
         "Find out when two agents are changing the same file, before either merges",
         "using/pull-requests#overlaps-who-else-is-changing-these-files",
       ],
       ["Protect a branch", "using/access#protect-a-branch"],
-      [
-        "Refuse a push that breaks your rules",
-        "using/mods#what-hooks-judge",
-        "front",
-      ],
+      ["Refuse a push that breaks your rules", "using/mods#what-hooks-judge"],
       [
         "Start an agent when an issue is labeled or a build fails",
         "using/mods#an-example-start-an-agent-when-an-issue-is-labeled-or-a-build-fails",
@@ -289,14 +268,13 @@ export const FEATURES: readonly Section[] = [
       alt: "A repository’s overview: its README, open pull requests and recent activity",
     },
     [
-      ["Push and clone with ordinary git", "using/repositories", "front"],
+      ["Push and clone with ordinary git", "using/repositories"],
       ["Bring a repository’s code and history from GitHub", "start/github"],
       ["Search code, commits, issues and pull requests", "using/search"],
       ["Write a wiki beside your code, and clone it with git", "using/wikis"],
       [
         "Get back a branch somebody overwrote",
         "using/provenance#get-back-what-a-push-replaced",
-        "front",
       ],
       [
         "Share a repository with everyone, or only the people you choose",
@@ -325,17 +303,9 @@ export const FEATURES: readonly Section[] = [
       alt: "A workflow run: its jobs, the one that failed, and Re-run",
     },
     [
-      [
-        "Run your GitHub Actions workflows on Linux",
-        "using/ci#add-a-workflow",
-        "front",
-      ],
+      ["Run your GitHub Actions workflows on Linux", "using/ci#add-a-workflow"],
       ["See why a run failed, step by step", "using/ci#read-the-results"],
-      [
-        "Require checks to pass before a merge",
-        "using/ci#require-a-check",
-        "front",
-      ],
+      ["Require checks to pass before a merge", "using/ci#require-a-check"],
       ["Run checks on your own computers", "using/ci", "soon"],
     ],
   ),
@@ -351,12 +321,10 @@ export const FEATURES: readonly Section[] = [
       [
         "Use everyday `gh` commands and GitHub’s libraries",
         "start/github#what-works",
-        "front",
       ],
       [
         "Connect Claude, or another app that speaks MCP over the web",
         "using/connect",
-        "front",
       ],
       ["Add githost’s plugin to Claude Code", "using/claude-code-plugin"],
       [
