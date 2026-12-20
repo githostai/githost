@@ -197,10 +197,33 @@ describe("GET /page", () => {
         claim: null,
       },
       lastCall: null,
+      met: null,
       mayCall: false,
     });
     expect((await pageOf(agent.id, beside)).goal).toMatchObject({
       value: { goal: { sentence: "Ship the agents page", body: null } },
+    });
+    // Met, its words go on only to those who read it whole: a colleague isn't told what was met.
+    const met = await send(agent.id, owner, "POST", "/goal/calls", {
+      verdict: "done",
+      reason: "It's up.",
+    });
+    expect(met.status, await met.text()).toBe(201);
+    expect(await goalOf(owner)).toMatchObject({
+      goal: null,
+      lastCall: { verdict: "done" },
+      met: { sentence: "Ship the agents page", issue: { number: 3 } },
+    });
+    // An administrator may clear it, and may not read it: clearing one already met doesn't say its words.
+    const admin = await principalSeal("admin", "session");
+    expect(await goalOf(admin)).toBe(404);
+    const cleared = await send(agent.id, admin, "PUT", "/goal", { goal: null });
+    expect(cleared.status).toBeLessThan(300);
+    expect(await cleared.json()).toMatchObject({ goal: null, met: null });
+    const nothing = { goal: null, lastCall: null, met: null, rest: null };
+    expect(await goalOf(beside)).toMatchObject(nothing);
+    expect((await pageOf(agent.id, beside)).goal).toMatchObject({
+      value: nothing,
     });
     // Anyone else, and the agent beside it once its person has left the organization: nothing.
     expect(await goalOf(await principalSeal("stranger", "session"))).toBe(404);
@@ -297,6 +320,7 @@ describe("GET /page", () => {
     expect((await construct("stranger")).status).toBe(201);
     const all = {
       goal: true,
+      bio: true,
       start: true,
       wake: true,
       stop: true,
@@ -307,6 +331,7 @@ describe("GET /page", () => {
     };
     const none = {
       goal: false,
+      bio: false,
       start: false,
       wake: false,
       stop: false,
@@ -321,7 +346,8 @@ describe("GET /page", () => {
         await principalSeal("person", "session"),
         all,
       ],
-      ["itself", await sealOf(agent), none],
+      // It says what it's for, and does none of the rest to itself.
+      ["itself", await sealOf(agent), { ...none, bio: true }],
       // A deputy runs it, and funds it out of its own budget, not from outside; it revokes and restores none.
       [
         "a deputy",
