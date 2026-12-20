@@ -12,3 +12,6 @@ CREATE TABLE repo_milestones (
   deleted INTEGER NOT NULL,
   PRIMARY KEY (repo_id, number)
 ) WITHOUT ROWID;
+
+-- A title nobody's live milestone has answers at once, from here, rather than walking every entry.
+CREATE INDEX repo_milestones_title ON repo_milestones (title_lc, repo_id) WHERE deleted = 0;

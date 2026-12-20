@@ -121,6 +121,25 @@ function putMilestone(
   );
 }
 
+/** Whether a live milestone has this title, in one repository or in any: one index row. */
+function hasMilestone(
+  sql: SqlStorage,
+  repoId: number | null,
+  title: string,
+): boolean {
+  const titled =
+    "SELECT 1 FROM repo_milestones WHERE title_lc = ? AND deleted = 0";
+  const rows =
+    repoId === null
+      ? sql.exec(titled + " LIMIT 1", title.toLowerCase())
+      : sql.exec(
+          titled + " AND repo_id = ? LIMIT 1",
+          title.toLowerCase(),
+          repoId,
+        );
+  return rows.toArray().length > 0;
+}
+
 /** An entry's columns in `reviews` beside its key, as they're stored. */
 type EntryColumns = Readonly<Record<string, string | number | null>>;
 
@@ -1076,6 +1095,7 @@ export {
   keptPeople,
   putLabel,
   putMilestone,
+  hasMilestone,
   reviewsMigrations as migrations,
   anyClosed,
   matchOf,
