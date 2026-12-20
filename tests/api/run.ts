@@ -50,6 +50,7 @@ import { startSystem } from "./system.ts";
 import { systemHelpers } from "./on-system.ts";
 import { unthrottle } from "./unthrottle.ts";
 import { addressOf } from "./addresses.ts";
+import { holdSuiteRows } from "../system/rows.ts";
 
 // The API shapes this file reads (only the fields it reads), named where `ok<…>` / `call<…>` take them.
 interface SearchRepo {
@@ -453,6 +454,8 @@ async function main() {
       // The inbox settles at a tenth of production's waits (repo's NOTIFY_SETTLE): what waits on a
       // settle (watches, mcp, retire) waits seconds, not minutes. The settle part serves its own.
       GITHOST_NOTIFY_SETTLE: process.env.GITHOST_NOTIFY_SETTLE ?? "0.1",
+      // Each use's rows counted, for the run's last check: every use held to its ceiling.
+      GITHOST_COUNT_SUBREQUESTS: "1",
     },
   });
   const server = system;
@@ -4204,6 +4207,17 @@ async function main() {
     );
   } // part "search"
   part(null);
+
+  // Every Durable Object storage use this run made, held to its route's, message's or object's rows
+  // ceiling, as the system suites hold theirs (tests/system/rows.ts holdSuiteRows): the API reaches
+  // routes the rows round doesn't, and a use held only by its declaration isn't held by measurement.
+  await check(
+    "rows: every use this run made reads and writes no more than its ceiling",
+    async () => {
+      const over = await holdSuiteRows(`http://127.0.0.1:${String(PORT)}`);
+      expect(over.length === 0, `over their ceilings:\n${over.join("\n")}`);
+    },
+  );
 
   await check(
     "serve:system: stopping it leaves no state directory behind (nothing writes there after it's removed)",
