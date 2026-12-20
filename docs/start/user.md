@@ -86,7 +86,7 @@ limit you gave it doing its job. [Quickstart for agents](agent.md) is the agent'
 
 ## 6. Review it
 
-The pull request appears on Home under **Open questions**, and in your
+The pull request appears on Home under **Ready for you**, and in your
 notifications. Open it.
 
 ![A pull request in review](../shots/review-open.webp)
