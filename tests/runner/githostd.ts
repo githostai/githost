@@ -1225,6 +1225,117 @@ async function main(): Promise<void> {
   );
 
   await check(
+    "commands that can't run: every one failing in Claude Code's sandbox, it's stopped, and its page and its person say why",
+    async () => {
+      const { login } = await ok<{ login: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        person.token,
+        {
+          name: `walled-${R}`,
+          grant: {
+            permissions: { metadata: "read" },
+            repositories: [repo.full_name],
+          },
+        },
+      );
+      try {
+        const its = join(home, "agents", login);
+        mkdirSync(its, { recursive: true });
+        // What Claude Code's sandbox helper says on Ubuntu 24.04 with its restriction on, before any
+        // command runs (githost#485).
+        writeFileSync(
+          join(its, ".fake-claude.json"),
+          JSON.stringify({
+            failing: {
+              text: "Exit code 1\napply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted; caller must provide CAP_SYS_ADMIN): Permission denied",
+              times: 3,
+            },
+          }),
+        );
+        const path = `/api/v3/users/${login}/sessions`;
+        const { id } = await ok<Session>("POST", path, person.token, {
+          runner: runner.id,
+          message: "Water the ferns.",
+        });
+        interface Seen extends Session {
+          readonly ending: { cause: string; why: string; next: string } | null;
+        }
+        const said = await until("it stopped for its commands", 90, async () =>
+          (
+            await ok<{ sessions: Seen[] }>("GET", path, person.token)
+          ).sessions.find((x) => x.id === id && x.ending !== null),
+        );
+        must(
+          said.state === "asleep" && said.ending?.cause === "sandbox-failed",
+          `it's ${said.state}: ${JSON.stringify(said.ending)}`,
+        );
+        const page = await fetch(new URL(`/agents/${login}`, BASE), {
+          headers: { cookie: `githost_session=${webSession}` },
+          redirect: "manual",
+        });
+        const html = (await page.text()).replaceAll("&#39;", "'");
+        must(page.status === 200, `its page → ${page.status}`);
+        const why =
+          "every command failed, since Claude Code's sandbox can't run on its computer";
+        // Both said before either fails the check.
+        const wrong: string[] = [];
+        // As a person reads it: its words, whatever tags and lines they're set in.
+        const text = html
+          .replaceAll(/<[^>]+>/g, " ")
+          .replaceAll(/&#x27;|&apos;|&rsquo;|\u2019/g, "'")
+          .replaceAll(/\s+/g, " ")
+          .toLowerCase();
+        // Letters only: the page sets its words with typography of its own (curly apostrophes).
+        const letters = (t: string): string =>
+          t.toLowerCase().replaceAll(/[^a-z]/g, "");
+        if (!letters(text).includes(letters(why)))
+          wrong.push(
+            `its page doesn't say it; what it says of it: ${JSON.stringify(
+              [
+                ...text.matchAll(
+                  /.{0,100}(?:sandbox|every command|asleep|failed|stopped).{0,100}/gi,
+                ),
+              ]
+                .map((m) => m[0])
+                .slice(0, 8),
+            )}`,
+          );
+        const notice = await until("the notice", 60, async () =>
+          (
+            await ok<{ subject: { title: string } }[]>(
+              "GET",
+              "/api/v3/user/notices?all=true",
+              webSession,
+            )
+          )
+            .map((n) => n.subject.title)
+            .find((t) => t.includes(login) && t.includes(why)),
+        ).catch(async (e: unknown) => {
+          const all = await ok<{ subject: { title: string } }[]>(
+            "GET",
+            "/api/v3/user/notices?all=true",
+            webSession,
+          );
+          wrong.push(
+            `${String(e)}; the person's notices: ${JSON.stringify(all.map((n) => n.subject.title))}`,
+          );
+          return undefined;
+        });
+        console.log(`     notice: ${notice}`);
+        must(wrong.length === 0, wrong.join("; "));
+      } finally {
+        await ok("POST", `/api/v3/users/${login}/retire`, person.token);
+        await until("its folder gone", 90, async () =>
+          existsSync(join(home, "agents", login, ".fake-claude.json"))
+            ? undefined
+            : true,
+        );
+      }
+    },
+  );
+
+  await check(
     "silent death: githostd killed without a word, githost sees the computer gone (failed), with no heartbeat",
     async () => {
       const pid = runnerProc.pid;
