@@ -184,16 +184,22 @@ async function bringBack(
       rows,
     });
   }
-  const made = await ok<{ rows: number; repositories: number[] }>(
-    P,
-    token,
-    "POST",
-    `/restore/${restore}/commit`,
-  );
+  // A bounded step each call, asked until done; rows counted across them.
+  let rows = 0;
+  let made: { done: boolean; rows: number; repositories: number[] };
+  do {
+    made = await ok<{ done: boolean; rows: number; repositories: number[] }>(
+      P,
+      token,
+      "POST",
+      `/restore/${restore}/commit`,
+    );
+    rows += made.rows;
+  } while (!made.done);
   for (const r of made.repositories)
     await ok(P, token, "POST", `/restore/${restore}/repositories/${String(r)}`);
   await ok(P, token, "DELETE", `/restore/${restore}`);
-  return { id, ...made };
+  return { id, rows, repositories: made.repositories };
 }
 
 /** A column of a copy's table, by row. */
@@ -699,6 +705,88 @@ describe("a Project's backup", () => {
     expect(await projectById(reads(env.directory), begun.id)).toBeUndefined();
     // So it can be begun again.
     expect((await bringBack(copy, [])).rows).toBeGreaterThan(0);
+  });
+
+  it("brings a multi-select's value back with the options the copy has, and not at all with none", async () => {
+    const { project } = await makeFull("Options going");
+    const copy = await copyOf(project.id);
+    const page = copy.tables["field_options"];
+    if (page === undefined) throw new Error("no options in the copy");
+    const name = page.columns.indexOf("name");
+    const id = page.columns.indexOf("option_id");
+    const api = page.rows.find((r) => r[name] === "API")?.[id];
+    expect(api).toBeTypeOf("string");
+    const without = (names: readonly string[]): Copy => ({
+      ...copy,
+      tables: {
+        ...copy.tables,
+        field_options: {
+          ...page,
+          rows: page.rows.filter((r) => !names.includes(String(r[name]))),
+        },
+      },
+    });
+    const held = async (at: number): Promise<unknown[]> =>
+      runInDurableObject(projectDomain(at), (_, state) =>
+        state.storage.sql
+          .exec<{ text: string }>(
+            "SELECT DISTINCT text FROM item_values WHERE kind = 'options'",
+          )
+          .toArray()
+          .map((r) => JSON.parse(r.text) as unknown),
+      );
+    expect((await held(project.id))[0]).toHaveLength(2);
+    await ok(projectOf(project.id), await sealOf(OWNER), "DELETE", "/");
+    const some = await bringBack(without(["Web"]), []);
+    expect(await held(some.id)).toEqual([[api]]);
+    await ok(projectOf(some.id), await sealOf(OWNER), "DELETE", "/");
+    const none = await bringBack(without(["Web", "API"]), []);
+    expect(await held(none.id)).toEqual([]);
+  });
+
+  it("is no Project while its commit is partway, a step a call, and is given up whole", async () => {
+    const { project } = await makeFull("Partway");
+    const copy = await copyOf(project.id);
+    await ok(projectOf(project.id), await sealOf(OWNER), "DELETE", "/");
+    const token = await restorer();
+    const { id, restore } = await ok<{ id: number; restore: string }>(
+      service,
+      token,
+      "POST",
+      "/projects/restore",
+      { manifest: copy.manifest },
+    );
+    const P = projectOf(id);
+    for (const t of copy.manifest.tables) {
+      const page = copy.tables[t.name];
+      if (page === undefined || t.name === "repositories") continue;
+      await ok(P, token, "POST", `/restore/${restore}/tables/${t.name}`, {
+        columns: page.columns,
+        rows: page.rows,
+      });
+    }
+    // The first step builds the object at the export's migrations, and puts in no row.
+    expect(
+      await ok<{ done: boolean; rows: number }>(
+        P,
+        token,
+        "POST",
+        `/restore/${restore}/commit`,
+      ),
+    ).toMatchObject({ done: false, rows: 0 });
+    // Its tables are there, at the export's migrations: still no Project, and a wake doesn't take it
+    // for one to bring forward.
+    expect(await statusOf(P, await sealOf(OWNER), "GET", "/")).toBe(404);
+    await runInDurableObject(projectDomain(id), (_, state) => {
+      state.storage.sql.exec("UPDATE _r_project SET until = 1");
+    });
+    await runDurableObjectAlarm(projectDomain(id));
+    expect(await projectById(reads(env.directory), id)).toBeUndefined();
+    await runInDurableObject(projectDomain(id), (_, state) => {
+      expect(
+        state.storage.sql.exec("PRAGMA table_info(items)").toArray(),
+      ).toEqual([]);
+    });
   });
 
   it("is listed with every other, by id", async () => {

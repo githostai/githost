@@ -1,4 +1,4 @@
-// What a Project view's writes say (the wiki's How-a-Projects-page-works), apart
+// What a Project view's writes say (docs/contributing/projects.md), apart
 // from making them: a heading's key as the value a write sets, a key's name, a posted form read,
 // and the outcome a write's redirect carries back to the page (with Undo's before state in it, not
 // in server memory).

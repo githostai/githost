@@ -1,6 +1,7 @@
 // An administrator's sign-in links (src/admin): the caller authenticated once at auth, then auth's
 // `/service/signin/links` routes with S(api, admin) acting for the caller, where auth decides who's
 // a site administrator. api refuses on sight what can't be one's own full credential.
+import type * as Agents from "@githost/auth/agents";
 import { describe, expect, it } from "vitest";
 import {
   CHECKED,
@@ -980,7 +981,7 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
   });
 });
 
-describe("the sign-in settings (B-14..B-16)", () => {
+describe("the sign-in settings", () => {
   it("answers the settings with each invite's people by login; one nobody has here is null", async () => {
     const w = fakeWorld();
     const r = await call(w, "GET", "/api/admin/signin", {
@@ -1040,7 +1041,7 @@ describe("the sign-in settings (B-14..B-16)", () => {
     );
   });
 
-  it("leaves verifiedEmail as it is when the body leaves it out, as main did (B-14)", async () => {
+  it("leaves verifiedEmail as it is when the body leaves it out", async () => {
     const w = fakeWorld();
     const set = await call(w, "PUT", "/api/admin/signin", {
       auth: "Bearer " + w.accounts.admin.token,
@@ -1051,7 +1052,7 @@ describe("the sign-in settings (B-14..B-16)", () => {
     expect(sent?.body).toEqual({ join: "open", domains: [] });
   });
 
-  it("restores an invite with its people resolved here, a login nobody has as 0 (B-15)", async () => {
+  it("restores an invite with its people resolved here, a login nobody has as 0", async () => {
     const w = fakeWorld();
     const r = await call(w, "POST", "/api/admin/signin/invites", {
       auth: "Bearer " + w.accounts.admin.token,
@@ -1587,7 +1588,7 @@ describe("an administrator's restored agent grant (PUT /api/admin/accounts/:logi
   });
 });
 
-describe("an account as a backup carries it (B-17..B-20)", () => {
+describe("an account as a backup carries it", () => {
   it("reads a person whole: profile, rate caps and sign-in identities", async () => {
     const w = fakeWorld();
     const r = await call(w, "GET", "/api/admin/accounts/mona", {
@@ -1671,6 +1672,47 @@ describe("an account as a backup carries it (B-17..B-20)", () => {
         chosen: { by: "mona", at: "2026-12-16T09:00:00.000Z" },
       },
     ]);
+  });
+
+  it("reads the stop on an agent whose creator left its organization, as any other stop", async () => {
+    const tree = {
+      accountId: 2 ** 40 + 1,
+      creatorId: 101,
+      chain: [101],
+      ownerId: 101,
+      retired: null,
+      cascade: null,
+    };
+    const stop = {
+      at: Date.parse("2026-12-19T09:00:00.000Z"),
+      by: "acme",
+      rank: "owner",
+      why: "the person it worked for left the organization",
+    } as const;
+    const stoppedIn = async (stopped: Agents.Tree["stopped"]) => {
+      const w = fakeWorld({
+        account: (s) =>
+          s.method === "GET" && s.path === "/tree"
+            ? { status: 200, body: { ...tree, stopped } }
+            : undefined,
+      });
+      const r = await call(w, "GET", "/api/admin/accounts/mona%2Fscout", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      expect(r.status).toBe(200);
+      return (r.body as { stopped: unknown }).stopped;
+    };
+    expect(
+      await stoppedIn({ reason: "creator_left", orgId: 104, stop }),
+    ).toEqual({ ...stop, at: "2026-12-19T09:00:00.000Z" });
+    // Its organization hasn't put the stop yet: there's none to carry.
+    expect(
+      await stoppedIn({ reason: "creator_left", orgId: 104, stop: null }),
+    ).toBeNull();
+    expect(await stoppedIn({ reason: "stopped", ...stop })).toEqual({
+      ...stop,
+      at: "2026-12-19T09:00:00.000Z",
+    });
   });
 
   it("refuses someone not an administrator: 403, and 404 on the plan routes as GitHub's admin routes", async () => {

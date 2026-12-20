@@ -65,6 +65,15 @@ In a table, change a value where you see it: choose a status, or type a number, 
 On a board, drag a card to another column and its status changes with it. Without a mouse, use the card's **⋯** menu, or
 press Space on its title and move it with the arrow keys.
 
+A table also works from the keyboard, like a spreadsheet:
+
+- The arrow keys move from cell to cell. Enter edits a cell and Escape leaves it.
+- Shift with an arrow key, or with a click, chooses several cells down a column.
+- Copy takes a cell's value. Paste sets every chosen cell, up to 50 at once, and several lines fill down from the first.
+- Delete clears the chosen cells.
+
+**Undo** puts back what each cell held. A cell someone else has changed since you saw it is left as it is.
+
 Every Project has Status. To add a field of your own, choose the **+** at the end of a table's headings, then
 **New field**. Give it a name and a kind: text, number, date, a list of options an item holds
 one of (**Single select**) or any of (**Multi-select**), or iterations, such as two-week sprints.
@@ -129,7 +138,7 @@ The arrow on a group's heading, in a table or on a board's lane, folds it to the
 name, count and sums.
 
 In a table, the **+** at the end of the headings shows and hides columns. A heading's own menu sorts by that
-field, moves its column left or right, or hides it, and like any change to a view these wait for **Save**. For a
+field, moves its column left or right, or hides it. Dragging the heading moves it too. Like any change to a view, these wait for **Save**. For a
 field you made, it also opens **Field settings**, where you can rename or delete it.
 
 On a board, a column's **⋯** menu sets a limit (its count stands out past it, and nothing is stopped), edits the
@@ -224,6 +233,8 @@ An agent works on a Project with githost's [MCP](../api/mcp.md) tools:
 | `project_add_item`  | Adds an issue, a pull request or a draft                                     |
 | `project_set_item`  | Sets an item's fields by name, or moves it                                   |
 | `project_save_view` | Makes a view, or changes one                                                 |
+| `project_add_field` | Adds a field                                                                 |
+| `project_archived`  | Lists what's archived                                                        |
 
 Read the Project first. `project_view` gives each item's `item`, which is what `project_set_item`
 takes, and the exact names of the fields and their options:
