@@ -19,15 +19,14 @@ import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as EventPermissions from "../../events/event-permissions.ts";
 import * as FeedSql from "./feed-sql.ts";
 import type * as Feed from "./feed.ts";
-import { NO_SIG, SHARED_LISTED } from "./feed.ts";
+import { NO_SIG, REPOS_COUNTED } from "./feed.ts";
 
 /** Most rows one page scans for a reader who sees few: a short page and a cursor, never more work. */
 const MAX_SCAN = 2000;
 /** Rows read per scan step. */
 const STEP = 100;
-/** The most agents the agents page counts, and the count at which an agent's reads "at least". */
+/** The most agents the agents page counts. */
 const MAX_AGENTS = 100;
-const AGENT_EVENTS_CAP = 1000;
 
 const contract = (message: string): never => {
   throw new HttpError({ status: 400, type: "contract", message });
@@ -238,67 +237,15 @@ function head(context: Tenant.Context): Feed.Head {
 
 /**
  * `GET /feed/agents`: the owner's agents this Tenant holds (≤ MAX_AGENTS), or those among `ids`
- * (≤ MAX_AGENTS; any other account is left out), each with what it did at any Tenant (its home's
- * actor_feed: events counted to AGENT_EVENTS_CAP, its latest event's and latest push's times), and
- * the repositories it holds a grant on, here and at other Tenants (received_grants); and those here
- * the reader sees, named, at most SHARED_LISTED (main's /agents rows).
+ * (≤ MAX_AGENTS; any other account is left out), each with its latest event's and latest push's
+ * times at any Tenant (its home's actor_feed, a row each), and how many repositories it holds a
+ * grant on, here and at other Tenants, counted to REPOS_COUNTED: a fixed number of rows an agent.
  */
 function agents(
   context: Tenant.Context,
-  reader: Directory.Reader,
   ids: readonly number[] | null,
-  now: number,
 ): Feed.AgentsAnswer {
   const owner = context.entity.tenantId;
-  const rank = DirectoryOps.readerRank(reader);
-  const granted = DirectoryOps.readerGrants(reader, now);
-  const sharedOf = (
-    agentId: number,
-    made: MadeOps.Made | undefined,
-  ): Pick<Feed.AgentStats, "shared" | "sharedMore"> => {
-    const its = made?.repos ?? null;
-    const rows = FeedSql.sharedRepos(
-      context.sql,
-      made?.anchorId ?? agentId,
-      rank,
-      its === null
-        ? granted
-        : granted === null
-          ? its
-          : its.filter((id) => granted.includes(id)),
-      SHARED_LISTED + 1,
-    );
-    // An agent another agent made holds what's above it there, less where it's lowered or shut out.
-    const levelOf = (r: FeedSql.SharedRepoRow): number => {
-      if (made === undefined) return r.level;
-      const held = MadeOps.rankOn(context, r.repoId, agentId, {
-        public: false,
-        direct: true,
-      });
-      return held >= ReachSql.rankOf("admin")
-        ? 3
-        : held >= ReachSql.rankOf("write")
-          ? 2
-          : held > 0
-            ? 1
-            : 0;
-    };
-    return {
-      shared: rows.slice(0, SHARED_LISTED).flatMap((r) => {
-        const level = levelOf(r);
-        return level === 0
-          ? []
-          : [
-              {
-                repoId: r.repoId,
-                name: r.owner + "/" + r.name,
-                role: level === 3 ? "admin" : level === 2 ? "writer" : "reader",
-              },
-            ];
-      }),
-      sharedMore: rows.length > SHARED_LISTED,
-    };
-  };
   const rows =
     ids === null
       ? DirectorySql.selectAgentsOf(context.sql, owner, MAX_AGENTS)
@@ -310,13 +257,15 @@ function agents(
       const made = MadeOps.of(context, a.accountId);
       const from = made?.anchorId ?? a.accountId;
       const only = made?.repos ?? null;
+      const here = FeedSql.grantedRepos(context.sql, from, only, REPOS_COUNTED);
       return {
         agentId: a.accountId,
-        ...ViewsSql.actedSummary(context.sql, a.accountId, AGENT_EVENTS_CAP),
-        repos:
-          FeedSql.grantedRepos(context.sql, from, only) +
-          ViewsSql.countGrants(context.sql, from, only, AGENT_EVENTS_CAP),
-        ...sharedOf(a.accountId, made),
+        ...ViewsSql.latestActed(context.sql, a.accountId),
+        repos: Math.min(
+          REPOS_COUNTED,
+          here +
+            ViewsSql.countGrants(context.sql, from, only, REPOS_COUNTED - here),
+        ),
         now: TimelineSql.selectAgentNow(context.sql, a.accountId),
       };
     }),

@@ -369,9 +369,42 @@ pub fn hooks(exe: &str, rules: &str) -> Value {
 /// they rest on passes over it without a word, and there'd be no wall.
 const OLDEST: [u32; 3] = [2, 1, 348];
 
+/// Why no agent starts where Claude Code's sandbox can't run, before the reason.
+const NO: &str = "no agent starts on this computer, as Claude Code's sandbox can't run here and nothing \
+                  else would keep agents to their own files";
+
+/// Why Claude Code's sandbox can't run here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoSandbox {
+    /// What it runs on isn't installed: installing it is the fix, and nothing is given up.
+    Missing(String),
+    /// It's installed and doesn't run. Why, and what (if anything) would change that.
+    Fails(String),
+}
+
+impl NoSandbox {
+    pub fn why(&self) -> &str {
+        match self {
+            NoSandbox::Missing(w) | NoSandbox::Fails(w) => w,
+        }
+    }
+
+    /// Why no agent starts here, for a computer whose person hasn't said agents may run without it.
+    pub fn refusal(&self) -> String {
+        format!("{NO}: {}", self.why())
+    }
+}
+
 /// Whether agents can start on a person's computer: `claude` is there, new enough, and its sandbox runs
-/// in `env`. If not, why, and what to do about it. Asked before every start, and as a computer joins.
+/// in `env`. If not, why, and what to do about it.
 pub fn agents_can_start(claude: &str, env: &[(String, String)]) -> Result<(), String> {
+    claude_ready(claude, env)?;
+    sandbox_runs(env).map_err(|n| n.refusal())
+}
+
+/// Whether `claude` is here and new enough for the walls to hold. If not, what to do about it.
+/// Asked before every start, and as a computer joins, wherever the sandbox is.
+pub fn claude_ready(claude: &str, env: &[(String, String)]) -> Result<(), String> {
     let version = std::process::Command::new(claude)
         .arg("--version")
         .env_clear()
@@ -384,8 +417,28 @@ pub fn agents_can_start(claude: &str, env: &[(String, String)]) -> Result<(), St
                  and sign in, as https://code.claude.com/docs/en/setup says"
             )
         })?;
-    new_enough(&String::from_utf8_lossy(&version.stdout))?;
-    sandbox_works(env)
+    new_enough(&String::from_utf8_lossy(&version.stdout))
+}
+
+/// The version `claude --version` says, in the environment a session would have, if it says one.
+pub fn claude_version(claude: &str, env: &[(String, String)]) -> Option<String> {
+    let out = std::process::Command::new(claude)
+        .arg("--version")
+        .env_clear()
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let said = String::from_utf8_lossy(&out.stdout);
+    out.status
+        .success()
+        .then(|| {
+            said.split_whitespace()
+                .next()
+                .and_then(crate::util::a_version)
+        })
+        .flatten()
 }
 
 /// Whether Claude Code says nobody is signed in to it, in the environment a session would have (`claude
@@ -430,9 +483,7 @@ fn new_enough(version: &str) -> Result<(), String> {
 /// takes those capabilities away, so making it alone passes where every command then fails
 /// (@anthropic-ai/sandbox-runtime 0.0.84, linux-sandbox-utils.ts and its README).
 #[cfg(target_os = "linux")]
-fn sandbox_works(env: &[(String, String)]) -> Result<(), String> {
-    const NO: &str = "no agent starts on this computer, as Claude Code's sandbox can't run here and \
-                      nothing else would keep agents to their own files";
+pub fn sandbox_runs(env: &[(String, String)]) -> Result<(), NoSandbox> {
     let run = |program: &str, args: &[&str]| {
         std::process::Command::new(program)
             .args(args)
@@ -447,12 +498,12 @@ fn sandbox_works(env: &[(String, String)]) -> Result<(), String> {
     // So every one an agent could reach has to work.
     let bwraps = bwraps(env);
     if run("socat", &["-V"]).is_err() || bwraps.is_empty() {
-        return Err(format!(
-            "{NO}: install the packages `bubblewrap` and `socat`"
+        return Err(NoSandbox::Missing(
+            "install the packages `bubblewrap` and `socat`".into(),
         ));
     }
     for bwrap in &bwraps {
-        sandbox_works_in(bwrap, &run).map_err(|why| format!("{NO}: {why}"))?;
+        sandbox_works_in(bwrap, &run).map_err(NoSandbox::Fails)?;
     }
     Ok(())
 }
@@ -503,17 +554,18 @@ fn sandbox_works_in(
 }
 
 /// What to tell the person when bubblewrap at `at` can't start Claude Code's sandbox. Where Ubuntu's
-/// restriction on user namespaces is what stops it, every way round it known today weakens the rest of the
-/// computer or the agents' walls, so the refusal says so and asks for no change (#332). Elsewhere Claude
-/// Code's troubleshooting page has the fix.
+/// restriction on user namespaces is what stops it, that's Claude Code's bug: it ignores
+/// `sandbox.seccomp.applyPath`, which would let a helper the restriction allows take the step (#332).
+/// No change to the computer is asked for, since each way round it weakens the rest of it. Elsewhere
+/// Claude Code's troubleshooting page has the fix.
 #[cfg(target_os = "linux")]
 fn refusal(at: &str, why: &str, ubuntu: bool) -> String {
     match ubuntu {
         true => format!(
-            "bubblewrap is installed, but Claude Code's sandbox can't start in {at} ({why}). Ubuntu's \
-             restriction on user namespaces stops it, and every way round it known today weakens the rest of \
-             this computer or the agents' walls, so githost doesn't ask you to take one. Why, and what would \
-             fix it: https://githost.ai/githost/githost/issues/332"
+            "Claude Code's sandbox can't start on this computer: Ubuntu's restriction on user namespaces \
+             stops it ({at}: {why}). That's a bug in Claude Code, which ignores `sandbox.seccomp.applyPath`, \
+             the setting that would let its sandbox run under the restriction. It isn't a gap in githost's \
+             support for Ubuntu: https://githost.ai/githost/githost/issues/332"
         ),
         false => format!(
             "bubblewrap is installed, but Claude Code's sandbox can't start in {at} ({why}). \
@@ -568,7 +620,7 @@ fn bwraps(env: &[(String, String)]) -> Vec<PathBuf> {
 
 /// On a Mac the sandbox is the system's own, always there.
 #[cfg(not(target_os = "linux"))]
-fn sandbox_works(_env: &[(String, String)]) -> Result<(), String> {
+pub fn sandbox_runs(_env: &[(String, String)]) -> Result<(), NoSandbox> {
     Ok(())
 }
 
@@ -663,7 +715,7 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn on_ubuntu_the_refusal_asks_for_no_change_that_weakens_the_computer() {
+    fn on_ubuntu_the_refusal_names_claude_codes_bug_and_asks_for_no_change() {
         let ubuntu = refusal(
             "/usr/bin/bwrap",
             "setting up uid map: Permission denied",
@@ -674,6 +726,7 @@ mod tests {
             "{ubuntu}"
         );
         assert!(!ubuntu.contains("sandbox-troubleshooting"), "{ubuntu}");
+        assert!(ubuntu.contains("applyPath"), "{ubuntu}");
         let other = refusal(
             "/usr/bin/bwrap",
             "No permissions to create new namespace",

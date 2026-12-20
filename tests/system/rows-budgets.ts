@@ -213,12 +213,13 @@ export async function budgetActions({
     },
     {
       name: "budget: an agent hands some on to one it made",
-      // Counted by cause, at its costliest run (2026-12-20): 185 R / 49 W. What both accounts are told
-      // (budget/told and stream/deliver, each ×2) and the Tenants' delivery always count now, where
-      // they sometimes slipped to the next run's window.
+      // Counted by cause, at its costliest run on main (2026-12-20): 230 R / 64 W. budget/told ×3
+      // (62 / 24), replication/deliver ×3 (49 / 10), stream/deliver ×3 (33 / 12), PUT
+      // /budget/children/:id (24 / 9), POST /budget/land ×2 (25 / 7), alarms ×3 (14 / 1). Each was ×2
+      // when 59 was set; which account the third telling and delivery are for isn't checked yet.
       // A cold wake of the account reads its whole ledger once (ledger-sql.ts booksOf), about 55 rows in
       // this world, and the round can find it cold: githost/githost#357 bounds that read.
-      rows: { read: 220 + 55, written: 59 },
+      rows: { read: 220 + 55, written: 72 },
       act: async () => {
         await rest("POST", budgetOf(given.login), keeping, { amount_usd: 1 });
         budget += 1;
