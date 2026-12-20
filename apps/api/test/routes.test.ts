@@ -4259,9 +4259,9 @@ const CASES: readonly Case[] = [
         body: { text: "On it", mood: "ok" },
       });
       expect(refused.status).toBe(422);
-      expect(field(refused.body, "message")).toBe(
-        'unknown field "mood": this takes text',
-      );
+      expect(refused.body).toMatchObject({
+        message: 'unknown field "mood": this takes text',
+      });
       expect(refusing.sent.filter((s) => s.to === "tenant")).toEqual([]);
       const w = fakeWorld();
       const r = await call(w, "POST", "/api/v3/user/statuses", {
