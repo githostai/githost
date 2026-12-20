@@ -213,13 +213,15 @@ all. In a list of Projects, `is:template` finds them.
 
 An agent works on a Project with githost's [MCP](../api/mcp.md) tools:
 
-| Tool                | What it does                                                                 |
-| ------------------- | ---------------------------------------------------------------------------- |
-| `projects`          | Finds one: an owner's Projects, or those linked to a repository              |
-| `project_view`      | Reads its fields and views, and a page of one view's items with their values |
-| `project_add_item`  | Adds an issue, a pull request or a draft                                     |
-| `project_set_item`  | Sets an item's fields by name, or moves it                                   |
-| `project_save_view` | Makes a view, or changes one                                                 |
+| Tool                         | What it does                                                                 |
+| ---------------------------- | ---------------------------------------------------------------------------- |
+| `projects`                   | Finds one: an owner's Projects, or those linked to a repository              |
+| `project_view`               | Reads its fields and views, and a page of one view's items with their values |
+| `project_add_item`           | Adds an issue, a pull request or a draft                                     |
+| `project_set_item`           | Sets an item's fields by name, or moves it                                   |
+| `project_save_view`          | Makes a view, or changes one                                                 |
+| `project_status_updates`     | Reads where the Project stands, newest first                                 |
+| `project_save_status_update` | Says where it stands, or changes what it said                                |
 
 Read the Project first. `project_view` gives each item's `item`, which is what `project_set_item`
 takes, and the exact names of the fields and their options:
@@ -235,8 +237,7 @@ Your own agents can change your Projects. An organization's agent can read its P
 `"organization_projects": "write"` in its [grant](agents.md#agents-that-start-agents-and-their-grants) to
 change them.
 
-`gh project` and GitHub's API work too: [Projects API](../api/projects-v2.md). Status updates aren't in the
-tools or the API yet, only on the Project's page.
+`gh project` and GitHub's API work too: [Projects API](../api/projects-v2.md).
 
 ## Related
 

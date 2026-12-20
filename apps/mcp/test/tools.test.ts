@@ -150,6 +150,14 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       sums: { fields: ["Points"], count: true },
       after: 0,
     },
+    project_status_updates: { owner: "mona", number: 1, limit: 5 },
+    project_save_status_update: {
+      owner: "mona",
+      number: 1,
+      status: "AT_RISK",
+      target: "2027-01-15",
+      body: "The ferry slip is late.",
+    },
     notifications: { reason: "watch", all: true },
     read_notification: { id: "7" },
     ack_delivery: { id: "0123456789ab" },
@@ -7559,6 +7567,30 @@ function projectAnswer(s: Sent): Answer {
         page: { rows: [{ ...P_ITEM, archivedAt: 2 }], total: 4, after: "a1" },
       } satisfies Projects.FramedArchive,
     };
+  if (s.path.startsWith("/status-updates")) {
+    const update: Projects.StatusUpdateVal = {
+      id: 4,
+      status: "AT_RISK",
+      startDate: null,
+      targetDate: "2027-01-15",
+      body: "The ferry slip is late.",
+      creator: P_PERSON,
+      createdAt: 1_797_000_000_000,
+      updatedAt: 1_797_000_000_000,
+    };
+    return s.method === "GET"
+      ? {
+          status: 200,
+          body: {
+            project: P_PROJECT,
+            role: "write",
+            updates: [update],
+            total: 3,
+            after: "4",
+          } satisfies Projects.FramedStatusUpdates,
+        }
+      : { status: s.method === "POST" ? 201 : 200, body: update };
+  }
   if (s.path === "/items/batch")
     return {
       status: 201,
@@ -7647,6 +7679,65 @@ describe("the Projects tools", () => {
     expect(String(at(archived.body, "result", "content", 0, "text"))).toContain(
       "until project_set_item with archived false brings it back",
     );
+  });
+
+  it("project_status_updates lists them, and project_save_status_update posts one or changes what's given", async () => {
+    const w = world();
+    const as = w.accounts.person.token;
+    const listed = await callTool(w, as, "project_status_updates", {
+      owner: "mona",
+      number: 1,
+      limit: 1,
+    });
+    expect(at(listed.body, "result", "structuredContent")).toMatchObject({
+      updates: [
+        { update: 4, status: "AT_RISK", target: "2027-01-15", by: "mona" },
+      ],
+      total: 3,
+      next: "4",
+    });
+    const posted = await callTool(
+      w,
+      as,
+      "project_save_status_update",
+      VALID_ARGS["project_save_status_update"] ?? {},
+    );
+    expect(String(at(posted.body, "result", "content", 0, "text"))).toContain(
+      "Posted on Launch.",
+    );
+    await callTool(w, as, "project_save_status_update", {
+      owner: "mona",
+      number: 1,
+      update: 4,
+      status: "ON_TRACK",
+      target: null,
+    });
+    for (const args of [{}, { status: "FINE" }]) {
+      const refused = await callTool(w, as, "project_save_status_update", {
+        owner: "mona",
+        number: 1,
+        ...args,
+      });
+      expect(at(refused.body, "result", "isError")).toBe(true);
+    }
+    expect(
+      w.sent
+        .filter((c) => c.to === "project")
+        .map((c) => [c.method, c.path, c.body ?? null]),
+    ).toEqual([
+      ["GET", "/status-updates?first=1", null],
+      [
+        "POST",
+        "/status-updates",
+        {
+          status: "AT_RISK",
+          startDate: null,
+          targetDate: "2027-01-15",
+          body: "The ferry slip is late.",
+        },
+      ],
+      ["PATCH", "/status-updates/4", { status: "ON_TRACK", targetDate: null }],
+    ]);
   });
 
   it("project_add_item adds several of a repository's issues in one write", async () => {
