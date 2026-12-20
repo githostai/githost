@@ -14195,6 +14195,69 @@ jobs:
         "auto-add wasn't deleted",
       );
 
+      // Status updates: none at first; one posted, edited and deleted, each a redirect back to them.
+      const updates = `${base}/updates`;
+      const statusPost = async (
+        fields: Record<string, string>,
+      ): Promise<Page> => {
+        const r = await b.post(updates, fields);
+        expect(r.status === 303, `${fields.op}: ${r.status}`);
+        inBudget(updates, r);
+        const back = await b.get(
+          must(r.location ?? undefined, "the status updates' redirect"),
+        );
+        expect(back.status === 200, `${updates}: ${back.status}`);
+        inBudget(updates, back);
+        return back;
+      };
+      const noneYet = await b.get(updates);
+      expect(noneYet.status === 200, `${updates}: ${noneYet.status}`);
+      inBudget(updates, noneYet);
+      let told = await statusPost({
+        op: "status-post",
+        status: "AT_RISK",
+        startDate: "2027-01-04",
+        targetDate: "2027-02-01",
+        body: "The ferry line hasn't answered",
+      });
+      expect(
+        shows(told.html, "The ferry line hasn't answered"),
+        "the status update posted isn't shown",
+      );
+      v = await audit(updates, told.html);
+      expect(v.length === 0, v.join("\n    "));
+      const updateId = must(
+        /name="id" value="(\d+)"/.exec(told.html)?.[1],
+        "the status update's id",
+      );
+      told = await statusPost({
+        op: "status-edit",
+        id: updateId,
+        status: "ON_TRACK",
+        startDate: "",
+        targetDate: "",
+        body: "The ferry line said yes",
+      });
+      expect(
+        shows(told.html, "The ferry line said yes") &&
+          !shows(told.html, "The ferry line hasn't answered"),
+        "the status update wasn't edited",
+      );
+      told = await statusPost({ op: "status-delete", id: updateId });
+      expect(
+        !shows(told.html, "The ferry line said yes"),
+        "the status update wasn't deleted",
+      );
+
+      // Export view data: the whole view as a CSV, in the same few calls whatever it holds.
+      const exported = `${base}/views/1/export`;
+      const csv = await b.get(exported);
+      expect(
+        csv.status === 200 && csv.html.includes("Title"),
+        `${exported}: ${csv.status}`,
+      );
+      inBudget(exported, csv);
+
       // Insights: it opens on the burn-up; the chart by Status; grouped and filtered from the query;
       // saved, renamed, deleted.
       const charts = `${base}/insights`;
@@ -14498,6 +14561,12 @@ jobs:
       const hw = await b.get(`${home}/workflows`);
       expect(hw.status === 200, `${home}/workflows: ${hw.status}`);
       inBudget(`${home}/workflows`, hw);
+      const hu = await b.get(`${home}/updates`);
+      expect(hu.status === 200, `${home}/updates: ${hu.status}`);
+      inBudget(`${home}/updates`, hu);
+      const hx = await b.get(`${home}/views/1/export`);
+      expect(hx.status === 200, `${home}/views/1/export: ${hx.status}`);
+      inBudget(`${home}/views/1/export`, hx);
       const hi = await b.get(`${home}/insights`);
       expect(hi.status === 200, `${home}/insights: ${hi.status}`);
       inBudget(`${home}/insights`, hi);
