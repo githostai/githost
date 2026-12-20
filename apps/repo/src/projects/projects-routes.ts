@@ -451,6 +451,14 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 4 + MAX_PASTE,
     summary:
       "Projects.ValuesSet {fieldId, sets ≤ MAX_PASTE of {itemId, value}} (a writer's; githost's web, a table's paste, clear and their Undo): one field's value on many items in one write → Projects.FramedValuesSet, the items it set and what each held before. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2); with Status, each issue's Repo told it, and to close it when Auto-close issue says so (MAX_PASTE).",
+    // Each item read with its values, before and after (2 × MAX_PASTE × (1 + MAX_FIELDS)), the field
+    // and the Project with the caller's role (≈ 20); written: each item's value and its own row, with
+    // their indexes (2 × PER_ROW each), and with Status an issue closed: its row again and its
+    // burn-up history (2 × PER_ROW).
+    rows: {
+      read: 2 * MAX_PASTE * (1 + MAX_FIELDS) + 20,
+      written: MAX_PASTE * 4 * PER_ROW + 10,
+    },
   },
   {
     aspect: "projects",
