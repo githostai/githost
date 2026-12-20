@@ -37,6 +37,8 @@ const goalPolicies: Queue.Policies<Message> = {
     kind: "must-not-be-lost",
     why: "An agent that says its goal is done waits on its supervisor, and only this tells them: lost, both wait for good. Queued so the claim and the call make no call for it, and so a failed send is tried again with backoff. The receiver never throws: a send that may pass later queues its own successor; one refused for good is logged and let go. Its id makes a repeat land once.",
     cost: 1,
+    // The message itself, or its successor queued: the word goes to its reader's Inbox.
+    rows: { read: 5, written: 5 },
   },
 };
 

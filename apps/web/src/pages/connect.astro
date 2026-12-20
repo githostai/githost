@@ -121,9 +121,9 @@ const mayConnect = me?.signedIn === true;
   {request !== undefined && <p slot="foot">Only connect an app you started connecting yourself.</p>}
 </AuthSheet>
 <style>
-  .consent { display: grid; gap: var(--space-3); }
+  .consent { display: grid; gap: var(--space-parts); }
   .consent p { margin: 0; }
   .consent-app { font-size: var(--text-lg, 1.125rem); }
-  .consent-what { margin: 0; padding-left: var(--space-5, 1.25rem); display: grid; gap: var(--space-1); }
-  .consent-foot { display: flex; gap: var(--space-2); justify-content: flex-end; margin-top: var(--space-2); }
+  .consent-what { margin: 0; padding-left: var(--space-5, 1.25rem); display: grid; gap: var(--space-pair); } /* spacing: room for the list's own numbers and bullets */
+  .consent-foot { display: flex; gap: var(--space-inline); justify-content: flex-end; margin-top: var(--space-inline); }
 </style>
