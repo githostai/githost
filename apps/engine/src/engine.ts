@@ -1,4 +1,4 @@
-// The engine Worker's contracts (githost's wiki, How-storage-clean-up-works): what
+// The engine Worker's contracts (docs/contributing/git.md, Reclaiming what nothing reaches): what
 // repo sends EngineDomain and EngineService, what they answer, what the Container sends EngineEgress,
 // and the pack-job report repo's queue consumer receives. Types only, until the bodies land; each
 // route's request and response are in test/fixtures/, which callers' tests replay.
@@ -2062,7 +2062,7 @@ export const MAX_STREAM_BYTES = 32 * 2 ** 30;
 /**
  * CPU a streamed fetch costs the busiest Worker on its path per GiB it carries (ms), measured on
  * the system in workerd under Miniflare, over what handing the body on untouched costs
- * (githost's wiki, Why-every-request-has-a-subrequest-ceiling; 2026-12-15): EngineService's concat,
+ * (docs/contributing/git.md, What runs where; 2026-12-15): EngineService's concat,
  * 1 MiB BYOB slices and
  * DigestStream SHA-1, 1.3 s; git's side-band framing on 1 MiB slices (apps/git/src/sliced.ts),
  * 0.5 s; RepoService's pipe, none to measure. git stepping once a 4 KiB piece cost 8 s, and
@@ -2179,7 +2179,7 @@ export interface TailRequest extends Granted {
  * Most bytes a clone's tail is written to (the engine's tail.rs MAX_TAIL_BYTES). Nothing holds a
  * tail whole (EngineService streams it), so this bounds the engine's work, not memory: a tail past
  * it is a cover fallen far behind, and the engine's build of the clone, its fallback, costs no more
- * (rev-eng: unbounded, it was written whole and then built again beside the fallback).
+ * (unbounded, it would be written whole and then built again beside the fallback).
  */
 export const MAX_TAIL_BYTES = 256 * 2 ** 20;
 

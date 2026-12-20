@@ -7259,7 +7259,7 @@ describe("an agent's machine (program#394)", () => {
     await move(moveOf(id, 1, "running"));
     await setChain("agent", ["stranger"]);
     await setMembers("person", [], ["stranger"]);
-    // A site administrator may steer it, but never reaches in (rev-auth): its work and its keys are its person's.
+    // A site administrator may steer it, but never reaches in: its work and its keys are its person's.
     expect((await open("admin")).status).toBe(404);
     expect((await open("stranger")).status).toBe(204);
     // Who it's by is the Account's word alone: a caller naming someone else is carried as themselves, so a

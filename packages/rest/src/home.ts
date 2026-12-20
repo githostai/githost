@@ -282,7 +282,7 @@ function offsetAt(zone: string, at: number): number {
 }
 
 /** The start of the reader's day `back` days before the one `at` is in, as an instant. */
-function dayStart(zone: string, at: number, back: number): number {
+export function dayStart(zone: string, at: number, back: number): number {
   const local = new Date(at + offsetAt(zone, at));
   const midnight = Date.UTC(
     local.getUTCFullYear(),
@@ -440,7 +440,7 @@ function spendShape(
 }
 
 /**
- * `GET /user/home/statuses?per_page=&cursor=`: the agents the person answers for, over every owner,
+ * `GET /user/home/statuses?per_page=&after=`: the agents the person answers for, over every owner,
  * by when each last spoke, newest first; a live one that never has counts from when it was made, and a
  * retired one is there when it said something.
  * Every owner's list is in the same order, so one cursor resumes them all: a page is the newest of the

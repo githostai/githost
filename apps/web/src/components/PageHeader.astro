@@ -23,12 +23,14 @@ interface Props {
    * stays for the outline and screen readers, but isn't shown a second time.
    */
   named?: boolean;
+  /** The actions are words, not buttons: set on the title's baseline. */
+  wordActions?: boolean;
   /** The h1's id, for a landmark that names itself by it (aria-labelledby). */
   id?: string;
 }
-const { title, description, mono = false, named = false, id, code = false } = Astro.props;
+const { title, description, mono = false, named = false, wordActions = false, id, code = false } = Astro.props;
 ---
-<div class="page-header">
+<div class:list={["page-header", { "word-actions": wordActions }]}>
   <div class="page-header-title">
     <h1 id={id} class:list={{ mono, "sr-only": named }}>{code ? <TitleText text={title} /> : title}</h1>
     <slot name="status" />

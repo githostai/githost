@@ -24,7 +24,7 @@ There's no central database to migrate. Each repository, account and inbox is a 
 
 Inside an object, each _aspect_ (`refs`, `issues`, `pulls`) owns its tables and has its own list of migrations, one `.sql` file each, under `apps/<worker>/migrations/<aspect>/`. The Domain joins every aspect's list into one, in the order they apply. Each migration runs in one transaction with its row in `_migrations`, so it happens whole or not at all, and once per object.
 
-An aspect's first file, `NNNN-tables.sql`, makes its tables as they stood at v0.11.0. Read that and the files after it to see what the aspect stores.
+An aspect's first file, `NNNN-tables.sql`, makes the tables it starts with. Read that and the files after it to see what the aspect stores. The first file's number may not be 1, because a number is never used twice. The next change is the next number.
 
 ### Adding a column (or a table, or an index)
 
@@ -34,19 +34,20 @@ An aspect's first file, `NNNN-tables.sql`, makes its tables as they stood at v0.
    ALTER TABLE issues ADD COLUMN pinned_at INTEGER;
    ```
 2. Import it in the aspect's `-sql.ts` and append its entry, `{ aspect, version, name, sql }`, to the aspect's list. `checkMigrations` throws if the numbers have a gap or a repeat.
-3. For a new table, [tell the backup](#what-a-backup-needs-to-know).
-4. [Try it on data the live version wrote](#try-it-on-data-the-live-version-wrote).
+3. For a repository's migration, add its key (`issues/27`) to `apps/repo/test/recorded-migrations.json`, whose test fails until you do. The list keeps every older backup restorable, so a key stays once it's there.
+4. For a new table, [tell the backup](#what-a-backup-needs-to-know).
+5. [Try it on data the live version wrote](#try-it-on-data-the-live-version-wrote).
 
 **To change another aspect's table,** give the change an aspect of its own, starting at 1 and listed right after the table's owner, as `check-base` is. Two branches can then change one table without competing for a number. Such an aspect makes no table itself and changes only one other aspect's, because a restore rebuilds an aspect together with the ones that only change it.
 
 ### The rules, and why
 
 - **Append only.** Never edit, renumber or remove a migration that has been deployed. An object skips a number it has recorded without comparing the name, so an edit or a reused number reaches only new objects, and nothing says that the two have drifted apart. If two branches add the same number, whoever lands second renumbers. The same goes for an aspect's name: `git log -- 'apps/*/migrations/<name>'` shows whether one was ever used.
-- **Tables, not rows.** A migration adds, alters or drops tables, and a column it adds has a default. To change rows that are already stored, run a one-time script against githost.ai first, count what it changed, and then land the code that relies on it. That way no code stays in githost only to repair the past.
+- **Tables, not rows.** A migration adds, alters or drops tables. A column it adds is null until something sets it, or `NOT NULL` with a default. Filling it from rows already stored, such as a count of them, is changing rows, and doesn't belong in a migration. For that, run a one-time script against githost.ai first, count what it changed, and then land the code that relies on it. That way no code stays in githost only to repair the past.
 - **Bounded.** A migration runs while somebody's request waits, so it does only work bounded by its object's own rows. Anything that asks another object, D1 or R2 goes through [the queue](queues.md), a page at a time. The object it asks may still be [on the old code](../../ARCHITECTURE.md#old-and-new-code-side-by-side).
 - **One release at a time.** A rename or a drop can land with the code that stops reading the old shape. Nothing promises that the release before can read the result, and [nothing goes back by itself](../selfhost/deploy.md#sign-in-checked): the way back is a backup. If your migration reshapes a table or removes stored data, say so when you land it, so whoever deploys it knows.
 - **No guards.** No `CREATE TABLE` in a constructor, no try/catch around an `ALTER`, no `pragma_table_info`. A migration runs exactly when it's needed.
-- **Removing an aspect** means deleting its code and files, and dropping its tables in a migration of an aspect that stays. A restore refuses a backup that names a migration the running version doesn't have, so restore such a backup with the version that made it. v0.11.0 replaced every migration before it, so an object can't be [recovered to a moment before it](../selfhost/backup.md#on-a-bad-day).
+- **Removing an aspect** means deleting its code and files, and dropping its tables in a migration of an aspect that stays. A restore refuses a backup that names a migration the running version doesn't have, so restore such a backup with the version that made it.
 
 ### Rebuilding a table
 
@@ -124,7 +125,7 @@ It holds only what the round reaches, and many routes declare nothing yet (`rows
 
 Each D1 database has one writer, and its migrations are numbered `.sql` files, recorded by file name in the database's own `d1_migrations`. `pnpm selfhost` applies them before it deploys the code that needs them; serve and the tests apply the same files themselves. The rules above apply unchanged.
 
-Each database's first file makes its tables as they stood at v0.11.x, in one step, and keeps the name of the last file it replaced, so a database that had run those files runs nothing. A new change is the next number, appended to the database's list (`packages/directory/src/schema.ts`, or `SIGNIN_MIGRATIONS` in auth's `signin-d1.ts`). A write's schema guard (`packages/directory/src/d1.ts` `write`) refuses ("upgrading") while the database hasn't recorded the list's last file, so code deployed ahead of a migration that failed can't write into the wrong shape.
+Each database's first file makes the tables it starts with. A new change is the next number, appended to the database's list (`packages/directory/src/schema.ts`, or `SIGNIN_MIGRATIONS` in auth's `signin-d1.ts`). A write's schema guard (`packages/directory/src/d1.ts` `write`) refuses ("upgrading") while the database hasn't recorded the list's last file, so code deployed ahead of a migration that failed can't write into the wrong shape.
 
 ## Durable Object classes
 
