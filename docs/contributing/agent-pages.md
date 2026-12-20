@@ -26,7 +26,9 @@ and not the machine, because reaching an agent brings it back whatever its machi
 
 1. **Stopped**, by whom and when. It wins over a spent budget, since funding a stopped agent doesn't start it.
 2. **Out of budget.** Never "Stopped by", even though the budget is what holds it.
-3. **Failed**, with what happened in a sentence: its newest session ended on a fault, not because someone ended it.
+3. **Failed**, with what happened in a sentence: its newest session ended on a fault, not because someone ended it, or its
+   last turn was refused and it has to be started again. One waiting for its Claude usage to reset reads **Out of Claude
+   usage** instead, with until when.
 4. **Working**: its session is running or starting.
 5. **Done for now**: it's between turns. Anything that reaches it brings it back.
 
