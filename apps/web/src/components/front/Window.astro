@@ -21,8 +21,8 @@ const { label, section } = Astro.props;
   </div>
 </figure>
 <style>
-  .window { --page-pad: clamp(1rem, 2.4vw, 2rem); margin: 0; border-radius: 16px; border: 1px solid var(--border-default); background: var(--bg-page); box-shadow: var(--shadow-overlay), 0 30px 80px -20px light-dark(rgb(30 60 70 / 0.22), rgb(0 0 0 / 0.6)); }
-  .in { overflow: clip; border-radius: 15px; }
+  .window { --page-pad: clamp(1rem, 2.4vw, 2rem); margin: 0; border-radius: 16px; border: 1px solid var(--border-default); background: var(--bg-page); box-shadow: var(--shadow-overlay), 0 30px 80px -20px light-dark(rgb(30 60 70 / 0.22), rgb(0 0 0 / 0.6)); } /* spacing: the drawn window's corner */
+  .in { overflow: clip; border-radius: 15px; } /* spacing: the drawn window's corner */
   .in :global(.app-header) { position: static; }
   /* The repository header as this picture was composed: no Fork button, and a tab's count on the plain neutral. */
   .in :global(.repo-actions) { display: none; }
@@ -32,9 +32,9 @@ const { label, section } = Astro.props;
   @media (min-width: 64rem) { .in { zoom: 0.8; } }
   /* On a phone the repository's tabs keep their icons here: a picture can't be scrolled, so there's nothing to fit. */
   @media (max-width: 47.99rem) {
-    .in :global(.repo-tabs .underline-nav ul) { gap: var(--space-2); }
+    .in :global(.repo-tabs .underline-nav ul) { gap: var(--space-inline); }
     .in :global(.repo-tabs .underline-nav a > svg) { display: inline; }
   }
-  .page { padding: var(--space-6) var(--page-pad) var(--page-pad); }
-  @media (max-width: 47.99rem) { .page { padding-block: var(--space-4); } }
+  .page { padding: var(--gap-section) var(--page-pad) var(--page-pad); }
+  @media (max-width: 47.99rem) { .page { padding-block: var(--gap-rows); } }
 </style>

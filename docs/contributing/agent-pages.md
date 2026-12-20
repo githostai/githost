@@ -63,10 +63,15 @@ them all.
 ### What the parts say
 
 - **Why it's resting** stands beside "Done for now": what it said it was waiting for as its turn ended. A reason the page
-  doesn't know says nothing, since nothing is better than a guess.
+  doesn't know says nothing, since nothing is better than a guess. The overview names and links the pull request, run or
+  repository it waits on, for a reader who can read that repository; for anyone else it's left out, so the page never says
+  that a private one exists. Its session and messages pages don't name them.
+- **What it's for** is a line above its goal (`WhatItsFor.astro`), and stays true from one goal to the next. Anyone can read
+  it, so its form says so. With none written, only those who may write it see that.
 - **Where its goal stands** is in words on its goal line: "Says it's done" while it waits for an answer; who said not yet,
-  when and why, until it says so again or the goal is changed; and, once it's done, who called it. "Done" never stands
-  without who called it. Colleagues see none of this but that it says it's done.
+  when and why, kept until it's answered again or the goal is changed; and, once it's done, the goal that was met, with
+  who called it done. "Done" never stands without who called it. Colleagues see none of this but that it says it's done,
+  and nothing once it is; a stranger sees no goal at all.
 - **What it may do** is read from what its grant covers, checked against the server's own rules, and not from what was
   asked for.
 - **A session that ended** is told in a person's words, by its cause and place. The runner's own text is behind a
