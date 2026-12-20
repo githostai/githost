@@ -11,12 +11,12 @@
 //                                             shoot into DIR, or compare with it: scripts/ui-same.ts's
 //                                             proof that a refactor changes no pixel (nothing is committed)
 //   node tests/ui/run.ts --dry-run            the plan and its capture count, with no browser, serve or seed
-//   node tests/ui/run.ts --serve --rule baseline|overflow|all|margins|touch [--paths /a,/b]
+//   node tests/ui/run.ts --serve --rule baseline|overflow|all|margins [--paths /a,/b]
 //                                             the DOM checks alone (pnpm ui:rule): no captures, no self-test;
 //                                             --debug lists every component measured, passing or not;
-//                                             margins lists outer margins that add to a parent's gap;
-//                                             touch lists, on a phone emulated as a touch screen, the
-//                                             controls only a hover shows
+//                                             margins lists outer margins that add to a parent's gap.
+//                                             At 390 the browser is a touch screen, and a control only a
+//                                             hover shows fails (touchRule)
 //   [--only ui,home] [--plant shift|baseline|overflow|overlap] [--base URL --seed FILE] [--keep]
 //   [--engines chromium|chromium,webkit]      the DOM checks in WebKit too: by default whenever
 //                                             $PROGRAM_WEBKIT is set (the platform's WebKit endpoint)
@@ -139,10 +139,7 @@ const PLANT = opt("--plant");
 // --rule: the DOM checks alone, on the gate's pages (--only) and/or any paths (--paths), taking no
 // captures, so any branch can check its CSS cheaply.
 const RULE = opt("--rule");
-if (
-  given(RULE) &&
-  !["baseline", "overflow", "all", "margins", "touch"].includes(RULE)
-) {
+if (given(RULE) && !["baseline", "overflow", "all", "margins"].includes(RULE)) {
   console.error("--rule: one of baseline, overflow, all, margins");
   process.exit(2);
 }
@@ -388,12 +385,7 @@ try {
 
   // The text-over-text check proves itself in each engine, before the pages: it catches each kind of
   // fault it's for and lets fair layouts be (tests/ui/overlap-proof.ts).
-  if (
-    given(RULE) &&
-    RULE !== "overflow" &&
-    RULE !== "margins" &&
-    RULE !== "touch"
-  ) {
+  if (given(RULE) && RULE !== "overflow" && RULE !== "margins") {
     for (const { engine, browser: eb } of ENGINES) {
       const page = await eb.newPage();
       const wrong = await overlapProof(page);
@@ -520,6 +512,7 @@ try {
   const visual: string[] = [],
     overflows: string[] = [],
     baselines: string[] = [],
+    unseen: string[] = [],
     // Content-Security-Policy violations (apps/web/astro.config.ts, the gateway's PAGE_POLICY): a
     // page whose own scripts, islands or images the policy refuses is broken, whatever it looks like.
     refused: string[] = [];
@@ -559,9 +552,10 @@ try {
         WIDTHS.map(async (width) => {
           // How a failure names its view: "light 390", and "light 390 webkit" in WebKit.
           const view = `${theme} ${width}${engine === "chromium" ? "" : ` ${engine}`}`;
-          // A phone is a touch screen: probing for what only a hover shows, it's emulated as one.
+          // A phone is a touch screen, so the gate's phone is one: what only a hover shows is never
+          // seen there (touchRule). WebKit's Playwright has no isMobile; hasTouch takes its hover away.
           const touch =
-            RULE === "touch" && width < 600
+            width < 600
               ? { hasTouch: true, isMobile: engine === "chromium" }
               : {};
           const ctx = await eb.newContext({
@@ -581,6 +575,7 @@ try {
             deviceScaleFactor: 1,
             colorScheme: theme,
             reducedMotion: "reduce",
+            ...touch,
           });
           anon.setDefaultTimeout(120_000);
           // Someone new choosing a username: signed out, with auth's join cookie (its presence is all
@@ -590,6 +585,7 @@ try {
             deviceScaleFactor: 1,
             colorScheme: theme,
             reducedMotion: "reduce",
+            ...touch,
           });
           joiner.setDefaultTimeout(120_000);
           await joiner.addCookies([
@@ -622,15 +618,6 @@ try {
                 });
                 if (given(PLANT))
                   await page.addStyleTag({ content: PLANTS[PLANT] ?? "" });
-                if (RULE === "touch") {
-                  // A probe, not a check: listed, never failed. Only a phone's context is a touch screen.
-                  if (width < 600)
-                    for (const v of await page.evaluate(touchRule))
-                      console.log(
-                        `  unseen ${p.id} ${view}: ${v.selector} "${v.text}"`,
-                      );
-                  return;
-                }
                 if (RULE === "margins") {
                   // A probe, not a check: listed, never failed.
                   for (const v of await page.evaluate(marginsRule))
@@ -644,6 +631,12 @@ try {
                     const o = await page.evaluate(overflowRule);
                     if (o !== null) overflows.push(overflowed(p, view, o));
                   }
+                  // Before details open: a closed one's controls aren't on the page yet.
+                  if (RULE !== "overflow" && width < 600)
+                    for (const v of await page.evaluate(touchRule))
+                      unseen.push(
+                        `${p.id} (${p.path}) ${view}: ${v.selector} "${v.text}"`,
+                      );
                   await openDetails(page);
                   await page.evaluate(tagHidden);
                   if (RULE !== "overflow")
@@ -918,6 +911,13 @@ try {
     say(
       `baseline rule: every name, ref and label in running text on its line's baseline, on ${shots} page views`,
     );
+  if (unseen.length > 0) {
+    console.log(
+      `\nFAIL touch: ${unseen.length} controls a phone never shows, drawn only on hover (show them under (hover: none); docs/contributing/ui.md):`,
+    );
+    for (const u of unseen) console.log(`  ${u}`);
+  } else if (RULE !== "overflow")
+    say(`touch: every control at 390 shows without a hover`);
   if (refused.length > 0) {
     console.log(
       `\nFAIL csp: ${refused.length} things the Content-Security-Policy refused (apps/web/astro.config.ts):`,
@@ -928,6 +928,7 @@ try {
     (UPDATE ? 0 : visual.length) +
     overflows.length +
     baselines.length +
+    unseen.length +
     refused.length;
 } catch (e) {
   failures++;

@@ -553,15 +553,16 @@ export interface Unseen {
   selector: string;
   text: string;
 }
-// Hidden until hovered (a probe, `--rule touch`, run as a phone): a control that takes up its place
+// Hidden until hovered (checked at phone width, where the gate is a touch screen): a control that takes up its place
 // but is drawn at opacity 0 or visibility hidden. A finger can't hover, so on a touch screen it's
 // never seen: show it under (hover: none) and keep the reveal inside (hover: hover) (docs/
-// contributing/ui.md). Checkboxes and radios drawn by a sibling, and file inputs under their label,
-// are hidden on purpose and left out.
+// contributing/ui.md). Checkboxes and radios drawn by a sibling, file inputs under their label, and
+// what's out of the tab order and hidden from assistive tech (a form's default button) are hidden on
+// purpose and left out.
 export function touchRule(): Unseen[] {
   const out: Unseen[] = [];
   const controls = document.querySelectorAll(
-    'main :is(a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"]))',
+    'main :is(a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]):not([tabindex="-1"], [aria-hidden="true"])',
   );
   for (const e of controls) {
     if (e.matches('input:is([type="checkbox"], [type="radio"], [type="file"])'))
