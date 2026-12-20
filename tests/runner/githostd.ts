@@ -1130,8 +1130,9 @@ async function main(): Promise<void> {
     "a start stopped while the computer is off: it ends at once, and waits for nothing",
     async () => {
       await stopGroup(current);
+      // Its owner's account hears a moment after its socket closes or opens, and a start asks the account.
       await until("offline", 30, async () =>
-        (await runnerView()).online ? undefined : true,
+        (await listedOnline()) === false ? true : undefined,
       );
       const s = await ok<Session & { waits: string | null }>(
         "POST",
@@ -1159,7 +1160,6 @@ async function main(): Promise<void> {
           : undefined,
       );
       current = startGithostd();
-      // Its owner's account hears a moment after its socket opens, and a start asks the account.
       await until("back online", 60, async () =>
         (await listedOnline()) === true ? true : undefined,
       );
