@@ -16,7 +16,10 @@ import type * as Service from "../service/service.ts";
  * The migrations this code was written against: the schema guard looks for the last. The first makes
  * the tables as they stood at githost/githost#377's fold, under the last name it replaced.
  */
-const SIGNIN_MIGRATIONS: readonly string[] = ["0007-computer-joins.sql"];
+const SIGNIN_MIGRATIONS: readonly string[] = [
+  "0007-computer-joins.sql",
+  "0008-role-compare-done.sql",
+];
 
 /** Most identities one person may link, and most invites listed. */
 const MAX_IDENTITIES = 10;
