@@ -7426,7 +7426,7 @@ export const area: Area = {
       system: "apps/web/src/middleware.ts:679",
       anchor: 'res.headers.set("x-frame-options", "DENY");',
       status: "different",
-      how: "frame-ancestors is replaced by X-Frame-Options: DENY on every rendered page (middleware.ts:425); object-src, base-uri and img-src are in Astro's meta policy (apps/web/astro.config.ts:189-198). As strong against framing and plugin/base injection.",
+      how: "X-Frame-Options: DENY is on every rendered page (middleware.ts), and on prerendered pages and other files with frame-ancestors 'none' (apps/web/public/_headers); object-src, base-uri and img-src are in Astro's meta policy (apps/web/astro.config.ts:189-198). As strong against framing and plugin/base injection.",
       owner: "plat-web",
     },
     {
