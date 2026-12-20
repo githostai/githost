@@ -532,8 +532,8 @@ export async function startWorld(): Promise<World> {
     // files it changed and read its refs and the overlap page from memory, and a fifth, beside the
     // grown repository's 144 branches and 48 open pull requests: 404 R and 70 W, 550 R and 108 W with
     // an open pull request, and 3,250 R and 310 W to the base of the 48, nearly all of it each pull
-    // request's merge computed again, about 53 R apiece, which the base walk is to bring down (the program's
-    // projects/selfhost/notebooks/push-writes.md).
+    // request's merge computed again, about 53 R apiece, which the base walk is to bring down (what
+    // brought each down, and what's left: githost/githost#220).
     // MECHANISMS.md §5, "What a push writes, row by row", designs 110 R and 30 W, or 190 R and 47 W
     // with an open pull request, 3 W more to the default branch, and 25 R and 9 W more here, where the
     // writer's home isn't the repository's.
