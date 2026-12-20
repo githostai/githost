@@ -24,8 +24,7 @@ type Limits =
       readonly ciSeconds: number;
     };
 
-/** What the bytes are for: the refusal names it. */
-/** Every use a reservation may be for: the reservations table's CHECK admits these (usage/6). */
+/** What the bytes are for, which a refusal names: every one the reservations table's CHECK admits (usage/6). */
 const USES = [
   "push",
   "release-asset",
