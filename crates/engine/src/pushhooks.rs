@@ -1,4 +1,4 @@
-//! Push hooks (the wiki's Mods page): what a repository's `.githost/register.ts`
+//! Push hooks (docs/contributing/mods.md): what a repository's `.githost/register.ts`
 //! hooks see of a push, computed inside the receive-pack call the gateway makes anyway, so a push
 //! gains no request. Named `pushhooks` because `hooks` is githost's webhooks.
 //!
