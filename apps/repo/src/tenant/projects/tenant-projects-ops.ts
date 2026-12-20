@@ -1,4 +1,4 @@
-// An owner's side of its Projects (program projects/design/idb-projects/PROJECTS-V2.md): who someone is
+// An owner's side of its Projects (the wiki's How-a-Projects-page-works): who someone is
 // to the owner, which a Project asks to decide its roles, and making a Project, numbered in the
 // directory and then constructed. The Project decides everything after that.
 import { reads } from "@githost/directory/d1";
@@ -196,7 +196,7 @@ async function create(
   const { env, entity } = access.context;
   const writer = {
     reads: reads(env.directory),
-    expected: DIRECTORY_MIGRATIONS.length,
+    expected: DIRECTORY_MIGRATIONS,
   };
   const claimed = await DirectoryProjects.claimProject(writer, {
     ownerId: entity.tenantId,

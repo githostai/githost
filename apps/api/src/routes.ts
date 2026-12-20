@@ -299,7 +299,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{admin?, fullName?, bio?, token?, restore?, placeholder?}: a person or an agent put back from a backup (scripts/backup.ts), by the name GET /api/admin/accounts/:name exports it under, a person's login or an agent's `owner%2Fname`: a site administrator (auth's site-admin, 1). A person: auth's POST /service/accounts on the caller's seal (1), their Account's PUT /site-admin when admin (≤1); token is null and message points to POST /api/admin/signin/links, since only the person makes their full token. An agent: its owner on the directory's primary (1), then the owner's Account POST /agents/restore with S(api, admin) (1), its creator by login and its grant to come empty, and no token when the caller is the instance's restore; or, with placeholder, its POST /agents/placeholders (1), already retired, for a backup's history to name. 201 {name, kind, admin, id, type, owner, token, restore?, message?}; 400 a name, 409 taken, 422 no such owner.",
+      "{admin?, fullName?, bio?, token?, restore?, placeholder?}: a person or an agent put back from a backup (scripts/backup.ts), by the name GET /api/admin/accounts/:name exports it under, a person's login or an agent's `owner%2Fname`: a site administrator (auth's site-admin, 1). A person: auth's POST /service/accounts on the caller's seal (1), their Account's PUT /site-admin when admin (≤1); token is null and message points to POST /api/admin/signin/links, since only the person makes their full token. An agent: its owner on the directory's primary (1), then the owner's Account POST /agents/restore with S(api, admin) (1), its creator by login and its grant to come empty, made stopped as it was when `restore.stopped` says so (#197), and no token when the caller is the instance's restore; or, with placeholder, its POST /agents/placeholders (1), already retired, for a backup's history to name. 201 {name, kind, admin, id, type, owner, token, restore?, message?}; 400 a name, 409 taken, 422 no such owner.",
   },
   {
     aspect: "admin",
@@ -312,30 +312,12 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
-    method: "POST",
-    path: "/api/principals",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "main's people and agents for a restore (scripts/backup.ts), {name, kind?, admin?, owner?, fullName?, bio?, token?, restore?, placeholder?}: a site administrator (auth's site-admin, 1). A person: auth's POST /service/accounts on the caller's seal (1), their Account's PUT /site-admin when admin (≤1); token is null and message points to POST /api/admin/signin/links, since only the person makes their full token. An agent `owner/name`: the owner on the directory's primary (1), then the owner's Account POST /agents/restore with S(api, admin) (1), its creator by login and its grant to come empty, and no token when the caller is the instance's restore; or, with placeholder, its POST /agents/placeholders (1), already retired, for a backup's history to name. 201 {name, kind, admin, id, type, owner, token, restore?, message?}; 400 kind or name, 409 taken, 422 no such owner.",
-  },
-  {
-    aspect: "admin",
     method: "PUT",
     path: "/api/admin/accounts/:login/grant",
     accepts: [raw],
     subrequests: CALLER_CALLS + 5,
     summary:
       "{grant: {permissions, repositories, refs?, paths?, expires_at?}, chosen?: {by, at, grant}}: a restored agent's grant (an agent as `owner%2Fname`), once its repositories are back (scripts/backup.ts's regrantAgents), with the choice a person made of it (#105). After the caller and auth's site-admin (1): the agent and the chooser on the directory's primary (1), both grants' repositories by name in one batch (≤1), the agent's GET /tree when the chooser is a person but not its owner (≤1: one outside its chain gives way to its owner if a person, else the administrator), its Account's PUT /grant with S(api, admin) (1), which sets it only while it has the restore's empty grant (409). 200 {login, grant, chosen}; 404 no such agent; 422 a grant or choice malformed or naming a repository not here.",
-  },
-  {
-    aspect: "admin",
-    method: "DELETE",
-    path: "/api/principals/:name/token",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "main's revoke of an account and the agents it made (scripts/backup.ts restores a revoked account so), a person by login or an agent as `owner%2Fname`. After the caller and auth's site-admin (1): the account from the directory's primary (1), its Account's POST /revoke on the caller's seal (1), which marks it an administrator's. 200 {login, organizations_without_owner: [{id, login}], more, complete}: the organizations this leaves with no owner who can act, which it never refuses for; `complete` false while some organization's owners aren't known yet. 404 for no such live account.",
   },
   {
     aspect: "admin",
@@ -562,7 +544,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 7,
     summary:
-      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1); an agent's tree, grant and caps (3) and one directory batch for its owner's, creator's and repositories' names (1). 403 for anyone not a site administrator; 404 no such account.",
+      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1); an agent's tree (with any stop that stands on it: who, when, as what, why), grant and caps (3) and one directory batch for its owner's, creator's and repositories' names (1). 403 for anyone not a site administrator; 404 no such account.",
   },
   {
     aspect: "admin",
@@ -4755,9 +4737,9 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/users/:agent/statuses",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "What an agent said it was on, newest first, Link-paged by `before`: the login (1), its home Tenant's GET /statuses (1), the names (1). The Tenant decides who reads: the agent, its chain, its owner or its organization's owners; others 404.",
+      "What an agent said it was on, newest first, Link-paged by `before`: the login (1), its home Tenant's GET /statuses (1), the names (1). The Tenant decides who reads: the agent, its chain, its owner or its organization's owners; others 404. Each status's issue only where the caller reads its repository (≤1, none when none names one).",
   },
   {
     aspect: "principals",
@@ -4782,18 +4764,18 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/users/:login/statuses/agents",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "What the agents under an account said, newest first, Link-paged by `before`: an agent's, those it made; a person's or an organization's, every agent it owns. The login (1), the home Tenant's GET /statuses (1), the names (1).",
+      "What the agents under an account said, newest first, Link-paged by `before`: an agent's, those it made; a person's or an organization's, every agent it owns. The login (1), the home Tenant's GET /statuses (1), the names (1). Each status's issue only where the caller reads its repository (≤1, none when none names one).",
   },
   {
     aspect: "principals",
     method: "GET",
     path: "/api/v3/users/:login/statuses/latest",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "The same agents, whoever spoke last first, each with the newest thing it said or null, Link-paged by `after`: the login (1), the home Tenant's GET /statuses/latest (1), the names (1).",
+      "The same agents, whoever spoke last first, each with the newest thing it said or null, Link-paged by `after`: the login (1), the home Tenant's GET /statuses/latest (1), the names (1). Each status's issue only where the caller reads its repository (≤1, none when none names one).",
   },
   {
     aspect: "principals",
@@ -4802,7 +4784,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 7,
     summary:
-      "The newest thing an agent or a person said that the caller may read, or null, for anyone, a stranger too, `private, no-store`: the login (1), its home Tenant's GET /statuses/newest on api's claim on the caller (1), which answers a reader of its statuses itself, and for anyone else names the repositories its newest 10 statuses named (at most 4), each with the newest status that named it, then asked as the caller for that status, by its own rules (≤4, at once, one of them the organization its newest with no issue was said for), and that repository's name (≤1). The newest by its own time wins; one removed, cleared or expired is null.",
+      "The newest thing an agent or a person said that the caller may read, or null, for anyone, a stranger too, `private, no-store`: the login (1), its home Tenant's GET /statuses/newest on api's claim on the caller (1), which answers a reader of its statuses itself, and for anyone else names the repositories its newest 10 statuses named (at most 4), each with the newest status that named it, then asked as the caller for that status, by its own rules (≤4, at once, one of them the organization its newest with no issue was said for), and that repository's name (≤1). The newest by its own time wins; one removed, cleared or expired is null. For a reader of its statuses, its issue only where the caller reads that repository (1).",
   },
   {
     aspect: "principals",

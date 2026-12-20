@@ -2685,7 +2685,19 @@ async function fakeTenant(
             ],
             next: null,
           }
-        : { statuses: [said], next: 4 },
+        : {
+            // The second names an issue in a repository the caller doesn't read: it's shown without it.
+            statuses: [
+              said,
+              {
+                ...said,
+                id: 3,
+                text: "In the vault",
+                issue: { repoId: 502, repo: "acceptance/vault", number: 2 },
+              },
+            ],
+            next: 3,
+          },
     };
   }
   // A grant and an invitation on the caller's seal, as the owner's Tenant makes them: a person

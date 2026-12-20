@@ -1,6 +1,7 @@
-// Joining a computer with a code, from the computer's side (program
-// projects/runner/plans/join-with-code.md; crates/githostd/src/join.rs speaks it). The computer has no
-// credential yet: it has the code a person got from their page, and a secret it made.
+// Joining a computer with a code, from the computer's side (the wiki's
+// How-a-persons-computer-runs-agents, "Joining with a code"; crates/githostd/src/join.rs speaks it).
+// The computer has no credential yet: it has the code a person got from their page, and a secret it
+// made.
 //
 //   POST /api/runner/join {code, secret, name, system, capacity} → {join, account, words, expires_in (s)}
 //   POST /api/runner/join/answer {join, secret, yes}             → 204: what the person there said

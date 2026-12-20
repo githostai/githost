@@ -426,8 +426,6 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // Overlaps: each open branch's paths, from merge/compute (its migration: nothing is exported).
   overlap_branches:
     "derived: each open branch's paths, measured again by its pull request's next merge/compute",
-  overlaps_backfill:
-    "derived: whether this object queued its overlaps backfill",
 
   // Whether the default branch passes: worked out from checks, which aren't carried.
   default_checks: "derived: worked out again from the branch's next checks",

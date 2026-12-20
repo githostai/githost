@@ -14,6 +14,7 @@ import type * as Inbox from "../src/inbox/inbox.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as MergeActor from "../src/merge/merge-actor.ts";
+import migration0004 from "../migrations/overlaps/0004-no-backfill.sql";
 import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as Overlaps from "../src/overlaps/overlaps.ts";
 import * as OverlapsActor from "../src/overlaps/overlaps-actor.ts";
@@ -1169,8 +1170,8 @@ describe("overlaps: asked for", () => {
   });
 });
 
-describe("overlaps: branches open before their rows were kept", () => {
-  it("a wake queues the sweep and the open pull requests' computes, once; the sweep leaves a pull request's branch to its merge/compute", async () => {
+describe("overlaps: branches with no row yet", () => {
+  it("a sweep makes the rows a restore left out, and leaves a pull request's branch to its merge/compute", async () => {
     const calls: EngineCall[] = [];
     await withCollab(async (plain) => {
       const access = holding(
@@ -1192,23 +1193,8 @@ describe("overlaps: branches open before their rows were kept", () => {
       // Opening lists it under its base (MergeOps, from the route).
       MergeSql.putOpen(sql, n, "main");
       sql.exec("DELETE FROM actor_queue");
-      OverlapsOps.backfill(context, T0);
-      const asked = [
-        { type: "overlaps/sweep", after: "" },
-        { type: "overlaps/pulls", after: 0 },
-      ];
-      expect(queue()).toEqual(asked);
-      OverlapsOps.backfill(context, T0 + 1);
-      expect(queue()).toEqual(asked);
-      await OverlapsActor.receive(
-        { context },
-        { type: "overlaps/pulls", after: 0 },
-      );
-      expect(queue()).toContainEqual({
-        type: "merge/compute",
-        number: n,
-        fresh: true,
-      });
+      OverlapsOps.requestSweep(context, T0);
+      expect(queue()).toEqual([{ type: "overlaps/sweep", after: "" }]);
       await drainSweeps(access);
       expect(rowOf(access, "plain")?.paths).toBe("plain.ts");
       expect(rowOf(access, "pr")).toBeUndefined();
@@ -1217,17 +1203,76 @@ describe("overlaps: branches open before their rows were kept", () => {
       ).toHaveLength(1);
     });
   });
+});
 
-  it("a backfill that can't be queued stops nothing, and the next wake tries again", async () => {
-    await withCollab((access) => {
-      const { context } = access;
-      context.sql.exec("ALTER TABLE actor_queue RENAME TO elsewhere");
-      OverlapsOps.backfill(context, T0);
-      expect(OverlapsSql.backfilled(context.sql)).toBe(false);
-      context.sql.exec("ALTER TABLE elsewhere RENAME TO actor_queue");
-      OverlapsOps.backfill(context, T0);
-      expect(OverlapsSql.backfilled(context.sql)).toBe(true);
+describe("overlaps migration 4", () => {
+  it("takes the backfill's mark and its queued pages away, from a group too, and leaves the rest of the queue", async () => {
+    const out = await withCollab((access) => {
+      const { sql, storage } = access.context;
+      sql.exec("DELETE FROM actor_queue");
+      sql.exec(
+        "CREATE TABLE overlaps_backfill (one INTEGER PRIMARY KEY CHECK (one = 1), at INTEGER NOT NULL)",
+      );
+      let id = 0;
+      const put = (type: string, payload: unknown): void => {
+        sql.exec(
+          "INSERT INTO actor_queue (type, payload, messageId, priority, scheduled) VALUES (?, ?, ?, 1, ?)",
+          type,
+          JSON.stringify(payload),
+          ++id,
+          T0,
+        );
+      };
+      const step = (message: object, messageId: number): object => ({
+        message,
+        messageId,
+        priority: 1,
+      });
+      const sweep = { type: "overlaps/sweep", after: "" };
+      const pulls = { type: "overlaps/pulls", after: 0 };
+      put("overlaps/pulls", { type: "overlaps/pulls", after: 7 });
+      const other = { type: "overlaps/check", number: 4, head: "h" };
+      put("queue/group", {
+        steps: [step(sweep, 900), step(pulls, 901), step(other, 903)],
+      });
+      // Two of nothing else: each goes whole, rather than both becoming one empty group's key.
+      put("queue/group", { steps: [step(pulls, 902)] });
+      put("queue/group", { steps: [step({ ...pulls, after: 5 }, 904)] });
+      put("merge/compute", { type: "merge/compute", number: 1 });
+      storage.transactionSync(() => sql.exec(migration0004));
+      return {
+        queue: sql
+          .exec<{ type: string; payload: string }>(
+            "SELECT type, payload FROM actor_queue ORDER BY messageId",
+          )
+          .toArray()
+          .map((r) => [r.type, JSON.parse(r.payload) as unknown]),
+        mark: sql
+          .exec("SELECT 1 FROM sqlite_master WHERE name = 'overlaps_backfill'")
+          .toArray().length,
+      };
     });
+    expect(out.queue).toEqual([
+      [
+        "queue/group",
+        {
+          steps: [
+            {
+              message: { type: "overlaps/sweep", after: "" },
+              messageId: 900,
+              priority: 1,
+            },
+            {
+              message: { type: "overlaps/check", number: 4, head: "h" },
+              messageId: 903,
+              priority: 1,
+            },
+          ],
+        },
+      ],
+      ["merge/compute", { type: "merge/compute", number: 1 }],
+    ]);
+    expect(out.mark).toBe(0);
   });
 });
 

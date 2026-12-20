@@ -833,9 +833,11 @@ describe("can: a stopped agent", () => {
   const reach = { ...writer, grantVersion: 1 };
   const ask = (action: Action, params: Params = {}) =>
     decide({ claims: stopped, action, params, reach });
-  it("reads, and saves its work to its own new ended/ branch", async () => {
-    expect(await ask("contents:read")).toMatchObject({ ok: true });
-    expect(await ask("issues:read")).toMatchObject({ ok: true });
+  it("reads nothing, and saves its work to its own new ended/ branch", async () => {
+    expect(await ask("contents:read")).toEqual(refused(403, "agent-stopped"));
+    expect(await ask("issues:read")).toEqual(refused(403, "agent-stopped"));
+    // Asked with no ref, as receive-pack's advertisement is: the push names each ref next.
+    expect(await ask("contents:write")).toMatchObject({ ok: true });
     expect(
       await ask(
         "contents:write",
@@ -1371,7 +1373,7 @@ describe("can: an agent's grant", () => {
     ).toMatchObject({ ok: false });
   });
 
-  it("acts for an agent without a seal as its home has it now: stopped there, it writes nothing and still reads", async () => {
+  it("acts for an agent without a seal as its home has it now: stopped there, it writes and reads nothing", async () => {
     // No seal carries a stop here, so the home's is the one that counts, on both of canStill's
     // paths: the owner's Tenant's answer, and the home asked alone where the floor is enough.
     const stop = { at: 1, by: "mona" };
@@ -1410,7 +1412,10 @@ describe("can: an agent's grant", () => {
       expect(await acting("contents:write", visibility, stop)).toEqual(
         refused(403, "agent-stopped"),
       );
-      expect(await acting("contents:read", visibility, stop)).toMatchObject({
+      expect(await acting("contents:read", visibility, stop)).toEqual(
+        refused(403, "agent-stopped"),
+      );
+      expect(await acting("contents:read", visibility, null)).toMatchObject({
         ok: true,
       });
     }

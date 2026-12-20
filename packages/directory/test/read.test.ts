@@ -350,7 +350,7 @@ void describe("the directory's reads", () => {
 void describe("writes", () => {
   void it("runs a batch as one transaction and maps UNIQUE and refusals", async () => {
     const { r } = fresh();
-    const w = { reads: r, expected: DIRECTORY_MIGRATIONS.length };
+    const w = { reads: r, expected: DIRECTORY_MIGRATIONS };
     const insert: Query<{ id: number }[]> = {
       sql: "INSERT INTO accounts (login, login_lc, type, created_at) VALUES (?, ?, 'User', 1) RETURNING id",
       params: ["eve", "eve"],
@@ -380,15 +380,19 @@ void describe("writes", () => {
     assert.equal(await accountByLogin(r, "zed"), undefined, "rolled back");
   });
 
-  void it("refuses to write while D1 is behind the code's migrations", async () => {
+  void it("refuses to write while D1 hasn't recorded the code's last migration", async () => {
     const { d1, r } = fresh();
+    await write({ reads: r, expected: DIRECTORY_MIGRATIONS }, []);
     await assert.rejects(
-      write({ reads: r, expected: DIRECTORY_MIGRATIONS.length + 1 }, []),
+      write(
+        { reads: r, expected: [...DIRECTORY_MIGRATIONS, "9999-next.sql"] },
+        [],
+      ),
       (e) => e instanceof Refused && e.reason === "upgrading",
     );
     d1.db.exec("DROP TABLE d1_migrations");
     await assert.rejects(
-      write({ reads: r, expected: 1 }, []),
+      write({ reads: r, expected: DIRECTORY_MIGRATIONS }, []),
       (e) => e instanceof Refused && e.reason === "upgrading",
     );
   });

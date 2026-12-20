@@ -58,7 +58,6 @@ import { routeOverlaps } from "../overlaps/overlaps-http.ts";
 import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as DefaultChecksSql from "../default-checks/default-checks-sql.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
-import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
 import { routeSaid } from "../said/said-http.ts";
@@ -407,8 +406,6 @@ class RepoDomain extends DurableObject<Env> {
       activeStream: undefined,
       ports: this.portsOf(),
     };
-    // Once a wake: branches open before overlaps kept rows get theirs. A fetch or alarm arms the alarm.
-    OverlapsOps.backfill(this.context, Date.now());
     // And the one recount of its fork count, where it has forks (forks migration 9).
     ForksOps.recountBackfill(this.context, Date.now());
     return this.context;

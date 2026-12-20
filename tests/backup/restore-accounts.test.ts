@@ -20,13 +20,11 @@ function recording(): { c: Client; calls: string[] } {
   const calls: string[] = [];
   const req = (method: string, path: string, opts?: { body?: unknown }) => {
     calls.push(`${method} ${path} ${JSON.stringify(opts?.body ?? null)}`);
-    const body = opts?.body as { name?: string } | undefined;
-    const taken =
-      method === "POST" && path === "/api/principals" && body?.name === STARTER;
+    const taken = method === "PUT" && path === `/api/admin/accounts/${STARTER}`;
     return Promise.resolve(
       taken
         ? new Response("{}", { status: 409 })
-        : Response.json({}, { status: method === "POST" ? 201 : 200 }),
+        : Response.json({}, { status: method === "GET" ? 200 : 201 }),
     );
   };
   return {
@@ -78,9 +76,9 @@ void test("the administrator who starts a restore keeps their id and site role",
     const aboutStarter = calls.filter((l) => l.includes(STARTER));
     // One call names them: the create, refused as taken. No token revoked, no identity, no plan.
     assert.equal(aboutStarter.length, 1, aboutStarter.join("\n"));
-    assert.match(aboutStarter[0] ?? "", /^POST \/api\/principals /);
+    assert.match(aboutStarter[0] ?? "", /^PUT \/api\/admin\/accounts\/ada /);
     // The account the run made gets its steps, as the backup has them.
-    assert.ok(calls.includes("DELETE /api/principals/bob/token null"));
+    assert.ok(calls.includes("POST /api/admin/accounts/bob/revoke null"));
     // The accounts step leaves who may join alone: that's the restore's last step (restoreSignin).
     assert.ok(!calls.some((l) => l.includes("/api/admin/signin")));
     const signin = recording();
