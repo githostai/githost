@@ -1771,7 +1771,11 @@ describe("stopping", () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "running", { by: ACCOUNTS.person }));
-    expect(await newest()).toMatchObject({ id, state: "running", endedBy: null });
+    expect(await newest()).toMatchObject({
+      id,
+      state: "running",
+      endedBy: null,
+    });
   });
 
   it("ends the session alone, the agent unsuspended: it queues the runner's stop; a runner with nothing to stop ends it", async () => {

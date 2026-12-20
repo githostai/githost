@@ -351,8 +351,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
             { id: c.id, login: c.login },
             now,
           );
-          for (const job of jobs)
-            UnansweredActor.queueBound(context, job, now);
+          for (const job of jobs) UnansweredActor.queueBound(context, job, now);
           if (jobs.length > 0) BootActor.queueAsk(context, now);
           return { stopped };
         });

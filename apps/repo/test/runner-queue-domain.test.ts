@@ -2523,7 +2523,12 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
             agentId,
             spec: {
               kind: "wake",
-              agent: { login, name: login, email: login + "@x.test", budget: false },
+              agent: {
+                login,
+                name: login,
+                email: login + "@x.test",
+                budget: false,
+              },
               session: id,
             },
           },
@@ -2533,12 +2538,22 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     });
     // Only its person: an agent of theirs, or a stranger, finds nothing.
     expect(
-      (await call(RN1, "POST", "/sessions/stop", agentClaims(A.agent, A.person, 0)))
-        .status,
+      (
+        await call(
+          RN1,
+          "POST",
+          "/sessions/stop",
+          agentClaims(A.agent, A.person, 0),
+        )
+      ).status,
     ).toBe(404);
     expect(
-      (await call(RN1, "POST", "/sessions/stop", { kind: "seal", as: "stranger" }))
-        .status,
+      (
+        await call(RN1, "POST", "/sessions/stop", {
+          kind: "seal",
+          as: "stranger",
+        })
+      ).status,
     ).toBe(404);
     f.sent.length = 0;
     expect(await ok(RN1, "POST", "/sessions/stop", person)).toEqual({
@@ -2559,7 +2574,7 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
         .map(JobsSql.stored)
         .filter((j) => j.kind === "stop" && j.state !== "done")
         .map((j) => [j.spec.session, j.spec.by])
-        .toSorted(),
+        .toSorted((a, b) => String(a[0]).localeCompare(String(b[0]))),
     );
     expect(stops).toEqual([
       ["c-1", "u" + String(A.person)],
