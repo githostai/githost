@@ -31,8 +31,11 @@ and not the machine, because reaching an agent brings it back whatever its machi
    last turn was refused and it has to be started again. One waiting for its Claude usage to reset reads **Out of Claude
    usage** instead, with until when.
 4. **Waiting**: its session is starting, or asked awake, while as many of its owner's agents run as may at once (auth's
-   `queued`, cause `no-place`). It says so, and that it starts by itself when one of them finishes or is stopped, on its
-   page and its session's. Lists and Home don't know it yet and read Working: the listing's compact state has no word
+   `queued`, cause `no-place`). Its page and its session's say how many of the owner's agents are running, linked to
+   the list where one can be stopped, and that it starts by itself when one finishes or is stopped (`WaitingWhy`). The
+   count is the owner's Tenant's (`GET /places`), which answers the owner and an organization's owners: to anyone else
+   it says "as many … as may at once", with no number. Its transcript shows no box of its own while it waits, and Delete
+   is offered only once there's a transcript. Lists and Home don't know it yet and read Working: the listing's compact state has no word
    for it.
 5. **Working**: it's in a turn, or its session is starting. A session nobody has heard a turn's end from reads Working too.
 6. **Done for now**: it's between turns, whether or not its session is still up. Anything that reaches it brings it back.
