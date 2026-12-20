@@ -123,6 +123,10 @@ To change one later, open **Settings** in the Project's **⋯** menu and choose 
 rename it, add, color, order and delete its options, set its iterations and the breaks between them, or delete it.
 Before deleting, it says how many items would lose a value.
 
+In a table grouped by an iteration, **Move items to…** on a group's heading moves its items to another
+iteration in one go, such as what's left of a sprint to the next one. **Undo** in the message after puts
+them back. It moves up to 50 at a time, and offers the rest again.
+
 You can add them with [`gh`](../api/gh.md) too:
 
 ```sh

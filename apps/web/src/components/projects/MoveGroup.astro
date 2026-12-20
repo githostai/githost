@@ -1,0 +1,58 @@
+---
+/**
+ * GitHub's "Move items to…" on an iteration group's heading: every item in the group to another
+ * iteration in one write. A link while it's closed; opened (`?move=<the group's key>`), a form in the
+ * heading's place that posts the table's own paste (lib/projects/moves.ts, `op=paste`): one `raw`
+ * for every item, each with the iteration it's in as `was`, so an item someone moved meanwhile is left
+ * alone and the flash's Undo puts them back. One write moves at most MAX_PASTE; a bigger group moves
+ * its first that many and offers the rest again.
+ *
+ * @example <MoveGroup group={g} field={sprint} action={moves.action} open={false} openHref={href} closeHref={href} />
+ */
+import type { FieldVal, GridGroup } from "@githost/repo/projects";
+import Button from "../Button.astro";
+import Icon from "../Icon.astro";
+import { MAX_PASTE } from "../../lib/projects/moves";
+import { iterationWords } from "../../lib/projects/rows";
+
+interface Props {
+  group: GridGroup;
+  /** The iteration field the view is grouped by. */
+  field: FieldVal;
+  action: string;
+  open: boolean;
+  openHref: string;
+  closeHref: string;
+}
+const { group: g, field, action, open, openHref, closeHref } = Astro.props;
+const to = (field.iteration?.iterations ?? []).filter((it) => it.id !== g.key);
+const items = g.cells.flatMap((c) => c.rows.map((r) => r.itemId)).slice(0, MAX_PASTE);
+const id = `pj-move-${g.key}`;
+---
+{to.length > 0 && items.length > 0 && (open ? (
+  <form method="post" action={action} class="pj-move" aria-labelledby={`${id}-l`} data-awaits>
+    <input type="hidden" name="op" value="paste" />
+    <input type="hidden" name="field" value={String(field.fieldId)} />
+    {items.map((item) => (
+      <>
+        <input type="hidden" name="cell" value={String(item)} />
+        <input type="hidden" name="was" value={g.key === "none" ? "" : g.key} />
+      </>
+    ))}
+    <label id={`${id}-l`} for={id} class="pj-move-l">Move {items.length === g.count ? (g.count === 1 ? "its item" : `its ${String(g.count)} items`) : `its first ${String(items.length)} of ${String(g.count)} items`} to</label>
+    <select id={id} name="raw" data-focus-on-load>
+      {to.map((it) => <option value={it.id}>{it.title} · {iterationWords(it.startDate, it.duration)}</option>)}
+    </select>
+    <Button type="submit" variant="primary" size="sm">Move</Button>
+    <Button size="sm" href={closeHref}>Cancel</Button>
+  </form>
+) : (
+  <a class="pj-move-open" href={openHref} aria-label={`Move the items in ${g.name} to another iteration`}><Icon name="arrow-right" />Move items to…</a>
+))}
+<style>
+  .pj-move { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); margin-inline-start: var(--space-parts); font-weight: var(--fw-normal); font-size: var(--text-sm); }
+  .pj-move select { max-width: 100%; }
+  .pj-move-open { margin-inline-start: var(--space-parts); font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); white-space: nowrap; }
+  .pj-move-open :global(.octicon) { margin-inline-end: var(--space-1); vertical-align: text-bottom; }
+  .pj-move-open:hover { color: var(--fg-accent); }
+</style>
