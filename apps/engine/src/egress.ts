@@ -9,7 +9,7 @@
 //   POST   /internal/packs/<key>                         a pack of at most PART bytes (one put)
 //   DELETE /internal/packs/<key>                         a refused pack the engine stored, and its index (one delete)
 //   POST   /internal/packs/<key>/uploads                 → {uploadId}
-//   POST   /internal/packs/<key>/uploads/<id>/<n>        part n (1-based, at most PART) → {partNumber, etag}
+//   POST   /internal/packs/<key>/uploads/<id>/<n>        part n (1-based, at most PART) → {partNumber, etag, md5}
 //   POST   /internal/packs/<key>/uploads/<id>/complete   [{partNumber, etag}] → 201
 //   DELETE /internal/packs/<key>/uploads/<id>            abort
 //   POST   /internal/flights/<repo>/<hash>/<n|failed|end>  a flight's part (at most PART), its
@@ -19,10 +19,12 @@
 //   …      /internal/flights/<repo>/<hash>/<n>/uploads…  a part past PART: the four multipart routes
 //   POST   /internal/packs/<repo>/cover-<name>/<n>       a cover's part, built as a flight (at most PART)
 //   …      /internal/packs/<repo>/cover-<name>/<n>/uploads…  a cover's part past PART, the same way
-// Each body stored is followed by its hashes (hashed-body.ts). One that arrived changed is never
+// Each body stored is followed by its SHA-256 (hashed-body.ts). One that arrived changed is never
 // stored: it's answered 502 with what arrived in `x-githost-changed`, and the engine sends it again.
-// What R2 made of it is checked too, by its ETag: a whole object's is its MD5, and an upload's is made
-// from its parts' (`x-githost-etag` on the completion). One that differs is deleted, a call more.
+// What R2 made of it is checked too, by its ETag, against the MD5 taken here of what arrived: a whole
+// object's ETag is its MD5. An upload's is made from its parts' MD5s, so a part's answer carries the
+// MD5 taken of it, and the engine makes the ETag the completion must have from those
+// (`x-githost-etag`). One that differs is deleted, a call more.
 // A PUT is the body alone, unchecked: an engine from before this, until its Container is replaced.
 //
 // A pack's index uses the same routes at its own key, `<repo>/<id>.idx` (packstore.ts validIndexKey).
@@ -62,7 +64,7 @@ import {
   validPackKey,
   validReachKey,
 } from "./packstore.ts";
-import { hashedBody, TAIL } from "./hashed-body.ts";
+import { hashedBody, OLD_TAIL, TAIL } from "./hashed-body.ts";
 import { readerMay } from "./reader-egress.ts";
 import { startOwned } from "./uploads.ts";
 
@@ -370,16 +372,21 @@ async function coverPartEgress(
 /** A body to store: its stream, and what tells whether it, and what R2 made of it, is what was sent. */
 interface Arriving {
   readonly stream: ReadableStream<Uint8Array>;
-  /** The ETag R2 must give it as a whole object; undefined: not stated. */
+  /** Its MD5 as it arrived: the ETag R2 must give it as a whole object. Undefined for a PUT's. */
   readonly etag: Promise<string> | undefined;
   /** What arrived, when it isn't what was sent. */
   readonly changed: () => string | undefined;
 }
 
-/** The body `req` stores, of 1 to PART bytes: a POST's, with its hashes after it, or a PUT's alone. */
+/** The body `req` stores, of 1 to PART bytes: a POST's, with its SHA-256 after it, or a PUT's alone. */
 function arriving(req: Request): Arriving | Response {
   const hashed = req.method === "POST";
-  const size = Number(req.headers.get("content-length")) - (hashed ? TAIL : 0);
+  const after = !hashed
+    ? 0
+    : req.headers.get("x-githost-tail") === "sha256"
+      ? TAIL
+      : OLD_TAIL;
+  const size = Number(req.headers.get("content-length")) - after;
   if (req.body === null || !(size > 0 && size <= PART))
     return new Response(
       `body of 1..${String(PART)} bytes with a length required\n`,
@@ -387,7 +394,7 @@ function arriving(req: Request): Arriving | Response {
     );
   if (!hashed)
     return { stream: req.body, etag: undefined, changed: () => undefined };
-  const body = hashedBody(req.body, size);
+  const body = hashedBody(req.body, size, after);
   return {
     stream: body.stream,
     etag: body.md5,
@@ -514,7 +521,11 @@ async function objectCall(
       if (body instanceof Response) return body;
       const p = await storing(body, (s) => up.uploadPart(piece, s));
       if (p instanceof Response) return p;
-      return json({ partNumber: p.partNumber, etag: p.etag });
+      return json({
+        partNumber: p.partNumber,
+        etag: p.etag,
+        md5: await body.etag,
+      });
     }
     if (part === "complete" && req.method === "POST") {
       const parts = await req.json<R2UploadedPart[]>();
@@ -525,7 +536,10 @@ async function objectCall(
       const etag = req.headers.get("x-githost-etag");
       let stored: R2Object;
       try {
-        stored = await up.complete(parts);
+        // Without the MD5s the parts were answered with.
+        stored = await up.complete(
+          parts.map(({ partNumber, etag }) => ({ partNumber, etag })),
+        );
       } catch (e) {
         // A retried completion whose first try stored the object but lost its answer finds the
         // upload gone. The object at its key is that completion if it's made of the same parts, or

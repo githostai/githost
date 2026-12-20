@@ -1,14 +1,15 @@
 //! What the engine stores in R2, checked to be what it sent. A body can arrive through a Container's
 //! outbound intercept with its right length and its bytes out of place (githost/githost#423), so
-//! each one states its hashes.
+//! each one states its hash.
 //!
-//! They follow the body, as its last `TAIL` bytes: its SHA-256, then its MD5. After it rather than
+//! Its SHA-256 follows it, as its last `TAIL` bytes (`x-githost-tail: sha256`). After it rather than
 //! in a header because a push goes up while it arrives, and a flight while it's read from its file,
 //! so neither is read twice. The egress (apps/engine/src/egress.ts) holds back the body's end until
-//! the SHA-256 matches, so a put of a body that changed never finishes; and it compares the ETag of
-//! what R2 stored with the MD5, which is how R2 makes it. A body like this is a POST where a PUT is
-//! the body alone, so an egress that doesn't know of the hashes refuses it and never stores them as
-//! part of the object.
+//! the SHA-256 matches, so a put of a body that changed never finishes. It takes the body's MD5 as it
+//! streams by and compares it with the ETag of what R2 stored, which is how R2 makes one; a part's
+//! answer carries that MD5 (`answered_part`), for the ETag its upload's completion must have. A body
+//! like this is a POST where a PUT is the body alone, so an egress that doesn't know of the hash
+//! refuses it and never stores it as part of the object.
 //!
 //! This guards against damage, not against anyone who means harm: both ends are githost's.
 
@@ -18,8 +19,10 @@ use std::io::Read;
 
 use crate::Res;
 
-/// The hashes after a body: a SHA-256 and an MD5.
-pub(crate) const TAIL: u64 = 32 + 16;
+/// The hash after a body: its SHA-256.
+pub(crate) const TAIL: u64 = 32;
+/// Says what follows a body: its SHA-256 alone.
+const TAIL_SAID: (&str, &str) = ("x-githost-tail", "sha256");
 /// On the egress's refusal of a body that changed on its way: the hash of what arrived.
 const CHANGED: &str = "x-githost-changed";
 /// The ETag an object put in parts must have once it's complete.
@@ -40,22 +43,21 @@ pub(crate) fn etag_of(parts: &[[u8; 16]]) -> String {
     format!("{}-{}", hex(&h.finalize()), parts.len())
 }
 
-/// `len` bytes of `inner`, then their hashes. An `inner` that ends before them is an error, so a
-/// body cut short is never followed by hashes that would make it whole.
+/// `len` bytes of `inner`, then their hash. An `inner` that ends before them is an error, so a
+/// body cut short is never followed by a hash that would make it whole.
 struct Hashed<R> {
     inner: R,
     left: u64,
     sha256: Sha256,
-    md5: Md5,
     tail: Option<([u8; TAIL as usize], usize)>,
 }
 
 impl<R: Read> Hashed<R> {
     fn new(inner: R, len: u64) -> Self {
-        Hashed { inner, left: len, sha256: Sha256::new(), md5: Md5::new(), tail: None }
+        Hashed { inner, left: len, sha256: Sha256::new(), tail: None }
     }
 
-    /// The hashes sent; None while the body isn't all read.
+    /// The hash sent; None while the body isn't all read.
     fn sent(&self) -> Option<&[u8; TAIL as usize]> {
         self.tail.as_ref().map(|(t, _)| t)
     }
@@ -70,20 +72,14 @@ impl<R: Read> Read for Hashed<R> {
                 return Err(std::io::ErrorKind::UnexpectedEof.into());
             }
             self.sha256.update(&out[..n]);
-            self.md5.update(&out[..n]);
             self.left -= n as u64;
             return Ok(n);
         }
         if self.left > 0 {
             return Ok(0);
         }
-        let (sha256, md5) = (&mut self.sha256, &mut self.md5);
-        let (tail, at) = self.tail.get_or_insert_with(|| {
-            let mut t = [0; TAIL as usize];
-            t[..32].copy_from_slice(&sha256.finalize_reset());
-            t[32..].copy_from_slice(&md5.finalize_reset());
-            (t, 0)
-        });
+        let sha256 = &mut self.sha256;
+        let (tail, at) = self.tail.get_or_insert_with(|| (sha256.finalize_reset().into(), 0));
         let n = out.len().min(tail.len() - *at);
         out[..n].copy_from_slice(&tail[*at..*at + n]);
         *at += n;
@@ -144,23 +140,34 @@ pub(crate) fn complete(what: &str, to: ureq::RequestBuilder<ureq::typestate::Wit
     taken(what, len, &format!("etag {etag}"), res).map(drop)
 }
 
-/// Send `len` bytes of `body` to `to` (a POST, its credentials on it), their hashes after them, once.
-/// → the answer's text and the body's MD5, for `etag_of`.
-pub(crate) fn send_once(what: &str, to: ureq::RequestBuilder<ureq::typestate::WithBody>, len: u64, body: impl Read) -> Res<(String, [u8; 16])> {
+/// Send `len` bytes of `body` to `to` (a POST, its credentials on it), their hash after them, once.
+/// → the answer's text.
+pub(crate) fn send_once(what: &str, to: ureq::RequestBuilder<ureq::typestate::WithBody>, len: u64, body: impl Read) -> Res<String> {
     let mut body = Hashed::new(body, len);
     let res = to
         .config()
         .http_status_as_error(false)
         .build()
         .header("content-length", &(len + TAIL).to_string())
+        .header(TAIL_SAID.0, TAIL_SAID.1)
         .send(ureq::SendBody::from_reader(&mut body))?;
-    let sent = body.sent().map_or_else(|| "only part of it".to_owned(), |t| format!("sha256 {} md5 {}", hex(&t[..32]), hex(&t[32..])));
+    let sent = body.sent().map_or_else(|| "only part of it".to_owned(), |t| format!("sha256 {}", hex(t)));
     let text = taken(what, len, &sent, res)?.body_mut().read_to_string()?;
     // Taken, so it was all sent.
-    let tail = body.sent().ok_or("the egress answered before the whole body was sent")?;
-    let mut md5 = [0; 16];
-    md5.copy_from_slice(&tail[32..]);
-    Ok((text, md5))
+    body.sent().ok_or("the egress answered before the whole body was sent")?;
+    Ok(text)
+}
+
+/// A part's answer (`{partNumber, etag, md5}`) → it, for the completion, and the MD5 the egress took
+/// of what arrived, for `etag_of`.
+pub(crate) fn answered_part(text: &str) -> Res<(serde_json::Value, [u8; 16])> {
+    let part: serde_json::Value = serde_json::from_str(text)?;
+    let said = part.get("md5").and_then(serde_json::Value::as_str).ok_or("a part answered without its MD5")?;
+    if said.len() != 32 || !said.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err(format!("a part answered with an MD5 of {said:?}").into());
+    }
+    let md5 = std::array::from_fn(|i| u8::from_str_radix(&said[i * 2..i * 2 + 2], 16).unwrap_or_default());
+    Ok((part, md5))
 }
 
 /// `send`, again while what it sent arrives changed, at most TRIES times in all. Any other failure is
@@ -187,17 +194,22 @@ pub(crate) mod tests {
         Changed { what: "k".into(), len: 1 }
     }
 
-    /// What an egress stores of a `body` it's sent: the bytes before its hashes, which match them.
+    /// What an egress stores of a `body` it's sent: the bytes before their hash, which matches them.
     pub(crate) fn whole(mut body: Vec<u8>) -> Vec<u8> {
         let tail = body.split_off(body.len() - TAIL as usize);
-        assert!(tail == [&Sha256::digest(&body)[..], &Md5::digest(&body)[..]].concat(), "the hashes after a body are its own");
+        assert!(tail[..] == Sha256::digest(&body)[..], "the hash after a body is its own");
         body
     }
 
+    /// A part's answer as the egress gives it, with the MD5 of what arrived.
+    pub(crate) fn part_answer(n: &str, stored: &[u8]) -> String {
+        format!(r#"{{"partNumber":{n},"etag":"e{n}","md5":"{}"}}"#, hex(&Md5::digest(stored)))
+    }
+
     #[test]
-    fn a_body_is_followed_by_its_hashes_however_its_read() {
+    fn a_body_is_followed_by_its_hash_however_its_read() {
         let body: Vec<u8> = (0..10_007u32).map(|i| (i * 7 % 251) as u8).collect();
-        let want = [&body[..], &Sha256::digest(&body)[..], &Md5::digest(&body)[..]].concat();
+        let want = [&body[..], &Sha256::digest(&body)[..]].concat();
         for step in [1, 47, 4096, 100_000] {
             let mut h = Hashed::new(&body[..], body.len() as u64);
             let (mut got, mut buf) = (Vec::new(), vec![0; step]);
@@ -213,12 +225,22 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_body_that_ends_early_is_never_followed_by_hashes() {
+    fn a_body_that_ends_early_is_never_followed_by_its_hash() {
         let mut h = Hashed::new(&b"PACK"[..], 5);
         let mut got = Vec::new();
         assert_eq!(h.read_to_end(&mut got).unwrap_err().kind(), std::io::ErrorKind::UnexpectedEof);
         assert_eq!(got, b"PACK");
         assert!(h.sent().is_none());
+    }
+
+    #[test]
+    fn a_part_answer_gives_its_md5_and_one_without_a_whole_md5_is_refused() {
+        let (part, md5) = answered_part(r#"{"partNumber":2,"etag":"x","md5":"bce6bf66aeb76c7040fdd5f4eccb78e6"}"#).unwrap();
+        assert_eq!(hex(&md5), "bce6bf66aeb76c7040fdd5f4eccb78e6");
+        assert_eq!(part["partNumber"], 2);
+        for bad in [r#"{"partNumber":2,"etag":"x"}"#, r#"{"md5":"bce6"}"#, r#"{"md5":"+ce6bf66aeb76c7040fdd5f4eccb78e6"}"#, r#"{"md5":"bce6bf66aeb76c7040fdd5f4eccb78é"}"#] {
+            assert!(answered_part(bad).is_err(), "{bad}");
+        }
     }
 
     /// Cloudflare's own example of a two-part object's ETag (R2's docs, "Upload objects").

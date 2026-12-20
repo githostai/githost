@@ -94,7 +94,7 @@ fn gateway(packs: HashMap<String, Vec<u8>>) -> String {
                 ("POST", _) if path.ends_with("/uploads") => tiny_http::Response::from_data(br#"{"uploadId":"u"}"#.to_vec()),
                 ("POST", _) if path.contains("/uploads/") && !path.ends_with("/complete") => {
                     let n = path.rsplit('/').next().unwrap_or("1");
-                    tiny_http::Response::from_data(format!(r#"{{"partNumber":{n},"etag":"e"}}"#).into_bytes())
+                    tiny_http::Response::from_data(format!(r#"{{"partNumber":{n},"etag":"e","md5":"{}"}}"#, "0".repeat(32)).into_bytes())
                 }
                 ("GET", None) => tiny_http::Response::from_data(Vec::new()).with_status_code(404),
                 _ => tiny_http::Response::from_data(b"{}".to_vec()),

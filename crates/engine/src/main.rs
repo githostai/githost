@@ -1607,16 +1607,17 @@ impl<'a> Upload<'a> {
         };
         let n = self.parts.len() + 1;
         let tp = std::time::Instant::now();
-        let (part, md5) = self.send_buf(&format!("{} part {n}", self.key), &format!("{up}/{n}"))?;
+        let answer = self.send_buf(&format!("{} part {n}", self.key), &format!("{up}/{n}"))?;
         timing!("upload {}: part {n} ({} bytes) in {:?}", self.key, self.buf.len(), tp.elapsed());
-        self.parts.push(serde_json::from_str(&part)?);
+        let (part, md5) = checked::answered_part(&answer)?;
+        self.parts.push(part);
         self.md5s.push(md5);
         self.buf.clear();
         Ok(())
     }
 
-    /// Send the buffer to `url` until it arrives as it is (checked.rs) → the answer, and its MD5.
-    fn send_buf(&self, what: &str, url: &str) -> Res<(String, [u8; 16])> {
+    /// Send the buffer to `url` until it arrives as it is (checked.rs) → the answer.
+    fn send_buf(&self, what: &str, url: &str) -> Res<String> {
         checked::until_whole(|| checked::send_once(what, self.authed(gateway_http().post(url)), self.buf.len() as u64, &self.buf[..]))
     }
 
@@ -5141,7 +5142,7 @@ impl flight::Parts for GatewayParts<'_> {
             }
         }
         let what = url_path(&base);
-        let put = |url: &str, at: u64, left: u64| -> Res<(String, [u8; 16])> {
+        let put = |url: &str, at: u64, left: u64| -> Res<String> {
             checked::until_whole(|| {
                 let r = egress(gateway_http().post(url));
                 let r = if url == base { finish(r) } else { r };
@@ -5172,8 +5173,8 @@ impl flight::Parts for GatewayParts<'_> {
                     break;
                 }
                 let url = format!("{up}/{}", pieces.len() + 1);
-                let (piece, md5) = once_more(|| put(&url, start + off, have))?;
-                pieces.push(serde_json::from_str(&piece)?);
+                let (piece, md5) = checked::answered_part(&once_more(|| put(&url, start + off, have))?)?;
+                pieces.push(piece);
                 md5s.push(md5);
                 src.release(start + off + have);
                 off += have;
@@ -6298,7 +6299,7 @@ pub(crate) mod upload_tests {
         let answer = if path.ends_with("/uploads") {
             r#"{"uploadId":"u1"}"#.to_owned()
         } else if stores(&method, &path) && path.contains("/uploads/") {
-            format!(r#"{{"partNumber":{},"etag":"e"}}"#, path.rsplit('/').next().unwrap())
+            crate::checked::tests::part_answer(path.rsplit('/').next().unwrap(), &body)
         } else {
             "{}".to_owned()
         };
@@ -6336,7 +6337,7 @@ pub(crate) mod upload_tests {
                         (201, r#"{"uploadId":"u1"}"#.to_owned())
                     } else if stores(&method, &path) && path.contains("/uploads/") {
                         let k = path.rsplit('/').next().unwrap().to_owned();
-                        if Some(k.as_str()) == fail { (400, String::new()) } else { (200, format!(r#"{{"partNumber":{k},"etag":"e{k}"}}"#)) }
+                        if Some(k.as_str()) == fail { (400, String::new()) } else { (200, crate::checked::tests::part_answer(&k, b"")) }
                     } else {
                         (201, String::new())
                     };
@@ -6515,7 +6516,7 @@ pub(crate) mod upload_tests {
                 if stores(&method, &path) {
                     body = crate::checked::tests::whole(body);
                 }
-                let answer = if path.ends_with("/uploads") { r#"{"uploadId":"u1"}"# } else { r#"{"partNumber":1,"etag":"e"}"# };
+                let answer = if path.ends_with("/uploads") { r#"{"uploadId":"u1"}"#.to_owned() } else { crate::checked::tests::part_answer("1", &body) };
                 log.lock().unwrap().0.push((method, path, body));
                 req.respond(tiny_http::Response::from_string(answer)).ok();
             }
