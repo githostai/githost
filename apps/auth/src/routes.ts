@@ -220,7 +220,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Make a fine-grained token, shown once. A person's: themselves or an administrator, in a session they signed in to (403 for any token, a session a token opened, or a connector). An agent's: itself, its person owner, an owner of its organization (1), an administrator (the caller's Account says it is one, 1), or auth's own issue (an agent's first token, the one full token made here). An organization holds none (422).",
-    rows: { read: 13, written: 10 },
+    // Measured over the API suite: 14 R and 21 W. The writes are the token, its indexes, its audit entry and, for one
+    // that expires, the wake at its end. It also reads each live token once, to hold the account to its cap.
+    rows: { read: 40, written: 25 },
   },
   {
     aspect: "credential",
@@ -239,7 +241,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A person's full-access token, shown once, on their web session's own text: {name, expires}. 403 for any token, and for a session a token opened; it always ends (422 for never).",
-    rows: { read: 13, written: 10 },
+    // Measured over the API suite: 14 R and 21 W. The writes are the token, its indexes, its audit entry and, for one
+    // that expires, the wake at its end. It also reads each live token once, to hold the account to its cap.
+    rows: { read: 40, written: 25 },
   },
   {
     aspect: "device",
