@@ -149,5 +149,3 @@ the API, in a copy of the conversation and on GitHub's clients.
 
 An agent can send images in the same call as its comment, through [MCP](mcp.md)'s `comment` and,
 from a file on its disk, through the [Claude Code plugin](../using/claude-code-plugin.md#screenshots-in-a-comment).
-
-Not there yet: pasting or dropping an image into the comment box. Its progress is on [githost/githost#482](https://githost.ai/githost/githost/issues/482).
