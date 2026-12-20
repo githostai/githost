@@ -10,6 +10,8 @@ const PNG = Buffer.from(
   "base64",
 );
 
+const KIOSK = "The kiosk's screen, blank but for the harbor's logo";
+
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check, seed } = w;
   page.setDefaultTimeout(20_000);
@@ -33,6 +35,19 @@ export default async function walk(w: Walk): Promise<void> {
   };
 
   await page.goto(`${base}/harbor/host/issues/${String(issue)}`);
+  // Until `n` images are in the text, read from outside the page (its policy allows no string
+  // evaluated in it): a refusal said in the box stops the walk with its words.
+  const placed = async (n: number): Promise<void> => {
+    for (let i = 0; i < 60; i++) {
+      const value = await box.inputValue();
+      if ((value.match(/\/images\//g) ?? []).length >= n) return;
+      const refused = form.locator(".md-image-said.md-refused");
+      if (await refused.isVisible())
+        throw new Error(`the upload was refused: ${await refused.innerText()}`);
+      await page.waitForTimeout(500);
+    }
+    throw new Error(`${String(n)} image(s) never reached the text`);
+  };
   const form = page.locator("form", { has: page.locator("#comment-body") });
   const box = form.locator("#comment-body");
   await box.fill("The kiosk's screen this morning:\n");
@@ -56,7 +71,9 @@ export default async function walk(w: Walk): Promise<void> {
   await sentence.waitFor();
   check(
     "it asks what the image shows, focused",
-    await sentence.evaluate("(e) => e === document.activeElement"),
+    await page.evaluate<boolean>(
+      "document.activeElement !== null && document.activeElement.matches('[data-md-alt]')",
+    ),
   );
   check("nothing is in the text yet", !(await box.inputValue()).includes("!["));
   await four("image-ask");
@@ -70,9 +87,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await sentence.fill("The kiosk's screen, blank but for the harbor's logo");
   await sentence.press("Enter");
-  await page.waitForFunction(
-    "document.querySelector('#comment-body').value.includes('/images/')",
-  );
+  await placed(1);
   const md = await box.inputValue();
   check(
     "its Markdown takes the line's place",
@@ -96,9 +111,7 @@ export default async function walk(w: Walk): Promise<void> {
     .getByRole("textbox", { name: /What does receipt\.png show\?/ })
     .fill("The receipt the kiosk printed at 9:40");
   await form.getByRole("button", { name: "Add image", exact: true }).click();
-  await page.waitForFunction(
-    "(document.querySelector('#comment-body').value.match(/\\/images\\//g) || []).length === 2",
-  );
+  await placed(2);
 
   // The comment posted shows the image to its reader.
   await form.getByRole("button", { name: "Comment", exact: true }).click();
@@ -109,7 +122,9 @@ export default async function walk(w: Walk): Promise<void> {
   await img.waitFor();
   check(
     "the comment shows the image",
-    (await img.evaluate("(i) => i.complete && i.naturalWidth === 1")) === true,
+    await page.evaluate<boolean>(
+      `[...document.querySelectorAll("img")].some((i) => i.alt === ${JSON.stringify(KIOSK)} && i.complete && i.naturalWidth === 1)`,
+    ),
   );
 
   // Its comment's ⋯ menu deletes it, after asking, in red.
