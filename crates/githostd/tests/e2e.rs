@@ -1783,6 +1783,35 @@ fn a_turn_the_gateway_refused_at_the_budget_says_so_as_it_sleeps() {
     assert!(!why.contains("API Error"), "the harness's words: {said}");
 }
 
+/// An agent started on a model nobody has: whoever started it hears which name there's no model for,
+/// in githostd's words and not the harness's.
+#[test]
+fn a_model_nobody_has_is_named_as_the_agent_sleeps() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/finn")).unwrap();
+    std::fs::write(
+        r.home.join("agents/finn/.fake-claude.json"),
+        json!({ "answer": { "isApiErrorMessage": true, "apiErrorStatus": 404,
+            "message": { "model": "<synthetic>", "content": [{ "type": "text",
+                "text": "words of the harness" }] } } })
+        .to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test",
+        "model": "claude-opus-55", "effort": "medium" });
+    fake.push_job(json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f1", 60)["ok"], true);
+    let (_, _, said) = fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-finn-1/state" && c.2["state"] == "asleep"
+    });
+    assert_eq!(said["cause"], "no-model", "{said}");
+    let sentence = "There's no model named claude-opus-55 that it can use.";
+    assert_eq!(said["message"], sentence, "{said}");
+    assert_eq!(said["why"], format!("its last turn failed: {sentence}"));
+}
+
 #[test]
 fn a_slow_clone_holds_up_no_other_agents_stop_or_credential() {
     let fake = Fake::start();

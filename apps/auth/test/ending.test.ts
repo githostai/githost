@@ -353,6 +353,34 @@ void describe("ending: a failure in a notice, in plain words", () => {
       "fund",
     );
   });
+  void it("names the model there isn't, on the session and in the notice", () => {
+    const sentence = "There's no model named claude-opus-55 that it can use.";
+    for (const cause of [null, "no-model"]) {
+      const e = endingOf(
+        asleep({
+          wakeRefused: "failed: its last turn failed: " + sentence,
+          cause,
+        }),
+      );
+      assert.equal(e?.cause, "no-model");
+      assert.equal(
+        e.why,
+        "there's no model named claude-opus-55 that it can use",
+      );
+      assert.equal(e.next, "restart");
+    }
+    const told = (detail: string) =>
+      toldOf({ moment: "failed", why: "turn", until: null, detail, by: null });
+    assert.deepEqual(told(sentence), {
+      words:
+        "stopped: there's no model named claude-opus-55 that it can use. Start it again on another",
+      act: "start",
+    });
+    assert.equal(
+      told("Its model wasn't found.").words,
+      "stopped: its model wasn't found. Start it again on another",
+    );
+  });
   void it("says a stop nothing confirmed may still be running, and opens its sessions", () => {
     const stopped = (detail: string | null) =>
       toldOf({

@@ -1055,6 +1055,17 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "views",
     method: "GET",
+    path: "/views/public",
+    // Web only, for anyone: ids its home last knew were public, which web asks each as nobody.
+    accepts: [service(["web"], "public-work")],
+    subrequests: 0,
+    summary:
+      "The public repositories an agent homed here last acted in, newest first, at most 4 (?accountId=): {repoIds}, from the last 90 days, among this Tenant's own and those elsewhere it was added to. For its page signed out.",
+    rows: { read: 1100, written: 0 },
+  },
+  {
+    aspect: "views",
+    method: "GET",
     path: "/views/activity",
     accepts: [principal],
     subrequests: 0,
