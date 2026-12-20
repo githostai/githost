@@ -3577,7 +3577,7 @@ describe("the issue tools", () => {
     const r = await callTool(w, w.accounts.person.token, "comment", {
       repo: "mona/kiosk",
       number: 7,
-      markdown: "Before: ![The old header](image:1)",
+      markdown: "Before: ![The old header](image:1), written `![…](image:1)`",
       images: [
         { content_base64: png, alt: "The old header" },
         { content_base64: png, alt: "The [new] header" },
@@ -3594,10 +3594,11 @@ describe("the issue tools", () => {
       new RegExp(
         "^Before: !\\[The old header\\]\\(https?://[^)]+/mona/kiosk/images/" +
           ids[0] +
-          "\\)\\n\\n",
+          "\\), written ",
       ),
     );
     expect(body).toContain("![The \\[new\\] header](");
+    expect(body).toContain("written `![…](image:1)`");
     expect(body.endsWith("/mona/kiosk/images/" + ids[1] + ")")).toBe(true);
   });
 

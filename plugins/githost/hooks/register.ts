@@ -4506,6 +4506,7 @@ export async function withImageFiles(
     typeof r === "string" ? r : r.base64;
   // Every file's size first, so nothing is read when the call can't carry them all.
   let total = 0;
+  const sizes = new Map<number, number>();
   for (const [n, image] of images.entries()) {
     if (!isObj(image) || typeof image.path !== "string") continue;
     const at = `images[${String(n)}] (${image.path})`;
@@ -4517,6 +4518,7 @@ export async function withImageFiles(
       return {
         deny: `githost: ${at} can't be read here: give the image file's absolute path.`,
       };
+    sizes.set(n, size);
     total += size;
     if (total > MAX_IMAGE_FILES_BYTES)
       return {
@@ -4531,22 +4533,24 @@ export async function withImageFiles(
     }
     const { path, ...rest } = image;
     const at = `images[${String(n)}] (${path})`;
-    const read = async (length?: number) =>
-      bytesOf(
-        await $.fs.read(
-          path,
-          length === undefined
-            ? { as: "bytes" }
-            : { as: "bytes", offset: 0, length },
-        ),
-      );
+    const size = sizes.get(n) ?? 0;
+    const read = async (length: number) =>
+      bytesOf(await $.fs.read(path, { as: "bytes", offset: 0, length }));
+    const decoded = (b64: string) =>
+      Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
     try {
-      const head = Uint8Array.from(atob(await read(12)), (c) =>
-        c.charCodeAt(0),
-      );
-      if (!isImageHead(head))
+      // Its first bytes alone, so a file that isn't an image is never read whole.
+      if (!isImageHead(decoded(await read(12))))
         return { deny: `githost: ${at} isn't a PNG, JPEG, GIF or WebP.` };
-      out.push({ ...rest, content_base64: await read() });
+      // Then at most what its size said, and one byte more to see that it hasn't grown, and the
+      // bytes that are sent are checked again: the file may have changed since it was looked at.
+      const whole = await read(size + 1);
+      const bytes = decoded(whole);
+      if (bytes.length > size || !isImageHead(bytes))
+        return {
+          deny: `githost: ${at} changed while it was being read. Send it again once it's written.`,
+        };
+      out.push({ ...rest, content_base64: whole });
     } catch {
       return {
         deny: `githost: ${at} can't be read here: give the image file's absolute path.`,

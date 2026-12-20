@@ -73,7 +73,7 @@ void test("a path becomes the file's bytes, with its alt; an image given as byte
   // Its head first, then the whole of it.
   assert.deepEqual(d.reads, [
     { path: "/w/shot.png", length: 12 },
-    { path: "/w/shot.png", length: undefined },
+    { path: "/w/shot.png", length: PNG.length + 1 },
   ]);
 });
 
@@ -89,13 +89,13 @@ void test("a call with no image files is answered as it came, reading nothing", 
 
 void test("a file that isn't an image is refused after its first bytes, and never sent", async () => {
   const d = disk({
-    "/home/me/.env": new TextEncoder().encode("TOKEN=secret\n"),
+    "/w/.env": new TextEncoder().encode("TOKEN=secret\n"),
   });
-  const sent = await withImageFiles(d, { images: [{ path: "/home/me/.env" }] });
+  const sent = await withImageFiles(d, { images: [{ path: "/w/.env" }] });
   assert.ok(
     "deny" in sent && sent.deny.includes("isn't a PNG, JPEG, GIF or WebP"),
   );
-  assert.deepEqual(d.reads, [{ path: "/home/me/.env", length: 12 }]);
+  assert.deepEqual(d.reads, [{ path: "/w/.env", length: 12 }]);
 });
 
 void test("a missing file, and images past the request's room, are refused with what to do", async () => {
@@ -108,4 +108,17 @@ void test("a missing file, and images past the request's room, are refused with 
     images: [{ path: "/a.png" }, { path: "/b.png" }],
   });
   assert.ok("deny" in big && big.deny.includes("REST API"));
+});
+
+void test("a file that grew, or stopped being an image, since its size was read is refused", async () => {
+  const files: Record<string, Uint8Array> = { "/w/shot.png": PNG };
+  const d = disk(files);
+  const stat = d.fs.stat;
+  d.fs.stat = async (path: string) => {
+    const st = await stat(path);
+    files["/w/shot.png"] = Uint8Array.from([...PNG, 9, 9, 9]);
+    return st;
+  };
+  const sent = await withImageFiles(d, { images: [{ path: "/w/shot.png" }] });
+  assert.ok("deny" in sent && sent.deny.includes("changed while"));
 });

@@ -24,7 +24,7 @@ const IMAGES_SCHEMA = {
   type: "array",
   maxItems: MAX_IMAGES,
   description:
-    "Up to 4 images to show in the text (PNG, JPEG, GIF or WebP; about 3 MB together through MCP; a larger one goes through REST's `POST /api/v3/repos/:owner/:repo/images`). Each is stored with the repository and seen only by those who may read it. Write `![what it shows](image:1)` where the first one goes; any you don't place is added at the end.",
+    "Up to 4 images to show in the text (PNG, JPEG, GIF or WebP; about 3 MB together through MCP; a larger one goes through REST's `POST /api/v3/repos/:owner/:repo/images`). Each is stored with the repository the text is written in, and seen only by those who may read it. Write `![what it shows](image:1)` where the first one goes; any you don't place is added at the end.",
   items: {
     type: "object",
     properties: {
@@ -107,21 +107,29 @@ function imageMarkdown(alt: string, url: string): string {
 }
 
 /**
- * `body` with each image shown: `(image:N)` replaced by the Nth image's address, and every image it
- * didn't place added at its end, in order. A number past the images stays as written.
+ * `body` with each image shown: `(image:N)` replaced by the Nth image's address (but in code), and
+ * every image it didn't place added at its end, in order. A number past the images stays as written.
  */
 function placeImages(
   body: string,
   placed: readonly { readonly url: string; readonly alt: string }[],
 ): string {
   const used = new Set<number>();
-  const text = body.replace(/\(image:(\d{1,2})\)/g, (whole, n: string) => {
-    const i = Number(n) - 1;
-    const image = placed[i];
-    if (image === undefined) return whole;
-    used.add(i);
-    return "(" + image.url + ")";
-  });
+  // Code (fenced blocks and inline spans) is left as written: it may be about the syntax itself.
+  const text = body
+    .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/)
+    .map((part, k) =>
+      k % 2 === 1
+        ? part
+        : part.replace(/\(image:(\d{1,2})\)/g, (whole, n: string) => {
+            const i = Number(n) - 1;
+            const image = placed[i];
+            if (image === undefined) return whole;
+            used.add(i);
+            return "(" + image.url + ")";
+          }),
+    )
+    .join("");
   const rest = placed
     .filter((_, i) => !used.has(i))
     .map((p) => imageMarkdown(p.alt, p.url));
