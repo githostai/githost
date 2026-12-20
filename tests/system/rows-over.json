@@ -21,9 +21,9 @@
       "why": "measured 90 R / 25 W past its class's floor, over its design figure of 30 / 15 (2026-12-19): fix the use, or raise its ceiling with the case"
     },
     "AccountDomain POST /session/usage": {
-      "read": 56,
-      "written": 33,
-      "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case"
+      "read": 58,
+      "written": 35,
+      "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case. Plus each writer's mark, so a turn counts once however late (githost/githost#541): a key read and a write for each process a report names, one as the plugin sends them, with one more of each to spare"
     },
     "AccountDomain POST /usage/claude": {
       "read": 95,

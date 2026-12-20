@@ -292,7 +292,10 @@ void describe("requests", () => {
     ]);
     await r.code.tags("acme/widgets");
     assert.equal(r.sent.length, 3);
-    assert.deepEqual(joins.calls.slice(3), ["releases:acme/widgets:main,dev"]);
+    assert.deepEqual(joins.calls.slice(3).sort(), [
+      "people:x@example.com,2+bot@noreply.githost.example",
+      "releases:acme/widgets:main,dev",
+    ]);
   });
 });
 
