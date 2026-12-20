@@ -10,7 +10,7 @@ import type * as Account from "../account/account.ts";
 import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
-import type { Place } from "./ending.ts";
+import { causeOfText, type Place } from "./ending.ts";
 
 /** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
 const KEEP_SESSIONS = 200;
@@ -283,6 +283,21 @@ function waitsOnBudget(
     session.state === "asleep" &&
     session.wakeRefused !== null &&
     /budget is spent/i.test(session.wakeRefused)
+  );
+}
+
+/**
+ * Whether a live session is asleep only for want of a Claude secret it can use: githost's own door
+ * refused its turn (githostd's cause.rs, NoKey), or a message's wake since. Starting it again once there's one wakes it where it
+ * stopped, as a message does.
+ */
+function waitsOnKey(
+  session: Pick<SessionView, "state" | "wakeRefused">,
+): boolean {
+  return (
+    session.state === "asleep" &&
+    session.wakeRefused !== null &&
+    causeOfText(session.wakeRefused) === "no-key"
   );
 }
 
@@ -1423,7 +1438,14 @@ export type {
   SessionFailed as Failed,
   SessionFailedWhy as FailedWhy,
 };
-export { MAX_FAILED_DETAIL, failedOf, refusalOf, waitsOnBudget, wordsOf };
+export {
+  MAX_FAILED_DETAIL,
+  failedOf,
+  refusalOf,
+  waitsOnBudget,
+  waitsOnKey,
+  wordsOf,
+};
 export {
   MAX_REST_ON,
   NO_SESSION,

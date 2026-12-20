@@ -51,6 +51,7 @@ void describe("a failed turn's cause", () => {
       "Credential",
       "TurnRefused",
       "NoModel",
+      "NoKey",
     ]) {
       const sentence = new RegExp(
         "Cause::" + cause + ' => "([^"]+ [^"]+)"',
