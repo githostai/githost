@@ -37,7 +37,7 @@ Actions page's **Secrets and variables**. The same is in the API, as
   under it, the path itself included: `GET /v1/deliveries/**` covers `/v1/deliveries` and
   `/v1/deliveries/42/attempts` (a key saved before this change with `/x/**` reaches `/x` itself now too). With a list, githost stops any other request that uses the key and says
   why, and whoever uses it never has the key. With **Any request**, whoever uses it can do
-  everything the key can, and may be able to get the key itself, so first make a key at the
+  everything the service lets the key do, making new keys there among it, and may be able to get the key itself, so first make a key at the
   service that can do only what's needed.
 - **Workflows in this repository,** never ticked for you: see [below](#workflows).
 
