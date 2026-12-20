@@ -18,6 +18,7 @@ import TitleText from "../TitleText.astro";
 import ItemState from "./ItemState.astro";
 import DeleteItem from "./DeleteItem.astro";
 import PickBar from "./PickBar.astro";
+import ProjectOwners from "./ProjectOwners.astro";
 import { cursorLinks, withCursor } from "../../lib/cursor-trail";
 import { orgPath, profilePath } from "../../lib/format";
 import { flash } from "../../lib/page";
@@ -46,6 +47,7 @@ const counted = total === 1 ? "1 archived item" : `${total.toLocaleString("en-US
   <div class="pja stack">
     <PageHeader title="Archived items" description={`Archived items leave ${project.title}’s views and keep their values.${can ? " Restore one to put it back where it was." : ""}`} />
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    {p.read.unasked && <ProjectOwners action={here} reload />}
     {(total > 0 || searching) && (
       <form class="pja-search" role="search" method="get" action={p.path}>
         <label for="pja-query" class="sr-only">Search archived items</label>
@@ -57,7 +59,7 @@ const counted = total === 1 ? "1 archived item" : `${total.toLocaleString("en-US
       p.at.cursor !== undefined ? (
         <Blankslate level={2} icon="archive" title="Nothing more here"><a href={list}>Back to the latest archived</a>.</Blankslate>
       ) : searching ? (
-        <Blankslate level={2} icon="search" title="No archived items match this search">Try other words, or <a href={p.path}>see them all</a>.</Blankslate>
+        <Blankslate level={2} icon="search" title={p.read.unasked ? "No archived items match this search so far" : "No archived items match this search"}>Try other words, or <a href={p.path}>see them all</a>.</Blankslate>
       ) : (
         <Blankslate level={2} icon="archive" title="Nothing is archived">{can ? <>To archive an item, open its menu in <a href={p.base}>{project.title}</a>, or check several in a table.</> : <>Items archived from <a href={p.base}>{project.title}</a> show here.</>}</Blankslate>
       )

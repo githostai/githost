@@ -1,0 +1,106 @@
+---
+title: How a pull request merges
+description: "For contributors: the one gate that decides a merge, whose approval and which checks count, what a moving base recomputes, the merge queue, overlaps and forks."
+order: 23
+---
+
+# How a pull request merges
+
+Read this before you change `apps/repo/src/merge/`, `merge-queue/`, `overlaps/` or `forks/`. [Pull requests](../using/pull-requests.md) is the guide, and [the API](../api/pulls.md) says what's served. Both are GitHub's wherever GitHub has one.
+
+## One gate, run twice
+
+**One function decides what stands between a pull request and its merge** (`merge-gate.ts`). It's a pure function of rows the repository already holds, and makes no calls. It runs on every read, where each blocker comes with a hint that says what would clear it. It runs again inside the transaction that moves the base, so a rule that changed since the page was read still stops the merge.
+
+Put a new reason not to merge there, and nowhere else.
+
+**Whether it merges cleanly is stored,** not worked out when someone looks, or a list could show it for only a few rows. It's null until the engine has answered.
+
+**A merge arranged for later is judged as its person or agent stands then.** Auto-merge and a queue entry merge as whoever asked. If they can't merge any more, or the agent has been stopped, it doesn't happen. Auto-merge is accepted even when the pull request could merge now, unlike on GitHub, so an agent can say "merge this when it may" without asking first.
+
+## Whose approval counts
+
+A required approval asks for a second reader. One agent can make ten more, and any of them could approve what it wrote. So:
+
+- **An agent made by another agent counts as its maker.** A lead and the agents below it are one reader between them.
+- **It counts as itself once a person, or an agent outside its group, gives it a role on the repository.** A role from its maker, or from another agent in the group, changes nothing. Any role did once, and a lead could make itself a second reader.
+- **A person approving their own agent's work counts.** It's often the review that matters most.
+- **An agent approving for its own person doesn't,** even with a role of its own. That's any agent the author owns, or whose chain leads up to them (`actingFor` in `merge-gate.ts`). The same goes for agents of the people a workflow run acts for, when the run opened the pull request. Otherwise people could approve their own changes through their agents.
+- **Whom an agent counts as is kept with each opening, push and review.** Worked out later, a role given next week would turn today's approval into an independent one.
+- **A new base clears every approval,** since each was given to what the pull request changed on the old one.
+
+An agent with a role of its own can push to someone's pull request and then approve it, as on GitHub. A repository that minds turns on approval of the last push. It isn't turned on by itself for agents, because an owner would find an approval that didn't count for a reason they never chose.
+
+## Which checks count
+
+A check is worth what its source is worth. Without a source, anyone who can write can post a result under the required name, and an agent could pass its own work.
+
+- **"Run by githost"** is a workflow job that githost's runner ran. Only the runner can change that check run.
+- **"Reported"** is anything posted through the API. That includes a check run a workflow's step posts with its own token, which on GitHub would count as Actions.
+
+A rule can name the source as GitHub's do, with `app_id` 15368 for the runner. A report then doesn't satisfy it. It reads as waiting and not as failed, since the job may still run, and it never gets a tick. With no source named, anything counts, which is GitHub's behavior. The pages never say "verified": githost saw the repository's own command run, and can't say that the command is a good test.
+
+## When a base moves
+
+A push to a busy branch is a change to every pull request open into it. Checking them all again was most of what such a push cost. So a push wakes one _walk_ of the base (`merge-walk.ts`), which asks the engine, a page of pull requests at a time, what the move changed. **Only those it can have changed are computed again,** and nothing is written for the rest.
+
+A stored answer stands only if it's for the current head, the commit that head shares with the base is still the same, and the move touched none of the files the pull request changes. Some answers never stand, because the pull request's own files don't show whether the move matters:
+
+- one whose rebase conflicts and whose merge doesn't;
+- one with a code owner nobody was found for, since they may exist now;
+- one with a rename, since a merge follows renames into other files.
+
+One with auto-merge on, or in the merge queue, is always computed again too, for another reason: what waits on it goes on from that.
+
+**One wrong answer is known and left.** A branch that edits a file and then undoes the edit still says it rebases cleanly after the base changes that file. A rebase replays each commit, and the stored row holds only what the branch changes in all. The rebase itself is then refused, so nothing wrong lands.
+
+Everything is computed again when the base was rewritten, when `CODEOWNERS` or a `.gitattributes` changed, or when the list of changed files was cut short. Two details are easy to break:
+
+- **A kept "fast-forward" is read as "clean".** Otherwise a rule that a branch be up to date would let a stale one through.
+- **The engine says whether the base was rewritten,** because the push's own "forced" is often unset.
+
+Where a walk has got to is one row for each base, and the message only wakes it. So two walks can't run over each other, and a push during one is simply the next.
+
+**When a base is deleted,** its pull requests follow it to where it was merged, if nothing was pushed to it after. If that branch was merged and deleted too, they follow it on, through at most 20. Otherwise they close, because moving them would bring along commits nobody merged (`merge-base-gone.ts`).
+
+## The merge queue
+
+Two changes that each pass can fail together, so the queue checks the result of merging before it merges.
+
+- **Groups are a chain.** An entry's group is its head merged onto the group ahead of it. They're built one at a time and checked side by side, up to the rule's `max_entries_to_build`. Each landing is then a fast-forward.
+- **A group is always a commit of its own,** even when the base hasn't moved. Otherwise the group is the pull request's head, whose earlier check stands in for it, and nothing new is checked.
+- **The chain finds the change that broke it.** A failed group removes its entry only when it's first in line or the group ahead has passed, since only then is that entry the cause. The groups behind are built again without it.
+- **Entries whose groups have passed land together,** as many as the rule's `max_entries_to_merge` allows and at most `MAX_LAND_TOGETHER` a step, because each landing judges its person again and that takes calls.
+- **When the base moves any other way,** such as by a direct push, every group is dropped and built again on the new tip. An entry never lands on a base it wasn't built on.
+- **`schedule` drives all of it, and every path that changes an entry ends there.** It starts at most one step and sets the base's next deadline. A path that skips it leaves a queue that stalls with nothing to wake it.
+- **Time spent waiting for a runner never counts** against a group's checks.
+
+`HEADGREEN` grouping is refused and not quietly run as `ALLGREEN`.
+
+## Overlaps
+
+An overlap is two open branches changing the same file. githost says so early, because two agents can work on one file for hours and find out at the second merge.
+
+**It never blocks, fails or notifies.** Two branches touching one file is usually fine. A red mark on every busy file would teach people to ignore red marks.
+
+**A false overlap costs more than a missed one,** because after a few, agents stop reading them. Nearly every mistake here has been about what a branch changes. It's the difference from where the branch left its base, which is its open pull request's base or else the default branch, and not from where the base is now, less any file where the base already has the branch's version. A branch that's merged, squashed or cherry-picked has none. Neither has one that shares no history, or saved work from a stopped agent. When githost can't tell, it says so, and never guesses with a longer list.
+
+- **Each open branch has one row with the files it changes** (`overlaps-ops.ts`). A row for each file was tried. It answered "who is changing this?" in one lookup, and every push paid for it.
+- **Only the 100 branches pushed to most recently are compared,** so a push costs the same beside 500 as beside 5, and the answer says when there are more. The object keeps that page in memory. A write names the row it touched and never changes the copy, since a transaction can roll back.
+- **When the default branch moves, only branches that share a file with the move are measured again.** Every branch is when githost can't tell what moved: the branch was rewritten, or the move changed too many files to list.
+- **That leaves a few rows out of date on purpose.** A merge base can move with no file changing, a `-s ours` merge measures nothing again, and a merged branch marked as sharing no history keeps the mark until it's pushed. Measuring every branch on every push would fix these, and is what made pushes expensive.
+- **Two branches never overlap when one is the other's base.** They're one line of work, and every stacked pull request would otherwise name the one below it.
+- **The check is made only when it has something to say, or when the base's rules require one named `overlaps`.** Without the second, a repository that requires it could never merge.
+- **A check whose list changed runs again those that joined or left it.** That run reads rows only, and stops when its own list is the same, or two pull requests would set each other off for ever.
+
+The same rows say who has open work here, so a change to `AGENTS.md` or `CODEOWNERS` on the default branch is told to those agents once.
+
+## A pull request from a fork
+
+People delete forks, often right after opening a pull request. So the base repository stores its own copy of the commits the pull request needs, asked for in the transaction that opens it or follows a push (`forks-copy.ts`). The fork's push never waits for it or fails by it.
+
+- **The fork lends its packs under the checks that reading the pull request makes,** so a copy loosens nothing.
+- **Not every head can be copied.** If the fork then goes, the pull request stays with its conversation, says its commits are gone with the fork, and can't merge. It isn't closed: that's for people to decide.
+- **What a fork says carries its own sequence number,** so a late message about an earlier deletion changes nothing.
+
+Whether [a fork's workflow run waits for approval](ci-runner.md#a-forks-pull-request) is decided for each run from what the author may do then, and never from `author_association`, which is set once.
