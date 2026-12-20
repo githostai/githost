@@ -1,4 +1,4 @@
-// A reader's admission (program design/engine-reads.md §5): builds weighed by their memory, at
+// A reader's admission: builds weighed by their memory, at
 // most a budget in flight, a short queue past it. This is the reader object's fast pre-check, not
 // the bound: an object's memory resets on a deploy while its Container's builds run on, so the
 // engine process's own gate (eng-flight's) is what holds. Pure: time and timers come from outside.
@@ -136,7 +136,7 @@ function defaultTimer(ms: number, done: () => void): () => void {
 }
 
 /**
- * Rooms held for flights until each ends (program clone-via-r2.md): a flight's head answers at
+ * Rooms held for flights until each ends: a flight's head answers at
  * once, and its room goes back when a follow sees it end, or at `capMs` from the head at most. A
  * second hold of a flight already held gives its room back at once: the engine builds it once.
  * Memory only, as Admission is: a reset forgets both together.

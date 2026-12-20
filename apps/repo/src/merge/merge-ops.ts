@@ -254,7 +254,7 @@ function computeParams(
   readonly head: Repo.Oid;
   readonly tip: Repo.Oid;
   readonly owners: boolean;
-  /** The head is a fork's, not stored here: the engine counts what a merge would carry (forks.md, "Merge"). */
+  /** The head is a fork's, not stored here: the engine counts what a merge would carry. */
   readonly carry: boolean;
 } | null {
   const { sql } = access.context;

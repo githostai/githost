@@ -1,6 +1,6 @@
 // The agents and tree aspects' wire types: an owner's agents, kept in the owner's own object, and
 // who made whom. An owned agent has no directory row: its name is UNIQUE among the owner's live
-// agents, and its id comes from a block the owner takes from the directory (design/directory.md).
+// agents, and its id comes from a block the owner takes from the directory.
 
 import type { OrgsWithoutOwner } from "@githost/directory/org-owners";
 import { EFFORTS, isModelName } from "@githost/lib/agent-model";
@@ -33,7 +33,7 @@ interface AgentsKey {
 /**
  * An agent's grant: the most it may do, set by whoever made it, in a fine-grained token's shape. A
  * ceiling on the agent, never a widening: each Domain intersects it with what its rows allow. It
- * rides in the agent's principal seal with its version (system-design.md, the claims section).
+ * rides in the agent's principal seal with its version.
  */
 interface AgentsGrant {
   readonly scopes: Readonly<Record<string, "read" | "write">>;
@@ -316,8 +316,9 @@ type TreeCascade =
 /**
  * Why an agent is stopped. Someone stopped it: it may read and save its work until it's started
  * again (src/stop/). Or its creator left: an organization's agent does at most what each of its
- * chain may there, so when the person its chain starts from leaves, it can do nothing, until an owner
- * adopts it or they rejoin. That one is asked of the organization's Tenant each time, never kept.
+ * chain may there, so when the person its chain starts from leaves, it can do nothing, and the
+ * organization stops it (SessionOps.stopCreatorLeft) until an owner adopts it or starts it again. Until
+ * that stop is here, the organization's Tenant is asked.
  */
 type TreeStopped =
   | {

@@ -1,4 +1,4 @@
-// The session aspect's contract (program design/mcp.md, "SessionDomain"): one Durable Object per MCP
+// The session aspect's contract: one Durable Object per MCP
 // session, named by the random id initialize returns in Mcp-Session-Id. It replaces the gateway's
 // AUTH_SECRET-sealed id. A session never authenticates anything: every request still presents its
 // bearer, and the session answers only a request whose seal names the principal that opened it.
@@ -67,7 +67,7 @@ interface SessionDomainAccess {
 const SESSION_ID = /^[A-Za-z0-9_-]{43}$/;
 /** A client's name, cut to this many characters (as the gateway's sealed id did). */
 const MAX_CLIENT_NAME = 100;
-/** How long a session lives unused: the connector's tokens last as long (design/mcp.md). */
+/** How long a session lives unused: the connector's tokens last as long. */
 const SESSION_IDLE_MS = 30 * 86_400_000;
 /** lastSeen is written at most this often, so a burst of requests writes once. */
 const SEEN_WRITE_MS = 60_000;

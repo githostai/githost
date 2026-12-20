@@ -100,7 +100,7 @@ CREATE TABLE TranscriptWholeMark (
   markedAt INTEGER NOT NULL
 );
 
--- A transcript's last few bytes as stored (program projects/platform/issues/secret-scanning.md): the
+-- A transcript's last few bytes as stored (githost's wiki, How-a-leaked-githost-token-is-stopped): the
 -- next append is scanned with them, so a credential split across two appends is still found.
 -- `endsAt` is the offset they end at: an append that starts anywhere else scans alone.
 CREATE TABLE TranscriptTail (

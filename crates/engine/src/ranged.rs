@@ -673,8 +673,8 @@ pub(crate) fn index_key(key: &str) -> Option<String> {
 }
 
 /// Store the index at `idx` of the pack under `key`, beside it in R2, trying twice, 400 ms apart. Every listed
-/// pack needs its index there, or each cold reader downloads and indexes the whole pack
-/// (engine-reads.md I1), so a caller that stores a pack fails, and takes the pack back, when this
+/// pack needs its index there, or each cold reader downloads and indexes the whole pack,
+/// so a caller that stores a pack fails, and takes the pack back, when this
 /// does. A key that isn't a pack's has no index, and is Ok.
 pub(crate) fn store_index(cfg: &Cfg, key: &str, idx: &Path) -> Res<()> {
     let Some(k) = index_key(key) else { return Ok(()) };
@@ -1106,7 +1106,7 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
-    /// A pack already in R2 (push-via-r2.md): read from there, only its index written, nothing
+    /// A pack already in R2: read from there, only its index written, nothing
     /// deleted, and asked again (a retry after a cut) the same answer, with one index.
     #[test]
     fn a_stored_pack_is_received_from_r2_and_answers_the_same_when_asked_again() {
@@ -1574,6 +1574,42 @@ mod tests {
             ("hunks", json!({"head": c, "base": tip, "mergeBase": true, "comments": [{"path": "w.txt", "line": 1}]}), true),
         ];
         narrowed_equals_whole(&root, &src, &vis, &[&p], &[&c, &p_tree, &c_tree, &one, &two], &reads);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Where no pack holds a commit between the two, the merge base isn't known: the read fails, and
+    /// is never answered as "no common ancestor", which the code cache would keep.
+    #[test]
+    fn a_merge_base_walk_that_misses_a_commit_everywhere_fails_the_read() {
+        use serde_json::json;
+        let root = scratch("missed-walk");
+        let (src, vis, tip) = repository(&root, 5, &[]);
+        let tree = line(&src, &["rev-parse", &format!("{tip}^{{tree}}")], b"");
+        let p = line(&src, &["commit-tree", &tree, "-p", &tip, "-m", "p"], b"");
+        let c = line(&src, &["commit-tree", &tree, "-p", &p, "-m", "c"], b"");
+        let base = root.join("more");
+        let id = line(&src, &["pack-objects", "-q", base.to_str().unwrap()], format!("{c}\n").as_bytes());
+        let more = root.join(format!("more-{id}.pack"));
+        let file = |p: &Path| std::fs::read(p).unwrap();
+        let (url, _log, _) = gateway(HashMap::from([
+            ("r/vis.pack".to_owned(), file(&vis)),
+            ("r/vis.idx".to_owned(), file(&vis.with_extension("idx"))),
+            ("r/more.pack".to_owned(), file(&more)),
+            ("r/more.idx".to_owned(), file(&more.with_extension("idx"))),
+        ]));
+        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let status = |action: &str, o: serde_json::Value| {
+            let mut body = json!({"repo": "r", "packs": ["r/vis.pack", "r/more.pack"]});
+            body.as_object_mut().unwrap().extend(o.as_object().unwrap().clone());
+            match crate::code::handle(&cfg, action, &serde_json::to_vec(&body).unwrap(), None) {
+                crate::api::Out::Json(s, _) => s,
+                _ => 200,
+            }
+        };
+        assert_eq!(status("compare", json!({"base": tip, "head": c})), 500);
+        assert_eq!(status("diff", json!({"head": c, "base": tip, "stats": true})), 500);
+        // The next read on this thread, which needs no walk past the gap, is answered.
+        assert_eq!(status("tree", json!({"commit": c, "path": ""})), 200);
         std::fs::remove_dir_all(&root).ok();
     }
 

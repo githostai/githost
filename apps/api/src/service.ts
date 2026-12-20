@@ -499,10 +499,14 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
   // read of the directory, for a name that could be one's. It goes on as a repository that never was,
   // under a name none can have, so every route answers it exactly as it answers one: an answer of
   // its own would differ where a route asks a signed-out caller to sign in, and say the wiki is there.
+  // Kept tips (archived-refs, ours, not GitHub's) do take a wiki: a force push to one keeps the tip it
+  // replaced and says to have an administrator remove it. They find it by name as any repository, with
+  // no read more, and its own Repo object decides who may, on its repository's roles (repo/can.ts).
   if (
     a === "repos" &&
     b !== undefined &&
     c !== undefined &&
+    s[3] !== "archived-refs" &&
     /\.wiki$/i.test(c) &&
     // Not again for the name it goes on under, so a wiki asks the directory as often as any `.wiki` name.
     !c.startsWith("~") &&

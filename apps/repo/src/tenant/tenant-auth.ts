@@ -1,8 +1,8 @@
 // Who may call a Tenant route, from the claims verified at its edge. A route either takes service
 // claims (requireService, by issuer and purpose) or a principal's seal, and a principal's authority
 // here comes from this Tenant's own rows: the person whose Tenant it is, an org's owners and
-// members, a repository's admins by the one rule. Site administration isn't sealed (system-design.md,
-// claims): an admin's action on repo's state arrives as auth's service claim for purpose `admin`.
+// members, a repository's admins by the one rule. Site administration isn't sealed: an admin's
+// action on repo's state arrives as auth's service claim for purpose `admin`.
 import type { Principal as ClaimsPrincipal } from "@githost/lib/claims";
 import type * as Directory from "./directory/directory.ts";
 import { isAgentId } from "@githost/directory/read";
