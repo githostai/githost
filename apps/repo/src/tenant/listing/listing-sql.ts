@@ -152,8 +152,7 @@ function modelsOf(text: string | null): readonly string[] | null {
 type GoalSaid = {
   readonly claimed: Listing.GoalClaim["evidence"] | null;
   readonly call: Listing.GoalCall | null;
-  /** The goal's version: absent in what was kept before it was. */
-  readonly version?: number | null;
+  readonly version: number | null;
 };
 
 function goalOf(r: Row): Listing.Goal | null {
