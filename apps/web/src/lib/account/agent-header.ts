@@ -181,6 +181,9 @@ export function headerOf(
         ? `${agentPath(login)}?goal=1#goal`
         : null,
   };
-  // Said only between turns: a turn under way has moved past the rest it last said.
-  return { ...head, resting: head.state.state === "asleep" ? a.resting : null };
+  // Said only between turns, its session asleep and the header saying so ("Done for now", never
+  // Waking or a stop): a turn under way has moved past the rest it last said.
+  const between =
+    sessions?.compact.state === "asleep" && head.state.state === "done";
+  return { ...head, resting: between ? a.resting : null };
 }
