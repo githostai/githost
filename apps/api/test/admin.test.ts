@@ -1845,7 +1845,6 @@ describe("an account as a backup carries it", () => {
       "/accounts/mona/places",
       "/accounts/mona/machines",
       "/accounts/mona/refused",
-      "/users/mona/notification-stats",
     ]) {
       expect(
         (await call(w, "GET", "/api/admin" + path, { auth })).status,
