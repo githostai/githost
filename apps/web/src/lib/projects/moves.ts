@@ -166,7 +166,7 @@ export interface RawSet {
 }
 
 /**
- * `op=set`, as roadmap-ux's RoadmapLayout and a table's cell post it: one `value:<fieldId>` per
+ * `op=set`, as RoadmapLayout and a table's cell post it: one `value:<fieldId>` per
  * field (a date YYYY-MM-DD, an option's or iteration's id, a number, text; empty clears it), and
  * `clear=1` to clear every field the form names. A form that shows several fields may say what each
  * held as it was drawn, `was:<fieldId>`: a value posted unchanged is left out, so the write and its

@@ -19,7 +19,7 @@ interface Props {
 }
 const { people, author, owners } = Astro.props;
 const participants = [...new Map(people.map((u) => [u.login, u])).values()];
-// Whom an agent acts for, said only where it isn't obvious: not in its owner's own repository (#392).
+// Whom an agent acts for, said only where it isn't obvious: not in its owner's own repository (program#392).
 const said = (login: string): string | undefined => {
   const o = owners.get(login);
   return o === undefined || ownerObvious(o, Astro.params.owner, Astro.locals.me) ? undefined : o;

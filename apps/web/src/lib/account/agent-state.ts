@@ -47,8 +47,8 @@ export interface AgentStateFacts {
 }
 
 /**
- * How fast an agent answers when it's reached (githost#145, product-head's promise; the numbers
- * are read from projects/architecture/liveness.md, and change here only): its first act within
+ * How fast an agent answers when it's reached (githost#145; these numbers are
+ * said on the pages, so they change here only): its first act within
  * `typicalMs` typically, `worstMs` at worst. A note past the first reads "on its way"; past the
  * second, githost failed to bring it back, and says so.
  */
