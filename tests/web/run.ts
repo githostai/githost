@@ -6984,6 +6984,43 @@ jobs:
   );
 
   await check(
+    "Images in comments: pasted into a comment, shown to whoever may read the repository, to nobody else, and deleted by their uploader",
+    async () => {
+      const R = "/acceptance/atlas/images";
+      // The smallest PNG: its signature and an IHDR's start, which is all the type is read from.
+      const png = new Uint8Array([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48,
+        0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0,
+      ]);
+      const up = await b.send(`${R}?alt=The+build+going+green`, png);
+      expect(up.status === 201, `upload: ${up.status} ${up.html}`);
+      const image = JSON.parse(up.html) as { url: string; markdown: string };
+      expect(
+        image.markdown === `![The build going green](${image.url})`,
+        `markdown: ${image.markdown}`,
+      );
+      const path = new URL(image.url).pathname;
+      const shown = await b.get(path);
+      expect(shown.status === 200, `the image: ${shown.status}`);
+      // atlas is private: someone signed out gets what a missing image gets.
+      const stranger = await browser().get(path);
+      const missing = await browser().get(`${R}/${crypto.randomUUID()}`);
+      expect(
+        stranger.status === 404 &&
+          missing.status === 404 &&
+          stranger.html === missing.html,
+        `signed out: ${stranger.status}, missing: ${missing.status}`,
+      );
+      const svg = await b.send(R, new TextEncoder().encode("<svg/>"));
+      expect(svg.status === 415, `an SVG: ${svg.status} ${svg.html}`);
+      const off = await b.send(path, undefined, "DELETE");
+      expect(off.status === 204, `delete: ${off.status} ${off.html}`);
+      const gone = await b.get(path);
+      expect(gone.status === 404, `deleted: ${gone.status}`);
+    },
+  );
+
+  await check(
     "retiring an agent: the issue's timeline reads its work as handed back from it, not as the retirer assigning themselves",
     async () => {
       const A = "/api/v3/repos/acceptance/handback";

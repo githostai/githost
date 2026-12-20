@@ -74,6 +74,11 @@ export interface AgentSession {
   unheardSince: number | null;
   /** Asleep with something against it: why, and what starts it again; null for a plain sleep. */
   asleepWhy: AsleepWhy | null;
+  /**
+   * Starting, or asked awake, while as many of its owner's agents run as may at once: it starts when one of them
+   * finishes or is stopped (auth's `queued`, cause `no-place`).
+   */
+  queued: boolean;
   /** Who last woke it from asleep (a comment's writer, whoever messaged it, or a wake by hand), and
    *  when; null when nobody has, or when it woke itself (githost on its behalf, its own watch answered). */
   wokenBy: string | null;

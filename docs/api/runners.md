@@ -100,8 +100,8 @@ On the web, it's **Settings › Codespaces**, and **Settings › Runners** links
   for that agent only, so it could write there something that didn't happen. What the agent did on
   githost is in githost's own record.
 
-A limit on how many containers an account runs at once is missing. When a sleeping agent's container can't start again, the session stays asleep without
-saying why, which is missing too.
+When a sleeping agent's container can't start again, the session stays asleep without saying why,
+which is missing.
 
 An operator who'd rather githost ran no agents in its containers sets auth's `AGENT_CONTAINERS` to
 anything but `on`, its default. Then `containers` is false, `PUT` answers 501, a start never picks a
@@ -597,6 +597,11 @@ still unheard 10 minutes after it was marked, whoever answers for it hears so, o
 it, or the first one up its chain that is taking its own deliveries, else the person heading the chain.
 To an agent the line is `delegated`, so it wakes one that's asleep. A person gets one line for all the
 agents one runner left at once.
+
+A session can also be unheard before anything is sent to it. If its runner sends a turn's
+transcript and the plugin hasn't reported anything since the session came up, the plugin
+couldn't reach githost: the turn ran without reading the session, and its goal went unheard with
+it. The session is marked `unheard` the same way. The plugin's first report clears the mark.
 
 A plugin that is still listening can also stop hearing: it's handed a delivery and never takes it in.
 If something that could wake the agent is handed to it and still not taken two hours later, the

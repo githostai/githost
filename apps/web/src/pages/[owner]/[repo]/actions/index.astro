@@ -158,13 +158,13 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
           return (
             <ListRow kind="run" class="run-row" look={{ ...lookOf(shownSt, "run"), word: held ? "not yet approved" : ciWord(st) }} state={shownSt} href={runPath(name, r.id)} title={runTitle(r)} whyTone={why?.tone} whyIcon={why?.icon}>
               <Fragment slot="meta">
-                {runTitle(r) !== `${r.name} #${r.run_number}` && <><span>{r.name} #{r.run_number}</span><span class="sep" aria-hidden="true">·</span></>}
-                <span>{r.event.replace(/_/g, " ")}</span><span class="sep" aria-hidden="true">·</span>
-                <Ref name={r.head_branch} href={at({ branch: r.head_branch })} /><span class="sep" aria-hidden="true">·</span>
-                <Oid oid={r.head_sha} href={commitPath(name, r.head_sha)} /><span class="sep" aria-hidden="true">·</span>
+                {runTitle(r) !== `${r.name} #${r.run_number}` && <span>{r.name} #{r.run_number}</span>}
+                <span>{r.event.replace(/_/g, " ")}</span>
+                <Ref name={r.head_branch} href={at({ branch: r.head_branch })} />
+                <Oid oid={r.head_sha} href={commitPath(name, r.head_sha)} />
                 <Who name={r.actor.login} kind={r.actor.type === "Bot" ? "Bot" : "User"} size={16} />
-                {started && <><span class="sep" aria-hidden="true">·</span><Time at={started} /></>}
-                {r.run_attempt > 1 && <><span class="sep" aria-hidden="true">·</span><span>attempt {r.run_attempt}</span></>}
+                {started && <Time at={started} />}
+                {r.run_attempt > 1 && <span>attempt {r.run_attempt}</span>}
               </Fragment>
               {why && <Fragment slot="why">{why.text}</Fragment>}
               {/* The side says what the time is: canceled says so in words beside its glyph, and a

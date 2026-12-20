@@ -3,11 +3,18 @@
 // `.toArray()`): in workerd an unread one fails the object's commit.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0005 from "../../../migrations/usage/0005-tables.sql";
+import migration0006 from "../../../migrations/usage/0006-image-reservations.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Usage from "./usage.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "usage", version: 5, name: "tables", sql: migration0005 },
+  {
+    aspect: "usage",
+    version: 6,
+    name: "image-reservations",
+    sql: migration0006,
+  },
 ];
 
 // ---- the instance's caps ----
