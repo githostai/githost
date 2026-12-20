@@ -404,6 +404,7 @@ const TENANT_FIXTURES = {
           refs: null,
           paths: null,
           limitedBy: null,
+          maker: ACCOUNTS.person,
         },
       ],
       shutOut: [],
@@ -886,7 +887,7 @@ const TENANT_FIXTURES = {
     caller: { kind: "seal", as: "person" },
     body: null,
     status: 200,
-    // An owner's agent holds its owner's repositories only by explicit grants (A-339): ungranted,
+    // An owner's agent holds its owner's repositories only by explicit grants: ungranted,
     // it lists none.
     answer: { repos: [], next: null },
     match: ["repos", "next"],

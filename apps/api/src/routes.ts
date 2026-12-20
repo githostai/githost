@@ -182,7 +182,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The staged rows made the Project, private, by the instance's own restore alone (403 restore-only): the Project (1). {rows, repositories}.",
+      "A bounded step of making the staged rows the Project, private, by the instance's own restore alone (403 restore-only), asked until done: the Project (1). {done, rows, repositories}.",
   },
   {
     aspect: "admin",
@@ -308,7 +308,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "Revokes an account and the agents it made, as a backup had it (scripts/backup.ts), a person by login or an agent as `owner%2Fname`. After the caller and auth's site-admin (1): the account from the directory's primary (1), its Account's POST /revoke on the caller's seal (1), which marks it an administrator's. 200 {login, organizations_without_owner: [{id, login}], more, complete}: the organizations this leaves with no owner who can act, which it never refuses for; `complete` false while some organization's owners aren't known yet. 404 for no such live account.",
+      "Revokes an account and the agents it made, as a backup had it (scripts/backup.ts), a person by login or an agent as `owner%2Fname`. After the caller and auth's site-admin (1): the account from the directory's primary (1), its Account's POST /revoke on the caller's seal (1), which marks it an administrator's. 200 {login, organizations_without_owner: [{id, login}], more, complete}: the organizations this leaves with no owner who can act, which it never refuses for; `complete` false while some organization's owners aren't known yet. 422 for an organization, changing nothing; 404 for no such live account.",
   },
   {
     aspect: "admin",
@@ -2459,7 +2459,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "GitHub's artifacts list, ready and expired, newest first (?name=, ?per_page= at most 100, ?page=): the repository (1), the Repo's GET /ci/artifacts (actions:read) (1) (rest listArtifacts). {total_count, artifacts}.",
+      "GitHub's artifacts list, ready and expired, newest first (?name=, ?per_page= at most 100, ?page=). The list, total_count and ?name= cover the repository's newest 10,000, so a name only an older one has answers none: the repository (1), the Repo's GET /ci/artifacts (actions:read) (1) (rest listArtifacts). {total_count, artifacts}.",
   },
   {
     aspect: "rest",
@@ -5723,9 +5723,9 @@ const RUNNER_ROUTES: readonly Route[] = [
       service(["engine"], "job-key"),
       service(["engine"], "mirror-key"),
     ],
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "May each of the requests an agent's container is about to make carry its saved key now: {uses: [{key, host, method, path, headers}]}, at most 32 and all of one repository's keys, to its keys object (1; its own 1). {answers: [{may: true, box, where} or {may: false, message}]}, in order. A CI job's container asks on the engine's job-key claim, with {job, uses}; a repository's mirror on its mirror-key claim, with {mirror: repoId, uses}.",
+      "May each of the requests an agent's container is about to make carry its saved key now: {uses: [{key, host, method, path, headers}]}, at most 32 and all of one repository's keys: whether the agent is stopped, revoked or retired, from its own account (1; a 503 when it can't be asked), then its keys object (1; its own 1). {answers: [{may: true, box, where} or {may: false, message}]}, in order. A CI job's container asks on the engine's job-key claim, with {job, uses}; a repository's mirror on its mirror-key claim, with {mirror: repoId, uses}.",
   },
   // A running job's, for that job alone on its report claims: api opens them itself, at no call, and
   // goes to repo. No caller step: the claims are the engine's, not a credential. What decides which

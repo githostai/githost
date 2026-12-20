@@ -281,11 +281,7 @@ export default async function walk(w: Walk): Promise<void> {
   await shots("agent");
 
   // A member's own agent loses what it had here as they leave.
-  await must("POST", "/api/principals", seed.token, {
-    name: "ines",
-    kind: "user",
-    token: false,
-  });
+  await must("PUT", "/api/admin/accounts/ines", seed.token, { token: false });
   const link = await must("POST", "/api/admin/signin/links", seed.session, {
     login: "ines",
   });

@@ -1473,18 +1473,6 @@ function recountItems(sql: SqlStorage): void {
   );
 }
 
-/**
- * Values that name a field, option or iteration that isn't here deleted, every value read: for a
- * restore, whose export may have been taken while they were going a page at a time.
- */
-function dropGoneValues(sql: SqlStorage): void {
-  sql.exec(
-    "DELETE FROM item_values WHERE field_id NOT IN (SELECT field_id FROM fields) " +
-      "OR (kind = 'option' AND (field_id, text) NOT IN (SELECT field_id, option_id FROM field_options)) " +
-      "OR (kind = 'iteration' AND (field_id, text) NOT IN (SELECT field_id, iteration_id FROM field_iterations))",
-  );
-}
-
 /** Its items, archived or not: kept on its row (migration 0011's triggers), one row read. */
 function countItems(sql: SqlStorage): number {
   return (
@@ -2868,7 +2856,6 @@ export {
   countFields,
   countItems,
   countOpenItems,
-  dropGoneValues,
   fillOpenValues,
   openValuesFilled,
   openValuesPending,

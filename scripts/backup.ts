@@ -2118,7 +2118,7 @@ async function startExport(
       throw new RepoGone(full, e.message);
     if (!(e instanceof DigestMismatch)) throw e;
     // Only an id read from a body that still parses: a changed byte could spell another export's id, a
-    // concurrent run's, and deleting that would cost it its run (rev-wire). Otherwise it's left to expire.
+    // concurrent run's, and deleting that would cost it its run. Otherwise it's left to expire.
     const id = startedId(e.bytes);
     if (id !== undefined)
       await c.req("DELETE", `${api}/export/${id}`, { ok: [204, 404] });
