@@ -283,6 +283,29 @@ void test("what stands in the way is said, all of it, and nothing changes", asyn
   assert.deepEqual(a.log, []);
 });
 
+void test("every address the move will expect to answer has to work at the new instance first", async () => {
+  const { a, ports } = two();
+  const broken: MovePorts = {
+    ...ports,
+    fetch: (url, init) =>
+      url === `https://${OWN}/mcp`
+        ? Promise.reject(new Error("connection refused"))
+        : url === `https://api.${OWN}/api/v3/meta`
+          ? Promise.resolve(new Response(null, { status: 502 }))
+          : ports.fetch(url, init),
+  };
+  const problems = (await moveProblems(M, broken)).join("\n");
+  assert.match(
+    problems,
+    /https:\/\/restored\.example\.com\/mcp answers no answer \(connection refused\)/,
+  );
+  assert.match(
+    problems,
+    /https:\/\/api\.restored\.example\.com\/api\/v3\/meta answers 502/,
+  );
+  assert.deepEqual(a.log, []);
+});
+
 void test("the repositories still waiting to be made public are named", async () => {
   const api = (path: string) =>
     Promise.resolve(

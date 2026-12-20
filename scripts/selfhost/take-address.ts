@@ -187,11 +187,10 @@ export async function moveProblems(
     ),
   );
   problems.push(...looked.flat());
-  const answer = await ports
-    .fetch(`https://${m.own}/`, { signal: AbortSignal.timeout(20_000) })
-    .then((r) => (r.status < 500 ? undefined : `answers ${String(r.status)}`))
-    .catch((e: unknown) => `doesn't answer (${message(e)})`);
-  if (answer !== undefined) problems.push(`${m.own} ${answer}`);
+  // What these answer is what the address has to answer after the move, so each has to work now.
+  for (const [url, said] of Object.entries(await answersAt(m.own, ports)))
+    if (!/^[1-4]\d\d$/.test(said))
+      problems.push(`${url.replace("*", m.own)} answers ${said}`);
   return problems;
 }
 
