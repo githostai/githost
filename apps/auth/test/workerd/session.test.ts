@@ -2084,6 +2084,58 @@ describe("a stopped agent", () => {
     expect(await inAccount(AGENT, (c) => AuditSql.drained(c.sql))).toBe(true);
   });
 
+  it("keeps its audit copies while its home refuses them, and lets them go after a day of refusals", async () => {
+    await world();
+    const home = env.TenantDomain.getByName("t" + String(ACCOUNTS.person));
+    await runInDurableObject(home, async (_instance, state) => {
+      await state.storage.put("auditRefused", true);
+    });
+    expect((await as("person", "PUT", "/stop")).status).toBe(200);
+    const stub = env.AccountDomain.getByName(
+      Account.objectName({ accountId: AGENT }),
+    );
+    const waiting = () =>
+      inAccount(AGENT, (c) => ({
+        drained: AuditSql.drained(c.sql),
+        queued: c.sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'audit/deliver'",
+          )
+          .toArray()
+          .map((r) => JSON.parse(r.payload) as unknown),
+      }));
+    const refused = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      for (let i = 0; i < 5 && (await runDurableObjectAlarm(stub)); i++);
+      // Refused (403: an agent's first copies can beat the stream that tells its home of it), they
+      // wait, and the next try is queued with its backoff.
+      expect(await waiting()).toEqual({
+        drained: false,
+        queued: [{ type: "audit/deliver", attempt: 1 }],
+      });
+      expect(String(refused.mock.calls[0]?.[0])).toContain(
+        "didn't take its copies (attempt 1, 403",
+      );
+      // Still refused a day of tries later, they're let go: kept for ever, they'd hold this
+      // account's copies to any other Tenant behind them.
+      await inAccount(AGENT, (c) => {
+        c.sql.exec("DELETE FROM actor_queue WHERE type = 'audit/deliver'");
+        QueueSql.ensure(
+          c.sql,
+          { type: "audit/deliver", attempt: 34 },
+          { priority: Queue.PRIORITY_BACKGROUND, scheduled: Date.now() },
+        );
+      });
+      for (let i = 0; i < 5 && (await runDurableObjectAlarm(stub)); i++);
+      expect(await waiting()).toEqual({ drained: true, queued: [] });
+      expect(String(refused.mock.calls.at(-1)?.[0])).toContain(
+        "still refuses them; its copies are dropped (attempt 35, 403",
+      );
+    } finally {
+      refused.mockRestore();
+    }
+  });
+
   it("is suspended for every token of its own, isn't started so, and works again with the same ones once lifted", async () => {
     await world();
     const own = await rawToken("agent", "personal", "agent");
