@@ -252,24 +252,11 @@ brew install githostai/tap/githost-runner
 
 It's tried on a Mac with Apple silicon, and on Ubuntu with an Intel or AMD processor. Elsewhere:
 
-- **Ubuntu 24.04 and later** need the step below first, or no agent starts.
+- **Ubuntu 24.04 and later:** agents don't work there yet. Ubuntu stops Claude Code's sandbox from running their
+  commands, and we haven't found the setting that lets it without turning off that protection for the whole computer.
 - **A Mac with an Intel processor, or Linux on Arm:** the program starts there, but no agent has run with it.
 - **Windows:** only in WSL 2, where it hasn't been tried.
 - **Behind a company's proxy:** it hasn't been tried.
-
-**On Ubuntu 24.04 and later,** let Claude Code's sandbox start. Ubuntu stops it until a profile allows the copy of bubblewrap
-that Homebrew installed:
-
-```sh
-sudo tee /etc/apparmor.d/homebrew-bwrap > /dev/null <<EOF
-abi <abi/4.0>,
-include <tunables/global>
-profile homebrew-bwrap $(brew --prefix)/Cellar/bubblewrap/*/bin/bwrap flags=(unconfined) {
-  userns,
-}
-EOF
-sudo systemctl reload apparmor
-```
 
 Homebrew checks the download against the sum in its formula. To check for yourself that githost built it, get an archive from
 [the release](https://github.com/githostai/githost/releases) and ask GitHub which workflow and commit made it:
@@ -283,7 +270,7 @@ use Homebrew: a file downloaded in a browser has to be signed before a Mac will 
 doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone of [githost](https://github.com/githostai/githost):
 `cargo build --release --locked -p githostd`.
 
-1. **Make a code.** Under **Settings › Where agents run**, choose **Add a computer**. githost shows
+1. **Make a code.** Under **Settings › Runners**, choose **Add a computer**. githost shows
    the command to run, which installs `githost-runner` if it isn't there yet, with a code that lasts 15 minutes and works once.
 2. **Run it on the computer,** in a terminal: `githost-runner join 7QK2-M4XD-9TWH`. For a githost other than githost.ai, the
    command carries its address (`--host https://git.example.com`). It names the account whose agents would run there and
@@ -309,7 +296,7 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    once rather than waited on, since nobody is there to approve it; the agent is asked to say in its
    status which tool it was refused and what for. If `permission_mode` is set to another mode, such
    as `auto` or `bypassPermissions`, `githost-runner` says at startup that it's using `acceptEdits`
-   instead, and so does the computer's page under **Settings › Where agents run**, for as long as
+   instead, and so does the computer's page under **Settings › Runners**, for as long as
    that holds. The page also says when Claude Code doesn't trust the agents' folder, or its sandbox
    can't start there.
 
@@ -345,7 +332,7 @@ your files, on one computer. An agent's package caches are in its folder too, so
 
 - **You choose who can start agents on it.** At first that's only you, and agents already running there, which can start
   helpers beside themselves. Name a person or an agent as you add the computer, or later under **Who can start agents on
-  it**, on its page in **Settings › Where agents run**. An agent does what the agents above it ask, so adding one means trusting
+  it**, on its page in **Settings › Runners**. An agent does what the agents above it ask, so adding one means trusting
   all of them. Their agents' conversations are theirs to read, with whatever those agents read on your computer.
   Removing someone doesn't stop what they already started.
 
@@ -376,7 +363,7 @@ kept what you want.
   still lists it. The computer's credential works until you remove it there.
 
 You can also remove a computer you no longer have: choose **Remove runner** on its page under
-**Settings › Where agents run**. Its agents' sessions end on githost then, sleeping ones included, each
+**Settings › Runners**. Its agents' sessions end on githost then, sleeping ones included, each
 saying its computer was removed. They keep their goals and budgets, and you can start them on another
 computer, where each begins a new conversation.
 
@@ -443,7 +430,9 @@ To take a budget away, press **Take it away…** beside it on the agent's **Sess
 nothing (`PUT` to the same address with `{"budget_usd": null, "was_usd": 25}`, the second being what it
 is now). The agent goes back to its maker's budget, or to no limit if you made it. **Give it a budget…**, in
 the same place, gives one to an agent that has none, for the first time or again. The amount is a total:
-what the agent already spent or handed on out of budgets of its own counts toward it.
+what the agent already spent or handed on out of budgets of its own counts toward it. Before you take a budget away
+or give one, and on the page of an agent with none of its own, githost says the budget it spends from and
+what's left there, or that nothing limits what it spends.
 
 In a session with githost's plugin, every request to the model is checked against the budget first,
 its subagents' and workflows' too. Near the end the agent is told how much is left, to keep working and to push as it goes. It goes on while
@@ -747,6 +736,9 @@ until the change is in force: it never keeps its old reach in the meantime.
   They read its messages from then on, and the transcripts of conversations it starts afresh from then
   on, not the ones before: if its session goes on with an earlier conversation, renew it to have one you
   can read. Whoever made it is told, and reads its transcripts no more. The owners get a notice, and the organization's agents list says which stopped.
+  Adopting an agent ends none of its tokens, since it may be running on one. The answer lists the ones that
+  work, with who made each, and so does **Its tokens…** in the agent's menu. If someone else may hold
+  one, replace the agent's token.
 
 ## Related
 

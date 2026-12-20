@@ -231,11 +231,11 @@ jobs:
             }).listen(7979);'
           echo "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' relay) githost.test" | sudo tee -a /etc/hosts
           echo "WALLS_GITHOST=http://githost.test:7979" >> "$GITHUB_ENV"
-      - name: A real Claude Code under it, kept to its own files
+      - name: A real Claude Code under it, kept to its own files, and the person's `claude` left as it was
         if: "!cancelled()"
         run: |
           [ "$RUNNER_OS" = macOS ] || eval "$($LINUXBREW shellenv)"
-          cd crates/githostd && "$RUNNER_TEMP/trials/walls" --ignored --nocapture
+          cd crates/githostd && "$RUNNER_TEMP/trials/walls" --ignored --nocapture --test-threads=1
       - name: In the background, as launchd and systemd run it
         if: "!cancelled()"
         run: |

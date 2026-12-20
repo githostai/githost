@@ -23,7 +23,7 @@ own, with no computer of yours. It's the secret GitHub's API and `gh` set:
 gh secret set ANTHROPIC_API_KEY --user < key.txt
 ```
 
-On the web, it's **Settings › Codespaces**, and **Settings › Where agents run** links to the form, filled in.
+On the web, it's **Settings › Codespaces**, and **Settings › Runners** links to the form, filled in.
 
 - **Which secret:** `ANTHROPIC_API_KEY`, an Anthropic API key from
   [Claude Console](https://console.anthropic.com/settings/keys), billed to that Anthropic account; or
@@ -110,7 +110,7 @@ container, and no container may call Claude, on a key given before or the operat
 ## Add a computer
 
 A computer is added with a code, never with a token: you, signed in to githost yourself, choose
-**Add a computer** under **Settings › Where agents run** (an organization's owners, in its settings), and
+**Add a computer** under **Settings › Runners** (an organization's owners, in its settings), and
 run the command it shows on the computer:
 
 ```sh
@@ -202,8 +202,8 @@ curl -s -X PUT -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/runners/<i
 A start, a resume or a renewal there by anyone else is refused with a 422 `not-allowed` saying whose
 computer it is and whom to ask ("Ask maya to add maya/helper on studio laptop's page"), and a start that names no runner is never given it. What someone started before they
 were taken off goes on, and can be woken: [stop](#start-an-agent-on-a-runner) it to end it. githost keeps
-every change, who made it and when. The list is also on the computer's page, in Settings › Where agents
-run; an organization's is in the organization's settings, for its owners. Missing: the New agent
+every change, who made it and when. The list is also on the computer's page, in Settings ›
+Runners; an organization's is in the organization's settings, for its owners. Missing: the New agent
 form offering your computers, and seeing what someone runs there as you take them off.
 
 ## Start an agent on a runner

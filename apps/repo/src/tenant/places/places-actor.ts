@@ -19,6 +19,8 @@ const placesPolicies: Queue.Policies<PlacesMessage> = {
     kind: "may-be-dropped",
     why: "It only saves waiting: a repository with jobs that wait asks again by itself every few minutes. Queued because the answer to whoever asked shouldn't wait for it.",
     cost: 1,
+    // The message alone: the repository's answer is its own.
+    rows: { read: 10, written: 2 },
   },
 };
 

@@ -144,7 +144,7 @@ const PAGES: readonly (readonly [
   ["/acceptance/atlas/actions/runs/12", "Read headers"],
   ["/acceptance/atlas/actions/runs/13", "Fix the docs link"],
   ["/acceptance/atlas/actions/jobs/22", "test"],
-  ["/settings/runners", "Where agents run"],
+  ["/settings/runners", "Runners"],
   ["/settings/runners/r1", "laptop"],
   ["/orgs/acceptance/settings/runners", "Runners"],
   ["/orgs/acceptance/agents", "Acceptance"],
@@ -1902,14 +1902,14 @@ void describe("server rendering", () => {
 
   void test("Involving you searches titles across repositories, and says which qualifiers it ignored", async () => {
     const res = await fetch(
-      `${base}/search?type=issues&q=${encodeURIComponent("quoted is:open milestone:v1")}`,
+      `${base}/search?type=issues&q=${encodeURIComponent("quoted is:open head:v1")}`,
       { headers: { cookie: `githost_session=${SESSION}` } },
     );
     assert.equal(res.status, 200);
     const page = await res.text();
     assert.match(page, /href="\/acceptance\/atlas\/pull\/3"/);
     assert.match(page, /href="\/acceptance\/atlas\/issues\/5"/);
-    assert.match(page, /Searched without[\s\S]{0,200}?milestone:v1/);
+    assert.match(page, /Searched without[\s\S]{0,200}?head:v1/);
     // identify, the unread count, the merged reviews, their people and their repositories.
     assert.equal(res.headers.get("x-githost-web-subrequests"), "5");
     // With nothing typed: what's open and involves you.
@@ -2504,6 +2504,13 @@ void describe("server rendering", () => {
     // The same, and the tag's commit.
     assert.equal(one.headers.get("x-githost-web-subrequests"), "9");
     assert.equal((await get("/releases/tag/v9")).status, 404);
+    // A read that fails once the page has found atlas is the error page with Try again, never
+    // "Page not found", which would tell its reader atlas is gone (githost#393).
+    const failing = await get("/releases?before=404");
+    assert.equal(failing.status, 500);
+    const failed = await failing.text();
+    assert.match(failed, />Try again</);
+    assert.doesNotMatch(failed, /Page not found/);
 
     const asset = await get("/releases/download/v0.1/atlas.tar.gz");
     assert.equal(asset.status, 200);
@@ -2533,6 +2540,11 @@ void describe("server rendering", () => {
     const page = await res.text();
     assert.match(page, /No commits yet/);
     assert.doesNotMatch(page, /No README yet/);
+    // ada can write here, so the first commit can be made on the page.
+    assert.match(
+      page,
+      /href="\/acceptance\/empty-repo\/edit\?ref=&(?:amp;|#38;)?new=1&(?:amp;|#38;)?filename=README\.md"/,
+    );
     // identify, the unread count, the repository (2), who is added directly, refs (2), log, pulls:
     // no README or record.
     assert.equal(res.headers.get("x-githost-web-subrequests"), "10");
@@ -3515,6 +3527,17 @@ void describe("server rendering", () => {
     assert.match(rows.find((r) => />Blocked</.test(r)) ?? "", /Empty input/);
   });
 
+  void test("editing or uploading on what isn't a branch names the default branch to use", async () => {
+    for (const path of ["edit?ref=nope&path=README.md", "upload?ref=nope"]) {
+      const page = await (
+        await fetch(`${base}/acceptance/atlas/${path}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+      assert.match(page, />open the files on main</, path);
+    }
+  });
+
   void test("a pull request's commits are compare's, oldest first, from repo's pull", async () => {
     const page = await (
       await fetch(`${base}/acceptance/atlas/pull/3/commits`, {
@@ -3525,6 +3548,9 @@ void describe("server rendering", () => {
     const newer = page.indexOf("parse: split on commas outside quotes");
     assert.ok(older > 0 && newer > older);
     assert.match(page, /Quote-aware CSV parsing/);
+    // Edit is on the Conversation tab only: here no empty row of actions stands over the title.
+    assert.match(page, /class="item-head-row"/);
+    assert.doesNotMatch(page, /item-head-acts/);
     const none = await fetch(`${base}/acceptance/atlas/pull/99/commits`, {
       headers: { cookie: `githost_session=${SESSION}` },
     });
@@ -4393,14 +4419,16 @@ void describe("server rendering", () => {
       /Expires<\/dt>[\s\S]{0,300}?<time[^>]*>in\u00a06\u00a0days<\/time>/,
     );
     assert.match(mine, /generate its replacement first/);
+    // An agent's say who made each, since whoever did may hold it still; her own don't.
     assert.match(
       await (await get("/settings/tokens?for=ada/builder-1")).text(),
-      /deploy/,
+      /deploy[\s\S]*?Made by<\/dt><dd[^>]*>ada<\/dd>/,
     );
+    assert.doesNotMatch(mine, /Made by/);
     // The org's agent: ada owns the org, so auth lets her manage its tokens.
     assert.match(
       await (await get("/settings/tokens?for=acceptance/scout")).text(),
-      /scout-ci/,
+      /scout-ci[\s\S]*?Made by<\/dt><dd[^>]*>an account that(?:'|&#39;)s gone<\/dd>/,
     );
     // An agent nobody has: the page isn't found.
     assert.equal(
@@ -5165,8 +5193,13 @@ void describe("server rendering", () => {
     );
     const tick = (await (
       await get("/-/read/session?agent=ada/builder-1&session=s2")
-    ).json()) as { state: string; events: { repo: string }[] };
+    ).json()) as {
+      state: string;
+      resting: boolean;
+      events: { repo: string }[];
+    };
     assert.equal(tick.state, "running");
+    assert.equal(tick.resting, false);
     // Its acts from its home, kept where the viewer still reads them: atlas's.
     assert.ok(tick.events.length > 0);
     assert.ok(tick.events.every((e) => e.repo === "acceptance/atlas"));
@@ -6602,6 +6635,14 @@ void describe("server rendering", () => {
     assert.match(html, />orchard<\/a>/);
     assert.doesNotMatch(html, />acceptance<\/a><\/p>/);
     assert.doesNotMatch(html, /Some may be missing/);
+    assert.match(html, /These organizations have no owner/);
+    // With none to list, it doesn't say that those it lists have no owner.
+    const past = await (
+      await fetch(`${page}?after=1`, { headers: { cookie } })
+    ).text();
+    assert.match(past, /No more organizations\./);
+    assert.doesNotMatch(past, /These organizations have no owner/);
+    assert.doesNotMatch(past, /page-header-desc/);
     const name = (login: string) =>
       fetch(page, {
         method: "POST",
