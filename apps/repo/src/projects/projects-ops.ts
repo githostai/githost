@@ -274,7 +274,9 @@ async function roleOf(
   // A named role, cut to what the caller's token gives (the cap), whether it's the caller's own
   // or a team's: a fine-grained token without the Projects permission gets neither.
   const cap = answer.cap;
-  const capped = (r: Projects.ProjectRole | undefined): Projects.ProjectRole | undefined =>
+  const capped = (
+    r: Projects.ProjectRole | undefined,
+  ): Projects.ProjectRole | undefined =>
     r === undefined || cap === null
       ? r
       : cap === "none"
