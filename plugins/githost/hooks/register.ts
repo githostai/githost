@@ -3085,14 +3085,28 @@ export interface Own {
   at: string;
 }
 
-/** How far a session's transcript has gone. Two senders may both write it: githost checks offsets. */
+/**
+ * How far a session's transcript has gone. Two senders may both write it: githost checks offsets.
+ *
+ * A yes sends what's said from then on (githost/githost#479): what the file held when this plugin
+ * first heard it, at a session's start or a turn's end, stays here, unless the person also chose to
+ * send what came before. That span is a skip: githost's copy has KEPT_BEFORE in its place, so its
+ * page says the rest stayed here. A no heard later, then another yes, skips again.
+ */
 export interface Sent {
   /** The githost session it went to: another one starts from nothing. */
   session: string;
-  /** Bytes of the file sent (whole lines). */
+  /** Bytes of the file sent (whole lines), or passed over. */
   local: number;
-  /** Bytes githost holds: the scrubbed text of `local`'s lines. */
+  /** Bytes githost holds: the scrubbed text of `local`'s lines, and a KEPT_BEFORE for each skip. */
   remote: number;
+  /** The last answer heard was a yes: false until one is, and again after a no. */
+  yes: boolean;
+  /**
+   * Spans of the file kept here, [from, to) at line ends, in order. The last may start at `local`
+   * with its KEPT_BEFORE not sent yet: the next thing to go.
+   */
+  skips: [number, number][];
   /** githost has all of it, or won't take more (closed, or the run is gone): nothing more is tried. */
   done: boolean;
   at: string;
@@ -3283,16 +3297,30 @@ const typeOf = (line: unknown): string =>
     ? line.type.slice(0, 40)
     : "unreadable";
 
-/** What `append_transcript` answered. */
+/**
+ * What `append_transcript` answered. Asked with no text and going ahead, `earlier` says whether what
+ * was said before the person's yes may go too.
+ */
 type Appended =
-  | { bytes: number; final: boolean }
+  | { bytes: number; final: boolean; earlier: boolean }
   | { have: number }
   | { refused: string };
+
+/** The person's answer for this machine's transcripts, as a session hears it. */
+export interface Heard {
+  transcripts: "githost" | "machine" | "unasked";
+  /** With `githost`: what was said before the yes goes too. */
+  earlier: boolean;
+}
 
 function parseAppended(x: unknown): Appended | undefined {
   if (!isObj(x)) return undefined;
   if (typeof x.bytes === "number")
-    return { bytes: x.bytes, final: x.final === true };
+    return {
+      bytes: x.bytes,
+      final: x.final === true,
+      earlier: x.earlier === true,
+    };
   if (typeof x.have === "number") return { have: x.have };
   if (typeof x.refused === "string") return { refused: x.refused };
   return undefined;
@@ -3554,6 +3582,8 @@ export interface Dock {
 
 const NOTE_TOO_LONG =
   '{"type":"githost","note":"a line too long to send was kept on the machine"}\n';
+/** In githost's copy where a span of the conversation was kept here (Sent's skips): the page says so. */
+export const KEPT_BEFORE = '{"type":"githost","kept":"before-yes"}\n';
 
 const SHARED =
   "githost: transcript: nothing more of this conversation is sent: it was opened here as another agent too, and the file doesn't say which lines are whose";
@@ -3633,10 +3663,32 @@ export class Shipper {
           session: own.session,
           local: v.local,
           remote: typeof v.remote === "number" ? v.remote : 0,
+          // Kept before a yes was: one under way had heard it.
+          yes:
+            typeof v.yes === "boolean"
+              ? v.yes
+              : typeof v.remote === "number" && v.remote > 0,
+          skips: Array.isArray(v.skips)
+            ? v.skips.flatMap((k: unknown) =>
+                Array.isArray(k) &&
+                typeof k[0] === "number" &&
+                typeof k[1] === "number"
+                  ? [[k[0], k[1]] as [number, number]]
+                  : [],
+              )
+            : [],
           done: v.done === true,
           at: typeof v.at === "string" ? v.at : "",
         }
-      : { session: own.session, local: 0, remote: 0, done: false, at: "" };
+      : {
+          session: own.session,
+          local: 0,
+          remote: 0,
+          yes: false,
+          skips: [],
+          done: false,
+          at: "",
+        };
   }
 
   private async keepSent(
@@ -3660,6 +3712,7 @@ export class Shipper {
   async begun(
     start: Start,
     run: Pick<Own, "session" | "who">,
+    answer: Heard,
   ): Promise<string> {
     const { nativeId, path, size, at } = start;
     const id = shipId(nativeId, run.who);
@@ -3694,13 +3747,52 @@ export class Shipper {
     };
     await this.keepOwn(id, own);
     const sent = await this.sent(id, own);
-    await this.keepSent(
-      id,
-      was?.path === path ? sent : { ...sent, local: 0, remote: 0 },
-      { done: false },
-    );
+    const from =
+      was?.path === path
+        ? sent
+        : { ...sent, local: 0, remote: 0, yes: false, skips: [] };
+    await this.keepSent(id, from, {
+      done: false,
+      ...(await this.heard(own.path, from, answer, size)),
+    });
     await this.note(id, {});
     return id;
+  }
+
+  /**
+   * What hearing the person's answer changes: a no, that the next yes skips again; a first yes,
+   * that what the file held at `at` stays here, unless they chose to send what came before.
+   */
+  private async heard(
+    path: string,
+    s: Sent,
+    answer: Heard,
+    at: number,
+  ): Promise<Partial<Sent>> {
+    if (answer.transcripts !== "githost") return s.yes ? { yes: false } : {};
+    if (s.yes) return {};
+    if (answer.earlier) return { yes: true };
+    const to = await this.lineEnd(path, Math.max(at, s.local));
+    if (to <= s.local) return { yes: true };
+    // A skip not yet said, from where this one starts: the same span, now longer.
+    const last = s.skips.at(-1);
+    const skips: [number, number][] =
+      last !== undefined && last[0] === s.local
+        ? [...s.skips.slice(0, -1), [s.local, to]]
+        : [...s.skips, [s.local, to]];
+    return { yes: true, skips };
+  }
+
+  /** Where the whole lines among the file's first `size` bytes end: 0 for none. */
+  private async lineEnd(path: string, size: number): Promise<number> {
+    for (let end = size; end > 0;) {
+      const start = Math.max(0, end - READ_BYTES);
+      const bytes = await this.dock.read(path, start, end - start);
+      const nl = bytes.lastIndexOf(0x0a);
+      if (nl >= 0) return start + nl + 1;
+      end = start;
+    }
+    return 0;
   }
 
   /**
@@ -3957,9 +4049,17 @@ export class Shipper {
       if (upTo <= s.local && !own.ended) return;
       let r: Appended | undefined;
       let read = 0;
+      // A span kept here starts where it's got to: githost's copy says so in its place.
+      const skip = s.skips.find(([from]) => from === s.local);
       if (!welcome)
         r = await this.dock.append(own.session, s.remote, "", false);
-      else {
+      else if (skip !== undefined) {
+        r = await this.dock.append(own.session, s.remote, KEPT_BEFORE, false);
+        if (r !== undefined && "bytes" in r) {
+          await this.keepSent(id, s, { local: skip[1], remote: r.bytes });
+          continue;
+        }
+      } else {
         const piece =
           upTo > s.local
             ? await this.piece(own.path, s.local, upTo)
@@ -3984,7 +4084,21 @@ export class Shipper {
       }
       if (r === undefined) return;
       if ("bytes" in r) {
-        welcome = true;
+        if (!welcome) {
+          welcome = true;
+          // A yes: where it was first heard, the file so far may stay here.
+          // The file as it is once the yes is heard: what was written before then stays.
+          const now = await this.dock.size(own.path).catch(() => size);
+          const change = await this.heard(
+            own.path,
+            s,
+            { transcripts: "githost", earlier: r.earlier },
+            now,
+          );
+          if (Object.keys(change).length > 0)
+            await this.keepSent(id, s, change);
+          continue;
+        }
         if (read > 0)
           await this.keepSent(id, s, {
             local: s.local + read,
@@ -3999,6 +4113,8 @@ export class Shipper {
         continue;
       }
       if (r.refused === "not-chosen") {
+        // A no, or not asked yet: a later yes sends from where it's heard.
+        if (s.yes) await this.keepSent(id, s, { yes: false });
         this.once(
           "not-chosen",
           "githost: transcript kept on this machine until you choose on githost (Ready for you)",
@@ -4090,8 +4206,8 @@ export class Shipper {
   /**
    * githost holds `have` bytes, not what was kept here (the store lost, or another session sent
    * some): the lines whose scrubbed text ends exactly there are found by scrubbing again from the
-   * start, which gives the same bytes. Where none ends there, it's left as it is (done). False when
-   * there's no going on.
+   * start, which gives the same bytes, with a KEPT_BEFORE for each span kept here. Where none ends
+   * there, it's left as it is (done). False when there's no going on.
    */
   private async realign(id: string, s: Sent, have: number): Promise<boolean> {
     // Read again: the session it belongs to may have vouched for, and sent, more since.
@@ -4100,8 +4216,20 @@ export class Shipper {
     let local = 0;
     let remote = 0;
     const size = Math.min(await this.dock.size(own.path), own.clear);
-    while (remote < have && local < size) {
-      const p = await this.piece(own.path, local, size);
+    const skips = s.skips.filter(([, to]) => to > 0);
+    for (;;) {
+      const skip = skips[0];
+      if (skip !== undefined && local >= skip[0]) {
+        // Its KEPT_BEFORE, where githost's copy goes that far.
+        if (remote + byteLength(KEPT_BEFORE) > have) break;
+        remote += byteLength(KEPT_BEFORE);
+        local = skip[1];
+        skips.shift();
+        continue;
+      }
+      const to = Math.min(size, skip?.[0] ?? size);
+      if (!(remote < have && local < to)) break;
+      const p = await this.piece(own.path, local, to);
       if (p === undefined) break;
       const n = byteLength(p.text);
       if (remote + n > have) {
@@ -4215,13 +4343,25 @@ export function dock($: Host): Dock {
   };
 }
 
-/** What begin_session answered: the run, and whose it is on which githost. */
-function parseBegun(x: unknown): { session: string; who: string } | undefined {
+/** What begin_session answered: the run, whose it is on which githost, and the person's answer. */
+function parseBegun(
+  x: unknown,
+): { session: string; who: string; heard: Heard } | undefined {
   return isObj(x) &&
     typeof x.session === "string" &&
     typeof x.agent_id === "number" &&
     typeof x.origin === "string"
-    ? { session: x.session, who: x.origin + " " + String(x.agent_id) }
+    ? {
+        session: x.session,
+        who: x.origin + " " + String(x.agent_id),
+        heard: {
+          transcripts:
+            x.transcripts === "githost" || x.transcripts === "machine"
+              ? x.transcripts
+              : "unasked",
+          earlier: x.earlier === true,
+        },
+      }
     : undefined;
 }
 
@@ -4274,7 +4414,7 @@ export async function beginHere(
   const { nativeId } = start;
   const shipper = new Shipper(dock($));
   const machine = await machineOf($);
-  let begun: { session: string; who: string } | undefined;
+  let begun: ReturnType<typeof parseBegun>;
   try {
     begun = parseBegun(
       await callWithin($, ANSWER_MS, BEGIN, {
@@ -4288,7 +4428,7 @@ export async function beginHere(
     throw error;
   }
   if (begun === undefined) return undefined;
-  const id = await shipper.begun(start, begun);
+  const id = await shipper.begun(start, begun, begun.heard);
   return { shipper, id, who: begun.who, session: begun.session };
 }
 

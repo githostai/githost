@@ -878,9 +878,13 @@ type TranscriptRefusal =
   /** A person deleted it for good: nothing more of it is taken. */
   | "deleted";
 
-/** PUT's answer: go ahead, or the bytes already held. */
+/**
+ * PUT's answer: go ahead, or the bytes already held. Going ahead with the agent's own session on a
+ * person's machine, `earlier` says whether what was said there before the person's yes may go too
+ * (githost/githost#479); a runner's sends all of it, and has none.
+ */
 type TranscriptCheck =
-  | { readonly ok: true }
+  | { readonly ok: true; readonly earlier?: boolean | undefined }
   | { readonly have: number }
   | { readonly refused: TranscriptRefusal };
 

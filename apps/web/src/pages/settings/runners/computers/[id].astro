@@ -18,9 +18,13 @@ if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const answer = form.get("answer");
   if (answer !== "githost" && answer !== "machine") return Astro.redirect(here, 303);
-  const m = await answerMachine(services, id, answer);
+  // Beside the yes, and off unless ticked: a yes alone sends what's said from then on (githost/githost#479).
+  const earlier = answer === "githost" && form.get("earlier") === "1";
+  const m = await answerMachine(services, id, answer, earlier);
   if (m === null) return Astro.rewrite("/404");
-  const done = answer === "githost" ? `Transcripts from ${m.name} go to githost, including the earlier ones kept on it.` : `Nothing more from ${m.name} is sent. What was sent already stays until it's deleted.`;
+  const done = answer === "machine" ? `Nothing more from ${m.name} is sent. What was sent already stays until it's deleted.`
+    : earlier ? `Transcripts from ${m.name} go to githost, including the earlier ones still on it.`
+    : `What your agents say on ${m.name} from now on goes to githost. Earlier conversations stay on it.`;
   return Astro.redirect(`${here}?${new URLSearchParams({ done })}`, 303);
 }
 
@@ -35,7 +39,7 @@ const title = `Keep transcripts from ${m.name} on githost?`;
       <h1 class="tr-h">{title}</h1>
       <p class="tr-d">
         A transcript is the conversation an agent had while it worked.
-        {m.answer === "unasked" ? " None has been sent. Until you choose, they stay on the computer." : m.answer === "githost" ? " You chose to keep them on githost." : " You chose to keep them on the computer, so nothing more is sent."}
+        {m.answer === "unasked" ? " None has been sent. Until you choose, they stay on the computer." : m.answer === "githost" ? (m.earlier ? " You chose to keep them on githost, earlier ones included." : " You chose to keep them on githost from when you said yes.") : " You chose to keep them on the computer, so nothing more is sent."}
       </p>
     </header>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Saved." : "Not saved."} focus>{note.text}</Flash>}
@@ -50,7 +54,10 @@ const title = `Keep transcripts from ${m.name} on githost?`;
       </div>
       <div>
         <dt>Which conversations</dt>
-        <dd><p>New ones, and earlier ones your agents had on this computer, including any from while your answer was no. A conversation Claude Code kept under a data rule never goes.</p></dd>
+        <dd>
+          <p>What's said from your yes on. A conversation already under way goes from when its agent next finishes a turn, and its page says the rest stayed on the computer.</p>
+          <p>Earlier conversations still on this computer go only if you also choose that, below. A conversation Claude Code kept under a data rule never goes.</p>
+        </dd>
       </div>
       <div>
         <dt>What's hidden first</dt>
@@ -69,7 +76,7 @@ const title = `Keep transcripts from ${m.name} on githost?`;
       </div>
       <div>
         <dt>If you say no</dt>
-        <dd><p>Nothing more is sent. What was sent already stays until it's deleted, and a later yes sends what was kept here in the meantime.</p></dd>
+        <dd><p>Nothing more is sent. What was sent already stays until it's deleted. What's said while your answer is no stays on the computer, even after a later yes, unless with that yes you choose to send earlier conversations too.</p></dd>
       </div>
       <div>
         <dt>What githost has either way</dt>
@@ -77,9 +84,18 @@ const title = `Keep transcripts from ${m.name} on githost?`;
       </div>
     </dl>
 
-    <form method="post" action={here} class="tr-choose" aria-describedby="tr-after">
-      <Button type="submit" name="answer" value="githost" aria-pressed={m.answer === "githost" ? "true" : undefined}>Keep them on githost</Button>
-      <Button type="submit" name="answer" value="machine" aria-pressed={m.answer === "machine" ? "true" : undefined}>Only on {m.name}</Button>
+    <form method="post" action={here} class="tr-form" aria-describedby="tr-after">
+      <div class="tr-earlier">
+        <input type="checkbox" id="tr-earlier" name="earlier" value="1" checked={m.answer === "githost" && m.earlier} aria-describedby="tr-earlier-d" />
+        <div>
+          <label for="tr-earlier">Also send earlier conversations still on this computer</label>
+          <p class="tr-earlier-d" id="tr-earlier-d">{m.answer === "machine" ? "Only with a yes. That includes what was said while your answer was no." : m.answer === "unasked" ? "Only with a yes. That includes what was said before you answered." : "Only with a yes. That includes anything said while your answer was no."}</p>
+        </div>
+      </div>
+      <div class="tr-choose">
+        <Button type="submit" name="answer" value="githost" aria-pressed={m.answer === "githost" ? "true" : undefined}>Keep them on githost</Button>
+        <Button type="submit" name="answer" value="machine" aria-pressed={m.answer === "machine" ? "true" : undefined}>Only on {m.name}</Button>
+      </div>
     </form>
     <p class="tr-after" id="tr-after">On githost, every commit and comment can show you the conversation it came from. You can change this here at any time, and choose differently for one agent on its own page, under Its transcripts.</p>
   </div>
@@ -97,8 +113,13 @@ const title = `Keep transcripts from ${m.name} on githost?`;
   .tr-facts dd { margin: var(--space-inline) 0 0; }
   .tr-facts p { margin: 0; }
   .tr-facts p + p { margin-top: var(--space-inline); }
-  .tr-choose { display: flex; flex-wrap: wrap; gap: var(--space-inline); margin-bottom: 0; }
+  .tr-form { display: flex; flex-direction: column; gap: var(--space-pair); margin-bottom: 0; }
+  .tr-earlier { display: flex; align-items: flex-start; gap: var(--space-inline); }
+  .tr-earlier > input { flex: none; margin-top: 0.2em; }
+  .tr-earlier label { font-weight: var(--fw-medium); }
+  .tr-earlier-d { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .tr-choose { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   /* The answer in force, beside the other: neither leans, but the person can see which they gave. */
   .tr-choose [aria-pressed="true"] { border-color: var(--fg-default); font-weight: var(--fw-semibold); }
-  .tr-choose + .tr-after { margin: var(--space-inline) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .tr-form + .tr-after { margin: var(--space-inline) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>
