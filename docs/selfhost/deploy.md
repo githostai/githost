@@ -176,6 +176,19 @@ The container images stay: they're the account's, shared by every instance in it
 pnpm exec cf containers images delete githost-<key>:<tag> --force
 ```
 
+## A trial instance
+
+To try a deploy or a [restore](backup.md#restoring) without touching the instance people use, put a second one beside it:
+
+```sh
+node scripts/trial/up.ts --host trial.example.com --prefix trial --namespace 3101
+```
+
+It deploys the checkout with a sign-in provider of its own, at `signin.<host>`, so there's nothing to register with GitHub or
+Google, and claims the administrator, `operator`. Anyone with the provider's passphrase can sign in as anyone, so keep the
+trial's folder, `~/.config/githost/<prefix>`, as private as what you put on the trial. The namespace is the first of eight ids
+that no other instance in the account uses. [Remove it](#removing-an-instance) when you're done, then delete the folder.
+
 ## `pnpm selfhost`'s flags
 
 | Flag                  | What                                                                                                                                                                                                         |
