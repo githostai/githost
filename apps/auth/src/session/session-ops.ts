@@ -3103,7 +3103,8 @@ async function queueStop(
 }
 
 /**
- * The agent is revoked or retired: its open session is stopping, and its runner is told from
+ * The agent is revoked or retired, or its creator left its organization (stopCreatorLeft): its open
+ * session is stopping, and its runner is told from
  * the agent's queue (session/stop), so it stops working and spending there too. Whether the agent may
  * still save its work is its token's (Session.mayHoldToken): a retired one's may, a revoked one's
  * not. Call it in the transaction that ends the account, or that puts a renewed session back after
@@ -3131,6 +3132,44 @@ function stopEnded(
 }
 
 /**
+ * The person at the top of this organization's agent's chain, `memberId`, left the organization (POST
+ * /tokens/made-by, from its member-left walk): the organization stops it, as an owner's Stop would.
+ * From its next request its tokens may only save its work, and in githost's container its
+ * next call to Claude is refused. Its open session is stopping, and its runner is sent the stop from
+ * the agent's queue (session/stop). Only an owner lifts it, by starting it again, and an adopt does
+ * (StopOps.liftCreatorLeft). Nothing for an agent its person owns, one headed by someone else, or one
+ * revoked or retired. Whether its grant version went up, for the route to deliver. Call it under an act.
+ */
+function stopCreatorLeft(
+  context: Account.Context,
+  memberId: number,
+  now: number,
+): boolean {
+  const { entity } = context;
+  if (
+    entity.type !== "Bot" ||
+    entity.revokedAt !== null ||
+    entity.retiredAt !== null ||
+    entity.ownerId === memberId ||
+    chainOf(context).at(-1) !== memberId
+  )
+    return false;
+  const slash = entity.login.indexOf("/");
+  const org = {
+    id: entity.ownerId,
+    login: slash > 0 ? entity.login.slice(0, slash) : entity.login,
+  };
+  const stopped = StopOps.putStop(
+    context,
+    { ...org, rank: "owner" },
+    Stop.CREATOR_LEFT_WHY,
+    now,
+  );
+  const stopping = stopEnded(context, org, now);
+  return (stopped || stopping) && AgentsOps.bumpGrantVersion(context, now);
+}
+
+/**
  * The session/stop message, at the agent: tell the session's runner to stop it (1), unless it has
  * ended. Must not be lost: whatever the failure, it's tried again with backoff while the session is
  * open, since it goes on spending until its runner hears. Told, it looks again when the runner's hour
@@ -3149,14 +3188,15 @@ async function tellStop(
   const session = SessionSql.select(context.sql, ref);
   if (session === undefined || session.state === "ended") return;
   if (Machine.onMachine(session.runner)) {
-    // Its account ended (stopEnded): the machine's session ends here, and a retired agent's folder
+    // Its account ended, or its creator left (stopEnded): the machine's session ends here, and a retired agent's folder
     // on the runner it had before is still to reclaim.
-    const retired = refreshAgent(context).retiredAt !== null;
+    const agent = refreshAgent(context);
+    const retired = agent.retiredAt !== null;
     context.storage.transactionSync(() => {
       endMachineSession(
         context,
         session,
-        retired ? "retired" : "revoked",
+        retired ? "retired" : agent.revokedAt !== null ? "revoked" : "stopped",
         Date.now(),
       );
       if (retired) reclaimFolder(context, { login: message.by });
@@ -6639,6 +6679,7 @@ export {
   endSession,
   stopAgent,
   reclaimFolder,
+  stopCreatorLeft,
   stopEnded,
   tellRetire,
   tellLine,

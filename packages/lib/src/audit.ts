@@ -59,8 +59,13 @@ type AuditWhy =
   | "key-deleted"
   /** An agent whose maker was shut out, and is gone. */
   | "maker-shut-out"
-  /** A token whose maker left the organization that owns the agent it was made for. */
+  /**
+   * A token whose maker left the organization that owns the agent it was made for, or the stop of an
+   * agent they headed there.
+   */
   | "maker-left"
+  /** The stop its maker's leaving put on an agent, lifted as an agent above it was adopted. */
+  | "adopted-above"
   /** A retired agent, leaving an organization's members, or a Project's collaborators. */
   | "agent-retired"
   /** A revoked or retired agent's role on the repositories it made, taken back. */

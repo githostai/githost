@@ -527,6 +527,10 @@ async function rechain(
   // After the await: as its tree stands now.
   if (!moves() || from === undefined) return;
   const { move } = body;
+  const before = AgentsSql.selectTree(
+    context.sql,
+    context.entity.accountId,
+  )?.chain;
   const change = (): void => {
     AgentsSql.rechain(
       context.sql,
@@ -563,6 +567,19 @@ async function rechain(
   // A retirement's move writes nothing here: the retirement's own entries are at the retired agent.
   if (move === undefined) context.storage.transactionSync(change);
   else AuditActs.following(context, now, moveWhy(move), change, move.cause);
+  // One above it was adopted: a stop its old head's leaving put is lifted with that one's, under an
+  // act of its own, since the stop's audit entry needs one. Its home hears from the delivery queued above.
+  if (before !== undefined && StopOps.isCreatorLeft(context))
+    AuditActs.act(
+      context,
+      { actor: Audit.NOBODY, now, from: { act: null, why: "adopted-above" } },
+      () => {
+        if (StopOps.liftCreatorLeft(context, before, body.chain)) {
+          AgentsOps.bumpGrantVersion(context, now);
+          StreamOps.scheduleDelivery(context, now, 0);
+        }
+      },
+    );
 }
 
 /** PUT /creator's body: the adopter's id, which must be the caller's. */
@@ -587,6 +604,7 @@ function parseCreator(body: unknown): Agents.CreatorBody {
  * 1). Or an agent of the same owner with agents: write, not under it (DeputyOps.deputyOf, 2), takes
  * it as its own report (#105: the owner's limit, not the adopter's): its chain becomes the
  * adopter's, and once it's moved, the choice a person made for the adopter, if any, reaches it (1).
+ * A stop its creator's leaving put is lifted with it (StopOps.liftCreatorLeft).
  * On a full credential; never a retired agent (409). The adopter records the child first (1),
  * so a revoke there always reaches it; then the agent's creator and chain become the adopter's
  * here, its owner's list and the directory hear (1) and its home on its own queue, and the old creator drops it (1, best
@@ -689,6 +707,9 @@ async function adopt(
       { creatorId: principal.id, chain },
       now,
     );
+    // Its creator's leaving stopped it; it answers to its adopter now.
+    if (StopOps.liftCreatorLeft(context, tree.chain, chain))
+      AgentsOps.bumpGrantVersion(context, now);
     if (was !== principal.id) {
       auditMove(context, was, principal.id);
       for (const notice of adoptedNotices(

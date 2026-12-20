@@ -1015,6 +1015,9 @@ async function stoppedOf(
   ownerId: number,
   chain: readonly number[],
 ): Promise<Agents.Stopped | null> {
+  // The stop its creator's leaving put says so, as the organization's agents list does.
+  if (StopOps.isCreatorLeft(access.context))
+    return { reason: "creator_left", orgId: ownerId };
   const mark = StopOps.markOf(access.context);
   if (mark !== undefined)
     return {
