@@ -79,6 +79,8 @@ import * as PushSql from "./push/push-sql.ts";
 import * as RetentionSql from "./retention/retention-sql.ts";
 import * as Handed from "./slots/handed.ts";
 import * as SlotsOps from "./slots/slots-ops.ts";
+import * as ReadyOps from "./slots/ready-ops.ts";
+import { ASK_KINDS, isAskKind } from "./slots/asks.ts";
 import * as AsksSql from "./asks/asks-sql.ts";
 import * as SlotsSql from "./slots/slots-sql.ts";
 import * as StreamOps from "./stream/stream-ops.ts";
@@ -255,6 +257,17 @@ function reasonParam(url: URL): Inbox.Reason | undefined {
   return isReason(v)
     ? v
     : contract("reason is one of " + REASON_NAMES.join(", "));
+}
+
+/** `?kinds=`: the ask kinds a /ready read keeps, comma-separated; null when absent. */
+function askKindsParam(url: URL): ReadonlySet<Inbox.AskKind> | null {
+  const v = url.searchParams.get("kinds");
+  if (v === null || v === "") return null;
+  const kinds = v.split(",");
+  const known = kinds.filter(isAskKind);
+  if (known.length !== kinds.length)
+    return contract("kinds are among failed, " + ASK_KINDS.join(", "));
+  return new Set(known);
 }
 
 /** `?name=` as an integer, or null when absent. */
@@ -594,6 +607,19 @@ class InboxDomain extends DurableObject<Env> {
         return this.channel(context, request, scope);
       case "slots": {
         const now = context.ports.now();
+        if (key === "GET /ready")
+          return json(
+            ReadyOps.ready(
+              context,
+              {
+                limit: intParam(url, "limit", ReadyOps.MAX_READY),
+                since: optionalInt(url, "since"),
+                times: url.searchParams.get("times") === "1",
+                kinds: askKindsParam(url),
+              },
+              scope,
+            ),
+          );
         if (key === "GET /deliveries/waiting")
           return json({
             delivery: SlotsOps.waiting(context, now, scope),
@@ -886,7 +912,7 @@ class InboxDomain extends DurableObject<Env> {
             now,
             access.scope,
           );
-          SlotsOps.readSubjects(context, keys);
+          SlotsOps.readSubjects(context, keys, now);
         });
         return noContent();
       }
@@ -896,7 +922,7 @@ class InboxDomain extends DurableObject<Env> {
           if (ThreadsSql.get(sql, threadId, access.scope) === undefined)
             return notFound();
           const read = ThreadsSql.read(sql, threadId, now) ?? notFound();
-          SlotsOps.readSubjects(context, [read]);
+          SlotsOps.readSubjects(context, [read], now);
         });
         return noContent();
       }
@@ -906,7 +932,7 @@ class InboxDomain extends DurableObject<Env> {
           if (ThreadsSql.get(sql, threadId, access.scope) === undefined)
             return notFound();
           const done = ThreadsSql.done(sql, threadId) ?? notFound();
-          SlotsOps.readSubjects(context, [done]);
+          SlotsOps.readSubjects(context, [done], now, true);
         });
         return noContent();
       }
@@ -1250,7 +1276,7 @@ class InboxDomain extends DurableObject<Env> {
             ThreadsSql.get(context.sql, body.threadId, scope) !== undefined
           ) {
             const read = ThreadsSql.read(context.sql, body.threadId, now);
-            if (read !== undefined) SlotsOps.readSubjects(context, [read]);
+            if (read !== undefined) SlotsOps.readSubjects(context, [read], now);
           }
         });
         return noContent();
