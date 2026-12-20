@@ -13,7 +13,9 @@ import * as StartsConfig from "../src/starts/starts-config.ts";
 import * as StartsDevcontainer from "../src/starts/starts-devcontainer.ts";
 import * as StartsGuide from "../src/starts/starts-guide.ts";
 import { routeStarts } from "../src/starts/starts-http.ts";
+import { STARTS_ROUTES } from "../src/starts/starts-routes.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
+import { declared, rowsIn } from "./rows-of.ts";
 import { OWNER, T0, withCollab } from "./fixtures/collab-world.ts";
 
 const ZERO = "0".repeat(40);
@@ -686,5 +688,117 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
     expect(broken.got).toMatchObject({ devcontainer: { recovery: true } });
     const large = await read({ ".devcontainer.json": null });
     expect(large.got).toMatchObject({ devcontainer: { recovery: true } });
+  });
+});
+
+// The four routes auth reads as it starts a session, measured through their dispatch at two sizes: a
+// repository with one branch, and one with 300. Each reads the default branch's ref, can() once (twice
+// for a devcontainer, the starter's and the agent's), and each engine call's grant reads the live packs,
+// which pack upkeep bounds; none writes (#220).
+describe("rows a start's reads cost (#220)", () => {
+  const FILES: Readonly<Record<string, string>> = {
+    "roles/worker.md": "# Work\n",
+    "AGENTS.md": "# Here\n",
+    ".devcontainer/devcontainer.json":
+      '{"image":"mcr.microsoft.com/devcontainers/base"}',
+  };
+  const scripted = (access: Repo.ContextAccess): Repo.ContextAccess => {
+    const engine: Engine.Port = {
+      ...noEngine,
+      code<T>(_g: Granted, action: CodeAction, params: Engine.Params) {
+        const p = params as { paths?: string[]; path?: string };
+        if (action === "config")
+          return Promise.resolve({
+            ok: true,
+            value: { config: null },
+          } as Engine.Answer<T>);
+        if (action === "tree")
+          return Promise.resolve({
+            ok: true,
+            value: {
+              entries: Object.keys(FILES)
+                .filter((f) => f.startsWith((p.path ?? "") + "/"))
+                .map((path) => ({
+                  name: path.split("/").at(-1),
+                  path,
+                  type: "blob",
+                })),
+              truncated: false,
+            },
+          } as Engine.Answer<T>);
+        return Promise.resolve({
+          ok: true,
+          value: {
+            files: (p.paths ?? []).map((path) =>
+              path in FILES
+                ? { path, oid: "e".repeat(40), text: FILES[path] ?? null }
+                : { path, oid: null },
+            ),
+          },
+        } as Engine.Answer<T>);
+      },
+    };
+    return {
+      ...access,
+      context: {
+        ...access.context,
+        ports: { ...access.context.ports, engine },
+      },
+      claims: {
+        kind: "service",
+        purpose: "session",
+        acting: { kind: "for", id: OWNER },
+      },
+      iss: "auth",
+    };
+  };
+  const PATHS = [
+    "/starts/transcripts",
+    "/starts/guide?role=worker&owner=" + String(OWNER),
+    "/starts/guide/check?role=worker",
+    "/starts/devcontainer?agent=" +
+      String(OWNER) +
+      "&agentOwner=" +
+      String(OWNER),
+  ];
+  const measured = (branches: number) =>
+    withCollab(async (plain) => {
+      push(plain, ZERO, A, T0);
+      for (let i = 0; i < branches; i++)
+        push(plain, ZERO, A, T0, "refs/heads/b" + String(i));
+      const access = scripted(plain);
+      const out: Record<
+        string,
+        { read: number; written: number; status: number }
+      > = {};
+      for (const path of PATHS) {
+        let status = 0;
+        const used = await rowsIn(plain.context.sql, async () => {
+          const url = new URL("https://repo" + path);
+          status = (
+            await routeStarts(access, {
+              request: new Request(url),
+              url,
+            } as Parameters<typeof routeStarts>[1])
+          ).status;
+        });
+        out[path.split("?")[0] ?? path] = { ...used, status };
+      }
+      return out;
+    });
+
+  it("reads a fixed few rows, writes none, and costs no more beside many branches", async () => {
+    const few = await measured(0);
+    const many = await measured(300);
+    for (const [path, f] of Object.entries(few)) {
+      const m = many[path];
+      console.log(`${path}: ${JSON.stringify(f)} ${JSON.stringify(m)}`);
+      const rows = declared(STARTS_ROUTES, "GET", path);
+      expect(f.status, path).toBeLessThan(300);
+      expect(m?.status, path).toBeLessThan(300);
+      expect(m?.read ?? Infinity, path).toBeLessThanOrEqual(rows.read);
+      expect(m?.written ?? Infinity, path).toBeLessThanOrEqual(rows.written);
+      expect(m?.read, path).toBe(f.read);
+    }
   });
 });
