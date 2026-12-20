@@ -477,6 +477,15 @@ function sessionView(s: Session.View, named: Named): Record<string, unknown> {
     model_from: s.modelFrom,
     effort_from: s.effortFrom,
     ran: s.ran ?? null,
+    // Under Remote Control: whether the Claude app can reach it, since when, and why not.
+    ...(s.remoteControlLink === null
+      ? {}
+      : {
+          remote_control_link: {
+            ...s.remoteControlLink,
+            since: iso(s.remoteControlLink.since),
+          },
+        }),
     ...(s.resumes !== null
       ? { resumes: s.resumes, resumed: s.resumed, fresh_why: s.freshWhy }
       : {}),

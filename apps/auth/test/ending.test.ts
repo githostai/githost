@@ -418,6 +418,39 @@ void describe("ending: a failure in a notice, in plain words", () => {
       "fund",
     );
   });
+  void it("says it never answered, not that Claude refused it, whether or not its runner names the cause", () => {
+    const sentence =
+      "It hasn't answered since it was last started, though it was tried again.";
+    for (const cause of [null, "unanswered"]) {
+      const e = endingOf(
+        asleep({
+          wakeRefused: "its last turn failed: " + sentence,
+          cause,
+        }),
+      );
+      assert.equal(e?.cause, "unanswered");
+      assert.equal(e.why, "didn't answer after its last start");
+      assert.equal(
+        e.detail,
+        cause === null ? sentence : "its last turn failed: " + sentence,
+      );
+      assert.equal(e.next, "restart");
+    }
+    assert.deepEqual(
+      toldOf({
+        moment: "failed",
+        why: "turn",
+        until: null,
+        detail: sentence,
+        by: null,
+      }),
+      {
+        words:
+          "hasn't answered since it was last started, though githost tried again. Start it again, or send it a message",
+        act: "start",
+      },
+    );
+  });
   void it("names the model there isn't, on the session and in the notice", () => {
     const sentence = "There's no model named claude-opus-55 that it can use.";
     for (const cause of [null, "no-model"]) {

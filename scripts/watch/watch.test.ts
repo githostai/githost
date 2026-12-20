@@ -13,6 +13,7 @@ import {
   marker,
   readSince,
   survey,
+  watched,
 } from "./watch.ts";
 
 const REPO = "githost/githost";
@@ -214,6 +215,7 @@ function fakeGitHub() {
 
 const config = (github: GitHub, drill = false): Config => ({
   host: "https://githost.ai",
+  reads: "githost/githost",
   drill,
   runUrl: "https://github.com/githostai/githost/actions/runs/1",
   github,
@@ -384,5 +386,35 @@ void describe("the backup's age", () => {
     await act(config(gh.github), BACKUP, seen(true), "2026-12-19T10:10:00Z");
     assert.equal(gh.issues[0]!.state, "closed");
     assert.match(gh.issues[0]!.comments[0]!, /Backups hadn't stopped/);
+  });
+});
+
+void describe("which instance a watch is for", () => {
+  const theirs = {
+    WATCH_HOST: "https://git.example.com",
+    WATCH_REPO: "team/app",
+  };
+  void it("is githost.ai with nothing set only in githost's own mirror", () => {
+    assert.deepEqual(watched("githostai/githost", {}), {
+      host: "https://githost.ai",
+      reads: "githost/githost",
+    });
+    assert.throws(() => watched("someone/githost", {}), /WATCH_HOST isn't set/);
+  });
+  void it("is what the variables say", () => {
+    assert.deepEqual(watched("someone/githost", theirs), {
+      host: "https://git.example.com",
+      reads: "team/app",
+    });
+  });
+  void it("is refused when one is missing, empty or mistyped, by name", () => {
+    for (const [vars, said] of [
+      [{ ...theirs, WATCH_REPO: undefined }, /WATCH_REPO isn't set/],
+      [{ ...theirs, WATCH_REPO: "" }, /WATCH_REPO isn't set/],
+      [{ ...theirs, WATCH_REPO: "app" }, /WATCH_REPO is "app"/],
+      [{ ...theirs, WATCH_HOST: "git.example.com" }, /WATCH_HOST is "git/],
+      [{ ...theirs, WATCH_HOST: "https://git.example.com/" }, /WATCH_HOST is/],
+    ] as const)
+      assert.throws(() => watched("someone/githost", vars), said);
   });
 });
