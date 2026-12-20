@@ -2,8 +2,8 @@
 // found, what it says, and what of it githost honors. auth reads it at an agent's start from its goal's
 // repository (repo's devcontainer route), and this turns the text into what crosses to githostd on the
 // start job (`JobDevcontainer`) and the size the container starts at. githostd applies the rest inside
-// the container: env, features and lifecycle commands (program projects/platform/notebooks/codespaces.md,
-// "devcontainer.json"; runner's devcontainer.md).
+// the container: env, features and lifecycle commands (githost's wiki, How-an-agents-machine-is-a-codespace;
+// runner's devcontainer.md).
 //
 // Read once, at a start, as Codespaces reads it at creation: a change applies at the next start, as a
 // change applies on GitHub at the next rebuild.
