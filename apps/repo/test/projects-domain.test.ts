@@ -18,6 +18,7 @@ import type * as Pulls from "../src/pulls/pulls.ts";
 import { handleRepoService } from "../src/service.ts";
 import { PROJECT_ITEMS_ROUTES } from "../src/project-items/project-items-routes.ts";
 import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
+import type { ProjectDomain } from "../src/projects/projects-domain.ts";
 import { anonymous, principal } from "@githost/lib/route-table";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
@@ -480,6 +481,211 @@ describe("a Project", () => {
       ),
     );
     expect(await content(org, reader)).toEqual({ type: "Redacted" });
+  });
+
+  describe("read whole (the API's and MCP's), with items from many owners", () => {
+    const OWNERS = Array.from({ length: 10 }, (_, i) => 4850 + i);
+    let P: never;
+    let items: number[] = [];
+    let repos: number[] = [];
+    const isSeen = (i: Projects.ItemVal) => i.content.type === "Issue";
+    const read = (path: string, after: string | null, token?: string) =>
+      call<Projects.FramedItems>(
+        P,
+        token,
+        "GET",
+        path + (after === null ? "" : "&after=" + encodeURIComponent(after)),
+      );
+    /** Every page by its cursor, as any client reads a list, `between` run before each next one. */
+    const readAll = async (
+      path: string,
+      token?: string,
+      between?: () => Promise<void>,
+    ) => {
+      const pages: Projects.FramedItems[] = [];
+      let after: string | null = null;
+      do {
+        if (pages.length > 0) await between?.();
+        const got: Projects.FramedItems = await ok(read(path, after, token));
+        pages.push(got);
+        after = got.page.after;
+      } while (after !== null && pages.length < 50);
+      return pages;
+    };
+    /** The object's memory of the owners' answers, lost as a restart loses it. */
+    const forget = () =>
+      runInDurableObject(P, (o: ProjectDomain) => {
+        o.ownerAnswers.clear();
+      });
+    const viewOf = async (filter: string) =>
+      (
+        await ok(
+          call<Projects.FramedView>(P, await sealOf(OWNER), "POST", "/views", {
+            name: filter,
+            layout: "table",
+            filter,
+          }),
+        )
+      ).view.number;
+
+    beforeAll(async () => {
+      const owner = await sealOf(OWNER);
+      const p = await makeProject(OWNER, "p4801", OWNER, "Many owners");
+      P = projectOf(p.id);
+      await ok(call(P, owner, "PATCH", "/", { public: true }));
+      for (const id of OWNERS) {
+        await addAccount(env.directory, { id, login: "p" + String(id) });
+        await fromAuth(id, "/", "construct", {
+          tenantId: id,
+          kind: "User",
+          firstOwner: null,
+        });
+        const repo = await makeRepo(id, "public");
+        repos.push(repo.id);
+        const { number } = await ok(
+          call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
+            title: "Plan " + String(id),
+            body: "",
+          }),
+        );
+        const { item } = await ok(
+          call<Projects.FramedItem>(P, owner, "POST", "/items", {
+            repoId: repo.id,
+            owner: "p" + String(id),
+            repo: repo.name,
+            number,
+          }),
+        );
+        items.push(item.itemId);
+      }
+    }, 120_000);
+
+    it("lists every item in the Project's order, a page ending before the first whose owner it couldn't ask", async () => {
+      for (const path of [
+        "/items?whole=1&first=100",
+        "/views/0/items?whole=1&first=100",
+      ]) {
+        const pages = await readAll(path, await sealOf(OWNER));
+        expect(pages.map((p) => p.page.rows.length)).toEqual([2, 2, 2, 2, 2]);
+        const rows = pages.flatMap((p) => p.page.rows);
+        expect(rows.map((i) => i.itemId)).toEqual(items);
+        expect(rows.every(isSeen)).toBe(true);
+        expect(pages.every((p) => !p.unasked && p.page.total === 10)).toBe(
+          true,
+        );
+      }
+      // Not asked whole, as the web reads it: one page, the rest said to be unasked.
+      const [first, ...more] = await readAll("/items?first=100");
+      expect(more).toEqual([]);
+      expect(first?.unasked).toBe(true);
+      expect(first?.page.rows.filter(isSeen)).toHaveLength(2);
+    });
+
+    it("lists a filtered view once every owner has answered, also when the answers are lost halfway", async () => {
+      const path =
+        "/views/" + String(await viewOf("is:open")) + "/items?whole=1&first=4";
+      await forget();
+      const pages = await readAll(path);
+      // Ten owners, three a call: three that say they're still checking, then the rows.
+      const checks = pages.filter((p) => p.unasked);
+      expect(checks).toHaveLength(3);
+      for (const p of checks)
+        expect([p.page.rows, p.page.total]).toEqual([[], 0]);
+      const rows = pages.filter((p) => !p.unasked);
+      expect(rows.every((p) => p.page.total === 10)).toBe(true);
+      expect(
+        rows
+          .flatMap((p) => p.page.rows)
+          .map((i) => i.itemId)
+          .sort((a, b) => a - b),
+      ).toEqual(items);
+      await forget();
+      let calls = 0;
+      const again = await readAll(path, undefined, async () => {
+        if (++calls === 2) await forget();
+      });
+      expect(
+        again
+          .flatMap((p) => p.page.rows)
+          .map((i) => i.itemId)
+          .sort((a, b) => a - b),
+      ).toEqual(items);
+    });
+
+    it("also finishes when the same request is made again, as go-github's 202 tells its caller to", async () => {
+      const path =
+        "/views/" +
+        String(await viewOf("is:open")) +
+        "/items?whole=1&first=100";
+      await forget();
+      const said = [];
+      for (let calls = 0; calls < 4; calls++)
+        said.push((await ok(read(path, null))).page.rows.length);
+      expect(said).toEqual([0, 0, 0, 10]);
+    });
+
+    it("says it can't be done, and stops, when the answers never last until all are in", async () => {
+      const path =
+        "/views/" + String(await viewOf("is:open")) + "/items?whole=1&first=4";
+      let after: string | null = null;
+      let last: Answered<Projects.FramedItems> | undefined;
+      for (let calls = 0; calls < 20; calls++) {
+        await forget();
+        last = await read(path, after);
+        if (last.status !== 200) {
+          // A call for each three of the ten owners, and SPARE_CHECKS more.
+          expect(calls + 1).toBe(4 + Projects.SPARE_CHECKS);
+          break;
+        }
+        after = last.body.page.after;
+      }
+      expect(last?.status).toBe(422);
+      expect(JSON.stringify(last?.body)).toContain(
+        "List its items without a filter",
+      );
+      // Nor how many owners, which a redacted item doesn't say.
+      expect(JSON.stringify(last?.body)).not.toContain(String(OWNERS.length));
+    });
+
+    it("answers the same while checking whether or not a hidden item matches", async () => {
+      const said = async (filter: string) => {
+        const n = await viewOf(filter);
+        await forget();
+        const got = await ok(
+          read("/views/" + String(n) + "/items?whole=1&first=4", null),
+        );
+        return { page: got.page, unasked: got.unasked };
+      };
+      expect(await said('"Plan 4859"')).toEqual(await said('"No such title"'));
+    });
+
+    it("searches the archive the same way, and lists it whole", async () => {
+      const owner = await sealOf(OWNER);
+      await ok(call(P, owner, "POST", "/archive", { items, archived: true }));
+      const listed = await readAll("/archive?whole=1&first=100");
+      expect(listed.flatMap((p) => p.page.rows).every(isSeen)).toBe(true);
+      expect(listed.flatMap((p) => p.page.rows)).toHaveLength(10);
+      await forget();
+      const found = await readAll("/archive?whole=1&first=100&query=plan");
+      expect(found.filter((p) => p.unasked)).toHaveLength(3);
+      expect(found.at(-1)?.page.total).toBe(10);
+      expect(found.flatMap((p) => p.page.rows)).toHaveLength(10);
+      await ok(call(P, owner, "POST", "/archive", { items, archived: false }));
+    });
+
+    it("fails to be tried again when an owner doesn't answer, never calling its item hidden", async () => {
+      // The first item's repository, at an owner with no Tenant to answer.
+      await addAccount(env.directory, { id: 4899, login: "p4899" });
+      const move = (to: number) =>
+        env.directory
+          .prepare("UPDATE repos SET owner_id = ? WHERE id = ?")
+          .bind(to, repos[0])
+          .run();
+      await move(4899);
+      expect((await read("/items?whole=1&first=100", null)).status).toBe(503);
+      await move(OWNERS[0] ?? 0);
+      expect((await read("/items?whole=1&first=100", null)).status).toBe(200);
+    });
   });
 
   it("lets an organization's members write, and outsiders make none there", async () => {

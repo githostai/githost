@@ -233,6 +233,10 @@ function builtIn(
   }
 }
 
+/** What a read says while some of the items' owners are left to check: no rows isn't no items. */
+const STILL_CHECKING =
+  "still checking which items you can read, so none are listed yet. This isn't an empty answer: call again with `after` set to `next`.";
+
 /** An item as an agent reads it: what it is, its state and people, and its values. */
 function itemBrief(fields: readonly Projects.FieldVal[], i: Projects.ItemVal) {
   const c = i.content;
@@ -240,7 +244,12 @@ function itemBrief(fields: readonly Projects.FieldVal[], i: Projects.ItemVal) {
     c.type === "DraftIssue"
       ? { type: "draft", title: c.draft.title }
       : c.type === "Redacted"
-        ? { type: "redacted" }
+        ? c.unasked === true
+          ? {
+              type: "unchecked",
+              why: "whether you can read its repository couldn't be checked just now: read it again",
+            }
+          : { type: "redacted" }
         : {
             type: c.type === "PullRequest" ? "pull_request" : "issue",
             repo: c.facts.owner + "/" + c.facts.repo,
@@ -393,7 +402,7 @@ const projectView: Tool = {
   name: "project_view",
   title: "A Project's view",
   description:
-    "Read a Project: its fields (with each single select's options and each iteration), its views, and a page of one view's items in that view's order with its filter applied, each with its values by field name. Archived items are in no view: project_archived lists them. `view` is a view's number (the first view when absent); `after` pages (the `next` of the page before). An item's `item` is what project_set_item takes.",
+    "Read a Project: its fields (with each single select's options and each iteration), its views, and a page of one view's items in that view's order with its filter applied, each with its values by field name. Archived items are in no view: project_archived lists them. `view` is a view's number (the first view when absent); `after` pages (the `next` of the page before): a page may hold fewer than `limit`, so go on until `next` is null. With `still_checking` there are no items yet, not none: call again with `next`. An item's `item` is what project_set_item takes.",
   inputSchema: object(
     {
       owner: S.owner,
@@ -413,8 +422,9 @@ const projectView: Tool = {
   ),
   annotations: { title: "A Project's view", ...READ },
   purpose: PROJECTS_PURPOSE,
-  // The directory (1), the view's page of items with its views and fields (1).
-  bound: 2,
+  // The directory (1), the view's page of items with its views and fields (1, and up to 2 more while
+  // the items' owners are being checked).
+  bound: 4,
   write: false,
   async handler(a, ctx) {
     const viewAsked = int(a, "view", 1, Number.MAX_SAFE_INTEGER);
@@ -429,6 +439,7 @@ const projectView: Tool = {
         first: limit ?? 30,
         after: str(a, "after") ?? null,
         texts: false,
+        whole: true,
       }),
     );
     const view = got.view;
@@ -472,18 +483,21 @@ const projectView: Tool = {
           url: projectPage(ctx, p) + "/views/" + String(view.number),
         },
         items: got.page.rows.map((i) => itemBrief(got.fields, i)),
-        total: got.page.total,
+        total: got.unasked ? null : got.page.total,
         next: got.page.after,
+        ...(got.unasked ? { still_checking: STILL_CHECKING } : {}),
       },
       p.title +
         " › " +
         view.name +
         ": " +
-        String(got.page.rows.length) +
-        " of " +
-        String(got.page.total) +
-        " items" +
-        (got.page.after === null ? "." : "; more with after."),
+        (got.unasked
+          ? STILL_CHECKING
+          : String(got.page.rows.length) +
+            " of " +
+            String(got.page.total) +
+            " items" +
+            (got.page.after === null ? "." : "; more with after.")),
     );
   },
 };
@@ -494,7 +508,7 @@ const projectArchived: Tool = {
   name: "project_archived",
   title: "A Project's archived items",
   description:
-    "The items archived on a Project, the latest archived first, each with its values by field name; project_set_item with `archived: false` brings one back to its views. `query` matches words of their titles; `after` pages (the `next` of the page before). Without `query`, `total` counts every archived item, those in repositories you can't read too (shown as redacted); with it, only those you can read that match.",
+    "The items archived on a Project, the latest archived first, each with its values by field name; project_set_item with `archived: false` brings one back to its views. `query` matches words of their titles; `after` pages (the `next` of the page before) until `next` is null. With `still_checking` there are no items yet, not none: call again with `next`. Without `query`, `total` counts every archived item, those in repositories you can't read too (shown as redacted); with it, only those you can read that match.",
   inputSchema: object(
     {
       owner: S.owner,
@@ -510,8 +524,9 @@ const projectArchived: Tool = {
   ),
   annotations: { title: "A Project's archived items", ...READ },
   purpose: PROJECTS_PURPOSE,
-  // The directory (1), the page of archived items (1).
-  bound: 2,
+  // The directory (1), the page of archived items (1, and up to 2 more while a search's owners are
+  // being checked).
+  bound: 4,
   write: false,
   async handler(a, ctx) {
     const limit = int(a, "limit", 1, MAX_ITEMS);
@@ -523,6 +538,7 @@ const projectArchived: Tool = {
         query: str(a, "query") ?? "",
         first: limit ?? 30,
         after: str(a, "after"),
+        whole: true,
       }),
     );
     const p = got.project;
@@ -531,15 +547,18 @@ const projectArchived: Tool = {
       {
         project: { owner: p.ownerLogin, number: p.number, title: p.title },
         items: got.page.rows.map((i) => itemBrief(got.fields, i)),
-        total: got.page.total,
+        total: got.unasked ? null : got.page.total,
         next: got.page.after,
+        ...(got.unasked ? { still_checking: STILL_CHECKING } : {}),
         url: projectPage(ctx, p) + "/archive",
       },
       p.title +
         ": " +
-        String(got.page.total) +
-        " archived" +
-        (got.page.after === null ? "." : "; more with after."),
+        (got.unasked
+          ? STILL_CHECKING
+          : String(got.page.total) +
+            " archived" +
+            (got.page.after === null ? "." : "; more with after.")),
     );
   },
 };

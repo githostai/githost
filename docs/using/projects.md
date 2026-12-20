@@ -112,7 +112,7 @@ column at once, after asking.
 
 A status update says how the whole Project is going: **On track**, **At risk**, **Off track**, **Inactive**
 or **Complete**, with a start date, a target date and a note in Markdown. The newest one shows beside the
-Project's name, with its target date. Choose it, or **Status updates** in the Project's menu, to see every
+Project's name, with its target date, and in every list of Projects. On the Project's page, choose it, or **Status updates** in the Project's menu, to see every
 update, newest first.
 
 If you can change the Project, choose **Add status update** (or **Post an update** on that page) to write one. You can edit

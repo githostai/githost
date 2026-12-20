@@ -210,7 +210,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: READ,
     subrequests: 4,
     summary:
-      "A page of items in order (?first ≤ 100, ?after the last page's cursor, ?archived=no|yes|all): Projects.Page<ItemVal>. With ?texts=1 the page ends before its items come from more than MAX_TEXT_REPOS repositories. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "A page of items in order (?first ≤ 100, ?after the last page's cursor, ?archived=no|yes|all): Projects.Page<ItemVal>. With ?texts=1 the page ends before its items come from more than MAX_TEXT_REPOS repositories. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). With ?whole=1 (the API's and MCP's) it ends before the first item whose owner wasn't asked.",
     rows: { read: 100, written: 0 },
   },
   {
@@ -238,9 +238,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/archive",
     accepts: READ,
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "The archived items, the latest archived first (?first ≤ 100, ?after the last page's cursor, ?query words of a title, matched only in what the caller reads): Projects.FramedArchive. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "The archived items, the latest archived first (?first ≤ 100, ?after the last page's cursor, ?query words of a title, matched only in what the caller reads): Projects.FramedArchive. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). With ?whole=1 a page ends before the first item whose owner wasn't asked, and a search asks three more owners (3), answering no rows, `unasked` and a cursor that goes on while some are left.",
     rows: { read: 100, written: 0 },
   },
   {
@@ -687,9 +687,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/views/:viewNumber(\\d+)/items",
     accepts: READ,
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "Projects.FramedViewItems: GitHub's view items, the view's filter applied, in its order, a page (first, after, texts as GET /items's), with the view and every view (≤ MAX_VIEWS); view 0 is the first view. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "Projects.FramedViewItems: GitHub's view items, the view's filter applied, in its order, a page (first, after, texts as GET /items's), with the view and every view (≤ MAX_VIEWS); view 0 is the first view. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). With ?whole=1 a page in the Project's order ends before the first item whose owner wasn't asked, and a filtered or sorted one asks three more owners (3), answering no rows, `unasked` and a cursor that goes on while some are left.",
     rows: { read: 100, written: 0 },
   },
   {
