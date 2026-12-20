@@ -25,7 +25,7 @@ import { restingSince } from "../../../../lib/account/agent-state";
 import { placesOf } from "../../../../lib/account/profile";
 import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
 import { overflowWords } from "../../../../lib/where";
-import { agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
+import { agentNamed, agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, pageWhere, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import { closedThere, endedWords, endedDetail, goalHref, goalWords, keptWords, ranOn, usageWords, shownState } from "../../../../lib/sessions";
 import { sessionActs } from "../../../../lib/acts";
@@ -34,6 +34,8 @@ import SpentPanel from "../../../../components/sessions/SpentPanel.astro";
 import { headerOf, tabsUnder } from "../../../../lib/account/agent-header";
 import WriteBox from "../../../../components/agents/WriteBox.astro";
 import { writeToAgent, type WriteTo } from "../../../../lib/account/write-to";
+import { onMachine } from "@githost/auth/machine";
+import { listMachines } from "../../../../lib/account/machines";
 
 const name = loginParam(Astro.params.name);
 const id = Astro.params.id!;
@@ -43,7 +45,10 @@ const { services, me } = Astro.locals;
 const asked = Astro.url.searchParams;
 const offset = asked.get("latest") === "1" ? "latest" as const : Math.max(0, Math.trunc(Number(asked.get("offset") ?? 0)) || 0);
 const since = offset !== "latest" && offset > 0 && Number(asked.get("since") ?? 0) > 0 ? Number(asked.get("since")) : null;
-const short = name.slice(name.indexOf("/") + 1);
+// The page is the agent's own, under its owner (lib/format.ts pageWhere): its owner's agents read by
+// their short names, in the page, its Who and its transcript alike.
+const where = pageWhere(Astro.params, Astro.url.pathname) ?? "";
+const short = agentNamed(name, undefined, where, Astro.locals.me).shown;
 // Words to it (components/agents/WriteBox.astro, lib/account/write-to.ts): a comment that
 // mentions it on the session's goal, or a new issue for it; a message to it. 3 calls at most, then a redirect.
 if (Astro.request.method === "POST") {
@@ -135,8 +140,21 @@ const ended = !isLive ? endedWords(s, newer?.startedBy ?? null) : null;
 const goalLink = s.goal === null ? null : goalHref(s.goal);
 const note = flash(Astro.url);
 // Deleting for good is a person's: auth decides which, and says no to anyone else.
+// On a person's own computer, through githost's plugin, nothing of it is sent until that person says
+// yes on the computer's page (settings/runners/computers/[id].astro). Only they can use that page, so
+// only they get the link. A person's own agent ran on their computer, named among the runners already
+// read; an organization's agent may have run on any member's, so the viewer's own list is read (1 more).
+const keptThere = onMachine(s.runner) && deleted === null && first !== null && first.rows.length === 0;
+const machineId = s.runner.slice(s.runner.indexOf(":") + 1);
+const machinePage = `/settings/runners/computers/${encodeURIComponent(machineId)}`;
+const mine: string | undefined = !keptThere || me === null || me.kind === "agent"
+  ? undefined
+  : owner === me.name && runner !== null
+    ? runner
+    : (await listMachines(services)).find((m) => m.machineId === machineId)?.name;
+const keptOn = mine ?? runner ?? "the computer it ran on";
 // Only once it has one: a session that hasn't begun has nothing to delete.
-const canDelete = me !== null && me.kind !== "agent" && deleted === null && read.transcript !== null && read.transcript.text !== "";
+const canDelete = me !== null && me.kind !== "agent" && deleted === null && read.transcript !== null && read.transcript.text !== "" && !keptThere;
 const confirmDelete = canDelete && Astro.url.searchParams.get("confirm") === "delete";
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
 ---
@@ -237,7 +255,12 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
             ? <>This conversation began before {short} answered to you, so you can't read it. {canAct && s.state !== "stopping" ? <>To read what it does from now on, <a href={sessionsPath(name, { confirm: "renew" })}>renew it</a>. That stops what it's doing, and it starts again in the same folder, without its memory of this conversation.</> : <>Its next session may go on with this one. Renewing that one lets you read what it does from then on, and it starts again without its memory of this conversation.</>}</>
             : <>Only {short} and those above it can read this conversation.</>}
         </p>
-      ) : <Transcript client:load agent={name} session={id} page={here} api={api} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={offset === "latest" ? first.from > 0 : offset > 0} latest={offset === "latest"} since={since} acts={acts} reported={s.usage !== null} />}
+      ) : keptThere ? (
+        <p class="tx-empty">
+          Its conversation is kept on {keptOn}, and none of it has been sent.
+          {mine !== undefined && <> <a href={machinePage}>Choose whether it comes to githost</a>.</>}
+        </p>
+      ) : <Transcript client:load agent={name} naming={{ where, me: Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind } }} session={id} page={here} api={api} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={offset === "latest" ? first.from > 0 : offset > 0} latest={offset === "latest"} since={since} acts={acts} reported={s.usage !== null} />}
     </section>
 
     {confirmDelete ? (

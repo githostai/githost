@@ -643,7 +643,8 @@ async function markDeleted(
           lastSeq: EventsSql.lastSeq(sql),
           restorableUntil: now + Math.min(deleted.left_ms, RESTORE_WINDOW_MS),
         },
-        now,
+        // Its last change is the backup's, its deletion, as the commit put it: not this restore's time.
+        RepoSql.select(sql)?.updatedAt ?? now,
       );
     },
   );

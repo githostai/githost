@@ -402,6 +402,7 @@ async function removeRepo(
  * purge begins. The rest of the deletion drains from the queue (repo-actor.ts repo/delete). It counts as
  * deleted a whole window before that, which is how everyone reads the time it has left: for one a
  * restore brings back deleted, that's as long before now as it had been deleted when it was backed up.
+ * `now` is the row's last change, its `updated_at`: a restore gives the backup's.
  */
 function enterWindow(
   context: Repo.Context,

@@ -4,12 +4,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import {
-  query,
-  reads,
-  write,
-  type D1Like,
-} from "../src/d1.ts";
+import { query, reads, write, type D1Like } from "../src/d1.ts";
 import { accountByLogin, repoByName, repoByNameQuery } from "../src/read.ts";
 import { DIRECTORY_MIGRATIONS } from "../src/schema.ts";
 import { SqliteD1 } from "./sqlite-d1.ts";
