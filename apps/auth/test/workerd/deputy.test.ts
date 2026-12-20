@@ -335,8 +335,8 @@ describe("an organization's agent with agents: write", () => {
     await runInDurableObject(stub(c.id), (_instance, state) => {
       state.storage.sql.exec(
         "INSERT INTO Session (accountId, id, runner, runnerOwnerId, harness, state, since, " +
-          "startedAt, startedBy, goalSetAt, goalSetBy, goalVersion, lastMoveSeq, message) " +
-          "VALUES (?, 's-told', 'r', 1, 'h', 'ended', 7, 5, ?, 5, ?, 0, 3, 'the words it began with')",
+          "startedAt, startedBy, goalSetAt, goalSetBy, goalVersion, lastMoveSeq, message, endedAt) " +
+          "VALUES (?, 's-told', 'r', 1, 'h', 'ended', 7, 5, ?, 5, ?, 0, 3, 'the words it began with', 7)",
         c.id,
         // Started by the other owner, who may not read what the maker told it since.
         ACCOUNTS.stranger,

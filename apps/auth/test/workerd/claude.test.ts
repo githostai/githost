@@ -774,7 +774,9 @@ describe("the engine's claim for a container", () => {
       limit?: { models: string[]; effort: string },
     ) =>
       runInDurableObject(stubOf("agent"), (_i, state) => {
-        state.storage.sql.exec("UPDATE Session SET state = 'ended'");
+        state.storage.sql.exec(
+          "UPDATE Session SET state = 'ended', endedAt = since",
+        );
         SessionSql.insert(
           state.storage.sql,
           {
