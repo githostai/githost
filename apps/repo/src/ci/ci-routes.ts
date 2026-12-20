@@ -472,7 +472,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: jobWrite,
     subrequests: 1,
     summary:
-      "Post a commit status (checks:write; tokens have no separate statuses permission yet): {state, context?, description?, targetUrl?}. 201 with Ci.StatusVal; at most 1000 per commit and context.",
+      "Post a commit status (checks:write; tokens have no separate statuses permission yet): {state, context?, description?, targetUrl?}. 201 with Ci.StatusVal; at most 1000 per commit, every context together.",
   },
   {
     aspect: "ci",

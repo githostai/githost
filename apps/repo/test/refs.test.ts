@@ -23,6 +23,7 @@ import { engineHooks, type EngineCall } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 import { placeRepo } from "./directory.ts";
+import { rowsOf } from "./rows-of.ts";
 
 type LogPage = Repo.Page<Repo.RefUpdate>;
 type RefPage = Repo.Page<Refs.Val>;
@@ -1539,9 +1540,9 @@ describe("refs", () => {
       ).json();
     expect(await list("?protected=true")).toEqual({
       items: [{ name: "main", oid: B, protected: true }],
-      total: 1,
+      more: false,
     });
-    expect(await list("?protected=false")).toEqual({ items: [], total: 0 });
+    expect(await list("?protected=false")).toEqual({ items: [], more: false });
     expect(await list("?name=main")).toEqual({
       name: "main",
       oid: B,
@@ -1551,6 +1552,52 @@ describe("refs", () => {
       headers: await owner(),
     });
     expect(none.status).toBe(404);
+  });
+
+  it("reads a page of branches and one more, however many there are, and says whether a page follows", async () => {
+    const stub = await fresh("refs-branch-pages");
+    const grow = (from: number, to: number): Promise<void> =>
+      runInDurableObject(
+        stub,
+        (_instance: RepoDomain, state: DurableObjectState) => {
+          RefsSql.apply(
+            state.storage.sql,
+            Array.from({ length: to - from }, (_, i) => ({
+              name: `refs/heads/b${String(from + i).padStart(3, "0")}`,
+              old: ZERO_OID,
+              new: A,
+            })),
+            pushBy(7, 11),
+            1,
+            true,
+          );
+        },
+      );
+    const headers = await owner();
+    const page = async (q: string): Promise<Refs.BranchPage> =>
+      (
+        await stub.fetch("https://repo/refs/branches?per_page=2" + q, {
+          headers,
+        })
+      ).json<Refs.BranchPage>();
+    const names = (p: Refs.BranchPage): string[] => p.items.map((b) => b.name);
+    await grow(0, 4);
+    // A page that ends the list says so, even when it's full.
+    const last = await page("&page=2");
+    expect([names(last), last.more]).toEqual([["b002", "b003"], false]);
+    const past = await page("&page=3");
+    expect([names(past), past.more]).toEqual([[], false]);
+    const few = await rowsOf(stub, () => page("&page=1"));
+    await grow(4, 60);
+    const first = await page("&page=1");
+    expect([names(first), first.more]).toEqual([["b000", "b001"], true]);
+    const many = await rowsOf(stub, () => page("&page=1"));
+    expect(many).toEqual(few);
+    // Nothing is protected: every branch is in the unprotected list, and none in the other.
+    const open = await page("&page=2&protected=false");
+    expect([names(open), open.more]).toEqual([["b002", "b003"], true]);
+    const covered = await page("&protected=true");
+    expect([names(covered), covered.more]).toEqual([[], false]);
   });
 
   it("lists a picker's refs with the default branch first, then the latest pushed", async () => {

@@ -1494,7 +1494,7 @@ function ci(
     const per = Number(asked["per_page"] ?? 100);
     return {
       items: all.slice((page - 1) * per, page * per),
-      total: all.length,
+      more: page * per < all.length,
     };
   }
   if (path.startsWith("/protection/")) {
