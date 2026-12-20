@@ -851,7 +851,6 @@ describe("Repo shell", () => {
       from: OWNER,
       to: 88,
       toTenant: OWNER,
-      generation: 5,
       reason: "retire",
     };
     const changes: (readonly [
