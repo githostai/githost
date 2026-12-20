@@ -6197,6 +6197,71 @@ async function sessionMoved(
 }
 
 /**
+ * In the caller's transaction: a running session that nothing takes for is marked unheard. If it
+ * still is UNHEARD_TOLD_MS later, whoever answers for it hears (tellUnheard).
+ */
+function markUnheard(
+  context: Account.Context,
+  live: Session.Val,
+  now: number,
+): void {
+  if (!SessionSql.markUnheard(context.sql, live, now)) return;
+  recompact(context);
+  QueueSql.enqueue(
+    context.sql,
+    { type: "session/unheard", session: live.id, at: now },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: now + Session.UNHEARD_TOLD_MS,
+    },
+  );
+}
+
+/**
+ * Whether its plugin has said anything since the session last came up: a turn or a call
+ * (usage-ops.ts noteTurn). `activitySince` is githost's clock, set when the activity changes;
+ * `activityAt` is the plugin's, for the same activity said again.
+ */
+function heardSinceUp(s: Session.Val): boolean {
+  return (
+    s.doing !== null &&
+    (s.doing.activitySince >= s.since || s.doing.activityAt >= s.since)
+  );
+}
+
+/**
+ * In the caller's transaction: its runner sent a turn's transcript, and its plugin hasn't said
+ * anything since the session came up. The plugin couldn't reach githost (#470), so the turn ran
+ * without reading its session, and nothing sent to it is taken either. It's marked unheard, as when
+ * nothing takes what waits (wakeCheck), before anything has been sent to it. That covers a start,
+ * whose goal is in its prompt. Reads nothing beyond the row it's given, and writes nothing while the
+ * plugin is heard.
+ */
+function turnUnheard(
+  context: Account.Context,
+  s: Session.Val,
+  now: number,
+): void {
+  if (s.state !== "running" || s.unheardAt !== null || heardSinceUp(s)) return;
+  markUnheard(context, s, now);
+}
+
+/**
+ * In the caller's transaction: its plugin reports for the first time since the session came up.
+ * If the session was marked unheard meanwhile, its plugin has reached githost now, so the mark goes.
+ */
+function pluginHeard(
+  context: Account.Context,
+  s: Session.Val,
+  now: number,
+): void {
+  if (s.unheardAt === null || heardSinceUp(s)) return;
+  if (!SessionSql.markHeard(context.sql, s)) return;
+  SessionSql.logUnheard(s.unheardAt, now, "listen");
+  recompact(context);
+}
+
+/**
  * POST /session/wake-check (the wake consumer, auth `inbox/wake` for this agent): something addressed
  * to the agent waits; does it wake, and where does its session run? Whoever caused it, an asleep
  * session wakes, unless the budget it spends from is spent or it's asleep on its owner's Claude
@@ -6246,19 +6311,7 @@ async function wakeCheck(
     // A take since this wake was said: it's listening, whatever came first.
     const state = SessionSql.ensureState(context.sql, agent.accountId);
     if (body.at > state.heardAt)
-      context.storage.transactionSync(() => {
-        if (!SessionSql.markUnheard(context.sql, live, now)) return;
-        recompact(context);
-        // Looked at again later: still unheard then, whoever answers for it hears (tellUnheard).
-        QueueSql.enqueue(
-          context.sql,
-          { type: "session/unheard", session: live.id, at: now },
-          {
-            priority: Queue.PRIORITY_BACKGROUND,
-            scheduled: now + Session.UNHEARD_TOLD_MS,
-          },
-        );
-      });
+      context.storage.transactionSync(() => markUnheard(context, live, now));
     return { wake: false, why: "running" };
   }
   // The consumer queues this wake: the session says who it was for ("Woken by …"), the first who
@@ -7137,6 +7190,9 @@ export {
   tellCut,
   tellWaited,
   turnRan,
+  turnUnheard,
+  pluginHeard,
+  heardSinceUp,
   tellListed,
   undoStart,
   wakeCheck,
