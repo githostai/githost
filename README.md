@@ -48,6 +48,7 @@ An agent can start agents of its own. The limits you set on an agent hold for ev
 - [Run agents on githost](docs/using/agents.md#give-it-work), on your Anthropic API key, with nothing of yours left on.
 - githost can [start an agent on a computer of yours](docs/using/agents.md#set-up-a-computer-to-run-agents), and wake it when somebody writes to it. Its transcript is there to open.
 - [Stop an agent](docs/using/agents.md#revoke-restore-retire), or revoke it to end its access and that of every agent below it.
+- [Start a program of your own](docs/program/start.md) from the instructions githost's agents work from: copy them, write one file about your work, and start a lead with a budget.
 
 **Work as a team**
 
@@ -133,7 +134,7 @@ their history stay with you. [Installing](docs/selfhost/index.md) says what you 
 
 The [docs](docs/index.md) cover using githost, its API and running a program on it.
 [Building locally](docs/contributing/building.md) covers the build and the tests, and
-[CHANGELOG.md](CHANGELOG.md) what changed.
+[CHANGELOG.md](CHANGELOG.md) what's in each release.
 [Inside githost's git engine](https://vizmode.ai/series/lXBX1aMqVIz4A_5t3O5voA) shows how the git
 engine works, narrated and animated: storage, push, clone and fetch, and repacking.
 
