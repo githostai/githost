@@ -31,18 +31,23 @@ function askedSpan(
 
 /**
  * When the first of `items` was added: its oldest change kept, which a Project restored with older
- * history holds from before the item's own `createdAt`. `now` when there are none.
+ * history holds from before the item's own `createdAt`. `now` when there are none, and undefined when
+ * an item's add isn't among `states`: it's older than the changes read, and how old isn't known.
  */
 function firstAdd(
   items: readonly Projects.ItemVal[],
   states: readonly StateRow[],
   now: number,
-): number {
+): number | undefined {
   const ids = new Set(items.map((i) => i.itemId));
   let first = now;
   for (const i of items) if (i.createdAt < first) first = i.createdAt;
-  for (const r of states) if (r.at < first && ids.has(r.item_id)) first = r.at;
-  return first;
+  for (const r of states) {
+    if (!ids.has(r.item_id)) continue;
+    if (r.at < first) first = r.at;
+    if (r.was === null) ids.delete(r.item_id);
+  }
+  return ids.size === 0 ? first : undefined;
 }
 
 interface BurnupInput {
