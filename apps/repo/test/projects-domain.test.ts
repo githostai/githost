@@ -114,14 +114,16 @@ async function fromAuth(
 
 /** A person joins an org: an owner invites them, and they accept. */
 async function join(orgId: number, accountId: number): Promise<void> {
-  const made = await ok(
-    call(tenantOf(orgId), await sealOf(OWNER), "POST", "/reach/invitations", {
-      kind: "org",
-      repoId: null,
-      inviteeId: accountId,
-      role: "member",
-    }),
+  const asked = await call(
+    tenantOf(orgId),
+    await sealOf(OWNER),
+    "POST",
+    "/reach/invitations",
+    { kind: "org", repoId: null, inviteeId: accountId, role: "member" },
   );
+  // A member already, from an earlier test: an invitation only ever adds one.
+  if (Reflect.get(Object(asked.body), "type") === "already-a-member") return;
+  const made = await ok(Promise.resolve(asked));
   const id = String(Reflect.get(Object(made), "inviteId"));
   await ok(
     call(
