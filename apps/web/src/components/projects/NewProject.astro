@@ -36,7 +36,7 @@ const LAYOUTS: readonly { readonly layout: string; readonly name: string; readon
   <form method="post" action={action} class="np-form stack-sm" data-awaits>
     <input type="hidden" name="op" value="create" />
     <label for="np-title">Project name</label>
-    <input class="input" type="text" id="np-title" name="title" value={refused?.title ?? ""} required maxlength={TITLE_MAX} autocomplete="off" aria-describedby="np-note" {...(refused !== undefined ? { "aria-invalid": "true", "aria-errormessage": "np-err", "data-focus-on-load": "" } : {})} />
+    <input class="input" type="text" id="np-title" name="title" value={refused?.title ?? ""} required maxlength={TITLE_MAX} autocomplete="off" aria-describedby={refused !== undefined ? "np-err np-note" : "np-note"} {...(refused !== undefined ? { "aria-invalid": "true", "aria-errormessage": "np-err", "data-focus-on-load": "" } : {})} />
     {refused !== undefined && <p class="np-err small" id="np-err">{refused.text}</p>}
     {templates.length > 0 && (
       <>
