@@ -1207,8 +1207,11 @@ describe("whether a followed clone's reader may still read", () => {
         plan: { hash: "d".repeat(64), part0: 8, size: 16, count: 2 },
         head: {
           grant: "unused",
-          scope: { packs: [] },
-        } as unknown as UploadPackHead,
+          scope: { read: [], keys: [], forget: [] },
+          tags: [],
+          deepenNot: [],
+          protocol: 2,
+        },
       });
       const ended = await new Response(out).arrayBuffer().then(
         () => "whole",
