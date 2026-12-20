@@ -33,8 +33,8 @@ interface ForksAdoptMessage {
   readonly after: number;
   /** The ledger has this repository's borrow of `keys`: the first step's work. */
   readonly borrowed?: true | undefined;
-  /** When it was queued: a full plan is tried again until the fork's window ends. Absent in a message queued before it was kept. */
-  readonly at?: Repo.Millis | undefined;
+  /** When it was queued: a full plan is tried again until the fork's window ends. */
+  readonly at: Repo.Millis;
   /** The owner's plan had no room for a pull before `after`: those are tried again in another pass. */
   readonly full?: true | undefined;
   /** A pass over the pulls the plan had no room for: the others were seen to. */
@@ -78,7 +78,7 @@ async function adoptStep(
   if (number === undefined) {
     const { full, ...rest } = m;
     const due = now + FULL_RETRY_MS;
-    if (full !== true || m.at === undefined || due >= m.at + RESTORE_WINDOW_MS)
+    if (full !== true || due >= m.at + RESTORE_WINDOW_MS)
       return releaseHead(context, m);
     context.storage.transactionSync(() =>
       enqueueNext(sql, { ...rest, again: true }, 0, due),

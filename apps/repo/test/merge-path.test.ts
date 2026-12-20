@@ -1582,6 +1582,7 @@ describe("MergePath", () => {
                         content: false,
                         partial: false,
                         catches: false,
+                        work: false,
                         from: null,
                       },
                     ],

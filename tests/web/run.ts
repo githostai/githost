@@ -2732,8 +2732,7 @@ jobs:
       await api("POST", "/api/v3/user/statuses", {
         auth: `Bearer ${agent.token}`,
         body: {
-          text: "Indexing the notes.",
-          issue: `${repo.full_name}#${String(made.number)}`,
+          text: `Indexing the notes for ${repo.full_name}#${String(made.number)}.`,
         },
       });
       const on = await b.get(page);
@@ -8209,12 +8208,7 @@ jobs:
       expect(agv.length === 0, agv.join("\n    "));
       const pull = `/acceptance/stand/pull/${pr.number}`;
       const open = await b.get(pull);
-      // The pull request's page has no separate part for what its author assumed.
-      expect(
-        open.status === 200 &&
-          !/\bis\s+assuming\b|class="assumed/.test(open.html),
-        `the pull request, with nothing labeled as assumed: ${open.status}`,
-      );
+      expect(open.status === 200, `the pull request: ${open.status}`);
       const pv = await audit(pull, open.html);
       expect(pv.length === 0, pv.join("\n    "));
       for (const p of [pull]) {
@@ -8264,8 +8258,8 @@ jobs:
       );
       const merged = await b.get(pull);
       expect(
-        merged.status === 200 && !/\bwas\s+assuming\b/.test(merged.html),
-        "once merged, nothing says what guide was assuming",
+        merged.status === 200,
+        `the pull request, once merged: ${merged.status}`,
       );
     },
   );
@@ -11277,7 +11271,6 @@ jobs:
           auth: `Bearer ${agent.token}`,
           body: {
             text: `Watch ${String(i + 1)} is kept. ${repo.full_name}#${String(pr.number)} is merged; next is ${repo.full_name}#${String(issue.number)}, as ${other.full_name}#${String(note.number)} says. @${first.login} began it; @ada/lookout-nobody isn't an agent.`,
-            issue: `${repo.full_name}#${String(issue.number)}`,
           },
         });
       const page = `${R}/agents`;
@@ -11354,8 +11347,7 @@ jobs:
           {
             auth: `Bearer ${first.token}`,
             body: {
-              text: `Counting the lamps in ${name}.`,
-              issue: `${kept.full_name}#${String(inIt.number)}`,
+              text: `Counting the lamps in ${name}, for ${kept.full_name}#${String(inIt.number)}.`,
             },
           },
         );

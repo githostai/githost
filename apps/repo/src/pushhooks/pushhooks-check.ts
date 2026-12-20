@@ -69,13 +69,9 @@ function hookProblem(h: unknown): string | null {
     RESERVED.has(h.name)
   )
     return `a hook's name is 1 to ${NAME_CHARS} characters, and not githost or register.ts`;
-  // None since the rename (migration 0004), which stored the old ones as `push`.
-  if (h.event === "pushed")
-    return `${h.name}: a hook that refuses pushes is now on("pre-receive", …), and one that reacts to them is on("push", …)`;
   if (!isHookEvent(h.event))
     return `${h.name}: githost has no such event for a hook`;
-  // Absent from one registered before issues could be reacted to.
-  if (h.from !== undefined && h.from !== null && h.from !== "anyone")
+  if (h.from !== null && h.from !== "anyone")
     return `${h.name}: from is "anyone" or left out`;
   if (h.start !== undefined) {
     if (h.event === "pre-receive")
@@ -145,7 +141,7 @@ export function checkRegistered(got: unknown):
       partial: x.partial,
       work: x.work === true,
       catches: x.catches,
-      from: x.from === "anyone" ? "anyone" : null,
+      from: x.from,
       ...(x.start === undefined ? {} : { start: startCopy(x.start) }),
       ...(x.schedule === undefined
         ? {}

@@ -619,6 +619,7 @@ function dropOfRun(
   now: number,
 ): boolean {
   const rows = ArtifactsSql.selectOfRun(context.sql, runId, limit);
+  countItems(rows.length);
   dropListed(context, rows, now);
   return rows.length === limit;
 }

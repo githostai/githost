@@ -5,7 +5,7 @@
 
 import type * as Ingest from "../ingest/ingest.ts";
 
-/** The most characters a status may be: a few sentences, and the longest an older caller sends (wordsOf). */
+/** The most characters a status may be: a few sentences, with room for a list or a block of code. */
 const MAX_TEXT = 3000;
 /** The most other repositories one is copied to. */
 const MAX_COPIES = 4;
@@ -284,41 +284,6 @@ function mentionsIn(text: string): readonly StatusMention[] {
 const namedIn = (text: string): StatusMention | undefined =>
   mentionsIn(text)[0];
 
-/** The fields a status had before it was just text, as a caller that began before then may send them. */
-const OLDER_FIELDS = ["issue", "assuming", "answers"] as const;
-
-/**
- * A status's words with what an older caller sent beside them said in them, so its call works and
- * nothing it said is lost: the issue in parentheses, unless the words name it, then each thing it
- * was assuming as a sentence, as the migration said the kept ones (migrations/status).
- * `answers` named beliefs by number, for an ask that's gone, so it's dropped.
- */
-function wordsOf(
-  text: string,
-  older: { readonly issue?: unknown; readonly assuming?: unknown },
-): string {
-  const { issue, assuming } = older;
-  let words = text.trim();
-  if (
-    words !== "" &&
-    typeof issue === "string" &&
-    issue.trim() !== "" &&
-    !words.includes(issue.trim())
-  ) {
-    const end = /[.!?]+$/.exec(words)?.[0] ?? "";
-    words =
-      words.slice(0, words.length - end.length) + ` (${issue.trim()})` + end;
-  }
-  const items: readonly unknown[] = Array.isArray(assuming) ? assuming : [];
-  const beliefs = items
-    .flatMap((b) =>
-      typeof b === "string" && b.trim() !== "" ? [b.trim()] : [],
-    )
-    .map((b) => (/[.!?]$/.test(b) ? b : b + "."));
-  if (words === "" || beliefs.length === 0) return words;
-  return words + (/[.!?]$/.test(words) ? "" : ".") + " " + beliefs.join(" ");
-}
-
 /**
  * `GET /statuses/newest` looks through an agent's newest NEWEST_LOOKED statuses for the repositories
  * they named, and gives the first NEWEST_REPOS of them, each with the newest status that named it: a
@@ -396,6 +361,4 @@ export {
   formatIssue,
   mentionsIn,
   namedIn,
-  OLDER_FIELDS,
-  wordsOf,
 };

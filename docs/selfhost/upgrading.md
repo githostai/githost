@@ -1,7 +1,7 @@
 ---
 title: Upgrading
 description: "Deploying a newer githost over an instance that's running: the backup to take first, and the way back."
-order: 3
+order: 4
 ---
 
 # Upgrading
@@ -11,15 +11,16 @@ order: 3
 Rerunning [`pnpm selfhost`](deploy.md) from a newer checkout deploys it over your instance, and each
 store takes its new tables and columns as it's next used. That's how githost.ai itself moves to each
 new version, but **no test proves that one release's data works on the next**, and nothing checks
-yours first. Read what's changed since your version in the
-[changelog](../../CHANGELOG.md), then take a backup, with an administrator's token:
+yours first. Read what's changed since your version. Until
+githost has releases for the [changelog](../../CHANGELOG.md) to describe, that's the commits between
+the two, and above all [the migrations](deploy.md#before-a-deploy). Then take a backup, with an administrator's token:
 
 ```sh
 GITHOST_URL=https://git.example.com GITHOST_TOKEN=<admin token> pnpm backup backup ./backups
 ```
 
-If the new version turns out wrong, deploy the version the backup records, and
-[restore the backup onto it](backup.md#restoring).
+If the new version damages what's stored, the way back is a fresh instance at the version the backup records, with the
+backup [restored onto it](backup.md#on-a-bad-day), not a restore onto this one.
 
 ## When an upgrade needs you
 
