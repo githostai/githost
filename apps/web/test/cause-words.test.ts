@@ -41,6 +41,13 @@ void test("a failure on the home page says what its agent's page says", () => {
     ),
     causeWords("turn-refused"),
   );
+  assert.equal(
+    failed(
+      "turn",
+      "It hasn't answered since it was last started, though it was tried again.",
+    ),
+    causeWords("unanswered"),
+  );
   assert.equal(failed("start", "something else"), causeWords("start-failed"));
   assert.equal(
     failed("wake-refused", "something else"),
