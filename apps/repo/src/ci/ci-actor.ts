@@ -88,9 +88,6 @@ function receiveCiMessage(
   }
 }
 
-/** The most workflows a repository registers in its life that its CI's limits allow for. */
-const REGISTERED = 10_000;
-
 const ciPolicies: Queue.Policies<CiMessage> = {
   "ci/dispatch": {
     kind: "must-not-be-lost",
@@ -142,12 +139,12 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     cost: 1,
     // What it reads of each workflow file's row, asks, listeners and schedules; and it writes what
     // changed in them, a new file's being the most.
-    // Each workflow ever registered is read too: nothing removes one once its file is gone, so a
-    // repository past 10,000 of them in its life goes over this.
+    // Each file read, and each workflow that asked for something before it: never one whose file is
+    // gone, once a read has cleared what it asked.
     rows: {
       read: 25,
       written: 5,
-      each: { read: 15, written: 6, most: 100 + REGISTERED },
+      each: { read: 15, written: 6, most: 2 * 100 },
     },
   },
   "ci/trigger": {
@@ -159,7 +156,7 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     rows: {
       read: 30,
       written: 10,
-      each: { read: 15, written: 6, most: 2 * 100 + REGISTERED },
+      each: { read: 15, written: 6, most: 3 * 100 },
     },
   },
   "ci/schedule": {

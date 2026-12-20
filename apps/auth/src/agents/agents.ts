@@ -161,6 +161,8 @@ interface AgentsRebuildBody {
    * administrator's id behind that login when they're not), when, as what, and why. Null: none.
    */
   readonly stopped: AgentsRestoredStop | null;
+  /** When it was made, as the backup has it (never ahead); null: now. */
+  readonly createdAt: number | null;
 }
 
 /** A stop as a backup carries it (GET /api/admin/accounts/:name's `stopped`), the time in ms. */

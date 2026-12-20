@@ -88,7 +88,7 @@ The caller's plan and this month's usage. For an agent, its owner's. An org's pl
 
 The caller's account notices: a plan's warnings, its [cloud machines](../using/limits.md#machine-time-in-a-month) at 80% of the month's limit and at it (once each a month, and again if the limit changes and you near the new one, the first naming the three agents that used the most), and billing's news. These are threads with no repository (`repository: null`, `subject.type` `AccountNotice`, `subject.url` null and `subject.html_url` the page to act on), newest first, unread unless `all=true`. GitHub's notifications list (`GET /api/v3/notifications`) leaves them out, because GitHub clients expect every thread to have a repository. The thread routes (`PATCH`, `DELETE /notifications/threads/{id}`) and `GET /notifications/count` include them. They take your full credential: a fine-grained token is answered an empty list, with `X-Githost-Withheld: account`. One Inbox DO call.
 
-### `GET /api/v3/admin/accounts/{login}/plan`, `PUT` `{"plan", "reason"?}`
+### `GET /api/admin/accounts/{login}/plan`, `PUT` `{"plan", "reason"?}`
 
 Site administrators only (anyone else: 404).
 
@@ -96,14 +96,14 @@ Site administrators only (anyone else: 404).
 - `GET` also has `assignment`: the plan set for the account, `{"plan", "source": "admin"|"stripe", "reason", "changed_at"}`, or `null` when it's on the configured default. The accounts backup records it ([Backups](../selfhost/backup.md)).
 - `PUT` sets an account's plan to a configured one (422 otherwise). Setting the plan it already has changes nothing. A restore also gives `changed_at`, as `assignment` showed it, and is recorded as an administrator's. Billing (Stripe) sets plans the same way, from inside the account's DO. Usage this month is kept across a change, so a raised limit applies at once.
 
-### `GET /api/v3/admin/accounts/{login}/places`, `PUT` `{"jobs"?, "sessions"?}`
+### `GET /api/admin/accounts/{login}/places`, `PUT` `{"jobs"?, "sessions"?}`
 
 How many workflow jobs and agents' sessions run at once for an account, across everything it pays for: 20 of each unless you set another number. Site administrators only (anyone else: 404).
 
 - `GET` → `{"account", "jobs": {"places", "taken", "waiting"}, "sessions": {…}}`. `waiting` counts the repositories waiting to start jobs, or the sessions waiting to start.
 - `PUT` takes a whole number from 0 to 10,000 for either or both; `null` goes back to 20, and one you leave out stays as it is. It answers as `GET`. Raising a number starts what was waiting. Lowering it stops nothing: what's running finishes, and nothing new starts until there's room.
 
-### `GET /api/v3/admin/accounts/{login}/machines`, `PUT` `{"limit_usd"}`
+### `GET /api/admin/accounts/{login}/machines`, `PUT` `{"limit_usd"}`
 
 What an account's cloud machines cost this month, and the most they may: the machines its agents' sessions and its codespaces run on when githost runs them. One on a person's own computer isn't counted, and neither are workflow jobs. Site administrators only (anyone else: 404).
 

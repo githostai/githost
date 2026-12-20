@@ -1,4 +1,4 @@
-// The owner's listing row in its Tenant (MECHANISMS.md §1, "Reading agents as a team"): kept from the
+// The owner's listing row in its Tenant (docs/contributing/agents.md#the-row-every-list-reads): kept from the
 // agent's account stream (created, chain, run, spend, the stop on its grant, retired) and the Tenant's
 // own statuses; read a page at a time by GET /agents/listing, one index range whose rows read follow
 // the page and stay flat as the team grows, and by id for auth's lists (GET /agents/listing/rows).
@@ -1190,7 +1190,7 @@ describe("the owner's listing row", () => {
       expect(used.read).toBeLessThanOrEqual(most.read);
       expect(used.written).toBeLessThanOrEqual(most.written);
     }
-    // MECHANISMS.md's budgets for Home.
+    // The wiki's What-the-main-pages-read: Home's budgets.
     expect(measured.step.written).toBeLessThanOrEqual(3.1);
     for (const move of [measured.in, measured.out]) {
       expect(move.read).toBeLessThanOrEqual(10);
@@ -1845,11 +1845,17 @@ describe("the owner's listing row", () => {
           );
           AuditSql.act(state.storage, { actor: Audit.NOBODY, now: 1 }, () => {
             for (const id of leads)
-              ReachSql.putAccess(sql, REPO, id, {
-                role: "write",
-                refs: null,
-                paths: null,
-              });
+              ReachSql.putAccess(
+                sql,
+                REPO,
+                id,
+                {
+                  role: "write",
+                  refs: null,
+                  paths: null,
+                },
+                Date.now(),
+              );
             for (const [i, accountId] of made.entries()) {
               MadeSql.put(sql, {
                 accountId,
@@ -1859,11 +1865,17 @@ describe("the owner's listing row", () => {
                 seenAt: 1,
               });
               if (i % 2 === 0)
-                ReachSql.putAccess(sql, REPO, accountId, {
-                  role: "write",
-                  refs: null,
-                  paths: null,
-                });
+                ReachSql.putAccess(
+                  sql,
+                  REPO,
+                  accountId,
+                  {
+                    role: "write",
+                    refs: null,
+                    paths: null,
+                  },
+                  Date.now(),
+                );
             }
           });
           const meter = metered(sql);
@@ -2240,7 +2252,7 @@ describe("the owner's listing row", () => {
     const small = await rowsAt(100, 50);
     const large = await rowsAt(2_000, 1_000);
     console.info("machines page rows", { small, large });
-    // MECHANISMS.md §8: a codespace page is at most 30 read and none written.
+    // docs/contributing/runners.md: a codespace page is at most 30 read and none written.
     expect(large).toEqual(small);
     expect(large.all.read).toBeLessThanOrEqual(30);
     expect(large.repo.read).toBeLessThanOrEqual(30);

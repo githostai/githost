@@ -186,14 +186,15 @@ function waitingOn(
     };
   }
   if (conflicted) return { kind: "author", accounts: [author] };
+  const spoken = PullsSql.selectSpoken(sql, number);
   const lastOther = (before: number): number =>
     Math.max(
-      PullsSql.selectLastSpoke(sql, number, author, true, before),
+      lastSpoke(spoken, author, true, before),
       IssuesSql.selectLastCommentAt(sql, number, author, true, before),
     );
   const lastAuthor = (before: number): number =>
     Math.max(
-      PullsSql.selectLastSpoke(sql, number, author, false, before),
+      lastSpoke(spoken, author, false, before),
       IssuesSql.selectLastCommentAt(sql, number, author, false, before),
       PullsSql.selectLastPushAt(sql, number, before),
     );
@@ -213,10 +214,29 @@ function waitingOn(
   const since = other > 0 ? lastAuthor(other) : 0;
   const accounts = new Set<number>([
     ...PullsSql.selectReviewers(sql, number).accounts,
-    ...PullsSql.selectSpeakers(sql, number, author, since, other),
+    ...spoken
+      .filter((s) => s.authorId !== author && s.at > since && s.at <= other)
+      .map((s) => s.authorId),
     ...IssuesSql.selectCommenters(sql, number, author, since, other),
   ]);
   return { kind: "reviewers", accounts: [...accounts].sort((a, b) => a - b) };
+}
+
+/**
+ * The latest review or review comment at or before `before`: by anyone but the author (`others`), or
+ * by the author; 0 when there is none. Read from one list of what was said (PullsSql.selectSpoken).
+ */
+function lastSpoke(
+  spoken: readonly PullsSql.Spoke[],
+  author: Repo.AccountId,
+  others: boolean,
+  before: number,
+): number {
+  let latest = 0;
+  for (const s of spoken)
+    if ((s.authorId !== author) === others && s.at <= before && s.at > latest)
+      latest = s.at;
+  return latest;
 }
 
 /**
@@ -232,21 +252,10 @@ function turnAt(
 ): number {
   const { sql } = access.context;
   const author = mustIssueRow(access, number).authorId;
+  const spoken = PullsSql.selectSpoken(sql, number);
   const latest = Math.max(
-    PullsSql.selectLastSpoke(
-      sql,
-      number,
-      author,
-      true,
-      Number.MAX_SAFE_INTEGER,
-    ),
-    PullsSql.selectLastSpoke(
-      sql,
-      number,
-      author,
-      false,
-      Number.MAX_SAFE_INTEGER,
-    ),
+    lastSpoke(spoken, author, true, Number.MAX_SAFE_INTEGER),
+    lastSpoke(spoken, author, false, Number.MAX_SAFE_INTEGER),
     IssuesSql.selectLastCommentAt(
       sql,
       number,

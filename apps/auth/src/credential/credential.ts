@@ -387,7 +387,7 @@ const SLIDE_MS = 24 * 3600 * 1000;
  */
 const SESSION_COOKIE_S = SESSION_MAX_MS / 1000;
 /**
- * A token's lastUsedAt is written at most this often (MECHANISMS.md §2): a credential's use writes
+ * A token's lastUsedAt is written at most this often (docs/contributing/access.md): a credential's use writes
  * nothing, and its last use to the hour is what anyone reads (a token's page, a warning that an
  * agent's tokens are ending).
  */
@@ -700,13 +700,17 @@ interface CredentialSessionTokenMinted {
 /** POST /credential/leaked's body: what to end, and where it was found, in words for its holder. */
 interface CredentialLeakedBody {
   readonly hashes: readonly string[];
+  /** Where they were found, after "was": "in a push by scout to acme/atlas". */
   readonly where: string;
+  /** Whether what held them may still be there to read, for a computer's key, which isn't ended. */
+  readonly kept: boolean;
 }
 
-/** What ended: the ids of tokens and sessions, and how many hashes named nothing live there. */
+/** What ended: the ids of tokens and sessions, how many hashes named nothing live there, and the computers whose key was found (told, not ended). */
 interface CredentialLeakedResult {
   readonly revoked: readonly string[];
   readonly unknown: number;
+  readonly computers: readonly string[];
 }
 
 /** POST /tokens/owner-demoted's answer while there may be more tokens to end: ask again. */

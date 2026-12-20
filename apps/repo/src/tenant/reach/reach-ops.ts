@@ -15,7 +15,7 @@ import {
   isAgentId,
   MAX_LOOKUP,
   agentNamed,
-  namedByIds,
+  agentsByIdsNow,
   ownersOfAgents,
 } from "@githost/directory/read";
 import { ownersWhoAct } from "@githost/directory/org-owners";
@@ -371,7 +371,7 @@ function putGrant(
     // Revoked or retired: what it was given until now isn't its again if it's restored.
     endedAt: ended ? now : null,
   });
-  // An organization's agent's rows follow its grant until grants go (MECHANISMS.md §2).
+  // An organization's agent's rows follow its grant until grants go (docs/contributing/access.md).
   const was = old === undefined ? undefined : storedGrant(old.limits);
   // With what it made (withMade), as its stored limits count it.
   const is = storedGrant(limits);
@@ -652,12 +652,14 @@ function grantWhole(
   root: number | null = null,
 ): void {
   if (grants.length === 0) return;
+  const at = AccessSetSql.timeAfterMarks(context.sql, now);
   for (const g of grants) {
     ReachSql.putAccess(
       context.sql,
       repoId,
       g.id,
       { role: g.role, refs: null, paths: null },
+      at,
       root,
     );
     ViewsOps.standingChanged(context, g.id, now);
@@ -1103,26 +1105,41 @@ const NOBODY: ReadonlySet<number> = new Set();
 
 /**
  * `DELETE /reach/members/:accountId`: an owner removes a member, or a member leaves. The home the
- * change goes to (null: none), which the route delivers to before it answers.
+ * change goes to (null: none), which the route delivers to before it answers. `keep`: a person keeps the
+ * repositories they were given by name (PUT /orgs/{org}/outside_collaborators); only an owner says so.
  */
 async function removeMember(
   access: Tenant.ContextAccess,
   accountId: number,
   now: number,
+  keep: boolean,
 ): Promise<number | null> {
   const context = access.context;
   requireOrg(context);
   const p = TenantAuth.principalOf(access);
   // Leaving is the member's own act, on their own full credential (main refused a token here too).
-  if (p.id === accountId) TenantAuth.requireFullCredential(p);
+  if (keep && isAgentId(accountId))
+    return refuse(
+      422,
+      "not-a-user",
+      "Only a person is made an outside collaborator: give the agent its repositories again instead",
+    );
+  if (p.id === accountId && !keep) TenantAuth.requireFullCredential(p);
   else TenantAuth.requireOwner(access, "write");
   const others = await othersIfOwner(context, accountId);
   const path = await AccessSetOps.pathOf(context, accountId);
   return AuditActs.byCaller(access, now, (): number | null => {
     // Again, since the directory was asked in between: the caller may own this no longer.
-    if (p.id !== accountId) TenantAuth.requireOwner(access, "write");
+    if (p.id !== accountId || keep) TenantAuth.requireOwner(access, "write");
     const current = ReachSql.selectMember(context.sql, accountId);
-    if (current === undefined) return null;
+    if (current === undefined)
+      return keep
+        ? refuse(
+            403,
+            "not-a-member",
+            "Only a member of the organization is made an outside collaborator",
+          )
+        : null;
     if (current.role === "owner")
       OwnersOps.requireAnother(context, accountId, others);
     ReachSql.removeMember(context.sql, accountId);
@@ -1134,7 +1151,7 @@ async function removeMember(
       ViewsOps.standingChanged(context, agentId, now);
     }
     // What they were given here goes with them, refused from this act on.
-    AccessSetOps.left(context, accountId, path, now);
+    AccessSetOps.left(context, accountId, path, now, keep);
     // auth hears it: the tokens this person made for the organization's agents end (A2b).
     QueueSql.enqueue(
       context.sql,
@@ -1339,6 +1356,22 @@ function requireRepo(context: Tenant.Context, repoId: number): void {
 }
 
 /**
+ * A repository's admin or a site administrator's backup, of one that's here. The backup reads a `deleted`
+ * one's too, where the directory says it is: that one has left the listing, while who had access stays
+ * until it's purged (unlistRepo), for whoever undeletes it. A repository missing otherwise is refused, so
+ * a backup never saves a lost row as one nobody has access to.
+ */
+function requireRepoOrBackup(
+  access: Tenant.ContextAccess,
+  repoId: number,
+  deleted: boolean,
+): void {
+  if (deleted && TenantAuth.isSiteAdmin(access)) return;
+  requireRepo(access.context, repoId);
+  TenantAuth.requireRepoAdminOrSite(access, repoId);
+}
+
+/**
  * `PUT /reach/teams/:teamId/grants/:repoId`: an org owner's, as main's needOwner had it: a team is
  * the owners' to arrange, so a repository's admin from outside the org can't hand one a role. A site
  * administrator through api too, as main counted one an owner (a restore's team grants).
@@ -1504,7 +1537,7 @@ async function grantAtHome(
  * the repositories it reaches, and an organization's own agent has at most the role its grant gives
  * (AccessSetOps.grantCap). One that's revoked or retired has a grant of nothing, and keeps its rows for
  * when it's back, so it's given one as before. This goes when an agent's access is its rows alone
- * (MECHANISMS.md §2).
+ * (docs/contributing/access.md).
  */
 function requireGrantTakes(
   context: Tenant.Context,
@@ -1608,10 +1641,10 @@ function grants(
   repoId: number,
   after: number,
   limit: number,
+  deleted: boolean,
 ): GrantsAnswer {
   const { context } = access;
-  requireRepo(context, repoId);
-  TenantAuth.requireRepoAdminOrSite(access, repoId);
+  requireRepoOrBackup(access, repoId, deleted);
   // Each grant as it holds now, never the withdrawal marks (a restore makes none): a row a live mark
   // withdraws is left out, and one a mark caps carries its cap. The cursor is the last row read, so a
   // page with rows left out still leads to the next.
@@ -1645,10 +1678,10 @@ function shutOutOf(
   repoId: number,
   after: number,
   limit: number,
+  deleted: boolean,
 ): ShutOutAnswer {
   const { context } = access;
-  requireRepo(context, repoId);
-  TenantAuth.requireRepoAdminOrSite(access, repoId);
+  requireRepoOrBackup(access, repoId, deleted);
   const accountIds = ReachSql.listShutOut(context.sql, repoId, after, limit);
   return {
     accountIds,
@@ -1752,23 +1785,19 @@ function writeAccess(
         null;
       // GitHub's `member` is about the direct grant alone.
       const from = stood?.role ?? null;
+      const givenAt = AccessSetSql.timeAfterMarks(sql, now);
       ReachSql.putAccess(
         sql,
         repoId,
         accountId,
         grant,
+        givenAt,
         root !== undefined ? root : giverRoot(access),
       );
-      // An agent's row carries its path and when it was given (MECHANISMS.md §2); lowered, what it
+      // An agent's row carries its path and when it was given (docs/contributing/access.md); lowered, what it
       // gave the agents below goes down with it, in this act.
       if (isAgentId(accountId)) {
-        AccessSetSql.stampAccess(
-          sql,
-          repoId,
-          accountId,
-          path,
-          AccessSetSql.timeAfterMarks(sql, now),
-        );
+        AccessSetSql.stampAccess(sql, repoId, accountId, path, givenAt);
         if (ReachSql.rankOf(before) > ReachSql.rankOf(grant.role))
           AccessSetOps.cascadeFrom(
             context,
@@ -1901,7 +1930,7 @@ async function agentHomeToLearn(
 /**
  * `DELETE /reach/access/:repoId/:accountId`: a direct grant withdrawn, and an invitation they have
  * waiting here, as on GitHub, so they can't accept their way back in. From an agent, the repository
- * is withdrawn from every agent it made too, in the same act (MECHANISMS.md §2): one mark at its
+ * is withdrawn from every agent it made too, in the same act (docs/contributing/access.md): one mark at its
  * path, and the cascade queued. The grantee's home the change goes to (null: none), which the route
  * delivers to before it answers, so the home stops listing the repository at once (main's
  * hideRemoved).
@@ -1957,7 +1986,7 @@ async function removeAccess(
 
 /**
  * `PUT /reach/agents/:accountId/all`: one of this owner's agents given "all of <owner>'s
- * repositories" at `role` (MECHANISMS.md §2), covering repositories made later: one row. The owner
+ * repositories" at `role` (docs/contributing/access.md), covering repositories made later: one row. The owner
  * (the person, or an organization's owner) on a full credential; never the agent itself. Lowered,
  * what it gave the agents below goes down with it, in the same act. Calls: the directory once, for
  * its path, when this Tenant doesn't hold its tree.
@@ -2296,7 +2325,7 @@ function personHere(
 
 /**
  * An agent's row (personHere): it holds what its own rows give, as withdrawal marks leave them
- * (MECHANISMS.md §2), never a team's role, the base role or the agents' above it. An administrator is
+ * (docs/contributing/access.md), never a team's role, the base role or the agents' above it. An administrator is
  * told of one kept out of this repository though it has "all of" the owner's.
  */
 function agentHere(
@@ -2992,7 +3021,7 @@ async function invite(
           context.sql,
           i,
           p.id,
-          now,
+          AccessSetSql.timeAfterMarks(context.sql, now),
           now + INVITATION_MS,
           MAX_INVITATIONS,
         ),
@@ -3186,9 +3215,10 @@ async function agentOwners(
 ): Promise<Map<number, AgentOwner>> {
   const out = new Map<number, AgentOwner>();
   if (ids.length === 0) return out;
-  const named = await namedByIds(reads(context.env.directory), ids);
+  // Whether each is retired is decided from here: read as it stands, not as a replica has it.
+  const agents = await agentsByIdsNow(reads(context.env.directory), ids);
   for (const id of ids) {
-    const agent = named.agents.get(id);
+    const agent = agents.get(id);
     if (agent === undefined || agent.retiredAt !== undefined) continue;
     ReachSql.putAgentHome(context.sql, id, agent.ownerId);
     out.set(id, {
@@ -3328,6 +3358,12 @@ async function accept(
       ReachSql.removeInvitation(context.sql, inviteId);
       return refuse(410, "invitation-expired", "This invitation has expired");
     }
+    // They left the organization since they were asked, and it hasn't gone yet.
+    if (
+      row.kind === "repo" &&
+      AccessSetSql.leftSince(context.sql, row.inviteeId, row.createdAt)
+    )
+      return refuse(404, "not-found", "No such invitation");
     ReachSql.removeInvitation(context.sql, inviteId);
     ViewsOps.uninvited(context, row.inviteeId, inviteId, now);
     ReachAskersOps.changed(context);
@@ -3358,6 +3394,7 @@ async function accept(
           refs: ReachSql.patterns(row.refs),
           paths: ReachSql.patterns(row.paths),
         },
+        AccessSetSql.timeAfterMarks(context.sql, now),
         // Invited by a person, or accepted by one for it: theirs to have given.
         isAgentId(row.invitedBy) ? giverRoot(access) : null,
       );
@@ -3391,6 +3428,7 @@ export {
   teamsWhich,
   expandTeams,
   INVITATION_MS,
+  MAX_INVITATIONS,
   accept,
   createTeam,
   grantOf,

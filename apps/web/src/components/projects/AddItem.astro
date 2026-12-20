@@ -13,6 +13,9 @@
  * (lib/projects/pick.ts, read from /-/read/pick). Choosing one adds it. Without JavaScript the field
  * takes `owner/repo#12` as typed.
  *
+ * Below it, "Add from a repository…" lists a repository's issues to tick, and "Create new issue…"
+ * opens one in a repository you choose (lib/projects/new-issue.ts), taking the typed title along.
+ *
  * @example <AddItem action={moves.action} where="Todo" presets={[{ fieldId: 3, key: "f75ad846" }]} />
  */
 import type { KeySet } from "../../lib/projects/moves";
@@ -48,7 +51,11 @@ const id = `pj-add-${crypto.randomUUID().slice(0, 8)}`;
     <button type="submit" class="btn btn-sm pj-add-go">Add</button>
     <ul id={`${id}-list`} class="pj-pick" role="listbox" aria-label="Choices" hidden></ul>
     <p id={`${id}-said`} class="pj-pick-said small" aria-live="polite"></p>
-    <a class="pj-add-more small" href={`${viewPath}/add${presets.length === 0 ? "" : "?" + new URLSearchParams(presets.map((p) => ["v", keySetText(p)])).toString()}`}>Add from a repository…</a>
+    <span class="pj-add-more small">
+      <a href={`${viewPath}/add${presets.length === 0 ? "" : "?" + new URLSearchParams(presets.map((p) => ["v", keySetText(p)])).toString()}`}>Add from a repository…</a>
+      {/* GitHub's "Create new issue": the typed title and this place's values go along to its page. */}
+      <button type="submit" class="pj-add-new" formaction={`${viewPath}/new`} formmethod="get" formnovalidate>Create new issue…</button>
+    </span>
   </form>
 </details>
 <script>
@@ -227,8 +234,11 @@ const id = `pj-add-${crypto.randomUUID().slice(0, 8)}`;
   .pj-pick :global(.pj-pick-n) { color: var(--fg-muted); font-variant-numeric: tabular-nums; }
   .pj-pick :global(.pj-pick-t) { flex: 1; min-width: 0; }
   .pj-pick :global(.pj-pick-w) { color: var(--fg-muted); font-size: var(--text-meta); }
-  .pj-add-more { flex: 1 1 100%; color: var(--fg-muted); }
-  @media (pointer: coarse) { .pj-add-more { display: inline-flex; align-items: center; min-height: 44px; } }
+  .pj-add-more { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 0 var(--space-parts); color: var(--fg-muted); }
+  /* A link and a button that read as two links: both go to a page beside the view. */
+  .pj-add-new { padding: 0; border: 0; background: none; color: var(--fg-accent); font: inherit; cursor: pointer; }
+  .pj-add-new:hover { text-decoration: underline; }
+  @media (pointer: coarse) { .pj-add-more > * { display: inline-flex; align-items: center; min-height: 44px; } }
   .pj-pick-said { flex: 1 1 100%; margin: 0; color: var(--fg-muted); }
   .pj-pick-said:empty { display: none; }
   @media (pointer: coarse) { .pj-pick :global(li) { min-height: 44px; align-items: center; } }

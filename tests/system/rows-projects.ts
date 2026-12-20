@@ -155,7 +155,7 @@ export async function projectActions({
 
   const paste = await pasteAction({ base, session, me, repo, rest, gql });
 
-  // What each action may cost whole (rows-world.ts Action's `rows`): MECHANISMS.md §4's figure (a
+  // What each action may cost whole (rows-world.ts Action's `rows`): docs/contributing/issues.md figure (a
   // list's page, setting an item, a field or a draft added, a view saved) where the action costs
   // less; where it costs more today, what it cost and a fifth, with §4's figure as its `design`,
   // which every run lists. An action §4 doesn't price (a batch add) is held the same way. What it

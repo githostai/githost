@@ -53,7 +53,10 @@ function selectLastEnd(sql: SqlStorage, accountId: number): number | null {
   return row.endless === 1 ? null : row.lastEnd;
 }
 
-/** When any of the account's live personal tokens was last used; null: none ever was. */
+/**
+ * When any of the account's live personal tokens was last used; null: none ever was. A row for each live
+ * token (TokenEnd), and none for the ended ones kept.
+ */
 function selectLastUsed(
   sql: SqlStorage,
   accountId: number,
@@ -61,8 +64,9 @@ function selectLastUsed(
 ): number | null {
   return sql
     .exec<{ usedAt: number | null }>(
-      "SELECT max(lastUsedAt) AS usedAt FROM Token " +
-        "WHERE accountId = ? AND kind = 'p' AND revokedAt IS NULL AND (expiresAt IS NULL OR expiresAt > ?)",
+      "SELECT max(usedAt) AS usedAt FROM (" +
+        "SELECT max(lastUsedAt) AS usedAt FROM Token INDEXED BY TokenEnd WHERE accountId = ?1 AND kind = 'p' AND revokedAt IS NULL AND expiresAt IS NULL " +
+        "UNION ALL SELECT max(lastUsedAt) FROM Token INDEXED BY TokenEnd WHERE accountId = ?1 AND kind = 'p' AND revokedAt IS NULL AND expiresAt > ?2)",
       accountId,
       now,
     )

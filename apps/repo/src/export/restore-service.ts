@@ -4,6 +4,7 @@
 //
 // - `POST …` {manifest}, at most 4 MiB → 201 {id}: the directory, RepoDomain. 2 subrequests.
 // - `POST …/publish` → {visibility}: the directory, RepoDomain. 2.
+// - `POST …/:id/deleted` → 204: the directory, RepoDomain (its one directory read). 2.
 // - `DELETE …/:id`, `POST …/:id/commit` → the directory, RepoDomain (the commit's one Tenant call is
 //   the Domain's). 2.
 // - `POST …/:id/tables/:table` {columns, rows}, at most 2 × PAGE_BYTES → {staged}: 2.
@@ -20,7 +21,7 @@
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
-import { repoByName } from "@githost/directory/read";
+import { repoByName, restorableRepoByName } from "@githost/directory/read";
 import { reads } from "@githost/directory/d1";
 import type { Env } from "../cloudflare.ts";
 import { storageKey } from "../git/git-fetch.ts";
@@ -93,7 +94,12 @@ async function routeRestoreService(routing: Routing<Env>): Promise<Response> {
   if (first === "publish" && isPathEnd(afterFirst)) requireExportClaims(claims);
   else requireRestoreClaims(claims);
   if (owner === "" || name === "") return notFound();
-  const repoId = (await repoByName(reads(env.directory), owner, name))?.id;
+  // Marked deleted, the directory hides it: asked again, that call still has to find it.
+  const marking = /^\/[^/]+\/deleted\/?$/.test(rest);
+  const directory = reads(env.directory);
+  const repoId = marking
+    ? (await restorableRepoByName(directory, owner, name))?.repo.id
+    : (await repoByName(directory, owner, name))?.id;
   if (repoId === undefined) return notFound();
   const repo = env.RepoDomain.getByName(storageKey(repoId));
   const method = request.method;
@@ -137,6 +143,8 @@ async function routeRestoreService(routing: Routing<Env>): Promise<Response> {
 
   if (what === "commit" && isPathEnd(afterWhat) && method === "POST")
     return await call("POST", `/${id}/commit`);
+  if (what === "deleted" && isPathEnd(afterWhat) && method === "POST")
+    return await call("POST", `/${id}/deleted`);
   if (
     what === "tables" &&
     arg !== "" &&

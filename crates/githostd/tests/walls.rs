@@ -1259,7 +1259,9 @@ fn claude_code_says_whether_anyone_is_signed_in() {
 /// `srt` (@anthropic-ai/sandbox-runtime, which Claude Code's is). They have to agree: a check that passes where
 /// every command then fails lets an agent spend its turn on nothing. Without `srt` there's nothing to
 /// compare, and it only says what the check said. `WALLS_SANDBOX=restricted` is a computer where it can't run,
-/// as Ubuntu 24.04 comes, and both have to say so.
+/// as Ubuntu 24.04 comes, and both have to say so. `WALLS_SANDBOX=shadowed` is one where the bubblewrap first
+/// on PATH works and the system's doesn't: `srt` uses the first, but an agent's shell can reach the other, so
+/// the check has to say no where `srt` runs.
 #[test]
 #[ignore = "needs Claude Code"]
 fn the_sandbox_check_agrees_with_claude_codes_sandbox() {
@@ -1287,6 +1289,17 @@ fn the_sandbox_check_agrees_with_claude_codes_sandbox() {
             .last()
             .unwrap_or("")
     );
+    if std::env::var("WALLS_SANDBOX").as_deref() == Ok("shadowed") {
+        assert!(
+            works,
+            "the bubblewrap first on PATH didn't run, so nothing was tried"
+        );
+        assert!(
+            said.is_err(),
+            "the system's bubblewrap can't run it, and the check didn't say so"
+        );
+        return;
+    }
     assert_eq!(said.is_ok(), works, "the check and the sandbox disagree");
     if std::env::var("WALLS_SANDBOX").as_deref() == Ok("restricted") {
         assert!(
