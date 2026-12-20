@@ -56,6 +56,7 @@ import * as Reach from "../src/tenant/reach/reach.ts";
 import { within } from "../src/tenant/reach/within.ts";
 import * as ReviewsOps from "../src/tenant/reviews/reviews-ops.ts";
 import * as ReviewsSql from "../src/tenant/reviews/reviews-sql.ts";
+import * as RetentionOps from "../src/tenant/retention/retention-ops.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import type * as Tenant from "../src/tenant/tenant.ts";
 import type * as Usage from "../src/tenant/usage/usage.ts";
@@ -13545,21 +13546,24 @@ describe("retention", () => {
     ).toBe(200);
   });
 
-  // Each size apart: the prune still reads every open entry as old as its cutoff, once a day (an
-  // index to skip them would cost a write on every close), so its reads grow with them.
+  // The walk reads open entries as it passes (no index says which are closed: every close would write
+  // it), so a step reads a page however many there are, and the steps together find every closed one.
   for (const open of [500, 2000])
-    it(`reads each of ${String(open)} old open reviews once to prune the closed ones beside them`, async () => {
+    it(`walks ${String(open)} old open reviews a page a step, and prunes every closed one among them`, async () => {
       const seen = await inOrg((sql) => {
         sql.exec("DELETE FROM reviews");
-        for (let n = 1; n <= open + 20; n++)
+        // Every 25th of each kind closed or merged, spread through the walk.
+        for (let n = 1; n <= open + open / 25; n++)
           sql.exec(
             "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
-              "VALUES (?, ?, 'issue', ?, 't', ?, '[]', ?)",
+              "VALUES (?, ?, ?, ?, 't', ?, '[]', ?)",
             REPOS.orgRepo,
             n,
-            n <= open ? "open" : "closed",
+            n % 2 === 0 ? "pull" : "issue",
+            n % 26 === 0 ? (n % 4 === 0 ? "merged" : "closed") : "open",
             A.person,
-            n,
+            // Some share their time, so the walk's place needs the rowid too.
+            Math.floor(n / 3),
           );
         const cursors: { readonly rowsRead: number }[] = [];
         const counted = {
@@ -13569,18 +13573,32 @@ describe("retention", () => {
             return cursor;
           },
         } as SqlStorage;
-        const went = ReviewsSql.pruneClosed(counted, open + 1000, 1000);
+        const steps: number[] = [];
+        let gone = 0;
+        let after: ReviewsSql.PruneWalk | undefined;
+        for (;;) {
+          const before = cursors.length;
+          const step = ReviewsSql.pruneClosed(counted, open * 2, after, 200);
+          steps.push(cursors.slice(before).reduce((n, c) => n + c.rowsRead, 0));
+          gone += step.gone;
+          if (step.after === null) break;
+          after = step.after;
+        }
         return {
-          went,
-          read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+          gone,
+          steps,
           left: sql
-            .exec<{ n: number }>("SELECT COUNT(*) AS n FROM reviews")
+            .exec<{ n: number }>(
+              "SELECT COUNT(*) AS n FROM reviews WHERE state != 'open'",
+            )
             .one().n,
         };
       });
-      expect(seen).toMatchObject({ went: 20, left: open });
-      // Twice: an entry of the index by age, and its row for its state. Then a few for each that goes.
-      expect(seen.read).toBeLessThan(2 * (open + 20) + 20 * 15);
+      expect(seen).toMatchObject({ left: 0 });
+      expect(seen.gone).toBeGreaterThan(open / 30);
+      // A page of the index, each with its row for its state, then a few for each that goes.
+      for (const read of seen.steps)
+        expect(read).toBeLessThan(2 * 200 + 20 * 15);
     });
 
   it("prunes in bounded steps, each queuing the next, until one comes up short", async () => {
@@ -13646,6 +13664,128 @@ describe("retention", () => {
       steps: [1001, 2001, 2501],
       queued: ["retention/prune"],
     });
+  });
+
+  it("walks the review index a page a step, each step queuing the next where it stopped", async () => {
+    const t = tenantName("org");
+    const old = Date.now() - 100 * DAY;
+    // 2,500 old open entries, and closed ones past them: only the third page of the walk reaches those.
+    await inOrg((sql) => {
+      sql.exec("DELETE FROM reviews");
+      for (let n = 1; n <= 2510; n++)
+        sql.exec(
+          "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+            "VALUES (?, ?, 'issue', ?, 't', ?, '[]', ?)",
+          REPOS.orgRepo,
+          n,
+          n > 2500 ? "closed" : "open",
+          A.person,
+          old + n,
+        );
+    });
+    await deliver(t, orgStream, [
+      {
+        type: "feed/event",
+        seq: 2,
+        at: Date.now(),
+        repoId: REPOS.orgRepo,
+        actorId: A.person,
+        actorHome: null,
+        kind: "issues.closed",
+        payload: {},
+        involved: [],
+        subject: null,
+        title: null,
+      },
+    ]);
+    await runDue();
+    const after = await inOrg((sql) => ({
+      open: sql
+        .exec<{ n: number }>(
+          "SELECT count(*) AS n FROM reviews WHERE state = 'open'",
+        )
+        .one().n,
+      closed: sql
+        .exec<{ n: number }>(
+          "SELECT count(*) AS n FROM reviews WHERE state != 'open'",
+        )
+        .one().n,
+      queued: sql
+        .exec<{ payload: string }>(
+          "SELECT payload FROM actor_queue WHERE type = 'retention/prune'",
+        )
+        .toArray()
+        .map((r) => JSON.parse(r.payload) as unknown),
+    }));
+    // Three steps walked it: the closed ones went, the open ones stay, and the next day's look starts
+    // the walk again.
+    expect(after).toEqual({
+      open: 2500,
+      closed: 0,
+      queued: [{ type: "retention/prune" }],
+    });
+  });
+
+  it("holds one step to its declared rows, with more than a page of each to prune", async () => {
+    const old = Date.now() - 100 * DAY;
+    const stub = env.TenantDomain.getByName(tenantName("org"));
+    // Its context, made as a wake makes it.
+    await runDue();
+    await inOrg((sql) => {
+      sql.exec("DELETE FROM reviews");
+      for (let n = 1; n <= 1100; n++) {
+        sql.exec(
+          "INSERT INTO feed_events (at, repo_id, actor_id, kind, payload, involved) VALUES (?, ?, ?, 'issues.opened', '{}', '[]')",
+          old,
+          REPOS.orgRepo,
+          A.person,
+        );
+        // Closed, each with a person and a label: what a delete of one costs most.
+        sql.exec(
+          "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+            "VALUES (?, ?, 'issue', 'closed', 't', ?, '[]', ?)",
+          REPOS.orgRepo,
+          n,
+          A.person,
+          old + n,
+        );
+        sql.exec(
+          "INSERT INTO review_people (repo_id, number, account_id, roles) VALUES (?, ?, ?, 1)",
+          REPOS.orgRepo,
+          n,
+          A.person,
+        );
+        sql.exec(
+          "INSERT INTO review_labels (repo_id, number, label_id) VALUES (?, ?, 1)",
+          REPOS.orgRepo,
+          n,
+        );
+        sql.exec(
+          "INSERT INTO rejected (stream_kind, stream_id, seq, at, event) VALUES ('repo', ?, ?, ?, '{}')",
+          REPOS.orgRepo,
+          n,
+          old,
+        );
+        // Fifty accounts' activity, each with its own range.
+        sql.exec(
+          "INSERT INTO actor_feed (account_id, at, tenant_id, seq, repo_id, kind, payload) VALUES (?, ?, 1, ?, ?, 'issues.opened', '{}')",
+          1_000_000 + (n % 50),
+          old,
+          n,
+          REPOS.orgRepo,
+        );
+      }
+    });
+    const used = await rowsOf(stub, () =>
+      runInDurableObject(stub, (instance: TenantDomain) => {
+        const context = instance.context;
+        if (context === undefined) throw new Error("no context");
+        RetentionOps.prune(context, Date.now());
+      }),
+    );
+    // Its declared ceiling (retention-actor.ts), less the waiting table's page, which this leaves empty.
+    expect(used.read).toBeLessThan(38_000 - 5_000);
+    expect(used.written).toBeLessThan(7_500 - 1_000);
   });
 
   it("never gives a feed seq twice, when the newest events go with their repository or by age", async () => {
