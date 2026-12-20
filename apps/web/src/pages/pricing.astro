@@ -7,7 +7,7 @@
  * The price follows the operator's PLANS (docs/selfhost/deploy.md, "Plans and limits"): one free
  * plan is said in a sentence; priced plans are cards; with none (an instance that sells nothing),
  * the page is the list. "pricing" is a reserved login (apps/auth/src/account/names.ts).
- * The words are brand-lead's; before changing them, read docs/contributing/public-pages.md.
+ * Before changing the words, read docs/contributing/public-pages.md.
  */
 import Layout from "../layouts/Layout.astro";
 import Button from "../components/Button.astro";
@@ -52,7 +52,7 @@ const description =
               </dl>
             </li>
           ))}
-          {/* Every instance runs the same open source, so any instance that shows pricing says so (owner, 2026-12-11). */}
+          {/* Every instance runs the same open source, so any instance that shows pricing says so. */}
           <li class="plan" aria-labelledby="plan-selfhost">
             <h2 id="plan-selfhost" class="plan-label">Self-hosted</h2>
             <p class="plan-price">Open source</p>
@@ -90,7 +90,7 @@ const description =
   .pr-cta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); padding-top: clamp(2rem, 4vw, 3rem); border-top: 1px solid var(--border-default); }
   .pr-cta a:not(.btn) { color: var(--fg-default); font-weight: var(--fw-semibold); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.25em; }
 
-  /* Plans, where the operator sells some: the cards the front page used to carry. */
+  /* Plans, where the operator sells some. */
   .plan-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--space-6); margin: 0; padding: 0; list-style: none; }
   .plan { display: flex; flex-direction: column; gap: var(--space-2); padding: 1.5rem; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); }
   .plan-label { margin: 0; font-size: var(--text-md); font-weight: var(--fw-medium); }

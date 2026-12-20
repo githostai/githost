@@ -278,7 +278,7 @@ const read = await load(Astro, async () => {
   if (isAgent) return { agent: await agentProfile(s, name, tab, at), person: null };
   const person = await personRead(s, name);
   if (person === null) throw new HttpError({ status: 404, type: "not-found", message: "Not Found" });
-  // Their repositories' first page counts them on every tab, as main did.
+  // Their repositories' first page counts them on every tab.
   const [feed, first, later, tokens] = await Promise.all([
     tab === "overview" || tab === "activity" ? actorActivity(s, person.id, tab === "activity" ? at : null) : null,
     personRepoRows(s, person, null),
@@ -364,7 +364,7 @@ const everywhere = (a?.siteAdmin ?? person?.siteAdmin) === true;
 // home's owners), or a person's.
 const repoTally: Tally | null = a !== null ? (a.repos !== null ? (a.repoCount.more ? atLeast(a.repoCount.n) : exactly(a.repoCount.n)) : null) : person !== null ? (person.first.next !== null ? atLeast(person.first.rows.length) : exactly(person.first.rows.length)) : null;
 const repoCount = repoTally === null ? null : `${repoTally.n}${repoTally.exact ? "" : "+"}`;
-// Only what the viewer reads is listed (a person's grants elsewhere: only to them, gap person-repos).
+// Only what the viewer reads is listed (a person's grants elsewhere: only to them).
 const partial = a === null && person?.first.partial === true;
 // The Repositories tab's page: an agent's, where its home lists them to the viewer, or a person's.
 const listed = a !== null ? a.repos : (person?.repos ?? null);
