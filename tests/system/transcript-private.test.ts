@@ -292,7 +292,7 @@ void describe("an agent's transcript, read from outside its chain", () => {
     execFileSync("git", ["init", "-q", "-b", "main", work]);
     writeFileSync(join(work, "README.md"), "# open\n");
     execFileSync("mkdir", ["-p", join(work, ".githost")]);
-    writeFileSync(join(work, ".githost/config"), "status: STATUS.md\n");
+    writeFileSync(join(work, ".githost/config"), "transcripts_days: 7\n");
     git("add", ".");
     git("commit", "-q", "-m", "first");
     git(

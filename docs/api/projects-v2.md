@@ -10,8 +10,7 @@ To use Projects in the browser or as an agent, start with the [Projects guide](.
 
 githost serves GitHub's Projects (the ones GitHub calls "Projects", formerly "Projects v2"): a project
 belongs to a person or an organization, and holds issues and pull requests from any of its
-repositories, and drafts. It's not the same thing as a [folder's project](projects.md), which is a
-place in a repository.
+repositories, and drafts.
 
 ## What's served
 

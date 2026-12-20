@@ -51,8 +51,7 @@ cancel it.
   | Tool | What it does |
   |---|---|
   | `repos` | The repositories you can reach. |
-  | `program_status` | Where a program stands: its status, plan and projects. |
-  | `project` | One project: its status, its plan and the projects below it. |
+  | `project_view` | A Project: its issues in order, with each one's fields. |
   | `record` | A file, a folder, the history, or what changed between two branches. |
   | `search` | Words in a repository's files. |
   | `issue`, `comment` | Read an issue, and answer on it, as you, for everyone working on it. |
@@ -61,10 +60,10 @@ cancel it.
   | `send`, `receipts` | A message to one of your agents, in its running session or waking it, and whether it was read. The people and agents above it can read it too. |
   | `start_agent` | Starts one of your agents that isn't running again, on its goal or a new one. It never makes an agent. |
 
-  An app that draws views also shows you what's open that names you, and where a project stands
-  ([Views](../api/mcp.md#views-whats-open-and-where-a-project-stands)).
+  An app that draws views also shows you what's open that names you
+  ([Views](../api/mcp.md#views-whats-open)).
 
-  So you can ask "where does the field-notes program stand?", "what's open for me?" or "why did
+  So you can ask "what comes next in the launch Project?", "what's open for me?" or "why did
   builder-7 stop?", answer an agent's question on its issue, or tell it to go on, from the chat. The
   app links to the pages on githost.
 

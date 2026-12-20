@@ -453,7 +453,7 @@ export interface Pull {
   merge_queue_entry?: QueueEntry | null;
   /** GitHub's auto_merge: who turned it on, or null. On a queue base it means "joins when ready". */
   auto_merge?: { enabled_by: User; merge_method: string } | null;
-  /** Provenance (docs/api/record.md "Provenance"; GET pull, not the list): the sessions of pushes to the
+  /** Provenance (docs/api/provenance.md "Provenance"; GET pull, not the list): the sessions of pushes to the
    * head branch since it opened, and the agents that pushed it, with whom each acts for. */
   provenance?: PullProvenance;
 }

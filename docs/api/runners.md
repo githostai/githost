@@ -434,9 +434,7 @@ of the default branch and pins it to that commit:
 3. the program's `AGENTS.md`, with its `@path` imports read in place, one level deep and at most
    four, each where it's first named. A harness loads its agent file only from a session's folder
    and its parents, and a runner starts a session in the agent's folder, so the guide carries the
-   program's. A program that keeps a `CLAUDE.md` has it read too: instead of `AGENTS.md` where
-   there's none, with `AGENTS.md` in its place where it imports it (`@AGENTS.md`), and after it
-   otherwise.
+   program's.
 
 At most 64 KB: a longer guide is cut on a line and says so at the cut. The caller must be able to
 read the program's repository: one they can't, or a role with no program to read it from, is a 422
@@ -825,9 +823,9 @@ How a program keeps its sessions' transcripts is its own call, in the goal repos
 uploads answer 409 `{"final": true}`), and `transcripts_days: <n>` sets how long they're kept.
 The goal's repository decides only when it belongs to the agent's owner: whoever answers for an agent
 decides whether it's recorded, so a goal in anyone else's repository keeps the default, as does a
-session started without a goal. `transcripts: false` is `off`, and any other value is a warning in the
-record's `config_warnings`. The setting is read once, as the
-session starts (a push that changes it counts a moment after it arrives), and a renew without a new
+session started without a goal. `transcripts: false` is `off`, and any other value keeps the
+default. The setting is read once, as the
+session starts, at the tip of the default branch, and a renew without a new
 goal keeps its session's. Turning it off stops nothing already running and deletes nothing already
 kept: renew a live session to stop recording it. A session that resumes one that kept none keeps none
 either, since its log holds that conversation. A runner can also turn uploads off for its own machine,

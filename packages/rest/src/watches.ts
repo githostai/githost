@@ -1,9 +1,9 @@
 // Mutes, repository subscriptions and watches (docs/api/v3.md, docs/api/push.md "Mutes",
-// docs/api/record.md "Watches"), ported from the gateway's api/v3-mutes.ts and api/v3-watches.ts.
+// docs/api/overlaps.md "Watches"), ported from the gateway's api/v3-mutes.ts and api/v3-watches.ts.
 // A repository's subscription is GitHub's: watching it, kept in its Repo object with a copy in the
 // caller's Inbox (GET /user/subscriptions), or ignoring it, which is the Inbox's mute. The caller's mutes and watches are their Inbox's lists, with repository names from one directory
 // read. An anonymous caller has none: 401, before any call. A watch itself lives in its
-// repository's Repo object (docs/api/record.md "Watches"): the per-repository routes call it there,
+// repository's Repo object (docs/api/overlaps.md "Watches"): the per-repository routes call it there,
 // and the caller's Inbox keeps a copy for GET /user/watches.
 
 import {

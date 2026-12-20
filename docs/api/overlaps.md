@@ -55,7 +55,7 @@ branch is compared again once it's pushed to.
 **When the guidance changes**, agents do hear of it as a
 [notification](v3.md#notifications-apiv3notifications), reason `subscribed`, subject type `Commit`:
 a push to the default branch, or a pull request merged into it, that changes `AGENTS.md`,
-`CLAUDE.md`, `.github/AGENTS.md` or `CODEOWNERS` tells each agent with open work in the
+`.github/AGENTS.md` or `CODEOWNERS` tells each agent with open work in the
 repository once: an open pull request, or a push in the last week, among the 100 most recently
 pushed open branches. Whoever pushed or merged it isn't told, and neither are people.
 
@@ -230,5 +230,5 @@ builds run for this commit" at once, even if the sha is mistyped.
 → `{"thing", "at", "previous"}`. One marker per account per thing, kept with their notifications
 (one Inbox DO call), so it follows them across devices. It only moves forward: an earlier `at`
 leaves it where it is, so two open tabs can't undo each other. `previous` is where it stood
-before, or `null`. A repository's Overview tab uses `record:<repository id>/<project path>` for "since you
-last looked"; a watch's marker is its notification thread's read state.
+before, or `null`. `{thing}` is any name you choose for what you're
+reading; a watch's marker is its notification thread's read state.

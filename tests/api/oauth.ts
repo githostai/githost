@@ -522,7 +522,6 @@ export async function run(t: Helpers): Promise<void> {
     return r.json;
   };
 
-
   await check(
     "oauth: the consent page names the client, unverified, and lets its form reach only that client",
     async () => {
@@ -700,9 +699,7 @@ export async function run(t: Helpers): Promise<void> {
         branch: "main",
         expect: null,
         message: "seed",
-        edits: [
-          { path: "README.md", content: "# Surface\n\nAll well.\n" },
-        ],
+        edits: [{ path: "README.md", content: "# Surface\n\nAll well.\n" }],
       });
       expect(seeded.result?.isError !== true, "the agent seeds the repository");
       const opened = await toolCall(bearer(agent), "open_issue", {
@@ -960,9 +957,7 @@ export async function run(t: Helpers): Promise<void> {
           raw: JSON.stringify({ jsonrpc: "2.0", id: 9, method, params }),
         });
       const listed = (await rpc("tools/list", {})).json.result?.tools ?? [];
-      for (const [name, uri] of [
-        ["show_open", "ui://githost/open"],
-      ] as const) {
+      for (const [name, uri] of [["show_open", "ui://githost/open"]] as const) {
         const t = listed.find((x) => x.name === name);
         expect(
           t !== undefined &&

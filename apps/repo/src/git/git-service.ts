@@ -925,7 +925,7 @@ const MAX_STAGED_BYTES = 128 * 1024 * 1024;
 const ENGINE_TRIES = 3;
 
 /**
- * A push's `-o session=<url>` (provenance, docs/api/record.md): its normalized URL, null without
+ * A push's `-o session=<url>` (provenance, docs/api/provenance.md): its normalized URL, null without
  * one, or the refusal every ref gets.
  */
 function pushSession(

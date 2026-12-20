@@ -2539,35 +2539,6 @@ const CASES: readonly Case[] = [
       return w;
     },
   })),
-  ...[
-    "/api/repos/acceptance/pin/projects",
-    "/api/repos/acceptance/pin/projects?path=",
-  ].map((path): Case => ({
-    method: "GET",
-    route: "/api/repos/:owner/:repo/projects",
-    name: "a signed-in caller's projects: " + path,
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(w, "GET", path, {
-        auth: "Bearer " + w.accounts.person.token,
-      });
-      return w;
-    },
-  })),
-  {
-    method: "GET",
-    route: "/api/repos/:owner/:repo/record",
-    name: "a signed-in caller's record page, its authors named",
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(w, "GET", "/api/repos/acceptance/pin/record", {
-        auth: "Bearer " + w.accounts.person.token,
-      });
-      return w;
-    },
-  },
   {
     method: "GET",
     route: "/api/v3/orgs/:org/teams/:team_slug/repos/:owner/:repo",
