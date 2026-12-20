@@ -535,7 +535,10 @@ void describe("server rendering", () => {
         headers: { cookie: `githost_session=${SESSION}` },
       });
       const html = await res.text();
-      assert.match(html, /acceptance's agents couldn't be read just now\./);
+      assert.match(
+        html,
+        /acceptance(?:'|&#39;)s agents couldn(?:'|&#39;)t be read just now\./,
+      );
       assert.doesNotMatch(html, /None of your agents is stuck/);
     } finally {
       await failRead("t1", "GET", "/agents/home", null);
@@ -855,7 +858,11 @@ void describe("server rendering", () => {
       return { status: r.status, text: await r.text() };
     };
     for (const [role, program, why] of [
-      ["broken", "acceptance/atlas", /roles\/broken\.md isn't UTF-8 text\./],
+      [
+        "broken",
+        "acceptance/atlas",
+        /roles\/broken\.md isn(?:'|&#39;)t UTF-8 text\./,
+      ],
       [
         "gone",
         "acceptance/atlas",
@@ -1120,7 +1127,7 @@ void describe("server rendering", () => {
     // How many agents stop with her, and whose: both are the acceptance organization's.
     assert.match(
       asked,
-      /2 agents are revoked with them, and their sessions stop[\s\S]*?Among them are 2 of acceptance's agents, so what acceptance uses them for stops too\./,
+      /2 agents are revoked with them, and their sessions stop[\s\S]*?Among them are 2 of acceptance(?:'|&#39;)s agents, so what acceptance uses them for stops too\./,
     );
     assert.match(asked, /Revoke grace and 2 agents</);
     assert.match(asked, /A person's account can't be restored/);
@@ -4320,7 +4327,7 @@ void describe("server rendering", () => {
       .replace(/\s+/g, " ");
     assert.match(
       joining,
-      /A computer that says it's Sam's MacBook Unverified wants to run your agents/,
+      /A computer that says it(?:'|&#39;)s Sam(?:'|&#39;)s MacBook Unverified wants to run your agents/,
     );
     assert.match(joining, /Lisbon, PT, 192\.0\.2\.1/);
     assert.match(joining, /apple river stone/);
@@ -4345,7 +4352,7 @@ void describe("server rendering", () => {
     });
     assert.equal(added.status, 200);
     const addedHtml = await added.text();
-    assert.match(addedHtml, /Sam's MacBook<\/strong> is added/);
+    assert.match(addedHtml, /Sam(?:'|&#39;)s MacBook<\/strong> is added/);
     assert.match(addedHtml, /href="\/agents"[^>]*>Start an agent on it</);
     const refused = await post(joinPath, { action: "refuse" });
     assert.match(await refused.text(), /Not added\. The code is used up/);
@@ -4935,7 +4942,7 @@ void describe("server rendering", () => {
       "hopper accepted an invitation to acceptance/atlas",
       "feature/*",
     ])
-      assert.ok(log.includes(said), said);
+      assert.ok(log.replaceAll("&#39;", "'").includes(said), said);
     assert.doesNotMatch(log, /refs\/heads\/feature|account \d+/);
     await done(
       await post("/orgs/acceptance/settings/member-privileges", {
@@ -4960,7 +4967,7 @@ void describe("server rendering", () => {
       get(`${P}?${new URLSearchParams({ confirm: "remove-member", login })}`);
     assert.match(
       await removing("grace"),
-      /They lose every role they have here, and so does the agent they made\. Agents of acceptance's that they made stop until an owner adopts them\.[\s\S]*name="keep"[^>]*> Keep the 3 repositories they were given directly: acceptance\/atlas, acceptance\/site and 1 more/,
+      /They lose every role they have here, and so does the agent they made\. Agents of acceptance(?:'|&#39;)s that they made stop until an owner adopts them\.[\s\S]*name="keep"[^>]*> Keep the 3 repositories they were given directly: acceptance\/atlas, acceptance\/site and 1 more/,
     );
     assert.match(
       await removing("acceptance/scout"),
