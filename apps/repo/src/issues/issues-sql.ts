@@ -2880,6 +2880,79 @@ function selectCommenters(
     .map((r) => r.accountId);
 }
 
+/** At most `limit` issues and pulls past `after`, by number. */
+function selectNumbersAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT number FROM issues WHERE number > ? ORDER BY number LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.number);
+}
+
+/** At most `limit` labels past `after`, by id, the deleted ones too: an issue may still carry one. */
+function selectLabelIdsAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ labelId: number }>(
+      "SELECT label_id AS labelId FROM labels WHERE label_id > ? ORDER BY label_id LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.labelId);
+}
+
+/** One person an issue has had, and where a page of them goes on: its number, then `id`. */
+interface PersonRow {
+  readonly [column: string]: number;
+  readonly number: number;
+  /** The comment's id, or the account mentioned. */
+  readonly id: number;
+  readonly accountId: number;
+}
+
+/** At most `limit` comments past `after` (an issue's number, then a comment's id) and who wrote each. */
+function selectCommentersAfter(
+  sql: SqlStorage,
+  after: readonly [number, number],
+  limit: number,
+): PersonRow[] {
+  return sql
+    .exec<PersonRow>(
+      "SELECT number, comment_id AS id, CASE WHEN deleted_at IS NULL THEN author_id ELSE 0 END AS accountId " +
+        "FROM issue_comments WHERE (number, comment_id) > (?, ?) ORDER BY number, comment_id LIMIT ?",
+      ...after,
+      limit,
+    )
+    .toArray();
+}
+
+/** At most `limit` mentions past `after` (an issue's number, then an account). */
+function selectMentionedAfter(
+  sql: SqlStorage,
+  after: readonly [number, number],
+  limit: number,
+): PersonRow[] {
+  return sql
+    .exec<PersonRow>(
+      "SELECT number, account_id AS id, account_id AS accountId FROM issue_mentions " +
+        "WHERE (number, account_id) > (?, ?) ORDER BY number, account_id LIMIT ?",
+      ...after,
+      limit,
+    )
+    .toArray();
+}
+
 // ---- subscriptions ----
 
 /**
@@ -4240,6 +4313,10 @@ export {
   selectLastCommentAt,
   selectAuthorHistory,
   selectCommenters,
+  selectLabelIdsAfter,
+  selectNumbersAfter,
+  selectCommentersAfter,
+  selectMentionedAfter,
   selectParticipants,
   selectReactionCounts,
   selectReactions,

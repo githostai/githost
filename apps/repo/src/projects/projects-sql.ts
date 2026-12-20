@@ -1254,8 +1254,8 @@ function selectContained(
 }
 
 /**
- * The repositories of the archived items (drafts have none), at most as many as one standing call
- * takes: which of them a caller reads is asked before a search. A skip down items_archived_repo, one
+ * The repositories of the archived items (drafts have none), at most one more than one standing call
+ * takes, so a caller can tell there are more: which of them a caller reads is asked before a search. A skip down items_archived_repo, one
  * entry a repository, in repository order: grouping every archived item would read them all, and
  * sort them besides.
  */
@@ -1270,8 +1270,7 @@ function selectArchivedRepos(sql: SqlStorage): number[] {
       Projects.MAX_STANDING_REPOS + 1,
     )
     .toArray()
-    .map((r) => r.repo_id)
-    .slice(0, Projects.MAX_STANDING_REPOS);
+    .map((r) => r.repo_id);
 }
 
 /**
