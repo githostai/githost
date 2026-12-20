@@ -90,8 +90,8 @@ jobs:
           - key: backup
             dockerfile: scripts/backup.Dockerfile
           # githost's layer on Microsoft's devcontainer bases (the Dockerfile's `devcontainer` stage), for
-          # a codespace whose devcontainer.json names one (program projects/runner/notebooks/
-          # devcontainer.md). Each is built on its base's current amd64 digest, and the tag names it.
+          # a codespace whose devcontainer.json names one (docs/using/devcontainer.md, `image`). Each is
+          # built on its base's current amd64 digest, and the tag names it.
           - key: dc-base
             dockerfile: crates/githostd/Dockerfile
             target: devcontainer
