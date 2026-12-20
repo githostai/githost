@@ -986,17 +986,27 @@ function matchOf(q: string, prefix = false, inTitle = false): string | null {
 
 const MAX_WORDS = 16;
 
-/** Prune closed and merged entries last updated before `cutoff`, at most `limit`. How many went. */
+/**
+ * Prune closed and merged entries last updated before `cutoff`, at most `limit`. How many went. They're
+ * chosen once, then deleted by key: choosing reads every open entry that old too.
+ */
 function pruneClosed(sql: SqlStorage, cutoff: number, limit: number): number {
-  // The same rows both times (ordered to the rowid), the index entries first: one kind's, then the
-  // other's, as reviews_kind_updated has them.
-  const chosen =
-    "SELECT rowid FROM reviews WHERE kind IN ('issue', 'pull') AND updated_at < ? AND state IN ('closed', 'merged') " +
-    "ORDER BY kind, updated_at, rowid LIMIT ?";
+  // One kind's, then the other's, as reviews_kind_updated has them.
+  const chosen = sql
+    .exec<{ id: number; repoId: number; number: number }>(
+      "SELECT rowid AS id, repo_id AS repoId, number FROM reviews " +
+        "WHERE kind IN ('issue', 'pull') AND updated_at < ? AND state IN ('closed', 'merged') " +
+        "ORDER BY kind, updated_at LIMIT ?",
+      cutoff,
+      limit,
+    )
+    .toArray();
+  if (chosen.length === 0) return 0;
+  const ids = JSON.stringify(chosen.map((r) => r.id));
+  const keys = JSON.stringify(chosen.map((r) => [r.repoId, r.number]));
   sql.exec(
-    "DELETE FROM reviews_fts WHERE rowid IN (" + chosen + ")",
-    cutoff,
-    limit,
+    "DELETE FROM reviews_fts WHERE rowid IN (SELECT value FROM json_each(?))",
+    ids,
   );
   for (const table of [
     "review_verdicts",
@@ -1007,19 +1017,14 @@ function pruneClosed(sql: SqlStorage, cutoff: number, limit: number): number {
     sql.exec(
       "DELETE FROM " +
         table +
-        " WHERE (repo_id, number) IN (SELECT repo_id, number FROM reviews WHERE rowid IN (" +
-        chosen +
-        "))",
-      cutoff,
-      limit,
+        " WHERE (repo_id, number) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))",
+      keys,
     );
-  return sql
-    .exec(
-      "DELETE FROM reviews WHERE rowid IN (" + chosen + ") RETURNING number",
-      cutoff,
-      limit,
-    )
-    .toArray().length;
+  sql.exec(
+    "DELETE FROM reviews WHERE rowid IN (SELECT value FROM json_each(?))",
+    ids,
+  );
+  return chosen.length;
 }
 
 /** Whether any closed or merged entry is held. */

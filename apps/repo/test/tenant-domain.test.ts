@@ -16,7 +16,11 @@ import * as Acts from "../src/acts/acts.ts";
 import * as OwnersOps from "../src/tenant/reach/owners-ops.ts";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
+import type {
+  DurableObjectState,
+  SqlStorage,
+  SqlStorageValue,
+} from "@cloudflare/workers-types";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IssuerName, Principal } from "@githost/lib/claims";
@@ -13445,6 +13449,44 @@ describe("retention", () => {
     ).toBe(200);
   });
 
+  // Each size apart: the prune still reads every open entry as old as its cutoff, once a day (an
+  // index to skip them would cost a write on every close), so its reads grow with them.
+  for (const open of [500, 2000])
+    it(`reads each of ${String(open)} old open reviews once to prune the closed ones beside them`, async () => {
+      const seen = await inOrg((sql) => {
+        sql.exec("DELETE FROM reviews");
+        for (let n = 1; n <= open + 20; n++)
+          sql.exec(
+            "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+              "VALUES (?, ?, 'issue', ?, 't', ?, '[]', ?)",
+            REPOS.orgRepo,
+            n,
+            n <= open ? "open" : "closed",
+            A.person,
+            n,
+          );
+        const cursors: { readonly rowsRead: number }[] = [];
+        const counted = {
+          exec: (query: string, ...args: SqlStorageValue[]) => {
+            const cursor = sql.exec(query, ...args);
+            cursors.push(cursor);
+            return cursor;
+          },
+        } as SqlStorage;
+        const went = ReviewsSql.pruneClosed(counted, open + 1000, 1000);
+        return {
+          went,
+          read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+          left: sql
+            .exec<{ n: number }>("SELECT COUNT(*) AS n FROM reviews")
+            .one().n,
+        };
+      });
+      expect(seen).toMatchObject({ went: 20, left: open });
+      // Twice: an entry of the index by age, and its row for its state. Then a few for each that goes.
+      expect(seen.read).toBeLessThan(2 * (open + 20) + 20 * 15);
+    });
+
   it("prunes in bounded steps, each queuing the next, until one comes up short", async () => {
     const t = tenantName("org");
     const old = Date.now() - 100 * DAY;
@@ -16014,8 +16056,8 @@ describe("a role change holds on the next read of every repository that held the
   });
 });
 
-// Archived repositories leave the review lists that span repositories (directory 0011). Real Repos
-// here: an archive's facts reach the Tenant, and the backfill asks each repository archived before.
+// Archived repositories leave the review lists that span repositories. Real Repos here: an archive's
+// facts reach the Tenant.
 describe("archived repositories, as the Tenant learns of them", () => {
   beforeEach(buildWorld);
   const t = (): string => tenantName("org");
@@ -16102,52 +16144,6 @@ describe("archived repositories, as the Tenant learns of them", () => {
     await archive(721, false);
     await drain([721]);
     expect(await archivedIds()).toEqual([]);
-  });
-
-  it("asks every repository once, a page a message, and learns of those archived before facts carried it", async () => {
-    // More than one page (4), the archived one on the last.
-    const ids = [722, 723, 724, 725, 726, 727];
-    for (const id of ids) await repository(id);
-    await archive(727, true);
-    await drain(ids);
-    // As live data stood before directory 0011: the row doesn't know, and the backfill is pending.
-    await tenantSql((sql) => {
-      sql.exec("UPDATE repos SET archived = 0");
-      sql.exec(
-        "INSERT OR REPLACE INTO archived_backfill (id, after) VALUES (1, 0)",
-      );
-    });
-    expect(await archivedIds()).toEqual([]);
-    // A wake queues it (initContext), as a deploy's first request would; a second wake, no second.
-    for (let wake = 0; wake < 2; wake++) {
-      await runInDurableObject(
-        env.TenantDomain.getByName(t()),
-        async (instance: TenantDomain, state: DurableObjectState) => {
-          await state.storage.deleteAlarm();
-          // A wake holds nothing of the queue, nor of the alarm this deleted.
-          QueueSql.forget(state.storage.sql);
-          Reflect.set(instance, "context", undefined);
-          instance.initContext();
-        },
-      );
-    }
-    expect(
-      await tenantSql((sql) =>
-        sql
-          .exec(
-            "SELECT messageId FROM actor_queue WHERE type = 'directory/archived'",
-          )
-          .toArray(),
-      ),
-    ).toHaveLength(1);
-    await ok(t(), "GET", "/reviews", as("person"));
-    await drain(ids);
-    expect(await archivedIds()).toEqual([727]);
-    expect(
-      await tenantSql((sql) =>
-        sql.exec("SELECT * FROM archived_backfill").toArray(),
-      ),
-    ).toEqual([]);
   });
 });
 
