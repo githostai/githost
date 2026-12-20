@@ -8,6 +8,9 @@ import {
   UNCHOSEN,
   choicesOf,
   nextRunsOn,
+  nextWithoutRole,
+  withRole,
+  fromRoleWords,
   postedRunsOn,
   runsOnWords,
   pickedWords,
@@ -164,4 +167,32 @@ void test("what a grant lets it start agents on reads as a sentence, and nothing
   );
   assert.equal(startsOnWords({ models: null, effortMax: null }), null);
   assert.equal(startsOnWords(null), null);
+});
+
+void test("a picked role gives what its file names; what was chosen for the agent goes first", () => {
+  const ran = {
+    model: "claude-haiku-5-5",
+    effort: "high",
+    modelFrom: "role",
+    effortFrom: "role",
+  } as const;
+  // What its last role gave is gone with that role.
+  const base = nextWithoutRole(none, ran, false);
+  assert.equal(runsOnWords(base), "Opus 5.5, medium effort");
+  assert.equal(fromRoleWords(base), "");
+  assert.deepEqual(withRole(base, null), base);
+  const both = withRole(base, { model: "claude-sonnet-5-5", effort: "low" });
+  assert.equal(runsOnWords(both), "Sonnet 5.5, low effort");
+  assert.equal(fromRoleWords(both), ", from its role");
+  const one = withRole(base, { model: "claude-sonnet-5-5", effort: null });
+  assert.equal(runsOnWords(one), "Sonnet 5.5, medium effort");
+  assert.equal(fromRoleWords(one), ", the model from its role");
+  const chosen = nextWithoutRole(
+    { model: "claude-fable-5-2", effort: null },
+    ran,
+    false,
+  );
+  const mixed = withRole(chosen, { model: "claude-sonnet-5-5", effort: "low" });
+  assert.equal(runsOnWords(mixed), "Fable 5.2, low effort");
+  assert.equal(fromRoleWords(mixed), ", the effort from its role");
 });

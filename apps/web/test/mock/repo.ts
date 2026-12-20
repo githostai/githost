@@ -2419,6 +2419,24 @@ export class RepoDomain {
     // atlas's protected branches: main, a pull request with one approval, test required from
     // githost's runner. A PUT that loses the rest of main's rule (its reviews, its bypass team) is
     // refused, so a page that writes back only what it changed fails; nothing is kept.
+    // atlas's roles: one whose file names a model, one that names nothing, and one that can't be read.
+    if (request.method === "GET" && url.pathname === "/record/roles")
+      return json({
+        folder: "roles",
+        commit: oid(0xa1),
+        roles: [
+          ["broken", null, "roles/broken.md isn’t UTF-8 text"],
+          ["reviewer", "claude-haiku-5-5", null],
+          ["worker", null, null],
+        ].map(([role, model, wrong]) => ({
+          role,
+          path: `roles/${String(role)}.md`,
+          model,
+          effort: null,
+          wrong,
+        })),
+        more: false,
+      });
     if (request.method === "GET" && url.pathname === "/protection")
       return json([
         {

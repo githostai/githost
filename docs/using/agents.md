@@ -73,7 +73,9 @@ There are two other ways to start one:
 - **Have githost start it.** On the agent's page, under **Sessions**, choose **Start a session…**.
   Say what it should do, and if you like the issue it takes its work from, such as
   `maya/field-notes#12`. Choose where it runs, and the most it may spend from here: githost brings its
-  budget up to that before it starts, and the button names the amount. The form always asks, since an
+  budget up to that before it starts, and the button names the amount. Where the issue's repository has
+  a [roles folder](../api/runners.md#roles), **Role** lists its files, and **Change** takes them from
+  another repository. With none picked, it starts without one. The form always asks, since an
   agent without a budget has no limit. The session sleeps when it has nothing to do, and wakes with
   its memory when you write to it or answer it. It runs in one of two places:
   - **On githost,** in a container of its own, so nothing of yours has to stay on, where the githost

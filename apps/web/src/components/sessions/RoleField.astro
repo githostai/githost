@@ -38,7 +38,7 @@ const said = why ?? (here !== null && role !== "" ? (roleWrong(here, role) ?? un
     <span class="hint" id="start-role-hint">The file it works from, read when it starts and whenever its context is compacted.</span>
   </div>
   <details class="rf-from" open={here !== null && here.wrong !== null}>
-    <summary>From <a data-rf-from href={here === null ? undefined : treePath(here.repo, "HEAD", here.folder)} target="_blank" rel="noopener">{here?.repo}</a> <span class="rf-c">Change</span></summary>
+    <summary>From <a data-rf-from href={here === null || here.wrong !== null ? undefined : treePath(here.repo, "HEAD", here.folder)} target="_blank" rel="noopener">{here?.repo}</a> <span class="rf-c">Change</span></summary>
     <div class="field">
       <label for="start-program">Repository its role is in</label>
       <input id="start-program" name="program" type="text" class="mono" value={here?.repo ?? ""} disabled={off} autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="owner/repo" aria-describedby="start-program-hint" />
@@ -91,7 +91,8 @@ const said = why ?? (here !== null && role !== "" ? (roleWrong(here, role) ?? un
       select.value = kept ? was : "";
       program.value = here.repo;
       from.textContent = here.repo;
-      from.href = treePath(here.repo, "HEAD", here.folder);
+      if (here.wrong === null) from.href = treePath(here.repo, "HEAD", here.folder);
+      else from.removeAttribute("href");
       rf.hidden = false;
       select.disabled = program.disabled = false;
       picked();

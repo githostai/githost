@@ -6,6 +6,7 @@
 // when the change touches pages), so a bare `node --test` starts no Chrome. Then the platform
 // browser ($PROGRAM_BROWSER) when set, else a local Chrome ($CHROME_PATH or the usual install
 // locations); without either they skip. UI_TEST_AXE_OFF=rule,rule turns named axe rules off.
+import type { RolesHere } from "../src/lib/roles.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -742,6 +743,61 @@ void describe("server rendering", () => {
       /href="\/settings\/codespaces\/secrets\/new\?name=ANTHROPIC_API_KEY[^"]*"[^>]*target="_blank"/,
     );
     assert.doesNotMatch(start, /id="start-key"|name="key"/);
+    // It offers the roles of the first of its repositories that has any, by file name, none picked.
+    assert.match(
+      start,
+      /<option value="">No role<\/option>[\s\S]*?<option value="reviewer" data-model="claude-haiku-5-5"[^>]*>reviewer</,
+    );
+    assert.match(start, /name="program"[^>]*value="acceptance\/atlas"/);
+    // As a goal is typed: a repository's roles, and one without any or unreadable alike to the form.
+    const roles = async (repo: string) => {
+      const r = await get(`/-/read/roles?repo=${encodeURIComponent(repo)}`);
+      return { status: r.status, body: (await r.json()) as RolesHere };
+    };
+    const atlasRoles = await roles("acceptance/atlas");
+    assert.deepEqual(
+      atlasRoles.body.roles.map((r) => r.role),
+      ["broken", "reviewer", "worker"],
+    );
+    assert.equal((await roles("hopper/diary")).status, 404);
+    assert.equal((await roles("not a repo")).status, 400);
+    // A role that can't be started in is refused before anything is done, with everything typed kept.
+    const startIn = async (fields: Record<string, string>) => {
+      const r = await fetch(`${base}/agents/ada/builder-1?tab=sessions`, {
+        method: "POST",
+        body: new URLSearchParams({
+          action: "start",
+          message: "Read the new tiles",
+          goal: "acceptance/atlas#3",
+          amount: "20",
+          where: "githost",
+          ...fields,
+        }),
+        headers: {
+          ...as(SESSION),
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+      return { status: r.status, text: await r.text() };
+    };
+    for (const [role, program, why] of [
+      ["broken", "acceptance/atlas", /roles\/broken\.md isn’t UTF-8 text\./],
+      [
+        "gone",
+        "acceptance/atlas",
+        /There’s no gone\.md in acceptance\/atlas’s/,
+      ],
+      ["worker", "hopper/diary", /There’s no repository hopper\/diary you can/],
+    ] as const) {
+      const no = await startIn({ role, program });
+      assert.equal(no.status, 422);
+      assert.match(no.text, why);
+      assert.match(no.text, />Read the new tiles<\/textarea>/);
+      assert.match(no.text, new RegExp(`<option value="${role}" selected`));
+      assert.ok(no.text.includes(`value="${program}"`), program);
+    }
     // Its tokens and Revoke are under More, not a block on the overview; Revoke asks first.
     assert.doesNotMatch(page, /id="cred-h"/);
     assert.match(page, /href="\/settings\/tokens\?for=ada%2Fbuilder-1"/);

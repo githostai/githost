@@ -54,6 +54,7 @@ import { flash, load } from "../../lib/page";
 import { atLeast, exactly, withParam, type Tally } from "../../lib/paging";
 import { expiresSoon } from "../../lib/tokens";
 import { firstWithRoles, rolesIn } from "../../lib/account/roles";
+import { repoTyped } from "../../lib/roles";
 import { claudeHere, claudeKeyPath, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
 import { choiceOf, markedIn, noComputerWords, placeWords, whereChoices } from "../../lib/where";
@@ -360,10 +361,11 @@ const startLeft = budget !== null && budget.budget !== null ? Math.max(0, budget
 const runsOnOf = [sess?.chosen ?? { model: null, effort: null }, sessions[0], a?.creator?.includes("/") === true] as const;
 const runsOn = nextRunsOn(...runsOnOf);
 const startShown = startRefused !== null && !startRefused.started ? startRefused : null;
-// The roles the form offers: those read for what was sent, else those where its last role came from, else the
-// first of its repositories that has any (lib/account/roles.ts, at most 3).
+// The roles the form offers: those read for what was sent, else those of the repository sent, else those where its
+// last role came from, else the first of its repositories that has any (lib/account/roles.ts, at most 3).
 const hadRole = sessions[0]?.role ?? null;
-const startRoles = sessionForm !== "start" ? null : (startShown?.roles ?? (hadRole !== null ? await rolesIn(s, hadRole.program) : await firstWithRoles(s, (a?.repos?.rows ?? []).map((r) => r.name))));
+const rolesOf = repoTyped(startShown?.values.program ?? "") ?? hadRole?.program ?? null;
+const startRoles = sessionForm !== "start" ? null : (startShown?.roles ?? (rolesOf !== null ? await rolesIn(s, rolesOf) : await firstWithRoles(s, (a?.repos?.rows ?? []).map((r) => r.name))));
 const goalText = (g: Goal | null | undefined) => goalInput(g ?? null);
 const everywhere = (a?.siteAdmin ?? person?.siteAdmin) === true;
 // An agent's repositories, where its home lists them to the viewer (its own, its chain and its

@@ -8,7 +8,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
 import * as RecordClient from "@githost/repo/record-client";
-import type { RolesHere } from "../roles";
+import { rolesUnread, type RolesHere } from "../roles";
 import type { Services } from "../services/request";
 
 /** How many of an agent's repositories the form looks for roles in, before it's given a goal. */
@@ -71,16 +71,12 @@ async function listed(
     if (!(e instanceof HttpError)) throw e;
     if (e.status === 403 || e.status === 404) return null;
     if (e.status < 500 && e.status !== 422) throw e;
-    return {
-      repo: repo.name,
-      folder: "",
-      roles: [],
-      more: false,
-      wrong:
-        e.status === 422
-          ? `${repo.name}’s roles can’t be read: ${e.message.replace(/\.$/, "")}.`
-          : `${repo.name}’s roles couldn’t be read just now. Try again in a moment.`,
-    };
+    return rolesUnread(
+      repo.name,
+      e.status === 422
+        ? `${repo.name}’s roles can’t be read: ${e.message.replace(/\.$/, "")}.`
+        : `${repo.name}’s roles couldn’t be read just now. Try again in a moment.`,
+    );
   }
 }
 

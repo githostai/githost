@@ -36,6 +36,15 @@ export function goalRepo(typed: string): string | null {
   );
 }
 
+/** A repository whose roles can't be read, as it was named: the form still shows it, with why. */
+export const rolesUnread = (repo: string, wrong: string): RolesHere => ({
+  repo,
+  folder: "",
+  roles: [],
+  more: false,
+  wrong,
+});
+
 /** Why `role` can't be started from `here`, in words for the person; null when it can. */
 export function roleWrong(here: RolesHere, role: string): string | null {
   if (here.wrong !== null) return here.wrong;

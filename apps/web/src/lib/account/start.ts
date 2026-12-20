@@ -10,7 +10,13 @@ import * as ClaudeClient from "@githost/auth/claude-client";
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
 import { postedRunsOn } from "../runs-on";
-import { goalRepo, repoTyped, roleWrong, type RolesHere } from "../roles";
+import {
+  goalRepo,
+  repoTyped,
+  roleWrong,
+  rolesUnread,
+  type RolesHere,
+} from "../roles";
 import { parseGoal, type Goal } from "../sessions";
 import { choiceOf, ON_GITHOST, overflowWords, type ClaudeHere } from "../where";
 import { choosePlace } from "./place";
@@ -199,16 +205,18 @@ export async function startPost(
   const program =
     values.program === "" ? goalRepo(values.goal) : repoTyped(values.program);
   if (values.role !== "") {
-    if (program === null)
-      return refuse({
-        why: "Say which repository the role is in, as owner/repo.",
-        at: "role",
-      });
-    roles = (await rolesIn(s, program)) ?? undefined;
-    const wrong =
-      roles === undefined
-        ? `There’s no repository ${program} you can read.`
-        : roleWrong(roles, values.role);
+    roles =
+      program === null
+        ? rolesUnread(
+            values.program,
+            "Say which repository the role is in, as owner/repo.",
+          )
+        : ((await rolesIn(s, program)) ??
+          rolesUnread(
+            program,
+            `There’s no repository ${program} you can read.`,
+          ));
+    const wrong = roleWrong(roles, values.role);
     if (wrong !== null) return refuse({ why: wrong, at: "role" });
   }
   const didnt = (e: HttpError): StartOutcome =>
