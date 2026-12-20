@@ -1434,7 +1434,6 @@ async function handPage(
               from: entity.accountId,
               to: ownerId,
               toTenant: ownerId,
-              generation: retiredAt,
               reason: "retire",
             },
           );

@@ -36,6 +36,11 @@ To add several at once, choose **Add from a repository…** under **Add item**. 
 search or filter its issues and pull requests, tick up to 50 and choose **Add selected items**. Added
 from a board's column or a group, they take its value.
 
+You can also start from a repository's **Issues** or **Pull requests** list, if you can triage there.
+Tick the ones you want (the box in the list's head ticks the whole page) and choose
+**Add to project…**. Choose the Project from those linked to the repository, listed first, and its
+owner's other open ones, then **Add**. You come back to the list, which says how many were added.
+
 To start the work as a real issue rather than a draft, type its title and choose **Create new issue…**
 under **Add item**. If the Project is linked to one repository, or you have only one, that repository's
 own New issue page opens. Otherwise you pick the repository first, with the linked ones listed first.
@@ -192,13 +197,26 @@ Insights, without signing in.
 
 The filter box takes words from a title, and fields by name:
 
-| Write                               | To see                           |
-| ----------------------------------- | -------------------------------- |
-| `is:open assignee:@me`              | Your open work                   |
-| `status:"In Progress" priority:Now` | What's being worked on first     |
-| `label:bug -label:wontfix`          | Bugs, except those you won't fix |
-| `no:assignee`                       | What nobody has taken            |
-| `repo:acme/notes is:pr`             | One repository's pull requests   |
+| Write                               | To see                                                   |
+| ----------------------------------- | -------------------------------------------------------- |
+| `is:open assignee:@me`              | Your open work                                           |
+| `status:"In Progress" priority:Now` | What's being worked on first                             |
+| `label:bug -label:wontfix`          | Bugs, except those you won't fix                         |
+| `no:assignee`                       | What nobody has taken                                    |
+| `repo:acme/notes is:pr`             | One repository's pull requests                           |
+| `reason:"not planned"`              | Issues closed as not planned                             |
+| `sprint:@current..@current+2`       | This sprint and the next two                             |
+| `sprint:<@current`                  | Sprints that are over                                    |
+| `label:*bug*` or `title:API*`       | Any label with "bug" in it, titles that start with "API" |
+| `sub-issues-progress:<50`           | Issues less than half done                               |
+| `linked-pull-requests:#12`          | The issues pull request 12 links                         |
+| `linked-pull-requests:0`            | Issues no pull request links yet                         |
+
+`reason:` takes `completed`, `"not planned"`, `duplicate` or `reopened`. An iteration can be
+`@current`, `@next` or `@previous`, moved by up to 50 with `+` or `-` (`@previous-1`), or its title.
+Compare iterations with `<`, `>`, `<=` and `>=`, or give a range with `..`. A `*` stands for any
+letters in a name or text, and as one end of a range of numbers or dates it means no limit
+(`estimate:*..5`).
 
 **Nothing you change here affects anyone else until you save it.** The view says **Unsaved changes**.
 **Save** keeps them for everyone, **Discard** drops them, and **Save changes to new view…** in

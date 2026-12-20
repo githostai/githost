@@ -145,7 +145,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/settings/actions.astro": 8, // the branches page's calls, plus the secrets' names and a page of variables, and the variable being changed or a write
   "[owner]/[repo]/settings/branches/index.astro": 5,
   "[owner]/[repo]/settings/branches/[...pattern].astro": 9, // the branches page's calls, plus the rule (GET …/protection) and the default branch's latest check runs (job names): two fixed calls (collab-lead's design); a save, its one PUT of the rule
-  "[owner]/[repo]/settings/index.astro": 7,
+  "[owner]/[repo]/settings/index.astro": 12, // 7, and a move's confirmation counts what stays behind: the repository's, its keys', its Codespaces secrets', and its Tenant's grants and teams
   "[owner]/[repo]/settings/keys/index.astro": 9, // the keys, whether workflows have secrets, agents' asks and the names, plus the shell's and page's fixed calls
   "[owner]/[repo]/settings/keys/asks/[id].astro": 10, // the keys, workflow secrets, the asks and the names (keysList), plus the shell's; answering or declining one more
   "[owner]/[repo]/settings/security_analysis.astro": 6, // the shell's and the repository's, then a save of push protection
@@ -222,6 +222,7 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/projects/[n]/views/[v]/export.ts": 4,
   "users/[user]/projects/[n]/views/[v]/export.ts": 4,
   "orgs/[org]/projects/[n]/views/[v].astro": 9,
+  "[owner]/[repo]/projects/add.astro": 7, // the repository (2), the viewer's standing with its owner (1) and the Projects to choose from (1); a post adds every number ticked in one batch (1) and redirects; plus the shell's 2
   "orgs/[org]/projects/[n]/views/[v]/add.astro": 7, // the Project, then the repository and whether the viewer may read it, its issues and which are already items (or recent repositories), plus the shell's 2
   "orgs/[org]/projects/[n]/views/[v]/new.astro": 5, // the Project, then the viewer's recent repositories and the Project's links (none once a repository is named: it hands on), plus the shell's 2
   "users/[user]/projects/[n]/index.astro": 4,

@@ -406,11 +406,20 @@ function fieldsNaming(
   });
 }
 
+/** The most iteration fields a filter's far offsets are read for (fieldsTitled): a Project seldom has two. */
+const MAX_REACHED_FIELDS = 2;
+
 /**
- * `fields` with the iterations `filters` name by title that aren't in their field's kept window:
- * for each value of a qualifier naming an ITERATION field that isn't `@current` and the like and
- * matches no kept iteration's title (case aside), one point read on field_iterations_title. What's
- * found is put in its field in startDate order. No read when every title named is kept.
+ * `fields` with the iterations `filters` name that aren't in their field's kept window, so the filter
+ * reads them in order. For each qualifier naming an ITERATION field: each title it names (a value, or
+ * a side of a range or comparison) that no kept iteration has, case aside, one point read on
+ * field_iterations_title; and when a keyword's offset reaches past the kept window (`@current-5`
+ * when KEPT_COMPLETED are kept, ProjectsFilter.iterationReach), the iterations from today back or
+ * forward as far as it reaches, read on field_iterations_start with a LIMIT of at most
+ * MAX_ITERATION_OFFSET + 3 rows, one read each way for each of the first MAX_REACHED_FIELDS fields
+ * that need it (so at most 2 × 2 × 53 = 212 rows, whatever the filter); a further field's offsets count
+ * among the iterations in hand. What's found is put in its field in startDate order. No read when
+ * everything named is kept.
  */
 function fieldsTitled(
   sql: SqlStorage,
@@ -418,6 +427,8 @@ function fieldsTitled(
   filters: readonly (string | null)[],
 ): Projects.FieldVal[] {
   const missing = new Map<string, readonly [number, string]>();
+  const back = new Map<number, number>();
+  const ahead = new Map<number, number>();
   for (const filter of filters) {
     if (filter === null) continue;
     for (const t of ProjectsFilter.parse(filter)) {
@@ -427,29 +438,74 @@ function fieldsTitled(
       if (f === undefined || f.iteration === null) continue;
       const kept = f.iteration.iterations;
       for (const v of t.values) {
-        if (v.startsWith("@")) continue;
-        const want = v.toLowerCase();
-        if (kept.some((i) => i.title.toLowerCase() === want)) continue;
-        missing.set(String(f.fieldId) + ":" + want, [f.fieldId, v]);
+        const reach = ProjectsFilter.iterationReach(v);
+        back.set(f.fieldId, Math.max(back.get(f.fieldId) ?? 0, reach.back));
+        ahead.set(f.fieldId, Math.max(ahead.get(f.fieldId) ?? 0, reach.ahead));
+        for (const title of reach.titles) {
+          const want = title.toLowerCase();
+          if (kept.some((i) => i.title.toLowerCase() === want)) continue;
+          missing.set(String(f.fieldId) + ":" + want, [f.fieldId, title]);
+        }
       }
     }
   }
-  if (missing.size === 0) return [...fields];
-  const found = [...missing.values()].flatMap(([fieldId, title]) =>
-    sql
-      .exec<IterationRow>(
-        ITERATION_COLUMNS + "WHERE field_id = ? AND title = ? COLLATE NOCASE",
-        fieldId,
-        title,
-      )
-      .toArray()
-      .map((r) => [r.field_id, iterationOfRow(r)] as const),
-  );
+  const day = today();
+  const far = [
+    ...new Set([
+      ...[...back].filter(([, n]) => n > KEPT_COMPLETED).map(([id]) => id),
+      ...[...ahead].filter(([, n]) => n > KEPT_UPCOMING).map(([id]) => id),
+    ]),
+  ].slice(0, MAX_REACHED_FIELDS);
+  const reached = [
+    ...[...back]
+      .filter(([id, n]) => n > KEPT_COMPLETED && far.includes(id))
+      .flatMap(([fieldId, n]) =>
+        sql
+          .exec<IterationRow>(
+            ITERATION_COLUMNS +
+              "WHERE field_id = ? AND start_date <= ? ORDER BY start_date DESC, iteration_id DESC LIMIT ?",
+            fieldId,
+            day,
+            n + 2,
+          )
+          .toArray(),
+      ),
+    ...[...ahead]
+      .filter(([id, n]) => n > KEPT_UPCOMING && far.includes(id))
+      .flatMap(([fieldId, n]) =>
+        sql
+          .exec<IterationRow>(
+            ITERATION_COLUMNS +
+              "WHERE field_id = ? AND start_date > ? ORDER BY start_date, iteration_id LIMIT ?",
+            fieldId,
+            day,
+            n + 1,
+          )
+          .toArray(),
+      ),
+  ];
+  if (missing.size === 0 && reached.length === 0) return [...fields];
+  const found = [
+    ...reached,
+    ...[...missing.values()].flatMap(([fieldId, title]) =>
+      sql
+        .exec<IterationRow>(
+          ITERATION_COLUMNS + "WHERE field_id = ? AND title = ? COLLATE NOCASE",
+          fieldId,
+          title,
+        )
+        .toArray(),
+    ),
+  ].map((r) => [r.field_id, iterationOfRow(r)] as const);
   return fields.map((f) => {
     if (f.iteration === null) return f;
     const ids = new Set(f.iteration.iterations.map((i) => i.id));
     const more = found
-      .filter(([fieldId, i]) => fieldId === f.fieldId && !ids.has(i.id))
+      .filter(([fieldId, i]) => {
+        if (fieldId !== f.fieldId || ids.has(i.id)) return false;
+        ids.add(i.id);
+        return true;
+      })
       .map(([, i]) => i);
     return more.length === 0
       ? f
