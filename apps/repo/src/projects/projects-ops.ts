@@ -1280,6 +1280,7 @@ async function archive(
   return {
     ...framed(ctx, rows),
     role,
+    unasked: (readable.unasked?.size ?? 0) > 0,
     page: {
       rows,
       total: page.total,
