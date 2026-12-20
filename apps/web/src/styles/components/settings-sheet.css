@@ -211,16 +211,12 @@ a.set-name:hover {
    text, so a link or an expression inside it stays part of the sentence (a flex row would make
    each a column of its own). */
 .set-empty:has(> .octicon:first-child) {
-  padding-inline-start: calc(
-    var(--pad-inline) + 16px + var(--space-inline)
-  ); /* spacing: in line with the words after the mark above */
+  padding-inline-start: calc(var(--pad-inline) + 16px + var(--space-inline)); /* spacing: in line with the words after the mark above */
   text-indent: calc(-16px - var(--space-2));
 }
 .set-empty > .octicon:first-child {
   /* The space between the icon and the words is part of the gap, or the first line starts past the rest. */
-  margin-inline-end: calc(
-    var(--space-inline) - 0.22em
-  ); /* spacing: scales with its text */
+  margin-inline-end: calc(var(--space-inline) - 0.22em); /* spacing: scales with its text */
   vertical-align: -3px;
 }
 /* An inline add form at the foot of a sheet of rows (a login and a role, then Add). */
@@ -278,15 +274,11 @@ a.set-name:hover {
     padding-inline: var(--gap-rows);
   }
   .set-empty:has(> .octicon:first-child) {
-    padding-inline-start: calc(
-      var(--gap-rows) + 16px + var(--space-inline)
-    ); /* spacing: in line with the words after the mark above */
+    padding-inline-start: calc(var(--gap-rows) + 16px + var(--space-inline)); /* spacing: in line with the words after the mark above */
   }
   /* Controls line up under the name, not under the mark. */
   .set-row:has(> .set-who) > .set-row-side {
-    margin-left: calc(
-      32px + var(--space-parts)
-    ); /* spacing: in line with the words after the mark above */
+    margin-left: calc(32px + var(--space-parts)); /* spacing: in line with the words after the mark above */
     flex-wrap: wrap;
   }
 }

@@ -49,8 +49,9 @@ const AUTHOR_REASON: Partial<Readonly<Record<Events.Type, Inbox.Reason>>> = {
   "issues.opened": "author",
   "pulls.opened": "author",
   "issues.comment_created": "comment",
-  // Named from another issue: its author, assignees and subscribers hear the sentence.
-  "issues.cross_referenced": "subscribed",
+  // Named from another issue: its author, assignees and subscribers hear the sentence; the author as
+  // of a thread they opened.
+  "issues.cross_referenced": "author",
   "pulls.review_submitted": "comment",
   "pulls.review_comment_created": "comment",
   "issues.closed": "state_change",
@@ -180,7 +181,8 @@ function recipientsOf(input: RecipientsInput): Notify.Recipients {
         if (!out.has(p.accountId)) {
           out.set(
             p.accountId,
-            TOOK_PART.has(p.reason) ? "comment" : "subscribed",
+            // Subscribed by hand, or by a status naming it: chosen for this thread, as GitHub's manual.
+            TOOK_PART.has(p.reason) ? "comment" : "manual",
           );
           onlyInThread.add(p.accountId);
         }

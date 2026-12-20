@@ -40,17 +40,17 @@ githost has no importer for them.
 
 ## What works
 
-| Part                  | What works here                                                                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **git**               | Clone, fetch and push over HTTPS, shallow and partial clones, forks ([Repositories](../using/repositories.md))                                   |
-| **Pull requests**     | Reviews, comments on lines, `CODEOWNERS`, auto-merge, a merge queue ([Pull requests](../using/pull-requests.md))                                 |
-| **Branch protection** | Required reviews and checks, set in the repository's settings or with GitHub's API ([Protect a branch](../using/access.md#protect-a-branch))     |
-| **Releases**          | Tags, release notes and assets ([Releases](../api/releases.md))                                                                                  |
-| **Webhooks**          | GitHub's events, payloads and signatures ([Webhooks](../api/v3.md))                                                                              |
-| **Projects**          | Issues, pull requests and drafts from several repositories, with fields, in tables, boards and roadmaps ([Projects](../using/projects.md))       |
-| **Wikis**             | Pages, links between them, a sidebar, history and cloning ([Wikis](../using/wikis.md))                                                           |
-| **REST**              | GitHub's paths under `/api/v3`, for Octokit and your scripts, except [what's missing](#whats-missing) ([API](../api/index.md))                   |
-| **`gh`**              | The everyday commands for repositories, issues, pull requests and runs, after `gh auth login --hostname githost.ai` ([GitHub CLI](../api/gh.md)) |
+| Part | What works here |
+|---|---|
+| **git** | Clone, fetch and push over HTTPS, shallow and partial clones, forks ([Repositories](../using/repositories.md)) |
+| **Pull requests** | Reviews, comments on lines, `CODEOWNERS`, auto-merge, a merge queue ([Pull requests](../using/pull-requests.md)) |
+| **Branch protection** | Required reviews and checks, set in the repository's settings or with GitHub's API ([Protect a branch](../using/access.md#protect-a-branch)) |
+| **Releases** | Tags, release notes and assets ([Releases](../api/releases.md)) |
+| **Webhooks** | GitHub's events, payloads and signatures ([Webhooks](../api/v3.md)) |
+| **Projects** | Issues, pull requests and drafts from several repositories, with fields, in tables, boards and roadmaps ([Projects](../using/projects.md)) |
+| **Wikis** | Pages, links between them, a sidebar, history and cloning ([Wikis](../using/wikis.md)) |
+| **REST** | GitHub's paths under `/api/v3`, for Octokit and your scripts, except [what's missing](#whats-missing) ([API](../api/index.md)) |
+| **`gh`** | The everyday commands for repositories, issues, pull requests and runs, after `gh auth login --hostname githost.ai` ([GitHub CLI](../api/gh.md)) |
 
 ## What's different
 
@@ -69,24 +69,20 @@ githost has no importer for them.
 If you depend on one of these, githost can't replace it today.
 
 **git**
-
 - Git over SSH, SSH keys and deploy keys. Change `git@…` remotes to HTTPS.
 - Git LFS. Files kept in it arrive as pointers, without their contents.
 - Checking commit signatures. Nothing shows as Verified.
 
 **The API**
-
 - Rulesets that cover several branch patterns, exclude some, or aren't active. One for a single pattern
   works, as that pattern's branch protection ([Branch rules](../api/repositories.md)).
 
 **Organizations**
-
 - Moving a repository to another owner. Renaming it works.
 - Webhooks for a whole organization. Each repository has its own. Actions
   [secrets](../using/ci.md#secrets-and-forks) and [variables](../using/ci.md#variables) can be the organization's.
 
 **Around the code**
-
 - Discussions, gists, stars and topics.
 - Letting anyone edit a public repository's wiki, and wiki pages in formats other than Markdown.
 
