@@ -1030,14 +1030,14 @@ function fakePitr(s: Sent): Answer | undefined {
     status: 200,
     body: {
       bookmark: typeof at === "number" ? "at-" + String(at) : "b",
-      undo: "undo-b",
+      undo: field(s.body, "bookmark") === "stuck" ? "gone" : "undo-b",
     } satisfies PitrAnswer,
   };
 }
 
 /**
  * A repository's, whose `POST /pitr` says what it is now and whose `POST /pitr/ended` answers: recovered
- * to the bookmark "theirs" it had another owner then, and to "private" it isn't public any more.
+ * to the bookmark "theirs" it had another owner then, and to "stuck" too, which can't be undone.
  */
 function fakeRepoPitr(s: Sent): Answer | undefined {
   const pitr = fakePitr(s);
@@ -1048,7 +1048,9 @@ function fakeRepoPitr(s: Sent): Answer | undefined {
         ...(pitr.body as PitrAnswer),
         was: {
           visibility: "private",
-          epoch: field(s.body, "bookmark") === "theirs" ? 88 : 0,
+          epoch: ["theirs", "stuck"].includes(String(field(s.body, "bookmark")))
+            ? 88
+            : 0,
           version: 4,
         },
       } satisfies PitrOps.Set,
@@ -1064,7 +1066,7 @@ function fakeRepoPitr(s: Sent): Answer | undefined {
       }
     : {
         status: 200,
-        body: { keptPrivate: true } satisfies PitrOps.EndedAnswer,
+        body: { keptNarrower: true } satisfies PitrOps.EndedAnswer,
       };
 }
 

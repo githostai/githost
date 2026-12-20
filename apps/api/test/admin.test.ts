@@ -948,7 +948,7 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
       name: "acceptance/pin",
       bookmark: "at-" + String(Date.parse(AT)),
       undo: "undo-b",
-      note: expect.stringContaining("so it's private") as unknown,
+      note: expect.stringContaining("so it stays as it is now") as unknown,
     });
     expect(w.sent.map((s) => [s.to, s.name, s.method, s.path])).toEqual([
       ["auth", "", "POST", "/service/credentials/verify"],
@@ -991,6 +991,27 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
       ["/pitr/ended", expect.anything()],
       ["/pitr", { bookmark: "undo-b" }],
       ["/pitr/restart", null],
+    ]);
+  });
+
+  it("says how to put a repository back where it couldn't, after a second try", async () => {
+    const w = fakeWorld();
+    const r = await call(w, "POST", PITR, {
+      auth: "Bearer " + w.accounts.admin.token,
+      body: { object: "repo", name: "acceptance/pin", bookmark: "stuck" },
+    });
+    expect(r.status).toBe(500);
+    expect(JSON.stringify(r.body)).toContain(
+      "pnpm backup pitr repo acceptance/pin --bookmark gone",
+    );
+    expect(
+      w.sent.filter((s) => s.to === "repo").map((s) => [s.path, s.body]),
+    ).toEqual([
+      ["/pitr", { bookmark: "stuck" }],
+      ["/pitr/restart", null],
+      ["/pitr/ended", expect.anything()],
+      ["/pitr", { bookmark: "gone" }],
+      ["/pitr", { bookmark: "gone" }],
     ]);
   });
 

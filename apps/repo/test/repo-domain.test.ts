@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import type * as Audit from "@githost/lib/audit";
 import type { Principal } from "@githost/lib/claims";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
+import type * as PitrOps from "../src/repo/pitr-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import type * as Reach from "../src/tenant/reach/reach.ts";
@@ -1535,35 +1536,86 @@ describe("Repo shell", () => {
         .one(),
     );
   const was = { epoch: 0, version: 40 };
+  const queued = (
+    stub: DurableObjectStub<RepoDomain>,
+    type: string,
+  ): Promise<number> =>
+    runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec("SELECT 1 FROM actor_queue WHERE type = ?", type)
+          .toArray().length,
+    );
 
-  it.each([
+  it.each<{
+    readonly name: string;
+    readonly was: PitrOps.Was | null;
+    readonly then: Repo.Visibility;
+    readonly now: Repo.Visibility;
+    readonly tenant?: { readonly isPublic?: boolean; readonly up?: boolean };
+  }>([
     {
       name: "stays public where nothing says otherwise",
       was: { ...was, visibility: "public" },
-      keptPrivate: false,
+      then: "public",
+      now: "public",
     },
     {
       name: "stays private where it was just before",
       was: { ...was, visibility: "private" },
-      keptPrivate: true,
+      then: "public",
+      now: "private",
+    },
+    {
+      name: "is internal where it was just before",
+      was: { ...was, visibility: "internal" },
+      then: "public",
+      now: "internal",
+    },
+    {
+      name: "stays internal where it's public since",
+      was: { ...was, visibility: "public" },
+      then: "internal",
+      now: "internal",
+    },
+    {
+      name: "stays private where it was just before",
+      was: { ...was, visibility: "private" },
+      then: "internal",
+      now: "private",
+    },
+    {
+      name: "is private where nobody can say",
+      was: null,
+      then: "internal",
+      now: "private",
+    },
+    {
+      name: "stays private where it's public since",
+      was: { ...was, visibility: "public" },
+      then: "private",
+      now: "private",
     },
     {
       name: "is private where its owner's Tenant has it private",
       was: { ...was, visibility: "public" },
       tenant: { isPublic: false },
-      keptPrivate: true,
+      then: "public",
+      now: "private",
     },
     {
       name: "is private where nobody can say",
       was: null,
       tenant: { up: false },
-      keptPrivate: true,
+      then: "public",
+      now: "private",
     },
   ])(
-    "recovered to when it was public, $name, and tells all of itself again",
-    async ({ was, tenant, keptPrivate }) => {
+    "recovered to when it was $then, $name, and tells all of itself again",
+    async ({ was, tenant, then, now }) => {
       const f = fakes();
-      const { stub, repoId } = await repo("public", f);
+      const { stub, repoId } = await repo(then, f);
       await drain(stub);
       Object.assign(f.tenant, tenant);
       f.sent.length = 0;
@@ -1572,16 +1624,19 @@ describe("Repo shell", () => {
       const ended = { at, ownerId: OWNER, name: "web-now", was };
       expect(await endPitr(stub, ended)).toEqual({
         status: 200,
-        body: { keptPrivate },
+        body: { keptNarrower: then !== now },
       });
+      // As leaving public does anywhere: what it kept for other owners' issues goes.
+      const left = then === "public" && now !== "public";
+      expect(await queued(stub, "issues/deps-private")).toBe(left ? 1 : 0);
       const after = await standing(stub);
-      const visibility = keptPrivate ? "private" : "public";
+      const visibility = now;
       expect(after).toMatchObject({ name: "web-now", visibility });
       // Past every version it had, which its wiki and whoever kept an answer go by.
       expect(after.version).toBeGreaterThanOrEqual(at);
       f.tenant.up = true;
       await drain(stub);
-      expect(f.beacon.purged).toEqual(keptPrivate ? [repoId] : []);
+      expect(f.beacon.purged).toEqual(left ? [repoId] : []);
       expect(f.sent.slice(0, 3)).toMatchObject([
         { type: "repo/created", name: "web-now", visibility },
         { type: "repo/visibility", visibility },

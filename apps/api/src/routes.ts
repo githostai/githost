@@ -261,9 +261,9 @@ const ADMIN_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/admin/pitr",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 8,
+    subrequests: CALLER_CALLS + 9,
     summary:
-      "{object: repo | account, name, at | bookmark}: point-in-time recovery of one repository's or account's object. After the caller and auth's site-admin (1): the name on the directory's primary (1), the object's POST /pitr and /pitr/restart (2), its /pitr/ended (at most 2), and a repository put back as it was (2). 200 {object, name, bookmark, undo, note?, warning?}; 400 for a malformed ask (the registry pointed at D1 time travel); 404 for no such name; 422 when the storage refuses the moment, or a repository had another owner then.",
+      "{object: repo | account, name, at | bookmark}: point-in-time recovery of one repository's or account's object. After the caller and auth's site-admin (1): the name on the directory's primary (1), the object's POST /pitr and /pitr/restart (2), its /pitr/ended (at most 2), and a repository put back as it was (3: tried twice). 200 {object, name, bookmark, undo, note?, warning?}; 400 for a malformed ask (the registry pointed at D1 time travel); 404 for no such name; 422 when the storage refuses the moment, or a repository had another owner then; 500 pitr-not-undone, with the command to run, when it couldn't be put back.",
   },
   {
     aspect: "admin",

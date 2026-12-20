@@ -5,6 +5,7 @@ import type { PitrAnswer, PitrBarrier } from "@githost/lib/pitr";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as EventsSql from "../events/events-sql.ts";
+import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Repo from "./repo.ts";
 import * as RepoOps from "./repo-ops.ts";
@@ -60,8 +61,8 @@ interface Ended {
 }
 
 interface EndedAnswer {
-  /** It was public at that moment, and isn't now: it stays private. */
-  readonly keptPrivate: boolean;
+  /** More people could read it at that moment than may now: it stays as narrow as it is now. */
+  readonly keptNarrower: boolean;
 }
 
 /** What it is now, for after the recovery; null where its storage can't say. */
@@ -81,9 +82,16 @@ function standing(sql: SqlStorage): Was | null {
   }
 }
 
+/** From the fewest readers to the most. */
+const READERS: readonly Repo.Visibility[] = ["private", "internal", "public"];
+
+const narrower = (a: Repo.Visibility, b: Repo.Visibility): Repo.Visibility =>
+  READERS.indexOf(a) < READERS.indexOf(b) ? a : b;
+
 /**
  * What it may be read as: no wider than it was just before, nor than its owner's Tenant has it. So a
- * repository made private since stays private, and one whose Tenant can't be asked is private.
+ * repository made private since stays private, and so is one nobody can say that of: its Tenant can't be
+ * asked, or it was internal, which the Tenant doesn't answer for.
  */
 async function visibilityNow(
   context: Repo.Context,
@@ -91,8 +99,10 @@ async function visibilityNow(
 ): Promise<Repo.Visibility> {
   const { repoId, tenantId, visibility, wikiOf } = context.entity;
   // A wiki is read as its repository is (wiki-ops.ts follow).
-  if (visibility !== "public" || wikiOf !== null) return visibility;
-  if (was !== null && was.visibility !== "public") return was.visibility;
+  if (wikiOf !== null) return visibility;
+  if (was === null && visibility !== "public") return "private";
+  const now = narrower(visibility, was?.visibility ?? visibility);
+  if (now !== "public") return now;
   try {
     return (await context.ports.tenant.isPublic(tenantId, repoId))
       ? "public"
@@ -122,19 +132,22 @@ async function startOver(
   acting: Acting,
 ): Promise<EndedAnswer> {
   const { sql } = context;
-  if (context.entity.epoch > after) return { keptPrivate: false };
+  if (context.entity.epoch > after) return { keptNarrower: false };
   const visibility = await visibilityNow(context, ended.was);
-  let keptPrivate = false;
+  let keptNarrower = false;
   const now = Date.now();
   acting(now, () => {
     // After the await: another may have started it over, or made it private.
     const current = RepoSql.select(sql);
     if (current === undefined || current.epoch > after) return;
-    keptPrivate = current.visibility === "public" && visibility !== "public";
-    if (keptPrivate) {
-      RepoSql.update(sql, current, { visibility }, now);
-      // It may have been read as public since it went back.
+    const kept = narrower(current.visibility, visibility);
+    keptNarrower = kept !== current.visibility;
+    if (keptNarrower) RepoSql.update(sql, current, { visibility: kept }, now);
+    if (keptNarrower && current.visibility === "public") {
+      // It may have been read as public since it went back; and what leaving public takes away (repo-ops.ts
+      // editRepo) is back with the rest.
       RepoOps.enqueueBeaconPurge(context, now);
+      IssuesDepsAway.turnedPrivate(context, now);
     }
     context.entity = RepoSql.recover(
       sql,
@@ -151,7 +164,7 @@ async function startOver(
     );
     ReplicationOps.startOver(context, now);
   });
-  return { keptPrivate };
+  return { keptNarrower };
 }
 
 /**

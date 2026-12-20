@@ -183,7 +183,7 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 1,
     summary:
-      "{at, ownerId, name, was}: after /pitr/restart, on the recovered repository: it takes the name the directory has, stays private where `was` (from POST /pitr) or its owner's Tenant (1) doesn't have it public, and starts its streams over, telling its owner's lists all of itself again. 200 {keptPrivate}; again for the same recovery, it changes nothing. 422 changed-hands where it had another owner then, 404 where it wasn't there: undo the recovery.",
+      "{at, ownerId, name, was}: after /pitr/restart, on the recovered repository: it takes the name the directory has, is read by no more people than `was` (from POST /pitr) or its owner's Tenant (1) has it, and starts its streams over, telling its owner's lists all of itself again. 200 {keptNarrower}; again for the same recovery, it changes nothing. 422 changed-hands where it had another owner then, 404 where it wasn't there: undo the recovery.",
     rows: { read: 60, written: 30 },
   },
   {

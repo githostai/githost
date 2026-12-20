@@ -903,6 +903,22 @@ describe("an organization's agent whose account is recovered", () => {
     expect(await reached(MAKER)).toEqual(before);
     expect(await role(MAKER, R1)).toBe("write");
   });
+
+  it("retired and then gone from here, leaves none of its rows", async () => {
+    await made(MAKER, grantOf("all"));
+    const many = Array.from({ length: 9 }, (_, i) => 7600 + i);
+    for (const repoId of many)
+      await put(
+        `INSERT INTO access (repo_id, account_id, role) VALUES (${String(repoId)}, ${String(MAKER)}, 'write')`,
+      );
+    await deliver({ kind: "account", id: MAKER }, [
+      { type: "account/retired", seq: 4, at: 5, accountId: MAKER },
+    ]);
+    expect(await reached(MAKER)).not.toEqual([]);
+    await put(`DELETE FROM accounts WHERE account_id = ${String(MAKER)}`);
+    await drain();
+    expect(await reached(MAKER)).toEqual([]);
+  });
 });
 
 describe("an organization's agent's grant, cleared or first set", () => {

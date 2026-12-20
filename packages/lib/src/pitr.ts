@@ -22,6 +22,12 @@ interface PitrAnswer {
   readonly undo: string;
 }
 
+/**
+ * How far back the storage can name a moment, less a minute for the call to get there. A change made
+ * before that can't be gone back past: nothing from before it can be recovered to.
+ */
+const NAMEABLE_MS = 30 * 86_400_000 - 60_000;
+
 /** The longest bookmark taken (Cloudflare's are well under). */
 const MAX_BOOKMARK = 1_000;
 
@@ -59,7 +65,8 @@ interface PitrBarrier {
 
 /**
  * What `POST /pitr` asks: the next session starts at the moment named. One from before `barrier` is
- * refused (422 `pitr-refused`), with nothing changed.
+ * refused (422 `pitr-refused`), with nothing changed. A barrier older than the storage can name refuses
+ * no bookmark: asking for its own would fail, and refuse every recovery.
  */
 async function setPitr(
   ctx: DurableObjectState,
@@ -83,6 +90,7 @@ async function setPitr(
     // Bookmarks sort by the time they mark.
     if (
       barrier !== undefined &&
+      barrier.at > Date.now() - NAMEABLE_MS &&
       bookmark <= (await ctx.storage.getBookmarkForTime(barrier.at))
     )
       throw new Error(barrier.why);
