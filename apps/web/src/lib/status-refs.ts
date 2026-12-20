@@ -115,12 +115,19 @@ function found(
   });
 }
 
-/** What a status points to: each one its words name, once, then the issue it's indexed by when they don't. */
-export function statusRefs({ text, issue }: SaidStatus): StatusRef[] {
+/**
+ * What a status points to: each one its words name, once, then the issue it's indexed by when they
+ * don't. With `inView`, the part of the words a folded status shows, only those named there.
+ */
+export function statusRefs(
+  { text, issue }: SaidStatus,
+  inView?: string,
+): StatusRef[] {
   const refs = new Map<string, StatusRef>();
-  for (const { ref } of found(text, bareRepo(text, issue?.repo ?? null)))
+  const bareIn = bareRepo(text, issue?.repo ?? null);
+  for (const { ref } of found(inView ?? text, bareIn))
     if (ref !== null && !refs.has(refKey(ref))) refs.set(refKey(ref), ref);
-  if (issue !== null && !refs.has(refKey(issue)))
+  if (inView === undefined && issue !== null && !refs.has(refKey(issue)))
     refs.set(refKey(issue), issue);
   return [...refs.values()];
 }
@@ -184,14 +191,19 @@ export function shortRef(text: string, within: string | undefined): string {
 /**
  * The rows beside or under a status's words: each issue and pull request it points to with its title and state.
  * One that wasn't looked up is a link in the words already, so it's listed only when they don't name it.
+ * `inView` is statusRefs' own.
  */
-export function statusLinks(said: SaidStatus, now: RefsNow): StatusLink[] {
+export function statusLinks(
+  said: SaidStatus,
+  now: RefsNow,
+  inView?: string,
+): StatusLink[] {
   const inWords = new Set(
     found(said.text, bareRepo(said.text, said.issue?.repo ?? null)).flatMap(
       ({ ref }) => (ref === null ? [] : [refKey(ref)]),
     ),
   );
-  return statusRefs(said).flatMap((ref): StatusLink[] => {
+  return statusRefs(said, inView).flatMap((ref): StatusLink[] => {
     const to = now.get(refKey(ref));
     if (to === null || (to === undefined && inWords.has(refKey(ref))))
       return [];

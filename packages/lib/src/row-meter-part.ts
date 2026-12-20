@@ -2,6 +2,7 @@
 // label a stretch of an invocation, importable where `cloudflare:workers` isn't (Node's tests).
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PlanKind } from "./query-plan.ts";
+import type { RowCeiling } from "./route-table.ts";
 
 /** Rows and statements, a whole invocation's or one part's. */
 export interface Tally {
@@ -16,7 +17,9 @@ export interface Tally {
 /** A part's count: its rows, how many times it ran (messages of one type), and what it's held to. */
 export interface Part extends Tally {
   runs: number;
-  readonly ceiling: { read: number; written: number } | undefined;
+  /** The batch items its runs counted (countItems). */
+  items: number;
+  readonly ceiling: RowCeiling | undefined;
 }
 
 /** One invocation's count while it runs. */
@@ -52,14 +55,24 @@ export interface Meter {
         readonly sql: object;
       }
     | undefined;
-  /** Rows FTS5 wrote for each statement, by text, for `rows.top` beside the cursors' counts. */
-  readonly hidden: Map<string, Tally>;
+  /** Rows FTS5 wrote for a statement, for `rows.top` beside the cursors' counts. */
+  readonly hidden: {
+    readonly part: Tally | undefined;
+    readonly query: string;
+    readonly rows: number;
+  }[];
+  /** Whether it's its object's first invocation since construction: it wakes it, and fills what it keeps. */
+  readonly first: boolean;
+  /** Whether it recorded a migration: once per object, whichever invocation runs it. */
+  migrated: boolean;
+  /** The batch items it counted outside its parts (countItems). */
+  items: number;
 }
 
 /** What the store carries: the invocation's meter, and the part it's in. */
 export interface Slot {
   readonly meter: Meter;
-  readonly part: Tally | undefined;
+  readonly part: Part | undefined;
 }
 
 /** A cursor's counts, as SqlStorageCursor has them. */
@@ -82,20 +95,25 @@ export const tally = (): Tally => ({
  * Run `fn` with its rows also counted under `label`, within the running invocation's count, and held
  * to `ceiling` each time it runs (the reader compares the part's rows with ceiling × runs).
  */
-function meterPart<T>(
-  label: string,
-  fn: () => T,
-  ceiling?: { read: number; written: number },
-): T {
+function meterPart<T>(label: string, fn: () => T, ceiling?: RowCeiling): T {
   const slot = store.getStore();
   if (slot === undefined) return fn();
   let part = slot.meter.parts.get(label);
   if (part === undefined) {
-    part = { ...tally(), runs: 0, ceiling };
+    part = { ...tally(), runs: 0, items: 0, ceiling };
     slot.meter.parts.set(label, part);
   }
   part.runs++;
   return store.run({ meter: slot.meter, part }, fn);
 }
 
-export { meterPart };
+/**
+ * Say that the running use was given `n` items in a batch: its ceiling's `each` (route-table's
+ * RowCeiling) allows for that many. Nothing when no meter runs.
+ */
+function countItems(n: number): void {
+  const slot = store.getStore();
+  if (slot !== undefined) (slot.part ?? slot.meter).items += n;
+}
+
+export { countItems, meterPart };

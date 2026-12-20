@@ -4,7 +4,6 @@
 // up the root's the same way (rootRecord, for pages/[owner]/[repo]/index.astro).
 
 import type { AstroGlobal } from "astro";
-import { folderProject } from "@githost/directory/project-reads";
 import { HttpError } from "@githost/lib/http-error";
 import * as RecordClient from "@githost/repo/record-client";
 import type * as Record_ from "@githost/repo/record";
@@ -12,8 +11,6 @@ import * as WatchesClient from "@githost/repo/watches-client";
 import { markSeen } from "../inbox/read";
 import type { Services } from "../services/request";
 import { load } from "../page";
-import { projectHref } from "../projects/project-lists";
-import { seenBy } from "../projects/repo-projects";
 import { recordPath, shortRef } from "../record";
 import { onRepo, people, type People } from "./collab";
 import { repoPage, type FoundRepo } from "./page";
@@ -35,9 +32,8 @@ const notFound = <T>(e: unknown): T | null => {
  * The project at `project`'s overview, or the not-found page where there's no project there.
  *
  * Calls: the repository (2), the record summary (1), then together the people it names (1), its
- * status and plan rendered (1 each), the read marker (1, signed in), the viewer's watches (1, signed
- * in) and the Project tied to the folder (1, after the viewer's standing with the owner, 1). At
- * most 10.
+ * status and plan rendered (1 each), the read marker (1, signed in) and the viewer's watches (1, signed
+ * in). At most 8.
  */
 export async function projectOverview(
   Astro: AstroGlobal,
@@ -61,57 +57,40 @@ export async function projectOverview(
     );
     const activity = summary.projectActivity;
     const newest = Math.max(0, ...activity.map((a) => a.at));
-    const [who, statusHtml, planHtml, seenAt, watches, board] =
-      await Promise.all([
-        people(s, recordPeople(summary)),
-        summary.status === null
-          ? null
-          : code
-              .readme(name, { ref, path: summary.status.path })
-              .catch(without("record status readme")),
-        summary.plan === null
-          ? null
-          : code
-              .readme(name, { ref, path: summary.plan.path })
-              .catch(without("record plan readme")),
-        // Since you last looked: the viewer's read marker for this page, moved to the newest change
-        // shown, never back. Signed out: no marker, nothing set apart.
-        signedIn && newest > 0
-          ? markSeen(s, `record:${found.repoId}/${project}`, newest).catch(
-              without("record mark"),
-            )
-          : null,
-        signedIn
-          ? onRepo(s, "repo watches", (a) =>
-              WatchesClient.listWatches(a, found.repoId),
-            ).then(
-              (w) => w.watches,
-              () => [],
-            )
-          : [],
-        // The page goes without it: its button leads to the repository's Projects instead.
-        seenBy(s, found.view.repo.ownerId)
-          .then(async (seen) => {
-            s.budget.spend("directory folder project");
-            return folderProject(
-              await s.directory(),
-              found.repoId,
-              project,
-              seen,
-            );
-          })
-          .catch(without("folder project")),
-      ]);
+    const [who, statusHtml, planHtml, seenAt, watches] = await Promise.all([
+      people(s, recordPeople(summary)),
+      summary.status === null
+        ? null
+        : code
+            .readme(name, { ref, path: summary.status.path })
+            .catch(without("record status readme")),
+      summary.plan === null
+        ? null
+        : code
+            .readme(name, { ref, path: summary.plan.path })
+            .catch(without("record plan readme")),
+      // Since you last looked: the viewer's read marker for this page, moved to the newest change
+      // shown, never back. Signed out: no marker, nothing set apart.
+      signedIn && newest > 0
+        ? markSeen(s, `record:${found.repoId}/${project}`, newest).catch(
+            without("record mark"),
+          )
+        : null,
+      signedIn
+        ? onRepo(s, "repo watches", (a) =>
+            WatchesClient.listWatches(a, found.repoId),
+          ).then(
+            (w) => w.watches,
+            () => [],
+          )
+        : [],
+    ]);
     return {
       record: recordOf(summary, project, who),
       statusHtml,
       planHtml,
       seenAt,
       watches,
-      work:
-        board === null || board === undefined
-          ? undefined
-          : { href: projectHref(board), title: board.title },
     };
   });
   if (data instanceof Response) return data;

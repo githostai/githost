@@ -1,4 +1,4 @@
-// The ledger aspect's DO SQL (migrations/ledger/0001-ledger.sql), at an agent's own object: its
+// The ledger aspect's DO SQL (migrations/ledger), at an agent's own object: its
 // budget's entries, and whose budget it spends from. The entries are added up in memory (ledger.ts)
 // the first time they're asked for after the object wakes, and kept added up as more are written: a
 // budget is asked before every call its agents make, and reading it whole each time would cost more
@@ -7,21 +7,12 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
-import migration0001 from "../../migrations/ledger/0001-ledger.sql";
-import migration0002 from "../../migrations/ledger/0002-spend-told.sql";
-import migration0003 from "../../migrations/ledger/0003-ledger-order.sql";
-import own0001 from "../../migrations/ledger-own/0001-own.sql";
-import runs0001 from "../../migrations/ledger-runs/0001-runs.sql";
+import migration0003 from "../../migrations/ledger/0003-tables.sql";
 import * as Ledger from "./ledger.ts";
 
 /** The ledger aspect's migrations, spread into the Domain's list. Append only. */
 const ledgerMigrations: readonly Migration[] = [
-  { aspect: "ledger", version: 1, name: "ledger", sql: migration0001 },
-  { aspect: "ledger", version: 2, name: "spend-told", sql: migration0002 },
-  { aspect: "ledger", version: 3, name: "ledger-order", sql: migration0003 },
-  // Columns of SpendTold: an aspect of its own, after the table it adds to.
-  { aspect: "ledger-own", version: 1, name: "own", sql: own0001 },
-  { aspect: "ledger-runs", version: 1, name: "runs", sql: runs0001 },
+  { aspect: "ledger", version: 3, name: "tables", sql: migration0003 },
 ];
 
 const COLUMNS =
@@ -312,28 +303,6 @@ function append(context: Account.Context, e: Ledger.Entry): boolean {
   return true;
 }
 
-/** The ledger as it stood once `id` was written: its entries up to it, added up. */
-function booksAt(
-  context: Account.Context,
-  e: Ledger.Entry,
-  through: boolean,
-): Ledger.Books {
-  const books = Ledger.newBooks(context.entity.accountId);
-  for (const row of context.sql.exec<EntryRow>(
-    "SELECT " +
-      COLUMNS +
-      " FROM Ledger WHERE accountId = ? AND (at < ? OR (at = ? AND id " +
-      (through ? "<=" : "<") +
-      " ?)) ORDER BY at, id",
-    context.entity.accountId,
-    e.at,
-    e.at,
-    e.id,
-  ))
-    Ledger.add(books, fromRow(row));
-  return books;
-}
-
 /** Spends from before `until` that aren't closed into their days yet. */
 const OPEN =
   "accountId = ? AND kind = 'spend' AND at < ? AND id NOT LIKE '" +
@@ -439,7 +408,6 @@ export {
   setTold,
   setToldDue,
   append,
-  booksAt,
   booksOf,
   closeDays,
   from,

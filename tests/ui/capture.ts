@@ -114,12 +114,12 @@ export async function capture(
     if (top !== undefined) PNG.bitblt(top, out, 0, 0, W, A, 0, 0);
     if (direct) {
       await frames(page);
-      let img = await frame(cdp, sy, r.y + H, QUICK);
+      let img = await frame(cdp, sy, { width: 0, height: r.y + H }, QUICK);
       // With several windows at once a resize is now and then not applied: ask again, once.
       if (img === undefined || img.height < r.y + H) {
         await size();
         await frames(page);
-        img = await frame(cdp, sy, r.y + H, WAIT);
+        img = await frame(cdp, sy, { width: 0, height: r.y + H }, WAIT);
       }
       if (img === undefined) throw new Error(`none came in ${WAIT / 1000} s`);
       fits(img, r.x + W, r.y + H);
@@ -127,24 +127,34 @@ export async function capture(
     } else
       for (let off = 0; off < r.height; off += band) {
         const rows = Math.min(band, r.height - off);
-        await cdp.send("Emulation.setDeviceMetricsOverride", {
-          width: vp.width,
-          height,
-          mobile: false,
-          deviceScaleFactor: 1,
-          viewport: {
-            x: sx + r.x,
-            y: sy + r.y + off,
-            width: r.width,
-            height: rows,
-            scale: dpr,
-          },
-        });
-        await frames(page);
-        const img = await frame(cdp, undefined, undefined, WAIT);
-        if (img === undefined) throw new Error(`none came in ${WAIT / 1000} s`);
         const y = Math.round(off * dpr);
         const h = Math.min(H - y, Math.round(rows * dpr));
+        const draw = async (wait: number) => {
+          await cdp.send("Emulation.setDeviceMetricsOverride", {
+            width: vp.width,
+            height,
+            mobile: false,
+            deviceScaleFactor: 1,
+            viewport: {
+              x: sx + r.x,
+              y: sy + r.y + off,
+              width: r.width,
+              height: rows,
+              scale: dpr,
+            },
+          });
+          await frames(page);
+          return frame(cdp, undefined, { width: W, height: h }, wait);
+        };
+        let img = await draw(QUICK);
+        // The window's old size, or the new one shrunk to fit (a 2560x3219 window came as 2502x3146):
+        // ask again, once, as above.
+        if (img === undefined || img.width < W || img.height < h) {
+          await cdp.send("Emulation.clearDeviceMetricsOverride");
+          await size();
+          img = await draw(WAIT);
+        }
+        if (img === undefined) throw new Error(`none came in ${WAIT / 1000} s`);
         fits(img, W, h);
         PNG.bitblt(img, out, 0, 0, W, h, 0, A + y);
       }
@@ -195,13 +205,13 @@ const frames = (page: Page) =>
 
 /**
  * The newest screencast frame once none newer has come for QUIET ms: at the page's scroll offset
- * and at least minHeight tall, when they're given. Within wait ms, else the last frame seen (too
+ * and at least min's size, when they're given. Within wait ms, else the last frame seen (too
  * short, say), or undefined if none came at all.
  */
 async function frame(
   cdp: CDPSession,
   scrollY: number | undefined,
-  minHeight: number | undefined,
+  min: { width: number; height: number } | undefined,
   wait: number,
 ): Promise<PNG | undefined> {
   let on: ((f: Frame) => void) | undefined;
@@ -220,11 +230,12 @@ async function frame(
         )
           return;
         // A frame drawn before the window grew to the page (seen with several windows at once). Its
-        // metadata gives the emulated size, not the frame's: read the PNG's own height (IHDR, byte 20).
+        // metadata gives the emulated size, not the frame's: read the PNG's own (IHDR, bytes 16 and 20).
+        const head = Buffer.from(f.data.slice(0, 44), "base64");
         if (
-          minHeight !== undefined &&
-          Buffer.from(f.data.slice(0, 44), "base64").readUInt32BE(20) <
-            minHeight
+          min !== undefined &&
+          (head.readUInt32BE(16) < min.width ||
+            head.readUInt32BE(20) < min.height)
         ) {
           last ??= f.data;
           return;

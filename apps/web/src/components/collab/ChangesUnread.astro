@@ -1,0 +1,26 @@
+---
+/**
+ * Under a pull request's Files changed or Commits tab, when they can't be read: its header and tabs
+ * stay, and this says which, and offers to try again unless they're gone for good.
+ *
+ * @example <ChangesUnread what="files" unread={changes.unread} again={here} />
+ */
+import Blankslate from "../Blankslate.astro";
+import Button from "../Button.astro";
+import type { Unread } from "../../lib/repo/pull-changes";
+interface Props {
+  what: "files" | "commits";
+  unread: Unread;
+  /** This page's address. */
+  again: string;
+}
+const { what, unread, again } = Astro.props;
+---
+{unread.why === "fork" ? (
+  <Blankslate level={2} icon="trash" title="Gone with the fork">{unread.detail}</Blankslate>
+) : (
+  <Blankslate level={2} icon="alert" title={`The ${what} didn't load`}>
+    {unread.detail === null ? `githost couldn't read this pull request's ${what}. Trying again often works.` : `githost couldn't read this pull request's ${what}: ${unread.detail}`}
+    <Button slot="action" href={again}>Try again</Button>
+  </Blankslate>
+)}

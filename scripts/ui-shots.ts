@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `node scripts/ui-shots.ts --shoot [--views light.1440,dark.390,dark.2000] [--as name:token] [--states | --rows [ids] [--scales 1,2]] [--executable PATH] [--out DIR] [--only id,id] [--base URL --seed FILE]`
-// `node scripts/ui-shots.ts --readme [--base URL --seed FILE]`
+// `node scripts/ui-shots.ts --changelog [--base URL --seed FILE]`
 // `node scripts/ui-shots.ts --check [...]`
 //
 // --shoot: every page of the web UI, in light and dark, at 1440 and 390 wide, full page, into
@@ -11,9 +11,6 @@
 // moment the seed ended, with the serve's port as githost.example (tests/ui/settle.ts), and its
 // first screen fingerprinted into <out>/fingerprints.json, keyed "<id>.<theme>.<width>" (what was
 // hashed beside each PNG, as <id>.<theme>.<width>.fp.txt).
-// --readme: just the README's images (README_SHOTS, docs/screenshots/*.webp), with no caption band (they
-// are the product shown to the world). The README names no commit: it would only go stale. Nothing
-// else is shot.
 // --changelog: the changelog's pictures (CHANGELOG_SHOTS), light and dark at 2x, each cut to the box
 // around its elements, so it ends on their edges, into apps/web/public/changelog/ as WebP; their
 // sizes are printed for the entries' front matter. No caption band; times read at the seed's end.
@@ -35,7 +32,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -167,17 +163,13 @@ const ONLY = opt("--only")?.split(",");
 const WEBKIT = flag("--webkit");
 // --states: the interaction-state crops (STATE_TARGETS); alone, or with --only, those pages too.
 const STATES_ONLY = flag("--states");
-// --readme: the README's images alone (README_SHOTS), written to docs/screenshots/.
-const README = flag("--readme");
 const DOCS = flag("--docs");
 // --changelog: the changelog's pictures alone (CHANGELOG_SHOTS), written to apps/web/public/changelog/.
 const CHANGELOG = flag("--changelog");
-// --docs, --readme and --changelog read every page at one moment, the seed's end (tests/ui/settle.ts),
+// --docs and --changelog read every page at one moment, the seed's end (tests/ui/settle.ts),
 // so day and night say the same times.
 const docsPage =
-  DOCS || README || CHANGELOG
-    ? ((await import(settleModule)) as Settle)
-    : undefined;
+  DOCS || CHANGELOG ? ((await import(settleModule)) as Settle) : undefined;
 /** --docs: each shot's first-screen fingerprint. */
 const prints: Record<string, string> = {};
 // Shots taken at once (each in its own browser context and window).
@@ -193,7 +185,7 @@ const ROW_TARGETS = [
   {
     id: "lately",
     title: "Overview, Agent activity",
-    shot: "needs-you",
+    shot: "home",
     rows: 'section[aria-labelledby="since-h"] li.event',
   },
   {
@@ -211,7 +203,7 @@ const ROW_TARGETS = [
   {
     id: "counts",
     title: "Overview, section headings with a count",
-    shot: "needs-you",
+    shot: "home",
     rows: "h2:has(.count)",
   },
   {
@@ -259,20 +251,17 @@ const ROW_TARGETS = [
 ];
 const ROWS_PER_TARGET = 6;
 const THEMES: ("light" | "dark")[] = ["light", "dark"];
-// The README's hero is the Overview at 1024 wide: its two columns reflow to a width that reads in
-// GitHub's 880px README column, where a 1440 page would be shrunk to illegible.
 // --views may name other widths (dark.2000, the owner's window): each width a view names is shot.
 const viewWidths = [
   ...new Set(
     (opt("--views")?.split(",") ?? []).map((v) => Number(v.split(".")[1])),
   ),
 ].filter((w) => w > 0);
-const WIDTHS =
-  README || CHANGELOG
-    ? [1440, 1280, 1024, 390]
-    : viewWidths.length > 0
-      ? viewWidths
-      : [1440, 390];
+const WIDTHS = CHANGELOG
+  ? [1440, 1024]
+  : viewWidths.length > 0
+    ? viewWidths
+    : [1440, 390];
 // Interaction-state targets (see stateShots below).
 const STATE_TARGETS = [
   {
@@ -428,85 +417,17 @@ const STATE_TARGETS = [
 ];
 const STATES = ["rest", "hover", "focus", "active"];
 
-// The README's images (design, 2026-12-13; the README's text and markup are brand's). Each page is
-// shown once, in one theme, light and dark both represented across them; the hero follows the
-// reader's theme. Each is shot at 2x and cropped to what its caption names (`clip`, CSS px), so it
-// reads at GitHub's sizes: about 880 wide on a desktop, 360 on a phone. The hero is its clip; a
-// grid image's thumbnail is its clip at 16:10 (`thumb`), filled out with the page's ground where
-// the clip is narrower (the phone), linking to the whole page (`to`).
-type Clip = { x: number; y: number; w: number; h: number };
-const README_SHOTS: {
-  id: string;
-  width: number;
-  /** The files' stem: `<to>.<theme>.webp` for the hero, else `<to>.<theme>.<width>.webp` and its thumbnail. */
-  to: string;
-  clip?: Clip | undefined;
-  /** A grid image: the whole page, and the clip as its 16:10 thumbnail (`<to>.<theme>.thumb.webp`). */
-  thumb?: boolean | undefined;
-}[] = [
-  // The hero: the Overview's head, its counts line, and Agent activity beside Open questions, at 1024
-  // wide. Every image comes in both themes: the README and the front page follow the reader's.
-  {
-    id: "needs-you",
-    width: 1024,
-    to: "hero",
-    clip: { x: 0, y: 0, w: 1024, h: 590 },
-  },
-  // The grid, in the README's order, each clip what its caption says.
-  // The status, its Waiting on, and the projects beneath.
-  {
-    id: "record",
-    width: 1440,
-    to: "record",
-    thumb: true,
-    clip: { x: 92, y: 200, w: 930, h: 556 },
-  },
-  // A Project's board: its head and its columns' tops, at 1280, the page's full width.
-  {
-    id: "project-board",
-    width: 1280,
-    to: "board",
-    thumb: true,
-    clip: { x: 0, y: 170, w: 1280, h: 720 },
-  },
-  // A run: githost's failing links beside builder-7's own report, and the broken link in the diff,
-  // at 1024 so its text reads at the README's 420-wide thumbnail.
-  {
-    id: "commit-links",
-    width: 1024,
-    to: "run",
-    thumb: true,
-    clip: { x: 0, y: 236, w: 1024, h: 640 },
-  },
-  // The pull request's head, builder-7 for ines, through ines's comment on its line.
-  {
-    id: "pull-radius",
-    width: 1440,
-    to: "pull",
-    thumb: true,
-    clip: { x: 92, y: 175, w: 920, h: 575 },
-  },
-  // The identity card beside Recent work and the latest activity.
-  {
-    id: "agent-busy",
-    width: 1440,
-    to: "agent",
-    thumb: true,
-    clip: { x: 92, y: 72, w: 1000, h: 625 },
-  },
-];
-/** The README's shots are at 2x: each crop reads where GitHub shows it smaller. */
-const README_SCALE = 2;
 // The changelog's pictures: a shot at a width, cut to the box around every element `el` matches
 // (with `pad` of the page's ground around it, at most the viewport's width), both themes at 2x, and
 // the WebP it becomes (public/changelog/<to>.<theme>.webp). An entry names it in its front matter.
+const CHANGELOG_SCALE = 2;
 const CHANGELOG_SHOTS: {
   id: string;
   width: number;
   el: string;
   to: string;
   pad?: number | undefined;
-  /** At most this tall (css px) from the box's top: a long page's head, as the README's thumbnail cuts it. */
+  /** At most this tall (css px) from the box's top: a long page's head. */
   maxH?: number | undefined;
 }[] = [
   {
@@ -542,15 +463,13 @@ const CHANGELOG_SHOTS: {
 // --views light.1440,dark.390: only those theme and width pairs (all four when absent).
 const VIEWS = opt("--views")?.split(",");
 const wanted = (id: string, theme: string, width: number) =>
-  README
-    ? README_SHOTS.some((r) => r.id === id && r.width === width)
-    : CHANGELOG
-      ? CHANGELOG_SHOTS.some((c) => c.id === id && c.width === width)
-      : VIEWS === undefined || VIEWS.includes(`${theme}.${width}`);
+  CHANGELOG
+    ? CHANGELOG_SHOTS.some((c) => c.id === id && c.width === width)
+    : VIEWS === undefined || VIEWS.includes(`${theme}.${width}`);
 
-if (!CHECK && !SHOOT && !README && !CHANGELOG) {
+if (!CHECK && !SHOOT && !CHANGELOG) {
   console.log(
-    "Pass --shoot to shoot, --readme for the README's images, --changelog for the changelog's, or --check to check. The shot list (review ids come from the seed):\n",
+    "Pass --shoot to shoot, --changelog for the changelog's, or --check to check. The shot list (review ids come from the seed):\n",
   );
   for (const s of shots({
     human: "<human>",
@@ -583,7 +502,7 @@ const dirty =
     cwd: root,
     encoding: "utf8",
   }).trim() !== "";
-// --readme shoots into a temp dir (removed on exit) and keeps only the WebPs.
+// --changelog shoots into a temp dir (removed on exit) and keeps only the WebPs.
 // The shot is of main when HEAD is origin/main's tip (as last fetched).
 const onMain =
   spawnSync("git", ["rev-parse", "origin/main"], {
@@ -592,7 +511,7 @@ const onMain =
   }).stdout.trim() === sha;
 const out = resolve(
   opt("--out") ??
-    (README || CHANGELOG
+    (CHANGELOG
       ? mkdtempSync(join(tmpdir(), "githost-pictures-"))
       : undefined) ??
     join(
@@ -624,7 +543,7 @@ const removeWork = () => {
 process.on("exit", () => {
   server?.kill("SIGTERM");
   removeWork();
-  if ((README || CHANGELOG) && opt("--out") === undefined)
+  if (CHANGELOG && opt("--out") === undefined)
     rmSync(out, { recursive: true, force: true });
 });
 // On a signal the browser is closed first (at most 5 s), so no Chrome outlives the run.
@@ -675,21 +594,18 @@ try {
       ? seed.session
       : await signIn(BASE, as[0] ?? "", as.slice(1).join(":"));
   const viewerCookie = `githost_session=${viewer}`;
-  // --only narrows --readme and --changelog too: retake one page's pictures, keep the rest.
+  // --only narrows --changelog too: retake one page's pictures, keep the rest.
   const only = (s: Shot) => ONLY === undefined || ONLY.includes(s.id);
-  const list = README
+  const list = CHANGELOG
     ? shots(seed).filter(
-        (s) => README_SHOTS.some((r) => r.id === s.id) && only(s),
+        (s) => CHANGELOG_SHOTS.some((c) => c.id === s.id) && only(s),
       )
-    : CHANGELOG
-      ? shots(seed).filter(
-          (s) => CHANGELOG_SHOTS.some((c) => c.id === s.id) && only(s),
-        )
-      : (STATES_ONLY || ROWS_ONLY) && !SHOOT && ONLY === undefined
-        ? []
-        : shots(seed).filter((s) => ONLY === undefined || ONLY.includes(s.id));
+    : (STATES_ONLY || ROWS_ONLY) && !SHOOT && ONLY === undefined
+      ? []
+      : shots(seed).filter((s) => ONLY === undefined || ONLY.includes(s.id));
   if (list.some((s) => s.id.startsWith("search")))
     await waitForIndex(seed.token);
+  if (list.some((s) => s.id === "home")) await waitForSpend(seed.token);
   let bad = 0;
   for (const s of list) {
     const res = await fetch(BASE + s.path, {
@@ -745,8 +661,8 @@ try {
     const shoot = async ({ s, theme, width }: (typeof jobs)[number]) => {
       const ctx = await browser!.newContext({
         viewport: { width, height: width < 600 ? 844 : 900 },
-        // The README's and the changelog's pictures at 2x, sharp where they're shown smaller.
-        deviceScaleFactor: README || CHANGELOG ? README_SCALE : 1,
+        // The changelog's pictures at 2x, sharp where they're shown smaller.
+        deviceScaleFactor: CHANGELOG ? CHANGELOG_SCALE : 1,
         colorScheme: theme,
         reducedMotion: "reduce",
       });
@@ -805,7 +721,8 @@ try {
             "html { scrollbar-width: none; } html::-webkit-scrollbar { display: none; } * { caret-color: transparent !important; }",
         });
         if (docsPage !== undefined) {
-          await docsPage.settle(page, readAt);
+          // Home is read after waitForSpend, and says when it added up the spend: that's its moment.
+          await docsPage.settle(page, s.id === "home" ? Date.now() : readAt);
           // The story ends with the seed: a moment after it is a seeding fault, not news.
           for (const t of await docsPage.futureTimes(page))
             console.error(
@@ -873,16 +790,14 @@ try {
           }
           return;
         }
-        // The README's and the docs' images are the product shown to the world: no band (review
-        // shots only).
-        const above =
-          README || DOCS
-            ? undefined
-            : await captionBand(width, [
-                s.title,
-                `githost ${onMain ? "main " : ""}${sha.slice(0, 7)}${dirty ? " with uncommitted changes" : ""} · ${theme === "dark" ? "night" : "day"} · ${width} wide at 1x${WEBKIT ? " · WebKit" : ""}${s.focus !== undefined ? " · the first screen, focused" : " · full page"}`,
-                s.path,
-              ]);
+        // The docs' images are the product shown to the world: no band (review shots only).
+        const above = DOCS
+          ? undefined
+          : await captionBand(width, [
+              s.title,
+              `githost ${onMain ? "main " : ""}${sha.slice(0, 7)}${dirty ? " with uncommitted changes" : ""} · ${theme === "dark" ? "night" : "day"} · ${width} wide at 1x${WEBKIT ? " · WebKit" : ""}${s.focus !== undefined ? " · the first screen, focused" : " · full page"}`,
+              s.path,
+            ]);
         writeFileSync(
           join(out, `${s.id}.${theme}.${width}.png`),
           await capture(page, { full: s.focus === undefined, above }),
@@ -912,8 +827,7 @@ try {
         join(out, "fingerprints.json"),
         `${JSON.stringify(prints, null, 2)}\n`,
       );
-    if (README) await readmeImages(out);
-    else if (CHANGELOG) await changelogImages(out);
+    if (CHANGELOG) await changelogImages(out);
     else if (taken > 0) {
       writeReadme(out, list, sha, dirty);
       console.error(
@@ -1221,102 +1135,6 @@ async function rowShots(
   return bad;
 }
 
-/** The README's images (README_SHOTS) and their thumbnails, as WebP, in docs/screenshots/. */
-async function readmeImages(dir: string) {
-  const page = await browser!.newPage();
-  // Drawn in the browser's canvas and encoded there as WebP (no image library needed): the whole
-  // PNG, or a rectangle of it (`clip`, in its pixels), on a canvas `aspect` wide for each unit of
-  // height when one is asked (the thumbnails' 16:10), filled with the page's ground (its
-  // bottom-left pixel, the page under the footer) beside a narrower clip.
-  type Kind = { clip?: Clip | undefined; aspect?: number | undefined };
-  const webp = async (from: string, to: string, kind: Kind) => {
-    const b64 = readFileSync(join(dir, from)).toString("base64");
-    const url = await page.evaluate(
-      async ({ b64, kind }: { b64: string; kind: Kind }) => {
-        const img = new Image();
-        img.src = `data:image/png;base64,${b64}`;
-        await img.decode();
-        const r = kind.clip ?? { x: 0, y: 0, w: img.width, h: img.height };
-        const h = Math.min(r.h, img.height - r.y);
-        const c = document.createElement("canvas");
-        const g = c.getContext("2d")!;
-        c.height =
-          kind.aspect !== undefined
-            ? Math.max(h, Math.round(r.w / kind.aspect))
-            : h;
-        c.width =
-          kind.aspect !== undefined
-            ? Math.max(r.w, Math.round(c.height * kind.aspect))
-            : r.w;
-        if (c.width > r.w || c.height > h) {
-          const probe = document.createElement("canvas");
-          [probe.width, probe.height] = [1, 1];
-          probe
-            .getContext("2d")!
-            .drawImage(img, 0, img.height - 1, 1, 1, 0, 0, 1, 1);
-          const [red, green, blue] = probe
-            .getContext("2d")!
-            .getImageData(0, 0, 1, 1).data;
-          g.fillStyle = `rgb(${red} ${green} ${blue})`;
-          g.fillRect(0, 0, c.width, c.height);
-        }
-        g.drawImage(
-          img,
-          r.x,
-          r.y,
-          r.w,
-          h,
-          Math.round((c.width - r.w) / 2),
-          // Room below, not above: the crop starts where its section does.
-          0,
-          r.w,
-          h,
-        );
-        return c.toDataURL("image/webp", 0.85);
-      },
-      { b64, kind },
-    );
-    writeFileSync(
-      join(root, "docs/screenshots", to),
-      Buffer.from(url.slice(url.indexOf(",") + 1), "base64"),
-    );
-  };
-  const px = (c: Clip | undefined): Clip | undefined =>
-    c === undefined
-      ? undefined
-      : {
-          x: c.x * README_SCALE,
-          y: c.y * README_SCALE,
-          w: c.w * README_SCALE,
-          h: c.h * README_SCALE,
-        };
-  const files = (r: (typeof README_SHOTS)[number], theme: string) =>
-    r.thumb === true
-      ? [`${r.to}.${theme}.${r.width}.webp`, `${r.to}.${theme}.thumb.webp`]
-      : [`${r.to}.${theme}.webp`];
-  for (const r of README_SHOTS)
-    for (const theme of THEMES) {
-      if (ONLY !== undefined && !ONLY.includes(r.id)) continue;
-      const from = `${r.id}.${theme}.${r.width}.png`;
-      const [to, thumb] = files(r, theme);
-      // The hero is its clip; a grid image is its whole page, and its thumbnail the clip at 16:10.
-      if (thumb === undefined) await webp(from, to!, { clip: px(r.clip) });
-      else {
-        await webp(from, to!, {});
-        await webp(from, thumb, { clip: px(r.clip), aspect: 16 / 10 });
-      }
-    }
-  await page.close();
-  // Only these files: an image the README and the front page no longer show goes.
-  const keep = new Set(
-    README_SHOTS.flatMap((r) => THEMES.flatMap((t) => files(r, t))),
-  );
-  for (const f of readdirSync(join(root, "docs/screenshots")))
-    if (f.endsWith(".webp") && !keep.has(f))
-      rmSync(join(root, "docs/screenshots", f));
-  console.error("README images refreshed");
-}
-
 /** The changelog's pictures, as WebP, and their sizes for the entries' front matter. */
 async function changelogImages(dir: string) {
   const page = await browser!.newPage();
@@ -1453,5 +1271,28 @@ async function waitForIndex(token: string) {
   }
   console.error(
     `WARN search index not ready after 90 s (${last}); the search shots will show an empty index`,
+  );
+}
+
+/**
+ * Home adds up the day's spend at each five-minute mark of the clock (apps/repo's listing/spend-ops.ts), which a
+ * seed may end just before: shoot Home once it has, or it says $0.00 beside an agent that's out of budget.
+ */
+async function waitForSpend(token: string) {
+  const until = Date.now() + 6 * 60_000;
+  let last = "";
+  while (Date.now() < until) {
+    const r = await fetch(`${BASE}/api/v3/user/home/spend`, {
+      headers: { authorization: `Bearer ${token}` },
+    }).catch((e) => ({ ok: false as const, status: String(e) }));
+    if (r.ok) {
+      const b = (await r.json()) as { today_usd: number };
+      if (b.today_usd > 0) return console.error("today's spend ready");
+      last = `today_usd ${b.today_usd}`;
+    } else last = `status ${r.status}`;
+    await new Promise((res) => setTimeout(res, 5000));
+  }
+  console.error(
+    `WARN today's spend not ready after 6 min (${last}); Home will say nothing was spent`,
   );
 }

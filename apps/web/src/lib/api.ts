@@ -85,6 +85,8 @@ export interface RepoDetail {
     refused_at: number;
     message: string;
   }[];
+  /** Open issues, pull requests left out: the Issues tab's count. */
+  open_issues?: number | undefined;
   /** Its public forks, not deleted (GitHub's forks_count). */
   forks_count?: number;
   /** On a fork's front pages: the repository it was forked from, null where the viewer can't open it. */

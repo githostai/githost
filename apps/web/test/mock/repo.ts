@@ -970,6 +970,7 @@ const notesEntry = {
   ownerId: 101,
   ownerLogin: "ada",
   description: "ada's notes.",
+  archived: true,
 };
 
 /** grace's public notes, as her Tenant lists them to anyone. */
@@ -1510,6 +1511,7 @@ const started = (
   saidAt,
   readyForYou: false,
   statusWithheld: false,
+  budgetSpentAt: null,
   goalWithheld: false,
   mayCall: false,
   creatorLeft: false,
@@ -2484,9 +2486,12 @@ export class RepoDomain {
               409,
             )
         : json({ type: "not-found", message: "Not Found" }, 404);
-    if (request.headers.get("authorization") === null)
-      return json({ type: "not-found", message: "Not Found" }, 404);
     const url = new URL(request.url);
+    if (request.headers.get("authorization") === null)
+      return (
+        scoutToStrangers(url) ??
+        json({ type: "not-found", message: "Not Found" }, 404)
+      );
     if (url.pathname === "/ci/secrets/public-key")
       return secretsAnswer("GET", "/public-key");
     if (url.pathname.startsWith("/ci/secrets"))
@@ -2625,6 +2630,7 @@ export class RepoDomain {
         canMerge: false,
         canAutoMerge: false,
         codeOwners: null,
+        notCounted: [],
       });
     }
     // The pull requests a commit landed in: a1… merged as #3.
@@ -2739,6 +2745,7 @@ export class RepoDomain {
         canMerge: !conflict && p.number !== 2,
         canAutoMerge: true,
         codeOwners: null,
+        notCounted: [],
       });
     }
     // main's merge queue: #2 in line, queued by ada.
@@ -3502,6 +3509,7 @@ export class RepoDomain {
               number: x.number,
               title: x.title,
               isPull: false,
+              author: null,
               state: null,
               draft: null,
               mergedAt: null,
@@ -4114,6 +4122,46 @@ const atlasRelease02 = {
 
 /** An agent of the acceptance org (directory id, past AGENT_IDS): acceptance/scout. */
 const SCOUT = 2 ** 40 + 2;
+/**
+ * What atlas answers anyone of scout's, for its page signed out: its newest words there, and what's closed,
+ * one its own and one someone else's.
+ */
+const scoutToStrangers = (url: URL): Response | undefined =>
+  url.pathname === "/statuses/1/71"
+    ? json({
+        repoId: 7,
+        homeId: 1,
+        id: 71,
+        agentId: SCOUT,
+        text: "Reading the header row **twice**, to time it.",
+        issue: null,
+        at: now - 2 * H,
+        removed: null,
+      })
+    : url.pathname === "/issues" &&
+        url.searchParams.get("state") === "closed" &&
+        url.searchParams.get("pulls") === "true"
+      ? listed(
+          [
+            issue(8, "Time the header row", SCOUT, {
+              isPull: true,
+              state: "closed",
+              at: now - 5 * H,
+              closedAt: now - 5 * H,
+              mergedAt: now - 5 * H,
+            }),
+            issue(1, "Initial parser", ADA, {
+              isPull: true,
+              state: "closed",
+              at: now - 48 * H,
+              closedAt: now - 48 * H,
+              mergedAt: now - 48 * H,
+            }),
+          ],
+          (i) => i.state,
+          "closed",
+        )
+      : undefined;
 /** Made by scout: lookout acts with its role on atlas, and courier is shut out of it. */
 const LOOKOUT = 2 ** 40 + 14;
 const COURIER = 2 ** 40 + 15;
@@ -4139,6 +4187,7 @@ const teamRow = (
   created: 0,
   revokedAt: null,
   retiredAt: null,
+  budgetSpentAt: null,
   goalWithheld: false,
   mayCall: false,
   run: { state: "none", since: null, session: null },
@@ -4311,6 +4360,33 @@ const TENANTS: Record<
     return json({ accountId, role: "owner", state: "active" });
   },
   t1: (method, url, body, agent) => {
+    // For a stranger, where scout's newest words named a repository: hopper's diary, which refuses them,
+    // then atlas; legacy, which refuses them too, before both.
+    if (method === "GET" && url.pathname === "/statuses/newest") {
+      const user = {
+        emoji: null,
+        expiresAt: null,
+        limited: false,
+        scope: null,
+      };
+      return json({
+        reads: false,
+        named:
+          url.searchParams.get("accountId") === String(SCOUT)
+            ? [
+                { repoId: 9, statusId: 72, user },
+                { repoId: 7, statusId: 71, user },
+                { repoId: 13, statusId: 70, user },
+              ]
+            : [],
+        open: null,
+      });
+    }
+    if (method === "GET" && url.pathname === "/views/public")
+      return json({
+        repoIds:
+          url.searchParams.get("accountId") === String(SCOUT) ? [13, 7] : [],
+      });
     // The org's agents' newest words: scout has said nothing (Home reads them as its owner, ada).
     // Every agent's is for the org's owners only, as status-ops readsAll: an agent is refused.
     if (method === "GET" && url.pathname === "/statuses/latest" && !agent)
@@ -4655,7 +4731,9 @@ const TENANTS: Record<
                 Number(isAgentId(a.accountId)) - Number(isAgentId(b.accountId));
               return kind !== 0 ? kind : a.accountId - b.accountId;
             });
-          return people.length === 0 ? [] : [{ role, people, next: null }];
+          return people.length === 0
+            ? []
+            : [{ role, people, next: null, total: people.length }];
         }),
         shutOut: answer.shutOut,
         trimmed: answer.trimmed,
@@ -5583,6 +5661,37 @@ const threads = [
     ago: 30,
     actor: null,
   }),
+  // A fork's pull request whose run waits for ada's approval.
+  thread(46, {
+    repo: true,
+    subject: {
+      type: "PullRequest",
+      number: 4,
+      title: "Stream large files",
+      url: "/repos/7/pulls/4",
+    },
+    reason: "approval_requested",
+    unread: false,
+    ago: 31,
+    actor: 102,
+  }),
+  // A review asked for in ada's notes before they were archived.
+  {
+    ...thread(47, {
+      repo: true,
+      subject: {
+        type: "PullRequest",
+        number: 2,
+        title: "Tidy the old notes",
+        url: "/repos/10/pulls/2",
+      },
+      reason: "review_requested",
+      unread: false,
+      ago: 32,
+      actor: 102,
+    }),
+    repo: { repoId: 10, tenantId: 101, visibility: "private" },
+  },
 ];
 
 export class InboxDomain {
@@ -5909,6 +6018,7 @@ export class RunnerQueueDomain {
         },
       ],
       openJobs: 0,
+      limitedAt: null,
       jobsPrunedBefore: null,
     });
   }

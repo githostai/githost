@@ -7,7 +7,7 @@ import type {
   DurableObjectState,
   DurableObjectStub,
 } from "@cloudflare/workers-types";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import { MIGRATED } from "../src/protection/protection.ts";
 import * as Rules from "./fixtures/rules.ts";
@@ -241,6 +241,80 @@ describe("refs", () => {
           true,
         );
         expect(RefsSql.select(sql, "refs/heads/main")).toBeUndefined();
+      },
+    );
+  });
+
+  it("reads the refs a push is told of once a wake, then a row for each moved, and keeps nothing a transaction rolled back", async () => {
+    const stub = await fresh("refs-kept-in-memory");
+    await runInDurableObject(
+      stub,
+      async (_instance: RepoDomain, state: DurableObjectState) => {
+        const { storage } = state;
+        const { sql } = storage;
+        const move = (name: string, old: string, next: string): void => {
+          const [result] = RefsSql.apply(
+            sql,
+            [{ name, old, new: next, forced: false }],
+            pushBy(7, 11),
+            1,
+            true,
+          );
+          expect(result?.ok).toBe(true);
+        };
+        /** What the copy says, always the table's, and the statements it took. */
+        const read = (): number => {
+          const query = vi.spyOn(sql, "exec");
+          const got = RefsSql.selectForPush(sql);
+          const asked = query.mock.calls.length;
+          query.mockRestore();
+          expect(got).toEqual(
+            sql
+              .exec(
+                "SELECT name, oid, peeled FROM refs WHERE name NOT LIKE 'refs/reviews/%' ORDER BY name",
+              )
+              .toArray(),
+          );
+          return asked;
+        };
+        sql.exec(
+          "INSERT INTO refs (name, oid) VALUES ('refs/reviews/7/head', ?)",
+          A,
+        );
+        for (const name of ["main", "one", "two"])
+          move("refs/heads/" + name, ZERO_OID, A);
+        await Promise.resolve();
+        expect(read()).toBe(1);
+        expect(read()).toBe(0);
+        move("refs/heads/one", A, B);
+        move("refs/heads/two", A, ZERO_OID);
+        move("refs/heads/a-new-one", ZERO_OID, C);
+        await Promise.resolve();
+        expect(read()).toBe(3);
+        expect(read()).toBe(0);
+        // Read inside the transaction that then rolls back, by a copy and by a first read.
+        for (const first of [false, true]) {
+          if (first) RefsSql.forget(sql);
+          expect(() => {
+            storage.transactionSync(() => {
+              move("refs/heads/one", B, D);
+              move("refs/heads/main", A, ZERO_OID);
+              move("refs/heads/never", ZERO_OID, E);
+              read();
+              throw new Error("refused");
+            });
+          }).toThrow("refused");
+          read();
+          await Promise.resolve();
+          read();
+          expect(read()).toBe(0);
+        }
+        // More moved at once than are read one by one: all of them again.
+        for (let i = 0; i < 101; i++)
+          move("refs/heads/many-" + String(i), ZERO_OID, A);
+        await Promise.resolve();
+        expect(read()).toBe(1);
+        expect(read()).toBe(0);
       },
     );
   });

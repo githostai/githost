@@ -23,7 +23,7 @@ interface Props {
   failing?: readonly Failing[];
   /** How many causes there are past these. */
   more: number;
-  /** What each agent last said, by login. */
+  /** What each agent last said, by login: its words alone (lib/status-html.ts statusWords). */
   said: ReadonlyMap<string, string>;
 }
 const { troubles, more, said } = Astro.props;

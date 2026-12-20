@@ -20,6 +20,7 @@ import {
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as AuditSql from "@githost/lib/audit-sql";
+import * as CreatorPath from "@githost/lib/creator-path";
 import { HttpError } from "@githost/lib/http-error";
 import { skipParam } from "@githost/lib/page-skip";
 import { reads } from "@githost/directory/d1";
@@ -47,8 +48,6 @@ import * as CredentialSql from "../credential/credential-sql.ts";
 import { signService } from "../sign.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import * as PlaceSql from "../place/place-sql.ts";
-import * as RunnerSql from "../runner/runner-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as TreeOps from "../tree/tree-ops.ts";
@@ -1775,20 +1774,6 @@ async function makeOwned(
   // Made: it counts among the owner's agents.
   const made = context.storage.transactionSync(() => {
     const marked = AgentsSql.markMade(context.sql, held.accountId);
-    // Someone with a computer here has it run there, on the Claude they're signed in to, until they say
-    // otherwise: githost would spend money they weren't asked about. One an agent makes runs where that does,
-    // and an organization's where a start finds a place: whoever makes it may not be let on its computers.
-    if (
-      by === "person" &&
-      owner.type === "User" &&
-      RunnerSql.selectLoads(context.sql, owner.accountId).length > 0
-    )
-      PlaceSql.set(
-        context.sql,
-        held.accountId,
-        { place: "computer", runner: null },
-        { id: creatorId, at: now },
-      );
     if (creatorId === owner.accountId)
       TreeSql.insertChild(context.sql, held.accountId, now);
     if (creatorId === owner.accountId && lineage.tokenId !== null)
@@ -2183,8 +2168,10 @@ async function listAgents(
     (!Number.isSafeInteger(creatorId) || creatorId <= 0)
   )
     throw invalid("creator: an account id");
-  if (creatorId === null || AccountOps.principalOf(access)?.id !== creatorId)
-    await requireOwnerReader(access);
+  const reader =
+    creatorId === null || AccountOps.principalOf(access)?.id !== creatorId
+      ? await requireOwnerReader(access)
+      : null;
   const { context } = access;
   const limit = limitOf(params);
   const skip = skipParam({ searchParams: params });
@@ -2203,6 +2190,7 @@ async function listAgents(
   return {
     agents: await listedOf(
       access,
+      reader,
       page.flatMap((a) => {
         const one = listings.get(a.accountId);
         return one === undefined ? [] : [one];
@@ -2232,16 +2220,24 @@ function limitOf(params: URLSearchParams): number {
  */
 async function listedOf(
   access: Account.ContextAccess,
+  reader: OwnerReader | null,
   page: readonly AgentsSql.Listing[],
 ): Promise<Agents.Listed[]> {
   const { context } = access;
+  const principal = AccountOps.principalOf(access);
+  // What it spends goes with its words: the owner, an organization's owner, itself and its chain.
+  const readsSpend = (path: string): boolean =>
+    reader === "self" ||
+    (reader !== null && reader.owner && principal?.kind === "user") ||
+    (principal !== undefined && CreatorPath.idsOf(path).includes(principal.id));
   const rows = await homeRows(
     access,
     page.map((agent) => agent.accountId),
   );
   return page.map((agent) => {
     const row = rows.get(agent.accountId);
-    const spend = row?.spend ?? null;
+    const reads = readsSpend(agent.path);
+    const spend = reads ? (row?.spend ?? null) : null;
     return {
       key: keyOf(context.entity, agent),
       displayName: agent.displayName,
@@ -2263,6 +2259,8 @@ async function listedOf(
               unpriced: [],
               exhaustedAt: spend.exhaustedAt,
             },
+      spendWithheld: !reads,
+      budgetSpentAt: row?.budgetSpentAt ?? null,
       goal: row?.goal ?? null,
       stop: row?.stop ?? null,
       changedAt: row?.changedAt ?? 0,
@@ -2354,6 +2352,7 @@ async function listTree(
   );
   const listed = await listedOf(
     access,
+    reader,
     page.flatMap((r) => {
       const one = listings.get(r.accountId);
       return one === undefined ? [] : [one];
