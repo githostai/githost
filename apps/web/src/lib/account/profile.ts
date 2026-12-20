@@ -78,6 +78,7 @@ import { viewerRef } from "./read";
 import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
+import { startingAgents } from "./grant-change";
 import { mayDo, mayDoRepos, type MayDo } from "./may-do";
 
 const accountAccess = async (s: Services, on: string | null) => ({
@@ -1678,6 +1679,36 @@ export async function giveBudget(
     left: headroom ?? dollars,
     resumed: answer.resumed,
   };
+}
+
+/**
+ * Say whether agent `login` may make and start agents, on the version of its grant the viewer read
+ * (3 calls: the directory, its grant, the save). Everything else in the grant goes back as it is. False
+ * where somebody changed it since, and nothing was saved.
+ */
+export async function setStartsAgents(
+  s: Services,
+  login: string,
+  may: boolean,
+  version: number,
+): Promise<boolean> {
+  const agent = await agentNamed(s, login);
+  const ref = { accountId: agent.id };
+  const read = await onAccount(s, "auth agent grant", (a) =>
+    AgentsClient.getGrant(a, ref),
+  );
+  if (read.version !== version) return false;
+  const grant = startingAgents(read, may, agent.ownerType === "Organization");
+  if (grant === undefined) return true;
+  try {
+    await onAccount(s, "auth set agent grant", (a) =>
+      AgentsClient.setGrant(a, ref, { grant, version }),
+    );
+    return true;
+  } catch (e) {
+    if (e instanceof HttpError && e.type === "grant-changed") return false;
+    throw e;
+  }
 }
 
 /**

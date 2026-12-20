@@ -1,5 +1,6 @@
 // What an agent may do, for its page's section of that name: the grant auth holds for it, said in
-// sentences, each limit that's in force. It only reads. The grant is a ceiling: in each repository
+// sentences: the two things a person decides, where it works and whether it starts agents, each with
+// the limits on it, and behind them everything it can and can't do. The grant is a ceiling: in each repository
 // something else holds the agent too (its role, or for an organization's agent the person its chain
 // starts from), which one sentence says.
 //
@@ -27,10 +28,26 @@ export interface MaySentence {
   readonly on: number | null;
   /** The words end on "its repositories", whose tab shows its role in each. */
   readonly roles: boolean;
+  /** What follows the repositories the words introduce; empty for nothing. */
+  readonly then: string;
 }
 
-/** What the page shows: the sentences; null for no section. */
-export type MayDo = readonly MaySentence[] | null;
+/** One thing a person decides: what it is now, and each limit on it. */
+export interface MayPart {
+  readonly says: MaySentence;
+  readonly limits: readonly MaySentence[];
+}
+
+/** What the page shows; null for no section. */
+export type MayDo = {
+  readonly works: MayPart;
+  /** Whether it makes and starts agents; null where its grant has ended or was never set, so nothing it says holds. */
+  readonly starts: (MayPart & { readonly may: boolean }) | null;
+  /** Everything it can and can't do; empty where `works` says it all. */
+  readonly all: readonly MaySentence[];
+  /** The grant's version as read, which a change sends back (grant-change.ts). */
+  readonly version: number;
+} | null;
 
 /** The most of a grant's repositories the page names; it counts the rest. */
 export const MAY_REPOS = 10;
@@ -60,6 +77,7 @@ const said = (
   code: [],
   on: null,
   roles: false,
+  then: "",
   ...rest,
 });
 
@@ -97,6 +115,145 @@ export function mayDo(
 ): MayDo {
   if (read === null) return null;
   const g = read.covers;
+  const { version } = read;
+  const all = everything(g, nameOf, org, now);
+  const only = all[0];
+  if (only !== undefined && g !== null && (hasEnded(g, now) || hasNothing(g)))
+    return {
+      works: { says: only, limits: [] },
+      starts: null,
+      all: [],
+      version,
+    };
+  const may = g === null || g.scopes["agents"] === "write";
+  const on =
+    may && g !== null
+      ? startsOnWords({ models: g.models ?? null, effortMax: g.effort ?? null })
+      : null;
+  return {
+    works:
+      g === null
+        ? {
+            says: said(
+              "Works everywhere it has a role, and can do whatever that role allows",
+            ),
+            limits: [said("Nobody has limited it"), ROLE_IN_EACH],
+          }
+        : worksIn(g, read.grant === null, nameOf, org),
+    starts: {
+      may,
+      says: said(
+        may
+          ? "Can make agents, and start and steer them"
+          : "Can't make or start agents",
+      ),
+      limits: on === null ? [] : [said(on.replace(/\.$/, ""))],
+    },
+    all,
+    version,
+  };
+}
+
+type Covers = NonNullable<Agents.GrantAnswer["covers"]>;
+
+const hasEnded = (g: Covers, now: number): boolean =>
+  g.expiresAt !== null && g.expiresAt <= now;
+
+const hasNothing = (g: Covers): boolean => Object.keys(g.scopes).length === 0;
+
+// A person's agent needs a role too, which is set on each repository (its Access settings), never here.
+const ROLE_IN_EACH = said("Its role is set in each of", { roles: true });
+
+/** What it changes, in the words people use; past the first three kinds, "and more". */
+function changes(g: Covers): string | null {
+  const named = [
+    ["contents", "code"],
+    ["issues", "issues"],
+    ["pull_requests", "pull requests"],
+  ] as const;
+  const kinds: string[] = named.flatMap(([k, w]) =>
+    g.scopes[k] === "write" ? [w] : [],
+  );
+  const more = Object.entries(g.scopes).some(
+    ([k, a]) =>
+      a === "write" && k !== "agents" && !named.some(([n]) => n === k),
+  );
+  if (kinds.length === 0) return more ? "some settings" : null;
+  return listed(more ? [...kinds, "more"] : kinds);
+}
+
+/** Where it works and what it can do there, with the limits on that. `unset`: an organization's agent nobody set a grant for. */
+function worksIn(
+  g: Covers,
+  unset: boolean,
+  nameOf: (repoId: number) => string | undefined,
+  org: boolean,
+): MayPart {
+  if (unset)
+    return {
+      says: said("Can only read, and only what its organization's members can"),
+      limits: [said("Nobody has set what it may do")],
+    };
+  const limits: MaySentence[] = [];
+  const what = changes(g);
+  const can =
+    what !== null
+      ? `and can change ${what} there`
+      : Object.keys(g.scopes).some((k) => k !== "agents")
+        ? "and can only read there"
+        : "but can't read or change anything private there";
+  let says: MaySentence;
+  if (g.repos === "all")
+    says = said(
+      org
+        ? `Works in every repository its organization has, ${can}`
+        : `Works everywhere it has a role, ${can}`,
+    );
+  else if (g.repos.length === 0) says = said("Works in no repository yet");
+  else {
+    const repos = g.repos.slice(0, MAY_REPOS).flatMap((id) => nameOf(id) ?? []);
+    const more = g.repos.length - repos.length;
+    says =
+      repos.length === 0
+        ? said(
+            `Works only in ${more === 1 ? "1 repository" : `${String(more)} repositories`} you can't see, ${can}`,
+          )
+        : said("Works only in", { repos, more, then: `, ${can}` });
+  }
+  if (g.scopes["contents"] === "write") limits.push(...kept(g));
+  if (!org) limits.push(ROLE_IN_EACH);
+  if (g.expiresAt !== null) limits.push(ends(g.expiresAt));
+  return { says, limits };
+}
+
+const ends = (on: number): MaySentence =>
+  said("Its access ends, and githost refuses its requests, on", { on });
+
+/** The branches and folders its writes are kept to: said as they're written. */
+function kept(g: Covers): MaySentence[] {
+  const out: MaySentence[] = [];
+  if (g.refs !== null)
+    out.push(
+      g.refs.length === 0
+        ? said("Can't push")
+        : said("Pushes and merges only to", { code: g.refs }),
+    );
+  if (g.paths !== null)
+    out.push(
+      g.paths.length === 0
+        ? said("Can't change any file")
+        : said("Changes files only in", { code: g.paths }),
+    );
+  return out;
+}
+
+/** Everything `g` lets it do and doesn't, a sentence each. */
+function everything(
+  g: Covers | null,
+  nameOf: (repoId: number) => string | undefined,
+  org: boolean,
+  now: number,
+): readonly MaySentence[] {
   if (g === null)
     return [
       said("Has no limits but its role in each of", { roles: true }),
@@ -105,7 +262,7 @@ export function mayDo(
   // Past its end, every request it signs is refused, reads of public repositories included (auth's
   // sealGrantVersion, repo's can), so nothing else the grant says is true any more. It isn't "can't do
   // anything": what's public reads signed out, and its session isn't ended by this.
-  if (g.expiresAt !== null && g.expiresAt <= now)
+  if (hasEnded(g, now))
     return [
       said(
         "githost refuses every request it makes as itself: its access ended on",
@@ -149,18 +306,7 @@ export function mayDo(
     out.push(said("Can read any public repository, as anyone can"));
   // These narrow what it writes, so they say nothing of one that only reads.
   if (g.scopes["contents"] === "write") {
-    if (g.refs !== null)
-      out.push(
-        g.refs.length === 0
-          ? said("Can't push")
-          : said("Pushes and merges only to", { code: g.refs }),
-      );
-    if (g.paths !== null)
-      out.push(
-        g.paths.length === 0
-          ? said("Can't change any file")
-          : said("Changes files only in", { code: g.paths }),
-      );
+    out.push(...kept(g));
     // Changing contents reads as changing every file, and these take a permission of their own
     // (repo's path-gate.ts, HELD_PATHS).
     if (g.paths?.length !== 0) {
@@ -194,11 +340,6 @@ export function mayDo(
         })
       : said("Is also held to its role in each of", { roles: true }),
   );
-  if (g.expiresAt !== null)
-    out.push(
-      said("Its access ends, and githost refuses its requests, on", {
-        on: g.expiresAt,
-      }),
-    );
+  if (g.expiresAt !== null) out.push(ends(g.expiresAt));
   return out;
 }

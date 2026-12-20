@@ -1,0 +1,22 @@
+---
+/**
+ * One sentence of what an agent may do (lib/account/may-do.ts), without its full stop: its words, then the
+ * repositories, branches, folders or day they introduce.
+ *
+ * @example <MaySentence of={may.works.says} repositories={null} />
+ */
+import type { MaySentence } from "../../lib/account/may-do";
+import { repoPath } from "../../lib/format";
+import Time from "../Time.astro";
+
+interface Props {
+  of: MaySentence;
+  /** Its Repositories tab; null where the viewer isn't shown it. */
+  repositories: string | null;
+}
+const { of: m, repositories } = Astro.props;
+// What joins the i-th of `n` things to the one before it, in a sentence.
+const join = (i: number, n: number) => (i === 0 ? " " : i === n - 1 ? " and " : ", ");
+const n = m.repos.length + (m.more > 0 ? 1 : 0);
+---
+{m.words}{m.repos.map((r, i) => <>{join(i, n)}<a href={repoPath(r)}>{r}</a></>)}{m.more > 0 && `${join(m.repos.length, n)}${m.more} more`}{m.code.map((c, i) => <>{join(i, m.code.length)}<code>{c}</code></>)}{m.on !== null && <>{" "}<Time at={m.on} format="date" /></>}{m.roles && <>{" "}{repositories !== null ? <a href={repositories}>its repositories</a> : "its repositories"}</>}{m.then}

@@ -4635,6 +4635,59 @@ jobs:
           `${JSON.stringify(set)} reads: ${may}`,
         );
       }
+      // Whether it starts agents is changed from its page, and the limits on its branches and folders
+      // go back as they were. A save from an older page changes nothing.
+      const botPage = "/agents/ada/ada-bot";
+      const limited = await api<Granted>("GET", grantOf, asAda);
+      const startsForm = await b.get(`${botPage}?starts=1`);
+      const startsAudit = await audit(`${botPage}?starts=1`, startsForm.html);
+      const formVersion = String(limited.version);
+      expect(
+        startsForm.status === 200 &&
+          startsAudit.length === 0 &&
+          startsForm.html.includes(`name="version" value="${formVersion}"`) &&
+          !(await ub.get(`${botPage}?starts=1`)).html.includes('id="starts"'),
+        `${botPage}?starts=1: ${String(startsForm.status)} ${startsAudit.join("\n    ")}`,
+      );
+      const started = await b.post(botPage, {
+        action: "starts",
+        starts: "yes",
+        version: formVersion,
+      });
+      const widened = await api<Granted>("GET", grantOf, asAda);
+      expect(
+        (started.location ?? "").includes("done=") &&
+          widened.grant?.permissions["agents"] === "write" &&
+          widened.grant.permissions["contents"] === "write" &&
+          JSON.stringify(widened.grant.refs) ===
+            JSON.stringify(limited.grant?.refs) &&
+          JSON.stringify(widened.grant.paths) ===
+            JSON.stringify(limited.grant?.paths) &&
+          JSON.stringify(widened.grant.repositories) ===
+            JSON.stringify(limited.grant?.repositories),
+        `let it start agents: ${String(started.location)} ${JSON.stringify(widened)}`,
+      );
+      const older = await b.post(botPage, {
+        action: "starts",
+        starts: "no",
+        version: formVersion,
+      });
+      expect(
+        (older.location ?? "").includes("failed=") &&
+          (await api<Granted>("GET", grantOf, asAda)).version ===
+            widened.version,
+        `a save from an older page: ${String(older.location)}`,
+      );
+      // Someone it doesn't answer to changes nothing, whatever they send.
+      await ub.post(botPage, {
+        action: "starts",
+        starts: "no",
+        version: String(widened.version),
+      });
+      expect(
+        (await api<Granted>("GET", grantOf, asAda)).version === widened.version,
+        "una changed what ada-bot may do",
+      );
       // As it was: the checks after this one use ada-bot.
       await api("PUT", grantOf, {
         ...asAda,

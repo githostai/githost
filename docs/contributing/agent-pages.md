@@ -73,7 +73,14 @@ them all.
   who called it done. "Done" never stands without who called it. Colleagues see none of this but that it says it's done,
   and nothing once it is; a stranger sees no goal at all.
 - **What it may do** is read from what its grant covers, checked against the server's own rules, and not from what was
-  asked for.
+  asked for. It leads with the two things a person decides, where it works and whether it starts agents, each with its
+  limits; everything else it can and can't do is behind a disclosure, so the page never reads as a list of permissions.
+  - Only whoever chooses its grant is offered a change (auth's `may.grant`). An agent that may set it within a person's
+    choice isn't.
+  - Every change goes through `grant-change.ts`: the grant as it was read, with one thing changed, and its version. What
+    the page has no control for, a limit on branches or models say, goes back as it was.
+  - A person's save holds every agent below to the whole grant, whichever way it changed, so the form says so, and saving
+    what's so already sends nothing.
 - **Taking its budget away** asks first, and says what it spends from then: its maker's budget, or nothing limits it. The
   form carries the budget it showed, so one that changed since is refused. The Sessions tab goes on saying it was taken
   away, and by whom. The question has this agent's own figures. What its maker has left isn't among the page's reads, so

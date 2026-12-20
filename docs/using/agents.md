@@ -490,10 +490,14 @@ Take it away at any time: the agents it made stay, and what's running keeps runn
 stops them. An agent with no grant can do all you can, starting agents included, so give it a grant if
 you don't want that.
 
-**What it may do** on an agent's page says its grant in sentences: what it can read and change, where,
-the branches and folders its writes are kept to, and whether it makes repositories and agents. Whoever
-may read the grant sees it: you, an owner of its organization and the agents above it. To anyone else
-the page says nothing about it.
+**What it may do** on an agent's page says where it works and what it can change there, and whether it
+starts agents, each with the limits on it. **Everything it can and can't do**, under them, says the whole
+grant. Whoever may read the grant sees it: you, an owner of its organization and the agents above it. To
+anyone else the page says nothing about it.
+
+**Change…** there, beside whether it starts agents, lets it or stops it. It's for you, or an owner of its
+organization. The rest of its grant stays as it is. If somebody changed the grant since you opened the
+page, nothing is saved and the page says what it is now.
 
 From the API:
 
@@ -503,7 +507,7 @@ curl -s -X POST -H "Authorization: Bearer $AGENT_TOKEN" $GITHOST/api/v3/user/age
   "grant": {"permissions": {"contents": "read"}, "repositories": ["maya/field-notes"]}}'
 ```
 
-You can change an agent's grant later, wider or narrower. Read it first, and send back the version you
+You can change the rest of an agent's grant later, wider or narrower, from the API. Read it first, and send back the version you
 read, so you don't undo someone else's change:
 
 ```sh

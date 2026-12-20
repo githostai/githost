@@ -33,8 +33,13 @@ const shown = (read: MayDoRead, org = false) => {
   assert.ok(m !== null);
   return m;
 };
+/** Every sentence: all it can and can't do, or the one that says nothing it's given holds. */
+const everything = (read: MayDoRead, org = false) => {
+  const m = shown(read, org);
+  return m.all.length > 0 ? m.all : [m.works.says];
+};
 const words = (covers: Covers | null, org = false) =>
-  shown(answer(covers), org).map((m) => m.words);
+  everything(answer(covers), org).map((m) => m.words);
 
 const RUNS =
   "Can make agents, and start, steer, fund and retire any of its owner's agents that isn't above it, and change what they may do";
@@ -51,7 +56,7 @@ void test("with no grant, its roles decide, and it runs its owner's other agents
 });
 
 void test("an organization's agent with no grant set reads as what it covers, not as unlimited", () => {
-  const m = shown(
+  const m = everything(
     {
       ...answer({ ...FULL, scopes: { metadata: "read", contents: "read" } }),
       grant: null,
@@ -139,7 +144,9 @@ void test("branch and folder limits say nothing of an agent that can't write", (
 });
 
 void test("a grant that has ended says only that: nothing else it says is true any more", () => {
-  const m = shown(answer({ ...FULL, expiresAt: NOW, refs: ["refs/heads/x"] }));
+  const m = everything(
+    answer({ ...FULL, expiresAt: NOW, refs: ["refs/heads/x"] }),
+  );
   assert.equal(m.length, 1);
   assert.match(
     m[0]?.words ?? "",
@@ -149,7 +156,7 @@ void test("a grant that has ended says only that: nothing else it says is true a
 });
 
 void test("a grant that will end says when", () => {
-  const last = shown(answer({ ...FULL, expiresAt: NOW + 1 })).at(-1);
+  const last = everything(answer({ ...FULL, expiresAt: NOW + 1 })).at(-1);
   assert.equal(last?.on, NOW + 1);
 });
 
@@ -160,7 +167,7 @@ void test("a grant of nothing says it can't act", () => {
 });
 
 void test("its repositories are named where the viewer reads them, and the rest only counted", () => {
-  const some = shown(answer({ ...FULL, repos: [1, 2, 100] })).find(
+  const some = everything(answer({ ...FULL, repos: [1, 2, 100] })).find(
     (m) => m.words === "Works only in",
   );
   assert.deepEqual(some?.repos, ["ada/r1", "ada/r2"]);
@@ -177,13 +184,13 @@ void test("a long list names the first MAY_REPOS and counts the rest", () => {
     repos: Array.from({ length: MAY_REPOS + 5 }, (_, i) => i + 1),
   });
   assert.equal(mayDoRepos(read).length, MAY_REPOS);
-  const m = shown(read).find((x) => x.words === "Works only in");
+  const m = everything(read).find((x) => x.words === "Works only in");
   assert.equal(m?.repos.length, MAY_REPOS);
   assert.equal(m.more, 5);
 });
 
 void test("limits on refs and folders are said as they're written; no limit says nothing", () => {
-  const m = shown(
+  const m = everything(
     answer({ ...FULL, refs: ["refs/heads/agent/*"], paths: ["docs/"] }),
   );
   assert.deepEqual(
@@ -201,4 +208,61 @@ void test("a permission the page has no label for is still said", () => {
     words({ ...FULL, scopes: { new_thing: "write" } })[0],
     "Can read and change new thing",
   );
+});
+
+const works = (covers: Covers, org = false) => {
+  const { says, limits } = shown(answer(covers), org).works;
+  return {
+    says: `${says.words}${says.repos.map((r) => ` ${r}`).join("")}${says.then}`,
+    limits: limits.map((m) => m.words),
+  };
+};
+
+void test("where it works and what it changes there are one sentence, with its limits under it", () => {
+  assert.deepEqual(
+    works({
+      ...FULL,
+      scopes: { contents: "write", issues: "write", pull_requests: "read" },
+      repos: [1],
+      refs: ["refs/heads/agent/*"],
+    }),
+    {
+      says: "Works only in ada/r1, and can change code and issues there",
+      limits: ["Pushes and merges only to", "Its role is set in each of"],
+    },
+  );
+  assert.equal(
+    works({ ...FULL, scopes: { contents: "read" } }).says,
+    "Works everywhere it has a role, and can only read there",
+  );
+});
+
+void test("an organization's agent isn't sent to a role, which isn't what holds it", () => {
+  assert.deepEqual(works(FULL, true), {
+    says: "Works in every repository its organization has, and can change code there",
+    limits: [],
+  });
+  const unset = shown(
+    {
+      ...answer({ ...FULL, scopes: { metadata: "read", contents: "read" } }),
+      grant: null,
+    },
+    true,
+  );
+  assert.equal(
+    unset.works.says.words,
+    "Can only read, and only what its organization's members can",
+  );
+  assert.equal(unset.starts?.may, false);
+});
+
+void test("nobody has limited it: it says so, and it starts agents", () => {
+  const m = shown(answer(null));
+  assert.equal(m.works.limits[0]?.words, "Nobody has limited it");
+  assert.equal(m.starts?.may, true);
+});
+
+void test("with nothing it says in force, whether it starts agents isn't said", () => {
+  assert.equal(shown(answer({ ...FULL, expiresAt: NOW })).starts, null);
+  assert.equal(shown(answer({ ...FULL, scopes: {}, repos: [] })).starts, null);
 });
