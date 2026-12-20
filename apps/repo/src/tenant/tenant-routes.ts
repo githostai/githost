@@ -1249,9 +1249,11 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The home's own and pushed events, paged (?cursor=&limit=&actorId=); 410 cursor-gone outside the window.",
-    // A page of 100 measured 605 R, by itself or one actor's, beside 600 events and 3,000. A reader
-    // who sees few scans at most MAX_SCAN (2,000) rows, each read as a page's are before it's left out.
-    rows: { read: 12_500, written: 0 },
+    // A page of 100 measured 111 R, by itself or one actor's, beside 1,200 events and 3,000. A reader
+    // who sees none scans at most MAX_SCAN (1,000) rows: 1,009 R in one repository, 354 R across 100
+    // and 600, where it stops at MAX_RANKED (50) repositories ranked. The most: 1,000 rows, 50 ranks
+    // of an agent's chain, and a pushed event's two seeks for each of 100 shown.
+    rows: { read: 2_500, written: 0 },
   },
   {
     aspect: "listing",

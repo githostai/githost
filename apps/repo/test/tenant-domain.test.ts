@@ -8427,11 +8427,12 @@ describe("the feed and reviews, as a reader sees them", () => {
     seq: number,
     actorId: number,
     kind: string,
+    repoId: number = REPOS.orgRepo,
   ): Ingest.StreamEvent => ({
     type: "feed/event",
     seq,
     at: T0 + seq,
-    repoId: REPOS.orgRepo,
+    repoId,
     actorId,
     actorHome: null,
     kind,
@@ -8541,7 +8542,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     return t;
   }
 
-  it("reads a page of the feed, and its head, for the same beside few events and many", async () => {
+  it("reads a page of the feed, and its head, for the same beside 1,200 events and 3,000", async () => {
     const t = tenantName("org");
     const stub = env.TenantDomain.getByName(t);
     /** `n` more events, the person's but for every 5th, the member's: a page of theirs either way. */
@@ -8571,17 +8572,65 @@ describe("the feed and reviews, as a reader sees them", () => {
         ["GET /feed/head", "/feed/head"],
       ] as const)
         out[key] = await rowsOf(stub, () => ok(t, "GET", path, as("member")));
+      // A reader who may see none of it scans the most before its page ends short.
+      out["GET /feed/events, an outsider's"] = await rowsOf(stub, () =>
+        ok(t, "GET", "/feed/events?limit=100", as("stranger")),
+      );
       return out;
     };
-    await more(2, 600);
+    // Both past MAX_SCAN (1,000), so an outsider's scan runs to its most beside either.
+    await more(2, 1_200);
     const few = await uses();
-    await more(602, 2_400);
+    await more(1_202, 1_800);
     const many = await uses();
     console.info(JSON.stringify({ few, many }));
     for (const key of Object.keys(few))
       expect(many[key]?.read, key).toBeLessThanOrEqual(
         (few[key]?.read ?? 0) + 2,
       );
+  });
+
+  it("ranks an outsider on at most 50 repositories a page, beside events in 100 and in 600", async () => {
+    const t = tenantName("org");
+    const stub = env.TenantDomain.getByName(t);
+    /** Private repositories `from`..`to` of org's, an event in each. */
+    const more = async (from: number, to: number) => {
+      // Each on its own repository's stream, as each Repo sends its own.
+      for (let i = from; i < to; i++)
+        await deliver(t, { kind: "repo", id: 50_000 + i }, [
+          feed(2, A.person, "issues.opened", 50_000 + i),
+        ]);
+      await runInDurableObject(stub, async (tenant: TenantDomain) => {
+        const context = tenant.initContext(directoryReads(env.directory));
+        if (context === undefined) throw new Error("no Tenant");
+        for (let i = from; i < to; i++)
+          DirectorySql.putRepo(context.sql, {
+            repoId: 50_000 + i,
+            name: "spread" + String(i),
+            ownerId: A.org,
+            visibility: "private",
+            createdAt: T0,
+          });
+      });
+    };
+    const page = async () => {
+      let answer: Feed.EventsAnswer = { events: [], cursor: null };
+      const rows = await rowsOf(stub, async () => {
+        answer = eventsOf(
+          await ok(t, "GET", "/feed/events?limit=100", as("stranger")),
+        );
+      });
+      return { ...rows, cursor: answer.cursor, shown: answer.events.length };
+    };
+    await more(0, 100);
+    const few = await page();
+    await more(100, 600);
+    const many = await page();
+    console.info(JSON.stringify({ few, many }));
+    // It stops after 50 repositories, with a cursor: the events of the 51st on are the next page's.
+    expect(few).toMatchObject({ shown: 0, cursor: "51" });
+    expect(many).toMatchObject({ shown: 0, cursor: "551" });
+    expect(many.read).toBeLessThanOrEqual(few.read + 2);
   });
 
   it("pages the events a member reads, newest first, and shows an outsider none", async () => {
@@ -11596,8 +11645,8 @@ describe("the feed and reviews, as a reader sees them", () => {
       await ok(t, "GET", "/feed/events?limit=10", as("stranger")),
     );
     expect(first.events).toEqual([]);
-    // The scan stopped at 2,000 rows (seqs 2,100 down to 101): the cursor resumes below them.
-    expect(first.cursor).toBe("101");
+    // The scan stopped at 1,000 rows (seqs 2,100 down to 1,101): the cursor resumes below them.
+    expect(first.cursor).toBe("1101");
     const last = eventsOf(
       await ok(
         t,
@@ -11606,7 +11655,13 @@ describe("the feed and reviews, as a reader sees them", () => {
         as("stranger"),
       ),
     );
-    expect(last).toEqual({ events: [], cursor: null });
+    // The next 1,000 (1,100 down to 101), then the last hundred and the end.
+    expect(last).toEqual({ events: [], cursor: "101" });
+    expect(
+      eventsOf(
+        await ok(t, "GET", "/feed/events?limit=10&cursor=101", as("stranger")),
+      ),
+    ).toEqual({ events: [], cursor: null });
     // A member who reads the repository gets full pages.
     const member = eventsOf(
       await ok(t, "GET", "/feed/events?limit=10", as("member")),
