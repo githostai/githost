@@ -437,6 +437,8 @@ async function main(): Promise<void> {
       env: {
         ...process.env,
         PATH: `${stand}:${process.env.PATH ?? ""}`,
+        // The sandbox check looks only at these stand-ins, never at the machine's own bubblewrap.
+        GITHOSTD_BWRAP_PATH: stand,
         CLAUDE_CONFIG_DIR: join(home, "claude"),
         GIT_CONFIG_NOSYSTEM: "1",
         GIT_CONFIG_GLOBAL: "/dev/null",
