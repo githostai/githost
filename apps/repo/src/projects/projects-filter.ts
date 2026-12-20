@@ -354,14 +354,17 @@ function fieldMatch(
   const f = fieldNamed(scope.fields, name);
   if (f === undefined) return `there's no field or qualifier named ${name}`;
   switch (f.dataType) {
-    case "SINGLE_SELECT": {
+    case "SINGLE_SELECT":
+    case "MULTI_SELECT": {
       const ids = f.options
         .filter((o) => lc(o.name) === lc(v))
         .map((o) => o.id);
       if (ids.length === 0) return `${f.name} has no option ${v}`;
       return (i) => {
         const val = valueOf(i, f.fieldId);
-        return val?.kind === "option" && ids.includes(val.optionId);
+        return val?.kind === "options"
+          ? val.optionIds.some((id) => ids.includes(id))
+          : val?.kind === "option" && ids.includes(val.optionId);
       };
     }
     case "ITERATION": {

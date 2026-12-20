@@ -202,9 +202,11 @@ function listedShape(origin: string, p: DirectoryProject) {
 const fieldNodeType = (f: Projects.FieldVal) =>
   f.dataType === "SINGLE_SELECT"
     ? "ProjectV2SingleSelectField"
-    : f.dataType === "ITERATION"
-      ? "ProjectV2IterationField"
-      : "ProjectV2Field";
+    : f.dataType === "MULTI_SELECT"
+      ? "ProjectV2MultiSelectField"
+      : f.dataType === "ITERATION"
+        ? "ProjectV2IterationField"
+        : "ProjectV2Field";
 
 /** An iteration is over once its last day has passed. */
 const completed = (it: Projects.FieldIteration, now: number): boolean =>
@@ -222,7 +224,7 @@ function fieldShape(
     project_url: projectUrl(origin, p),
     name: f.name,
     data_type: f.dataType.toLowerCase(),
-    ...(f.dataType === "SINGLE_SELECT"
+    ...(f.dataType === "SINGLE_SELECT" || f.dataType === "MULTI_SELECT"
       ? {
           options: f.options.map((o) => ({
             id: o.id,
@@ -436,6 +438,18 @@ function valueOf(
             description: rawHtml(o.description),
           };
     }
+    // GitHub's REST describes no multi-select; here it's a single select's value, a list of them.
+    case "MULTI_SELECT":
+      return own?.kind === "options"
+        ? field.options
+            .filter((o) => own.optionIds.includes(o.id))
+            .map((o) => ({
+              id: o.id,
+              name: rawHtml(o.name),
+              color: o.color,
+              description: rawHtml(o.description),
+            }))
+        : null;
     case "ITERATION": {
       const it =
         own?.kind === "iteration"

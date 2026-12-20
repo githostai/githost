@@ -7,7 +7,7 @@
  * cells), whatever the number of cells, posted in place by ProjectDrag; its outcome has Undo.
  *
  * Without JavaScript none of this is here: each cell's own form edits it, as before. Pasted text
- * takes an option or an iteration by its name, a number, a date as YYYY-MM-DD, or text; one line
+ * takes an option or an iteration by its name (a multi-select's options with commas between), a number, a date as YYYY-MM-DD, or text; one line
  * fills every chosen cell, several fill down from the first.
  *
  * @example <TableKeys />
@@ -94,7 +94,7 @@
     for (const row of rowsOf(board))
       for (const cell of cellsOf(row)) {
         cell.tabIndex = -1;
-        for (const x of cell.querySelectorAll<HTMLElement>("a, button, select, input:not([type=hidden])")) x.tabIndex = -1;
+        for (const x of cell.querySelectorAll<HTMLElement>("a, button, select, input:not([type=hidden])")) if (x.closest("[popover]") === null) x.tabIndex = -1;
       }
     const first = at === null ? undefined : cellAt(at);
     const home = first ?? cellAt({ row: 0, col: 0 });
@@ -124,8 +124,15 @@
     window.setTimeout(() => (live.textContent = text), 30);
   };
 
+  /** A multi-select cell's boxes (MultiSelectCell), in the field's order; none in any other cell. */
+  const boxesOf = (cell: HTMLTableCellElement): HTMLInputElement[] =>
+    [...cell.querySelectorAll<HTMLInputElement>("[data-pj-multi] input[type=checkbox]")];
+  const optionName = (box: HTMLInputElement): string => box.dataset.name ?? "";
+
   /** A cell as text: its control's value as shown, else what it reads. */
   function textOf(cell: HTMLTableCellElement): string {
+    const boxes = boxesOf(cell);
+    if (boxes.length > 0) return boxes.filter((b) => b.defaultChecked).map(optionName).join(", ");
     const s = cell.querySelector<HTMLSelectElement>("select");
     if (s !== null) return s.value === "" ? "" : (s.selectedOptions[0]?.textContent?.trim() ?? "");
     const i = cell.querySelector<HTMLInputElement>(EDIT);
@@ -140,6 +147,17 @@
     const s = cell.querySelector<HTMLSelectElement>("select");
     const name = s?.getAttribute("aria-label")?.replace(/ of “.*$/s, "") ?? "This field";
     if (t === "") return { raw: "" };
+    const boxes = boxesOf(cell);
+    if (boxes.length > 0) {
+      const named = (n: string) => boxes.find((b) => optionName(b).toLowerCase() === n.trim().toLowerCase());
+      // One option whose own name has a comma in it, before a list of several.
+      const whole = named(t);
+      if (whole !== undefined) return { raw: whole.value };
+      const names = t.split(",").filter((n) => n.trim() !== "");
+      const missing = names.find((n) => named(n) === undefined);
+      if (missing !== undefined) return { bad: `“${missing.trim()}” isn't one of ${cell.querySelector<HTMLElement>("[data-pj-multi]")?.dataset.pjMulti ?? "its field"}'s options` };
+      return { raw: boxes.filter((b) => names.some((n) => named(n) === b)).map((b) => b.value).join(",") };
+    }
     if (s !== null) {
       const low = t.toLowerCase();
       const o = [...s.options].find((x) => x.value !== "" && (x.value === t || x.textContent?.trim().toLowerCase() === low));
@@ -160,6 +178,8 @@
 
   /** What the page drew the cell holding, as `op=set` posts it: a change since, by anyone, isn't pasted over. */
   function drawn(cell: HTMLTableCellElement): string {
+    const boxes = boxesOf(cell);
+    if (boxes.length > 0) return boxes.filter((b) => b.defaultChecked).map((b) => b.value).join(",");
     const c = cell.querySelector<HTMLSelectElement | HTMLInputElement>(EDIT);
     if (c instanceof HTMLSelectElement) return [...c.options].find((o) => o.defaultSelected)?.value ?? "";
     return c?.defaultValue ?? "";
@@ -240,6 +260,13 @@
     const c = cell.querySelector<HTMLSelectElement | HTMLInputElement>(EDIT);
     if (c === null) {
       if (typed !== null) return false;
+      const list = cell.querySelector<HTMLElement>("[data-pj-multi] [popover]");
+      if (list !== null) {
+        list.showPopover();
+        // At once, so the next key pressed is the list's.
+        list.querySelector<HTMLInputElement>("input[type=checkbox]")?.focus();
+        return true;
+      }
       const other = cell.querySelector<HTMLElement>("a, button, input[type=checkbox]");
       other?.focus();
       return other !== null;
@@ -261,6 +288,15 @@
     arm();
     const p = atOf(cell);
     if (p === null) return;
+    const list = e.target.closest<HTMLElement>("[popover]");
+    if (list !== null) {
+      // In a multi-select's list, whose keys are its own; Escape closes it, back on the cell.
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      list.hidePopover();
+      go(p, false);
+      return;
+    }
     if (!isOn(e.target, cell)) {
       // In an input: Escape gives the cell back, as it was. An open list takes its own keys.
       if (e.key === "Escape" && !(e.target instanceof HTMLSelectElement)) {
